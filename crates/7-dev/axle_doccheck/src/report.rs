@@ -10,9 +10,13 @@
 //! print the same report: a diffable output is what lets CI show *what
 //! changed* rather than *that something is wrong*.
 
-use serde::Serialize;
 use std::fmt::Write as _;
 use std::path::Path;
+
+use serde::Serialize;
+
+use crate::coverage::Coverage;
+use crate::mesh::Mesh;
 
 /// The check that produced a finding. Stable strings — they are the key an
 /// exception entry is written against, so renaming one silently reactivates
@@ -87,8 +91,8 @@ impl Finding {
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
     pub findings: Vec<Finding>,
-    pub mesh: Option<crate::mesh::Mesh>,
-    pub coverage: Option<crate::coverage::Coverage>,
+    pub mesh: Option<Mesh>,
+    pub coverage: Option<Coverage>,
     /// Exception entries that matched nothing this run — a silenced finding
     /// that no longer exists is an exception nobody will ever remove.
     pub stale_exceptions: Vec<String>,
@@ -103,15 +107,22 @@ pub struct Report {
     /// Exception entries declared. Surfaced so a run over a tree with an
     /// unreadable allowlist does not read the same as one with none.
     pub exceptions_declared: usize,
+    /// Whether `git` could be run to list the ignored paths. Without it every
+    /// existence check reads this disk, whose generated files no checkout has.
+    pub git_ran: bool,
 }
 
 impl Report {
     /// True when the run found nothing to fix. Stale exceptions count: they
     /// are the mechanism rotting, which is the failure this tool exists to
     /// prevent one level up. So does a vacuous run — see
-    /// [`Self::proved_something`].
+    /// [`Self::proved_something`] — and a run that could not ask git what it
+    /// ignores, whose answers are this machine's.
     pub fn is_clean(&self) -> bool {
-        self.proved_something() && self.findings.is_empty() && self.stale_exceptions.is_empty()
+        self.proved_something()
+            && self.git_ran
+            && self.findings.is_empty()
+            && self.stale_exceptions.is_empty()
     }
 
     /// Did this run decide anything at all?
@@ -140,6 +151,13 @@ impl Report {
                 "\n  NOTHING SCANNED — this run proved nothing. Check the roots."
             );
             return out;
+        }
+        if !self.git_ran {
+            let _ = writeln!(
+                out,
+                "\n  GIT NOT RUN — `git` could not be started, so paths were checked \
+                 against this disk, generated files included. Put git on the PATH."
+            );
         }
         if !self.universe_populated {
             let _ = writeln!(

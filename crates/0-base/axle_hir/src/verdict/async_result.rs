@@ -3,9 +3,11 @@
 //! Destined for [`crate::HirFunction`]; written by the async lowering, read by
 //! codegen's coroutine-frame teardown.
 
+use serde::{Deserialize, Serialize};
+
+use crate::expr::RefcountAtomicity;
 use crate::ids::TypeId;
 use crate::stmt::ArrayElementCleanup;
-use serde::{Deserialize, Serialize};
 
 /// The release a coroutine frame owes its result slot on a path that never
 /// handed the value to anyone — a cancellation, or an exception unwinding past
@@ -40,7 +42,7 @@ pub enum AsyncResultDrop {
     /// cannot disagree on shape.
     SharedRelease {
         class: Option<TypeId>,
-        atomicity: crate::expr::RefcountAtomicity,
+        atomicity: RefcountAtomicity,
     },
     /// The result is a heap-owned object: run `class`'s destructor when it has
     /// one, then free the allocation.
@@ -94,7 +96,7 @@ mod tests {
         let cfg = bincode::config::standard();
         let d = AsyncResultDrop::SharedRelease {
             class: Some(TypeId::new(4)),
-            atomicity: crate::expr::RefcountAtomicity::default(),
+            atomicity: RefcountAtomicity::default(),
         };
         let bytes = bincode::serde::encode_to_vec(&d, cfg).expect("encode");
         let (back, _): (AsyncResultDrop, usize) =

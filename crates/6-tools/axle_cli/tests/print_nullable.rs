@@ -25,12 +25,17 @@
 //! calls under a branch would keep this file's text assertions green while
 //! doubling every print site in the program.
 
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
+
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
+
 use scratch::ScratchExe;
-use std::path::{Path, PathBuf};
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -50,19 +55,19 @@ fn sample() -> (String, PathBuf) {
         .expect("the crate sits three deep under the workspace root")
         .join("tests/samples/compile_pass")
         .join(SAMPLE);
-    let src = std::fs::read_to_string(&root)
+    let src = fs::read_to_string(&root)
         .unwrap_or_else(|e| panic!("sample {} is readable: {e}", root.display()));
     (src, root)
 }
 
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("axle_print_nullable");
-    let _ = std::fs::create_dir_all(&dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let dir = env::temp_dir().join("axle_print_nullable");
+    let _ = fs::create_dir_all(&dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    dir.join(format!("{}_{}_{}.{}", tag, std::process::id(), nonce, ext))
+    dir.join(format!("{}_{}_{}.{}", tag, process::id(), nonce, ext))
 }
 
 /// Compile the sample at `opt` and return `(stdout lines, exit code)`.
@@ -80,7 +85,7 @@ fn run_at(opt: OptLevel) -> (Vec<String>, Option<i32>) {
         opts,
     )
     .unwrap_or_else(|_| panic!("compiling {SAMPLE} to a binary at {opt:?}"));
-    let out = std::process::Command::new(exe.path())
+    let out = Command::new(exe.path())
         .output()
         .expect("the sample binary runs");
     let lines = String::from_utf8_lossy(&out.stdout)
@@ -146,8 +151,8 @@ fn test_print_nullable_selects_the_format_rather_than_branching() {
         opts,
     )
     .unwrap_or_else(|_| panic!("compiling {SAMPLE} to IR"));
-    let ir = std::fs::read_to_string(&out).expect("emitted IR is readable");
-    let _ = std::fs::remove_file(&out);
+    let ir = fs::read_to_string(&out).expect("emitted IR is readable");
+    let _ = fs::remove_file(&out);
 
     let selects = ir
         .lines()

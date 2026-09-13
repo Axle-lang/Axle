@@ -29,15 +29,18 @@
 //! `narrowChecked` is always this, so a user function under that name could never
 //! be reached.
 
+use axle_ast::{AxleType, Expression as AstExpression};
+use axle_diagnostics::Span;
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
+
+use axle_sema_kernel::interval::Interval;
+
+use crate::error::msg::types;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::{AxleType, Expression as AstExpression};
-use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
-use axle_sema_kernel::interval::Interval;
 
 /// The reserved name. One spelling, so the reservation and the dispatch
 /// cannot drift.
@@ -109,7 +112,7 @@ pub(crate) fn try_checked_narrow(
         // a program that cannot run — said now rather than at run time.
         Interval::Range { lo, hi } if proven.meet(target).is_empty() => {
             ctx.err(SemanticError::checked_narrow_always_traps(
-                &crate::error::msg::types::proven_range(lo, hi),
+                &types::proven_range(lo, hi),
                 &to,
                 (dst.min(), dst.max()),
                 span,
@@ -125,7 +128,7 @@ pub(crate) fn try_checked_narrow(
             // Re-stamped by `hir_analyses::scalar_signedness` off the operand
             // type, which is what decides the compare predicates and the
             // widening into the trap's `i64` (CONV-001).
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(source),
             to,
             kind,
@@ -136,9 +139,10 @@ pub(crate) fn try_checked_narrow(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::{visitor, CastKind, HirExprKind};
+
     use crate::error::ErrorCode;
     use crate::tests::analyze_code;
-    use axle_hir::{CastKind, HirExprKind};
 
     /// Collects the kind of every cast a body carries.
     struct CastKinds(Vec<CastKind>);
@@ -148,7 +152,7 @@ mod tests {
             if let HirExprKind::Cast(c) = &e.kind {
                 self.0.push(c.kind);
             }
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
 

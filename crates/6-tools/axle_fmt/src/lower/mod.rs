@@ -16,18 +16,22 @@ pub mod decls;
 pub mod exprs;
 mod extern_block;
 mod member_span;
+mod members;
 mod punct;
+mod sequence;
 pub mod stmts;
 
 pub use punct::{authored_layout, punctuated, punctuated_kept, punctuated_with_trailing, Layout};
+pub(crate) use sequence::{flat_width, lower_seq, lower_seq_spaced};
 pub mod types;
 
 use std::collections::HashMap;
 
-use crate::comments::{comment_doc, Comment, Trivia};
+use axle_ast::{Block, Program};
+
+use crate::comments::Trivia;
 use crate::config::FmtConfig;
-use crate::doc::{concat, indent, layout, text, Doc};
-use axle_ast::{Block, Program, Span};
+use crate::doc::{concat, indent, text, Doc};
 
 /// Largest width spread (longest minus shortest entry) within a run for which
 /// columns are still aligned — used both for trailing comments and for field
@@ -66,6 +70,38 @@ pub struct LowerCtx<'a> {
     /// `aggregates::populate_field_align`); a field not present pads to its own
     /// width (a single space before `:`).
     pub field_align: HashMap<u32, usize>,
+    /// Columns of indentation the node being lowered will be emitted at.
+    ///
+    /// The [`Doc`] algebra is free of columns on purpose, and every decision
+    /// the renderer takes is the renderer's. This is the one question asked
+    /// before it runs: whether a node will fit on one line, which decides
+    /// where its trailing comment goes — and a fit measured at column zero
+    /// for a node that lands eight columns in is a wrong answer with nothing
+    /// to catch it (see [`flat_width`]).
+    pub indent_cols: usize,
+    /// The node being lowered sits inside a `${…}` hole of a string literal.
+    ///
+    /// What is between the quotes is the literal's own text, so the two
+    /// things the layout normally reads there mean nothing: a line the
+    /// renderer would choose is an edit to the string, and a line the
+    /// *author* left is not a layout they chose — it is whatever the bytes of
+    /// the literal happen to hold.
+    pub in_interpolation: bool,
+}
+
+impl LowerCtx<'_> {
+    /// Lower the body of a braced construct, one indent level deeper.
+    ///
+    /// Depth is state rather than a parameter because what needs it is far
+    /// from what knows it: a trailing comment's column is settled where the
+    /// statement is lowered, and how deep that statement sits was settled by
+    /// the block several calls above.
+    pub(crate) fn indented<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.indent_cols += self.cfg.indent_width;
+        let out = f(self);
+        self.indent_cols = self.indent_cols.saturating_sub(self.cfg.indent_width);
+        out
+    }
 }
 
 /// Lower a whole program to a document.
@@ -91,14 +127,16 @@ pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
 /// comments collapses to `{}`; otherwise the statements (and any
 /// comments among them) are indented between hard-broken braces.
 pub fn lower_block(cx: &mut LowerCtx, block: &Block) -> Doc {
-    let inner = lower_seq(
-        cx,
-        &block.statements,
-        |s| s.span,
-        stmts::lower_stmt,
-        block.span.end(),
-        SeqLevel::Statement,
-    );
+    let inner = cx.indented(|cx| {
+        lower_seq(
+            cx,
+            &block.statements,
+            |s| s.span,
+            stmts::lower_stmt,
+            block.span.end(),
+            SeqLevel::Statement,
+        )
+    });
     if let Doc::Concat(parts) = &inner {
         if parts.is_empty() {
             return text("{}");
@@ -110,221 +148,6 @@ pub fn lower_block(cx: &mut LowerCtx, block: &Block) -> Doc {
         Doc::HardLine,
         text("}"),
     ])
-}
-
-/// Emit a sequence of sibling nodes with their interleaved comments and
-/// blank lines, draining every comment that begins before `end_pos`.
-///
-/// The per-node separator preserves up to `max_blank_lines` of the user's
-/// original spacing so deliberate grouping survives a reformat; the first
-/// node never carries a leading separator.
-pub(crate) fn lower_seq<T>(
-    cx: &mut LowerCtx,
-    items: &[T],
-    span_of: impl Fn(&T) -> Span,
-    lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
-    end_pos: u32,
-    level: SeqLevel,
-) -> Doc {
-    lower_seq_spaced(cx, items, span_of, lower_one, end_pos, |_, _| false, level)
-}
-
-/// [`lower_seq`] with an extra rule: when `force_blank_between(prev, cur)`
-/// holds for two adjacent items, a blank line is guaranteed before `cur`
-/// even if the author wrote none (a class separates its field block from
-/// its methods this way). The forced blank still honours `max_blank_lines`,
-/// so a project that bans blank lines is left untouched.
-///
-/// A [`SeqLevel::Item`] entry carrying documentation is forced apart the
-/// same way, so a doc comment always opens a visually separate item instead
-/// of gluing onto the run of members above it.
-pub(crate) fn lower_seq_spaced<T>(
-    cx: &mut LowerCtx,
-    items: &[T],
-    span_of: impl Fn(&T) -> Span,
-    lower_one: impl Fn(&mut LowerCtx, &T) -> Doc,
-    end_pos: u32,
-    force_blank_between: impl Fn(&T, &T) -> bool,
-    level: SeqLevel,
-) -> Doc {
-    let max_blank = cx.cfg.max_blank_lines;
-
-    // Phase 1 — lower every item in order, capturing its leading comments,
-    // the node document, the node's flat width (for trailing-comment
-    // alignment), and any trailing comment on the node's own line. Done in a
-    // first pass so phase 2 can align a whole run of trailing comments to a
-    // shared column before any of them is committed to the output.
-    let mut entries: Vec<SeqEntry> = Vec::new();
-    for (k, item) in items.iter().enumerate() {
-        let node_start = span_of(item).start();
-        let mut leading = Vec::new();
-        let mut documented = false;
-        for c in cx.trivia.take_before(node_start) {
-            documented |= level == SeqLevel::Item && c.is_doc();
-            leading.push((
-                blank_lines_before(cx.src, c.start, max_blank),
-                comment_doc(&c),
-            ));
-        }
-        let node_blanks = blank_lines_before(cx.src, node_start, max_blank);
-        let force_blank_before = k > 0 && force_blank_between(&items[k - 1], item);
-        let node = lower_one(cx, item);
-        let width = flat_width(&node, cx.cfg);
-        let trailing = cx.trivia.take_trailing(cx.src, span_of(item).end());
-        entries.push(SeqEntry {
-            leading,
-            node_blanks,
-            documented,
-            force_blank_before,
-            node,
-            width,
-            trailing,
-        });
-    }
-    let tail: Vec<(usize, Doc)> = cx
-        .trivia
-        .take_before(end_pos)
-        .iter()
-        .map(|c| {
-            (
-                blank_lines_before(cx.src, c.start, max_blank),
-                comment_doc(c),
-            )
-        })
-        .collect();
-
-    // Phase 2 — per-entry alignment column for trailing comments, then emit.
-    let align = align_columns(&entries);
-    let mut parts: Vec<Doc> = Vec::new();
-    let mut first = true;
-    for (i, e) in entries.iter().enumerate() {
-        // A forced separation — a field/method boundary, or an item opened
-        // by documentation — applies to whichever separator comes first in
-        // the entry: the first leading comment if any, else the node itself.
-        // The blank therefore lands above the comment block, never between a
-        // comment and the node it belongs to.
-        let mut forced = e.force_blank_before || e.documented;
-        let bump = |blanks: usize, forced: &mut bool| -> usize {
-            if *forced {
-                *forced = false;
-                blanks.max(1).min(max_blank)
-            } else {
-                blanks
-            }
-        };
-        for (blanks, doc) in &e.leading {
-            let b = bump(*blanks, &mut forced);
-            push_sep(&mut parts, &mut first, b);
-            parts.push(doc.clone());
-        }
-        let nb = bump(e.node_blanks, &mut forced);
-        push_sep(&mut parts, &mut first, nb);
-        let mut node_doc = e.node.clone();
-        if let Some(c) = &e.trailing {
-            // Pad to the run's shared column (one space minimum) so a block
-            // of `… // note` lines line their comments up. A multi-line node
-            // (`width == None`) never aligns, so it falls back to one space.
-            let own = e.width.unwrap_or(align[i]);
-            let pad = align[i].saturating_sub(own).saturating_add(1);
-            node_doc = concat(vec![node_doc, text(" ".repeat(pad)), comment_doc(c)]);
-        }
-        parts.push(node_doc);
-    }
-    for (blanks, doc) in tail {
-        push_sep(&mut parts, &mut first, blanks);
-        parts.push(doc);
-    }
-
-    concat(parts)
-}
-
-/// One lowered sibling node plus the comments bound to it, retained so a run
-/// of trailing comments can be aligned before emission.
-struct SeqEntry {
-    /// Leading / standalone comments above the node, each with the blank
-    /// lines that precede it.
-    leading: Vec<(usize, Doc)>,
-    /// Blank lines between the previous unit and this node.
-    node_blanks: usize,
-    /// The entry is an item whose leading comments document it, so it opens
-    /// a new documented unit and is separated from the entry above.
-    documented: bool,
-    /// Force at least one blank line before this entry (a class field/method
-    /// boundary) regardless of what the author wrote.
-    force_blank_before: bool,
-    /// The node's own document.
-    node: Doc,
-    /// Flat render width of `node`, or `None` when it spans several lines
-    /// (those never join a trailing-comment alignment run).
-    width: Option<usize>,
-    /// A comment on the node's own line, if any.
-    trailing: Option<Comment>,
-}
-
-/// Per-entry target column for a trailing comment: the max node width across
-/// the entry's *alignment run* — a maximal stretch of adjacent entries that
-/// each carry a single-line node plus a trailing comment, unbroken by a
-/// blank line, a leading comment, or a comment-less line. Runs shorter than
-/// two lines, or whose width spread exceeds [`ALIGN_MAX_SPREAD`], collapse to
-/// each line's own width (a single leading space before the comment).
-fn align_columns(entries: &[SeqEntry]) -> Vec<usize> {
-    let mut out: Vec<usize> = entries.iter().map(|e| e.width.unwrap_or(0)).collect();
-    let alignable = |e: &SeqEntry, at_run_start: bool| {
-        e.trailing.is_some()
-            && e.width.is_some()
-            && (at_run_start || (e.node_blanks == 0 && e.leading.is_empty()))
-    };
-
-    let mut i = 0;
-    while i < entries.len() {
-        if !alignable(&entries[i], true) {
-            i += 1;
-            continue;
-        }
-        let mut j = i + 1;
-        while j < entries.len() && alignable(&entries[j], false) {
-            j += 1;
-        }
-        // entries[i..j] is one run; align its comments unless it is a lone
-        // line or too ragged to align without abusive padding.
-        let widths = entries[i..j].iter().filter_map(|e| e.width);
-        let max = widths.clone().max().unwrap_or(0);
-        let min = widths.min().unwrap_or(0);
-        if j - i >= 2 && max - min <= ALIGN_MAX_SPREAD {
-            for col in out.iter_mut().take(j).skip(i) {
-                *col = max;
-            }
-        }
-        i = j;
-    }
-    out
-}
-
-/// The width of `doc` rendered flat on a single line, or `None` when it
-/// breaks across lines (an unalignable trailing-comment host). Laid out in
-/// isolation, so the count is the bare content width, independent of the
-/// block indentation every sibling shares.
-pub(crate) fn flat_width(doc: &Doc, cfg: &FmtConfig) -> Option<usize> {
-    let rendered = layout(doc, cfg);
-    let line = rendered.trim_end_matches('\n');
-    if line.contains('\n') {
-        None
-    } else {
-        Some(line.chars().count())
-    }
-}
-
-/// Push the separator before a unit: nothing before the first, otherwise
-/// one hard break plus `blanks` extra blank lines.
-fn push_sep(parts: &mut Vec<Doc>, first: &mut bool, blanks: usize) {
-    if *first {
-        *first = false;
-        return;
-    }
-    parts.push(Doc::HardLine);
-    for _ in 0..blanks {
-        parts.push(Doc::HardLine);
-    }
 }
 
 /// Count the blank lines immediately preceding byte offset `pos`, capped
@@ -431,6 +254,8 @@ mod tests {
             src,
             trivia: Trivia::scan(src),
             field_align: HashMap::new(),
+            indent_cols: 0,
+            in_interpolation: false,
         };
         layout(&lower_program(&mut cx, &program), &cfg)
     }

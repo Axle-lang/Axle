@@ -1,7 +1,7 @@
 //! Test code generator on all sample files from /tests/samples/
 
-use std::fs;
 use std::path::PathBuf;
+use std::{fs, mem};
 
 fn get_samples_dir() -> PathBuf {
     // A crate lives three deep — `crates/<subsystem>/<crate>` (e.g.
@@ -65,8 +65,9 @@ fn collect_samples() -> Vec<(String, PathBuf)> {
 
 #[test]
 fn test_codegen_compile_pass_samples() {
-    use axle_codegen::Compiler;
     use axle_hir::stdlib_metadata::StdlibMetadata;
+
+    use axle_codegen::Compiler;
     use axle_lexer::tokenize;
     use axle_parser::Parser;
     use axle_sema::{analyze_with_opts, AnalyzeOptions};
@@ -79,7 +80,7 @@ fn test_codegen_compile_pass_samples() {
     if !axle_runtime::RUNTIME_METADATA.is_empty() {
         if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
             let mut modules = runtime.modules;
-            modules.extend(std::mem::take(&mut stdlib_meta.modules));
+            modules.extend(mem::take(&mut stdlib_meta.modules));
             stdlib_meta.modules = modules;
         }
     }

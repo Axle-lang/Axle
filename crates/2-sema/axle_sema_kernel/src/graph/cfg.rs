@@ -23,6 +23,8 @@
 //! payload `N` is a caller generic, so it stays L0 (R-09). The
 //! `preds()` view feeds [`crate::dataflow::forward_dataflow`] directly.
 
+use std::fmt::{self, Display, Formatter};
+
 /// A predecessor-graph accumulator with a per-node payload `N`.
 #[derive(Debug)]
 pub struct CfgGraph<N> {
@@ -56,8 +58,8 @@ pub enum CfgError {
     },
 }
 
-impl std::fmt::Display for CfgError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for CfgError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             CfgError::EdgeNodeOutOfRange { node, node_count } => write!(
                 f,

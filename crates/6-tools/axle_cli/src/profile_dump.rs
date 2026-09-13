@@ -22,7 +22,11 @@
 //! and keeps it is the one filling the machine. Both are reported, and the
 //! ordering is by what is live.
 
+use std::path::Path;
+use std::{env, fs};
+
 use crate::profile_map::MappedFn;
+use crate::project;
 
 /// Format marker the runtime writes.
 const HEADER: &str = "# axle-profile 1";
@@ -74,8 +78,8 @@ impl Profile {
 
 /// Read a dump. `None` when the file is absent or is not one — which is what
 /// a run that never reached an instrumented function leaves behind.
-pub fn read(path: &std::path::Path) -> Option<Profile> {
-    let text = std::fs::read_to_string(path).ok()?;
+pub fn read(path: &Path) -> Option<Profile> {
+    let text = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
     if lines.next()? != HEADER {
         return None;
@@ -234,12 +238,12 @@ fn site_of(table: &[Option<MappedFn>], id: u32) -> String {
     };
     // Relative to where the user is standing when it can be: an absolute
     // path is most of a terminal line and none of the answer.
-    let path = std::path::Path::new(&f.file);
-    let file = std::env::current_dir()
+    let path = Path::new(&f.file);
+    let file = env::current_dir()
         .ok()
         .and_then(|cwd| path.strip_prefix(&cwd).ok())
         .map(|rel| rel.display().to_string())
-        .unwrap_or_else(|| crate::project::readable(path));
+        .unwrap_or_else(|| project::readable(path));
     if f.line > 0 {
         format!("{file}:{}", f.line)
     } else {
@@ -249,6 +253,8 @@ fn site_of(table: &[Option<MappedFn>], id: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{fold, top, Measure, PathCost, Profile};
     use crate::profile_map::MappedFn;
 
@@ -317,7 +323,7 @@ mod tests {
         // The separator is the platform's: `project::readable` rebuilds the
         // path through a `PathBuf`, so a literal `/` here asserts one
         // operating system and fails on the other.
-        let file: std::path::PathBuf = ["src", "chunk.axle"].iter().collect();
+        let file: PathBuf = ["src", "chunk.axle"].iter().collect();
         assert_eq!(rows[0].site, format!("{}:88", file.display()));
         assert_eq!(rows[1].name, "main");
     }

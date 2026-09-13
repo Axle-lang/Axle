@@ -1,61 +1,37 @@
 # axle_lexer
 
-**Layer L2** — Source bytes → `Vec<SpannedToken>`.
+Source bytes → `Vec<SpannedToken>`. A `logos` driver, pure and deterministic.
 
-Logos-based tokenizer. Pure, deterministic, no I/O.
+## What is here
 
-## Public surface
+`lexer.rs` is the driver: it runs `logos`, tracks spans, and recovers rather
+than stopping — a file with one bad escape still yields the tokens around it, so
+the parser can report more than the first error. `token.rs` holds the token set
+and `keywords.rs` the keyword table, the two kept in lock-step by a completeness
+gate: a keyword added to one and not the other would lex as an identifier and
+parse as a name.
 
-```rust
-pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, Vec<LexError>>;
-pub fn tokenize_with_source(source: &str, file: SourceId)
-    -> Result<Vec<SpannedToken>, Vec<LexError>>;
-pub fn offset_to_line_col(source: &str, offset: usize) -> (u32, u32);
+`literals.rs` owns the two places a byte sequence stops being itself — string
+escapes (`\n`, `\u{…}`, raw `r"…"`) and numeric forms (binary, hex, octal,
+decimal, `_` separators). `error.rs` gives every failure a span.
+`token_display.rs` renders a token back to the spelling a diagnostic quotes.
 
-pub struct SpannedToken { pub token: Token, pub span: Span }
-pub enum Token { /* 80+ variants */ }
-pub enum LexError { /* with span + reason */ }
-
-// Keyword table + doc-comment recovery (the latter feeds `axle_doc`)
-pub const KEYWORDS: /* … */;
-pub fn is_identifier(s: &str) -> bool;
-pub fn scan_doc_blocks(source: &str) -> Vec<DocBlock>;
-pub fn clean_block_doc(raw: &str) -> String;
-```
-
-## Module map
-
-| File          | Role                                                                                              |
-|---------------|---------------------------------------------------------------------------------------------------|
-| `lib.rs`      | Re-exports + the `tokenize` / `tokenize_with_source` entry points                                 |
-| `lexer.rs`    | Logos driver + span tracking + error recovery + `offset_to_line_col`                              |
-| `token.rs`    | `Token` enum (keywords, operators, delimiters, literals)                                          |
-| `keywords.rs` | `KEYWORDS` table + `is_identifier` (kept in lock-step with `Token` by a completeness gate)        |
-| `doc_scan.rs` | Doc-comment recovery (`scan_doc_blocks`, `clean_block_doc`, `DocBlock`) — feeds `axle_doc`        |
-| `error.rs`    | `LexError` (each carries a span + reason)                                                         |
-| `literals.rs` | String escapes (`\n`, `\u{...}`, raw `r"..."`), numeric parsing (bin/hex/oct/dec, `_` separators) |
+`doc_scan.rs` is the odd one and deliberately separate: `/** … */` blocks are
+skipped by the lexer proper, and recovered here for [`axle_doc`](../../7-dev/axle_doc/)
+and for the LSP's hover. A doc comment is not a token, so it does not belong in
+the token stream — but it does belong to the position it was written at.
 
 ## Invariants
 
-- Every `SpannedToken` carries a `Span` with file_id + byte range
-- No panics on invalid input — always returns `LexError` with a span
-- `Token::Eof` is the final element of every successful tokenization
-- Comments (`//`, `/* */`) are skipped, not emitted
-
-## Dependencies
-
-L1: `axle_diagnostics` (Span / SourceId). External: `logos`.
-
-## Tests
-
-```bash
-cargo test -p axle_lexer
-```
-
-Covers all 80+ tokens, escape sequences, numeric edge cases, error recovery, span correctness. Performance target: ≥100K
-tokens/sec.
+- Every token carries a span with its file and byte range; a token with no
+  position is a diagnostic that cannot point anywhere.
+- **No panic on any input.** Malformed source produces a `LexError` with a span,
+  never an abort — the LSP lexes half-typed lines continuously.
+- `Token::Eof` terminates every successful tokenisation, so the parser's
+  lookahead never runs off the end.
+- Comments are skipped, not emitted.
 
 ## See also
 
-- `.claude/docs/overview/pipeline.md` — where the lexer sits in the pipeline
-- `crates/1-frontend/axle_parser/` — consumer of `Vec<SpannedToken>`
+- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md) — where the lexer sits
+- [`axle_parser`](../axle_parser/) — what consumes the stream

@@ -9,16 +9,16 @@ The outermost carrier. Lives for the whole `compile`. Holds:
 
 | Field | Role |
 |---|---|
-| `context: &'ctx Context` | LLVM inkwell context |
+| `context: &'ctx Context` | the kernel's LLVM context; `cg.types()` is the type family read off it |
 | `mcg: ModuleCg<'ctx>` | LLVM-resource bundle (see below) |
 | `hir: &'hir HirProgram` | borrowed input HIR |
 | `indices: axle_hir::TypeIndices<'hir>` | pre-computed type/ctor/base-chain indices, populated by `compile` after pass 2 |
 | `stdlib_meta: StdlibMetadata` | metadata used by `AbiResolver` to resolve internal roles to LLVM symbol names |
 | `state: EmitState<'ctx>` | per-function ephemeral state (see below); reset at the start of every `emit_body` via `reset_per_function_state` |
 
-`ProgramCodegen::abi()` returns an `AbiResolver` borrowing
-`stdlib_meta`. The `is_stdlib_handle`, `callee_may_throw`, and
-`declare_runtime_fn` helpers are the read paths exposed to
+`AbiResolver::new(&cg.stdlib_meta)` resolves an overridable `InternalRole`
+to its LLVM symbol. The `is_stdlib_handle`, `callee_may_throw`, and
+`declare_runtime` / `declare_shaped_fn` helpers are the read paths exposed to
 sub-emitters.
 
 ## `ModuleCg<'ctx>`
@@ -28,18 +28,18 @@ LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
 | Field | Role |
 |---|---|
 | `module` | the LLVM `Module<'ctx>` |
-| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / alloca plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::FnBuilder` over this builder (open-block-checked terminators, `PhiSeal` type-state for φ incomings, `alloca_in_entry` as the sole alloca path). An excursion elsewhere in the function (`alloca_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `tools/watchdogs/check_no_burst_builder.sh`. |
+| `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (open-block-checked terminators, `PhiSeal` type-state for φ incomings, `slot_in_entry` as the sole alloca path). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
-| `functions: Vec<FunctionValue<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
+| `functions: Vec<Function<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
-| `string_globals: Vec<Option<GlobalValue<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
-| `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path |
+| `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
+| `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
 | `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
-| `cstring_cache: HashMap<String, PointerValue<'ctx>>` | module-scoped C-string interning |
+| `cstring_cache: HashMap<String, Pointer<'ctx>>` | module-scoped C-string interning |
 | `tbaa: TbaaTree<'ctx>` | TBAA metadata cache (root / leaf / access-tag node identities) |
 
 The freeze invariant only protects the **index stability** of
-`FunctionId.0`, not the absence of `add_function` calls during pass 3
+`FunctionId.0`, not the absence of module-level declarations during pass 3
 — runtime externs and spawn thunks are added on demand and don't
 shift any caller's `FunctionId`.
 
@@ -86,14 +86,14 @@ Per-function bindings + class/method context.
   rather than keeping whichever came second: last-writer-wins would hand
   `current_local` the wrong `slot_class` with nothing red.
 - `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
-- `current_fn_arena_mark: Option<IntValue<'ctx>>` — the `axle_arena_mark`
+- `current_fn_arena_mark: Option<Int<'ctx>>` — the `axle_arena_mark`
   snapshot taken in this function's entry block, rewound to on every exit
   edge (`emit_arena_rewind_if_used`). Distinct from `LoopContext::arena_mark`,
   which is the per-loop-iteration mark.
 - `current_fn_is_program_entry: bool` — set from the HIR
   (`name == fn_name::MAIN`) so the unwind terminator doesn't depend on
   LLVM-side mangling.
-- `entry_block: Option<BasicBlock<'ctx>>` — dominance reference for
+- `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
 ### No per-function fact mirrors (CONV-004)
@@ -161,9 +161,9 @@ reset).
   break/continue past the try). `LoopContext` and `TryScope` snapshot
   its depth so each exit runs exactly the finallies above its own
   frame.
-- `owned_ffi_strings: Vec<PointerValue<'ctx>>` — allocas of locals sema
-  flagged `owns_ffi_string`; every function-exit path emits
-  `axle_string_free` against each. Kept outside `cleanup_stack` so the
+- `owned_ffi_strings: Vec<Addr<'ctx>>` — entry-block slots of locals sema
+  flagged `owns_ffi_string`; every function-exit path loads each with
+  `load_ptr_at`, emits `axle_string_free` against it and nulls the slot. Kept outside `cleanup_stack` so the
   try-scope depth math (`emit_cleanups_above_depth`) isn't perturbed —
   these are function-scoped, not block-scoped.
 - `lifetime_slots: Vec<LifetimeSlot<'ctx>>` — stack allocas
@@ -171,32 +171,55 @@ reset).
 
 ### `caches: BlockCaches<'ctx>`
 
-Per-block + per-function caches that mirror what mem2reg / GVN do at
--O1+. Per-block sub-caches rotate when the builder moves to a fresh
-basic block; the function-scoped cache rides on entry-block-defined
-values.
+Per-block + per-function caches that mirror what mem2reg / GVN do at -O2+. The
+shape lives in `ctx/block_cache_state.rs`, and **no invalidation point
+enumerates it**. Each field states its own scope in its type — `BlockScoped<_>`
+or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside
+those declarations, and `ctx/block_caches.rs`'s two entry points ask that set:
+`rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call`
+both halves.
 
-- `local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>` — per-BB.
-- `heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>` — per-BB.
-- `load_cache_block: Option<BasicBlock<'ctx>>` — current-BB marker
-  for invalidation.
-- `heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>` —
-  function-scoped (entry-BB defines).
-- `gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>` — GEP CSE.
-- `gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>` — GEP
-  store-forwarding.
-- `field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>` — per-block
+The failure a hand-kept list of caches invites is silent: a field added to the
+struct and forgotten in the list is a stale entry served into a
+dominator-disjoint block — a miscompile with no diagnostic. The single
+registration is **countable** instead: `ScopedCacheSet::live_entries` says how
+many entries are held, so a cache left out of it is still full after an
+invalidation and the test fails on a number. `ScopedCacheSet::registered` pins the other half — that
+the seeding in the tests fills exactly what the registration carries.
+
+- `local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>` — `Local` reads.
+- `heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>`.
+- `load_cache_block: Option<Block<'ctx>>` — current-BB marker for
+  invalidation. Not a cache, which is why it carries no scope wrapper.
+- `heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>` —
+  entry-BB defines, so it rides the whole function.
+- `llc_bytes: FnScoped<Option<Int<'ctx>>>` — the host cache-size query,
+  asked once per function.
+- `gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>` — GEP CSE.
+  The key is `{ base, index: GepIndex, elem_ty: LlvmTypeId, two_index, hint }`:
+  `GepIndex` separates a struct field ordinal from an SSA index, and `hint`
+  keeps a no-`inbounds` address from being served where the claim was made.
+- `gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` — GEP
+  store-forwarding, and the two recorders differ by what they invalidate. A
+  **store** may numerically alias every other SSA GEP, so `record_gep_value`
+  clears the map before inserting: after it, the cache holds exactly the one
+  entry that store wrote. A **load** invalidates nothing, so
+  `seed_gep_value_from_load` inserts beside whatever is already there.
+- `field_load_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` —
   `obj.field` read-forwarding (`cg.cached_field_load` / `seed_field_load`
   in `mem/field.rs`). Distinct from `gep_value_cache`: it stores the
   HIR-typed loaded value, not the storage-typed one.
-- `arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>` —
-  arithmetic CSE.
-- `cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>` — CSE
-  for single-operand casts (`sext` / `zext` / `trunc`).
-- `pending_local_stores: HashMap<u32, InstructionValue<'ctx>>` —
+- `arith_cache: BlockScoped<HashMap<ArithCacheKey, Value<'ctx>>>` —
+  arithmetic CSE, keyed on the operator's discriminant and the two operand
+  SSA identities.
+- `cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>` — CSE for
+  single-operand casts, keyed `{ op: CastOp, src: SsaId, dst_width }`.
+  `CastOp` names the cast (`SignExtend` / `ZeroExtend` / `Truncate`) rather
+  than a tag a call site could spell two ways.
+- `pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>` —
   recent store-to-local instruction, eraseable when no real load /
   alias-leaking call / block transition intervened.
-- `array_arg_spill_cache: HashMap<HirNodeId, PointerValue<'ctx>>` —
+- `array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>` —
   per-block cache of `expr::args::array_arg_pointer`'s non-lvalue
   spill (a computed static-array argument's entry alloca), keyed by
   the argument expression's `HirNodeId` (`cg.cached_array_arg_spill` /
@@ -209,23 +232,45 @@ values.
 
 ## Block-scoped cache invalidation
 
-The block-scoped caches must be cleared on each
-`position_at_end(new_bb)`. Otherwise cached reads would survive
-across a BB boundary that makes them invalid. `load_cache_block`
-tracks the current BB; block rotation flushes every per-block cache
-through the single entry point
-`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()`, which
-enumerates the per-block cache family in one place (guarded by the
-`rotate_clears_all_per_block_caches` test, so adding a new per-block
-cache means adding one line there — the flush can never drift from the
-membership).
+The block-scoped caches must be cleared whenever the builder moves to a new block.
+Otherwise cached reads would survive across a BB boundary that makes them
+invalid. `load_cache_block` tracks the current BB, and
+`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
+entry point — it asks `BlockCaches::scoped()`, so the membership is the
+wrappers' and not a list this function keeps.
 
-`ProgramCodegen::clear_local_load_cache` — the alias-leaking-call
-invalidation (`cg.clear_local_load_cache()` after a call that could
-`realloc` or write through an aliased pointer) — **delegates** to
-`rotate_for_new_block()` and then additionally clears the one
-function-scoped pointer cache (`heap_ptr_cache_fn`), the only entry
-that outlives a plain block change but is still suspect after a leak.
+`ProgramCodegen::clear_local_load_cache` — the alias-leaking-call invalidation
+(`cg.clear_local_load_cache()` after a call that could `realloc` or write
+through an aliased pointer) — reaches `clear_for_alias_leaking_call()`, which
+asks the same set for **both** scopes: a callee may have moved a buffer behind
+a pointer whose def dominates every later block, so even `heap_ptr_cache_fn`
+and `llc_bytes` go.
+
+### The two doors a cache is reached through
+
+Every accessor goes through `cache_api`'s `cached_in` / `record_in`, which
+rotate before the lookup or the insert. Omitting that rotation is not a compile
+error and not a failing test — it is a hit from a block that does not dominate
+this one, which is a value reused where it was never defined. One door is what
+keeps that from being a thing each accessor remembers.
+
+The accessors are split by what they hold, along the line
+`invalidate_loads_through_buffer` already draws: a write through a known buffer
+changes what memory holds, so the value caches go and the address ones stay.
+
+| module | holds |
+|---|---|
+| `ctx/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
+| `ctx/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
+| `ctx/cache_api_array_spill.rs` | the array-argument spill |
+
+Five accessors in the address half carry a body of their own and say why:
+`record_gep_value` invalidates every other entry (a store through one SSA GEP
+may alias another), `invalidate_all_gep_values` drops the whole forwarding pair
+on a `Field` / `Deref` write, `cached_heap_ptr` consults the fn-scoped cache
+*before* any rotation, since its entries dominate every block, and
+`record_heap_ptr_dominator_stable` / `invalidate_heap_ptr` write both scopes at
+once.
 
 ## Function return-type promotion — no whole-function clone
 

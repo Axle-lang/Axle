@@ -39,11 +39,10 @@ release and set `LLVM_SYS_211_PREFIX` to its extracted root. The LLVM 21
 Windows libraries are built against the static CRT (`/MT`), so the build needs
 a `+crt-static` rustflag.
 
-Two more pieces come from that release not bundling libxml2: a zero-byte
-`libxml2s.lib` stub for `llvm-config --system-libs`, and a **real** static
-libxml2 (`vcpkg install libxml2:x64-windows-static`) because the compiler links
-LLD in — which is what lets a compiled program need no `lld-link.exe` on the
-`PATH`. The full, reproducible Windows setup — including the
+No libxml2 is needed, even though that release names one: the build supplies
+the empty `libxml2s.lib` `llvm-config --system-libs` asks for, and the compiler
+links LLD with LLVM's no-libxml2 manifest merger. The full, reproducible
+Windows setup — including the
 `.cargo/config.toml` and the Windows SDK `-L native=` paths — is documented in
 [`SETUP-WINDOWS.md`](https://gitlab.com/axle-lang/axle/-/blob/main/SETUP-WINDOWS.md).
 

@@ -5,8 +5,9 @@
 //! [`crate::consts`] rather than spread across `runner.rs` and
 //! `profile.rs`.
 
-use crate::consts::{AXLE_SUBCMD_BUILD, FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT};
 use std::path::Path;
+
+use crate::consts::{AXLE_SUBCMD_BUILD, FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT};
 
 /// Build the argv vector for an `axle build` invocation.
 pub fn build_axle_build_command(
@@ -28,8 +29,9 @@ pub fn build_axle_build_command(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn axle_build_command_shape() {

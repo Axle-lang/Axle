@@ -16,17 +16,23 @@
 //! half (every `narrowChecked` sample narrows from an `i32`), which is why
 //! the unsigned half is pinned here rather than left to a program to notice.
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, GuardAbort, IntWindow, WindowGuardLabels};
 use axle_common::IntKind;
-use inkwell::context::Context;
+
+use super::i64_fn_fixture;
+use crate::bounds::{GuardAbort, SplitLabels, WindowGuardLabels};
+use crate::calls::{CallArgs, FnParams};
+use crate::compare::Signedness;
+use crate::ir::Context;
+use crate::widths::IntWindow;
 
 /// The names every guard below emits under.
 const LABELS: WindowGuardLabels<'static> = WindowGuardLabels {
     low_compare: "narrow.lo",
     high_compare: "narrow.hi",
-    abort_block: "narrow.panic",
-    ok_block: "narrow.ok",
+    split: SplitLabels {
+        abort_block: "narrow.panic",
+        ok_block: "narrow.ok",
+    },
     abort_call: "narrow.call",
 };
 
@@ -39,31 +45,32 @@ fn window(kind: IntKind) -> IntWindow {
 /// the module's IR text. The operand is the function's own parameter, so
 /// nothing folds and every compare the guard wanted is in the output.
 fn guarded_ir(src: IntKind, dst: IntKind) -> String {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, b, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &b);
+    let fb = b.ir();
     let value = f
-        .get_first_param()
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
-    let abort = module.add_function("trap", ctx.void_type().fn_type(&[], false), None);
+        .as_int()
+        .unwrap();
+    let abort = module.declare_function("trap", FnParams::new().fn_type_void(ctx.types()), None);
     fb.guard_int_window(
         value,
         window(src),
         window(dst),
-        src.is_signed(),
+        Signedness::from_signed(src.is_signed()),
         LABELS,
         GuardAbort {
             panic_fn: abort,
-            args: &[],
+            args: &CallArgs::new(),
         },
     )
     .expect("the entry block is open and inside a function");
     // The ok path is where the builder is left, and an open block is not
     // valid IR — terminate it so `print_to_string` is read off a module that
     // would also verify.
-    fb.ret(Some(&value)).expect("the ok block is open");
-    module.print_to_string().to_string()
+    fb.ret(Some(value.into())).expect("the ok block is open");
+    module.ir_text()
 }
 
 /// The compare instruction naming `label`, if the guard emitted one.

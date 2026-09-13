@@ -9,6 +9,7 @@
 //! composition.
 
 use super::*;
+use crate::relational;
 use crate::relational::{DiffKey, MaxBound};
 
 /// Set `hi − lo ≤ c` on a difference store.
@@ -658,7 +659,7 @@ fn prop_discharge_is_sound_over_every_small_two_edge_store() {
     for es in edge_sets(2) {
         let mut diffs = Dbc::new();
         for &(hi, lo, c) in &es {
-            crate::relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
+            relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
         }
         let intervals = Intervals::new();
         let s = Stores {
@@ -772,7 +773,7 @@ fn prop_discharge_is_sound_when_both_stores_carry_facts() {
     for es in edge_sets(1) {
         let mut diffs = Dbc::new();
         for &(hi, lo, c) in &es {
-            crate::relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
+            relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
         }
         for &(blo, bhi) in &shapes {
             for &(llo, lhi) in &shapes {
@@ -840,7 +841,7 @@ fn prop_discharge_never_weakens_when_a_store_gains_a_fact() {
     };
     let mut diffs = Dbc::new();
     for &(hi, lo, c) in &base_edges {
-        crate::relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
+        relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
     }
     let mut intervals = Intervals::new();
     ivl(&mut intervals, 1, 0, POS_INF);
@@ -860,7 +861,7 @@ fn prop_discharge_never_weakens_when_a_store_gains_a_fact() {
         }
         let mut more = diffs.clone();
         for &(hi, lo, c) in &extra {
-            crate::relational::tighten(&mut more, DiffKey::new(hi, lo), c);
+            relational::tighten(&mut more, DiffKey::new(hi, lo), c);
         }
         let after = discharge(
             &o,
@@ -904,7 +905,7 @@ fn prop_more_hops_only_ever_proves_more() {
         }
         let mut diffs = Dbc::new();
         for &(hi, lo, c) in &es {
-            crate::relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
+            relational::tighten(&mut diffs, DiffKey::new(hi, lo), c);
         }
         let s = Stores {
             intervals: &intervals,

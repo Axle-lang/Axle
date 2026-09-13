@@ -10,8 +10,9 @@
 //! Read on the **raw** module. Even `-O1` runs `simplifycfg`, and the whole point
 //! is what codegen emitted from the ownership stamp, not what survives.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 /// A producer whose result nothing binds — `acc + I64::toString(j).length`.
 ///

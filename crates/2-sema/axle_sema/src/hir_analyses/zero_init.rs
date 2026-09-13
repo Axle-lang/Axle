@@ -17,11 +17,10 @@
 //! constructor. Exit invariant: `requires_zero_init` holds an entry for
 //! every class type; codegen treats an absent key as `true` (conservative).
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
 use std::collections::HashMap;
 
-use axle_hir::{HirProgram, TypeId, TypeIndices, ZeroInitPolicy};
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{HirProgram, Reason, TypeId, TypeIndices, ZeroInitPolicy};
 
 /// Stamp `requires_zero_init` for every class type in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -103,7 +102,7 @@ fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef};
+    use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, ParamId};
 
     fn class(name: &str) -> HirTypeDef {
         HirTypeDef::Class {
@@ -136,7 +135,7 @@ mod tests {
             name: "Full::__ctor".into(),
             kind: HirFunctionKind::Constructor {
                 class: ty,
-                self_param: axle_hir::ParamId::new(0),
+                self_param: ParamId::new(0),
             },
             ctor_inits_all: true,
             ..Default::default()
@@ -153,7 +152,7 @@ mod tests {
             name: "Partial::__ctor".into(),
             kind: HirFunctionKind::Constructor {
                 class: ty,
-                self_param: axle_hir::ParamId::new(0),
+                self_param: ParamId::new(0),
             },
             ctor_inits_all: false,
             ..Default::default()
@@ -175,7 +174,7 @@ mod tests {
             name: "Full::__ctor".into(),
             kind: HirFunctionKind::Constructor {
                 class: full,
-                self_param: axle_hir::ParamId::new(0),
+                self_param: ParamId::new(0),
             },
             ctor_inits_all: true,
             ..Default::default()

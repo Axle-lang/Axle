@@ -1,98 +1,62 @@
 # axle_lsp
 
-**Layer L4** — Language Server Protocol implementation.
+The language server: a long-running process speaking LSP over stdio, backed by
+the same `axle_sema` the compiler runs.
 
-Long-running process speaking LSP over stdio. Drives `axle_sema`
-through `AnalyzeOptions::for_lsp()` (the `inline_trivial` transform
-disabled so hover / signature-help / goto-def land on the user's
-source bytes).
+## What it does not do
 
-## Public surface
+**No type, scope, overload or ownership logic lives here.** Every answer the
+server gives originates upstream, in sema, and the LSP renders it. That is the
+whole design: an editor that disagrees with the compiler about what a name means
+is worse than an editor with no features, and a second implementation is how the
+two come to disagree.
 
-Library exports `AxleLanguageServer::new(client)` (`server.rs`).
-Binary: `axle-lsp` (`src/bin/axle-lsp.rs`). Configure your editor
-to launch the binary as the LSP server for `.axle` files.
+One deliberate difference: sema runs under `AnalyzeOptions::for_lsp()`, which
+turns the `inline_trivial` transform **off**. Inlining rewrites a body so an
+identifier no longer sits where the user typed it, and hover, goto-definition
+and signature help all resolve by position. Removing that toggle breaks hover on
+every inlined identifier, which is why it is listed among the repository's
+cross-cutting tripwires.
 
 ## Capabilities
 
-Status legend : ✓ implemented, ◐ partial, ☐ planned.
+[`.claude/docs/lsp/capabilities.md`](../../../.claude/docs/lsp/capabilities.md)
+holds the matrix, request by request, with what each is wired to and what is
+deliberately not planned. It is the only copy: a second table here would be a
+second thing to keep true, and the one that was here had drifted into calling
+implemented features "planned".
 
-| Feature                           | Status                                                            | File                   |
-|-----------------------------------|-------------------------------------------------------------------|------------------------|
-| Diagnostics (push)                | ✓                                                                 | `diagnostics.rs`       |
-| Hover                             | ◐ (no doc comments)                                               | `hover.rs`             |
-| Goto definition                   | ◐ (no cross-file)                                                 | `goto.rs`              |
-| Find references                   | ◐ (locals / params / free fns)                                    | `references.rs`        |
-| Rename                            | ◐ (locals / params / free fns ; methods / fields / types refused) | `rename.rs`            |
-| Prepare rename                    | ☐ stub returns None                                               | `rename.rs`            |
-| Document symbols                  | ✓                                                                 | `document_symbols.rs`  |
-| Workspace symbols                 | ◐ (open documents only)                                           | `workspace_symbols.rs` |
-| Completion                        | ✓ context-aware (`.` / `::` / `use` / `:` / `new` / bare)         | `completion/`        |
-| Signature help                    | ◐ (active_parameter index always points at last arg)              | `signature_help/`    |
-| Code actions                      | ◐ (E0002 only)                                                    | `code_actions.rs`      |
-| Semantic tokens (full)            | ✓ 14 token types, per-identifier scoping                          | `semantic_tokens/`   |
-| Semantic tokens (delta / range)   | ☐                                                                 | —                      |
-| Inlay hints                       | ◐ (let-type only)                                                 | `inlay_hints.rs`       |
-| Type / impl / declaration         | ☐                                                                 | —                      |
-| Document highlight                | ☐                                                                 | —                      |
-| Folding / selection range         | ☐                                                                 | —                      |
-| Call / type hierarchy             | ☐                                                                 | —                      |
-| Formatting                        | ☐ (no formatter)                                                  | —                      |
-| `workspace/didChangeWatchedFiles` | ☐                                                                 | —                      |
+What the server advertises is `capabilities.rs`, and that file is the answer to
+"is X on?" — the matrix explains *why*.
 
-Full matrix with rationale in
-[`.claude/docs/lsp/capabilities.md`](../../../.claude/docs/lsp/capabilities.md).
+## What is here
 
-## Module map
+`bin/axle-lsp.rs` is the stdio entry point and `server.rs` the dispatch.
+`document.rs` holds per-file state — a rope, the current analysis, and the last
+one that succeeded — and `analysis.rs` drives sema and caches the result.
+`conversions.rs` is the one place a `Span` becomes an LSP `Range`.
 
-| File                   | Role                                                                  |
-|------------------------|-----------------------------------------------------------------------|
-| `bin/axle-lsp.rs`      | Binary entrypoint (stdio JSON-RPC)                                    |
-| `server.rs`            | LSP dispatch + capabilities advertisement                             |
-| `document.rs`          | Per-file state (rope + `AnalysisReport` + `last_good_analysis`)       |
-| `analysis.rs`          | Sema invocation in LSP mode + result caching                          |
-| `conversions.rs`       | `axle_diagnostics::Span` ↔ LSP `Range`                                |
-| `diagnostics.rs`       | `SemanticError` / `ParseError` / `LexError` → `lsp_types::Diagnostic` |
-| `hover.rs`             | Type + kind rendering                                                 |
-| `goto.rs`              | `textDocument/definition`                                             |
-| `references.rs`        | `textDocument/references`                                             |
-| `rename.rs`            | `rename` + `prepareRename`                                            |
-| `completion/`        | Contextual completion dispatch                                        |
-| `signature_help/`    | Enclosing-call resolution + signature rendering                       |
-| `code_actions.rs`      | Diagnostic-driven quick-fixes                                         |
-| `document_symbols.rs`  | Outline tree from `HirTypeDef.span` + per-child spans                 |
-| `workspace_symbols.rs` | Cross-document substring match                                        |
-| `semantic_tokens/`   | HIR → LSP token deltas (callee_span / name_span based)                |
-| `inlay_hints.rs`       | Inferred types on `let`                                               |
-| `stdlib.rs`            | Stdlib metadata loader (OnceLock + bincode)                           |
-| `logging.rs`           | tracing subscriber → stderr                                           |
+Everything else is one module per request family: hover and its doc-comment
+rendering, goto and the type/declaration navigations, references, rename,
+completion, signature help, code actions and code lenses, document and workspace
+symbols, semantic tokens, inlay hints, folding and selection ranges, document
+highlight, document links, and the call and type hierarchies. `stdlib.rs` loads
+the metadata blob once, `logging.rs` sends tracing to stderr.
 
 ## Invariants
 
-- **stdout is reserved for LSP frames.** All logging goes to stderr.
-- **Sema is the source of truth.** No type / scope / overload /
-  ownership logic in the LSP — every decision originates upstream.
-- **Identifier spans.** Per-identifier handlers (semantic tokens,
-  goto-def) use `HirCallExpr.callee_span` /
-  `HirStructInit.name_span` / `HirTypeDef.span`, never the
-  whole-expression `expr.span`. See
-  [`.claude/docs/lsp/identifier-spans.md`](../../../.claude/docs/lsp/identifier-spans.md).
-- **Crashes are non-fatal.** Each handler runs under
-  `panic::catch_unwind`; on panic the request returns its fallback
-  value and the server keeps serving.
-
-## Dependencies
-
-L1–L3 : `axle_common`, `axle_diagnostics`, `axle_ast`, `axle_hir`,
-`axle_lexer`, `axle_parser`, `axle_project` (project discovery +
-import resolution, shared with the CLI), `axle_sema`, `axle_stdlib`
-(prelude + symbol lookup). No direct dep on `axle_codegen` or
-`axle_runtime` — the LSP never lowers to LLVM.
-
-External : `tower-lsp`, `tokio`, `dashmap` (concurrent document
-cache), `ropey` (rope-backed text), `tracing` +
-`tracing-subscriber` (stderr logging), `bincode` (stdlib metadata
-load).
+- **stdout carries LSP frames and nothing else.** Every log line goes to stderr;
+  one stray `println!` desynchronises the protocol and the editor goes silent.
+- **Identifier spans, not expression spans.** A per-identifier handler reads
+  `HirCallExpr.callee_span`, `HirStructInit.name_span` or `HirTypeDef.span` —
+  never the enclosing `expr.span`, which would highlight and rename the whole
+  expression. See [`.claude/docs/lsp/identifier-spans.md`](../../../.claude/docs/lsp/identifier-spans.md).
+- **A crash is non-fatal.** Each handler runs under `panic::catch_unwind`; a
+  panic returns that request's fallback and the server keeps serving. An editor
+  whose language server dies on one malformed buffer is an editor with no
+  language server for the rest of the session.
+- **No `axle_codegen`, no `axle_runtime`.** The LSP never lowers to LLVM, and
+  the dependency graph is what keeps it that way.
 
 ## Run
 
@@ -102,9 +66,6 @@ cargo run -p axle_lsp --bin axle-lsp
 
 ## See also
 
-- [`.claude/docs/lsp/`](../../../.claude/docs/lsp/) — protocol-level
-  documentation (capabilities, semantic tokens, completion,
-  identifier spans, VS Code extension)
-- [`.claude/docs/sema/pipeline/config.md`](../../../.claude/docs/sema/pipeline/config.md)
-  — the `AnalyzeOptions::for_lsp` preset
-- [`editors/vscode/`](../../../editors/vscode/) — reference client
+- [`.claude/docs/lsp/`](../../../.claude/docs/lsp/) — capabilities, semantic tokens, completion, identifier spans, the VS Code extension
+- [`.claude/docs/sema/pipeline/config.md`](../../../.claude/docs/sema/pipeline/config.md) — the `for_lsp` preset and what each toggle costs
+- [`editors/vscode/`](../../../editors/vscode/) — the reference client

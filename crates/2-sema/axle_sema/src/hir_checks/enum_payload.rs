@@ -17,8 +17,10 @@
 //! payload written below it. A type-level rule that depends on where the
 //! author put the declaration is not a rule. Here the program is whole.
 
-use crate::error::SemanticError;
 use axle_hir::{HirProgram, HirTypeDef};
+
+use crate::error::SemanticError;
+use crate::pretty;
 
 /// Reject every variant payload the enum lowering has no teardown for.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -29,7 +31,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         for variant in variants {
             for ty in &variant.fields {
                 if !program.is_supported_enum_payload(ty) {
-                    let pretty = crate::pretty::pretty_type(&program.types, ty);
+                    let pretty = pretty::pretty_type(&program.types, ty);
                     errors.push(SemanticError::enum_payload_unsupported(
                         name,
                         &variant.name,

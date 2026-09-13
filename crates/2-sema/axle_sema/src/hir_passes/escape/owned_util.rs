@@ -6,8 +6,9 @@
 //! Kept apart from either pass so the two read the same facts and cannot
 //! drift.
 
-use axle_hir::{Finalization, HirProgram, HirType, HirTypeDef, TypeId};
 use std::collections::{HashMap, HashSet};
+
+use axle_hir::{Finalization, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// A `HeapOwned<class>` field's class id (`None` for a POD / buffer /
 /// shared / borrow field). Mirrors `arena::frame_util::is_heap_owned_object`.

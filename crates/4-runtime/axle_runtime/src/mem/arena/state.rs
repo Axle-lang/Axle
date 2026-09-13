@@ -22,13 +22,12 @@
 //! [`teardown`], never by a thread-local destructor — see
 //! [`crate::lazy_slot`] for what such a destructor costs at link time.
 
-use std::alloc::Layout;
-
 /// Carried by [`ArenaBorrowGuard`]'s counter, which is a debug-build guard —
 /// so the import wears the same `cfg` the counter does, or a release build
 /// warns on an import nothing reaches.
 #[cfg(debug_assertions)]
 use core::cell::Cell;
+use std::alloc::Layout;
 
 use super::chunk::ArenaChunk;
 use crate::lazy_slot::LazySlot;
@@ -173,9 +172,11 @@ impl Drop for ArenaBorrowGuard {
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicU32, Ordering};
+    use std::thread;
+
     use super::teardown;
     use crate::arena::{axle_arena_finalizers_len, axle_arena_push_finalizer};
-    use core::sync::atomic::{AtomicU32, Ordering};
 
     /// Raised by [`record`], so a test can tell a finalizer that ran from one
     /// that was dropped with the list holding it.
@@ -198,7 +199,7 @@ mod tests {
     /// next on it.
     #[test]
     fn test_teardown_runs_the_finalizers_the_thread_still_holds() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             RAN.store(0, Ordering::Relaxed);
             let mut object = 0u8;
             axle_arena_push_finalizer(&mut object, record);

@@ -11,10 +11,12 @@
 //! [`crate::universe::Namespace`] enumerates, and everything else is left
 //! alone. The value of the gate is that its silence means something.
 
+use std::sync::OnceLock;
+
+use regex::Regex;
+
 use crate::report::{Finding, Rule};
 use crate::Scan;
-use regex::Regex;
-use std::sync::OnceLock;
 
 pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut findings = Vec::new();
@@ -55,15 +57,22 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
 /// Does the match at `[start, end)` span a whole word of `span`?
 ///
 /// Both edges matter, and each is a shape the patterns match mid-word. The
-/// trailing edge: `v.shuffle(...)` contains `v.sh`, which has a watchdog's
+/// trailing edge: `v.shuffle(...)` contains `v.sh`, which has a script's
 /// exact spelling. The leading edge: an `E0\d{3}` run is found anywhere in a
 /// longer word, so a spelling that merely ends in one would be scored as an
 /// error code. A token is a claim only when nothing word-like touches it on
 /// either side.
+///
+/// A hyphen is word-like here, and it is the third shape: `tools/build-libs.sh`
+/// ends in `libs.sh`, which has a script's exact spelling and is a fragment
+/// of a file name rather than a name. A `/` before it would mean a path a page
+/// is citing, which is the claim [`crate::checks::paths`] verifies; a `-`
+/// before it means the token is half of a word, and half of a word claims
+/// nothing.
 fn is_whole_word(span: &str, start: usize, end: usize) -> bool {
     let before = span[..start].chars().next_back();
     let after = span[end..].chars().next();
-    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     !before.is_some_and(word) && !after.is_some_and(word)
 }
 
@@ -76,4 +85,60 @@ fn token_re() -> &'static Regex {
         Regex::new(r"CONV-\d{3}|E0\d{3}|[a-z0-9_]+\.sh|[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z0-9_]+)+")
             .expect("the pattern is a compile-time literal of this crate")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_whole_word, token_re};
+
+    /// Every token the scanner would score inside `span`, in order.
+    fn claims(span: &str) -> Vec<&str> {
+        token_re()
+            .find_iter(span)
+            .filter(|m| is_whole_word(span, m.start(), m.end()))
+            .map(|m| m.as_str())
+            .collect()
+    }
+
+    /// A watchdog cited by its path is still a claim about a watchdog: the
+    /// `/` before it separates the directory from the name.
+    #[test]
+    fn test_a_watchdog_cited_by_its_path_is_a_claim() {
+        assert_eq!(
+            claims("tools/watchdogs/check_file_lengths.sh"),
+            vec!["check_file_lengths.sh"]
+        );
+    }
+
+    /// A hyphen makes the tail half of a word, so it claims nothing.
+    ///
+    /// `tools/build-libs.sh` ends in a tail that spells a script exactly.
+    /// Scored, it reports a gate that does not exist for a file that does —
+    /// the false positive that kept `.claude/rules/CONVENTIONS.md`, the one
+    /// file where an invented gate name matters, out of the scanned tree.
+    #[test]
+    fn test_a_hyphenated_script_name_yields_no_watchdog_claim() {
+        assert!(claims("tools/build-libs.sh").is_empty());
+        assert!(claims("build-libs.sh").is_empty());
+    }
+
+    /// The two edges the hyphen rule must not cost: a bare name and a name
+    /// after a directory both stay claims.
+    #[test]
+    fn test_an_underscored_script_name_is_still_a_claim() {
+        assert_eq!(claims("check_layers.sh"), vec!["check_layers.sh"]);
+    }
+
+    /// A hyphen does not swallow the shapes that carry one of their own.
+    #[test]
+    fn test_a_conv_id_is_a_claim_despite_its_own_hyphen() {
+        assert_eq!(claims("CONV-035"), vec!["CONV-035"]);
+        assert_eq!(claims("E0501"), vec!["E0501"]);
+    }
+
+    /// The trailing edge the doc names: a method call is not a watchdog.
+    #[test]
+    fn test_a_method_call_ending_in_sh_is_not_a_claim() {
+        assert!(!claims("v.shuffle(seed)").contains(&"v.sh"));
+    }
 }

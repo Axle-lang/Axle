@@ -2,6 +2,9 @@
 //! in-process `call_tool` entry (the stdio transport is a thin wrapper
 //! over it). Each tool covers a happy path and at least one failure.
 
+use std::collections::HashSet;
+use std::{env, fs};
+
 use serde_json::{json, Value};
 
 /// A minimal valid program: prints a line, `void` main promotes to exit 0.
@@ -948,7 +951,7 @@ fn test_why_summary_spans_several_passes() {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let passes: std::collections::HashSet<&str> = rows
+    let passes: HashSet<&str> = rows
         .iter()
         .filter_map(|row| row.pointer("/pass").and_then(Value::as_str))
         .collect();
@@ -1570,10 +1573,10 @@ fn test_why_reports_the_value_range_engine_separately_from_the_relational_one() 
 /// gets a compile of the empty string and a diagnostic about the wrong thing.
 #[test]
 fn test_trace_accepts_a_file_input_like_every_other_tool() {
-    let dir = std::env::temp_dir().join("axle_mcp_trace_input");
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = env::temp_dir().join("axle_mcp_trace_input");
+    let _ = fs::create_dir_all(&dir);
     let path = dir.join("traced.axle");
-    std::fs::write(&path, elidable()).expect("fixture written");
+    fs::write(&path, elidable()).expect("fixture written");
 
     let r = axle_mcp::call_tool(
         "axle_trace",
@@ -1589,7 +1592,7 @@ fn test_trace_accepts_a_file_input_like_every_other_tool() {
         rows.len() > 20,
         "the pipeline must be the real one, not a compile of nothing: {r}"
     );
-    let _ = std::fs::remove_file(&path);
+    let _ = fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------

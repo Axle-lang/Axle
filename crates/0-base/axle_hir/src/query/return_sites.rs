@@ -99,9 +99,10 @@ fn explicit_return_nodes(f: &HirFunction) -> Vec<HirNodeId> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::{HirBlock, HirExpr, HirExprKind, HirIfStmt, HirType};
-    use axle_diagnostics::Span;
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)

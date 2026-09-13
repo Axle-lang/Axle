@@ -1,11 +1,12 @@
 //! Pass 2 — stamp the precomputed `nonneg` set onto every
 //! `HirIndexExpr`, `HirLValue::Index`, and `HirRangeBinary` payload.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLValue, IndexSignedness, LocalId, RangeSignedness,
 };
-use std::collections::HashSet;
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
@@ -79,9 +80,10 @@ fn idx_is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirRangeBinary, HirType, ParamId};
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

@@ -26,12 +26,13 @@
 //! call sites instead is how `obj?.field` once reached a field it could not
 //! see: there was one more site than anyone had counted.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{LowerCtx, Sight};
-use crate::hir_builder::module_key::ModuleKey;
 use axle_ast::Visibility;
 use axle_diagnostics::Span;
 use axle_hir::{HirType, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{LowerCtx, Sight};
+use crate::hir_builder::module_key::ModuleKey;
 
 /// The declaration form a member was written in — which is what decides the
 /// scope an *absent* marker names.
@@ -185,9 +186,11 @@ pub(crate) fn check_method_visible(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::SourceId;
     use axle_hir::{CrateId, TypeId};
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     /// A sight naming `owner`, declared in `module`, at `rung`.
     fn sight(rung: Visibility, module: ModuleKey, owner: Option<TypeId>) -> Sight {
@@ -224,7 +227,7 @@ mod tests {
     /// does in a compilation.
     fn ctx_with_a_class() -> (LowerCtx, TypeId) {
         let mut ctx = LowerCtx::new();
-        let id = ctx.program.push_type(axle_hir::HirTypeDef::Class {
+        let id = ctx.program.push_type(HirTypeDef::Class {
             name: "Counter".into(),
             base: None,
             traits: Vec::new(),
@@ -234,7 +237,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
             facts: Default::default(),
-            span: axle_diagnostics::Span::dummy(),
+            span: Span::dummy(),
         });
         (ctx, id)
     }
@@ -400,17 +403,17 @@ mod tests {
     fn test_check_method_visible_reports_the_refusal_once() {
         let (mut ctx, owner) = ctx_with_a_class();
         let s = sight(Visibility::Private, ModuleKey::default(), Some(owner));
-        let ok = check_method_visible(&mut ctx, "inc", s, axle_diagnostics::Span::dummy());
+        let ok = check_method_visible(&mut ctx, "inc", s, Span::dummy());
         assert!(!ok);
         assert_eq!(ctx.errors.len(), 1, "one refusal, one diagnostic");
-        assert_eq!(ctx.errors[0].code, crate::error::ErrorCode::E0004);
+        assert_eq!(ctx.errors[0].code, ErrorCode::E0004);
     }
 
     #[test]
     fn test_check_method_visible_stays_silent_when_reachable() {
         let (mut ctx, owner) = ctx_with_a_class();
         let s = sight(Visibility::Public, ModuleKey::default(), Some(owner));
-        let ok = check_method_visible(&mut ctx, "value", s, axle_diagnostics::Span::dummy());
+        let ok = check_method_visible(&mut ctx, "value", s, Span::dummy());
         assert!(ok);
         assert!(ctx.errors.is_empty());
     }

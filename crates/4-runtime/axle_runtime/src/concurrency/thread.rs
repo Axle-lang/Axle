@@ -34,11 +34,6 @@
 //! [`crate::os_thread::JoinHandle::join`] answers `Err(Panicked)` and
 //! `axle_thread_await` raises it as an `IllegalStateException` at the join.
 
-use crate::os_thread::JoinHandle;
-use crate::task_table::ThreadOutcome;
-use crate::{halt, os_thread};
-use std::sync::atomic::{AtomicI64, Ordering};
-
 /// The single-threaded latch lives in [`crate::spawn_latch`]; the stdlib
 /// reads it through this module, so the names resolve here unchanged.
 pub use crate::spawn_latch::{
@@ -47,6 +42,15 @@ pub use crate::spawn_latch::{
 /// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
 /// continue to resolve `crate::thread::TaskEntry` without change.
 pub(crate) use crate::task_table::TaskEntry;
+
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use axle_common::lang::exception_name;
+
+use crate::lazy_slot::LazySlot;
+use crate::os_thread::JoinHandle;
+use crate::task_table::{TaskTable, ThreadOutcome};
+use crate::{coro_scheduler, exception, halt, marshal, os_thread, thread_teardown};
 
 /// What a debugger and a profiler show for a thread a user program
 /// `spawn`ed. One name for all of them: they run whatever the program
@@ -74,8 +78,8 @@ thread_local! {
     /// destructor, and a thread-local that must be dropped costs every
     /// binary its floor (see [`crate::lazy_slot`]). [`teardown`] releases
     /// it at the end of the thread body.
-    static TASKS: crate::lazy_slot::LazySlot<crate::task_table::TaskTable> =
-        const { crate::lazy_slot::LazySlot::new() };
+    static TASKS: LazySlot<TaskTable> =
+        const { LazySlot::new() };
 }
 
 /// Release this thread's task table. Called by
@@ -109,10 +113,8 @@ static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 /// So each caller names the answer it gives with no table, and the direction
 /// each one runs is written at the call site. A caller that only *files*
 /// something uses [`file_into_tasks`], which carries that reasoning once.
-pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) -> Option<R> {
-    TASKS
-        .try_with(|slot| slot.with(crate::task_table::TaskTable::default, f))
-        .ok()
+pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut TaskTable) -> R) -> Option<R> {
+    TASKS.try_with(|slot| slot.with(TaskTable::default, f)).ok()
 }
 
 /// File `f`'s effect into this thread's task table, or drop it.
@@ -125,7 +127,7 @@ pub(crate) fn with_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) ->
 /// its own, which makes the loss a leak and never a double free.
 ///
 /// A caller that must *observe* the miss uses [`with_tasks`] directly.
-pub(crate) fn file_into_tasks<R>(f: impl FnOnce(&mut crate::task_table::TaskTable) -> R) {
+pub(crate) fn file_into_tasks<R>(f: impl FnOnce(&mut TaskTable) -> R) {
     let _unfiled = with_tasks(f);
 }
 
@@ -201,7 +203,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         // it is still readable — into a `Send` `StashedException` the joiner
         // re-stashes. Without this channel the throw is lost (the awaiter's
         // `catch` never fires).
-        let exception = crate::coro_scheduler::capture_pending();
+        let exception = coro_scheduler::capture_pending();
         // Everything this worker cached per-thread is returned here, at
         // the last point the thread still exists. The alternative is a
         // destructor on each thread-local, and a thread-local with drop
@@ -211,7 +213,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         // link time (`.claude/roadmap/perf.md` §6.9). The runtime creates this
         // thread, so it has a point of its own to free at; the main
         // thread needs none, since process exit reclaims the same memory.
-        crate::thread_teardown::run();
+        thread_teardown::run();
         (result, exception)
     });
     let Some(jh) = spawned else {
@@ -228,8 +230,8 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         // here, and `axle_spawn_args_free` needs it — so the choice is a leak
         // of one args block on a path the process is already failing on,
         // against a free of the wrong length. The leak is the safe direction.
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
+        marshal::raise(
+            exception_name::ILLEGAL_STATE,
             "axle_thread_spawn: the operating system refused to create a thread",
         );
         return 0;
@@ -301,14 +303,14 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
     let jh = match consumed {
         Consumed::Join(j) => j,
         Consumed::WrongVerb => {
-            crate::marshal::raise(
+            marshal::raise(
                 exception_class_name::ILLEGAL_STATE,
                 "axle_thread_await: handle is an async Future — use `await`, not `.join()`",
             );
             return 0;
         }
         Consumed::Unknown => {
-            crate::marshal::raise(
+            marshal::raise(
                 exception_class_name::ILLEGAL_STATE,
                 "axle_thread_await: unknown or already-joined handle",
             );
@@ -327,8 +329,8 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
                 // enclosing `catch`.
                 unsafe {
                     match &exc.native_message {
-                        Some(bytes) => crate::exception::restash_native(bytes, exc.class_id),
-                        None => crate::exception::__axle_throw(exc.ptr, exc.class_id),
+                        Some(bytes) => exception::restash_native(bytes, exc.class_id),
+                        None => exception::__axle_throw(exc.ptr, exc.class_id),
                     }
                 }
                 return 0;
@@ -336,7 +338,7 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
             value
         }
         Err(_) => {
-            crate::marshal::raise(
+            marshal::raise(
                 exception_class_name::ILLEGAL_STATE,
                 "axle_thread_await: spawned thread panicked",
             );
@@ -347,6 +349,8 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
     use crate::spawn_args::{axle_spawn_args_alloc, axle_spawn_args_free};
 
@@ -363,8 +367,8 @@ mod tests {
     #[test]
     fn spawn_returns_monotonically_increasing_handles() {
         unsafe {
-            let h1 = axle_thread_spawn(returns_42, std::ptr::null_mut());
-            let h2 = axle_thread_spawn(returns_42, std::ptr::null_mut());
+            let h1 = axle_thread_spawn(returns_42, ptr::null_mut());
+            let h2 = axle_thread_spawn(returns_42, ptr::null_mut());
             assert!(h2 > h1, "{} should be > {}", h2, h1);
             axle_thread_await(h1);
             axle_thread_await(h2);
@@ -374,7 +378,7 @@ mod tests {
     #[test]
     fn await_retrieves_return_value() {
         unsafe {
-            let h = axle_thread_spawn(returns_42, std::ptr::null_mut());
+            let h = axle_thread_spawn(returns_42, ptr::null_mut());
             assert_eq!(axle_thread_await(h), 42);
         }
     }
@@ -395,7 +399,7 @@ mod tests {
     fn many_concurrent_tasks_all_resolve() {
         unsafe {
             let handles: Vec<i64> = (0..32)
-                .map(|_| axle_thread_spawn(returns_42, std::ptr::null_mut()))
+                .map(|_| axle_thread_spawn(returns_42, ptr::null_mut()))
                 .collect();
             let mut sum = 0i64;
             for h in handles {

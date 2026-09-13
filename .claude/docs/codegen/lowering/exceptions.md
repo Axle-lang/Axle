@@ -6,8 +6,8 @@
 ## Why polling
 
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` + MSVC SEH
-funclets. `inkwell` doesn't yet expose `build_catch_pad` /
-`build_catch_switch` / `build_cleanup_pad`. The polling MVP is
+funclets. The kernel opens no door onto a catch pad, a catch switch or a
+cleanup pad. The polling MVP is
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
@@ -20,7 +20,7 @@ them as string literals.
 
 | Constant | Symbol | Role |
 |---|---|---|
-| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::AXLE_THROW = "axle_throw"` is an `AbiResolver` alias that maps to this symbol — not a separate runtime façade. |
+| `symbol::THROW` | `__axle_throw` | The single throw entry point: stashes `(ptr, class_id)` into the thread-local slot and returns normally. `fn_name::THROW = "throw"` is the ABI key `abi::resolve_symbol` maps to this symbol (and `InternalRole::Throw` its overridable role) — not a separate runtime façade. |
 | `symbol::NATIVE_THROW` | `axle_native_throw` | Pure `(class_name_ptr, message_ptr)` shape — called from `#[axle_native]` Rust code; the runtime resolves `class_name → class_id` and hands off to `__axle_throw`. |
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
@@ -346,8 +346,13 @@ class id from the Rust side.
 
 ## Sharing an unwind epilogue — the three constraints
 
-`post_call_check.rs` mints two fresh blocks per instrumented call and fills the
-unwind one in place, so two sites discharging the same thing carry two copies.
+`post_call_check.rs` takes the kernel's `guard_split` — two blocks, the branch,
+and the builder left inside the cold one — and fills the unwind arm in place,
+so two sites discharging the same thing carry two copies. It is `guard_split`
+rather than a `CondGuard` because the arm is anything but one call and its
+terminator is the unwind edge, not a rejoin; a `None` from the split is a
+condition folded to a constant, which cannot happen here because it is a
+runtime call's return, and is refused (`msg::POST_CALL_GUARD_FOLDED`).
 Factoring them is possible, and three constraints govern it — each verified in
 the code, none negotiable:
 

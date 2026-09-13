@@ -8,14 +8,20 @@
 //! The pipeline runs start-to-finish on every call — there is no
 //! incremental cache — which is fast enough for files under ~1 kLOC.
 
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use axle_ast::Program;
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::HirProgram;
+
 use axle_lexer::{tokenize_recovering, LexError};
 use axle_parser::ParseError;
 use axle_project::ProjectModel;
-use axle_sema::SemanticError;
-use std::path::{Path, PathBuf};
+use axle_sema::{AnalyzeOptions, SemanticError};
+
+use crate::stdlib;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug, Clone)]
@@ -64,8 +70,8 @@ pub fn analyze_once(source: &str, path: &str) -> AnalysisReport {
     let (tokens, lex_errors) = tokenize_recovering(source, source_id);
     let (program, parse_errors) = axle_parser::parse_recovering(tokens);
 
-    let stdlib = crate::stdlib::stdlib();
-    let opts = axle_sema::AnalyzeOptions::for_lsp(stdlib);
+    let stdlib = stdlib::stdlib();
+    let opts = AnalyzeOptions::for_lsp(stdlib);
     // Recovering lowering: keep the (partial) HIR even when the file has
     // semantic errors, so hover / go-to-definition / completion still work
     // mid-edit. Diagnostics are carried separately in `semantic_errors`.
@@ -98,11 +104,11 @@ use axle_project::canon;
 /// recovered declarations and the merged program always reaches sema.
 pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -> AnalysisReport {
     let active_canon = canon(active);
-    let read = |p: &Path| -> std::io::Result<String> {
+    let read = |p: &Path| -> io::Result<String> {
         if canon(p) == active_canon {
             Ok(active_text.to_string())
         } else {
-            std::fs::read_to_string(p)
+            fs::read_to_string(p)
         }
     };
     let extra = [active.to_path_buf()];
@@ -141,9 +147,9 @@ pub fn analyze_project(model: &ProjectModel, active: &Path, active_text: &str) -
 
     // The merged program spans several files, so it has no single source
     // range; sema reads per-declaration spans, never `Program.span`.
-    let program = axle_ast::Program::new(declarations, Span::new(0, 0));
-    let stdlib = crate::stdlib::stdlib();
-    let opts = axle_sema::AnalyzeOptions::for_lsp(stdlib);
+    let program = Program::new(declarations, Span::new(0, 0));
+    let stdlib = stdlib::stdlib();
+    let opts = AnalyzeOptions::for_lsp(stdlib);
     // Recovering lowering — see `analyze_once`: keep the HIR even on
     // semantic errors so IDE queries work across the whole compilation unit
     // while it's mid-edit.

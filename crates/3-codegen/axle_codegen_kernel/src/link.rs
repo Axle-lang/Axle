@@ -21,9 +21,11 @@
 //! it is told to and reports which step failed as a [`ModuleLinkError`].
 
 use inkwell::attributes::AttributeLoc;
-use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
-use inkwell::module::{Linkage, Module};
+use inkwell::module::{Linkage, Module as LlvmModule};
+
+use crate::context::Context;
+use crate::ir_module::Module;
 
 /// LLVM's fixed IR string-attribute key naming the CPU a function was
 /// tuned for (e.g. `"target-cpu"="skylake"`). Fixed LLVM IR vocabulary,
@@ -105,15 +107,21 @@ fn require_nul_terminated(bytes: &[u8]) -> Result<(), ModuleLinkError> {
 /// linking to rule out a spurious mismatch in `link_in_module` when the
 /// two describe the same target in different spellings.
 ///
+/// Crate-private, with [`NativeIrRegistry`](crate::module::NativeIrRegistry) as the
+/// door: the registry folds a set of leaves in registration order and names
+/// the failing one, and a back end holding both would have a second way to
+/// fold one leaf that carries neither.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
 /// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
-pub fn import_ir_as_available_externally<'ctx>(
+pub(crate) fn import_ir_as_available_externally<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
@@ -142,13 +150,14 @@ pub fn link_bitcode_module<'ctx>(
     bitcode: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     // `bitcode` is inkwell's own `write_bitcode_to_memory` output, whose
     // buffer ends in the padding zero the guard reads. See
     // `require_nul_terminated`: the check is this entry point's precondition
     // on what `build.rs` produced, not something LLVM asks for.
     require_nul_terminated(bitcode)?;
     let buf = MemoryBuffer::create_from_memory_range(bitcode, name);
-    let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
+    let extra = LlvmModule::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
     dest.link_in_module(extra)
         .map_err(|e| ModuleLinkError::Link(e.to_string()))
@@ -170,15 +179,20 @@ pub fn link_bitcode_module<'ctx>(
 /// `dest`'s triple / data layout are copied onto the parsed module before
 /// linking, exactly as in [`import_ir_as_available_externally`].
 ///
+/// Crate-private for the same reason as its `available_externally` sibling:
+/// [`NativeIrRegistry::fold_into_linkonce`](crate::module::NativeIrRegistry) is
+/// the door.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `ir_text` is not NUL-terminated or does
 /// not parse; [`ModuleLinkError::Link`] when `link_in_module` rejects it.
-pub fn import_ir_as_linkonce_odr<'ctx>(
+pub(crate) fn import_ir_as_linkonce_odr<'ctx>(
     dest: &Module<'ctx>,
     ctx: &'ctx Context,
     ir_text: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     require_nul_terminated(ir_text)?;
     let buf = MemoryBuffer::create_from_memory_range_copy(ir_text, name);
     let extra = ctx
@@ -225,6 +239,16 @@ pub fn import_ir_as_linkonce_odr<'ctx>(
 ///
 /// `name` labels the memory buffer for LLVM's diagnostics.
 ///
+/// **No back-end calls this today, and that is the correct reading of the
+/// blobs it ships.** The argument above is about a *whole-crate* blob: one
+/// defining globals with initialisers, mutable runtime state among them. The
+/// two blobs `axle_codegen` merges are not that — the stdlib's, whose bodies
+/// must be merged verbatim so the linker finds every Axle-defined non-extern
+/// fn, and the runtime's, which is a handful of hand-written forwarder
+/// functions and defines no global at all. A whole-crate blob is the shape
+/// this exists for; the day one is shipped, this is the door it goes through
+/// rather than `link_bitcode_module` plus `internalize`.
+///
 /// # Errors
 /// [`ModuleLinkError::Parse`] when `bitcode` is empty or does not parse;
 /// [`ModuleLinkError::Link`] when `link_in_module` rejects it.
@@ -234,11 +258,12 @@ pub fn import_bitcode_as_available_externally<'ctx>(
     bitcode: &[u8],
     name: &str,
 ) -> Result<(), ModuleLinkError> {
+    let (dest, ctx) = (dest.llvm(), ctx.llvm());
     if bitcode.is_empty() {
         return Err(ModuleLinkError::Parse(ERR_EMPTY_BITCODE.to_string()));
     }
     let buf = MemoryBuffer::create_from_memory_range_copy(bitcode, name);
-    let extra = Module::parse_bitcode_from_buffer(&buf, ctx)
+    let extra = LlvmModule::parse_bitcode_from_buffer(&buf, ctx)
         .map_err(|e| ModuleLinkError::Parse(e.to_string()))?;
     extra.set_triple(&dest.get_triple());
     extra.set_data_layout(&dest.get_data_layout());
@@ -258,7 +283,7 @@ pub fn import_bitcode_as_available_externally<'ctx>(
 /// A declaration is left alone — only a definition can be
 /// `available_externally`, and inkwell reports the distinction as
 /// [`GlobalValue::is_declaration`].
-fn relabel_globals_as_available_externally(module: &Module<'_>) {
+fn relabel_globals_as_available_externally(module: &LlvmModule<'_>) {
     for g in module.get_globals() {
         if g.is_declaration() {
             continue;
@@ -275,7 +300,7 @@ fn relabel_globals_as_available_externally(module: &Module<'_>) {
 /// can be `available_externally`. Emptying the callee's feature set makes
 /// it a subset of every caller's, so the inliner never refuses on a
 /// feature-subset check regardless of the caller's host-CPU tuning.
-fn relabel_defs_as_available_externally(module: &Module<'_>) {
+fn relabel_defs_as_available_externally(module: &LlvmModule<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;
@@ -292,7 +317,7 @@ fn relabel_defs_as_available_externally(module: &Module<'_>) {
 /// binds any external reference to it in the destination, merges with a
 /// duplicate, and is dropped by `globaldce` when unused. Declarations
 /// (zero blocks) are left alone.
-fn relabel_defs_as_linkonce_odr(module: &Module<'_>) {
+fn relabel_defs_as_linkonce_odr(module: &LlvmModule<'_>) {
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;

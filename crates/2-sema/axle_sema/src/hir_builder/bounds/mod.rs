@@ -7,7 +7,7 @@
 //!
 //! Layout:
 //! - [`scope`] — the flow-sensitive state: [`IntRange`] per local plus the
-//!   symbolic [`LenKey`] length bounds ([`BoundsScope`]).
+//!   symbolic [`PlaceKey`] length bounds ([`BoundsScope`]).
 //! - [`infer`] — range inference over an `HirExpr`.
 //! - [`propagate`] — constraint propagation from `if` / loop conditions.
 //! - this module — [`check_index_access`], the single point that reads the
@@ -22,11 +22,12 @@ pub mod infer;
 pub mod propagate;
 pub mod scope;
 
-pub(crate) use scope::{len_key_of, BoundsScope, IntRange};
+pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
+
+use axle_diagnostics::Span;
+use axle_hir::{ArraySize, HirExpr, HirLenSource, HirType};
 
 use crate::error::SemanticError;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Run the index-access bounds check against a statically-sized
 /// receiver. Shared by `expr::collections::index_access` (rvalue
@@ -80,13 +81,13 @@ pub(crate) struct IndexAccessFacts {
 pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
     match ty {
         HirType::Array {
-            size: axle_hir::ArraySize::Static(n),
+            size: ArraySize::Static(n),
             elem: _,
-        } => axle_hir::HirLenSource::Const(*n),
+        } => HirLenSource::Const(*n),
         HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
             elem: _,
-        } => axle_hir::HirLenSource::Header,
+        } => HirLenSource::Header,
         // No length of its own. A pointer wrapper is deliberately not peeled:
         // `HeapOwned(elem)` is a pointer to one `elem` — the headerless
         // `T[N](v)` buffer, a single `new T()`, an `&x` — so answering `Header`
@@ -120,7 +121,7 @@ pub(crate) fn len_source_of(ty: &HirType) -> axle_hir::HirLenSource {
         | HirType::Vec { .. }
         | HirType::User(_)
         | HirType::TypeParam(_)
-        | HirType::Error => axle_hir::HirLenSource::Unknown,
+        | HirType::Error => HirLenSource::Unknown,
     }
 }
 
@@ -145,11 +146,11 @@ pub(crate) fn check_index_access(
     // codegen index lowering with no compile-time guarantee.
     let static_len = match &receiver.ty {
         HirType::Array {
-            size: axle_hir::ArraySize::Static(n),
+            size: ArraySize::Static(n),
             elem: _,
         } => Some(*n),
         HirType::Array {
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
             elem: _,
         } => None,
         // Non-array receiver: codegen never emits the typed `[N x T]`
@@ -214,8 +215,8 @@ pub(crate) fn check_index_access(
 /// array — the condition to elide its runtime bounds guard.
 ///
 /// Both halves are required and both are soundness-critical:
-/// - `idx` is a bare `Local(i)` whose symbolic bound is exactly this
-///   receiver's place (`len_bound_of(i) == len_key_of(receiver)`), so
+/// - `idx` is a bare binding whose symbolic bound is exactly this receiver's
+///   place (`len_bound_of(i) == place_key_of(receiver)`), so
 ///   `i < length(receiver)` holds; and
 /// - `i`'s numeric range proves `lo >= 0`, so the index is non-negative
 ///   (the runtime guard's `icmp uge` would otherwise catch a negative `i`
@@ -224,23 +225,21 @@ pub(crate) fn check_index_access(
 /// Anything less — a computed index, an unranged `i`, a length bound
 /// against a *different* array — fails the proof and the guard stays.
 fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> bool {
-    let HirExprKind::Local(i) = &idx.kind else {
+    let (Some(i), Some(recv_key)) = (place_key_of(idx), place_key_of(receiver)) else {
         return false;
     };
-    let (Some(bound), Some(recv_key)) = (scope.len_bound_of(*i), len_key_of(receiver)) else {
-        return false;
-    };
-    if bound != recv_key {
+    if scope.len_bound_of(i) != Some(recv_key) {
         return false;
     }
-    matches!(scope.range_of(*i), Some(r) if matches!(r.lo, Some(lo) if lo >= 0))
+    matches!(scope.range_of(i), Some(r) if matches!(r.lo, Some(lo) if lo >= 0))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::scope::LenKey;
+    use axle_hir::{ArraySize, BoundsCheckPolicy, HirExprKind, HirNodeId, LocalId, ParamId};
+
+    use super::scope::PlaceKey;
     use super::*;
-    use axle_hir::{ArraySize, BoundsCheckPolicy, HirNodeId, LocalId};
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -276,7 +275,7 @@ mod tests {
 
     /// A receiver expression of a given type — the array being indexed.
     /// Its place is `Local(0)`, so a length bound recorded against
-    /// `LenKey::Local(0)` links to it.
+    /// `PlaceKey::Local(0)` links to it.
     fn recv_of(ty: &HirType) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -311,28 +310,19 @@ mod tests {
 
     #[test]
     fn test_len_source_static_array_is_the_constant_count() {
-        assert_eq!(
-            stamped_len_source(&static_arr(8)),
-            axle_hir::HirLenSource::Const(8)
-        );
+        assert_eq!(stamped_len_source(&static_arr(8)), HirLenSource::Const(8));
     }
 
     #[test]
     fn test_len_source_dynamic_array_is_the_header() {
-        assert_eq!(
-            stamped_len_source(&dyn_arr()),
-            axle_hir::HirLenSource::Header
-        );
+        assert_eq!(stamped_len_source(&dyn_arr()), HirLenSource::Header);
     }
 
     #[test]
     fn test_len_source_non_array_receiver_is_unknown() {
         // The conservative value, and the one that keeps a consumer from
         // moving a check that reads a length which may not be there.
-        assert_eq!(
-            stamped_len_source(&HirType::I64),
-            axle_hir::HirLenSource::Unknown
-        );
+        assert_eq!(stamped_len_source(&HirType::I64), HirLenSource::Unknown);
     }
 
     #[test]
@@ -346,7 +336,7 @@ mod tests {
     fn induction_range_in_bounds_is_elided() {
         // `i ∈ [0, 4)` against `i32[4]` — provably safe.
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(0), IntRange::from_range(0, 4));
+        s.bind_place(PlaceKey::Local(0), IntRange::from_range(0, 4));
         let (p, n) = run(&static_arr(4), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Elided);
         assert_eq!(n, 0);
@@ -389,14 +379,14 @@ mod tests {
     /// `for i in 0..arr.length { arr[i] }`.
     fn scope_with_len_bound() -> BoundsScope {
         let mut s = BoundsScope::new();
-        s.bind_local(
-            LocalId::new(1),
+        s.bind_place(
+            PlaceKey::Local(1),
             IntRange {
                 lo: Some(0),
                 hi: None,
             },
         );
-        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
+        s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Local(0));
         s
     }
 
@@ -429,7 +419,7 @@ mod tests {
         // reinterpreted unsigned would slip past. Without the lower bound
         // the guard must stay.
         let mut s = BoundsScope::new();
-        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
+        s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Local(0));
         let (p, _) = run(&dyn_arr(), &local(1), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
     }
@@ -447,7 +437,7 @@ mod tests {
         // Reassigning the array (`Local(0)`) invalidates `i`'s bound
         // against its length even though the *index* was untouched.
         let mut s = scope_with_len_bound();
-        s.invalidate_local(LocalId::new(0));
+        s.invalidate_place(PlaceKey::Local(0));
         let (p, _) = run(&dyn_arr(), &local(1), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
     }
@@ -457,7 +447,7 @@ mod tests {
         // `&i` (index `Local(1)`) opens an opaque mutation channel, so the
         // proof `i < length(arr)` must be dropped — `arr[i]` re-guards.
         let mut s = scope_with_len_bound();
-        s.invalidate_place_key(LenKey::Local(1));
+        s.invalidate_place(PlaceKey::Local(1));
         let (p, _) = run(&dyn_arr(), &local(1), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
     }
@@ -467,21 +457,21 @@ mod tests {
         // `&arr` where `arr` is a param place: the length may change
         // through the pointer, so every index bounded by it re-guards.
         let mut s = BoundsScope::new();
-        s.bind_local(
-            LocalId::new(1),
+        s.bind_place(
+            PlaceKey::Local(1),
             IntRange {
                 lo: Some(0),
                 hi: None,
             },
         );
-        s.bind_len_bound(LocalId::new(1), LenKey::Param(3));
-        s.invalidate_place_key(LenKey::Param(3));
+        s.bind_len_bound(PlaceKey::Local(1), PlaceKey::Param(3));
+        s.invalidate_place(PlaceKey::Param(3));
         // Receiver is the param array `Param(3)`.
         let recv = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             dyn_arr(),
-            HirExprKind::Param(axle_hir::ParamId::new(3)),
+            HirExprKind::Param(ParamId::new(3)),
         );
         let mut errs = Vec::new();
         let p = check_index_access(&recv, &local(1), &s, &mut errs, Span::dummy());
@@ -501,7 +491,7 @@ mod tests {
         // 5..2` or contradictory narrowing) is dead code: no spurious
         // E0293, no elision, just the conservative `Checked`.
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(0), IntRange::from_range(5, 2));
+        s.bind_place(PlaceKey::Local(0), IntRange::from_range(5, 2));
         let (p, n) = run(&static_arr(6), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);
@@ -512,7 +502,7 @@ mod tests {
         // Same inverted range against a smaller array must NOT raise the
         // out-of-bounds error (the bug the empty-range guard closes).
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(0), IntRange::from_range(5, 2));
+        s.bind_place(PlaceKey::Local(0), IntRange::from_range(5, 2));
         let (p, n) = run(&static_arr(4), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);
@@ -522,7 +512,7 @@ mod tests {
     fn test_check_index_access_degenerate_equal_range_is_checked() {
         // `lo == hi` is the canonical empty range (zero-width): unknown.
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(0), IntRange::from_range(3, 3));
+        s.bind_place(PlaceKey::Local(0), IntRange::from_range(3, 3));
         let (p, n) = run(&static_arr(8), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);

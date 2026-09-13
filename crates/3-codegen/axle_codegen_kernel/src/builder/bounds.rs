@@ -6,10 +6,9 @@
 //! claim. Keeping it here also keeps the `unsafe` exemption where it was — in
 //! one audited module — rather than spreading it to a second.
 
-use super::{FnBuilder, IrResult};
-use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, InstructionValue, IntValue};
-use inkwell::IntPredicate;
+use super::sealed::Wraps;
+use super::{Block, CallArgs, FnBuilder, Function, Instruction, Int, IntCmp, IrResult, OrderRel};
+use crate::builder::Cond;
 
 /// Evidence that an index has been constrained to its allocation.
 ///
@@ -41,16 +40,25 @@ pub struct InBounds<'ctx> {
     /// unrelated element address and claim a bound nothing established.
     /// [`FnBuilder::element_addr`] compares this against the index it is given
     /// and refuses a mismatch.
-    index: IntValue<'ctx>,
+    index: Int<'ctx>,
 }
 
 /// Whether an index carries the evidence `inbounds` demands.
 ///
 /// The absence of a proof is a **value**, not a caller-written excuse and not a
 /// silent default: it routes [`FnBuilder::element_addr`] to the GEP that makes
-/// no claim. That is what makes an unbacked `inbounds` unrepresentable rather
-/// than merely discouraged — there is no path from a caller to the `inbounds`
-/// keyword that does not pass through an [`InBounds`] this module minted.
+/// no claim. That is what makes an unbacked *indexed* `inbounds`
+/// unrepresentable rather than merely discouraged: `element_gep` is
+/// crate-private, so no caller reaches an element address without passing
+/// through an [`InBounds`](crate::bounds::InBounds) this module minted.
+///
+/// [`FnBuilder::byte_gep`] is the other family and stays `unsafe`, because its
+/// obligation is not an index: a byte step at a runtime offset has no bound to
+/// compare against, so there is no proof to mint and an `unsafe fn` is the
+/// honest way to say the obligation is the caller's. The header walk built on
+/// it is the exception that needs no `unsafe` —
+/// [`FnBuilder::header_slot`](crate::ir::FnBuilder::header_slot) checks both
+/// ends of the slot against the header the caller declares.
 ///
 /// The shape is [`crate`]'s house pattern for "no proof": an arm of the answer
 /// that a consumer must handle, mirroring `axle_sema_kernel`'s
@@ -74,7 +82,7 @@ impl<'ctx> InBounds<'ctx> {
     /// constructor is separate so every asserted claim is one grep. What it may
     /// **not** be used for is an index nothing bounds: that is
     /// [`IndexProof::Unbounded`], which routes elsewhere.
-    pub fn assume_static(index: IntValue<'ctx>, reason: &'static str) -> Self {
+    pub fn assume_static(index: Int<'ctx>, reason: &'static str) -> Self {
         Self { reason, index }
     }
 
@@ -84,8 +92,8 @@ impl<'ctx> InBounds<'ctx> {
     /// `None` when the index is not in range, or when either operand is not a
     /// constant — a refusal, not a claim, so a caller that cannot satisfy it
     /// has to reach for [`IndexProof::Unbounded`] and take the honest GEP.
-    pub fn from_const_bound(index: IntValue<'ctx>, len: u64) -> Option<Self> {
-        let k = index.get_zero_extended_constant()?;
+    pub fn from_const_bound(index: Int<'ctx>, len: u64) -> Option<Self> {
+        let k = index.llvm().get_zero_extended_constant()?;
         (k < len).then_some(Self {
             reason: "a constant index the kernel checked against a constant length",
             index,
@@ -98,7 +106,7 @@ impl<'ctx> InBounds<'ctx> {
     }
 
     /// The index this evidence is about.
-    pub fn index(self) -> IntValue<'ctx> {
+    pub fn index(self) -> Int<'ctx> {
         self.index
     }
 }
@@ -106,14 +114,14 @@ impl<'ctx> InBounds<'ctx> {
 /// What the abort block calls when the index is out of range.
 ///
 /// A function and its arguments rather than a closure, for the reason
-/// [`crate::alloc::NullAbort`] takes that shape: the abort is one call and an
+/// the heap allocator's null check takes that shape: the abort is one call and an
 /// `unreachable`, and taking it as data keeps this module free of the caller's
 /// error type.
 pub struct GuardAbort<'ctx, 'a> {
     /// The function the abort block calls.
-    pub panic_fn: FunctionValue<'ctx>,
+    pub panic_fn: Function<'ctx>,
     /// Its arguments — typically the offending index and the length.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
+    pub args: &'a CallArgs<'ctx>,
 }
 
 /// The two blocks a guard's split names.
@@ -123,6 +131,7 @@ pub struct GuardAbort<'ctx, 'a> {
 /// silently ignores — and a caller filling them would get a compare and a call
 /// named after nothing, with no error to say so. Its one caller passed `""`
 /// for both, which was the tell.
+#[derive(Clone, Copy)]
 pub struct SplitLabels<'a> {
     /// The block the out-of-range path branches to.
     pub abort_block: &'a str,
@@ -130,27 +139,33 @@ pub struct SplitLabels<'a> {
     pub ok_block: &'a str,
 }
 
+/// What a guard emitted: the claim it minted, and the branch it emitted to
+/// mint it.
+///
+/// A named pair, because the `None` says something the two `Option`s of a tuple
+/// could not: the compare folded to a constant false, so nothing was emitted
+/// and there is no branch to weight. Its sibling `WindowGuard` already names
+/// the same answer where it holds several.
+pub struct GuardEmission<'ctx> {
+    /// The in-bounds claim, which holds either way — a compare that cannot be
+    /// true is a proof.
+    pub proof: InBounds<'ctx>,
+    /// The `cond_br`, for a caller with a branch-weight profile to attach.
+    /// `None` when the compare folded and no branch exists.
+    pub branch: Option<Instruction<'ctx>>,
+}
+
 /// The names the emitted guard carries — [`SplitLabels`] plus the compare and
 /// the call [`FnBuilder::guard_condition`] also emits.
 pub struct GuardLabels<'a> {
     /// Names the compare whose true value takes the abort path.
     pub compare: &'a str,
-    /// The block the out-of-range path branches to.
-    pub abort_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    /// The two blocks, composed rather than restated: a guard *is* a split
+    /// plus a compare and a call, and spelling the two names again here is two
+    /// places for them to drift.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the abort block.
     pub abort_call: &'a str,
-}
-
-impl<'a> GuardLabels<'a> {
-    /// The two names a split needs, out of the four a full guard carries.
-    pub fn split(&self) -> SplitLabels<'a> {
-        SplitLabels {
-            abort_block: self.abort_block,
-            ok_block: self.ok_block,
-        }
-    }
 }
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -160,7 +175,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// to the pointer width reads as a huge unsigned value and fails `uge` just
     /// as a too-large positive one does. The out-of-range path ends in
     /// `unreachable`, so on every path a caller can observe the index is in
-    /// range — which is exactly what [`InBounds`] then lets it claim to LLVM.
+    /// range — which is exactly what [`InBounds`](crate::bounds::InBounds) then lets it claim to LLVM.
     ///
     /// A condition that folds to a constant false guards nothing: emitting it
     /// costs two blocks, a branch and a call on a path no execution takes, and
@@ -176,12 +191,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_index(
         &self,
-        idx: IntValue<'ctx>,
-        len: IntValue<'ctx>,
+        idx: Int<'ctx>,
+        len: Int<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
-        let bad = self.int_compare(IntPredicate::UGE, idx, len, labels.compare)?;
+    ) -> IrResult<GuardEmission<'ctx>> {
+        // Unsigned is the guard's whole trick: a negative index read that way
+        // is a huge value, so one compare catches both ends.
+        let bad = self.int_compare(IntCmp::unsigned(OrderRel::Ge), idx, len, labels.compare)?;
         self.guard_condition(idx, bad, labels, on_out_of_range)
     }
 
@@ -200,19 +217,19 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_condition(
         &self,
-        about: IntValue<'ctx>,
-        bad: IntValue<'ctx>,
+        about: Int<'ctx>,
+        bad: Cond<'ctx>,
         labels: GuardLabels<'_>,
         on_out_of_range: GuardAbort<'ctx, '_>,
-    ) -> IrResult<(InBounds<'ctx>, Option<InstructionValue<'ctx>>)> {
-        let Some(split) = self.guard_split(bad, &labels.split())? else {
-            return Ok((
-                InBounds {
+    ) -> IrResult<GuardEmission<'ctx>> {
+        let Some(split) = self.guard_split(bad, &labels.split)? else {
+            return Ok(GuardEmission {
+                proof: InBounds {
                     reason: "the range compare folded to a constant false",
                     index: about,
                 },
-                None,
-            ));
+                branch: None,
+            });
         };
         self.call(
             on_out_of_range.panic_fn,
@@ -220,13 +237,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             labels.abort_call,
         )?;
         self.unreachable()?;
-        Ok((
-            InBounds {
+        Ok(GuardEmission {
+            proof: InBounds {
                 reason: "a runtime compare made the out-of-range path unreachable",
                 index: about,
             },
-            Some(self.resume_after_guard(split)),
-        ))
+            branch: Some(self.resume_after_guard(split)),
+        })
     }
 
     /// The guard skeleton alone: fold a compare that cannot be true, else
@@ -253,7 +270,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// is not inside a function.
     pub fn guard_split(
         &self,
-        bad: IntValue<'ctx>,
+        bad: Cond<'ctx>,
         labels: &SplitLabels<'_>,
     ) -> IrResult<Option<GuardSplit<'ctx>>> {
         // A compare that cannot be true guards nothing: emitting it costs two
@@ -263,7 +280,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // Only the constant *false* is folded. A constant true means the
         // caller computed a guard that always trips — a bug in the caller,
         // worth seeing in the IR rather than quietly reshaped.
-        if bad.is_const() && bad.get_zero_extended_constant() == Some(0) {
+        if bad.is_const_false() {
             return Ok(None);
         }
         let function = self.current_function()?;
@@ -279,7 +296,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// The branch is the caller's to annotate: how cold an abort path is, is a
     /// judgement about the program, which this module has no view on.
-    pub fn resume_after_guard(&self, split: GuardSplit<'ctx>) -> InstructionValue<'ctx> {
+    pub fn resume_after_guard(&self, split: GuardSplit<'ctx>) -> Instruction<'ctx> {
         self.position(split.ok);
         split.branch
     }
@@ -293,6 +310,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 /// function that knows which block it is.
 #[must_use = "the guard leaves the builder in the abort block until it is resumed"]
 pub struct GuardSplit<'ctx> {
-    branch: InstructionValue<'ctx>,
-    ok: BasicBlock<'ctx>,
+    branch: Instruction<'ctx>,
+    ok: Block<'ctx>,
 }

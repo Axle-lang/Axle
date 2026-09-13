@@ -1,10 +1,9 @@
 //! Full AST recursion for statements / blocks / patterns against
 //! [`super::super::AstVisitor`].
 
+use super::super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 use crate::pattern::Pattern;
 use crate::statement::{Block, Statement, StatementKind};
-
-use super::super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 
 pub fn walk_block(visitor: &mut dyn AstVisitor, block: &Block) {
     visitor.visit_block(block);
@@ -169,15 +168,19 @@ pub fn walk_pattern(visitor: &mut dyn AstVisitor, pattern: &Pattern) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::NodeId;
+    use axle_diagnostics::Span;
+
     use super::*;
+    use crate::declaration::StructDecl;
     use crate::declaration::{
         ClassDecl, Declaration, DeclarationKind, FunctionDecl, Mutability, VariableDecl,
     };
     use crate::expression::{Expression, ExpressionKind};
+    use crate::pattern::ForPattern;
+    use crate::program::Program;
     use crate::statement::{CatchClause, ResourceDecl};
     use crate::types::AxleType;
-    use axle_common::NodeId;
-    use axle_diagnostics::Span;
 
     /// Records one tag per `visit_*` call, in call order. `visit_statement`
     /// / `visit_pattern` push a bare marker (their content is opaque to the
@@ -210,7 +213,7 @@ mod tests {
     }
 
     impl AstVisitor for AstRecorder {
-        fn visit_program(&mut self, _: &crate::program::Program) {
+        fn visit_program(&mut self, _: &Program) {
             self.events.push("program".to_string());
         }
         fn visit_declaration(&mut self, _: &Declaration) {
@@ -222,7 +225,7 @@ mod tests {
         fn visit_class(&mut self, class: &ClassDecl) {
             self.events.push(format!("class:{}", class.name));
         }
-        fn visit_struct(&mut self, _: &crate::declaration::StructDecl) {
+        fn visit_struct(&mut self, _: &StructDecl) {
             self.events.push("struct".to_string());
         }
         fn visit_statement(&mut self, _: &Statement) {
@@ -487,7 +490,7 @@ mod tests {
     fn test_walk_statement_for_of_visits_iterable_then_body() {
         let for_of = Statement::new(
             StatementKind::ForOf {
-                pattern: crate::pattern::ForPattern::Identifier("item".to_string()),
+                pattern: ForPattern::Identifier("item".to_string()),
                 iterable: expr_int(5),
                 body: Block::new(vec![stmt_expr(6)], Span::new(0, 1)),
                 vectorize_hint: None,
@@ -774,6 +777,7 @@ mod tests {
             name: "helper".to_string(),
             params: vec![],
             return_type: AxleType::Void,
+            return_clause_written: true,
             body: Block::new(vec![stmt_expr(99)], Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
@@ -1023,6 +1027,7 @@ mod tests {
             name: "risky".to_string(),
             params: vec![],
             return_type: AxleType::Void,
+            return_clause_written: true,
             body: Block::empty(Span::new(0, 1)),
             throws: vec![AxleType::Named {
                 name: "RiskyException".to_string(),

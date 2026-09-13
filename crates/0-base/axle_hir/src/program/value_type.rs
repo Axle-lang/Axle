@@ -17,10 +17,11 @@
 //! resource". Both live here, on the program, because the answer is in
 //! the type *definition* and `HirType` alone cannot reach it.
 
+use std::collections::HashSet;
+
 use super::{HirProgram, HirTypeDef};
 use crate::ids::TypeId;
 use crate::ty::HirType;
-use std::collections::HashSet;
 
 impl HirProgram {
     /// `true` when `id` names a **value** type — a `struct` or an `enum`.
@@ -209,9 +210,10 @@ impl HirProgram {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::program::DeclaredKind;
-    use axle_diagnostics::Span;
 
     /// A reservation carries its **kind** — that is what a lowering-time rule
     /// asks it, and answering "struct" for every declaration made a cast off a

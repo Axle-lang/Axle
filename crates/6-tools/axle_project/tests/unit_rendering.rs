@@ -13,15 +13,16 @@
 //! ports, the editor enumerates a model with the host's. They answer
 //! different questions and must still render a file identically.
 
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process;
+use std::{env, fs, process};
+
+use axle_common::target::TargetFacts;
 
 use axle_project::ports::ActivePorts;
 use axle_project::{compilation_unit, disk_read, model, UnitFile};
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("axle_unit_{}_{}", process::id(), tag));
+    let dir = env::temp_dir().join(format!("axle_unit_{}_{}", process::id(), tag));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).expect("create scratch src");
     fs::write(
@@ -321,8 +322,8 @@ fn test_workspace_unit_keeps_cross_crate_use_and_blanks_local() {
     .unwrap();
 
     let resolved = axle_project::load_workspace(&app).expect("workspace loads");
-    let units = axle_project::workspace_units(&resolved, &axle_common::target::TargetFacts::host())
-        .expect("units resolve");
+    let units =
+        axle_project::workspace_units(&resolved, &TargetFacts::host()).expect("units resolve");
 
     let app_unit = units.iter().find(|c| c.name == "app").expect("app crate");
     let rendered: String = app_unit

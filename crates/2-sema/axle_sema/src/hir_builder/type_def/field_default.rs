@@ -191,10 +191,11 @@ fn is_constant_path(namespace: &Expression) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_constant;
     use axle_ast::expression::{BinaryOp, FieldInit, UnaryOp};
     use axle_ast::{AxleType, Expression, ExpressionKind, NodeId};
     use axle_diagnostics::Span;
+
+    use super::is_constant;
 
     fn at(kind: ExpressionKind) -> Expression {
         Expression::new(kind, Span::dummy(), NodeId::new(0))
@@ -311,6 +312,7 @@ mod tests {
                 name: "z".to_string(),
                 value: int(1),
                 span: Span::dummy(),
+                shorthand: false,
             }],
             spread: None,
         });
@@ -326,6 +328,7 @@ mod tests {
                 name: "z".to_string(),
                 value: name("g"),
                 span: Span::dummy(),
+                shorthand: false,
             }],
             spread: None,
         });

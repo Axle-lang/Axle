@@ -5,12 +5,14 @@
 //! back to the header — forms a unit of its own, separate from the body
 //! lowering that precedes it.
 
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Block, Int, Value};
+use axle_codegen_kernel::widths::IntWrapFlags;
+
 use super::metadata;
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Whether the induction step may carry the `nuw` (no-unsigned-wrap)
 /// flag. Only sound when sema proved both range bounds ≥ 0
@@ -41,33 +43,26 @@ pub(super) enum InductionNuw {
 /// is the layer that would reject a literal inclusive range reaching
 /// the type's max; for non-literal bounds the case is statically
 /// undecidable and the precondition is the caller's contract.
-/// **`nuw` is gated on `both_bounds_nonneg`**: the comparison predicate
+/// **`nuw` is gated on the range's `RangeSignedness` stamp**: the comparison predicate
 /// (`emit_range_compare`) already drops to signed `SLT`/`SLE` for a
 /// range that can start negative, so the increment must match — a
 /// `nuw` on `-1 + 1` poisons the phi and the header branch reads
-/// poison. inkwell exposes `nsw_add` and `nuw_add` separately; we run
-/// `nsw_add` first then patch on `nuw` via `LLVMSetNUW`. When `nuw` is
-/// allowed the instruction carries both flags (as clang/rust emit
-/// here), which lets IndVarSimplify pick the canonical i64 widening.
+/// poison. When `nuw` is allowed the instruction carries both flags (as
+/// clang and rustc emit here), which is the canonical shape
+/// IndVarSimplify matches to widen the induction to `i64`.
 fn build_induction_inc<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    i_int: IntValue<'ctx>,
-    one: IntValue<'ctx>,
+    i_int: Int<'ctx>,
+    one: Int<'ctx>,
     nuw: InductionNuw,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let next = cg.ir().int_nsw_add(i_int, one, labels::LL_LOOP_IND_INC)?;
-    if let InductionNuw::Allowed = nuw {
-        // SAFETY: `next` is a fresh add instruction we own — inkwell's
-        // `build_int_nsw_add` always returns an add — and setting an
-        // additional flag is a pure annotation that doesn't change the
-        // result type or ABI.
-        unsafe {
-            use inkwell::llvm_sys::core::LLVMSetNUW;
-            use inkwell::values::AsValueRef;
-            LLVMSetNUW(next.as_value_ref(), 1);
-        }
-    }
-    Ok(next)
+) -> Result<Int<'ctx>, CodegenError> {
+    let flags = match nuw {
+        InductionNuw::Allowed => IntWrapFlags::NSW_NUW,
+        InductionNuw::Forbidden => IntWrapFlags::NSW,
+    };
+    Ok(cg
+        .ir()
+        .int_add_flags(i_int, one, flags, labels::LL_LOOP_IND_INC)?)
 }
 
 /// Update step — emit `next = i + 1` in a dedicated `update_bb` and
@@ -89,15 +84,15 @@ fn build_induction_inc<'ctx, 'hir>(
 /// Propagates any IR-emission failure.
 pub(super) fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    update_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    i_value: BasicValueEnum<'ctx>,
-    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    update_bb: Block<'ctx>,
+    i_value: Value<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Close the body's fall-through if it's still open — the body
     // lowering does not emit its own trailing branch.
-    cg.branch_if_live(update_bb)?;
+    cg.ir().branch_to(update_bb)?;
     cg.ir().position(update_bb);
     emit_latch(cg, i_value, header_bb, vectorize_hint, nuw)
 }
@@ -108,13 +103,13 @@ pub(super) fn emit_range_update<'ctx, 'hir>(
 /// SSA value that feeds the header phi.
 fn emit_latch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    i_value: BasicValueEnum<'ctx>,
-    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    i_value: Value<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i_int = expect_int(i_value, "range induction value is an integer")?;
-    let one = i_int.get_type().const_int(1, false);
+) -> Result<Value<'ctx>, CodegenError> {
+    let i_int = downcast::expect_int(i_value, "range induction value is an integer")?;
+    let one = cg.ir().const_exact(i_int.repr(), 1)?;
     let next = build_induction_inc(cg, i_int, one, nuw)?;
     let latch_br = cg.ir().br(header_bb)?;
     if let Some(hint) = vectorize_hint {
@@ -127,7 +122,7 @@ fn emit_latch<'ctx, 'hir>(
 /// the body block** when the loop has no `continue` statement to
 /// service. Saves a basic block and an unconditional branch per
 /// iteration vs the dedicated `update_bb` path; matters at -O0
-/// where simplifycfg doesn't run, and stays correct at -O1+ because
+/// where simplifycfg doesn't run, and stays correct at -O2+ because
 /// `simplify-cfg` would have produced the same CFG anyway.
 ///
 /// Returns `(next_value, increment_bb)`. `increment_bb` is whichever
@@ -150,12 +145,12 @@ fn emit_latch<'ctx, 'hir>(
 /// CFG predecessors in phi nodes.
 pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    body_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    i_value: BasicValueEnum<'ctx>,
-    header_bb: inkwell::basic_block::BasicBlock<'ctx>,
+    body_bb: Block<'ctx>,
+    i_value: Value<'ctx>,
+    header_bb: Block<'ctx>,
     vectorize_hint: Option<axle_common::VectorizeHint>,
     nuw: InductionNuw,
-) -> Result<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>), CodegenError> {
+) -> Result<(Value<'ctx>, Block<'ctx>), CodegenError> {
     // Body lowering may have moved the builder to a downstream BB
     // (e.g. through an `if` merge). The increment must land on the
     // CURRENT insert block — that's the one whose terminator

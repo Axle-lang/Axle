@@ -19,40 +19,46 @@
 //! lets LLVM / lld fold equal-content globals, and `string_globals`
 //! caches by `HirStringId` so a re-lowered id reuses its global.
 
+use std::ffi::CString;
+
+use axle_common::{limits, IntBits};
+
+use axle_codegen_kernel::ir::{Global, Pointer, Value};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::types::Packing;
+use axle_codegen_kernel::widths::SignFill;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::read;
 use crate::labels;
-use inkwell::module::Linkage;
-use inkwell::values::UnnamedAddress;
-use inkwell::values::{BasicValueEnum, GlobalValue, PointerValue};
 
 /// Byte size of the length header that precedes every string payload.
-const STRING_HEADER: u64 = axle_common::limits::STRING_HEADER_SIZE;
+const STRING_HEADER: u64 = limits::STRING_HEADER_SIZE;
 
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     id: u32,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let idx = id as usize;
     if let Some(Some(g)) = cg.mcg.string_globals.get(idx) {
-        return Ok(byte_ptr_of(cg, *g).into());
+        return Ok(byte_ptr_of(cg, *g)?.into());
     }
     let s = read::program::interned_string(cg, id)
         .ok_or_else(|| internal_err(msg::string_id_out_of_range(id)))?;
     // `CString::new` rejects an interior NUL (it would truncate the C
     // view) and appends the terminator; the bytes are valid UTF-8 because
     // the interner holds `String`s.
-    let cstr = std::ffi::CString::new(s.as_bytes())
-        .map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
+    let cstr =
+        CString::new(s.as_bytes()).map_err(|e| internal_err(msg::interior_nul_in_string(e)))?;
     let data = cstr.as_bytes_with_nul(); // payload + NUL
     let byte_len = (data.len() - 1) as u64;
 
-    let i8_ty = cg.context.i8_type();
-    let i64_ty = cg.context.i64_type();
-    let arr: Vec<_> = data
+    let i8_ty = cg.types().int(IntBits::B8);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let arr: Vec<Value<'ctx>> = data
         .iter()
-        .map(|b| i8_ty.const_int(*b as u64, false))
+        .map(|b| i8_ty.const_bits(u64::from(*b), SignFill::Zeroed).into())
         .collect();
     // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
     // alignment, so the data starts at offset 8 (= the header size) and
@@ -60,25 +66,27 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // (`STRING_STATIC_LEN_TAG`) marks this buffer static so a later
     // `axle_string_free` on it no-ops instead of `libc::free`-ing
     // read-only data — the readers mask the tag back off.
-    let tagged_len = byte_len | axle_common::limits::STRING_STATIC_LEN_TAG;
-    let init = cg.context.const_struct(
+    let tagged_len = byte_len | limits::STRING_STATIC_LEN_TAG;
+    let bytes = cg
+        .types()
+        .const_array(i8_ty.into(), &arr)
+        .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))?;
+    let init = cg.types().const_struct(
         &[
-            i64_ty.const_int(tagged_len, false).into(),
-            i8_ty.const_array(&arr).into(),
+            i64_ty.const_bits(tagged_len, SignFill::Zeroed).into(),
+            bytes.into(),
         ],
-        false,
+        Packing::Padded,
     );
     let name = labels::ll_string_global(id);
-    let global = cg.mcg.module.add_global(init.get_type(), None, &name);
-    global.set_initializer(&init);
-    mark_string_global(global);
+    let global = module::define_content_addressed(&cg.mcg.module, &name, init.into());
     global.set_alignment(STRING_HEADER as u32);
 
     if cg.mcg.string_globals.len() <= idx {
         cg.mcg.string_globals.resize(idx + 1, None);
     }
     cg.mcg.string_globals[idx] = Some(global);
-    Ok(byte_ptr_of(cg, global).into())
+    Ok(byte_ptr_of(cg, global)?.into())
 }
 
 /// Constant pointer to the **first payload byte** of a string global —
@@ -87,30 +95,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 /// length header.
 fn byte_ptr_of<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    global: GlobalValue<'ctx>,
-) -> PointerValue<'ctx> {
-    let i8_ty = cg.context.i8_type();
-    let off = cg.context.i64_type().const_int(STRING_HEADER, false);
-    // SAFETY: the global is `{ i64, [.. x i8] }`; the byte payload begins
-    // at offset `STRING_HEADER`, in bounds of the global.
-    unsafe { global.as_pointer_value().const_in_bounds_gep(i8_ty, &[off]) }
-}
-
-/// Tighten every interned string global to `private constant
-/// unnamed_addr`, the triple that lets the global be hoisted and
-/// deduplicated:
-///
-/// - `constant` — contents never mutate, so LLVM hoists loads and
-///   skips alias analysis on the global.
-/// - `Private` linkage — tighter than the default `internal`; lld
-///   drops the symbol-table entry entirely.
-/// - `unnamed_addr` — the global has identity only by contents, so
-///   lld folds equal-content globals (a binary-size win in
-///   string-heavy programs).
-fn mark_string_global(global: GlobalValue<'_>) {
-    global.set_constant(true);
-    global.set_linkage(Linkage::Private);
-    global.set_unnamed_address(UnnamedAddress::Global);
+    global: Global<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    module::global_byte_offset(global, STRING_HEADER, cg.types(), &cg.abi_layout())
+        .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))
 }
 
 /// Intern a borrowed string as a module-scope C-string global,
@@ -122,13 +110,12 @@ pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     text: &str,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
         return Ok(cached);
     }
     let global = cg.ir().global_string_ptr(text, label)?;
-    mark_string_global(global);
-    let ptr = global.as_pointer_value();
+    let ptr = global.address();
     cg.mcg.cstring_cache.insert(text.to_string(), ptr);
     Ok(ptr)
 }

@@ -13,11 +13,12 @@
 //! printed line alone — the line is what the driver claims, the mtime is what
 //! the linker did.
 
-use crate::support::workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
 use std::time::SystemTime;
+
+use crate::support::workspace_root;
 
 /// The line the driver prints when the stamp answered.
 const CACHED_LINE: &str = "Up to date (cached)";
@@ -37,7 +38,7 @@ impl Fixture {
         let base =
             workspace_root()
                 .join("target")
-                .join(format!("it_incr_{}_{}", tag, std::process::id()));
+                .join(format!("it_incr_{}_{}", tag, process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("mathx").join("src")).expect("lib src dir");
         fs::create_dir_all(base.join("app").join("src")).expect("bin src dir");

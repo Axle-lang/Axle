@@ -39,34 +39,37 @@ use axle_common::abi::symbol;
 use axle_common::limits::{
     ARENA_MARK_BIGS_SHIFT, ARENA_MARK_CHUNKS_SHIFT, ARENA_MARK_COUNT_MASK, ARENA_MARK_CURSOR_MASK,
 };
-use inkwell::types::BasicType;
-use inkwell::values::{IntValue, PointerValue};
-use inkwell::IntPredicate;
+use axle_common::IntBits;
 
-use crate::error::{internal_err, msg, CodegenError};
+use axle_codegen_kernel::compare::{IntCmp, Signedness};
+use axle_codegen_kernel::ir::{Addr, Int};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::widths::SignFill;
+
+use crate::error::CodegenError;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::runtime::call_builder::RuntimeCall;
-use crate::hir_codegen::runtime::call_builder::RuntimeReturn;
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, get_or_define_tls_global};
 
 /// The two entry-block slots holding the active chunk's start address and its
 /// offset cap — the pair [`chunk_slots`] creates and [`refill_chunk_slots`]
 /// keeps current. `EmitState` holds one per function; the type lives here,
 /// with the mechanism that gives it meaning.
 ///
-/// Named rather than a `(PointerValue, PointerValue)`: both are slot pointers,
-/// so only position would tell them apart at a call site, and reading the cap
-/// where the base belongs computes `chunk_end + offset` as an address — an
-/// allocation handed out past the end of the chunk, with no trap.
+/// Named rather than a pair: reading the cap where the base belongs computes
+/// `chunk_end + offset` as an address — an allocation handed out past the end
+/// of the chunk, with no trap. Each slot is an [`Addr`], so the two hold
+/// different types and the swap stops compiling rather than needing the name
+/// to be read carefully.
 #[derive(Clone, Copy)]
 pub(crate) struct ChunkSlots<'ctx> {
     /// Slot holding the chunk's base pointer — the GEP base of the fast path.
-    pub(crate) base: PointerValue<'ctx>,
+    pub(crate) base: Addr<'ctx>,
     /// Slot holding the chunk's offset cap, which the bump check compares the
     /// new cursor against. An *offset*, not an address.
-    pub(crate) end: PointerValue<'ctx>,
+    pub(crate) end: Addr<'ctx>,
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -83,7 +86,7 @@ pub(crate) struct ChunkSlots<'ctx> {
 /// thread, process-wide. Two modules each holding an `internal` copy would bump
 /// two cursors over one pool and hand out overlapping memory, with valid IR and
 /// no diagnostic. So the linkage follows the unit's
-/// [`GlobalScope`](axle_codegen_kernel::GlobalScope): private when one module
+/// [`GlobalScope`](axle_codegen_kernel::module::GlobalScope): private when one module
 /// is the whole binary, and one owner plus N importers when it is not.
 pub(super) fn arena_globals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -92,36 +95,42 @@ pub(super) fn arena_globals<'ctx, 'hir>(
         return Ok(g);
     }
     let scope = cg.opts.unit.shared_state;
-    let i64_ty = cg.context.i64_type().as_basic_type_enum();
-    let ptr_ty = cg.opaque_ptr_type().as_basic_type_enum();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
     let module = &cg.mcg.module;
 
-    let cursor = get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty, scope)?;
-    let chunk_base = get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
-    let chunk_end = get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
+    let cursor = module::get_or_define_tls_global(module, symbol::ARENA_CURSOR, i64_ty, scope)?;
+    let chunk_base =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_BASE, ptr_ty, scope)?;
+    let chunk_end =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNK_END, i64_ty, scope)?;
     // Chunk / big-alloc counts — the mirror the mark packs and the reset fast
     // path compares, so neither needs an FFI call. Init 0: before the first
     // `ArenaAlloc` the arena holds no chunks / bigs, matching the runtime.
-    let chunks_len = get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
-    let bigs_len = get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
+    let chunks_len =
+        module::get_or_define_tls_global(module, symbol::ARENA_CHUNKS_LEN, i64_ty, scope)?;
+    let bigs_len = module::get_or_define_tls_global(module, symbol::ARENA_BIGS_LEN, i64_ty, scope)?;
 
     // An importing unit leaves all five as declarations: an initializer there
     // would be a second definition of the same symbol, and the link would take
     // whichever it saw first.
     if scope.defines_storage() {
-        cursor.set_initializer(&cg.context.i64_type().const_zero());
-        chunk_base.set_initializer(&cg.opaque_ptr_type().const_null());
-        chunk_end.set_initializer(&cg.context.i64_type().const_zero());
-        chunks_len.set_initializer(&cg.context.i64_type().const_zero());
-        bigs_len.set_initializer(&cg.context.i64_type().const_zero());
+        let zero = cg.types().int(IntBits::B64).const_zero();
+        cursor.set_initializer(zero);
+        chunk_base.set_initializer(cg.pointer_type().const_null());
+        chunk_end.set_initializer(zero);
+        chunks_len.set_initializer(zero);
+        bigs_len.set_initializer(zero);
     }
 
+    // The type each slot holds is named here, once, and travels with the
+    // pointer from now on.
     let g = ArenaGlobals {
-        cursor,
-        chunk_base,
-        chunk_end,
-        chunks_len,
-        bigs_len,
+        cursor: Addr::assume(cursor.address(), i64_ty),
+        chunk_base: Addr::assume(chunk_base.address(), ptr_ty),
+        chunk_end: Addr::assume(chunk_end.address(), i64_ty),
+        chunks_len: Addr::assume(chunks_len.address(), i64_ty),
+        bigs_len: Addr::assume(bigs_len.address(), i64_ty),
     };
     cg.mcg.arena_globals = Some(g);
     Ok(g)
@@ -157,33 +166,20 @@ pub(in crate::hir_codegen) fn define_shared_state(
 /// constant `0`s into the mark, rewinding the enclosing scope.
 pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let g = arena_globals(cg)?;
-    let cursor = expect_int(
-        cg.ir().load(
-            i64_ty,
-            g.cursor.as_pointer_value(),
-            labels::LL_ARENA_MARK_CUR_LOAD,
-        )?,
-        "arena cursor global is an i64",
-    )?;
-    let chunks = expect_int(
-        cg.ir()
-            .load(i64_ty, g.chunks_len.as_pointer_value(), labels::LL_NOOP)?,
-        "arena chunks_len global is an i64",
-    )?;
-    let bigs = expect_int(
-        cg.ir()
-            .load(i64_ty, g.bigs_len.as_pointer_value(), labels::LL_NOOP)?,
-        "arena bigs_len global is an i64",
-    )?;
+    let cursor = cg
+        .ir()
+        .load_int_at(g.cursor, labels::LL_ARENA_MARK_CUR_LOAD)?;
+    let chunks = cg.ir().load_int_at(g.chunks_len, labels::LL_NOOP)?;
+    let bigs = cg.ir().load_int_at(g.bigs_len, labels::LL_NOOP)?;
     // mark = (chunks << 48) | (bigs << 32) | (cursor & 0xFFFFFFFF).
     // The runtime's `axle_arena_reset_to_mark` unpacks the same layout; the
     // packing/unpacking constants are the two halves of one contract.
-    let sh48 = i64_ty.const_int(ARENA_MARK_CHUNKS_SHIFT as u64, false);
-    let sh32 = i64_ty.const_int(ARENA_MARK_BIGS_SHIFT as u64, false);
-    let lo_mask = i64_ty.const_int(ARENA_MARK_CURSOR_MASK, false);
+    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
+    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
+    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
     let chunks_hi = cg.ir().left_shift(chunks, sh48, labels::LL_NOOP)?;
     let bigs_mid = cg.ir().left_shift(bigs, sh32, labels::LL_NOOP)?;
     let cursor_lo = cg.ir().and(cursor, lo_mask, labels::LL_NOOP)?;
@@ -195,8 +191,8 @@ pub(in crate::hir_codegen) fn emit_arena_mark<'ctx, 'hir>(
     // thread-local store; the global is synced only at barriers.
     let slot = cg
         .ir()
-        .alloca_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
-    cg.ir().store(slot, cursor)?;
+        .slot_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
+    cg.ir().store_at(slot, cursor)?;
     cg.state.bindings.arena_cursor_slot = Some(slot);
     // Same discipline for the chunk's base / cap, whose loads the fast path
     // would otherwise repeat every iteration.
@@ -217,12 +213,10 @@ pub(super) fn chunk_slots<'ctx, 'hir>(
     if let Some(slots) = cg.state.bindings.arena_chunk_slots {
         return Ok(slots);
     }
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let base = cg
-        .ir()
-        .alloca_in_entry(ptr_ty, labels::LL_ARENA_BASE_SLOT)?;
-    let end = cg.ir().alloca_in_entry(i64_ty, labels::LL_ARENA_END_SLOT)?;
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
+    let base = cg.ir().slot_in_entry(ptr_ty, labels::LL_ARENA_BASE_SLOT)?;
+    let end = cg.ir().slot_in_entry(i64_ty, labels::LL_ARENA_END_SLOT)?;
     let slots = ChunkSlots { base, end };
     cg.state.bindings.arena_chunk_slots = Some(slots);
     refill_chunk_slots(cg)?;
@@ -257,21 +251,11 @@ pub(in crate::hir_codegen) fn refill_chunk_slots(
     let Some(slots) = cg.state.bindings.arena_chunk_slots else {
         return Ok(());
     };
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
     let g = arena_globals(cg)?;
-    let base = cg.ir().load(
-        ptr_ty,
-        g.chunk_base.as_pointer_value(),
-        labels::LL_ARENA_BASE_LOAD,
-    )?;
-    cg.ir().store(slots.base, base)?;
-    let end = cg.ir().load(
-        i64_ty,
-        g.chunk_end.as_pointer_value(),
-        labels::LL_ARENA_END_LOAD,
-    )?;
-    cg.ir().store(slots.end, end)?;
+    let base = cg.ir().load_at(g.chunk_base, labels::LL_ARENA_BASE_LOAD)?;
+    cg.ir().store_at(slots.base, base)?;
+    let end = cg.ir().load_at(g.chunk_end, labels::LL_ARENA_END_LOAD)?;
+    cg.ir().store_at(slots.end, end)?;
     Ok(())
 }
 
@@ -281,24 +265,17 @@ pub(in crate::hir_codegen) fn refill_chunk_slots(
 /// `@axle_arena_cursor` at the current position.
 pub(super) fn cursor_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     if let Some(slot) = cg.state.bindings.arena_cursor_slot {
         return Ok(slot);
     }
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let g = arena_globals(cg)?;
     let slot = cg
         .ir()
-        .alloca_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
-    let inherited = expect_int(
-        cg.ir().load(
-            i64_ty,
-            g.cursor.as_pointer_value(),
-            labels::LL_ARENA_CUR_LOAD,
-        )?,
-        "arena cursor global is an i64",
-    )?;
-    cg.ir().store(slot, inherited)?;
+        .slot_in_entry(i64_ty, labels::LL_ARENA_CURSOR_SLOT)?;
+    let inherited = cg.ir().load_int_at(g.cursor, labels::LL_ARENA_CUR_LOAD)?;
+    cg.ir().store_at(slot, inherited)?;
     cg.state.bindings.arena_cursor_slot = Some(slot);
     Ok(slot)
 }
@@ -320,13 +297,9 @@ pub(in crate::hir_codegen) fn sync_arena_cursor(
     let Some(slot) = cg.state.bindings.arena_cursor_slot else {
         return Ok(());
     };
-    let i64_ty = cg.context.i64_type();
     let g = arena_globals(cg)?;
-    let cur = expect_int(
-        cg.ir().load(i64_ty, slot, labels::LL_ARENA_CUR_LOAD)?,
-        "arena cursor slot is i64",
-    )?;
-    cg.ir().store(g.cursor.as_pointer_value(), cur)?;
+    let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
+    cg.ir().store_at(g.cursor, cur)?;
     Ok(())
 }
 
@@ -342,94 +315,79 @@ pub(in crate::hir_codegen) fn sync_arena_cursor(
 /// (cursor/base/end and the two counts) back to the marked state.
 pub(in crate::hir_codegen) fn emit_arena_reset_to_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    mark: IntValue<'ctx>,
+    mark: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     let g = arena_globals(cg)?;
 
     // Unpack the marked state — the exact inverse of the pack in
     // `emit_arena_mark` / the runtime's slow reset.
-    let sh48 = i64_ty.const_int(ARENA_MARK_CHUNKS_SHIFT as u64, false);
-    let sh32 = i64_ty.const_int(ARENA_MARK_BIGS_SHIFT as u64, false);
-    let bigs_mask = i64_ty.const_int(ARENA_MARK_COUNT_MASK, false);
-    let lo_mask = i64_ty.const_int(ARENA_MARK_CURSOR_MASK, false);
-    let marked_chunks = cg.ir().right_shift(mark, sh48, false, labels::LL_NOOP)?;
-    let bigs_shifted = cg.ir().right_shift(mark, sh32, false, labels::LL_NOOP)?;
+    let sh48 = i64_ty.const_bits(ARENA_MARK_CHUNKS_SHIFT as u64, SignFill::Zeroed);
+    let sh32 = i64_ty.const_bits(ARENA_MARK_BIGS_SHIFT as u64, SignFill::Zeroed);
+    let bigs_mask = i64_ty.const_bits(ARENA_MARK_COUNT_MASK, SignFill::Zeroed);
+    let lo_mask = i64_ty.const_bits(ARENA_MARK_CURSOR_MASK, SignFill::Zeroed);
+    let marked_chunks = cg
+        .ir()
+        .right_shift(mark, sh48, Signedness::Unsigned, labels::LL_NOOP)?;
+    let bigs_shifted = cg
+        .ir()
+        .right_shift(mark, sh32, Signedness::Unsigned, labels::LL_NOOP)?;
     let marked_bigs = cg.ir().and(bigs_shifted, bigs_mask, labels::LL_NOOP)?;
     let marked_cursor = cg.ir().and(mark, lo_mask, labels::LL_NOOP)?;
 
-    let cur_chunks = expect_int(
-        cg.ir()
-            .load(i64_ty, g.chunks_len.as_pointer_value(), labels::LL_NOOP)?,
-        "arena chunks_len global is an i64",
-    )?;
-    let cur_bigs = expect_int(
-        cg.ir()
-            .load(i64_ty, g.bigs_len.as_pointer_value(), labels::LL_NOOP)?,
-        "arena bigs_len global is an i64",
-    )?;
-    let chunks_eq =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, cur_chunks, marked_chunks, labels::LL_NOOP)?;
+    let cur_chunks = cg.ir().load_int_at(g.chunks_len, labels::LL_NOOP)?;
+    let cur_bigs = cg.ir().load_int_at(g.bigs_len, labels::LL_NOOP)?;
+    let chunks_eq = cg
+        .ir()
+        .int_compare(IntCmp::Eq, cur_chunks, marked_chunks, labels::LL_NOOP)?;
     let bigs_eq = cg
         .ir()
-        .int_compare(IntPredicate::EQ, cur_bigs, marked_bigs, labels::LL_NOOP)?;
+        .int_compare(IntCmp::Eq, cur_bigs, marked_bigs, labels::LL_NOOP)?;
     let unchanged = cg
         .ir()
-        .and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;
+        .cond_and(chunks_eq, bigs_eq, labels::LL_ARENA_RESET_UNCHANGED)?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::ARENA_INLINE_NO_INSERT_BLOCK))?;
-    let fast = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_FAST_BB);
-    let slow = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_SLOW_BB);
-    let done = cg.ir().append_in(parent_fn, labels::LL_ARENA_RESET_DONE_BB);
-    let br = cg.ir().cond_br(unchanged, fast, slow)?;
+    let paths = CondBranch::open(
+        &cg.ir(),
+        unchanged,
+        CondBranchLabels {
+            then: labels::LL_ARENA_RESET_FAST_BB,
+            els: labels::LL_ARENA_RESET_SLOW_BB,
+            join: labels::LL_ARENA_RESET_DONE_BB,
+        },
+    )?;
     // `unchanged` true is the hot rewind; the cold free path lands on the
     // false edge — same inverted shape as the alloc's `fits` branch.
-    branch_weights::attach_flipped(cg.context, br, BranchProfile::ArenaChunkExhausted)?;
+    branch_weights::attach_flipped(cg.md(), paths.branch(), BranchProfile::ArenaChunkExhausted)?;
 
     let slot = cg.state.bindings.arena_cursor_slot;
 
     // Fast: bare cursor rewind. Rewind the global (for the caller) and the
     // slot (for a post-reset alloc, e.g. a per-loop scope's next iteration).
-    cg.ir().position(fast);
-    cg.ir().store(g.cursor.as_pointer_value(), marked_cursor)?;
+    cg.ir().store_at(g.cursor, marked_cursor)?;
     if let Some(slot) = slot {
-        cg.ir().store(slot, marked_cursor)?;
+        cg.ir().store_at(slot, marked_cursor)?;
     }
-    cg.ir().br(done)?;
+    let paths = paths.otherwise(&cg.ir(), None)?;
 
     // Slow: hand the whole reset to the runtime, which frees the excess
     // chunks/bigs and writes every global back — including the two counts.
-    cg.ir().position(slow);
-    RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK, RuntimeReturn::Void)
-        .arg_int(mark)
-        .arg_ptr(g.cursor.as_pointer_value())
-        .arg_ptr(g.chunk_base.as_pointer_value())
-        .arg_ptr(g.chunk_end.as_pointer_value())
-        .arg_ptr(g.chunks_len.as_pointer_value())
-        .arg_ptr(g.bigs_len.as_pointer_value())
+    RuntimeCall::new(cg, symbol::ARENA_RESET_TO_MARK)
+        .arg(mark)
+        .arg(g.cursor.ptr())
+        .arg(g.chunk_base.ptr())
+        .arg(g.chunk_end.ptr())
+        .arg(g.chunks_len.ptr())
+        .arg(g.bigs_len.ptr())
         .build(labels::LL_ARENA_RESET_TO_MARK_CALL)?;
     // The runtime rewound `@axle_arena_cursor`; reload the slot from it.
     if let Some(slot) = slot {
-        let rewound = expect_int(
-            cg.ir().load(
-                i64_ty,
-                g.cursor.as_pointer_value(),
-                labels::LL_ARENA_CUR_LOAD,
-            )?,
-            "arena cursor global is an i64",
-        )?;
-        cg.ir().store(slot, rewound)?;
+        let rewound = cg.ir().load_int_at(g.cursor, labels::LL_ARENA_CUR_LOAD)?;
+        cg.ir().store_at(slot, rewound)?;
     }
     // It also popped the excess chunks, so the active chunk — and with it the
     // base / cap the fast path caches — is no longer the one the slots hold.
     refill_chunk_slots(cg)?;
-    cg.ir().br(done)?;
-
-    cg.ir().position(done);
+    paths.close(&cg.ir())?;
     Ok(())
 }

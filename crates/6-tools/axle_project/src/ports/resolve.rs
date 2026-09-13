@@ -42,6 +42,8 @@
 
 use std::path::{Path, PathBuf};
 
+use super::audit;
+use crate::layout;
 use crate::ports::ActivePorts;
 
 /// A module path that resolves to the wrong number of files.
@@ -140,7 +142,7 @@ pub(crate) fn module_file(
         return Ok(None);
     }
     Err(PortResolveError::Unsupported {
-        module: super::audit::module_label(parent, &stem),
+        module: audit::module_label(parent, &stem),
         port: port.name.clone(),
         provided_by,
         candidates: port
@@ -149,7 +151,7 @@ pub(crate) fn module_file(
             .map(|dir| {
                 parent
                     .join(dir)
-                    .join(format!("{stem}.{}", crate::layout::AXLE_EXT))
+                    .join(format!("{stem}.{}", layout::AXLE_EXT))
             })
             .collect(),
     })
@@ -158,20 +160,21 @@ pub(crate) fn module_file(
 /// `base` with the source extension — the portable implementation's path.
 fn with_ext(base: &Path) -> PathBuf {
     let mut p = base.to_path_buf();
-    p.set_extension(crate::layout::AXLE_EXT);
+    p.set_extension(layout::AXLE_EXT);
     p
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
+    use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
+
     use super::*;
     use crate::ports::{Port, PortTable};
-    use axle_common::target::{Platform, TargetFacts, TargetPredicate};
-    use std::fs;
-    use std::process;
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("axle_port_resolve_{}_{}", process::id(), tag));
+        let dir = env::temp_dir().join(format!("axle_port_resolve_{}_{}", process::id(), tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch");
         dir
@@ -204,7 +207,7 @@ mod tests {
             .find(|p| p.name == active)
             .and_then(|p| p.when.os.as_ref())
             .and_then(|set| set.first().copied())
-            .map(|os| TargetFacts::new(os, axle_common::target::Arch::X86_64))
+            .map(|os| TargetFacts::new(os, Arch::X86_64))
             .expect("the named port pins an os");
         ActivePorts::select(table, &facts).expect("one active port")
     }

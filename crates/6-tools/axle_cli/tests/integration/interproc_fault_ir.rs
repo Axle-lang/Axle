@@ -24,8 +24,9 @@
 //! counts) and the assertion fails — the fail-without-fix property. Compared at
 //! O1 so LLVM's own optimiser cannot fold the guard behind the pass's back.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const COVERED: &str = "tests/samples/compile_pass/optimize/relational_interproc_fault_covered.axle";
 const UNCOVERED: &str =

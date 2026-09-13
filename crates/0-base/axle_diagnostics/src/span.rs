@@ -15,8 +15,9 @@
 //!   accessors `start()`, `end()`, `source()` are method-shaped but
 //!   spelled the same.
 
-use crate::source::SourceId;
 use std::fmt;
+
+use crate::source::SourceId;
 
 /// Sentinel value still recognised by [`Span::is_synthetic`] for back-compat
 /// with the legacy `axle_common::span::Span::dummy()`. New code should not

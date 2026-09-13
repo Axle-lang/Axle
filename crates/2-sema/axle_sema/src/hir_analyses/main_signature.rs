@@ -19,9 +19,11 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{FunctionId, HirBlock, HirFunction, HirFunctionKind, HirType};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -46,7 +48,7 @@ mod tests {
     #[test]
     fn test_main_signature_run_stamps_every_function() {
         let mut p = HirProgram::new();
-        p.push_function(func(axle_common::abi::fn_name::MAIN, HirType::Unit, 0));
+        p.push_function(func(fn_name::MAIN, HirType::Unit, 0));
         p.push_function(func("helper", HirType::F64, 1));
         run(&mut p);
         assert_eq!(p.functions[0].effective_return_type, HirType::I32);
@@ -58,7 +60,7 @@ mod tests {
     #[test]
     fn test_main_signature_run_non_void_main_untouched() {
         let mut p = HirProgram::new();
-        p.push_function(func(axle_common::abi::fn_name::MAIN, HirType::I32, 0));
+        p.push_function(func(fn_name::MAIN, HirType::I32, 0));
         run(&mut p);
         assert_eq!(p.functions[0].effective_return_type, HirType::I32);
     }

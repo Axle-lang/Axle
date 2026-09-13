@@ -42,13 +42,12 @@ extern crate axle_reactor as _;
 #[path = "../native/mod.rs"]
 pub mod native;
 
+pub use errors::{AxleError, AxleResult};
 pub use native::concurrent;
 pub use native::errors;
 pub use native::net;
 pub use native::sys;
 pub use native::system;
-
-pub use errors::{AxleError, AxleResult};
 
 /// Semantic version of the embedded standard library.
 pub const STDLIB_VERSION: &str = "0.1.0";

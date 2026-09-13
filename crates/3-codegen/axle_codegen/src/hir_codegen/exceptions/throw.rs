@@ -1,17 +1,19 @@
 //! `throw expr;` statement lowering.
 
+use axle_common::abi::{
+    symbol, EXCEPTION_CLASS_ID_KIND, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID,
+};
+use axle_hir::{HirThrowStmt, HirType};
+
+use axle_codegen_kernel::ir::{Int, Pointer};
+
 use super::unwind::emit_unwind_terminator;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
 use crate::hir_codegen::expr::leaves::string_literal::intern_cstring;
-use crate::hir_codegen::read;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::runtime_call::RuntimeCall;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_common::abi::{symbol, EXCEPTION_MESSAGE_FIELD_INDEX, NO_CLASS_ID};
-use axle_hir::{HirThrowStmt, HirType};
-use inkwell::values::{BasicValueEnum, PointerValue};
 
 // The native-throw message load reads from the exception pointer's base
 // (a bare load, no GEP). That is correct only while `message` is field 0.
@@ -28,14 +30,9 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let value = &throw.value;
     let v = cg.lower_expr(value)?;
-    let ptr = match v {
-        BasicValueEnum::PointerValue(p) => p,
-        other => {
-            return Err(internal_err(msg::throw_operand_not_pointer(
-                other.get_type(),
-            )));
-        }
-    };
+    let ptr = v
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::throw_operand_not_pointer(v.repr())))?;
     let class_id = throw.thrown_class.map(|t| t.0);
 
     if let Some(scope) = cg.state.scopes.try_catch_stack.last().copied() {
@@ -63,11 +60,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
             return Ok(());
         }
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
-        let class_const = cg
-            .context
-            .i32_type()
-            .const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
-        return scope.store_and_branch(cg, ptr, class_const);
+        return scope.store_and_branch(cg, ptr, class_id_const(cg, class_id));
     }
 
     // ── Abort path ───────────────────────────────────────────────
@@ -137,19 +130,29 @@ fn stdlib_exception_name<'ctx, 'hir>(
 fn emit_native_throw_and_unwind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_name: &str,
-    value: PointerValue<'ctx>,
+    value: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
-    let ptr_ty = cg.opaque_ptr_type();
-    let message = expect_ptr(
-        cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?,
-        "exception message field loads as a pointer",
-    )?;
-    RuntimeCall::new(cg, symbol::NATIVE_THROW, RuntimeReturn::Void)
-        .arg_ptr(name_ptr)
-        .arg_ptr(message)
+    let ptr_ty = cg.pointer_type();
+    let message = cg.ir().load(ptr_ty, value, labels::LL_THROW_MSG)?;
+    RuntimeCall::new(cg, symbol::NATIVE_THROW)
+        .arg(name_ptr)
+        .arg(message)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
+}
+
+/// The class id an exception carries, at the width [`EXCEPTION_CLASS_ID_KIND`]
+/// declares — [`NO_CLASS_ID`] when sema resolved none, which is a non-class
+/// throw or a native one the registry does not know.
+///
+/// Minted through the kind rather than at a locally spelled `i32`: the width is
+/// `axle_throw`'s, and the sites that pass it must not be free to disagree with
+/// the slot `try_layout` allocates for the same value.
+fn class_id_const<'ctx>(cg: &ProgramCodegen<'ctx, '_>, class_id: Option<u32>) -> Int<'ctx> {
+    let id = class_id.unwrap_or(NO_CLASS_ID);
+    cg.ir()
+        .const_of_kind(EXCEPTION_CLASS_ID_KIND, i128::from(id))
 }
 
 /// Stash `(ptr, class_id)` into the runtime thread-local slots via
@@ -157,17 +160,13 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
 /// chains its own propagation/abort terminator (`emit_unwind_terminator`).
 pub(super) fn emit_runtime_stash<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let class_const = i32_ty.const_int(class_id.unwrap_or(NO_CLASS_ID) as u64, false);
-    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
-        .arg_ptr(ptr)
-        .arg(
-            inkwell::values::BasicMetadataValueEnum::IntValue(class_const),
-            inkwell::types::BasicMetadataTypeEnum::IntType(i32_ty),
-        )
+    let class_const = class_id_const(cg, class_id);
+    RuntimeCall::new(cg, symbol::THROW)
+        .arg(ptr)
+        .arg(class_const)
         .build(labels::LL_THROW_CALL)?;
     Ok(())
 }
@@ -178,7 +177,7 @@ pub(super) fn emit_runtime_stash<'ctx, 'hir>(
 /// by the caller before invoking this.
 pub(super) fn emit_runtime_throw<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
     class_id: Option<u32>,
 ) -> Result<(), CodegenError> {
     emit_runtime_stash(cg, ptr, class_id)?;

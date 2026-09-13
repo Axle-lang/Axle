@@ -2,9 +2,11 @@
 //! the cursor (no re-lex / re-parse) that classifies what the cursor sits
 //! in, so each context proposes only the relevant items.
 
-use crate::conversions::position_to_offset;
 use ropey::Rope;
 use tower_lsp::lsp_types::Position;
+
+use crate::conversions::position_to_offset;
+use crate::imports;
 
 #[derive(Debug, Clone)]
 pub(super) enum CompletionContext {
@@ -66,7 +68,7 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
 
     // `use foo::bar::|` — back-scan the line for a leading `use `
     // (after optional whitespace).
-    if let Some(rest) = trimmed.strip_prefix(crate::imports::USE_PREFIX) {
+    if let Some(rest) = trimmed.strip_prefix(imports::USE_PREFIX) {
         let rest = rest.trim_start();
         let segments = split_use_segments(rest);
         return CompletionContext::InImport { segments };
@@ -110,7 +112,7 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
     // so still route to the scope so completion proposes that namespace's
     // members, NEVER the bare-identifier surface (which would dump every
     // stdlib free function).
-    if let Some(head) = before_prefix.strip_suffix(crate::imports::PATH_SEP) {
+    if let Some(head) = before_prefix.strip_suffix(imports::PATH_SEP) {
         let ns = trailing_identifier(head);
         if !ns.is_empty() {
             return CompletionContext::AfterScope { namespace_text: ns };
@@ -195,13 +197,13 @@ fn split_use_segments(rest: &str) -> Vec<String> {
     if cleaned.is_empty() {
         return Vec::new();
     }
-    let parts: Vec<&str> = cleaned.split(crate::imports::PATH_SEP).collect();
+    let parts: Vec<&str> = cleaned.split(imports::PATH_SEP).collect();
     let mut segs: Vec<String> = parts.iter().map(|s| s.trim().to_string()).collect();
     // If the cursor is mid-typing a fresh segment after `::`, the
     // last entry is empty — drop it so the parent path is exact.
     if segs.last().map(|s| s.is_empty()).unwrap_or(false) {
         segs.pop();
-    } else if !rest.ends_with(crate::imports::PATH_SEP) {
+    } else if !rest.ends_with(imports::PATH_SEP) {
         // Cursor sits inside a partial segment — drop it so the
         // parent is the path up to (but not including) that segment.
         segs.pop();

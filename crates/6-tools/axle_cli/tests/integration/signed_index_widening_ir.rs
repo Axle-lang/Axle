@@ -23,8 +23,9 @@
 
 use std::sync::OnceLock;
 
-use super::support::{emit_ir_raw, function_body, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, function_body, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/signed_index_widening.axle";
 

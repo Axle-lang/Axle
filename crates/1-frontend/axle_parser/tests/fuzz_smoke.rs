@@ -18,6 +18,8 @@
 //! does this *much* better; this test exists for the
 //! no-nightly-toolchain case.
 
+use std::{panic, str};
+
 use axle_lexer::tokenize;
 use axle_parser::Parser;
 
@@ -54,7 +56,7 @@ fn front_end_does_not_panic_on_random_bytes() {
     for iter in 0..1_000 {
         let len = (next(&mut state) % 257) as usize;
         let bytes = random_bytes(&mut state, len);
-        let Ok(src) = std::str::from_utf8(&bytes) else {
+        let Ok(src) = str::from_utf8(&bytes) else {
             continue;
         };
         // tokenize must not panic on any utf-8 slice.
@@ -66,7 +68,7 @@ fn front_end_does_not_panic_on_random_bytes() {
         // parse must not panic on any token stream the lexer
         // produced. Err returns are expected and counted as
         // "parser reached" — only a panic is a fuzz signal here.
-        std::panic::catch_unwind(|| {
+        panic::catch_unwind(|| {
             let _ = Parser::new(tokens).parse_program();
         })
         .unwrap_or_else(|_| {
@@ -115,7 +117,7 @@ fn parser_survives_deep_paren_nesting() {
         }
         src.push_str("; }");
         let tokens = tokenize(&src).expect("synthetic source must lex");
-        std::panic::catch_unwind(|| {
+        panic::catch_unwind(|| {
             let _ = Parser::new(tokens).parse_program();
         })
         .unwrap_or_else(|_| panic!("parser overflowed at depth {}", depth));

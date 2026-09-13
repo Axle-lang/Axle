@@ -6,8 +6,9 @@
 //! pure function of one expression plus the function's binding-stability facts,
 //! and nothing here knows what a CFG node is.
 
-use axle_hir::{ArithOp, HirExpr, HirExprKind, LocalId, ParamId};
 use std::collections::HashSet;
+
+use axle_hir::{ArithOp, HirExpr, HirExprKind, LocalId, ParamId};
 
 /// The array base of a tracked index access — a bare, never-rebound binding
 /// (its stability is checked at record time). Two accesses share a base only
@@ -106,9 +107,10 @@ fn as_local(e: &HirExpr) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType};
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), HirType::I64, kind)

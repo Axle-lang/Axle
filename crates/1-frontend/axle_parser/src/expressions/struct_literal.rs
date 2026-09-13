@@ -13,10 +13,12 @@
 //! `if flag { }` by content. The parser already knows which construct it is
 //! reading; that is the answer, and it does not have to be guessed.
 
+use axle_ast::{Expression, ExpressionKind, FieldInit, Span};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, FieldInit, Span};
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse struct initialization — `Name { field: value, … }`, where a
@@ -26,7 +28,8 @@ impl Parser {
     /// The shorthand expands here, into the same [`FieldInit`] the long form
     /// produces, so nothing downstream distinguishes the two: an unknown name
     /// is the field-not-found diagnostic it already was, and an undefined
-    /// binding is the undefined-variable one.
+    /// binding is the undefined-variable one. `FieldInit::shorthand` records
+    /// which was written, for the formatter.
     ///
     /// An **empty** literal is accepted and means every field takes its
     /// default; a field left without one is the omitted-field diagnostic
@@ -52,7 +55,8 @@ impl Parser {
             }
             let field_span = self.current_span();
             let field_name = self.expect_identifier()?;
-            let value = if self.match_token(&Token::Colon) {
+            let long_form = self.match_token(&Token::Colon);
+            let value = if long_form {
                 self.parse_expression()?
             } else {
                 self.make_expr(ExpressionKind::Identifier(field_name.clone()), field_span)
@@ -62,6 +66,7 @@ impl Parser {
                 name: field_name,
                 value,
                 span,
+                shorthand: !long_form,
             });
             if !self.match_token(&Token::Comma) {
                 break;

@@ -18,8 +18,9 @@
 //! shows no `switch` to have elided a poll after — the guard would pass over
 //! any emission at all.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const CLEAN: &str = "tests/samples/compile_pass/oop/trait_dispatch_no_throw_skips_poll.axle";
 const THROWING: &str =

@@ -9,14 +9,12 @@
 
 use std::collections::HashMap;
 
-use crate::hir_analyses::relational::cfg::Cfg;
-use axle_hir::HirProgram;
+use axle_hir::{visitor, HirExprKind, HirProgram};
 
-use crate::hir_analyses::relational::nonneg;
-use crate::hir_analyses::relational::place_inv;
-use crate::hir_analyses::relational::terms;
-use crate::hir_analyses::relational::ty_facts;
-use crate::hir_analyses::relational::{invariant, size_ctx, whole_program};
+use crate::hir_analyses::relational::cfg::Cfg;
+use crate::hir_analyses::relational::{
+    decompose, invariant, nonneg, place_inv, size_ctx, terms, ty_facts, whole_program,
+};
 
 /// Which tier of the analysis a function belongs to. Split on **cost**, never on
 /// soundness: proposing whole-program candidates for the ~40 methods a container
@@ -180,9 +178,9 @@ fn indexes_a_place_field(body: &axle_hir::HirBlock) -> bool {
     struct W(bool);
     impl HirVisit for W {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            if let axle_hir::HirExprKind::Index(i) = &e.kind {
-                if matches!(&i.receiver.kind, axle_hir::HirExprKind::Field(f)
-                    if !crate::hir_analyses::relational::decompose::is_self(&f.receiver))
+            if let HirExprKind::Index(i) = &e.kind {
+                if matches!(&i.receiver.kind, HirExprKind::Field(f)
+                    if !decompose::is_self(&f.receiver))
                 {
                     self.0 = true;
                 }
@@ -194,7 +192,7 @@ fn indexes_a_place_field(body: &axle_hir::HirBlock) -> bool {
     }
     let mut w = W(false);
     for st in &body.stmts {
-        axle_hir::visitor::walk_hir_stmt(&mut w, st);
+        visitor::walk_hir_stmt(&mut w, st);
     }
     if let Some(r) = &body.result {
         w.visit_expr(r);

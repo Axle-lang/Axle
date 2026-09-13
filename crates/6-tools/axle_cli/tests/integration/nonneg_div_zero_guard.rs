@@ -19,8 +19,9 @@
 //! *constant* non-zero divisor is provably guard-free and must emit no
 //! compare at all.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::{labels, OptLevel};
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_zero_guard.axle";
 const POW2_SAMPLE: &str = "tests/samples/compile_pass/optimize/nonneg_div_pow2.axle";

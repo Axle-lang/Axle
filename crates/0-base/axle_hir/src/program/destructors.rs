@@ -9,10 +9,11 @@
 //! free, and whether a released value needs one — three answers that must
 //! come from one question.
 
+use std::collections::HashSet;
+
 use super::HirProgram;
 use crate::ids::TypeId;
 use crate::HirFunctionKind;
-use std::collections::HashSet;
 
 impl HirProgram {
     /// Class `TypeId`s declaring a destructor, user-written **or**

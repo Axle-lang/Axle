@@ -9,16 +9,18 @@
 //! attempts only those — O(ready), never a rescan of every pending fd.
 
 use core::time::Duration;
+use std::mem;
+use std::panic::{self, AssertUnwindSafe};
 
-use crate::lazy_slot::LazySlot;
-use crate::os_time::Monotonic;
+use axle_common::lang::exception_name;
 
-use crate::coro::offload;
 use crate::coro::types::ResultDrop;
-use crate::coro::IoPollable;
-use crate::coro::{StashedException, THREAD_POLL_TICK};
+use crate::coro::{offload, IoPollable, StashedException, THREAD_POLL_TICK};
 use crate::io_poller::{disarm, forget_dropped, rearm, Armed};
+use crate::lazy_slot::LazySlot;
+use crate::os_time::{self, Monotonic};
 use crate::thread::{file_into_tasks, next_handle, with_tasks, TaskEntry};
+use crate::{exception, io_poller, marshal};
 
 thread_local! {
     /// The IO handles this thread's most recent [`park_with_cap`] found
@@ -51,7 +53,7 @@ pub(crate) fn teardown() {
 /// every pending fd. An empty set (no park since the last drain) is the
 /// common no-op path during an active progress burst.
 pub(crate) fn advance_io_round() -> bool {
-    let ready = READY.with(|s| s.with_existing(std::mem::take).unwrap_or_default());
+    let ready = READY.with(|s| s.with_existing(mem::take).unwrap_or_default());
     if ready.is_empty() {
         return false;
     }
@@ -84,8 +86,8 @@ pub(crate) fn advance_io_round() -> bool {
                     // reinserting a future the loop can never advance.
                     Armed::Unwatched => {
                         forget_dropped(interest.socket);
-                        crate::marshal::raise(
-                            axle_common::lang::exception_name::ILLEGAL_STATE,
+                        marshal::raise(
+                            exception_name::ILLEGAL_STATE,
                             "async IO: the event queue dropped this socket's registration",
                         );
                         progressed = true;
@@ -125,12 +127,12 @@ pub(crate) fn settle_io(mut io: Box<dyn IoPollable>) -> TaskEntry {
     // funnelled into the same settled exception an ordinary raise produces,
     // rather than let across the boundary (UB) — so the awaiter gets a
     // diagnosable throw either way.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| io.try_complete())) {
+    match panic::catch_unwind(AssertUnwindSafe(|| io.try_complete())) {
         Ok(Some(result)) => capture_done(result),
         Ok(None) => TaskEntry::Io(io),
         Err(_) => {
-            crate::marshal::raise(
-                axle_common::lang::exception_name::ILLEGAL_STATE,
+            marshal::raise(
+                exception_name::ILLEGAL_STATE,
                 "async IO completion panicked",
             );
             capture_done(0)
@@ -152,11 +154,11 @@ pub(crate) fn capture_pending() -> Option<StashedException> {
     // reads the class id and pointer and clears in one TLS round-trip (vs. the
     // former class-id-read + take pair), so the snapshot must precede it.
     unsafe {
-        if !crate::exception::axle_has_exception() {
+        if !exception::axle_has_exception() {
             return None;
         }
-        let native_message = crate::exception::snapshot_if_native();
-        let slot = crate::exception::take_exception_full();
+        let native_message = exception::snapshot_if_native();
+        let slot = exception::take_exception_full();
         Some(StashedException {
             ptr: slot.ptr,
             class_id: slot.class_id,
@@ -248,20 +250,20 @@ fn park_with_cap(cap: Option<Monotonic>) {
         return;
     }
     let timeout = until.saturating_duration_since(now).min(MAX_PARK);
-    if !crate::io_poller::has_armed() {
+    if !io_poller::has_armed() {
         // No fd to watch — a timer, an offload, or a thread-join is the only
         // pending work; wait on the offload's completion notify or sleep to
         // the nearest deadline.
         if has_offload {
             offload::wait_for_completion(timeout);
         } else {
-            crate::os_time::sleep_at_least(timeout);
+            os_time::sleep_at_least(timeout);
         }
         return;
     }
     // Block on the event queue; only the fds that fired come back, into READY
     // for the next `advance_io_round`.
-    READY.with(|s| s.with(Vec::new, |r| crate::io_poller::wait_ready(timeout, r)));
+    READY.with(|s| s.with(Vec::new, |r| io_poller::wait_ready(timeout, r)));
 }
 
 fn nearest_timer_deadline() -> Option<Monotonic> {

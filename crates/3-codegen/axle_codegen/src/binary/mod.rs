@@ -1,10 +1,9 @@
 //! Binary emission: LLVM IR → object file → executable.
 //!
-//! Split into three sub-modules so each concern stays under ~250
-//! lines and can be reasoned about independently:
+//! Split into three sub-modules, one concern each:
 //!
-//! - [`object`] — LLVM Module → native `.o` / `.obj` (inkwell
-//!   `TargetMachine`) + the orchestration entrypoints
+//! - [`object`] — LLVM Module → native `.o` / `.obj` (the kernel's
+//!   `Machine`) + the orchestration entrypoints
 //!   (`module_to_binary`, `ir_to_binary`), itself split by step:
 //!   what was asked for, the module → file write, the scratch dir,
 //!   and the composition with the link.

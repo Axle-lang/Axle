@@ -24,9 +24,8 @@
 //! builders, and `HashSet` uniqueness scans.
 #![allow(clippy::assertions_on_constants)]
 
-use crate::abi;
 use crate::abi::{fn_name, symbol};
-use crate::limits;
+use crate::{abi, limits};
 
 /// A `u64` is a power of two iff it has exactly one set bit (0 is not one).
 fn is_pow2_u64(n: u64) -> bool {
@@ -508,30 +507,29 @@ mod arena_mark {
 // abi::RUNTIME_FUNCTIONS table
 // ─────────────────────────────────────────────────────────────────────────
 mod runtime_fn_table {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     /// Standard C library symbols the table legitimately spells with their
     /// C name (no Axle prefix).
-    const LIBC_SYMBOLS: &[&str] = &["malloc", "calloc", "free", "memcpy", "memset"];
+    const LIBC_SYMBOLS: &[&str] = &["malloc", "calloc", "realloc", "free", "memcpy", "memset"];
 
     #[test]
     fn test_every_row_has_non_empty_names() {
         for def in abi::RUNTIME_FUNCTIONS {
-            assert!(!def.axle_name.is_empty(), "empty axle_name");
             assert!(!def.llvm_symbol.is_empty(), "empty llvm_symbol");
+            if let Some(name) = def.axle_name {
+                assert!(!name.is_empty(), "a row with an Axle name has an empty one");
+            }
         }
     }
 
     #[test]
     fn test_axle_names_are_unique() {
         let mut seen = HashSet::new();
-        for def in abi::RUNTIME_FUNCTIONS {
-            assert!(
-                seen.insert(def.axle_name),
-                "duplicate axle_name {}",
-                def.axle_name
-            );
+        for name in abi::RUNTIME_FUNCTIONS.iter().filter_map(|d| d.axle_name) {
+            assert!(seen.insert(name), "duplicate axle_name {name}");
         }
     }
 
@@ -551,13 +549,15 @@ mod runtime_fn_table {
     /// from this table, so a lookup by any catalogued Axle name yields its LLVM
     /// symbol.
     #[test]
-    fn test_resolve_symbol_round_trips_for_every_row() {
+    fn test_resolve_symbol_round_trips_for_every_named_row() {
         for def in abi::RUNTIME_FUNCTIONS {
+            let Some(name) = def.axle_name else {
+                continue;
+            };
             assert_eq!(
-                abi::resolve_symbol(def.axle_name),
+                abi::resolve_symbol(name),
                 Some(def.llvm_symbol),
-                "row {} did not round-trip",
-                def.axle_name
+                "row {name} did not round-trip"
             );
         }
     }
@@ -583,7 +583,11 @@ mod runtime_fn_table {
     /// `Ptr -> Void` free signatures.
     #[test]
     fn test_alloc_free_families_are_complete() {
-        let row = |axle: &str| abi::RUNTIME_FUNCTIONS.iter().find(|d| d.axle_name == axle);
+        let row = |axle: &str| {
+            abi::RUNTIME_FUNCTIONS
+                .iter()
+                .find(|d| d.axle_name == Some(axle))
+        };
 
         // General libc-backed family.
         let malloc = row(fn_name::MALLOC).expect("malloc row present");
@@ -640,8 +644,9 @@ mod runtime_fn_table {
 // abi::symbol builders + SIMD trampoline names
 // ─────────────────────────────────────────────────────────────────────────
 mod symbol_builders {
-    use super::*;
     use std::collections::HashSet;
+
+    use super::*;
 
     #[test]
     fn test_indexed_symbol_builders_are_prefixed_and_distinct() {

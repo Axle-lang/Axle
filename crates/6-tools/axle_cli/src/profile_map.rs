@@ -20,10 +20,13 @@
 //! the only place the two can be joined, and it is written at the moment the
 //! artefact is.
 
-use crate::errors::SourceIndex;
-use axle_hir::HirProgram;
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+
+use axle_hir::HirProgram;
+
+use crate::errors::SourceIndex;
 
 /// Extension appended to the artefact's own path.
 pub const MAP_EXTENSION: &str = "axlemap";
@@ -38,7 +41,7 @@ const HEADER: &str = "# axle-map 1";
 /// sidecar could not be placed.
 pub fn write(hir: &HirProgram, sources: &SourceIndex, output: &Path) {
     let path = output.with_extension(MAP_EXTENSION);
-    let Ok(mut file) = std::fs::File::create(&path) else {
+    let Ok(mut file) = File::create(&path) else {
         return;
     };
     let mut out = String::with_capacity(hir.functions.len() * 64);
@@ -71,7 +74,7 @@ pub struct MappedFn {
 /// convenience, and one unreadable row should cost one function its name and
 /// not the whole report its names.
 pub fn read(path: &Path) -> Option<Vec<Option<MappedFn>>> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
     if lines.next()? != HEADER {
         return None;
@@ -101,14 +104,16 @@ pub fn read(path: &Path) -> Option<Vec<Option<MappedFn>>> {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::{read, MAP_EXTENSION};
 
     #[test]
     fn test_read_of_a_table_indexes_by_id() {
-        let dir = std::env::temp_dir().join(format!("axlemap_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let dir = env::temp_dir().join(format!("axlemap_{}", process::id()));
+        fs::create_dir_all(&dir).expect("scratch dir");
         let path = dir.join(format!("t.{MAP_EXTENSION}"));
-        std::fs::write(
+        fs::write(
             &path,
             "# axle-map 1\n0\tmain\tsrc/main.axle\t4\n2\tGrid.churn\tsrc/grid.axle\t11\n",
         )
@@ -119,27 +124,27 @@ mod tests {
         // The gap is a hole, not a shift: ids index the table directly.
         assert!(table[1].is_none());
         assert_eq!(table[2].as_ref().map(|f| f.line), Some(11));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn test_read_refuses_a_file_that_is_not_a_table() {
-        let dir = std::env::temp_dir().join(format!("axlemap_bad_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let dir = env::temp_dir().join(format!("axlemap_bad_{}", process::id()));
+        fs::create_dir_all(&dir).expect("scratch dir");
         let path = dir.join("t.txt");
-        std::fs::write(&path, "something else\n").expect("write");
+        fs::write(&path, "something else\n").expect("write");
         assert!(read(&path).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn test_read_skips_a_malformed_row_and_keeps_the_rest() {
-        let dir = std::env::temp_dir().join(format!("axlemap_skip_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let dir = env::temp_dir().join(format!("axlemap_skip_{}", process::id()));
+        fs::create_dir_all(&dir).expect("scratch dir");
         let path = dir.join("t.txt");
-        std::fs::write(&path, "# axle-map 1\ngarbage\n1\tf\ta.axle\t2\n").expect("write");
+        fs::write(&path, "# axle-map 1\ngarbage\n1\tf\ta.axle\t2\n").expect("write");
         let table = read(&path).expect("the header is well formed");
         assert_eq!(table[1].as_ref().map(|f| f.name.as_str()), Some("f"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

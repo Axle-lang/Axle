@@ -4,10 +4,11 @@
 //! type. The `inclusive` flag on the HIR variant distinguishes the
 //! two.
 
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType, RangeSignedness};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirRangeBinary, HirType};
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -56,7 +57,7 @@ pub(crate) fn check(
             inclusive,
             lo: Box::new(lo),
             hi: Box::new(hi),
-            signedness: axle_hir::RangeSignedness::default(),
+            signedness: RangeSignedness::default(),
         }),
     )
 }
@@ -83,6 +84,8 @@ fn widen_literal_bound(lo: &mut HirExpr, hi: &mut HirExpr) {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::{HirNodeId, LocalId};
+
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
 
@@ -139,13 +142,13 @@ mod tests {
     fn test_range_mismatched_bound_types_emits_diagnostic() {
         let mut ctx = LowerCtx::new();
         let lo = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I8,
             HirExprKind::IntLiteral(0),
         );
         let hi = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::IntLiteral(10),
@@ -165,10 +168,10 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let lo = literals::int_literal(&mut ctx, 0, sp()); // i32 literal
         let hi = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
+            HirNodeId::new(0),
             sp(),
             HirType::I64,
-            HirExprKind::Local(axle_hir::LocalId::new(0)), // non-literal i64
+            HirExprKind::Local(LocalId::new(0)), // non-literal i64
         );
         let e = check(&mut ctx, false, lo, hi, sp());
         assert!(ctx.errors.is_empty(), "widened literal must not mismatch");
@@ -179,12 +182,7 @@ mod tests {
     #[test]
     fn test_range_errored_bound_does_not_cascade() {
         let mut ctx = LowerCtx::new();
-        let lo = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            sp(),
-            HirType::Error,
-            HirExprKind::Error,
-        );
+        let lo = HirExpr::new(HirNodeId::new(0), sp(), HirType::Error, HirExprKind::Error);
         let hi = literals::int_literal(&mut ctx, 10, sp());
         let _ = check(&mut ctx, false, lo, hi, sp());
         assert!(

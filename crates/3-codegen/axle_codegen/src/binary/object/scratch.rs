@@ -4,12 +4,14 @@
 //! when an outer `?` short-circuits past the cleanup site, and two concurrent
 //! compiles in one process never pick the same leaf name.
 
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{self, SystemTime};
+use std::{env, fs, process, thread};
 
-use crate::error::{emit_err, CodegenError};
-use crate::target::TargetSpec;
 use axle_common::abi::libraries;
+
+use crate::error::{emit_err, msg, CodegenError};
+use crate::target::TargetSpec;
 
 /// Leaf name every emitted object shares; a split build appends its unit index
 /// before the extension.
@@ -83,29 +85,27 @@ fn create_temp_dir() -> Result<PathBuf, CodegenError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
 
-    let temp_base = std::env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
-    fs::create_dir_all(&temp_base)
-        .map_err(|e| emit_err(crate::error::msg::temp_dir_create_failed(e)))?;
+    let temp_base = env::temp_dir().join(libraries::BUILD_SCRATCH_BASE);
+    fs::create_dir_all(&temp_base).map_err(|e| emit_err(msg::temp_dir_create_failed(e)))?;
 
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     // ThreadId's Debug repr is `ThreadId(N)` — strip the wrapper
     // so the leaf path stays filesystem-friendly.
-    let tid = format!("{:?}", std::thread::current().id());
+    let tid = format!("{:?}", thread::current().id());
     let tid_num: String = tid.chars().filter(|c| c.is_ascii_digit()).collect();
     let unique_dir = temp_base.join(format!(
         "{}{}_t{}_s{}_{}",
         BUILD_DIR_PREFIX,
-        std::process::id(),
+        process::id(),
         tid_num,
         seq,
         nonce
     ));
-    fs::create_dir_all(&unique_dir)
-        .map_err(|e| emit_err(crate::error::msg::unique_temp_dir_create_failed(e)))?;
+    fs::create_dir_all(&unique_dir).map_err(|e| emit_err(msg::unique_temp_dir_create_failed(e)))?;
 
     Ok(unique_dir)
 }

@@ -2,11 +2,15 @@
 //! / string lookup, exception query, class-base / method-lookup helpers.
 //! Node-id minting lives in the sibling [`super::node_id_alloc`].
 
+use axle_common::abi::symbol_dispatch;
+use axle_diagnostics::Span;
+
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
+
 use super::HirProgram;
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
+use crate::naming;
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
-use axle_diagnostics::Span;
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
 impl HirProgram {
     /// Look up a function by id. Panics on out-of-range ids because
@@ -166,7 +170,7 @@ impl HirProgram {
         else {
             return None;
         };
-        let sep = crate::naming::LLVM_SEP.as_bytes();
+        let sep = naming::LLVM_SEP.as_bytes();
         debug_assert_eq!(sep.len(), 1, "LLVM_SEP must be single-byte ASCII");
         let sep_byte = sep[0];
         methods.iter().copied().find(|&fid| {
@@ -293,15 +297,13 @@ fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
     if simple_method_name(fn_name) == method {
         return true;
     }
-    fn_name.ends_with(&axle_common::abi::symbol_dispatch::method_symbol_suffix(
-        class_name, method,
-    ))
+    fn_name.ends_with(&symbol_dispatch::method_symbol_suffix(class_name, method))
 }
 
 /// Simple method name (`"read"`) from a mangled function name (`"Mem.read"`).
 /// Falls back to the whole name when no separator is present.
 fn simple_method_name(name: &str) -> &str {
-    match name.rsplit_once(crate::naming::LLVM_SEP) {
+    match name.rsplit_once(naming::LLVM_SEP) {
         Some((_, m)) => m,
         None => name,
     }
@@ -410,11 +412,13 @@ pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<
 
 #[cfg(test)]
 mod tests {
+    use axle_common::limits;
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::program::HirFunction;
     use crate::stmt::HirBlock;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     // ── HirProgram query helpers ────────────────────────────────────
 
@@ -429,7 +433,7 @@ mod tests {
             ..Default::default()
         });
         let area_fid = p.push_function(HirFunction {
-            name: format!("Shape{}area", crate::naming::LLVM_SEP),
+            name: format!("Shape{}area", naming::LLVM_SEP),
             body: HirBlock::empty(Span::dummy()),
             ..Default::default()
         });
@@ -748,7 +752,7 @@ mod tests {
     #[test]
     fn test_collect_trait_closure_wide_is_complete() {
         let mut p = HirProgram::new();
-        let count = axle_common::limits::MAX_INHERITANCE_DEPTH + 4;
+        let count = limits::MAX_INHERITANCE_DEPTH + 4;
         let parents: Vec<TypeId> = (0..count)
             .map(|i| p.push_type(trait_def(&format!("I{i}"), Vec::new())))
             .collect();

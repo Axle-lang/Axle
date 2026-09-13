@@ -25,7 +25,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirFunction, HirFunctionKind, HirProgram, TypeId};
+use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
@@ -145,7 +146,7 @@ pub(super) fn class_invariants(
         .types
         .iter()
         .filter_map(|(id, def)| match def {
-            axle_hir::HirTypeDef::Class {
+            HirTypeDef::Class {
                 template_id: Some(t),
                 ..
             } => Some((*id, *t)),

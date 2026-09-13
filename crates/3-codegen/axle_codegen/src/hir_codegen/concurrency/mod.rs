@@ -83,9 +83,11 @@
 //!                  call. No dedicated consume lowering — the resulting
 //!                  handle is awaited through the ordinary `await_op` path.
 
+mod abi64_map;
 mod await_op;
 mod coro_create;
 mod join_create;
+mod join_narrow;
 mod join_resume;
 mod raw_alloc;
 mod spawn;

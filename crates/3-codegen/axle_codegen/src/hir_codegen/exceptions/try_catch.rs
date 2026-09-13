@@ -1,12 +1,13 @@
 //! `try { … } catch e : T { … }` orchestrator.
 
+use axle_hir::{HirBlock, HirCatchClause};
+
 use super::dispatch::{
     emit_catch_handlers, emit_dispatch_chain, emit_rethrow_tail, emit_try_body_with_scope,
 };
 use super::try_layout::TryCatchLayout;
 use crate::error::CodegenError;
-use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirBlock, HirCatchClause};
+use crate::hir_codegen::{dispatch_stmt, ProgramCodegen};
 
 pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -47,8 +48,8 @@ pub(in crate::hir_codegen) fn lower_try_catch<'ctx, 'hir>(
     // routes here: run the `finally` body once, then merge at `exit_bb`.
     if let (Some(fb), Some(finally_bb)) = (finally, layout.finally_bb) {
         cg.ir().position(finally_bb);
-        crate::hir_codegen::dispatch_stmt::lower_block(cg, fb)?;
-        cg.branch_if_live(layout.exit_bb)?;
+        dispatch_stmt::lower_block(cg, fb)?;
+        cg.ir().branch_to(layout.exit_bb)?;
     }
 
     cg.ir().position(layout.exit_bb);

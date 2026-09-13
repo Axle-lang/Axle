@@ -32,16 +32,20 @@
 //! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
 //! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, unsupported, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::labels;
-use axle_codegen_kernel::{expect_ptr, Diamond};
 use axle_common::abi::{fn_name, symbol};
-use axle_hir::{HirExpr, HirType};
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_hir::{HirExpr, HirType, RefcountAtomicity};
+
+use axle_codegen_kernel::atomics::{Ordering, SyncScope};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Pointer, Value};
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+
+use super::runtime_call::RuntimeCall;
+use super::{refcount, ProgramCodegen};
+use crate::abi_resolver::runtime_symbol;
+use crate::error::{unsupported, CodegenError};
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
+use crate::labels;
 
 /// `Shared::wrap(own x)` — move the single-owner payload at `inner`
 /// into a fresh refcounted slot and reclaim the old buffer.
@@ -59,26 +63,23 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let elem_id = result_ty
         .peel_class_id()
         .ok_or_else(|| unsupported("Shared::wrap requires a class payload type"))?;
     let st = cg.resolve_struct_type(elem_id)?;
-    let size = st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
+    let size = cg.struct_alloc_size_i64(st)?;
 
     let src = cg
         .lower_expr(inner)?
         .expect_pointer("Shared::wrap source")?;
-    let ptr_ret = cg.opaque_ptr_type().as_basic_type_enum();
     // Resolve the allocator/deallocator through the one role→symbol table
     // (CONV-005) so this consumed-buffer `free` below can never diverge
     // from the `free` the paired allocation sites emit.
-    let alloc_sym = cg.abi().resolve_runtime(fn_name::SHARED_ALLOC)?;
-    let shared = expect_ptr(
-        RuntimeCall::new(cg, &alloc_sym, RuntimeReturn::Basic(ptr_ret))
-            .arg_int(size)
+    let alloc_sym = runtime_symbol(fn_name::SHARED_ALLOC)?;
+    let shared = downcast::expect_ptr(
+        RuntimeCall::new(cg, alloc_sym)
+            .arg(size)
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
     )?;
@@ -91,14 +92,14 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
     // concrete class. Both pointers carry at least `T`'s ABI alignment
     // (the allocators over-align), so passing it lets LLVM widen the
     // copy into aligned vector stores instead of a byte-wise loop.
-    let align = cg.abi_layout().abi_alignment(&st);
+    let align = cg.abi_layout().abi_alignment(st);
     cg.memcpy_buffer(shared, align, src, align, size)?;
     // The operand is `Consumed` at sema (and excluded from
     // drop-insertion), so reclaim its old buffer here — through the
     // resolver so this `free` matches the allocator's `free` symbol.
-    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(src)
+    let free_sym = runtime_symbol(fn_name::FREE)?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(src)
         .build(labels::LL_SHARE_WRAP_FREE)?;
     Ok(shared.into())
 }
@@ -112,15 +113,13 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     recovery: &axle_hir::HirTryUnwrap,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let inner = recovery.inner.as_ref();
     let elem_id = result_ty
         .peel_class_id()
         .ok_or_else(|| unsupported("Shared::try_unwrap requires a class payload type"))?;
     let st = cg.resolve_struct_type(elem_id)?;
-    let size = st
-        .size_of()
-        .ok_or_else(|| internal_err(msg::runtime_alloc_size_unknown(st)))?;
+    let size = cg.struct_alloc_size_i64(st)?;
 
     let shared = cg
         .lower_expr(inner)?
@@ -142,62 +141,54 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // denies), and a shape is a fact sema states (CONV-001). Stamped on the
     // node by the lowering that built it.
     let nullability = recovery.nullability;
-    let is_unique = super::refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
+    let is_unique = refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
-    let function = cg.current_function()?;
-    let unique_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_UNIQUE_BB);
-    let shared_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_SHARED_BB);
-    let end_bb = cg.ir().append_in(function, labels::LL_TRY_UNWRAP_END_BB);
-
-    cg.ir().cond_br(is_unique, unique_bb, shared_bb)?;
+    let unique_arm = CondBranch::open(
+        &cg.ir(),
+        is_unique,
+        CondBranchLabels {
+            then: labels::LL_TRY_UNWRAP_UNIQUE_BB,
+            els: labels::LL_TRY_UNWRAP_SHARED_BB,
+            join: labels::LL_TRY_UNWRAP_END_BB,
+        },
+    )?;
 
     // Unique branch — we held the last reference. Copy the payload into
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
-    cg.ir().position(unique_bb);
+    //
     // Acquire fence before reading the payload, mirroring the runtime's
     // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
     // fence synchronises with every prior release-decrement and the memcpy
     // below sees the latest payload bytes (the `Arc::drop` discipline).
     // `RefcountAtomicity::Plain` never had a cross-thread writer to
     // synchronise with, so the fence is skipped.
-    if atomicity == axle_hir::RefcountAtomicity::Atomic {
-        cg.ir().fence(inkwell::AtomicOrdering::Acquire, false, "")?;
+    if atomicity == RefcountAtomicity::Atomic {
+        cg.ir().fence(Ordering::Acquire, SyncScope::System)?;
     }
     let own = cg.emit_struct_malloc(st)?;
-    let align = cg.abi_layout().abi_alignment(&st);
+    let align = cg.abi_layout().abi_alignment(st);
     cg.memcpy_buffer(own, align, shared, align, size)?;
-    let free_sym = cg.abi().resolve_runtime(fn_name::SHARED_FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(shared)
+    let free_sym = runtime_symbol(fn_name::SHARED_FREE)?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(shared)
         .build(labels::LL_TRY_UNWRAP_SHARED_FREE)?;
-    // The block this arm *leaves* from, which is not the one it entered:
-    // `emit_struct_malloc` branches on the allocator's answer, so the arm
-    // continues in the guard's ok-block. A phi naming `unique_bb` would name a
-    // block that no longer reaches the merge — `PHI node entries do not match
-    // predecessors`, rejected by `module.verify()`.
-    let unique_exit = cg.ir().insert_block();
-    cg.ir().br(end_bb)?;
+    // This arm does not leave from the block it entered: `emit_struct_malloc`
+    // branches on the allocator's answer, so it continues in that guard's
+    // ok-block. The region reads the exit from the builder, so the φ names the
+    // block that actually reaches the merge.
+    let shared_arm = unique_arm.otherwise(&cg.ir(), Some(own.into()))?;
 
     // Contended branch — another reference is still live. Our reference
     // is already released by the decrement above; yield `None`. No
     // restore-increment: the surviving holders own the object now.
-    cg.ir().position(shared_bb);
-    let shared_exit = cg.ir().insert_block();
-    cg.ir().br(end_bb)?;
-
-    // Merge — `Nullable<own T>` is an opaque pointer, so `Some` is the
-    // owned pointer and `None` is `null`.
-    cg.ir().position(end_bb);
-    let ptr_ty = cg.opaque_ptr_type();
-    let null = ptr_ty.const_null();
-    // Both arms end in an unconditional `br end_bb`, so the diamond is the
-    // two-live shape: the owned pointer against the `None` null.
-    Ok(Diamond::seal(
+    // `Nullable<own T>` is an opaque pointer, so `Some` is the owned pointer
+    // and `None` is `null`.
+    let ptr_ty = cg.pointer_type();
+    Ok(shared_arm.seal(
         &cg.ir(),
         ptr_ty.into(),
-        (Some(own.into()), unique_exit),
-        (Some(null.into()), shared_exit),
+        Some(ptr_ty.const_null().into()),
         labels::LL_TRY_UNWRAP_RESULT,
     )?)
 }
@@ -207,11 +198,10 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("downgrade source")?;
-    let ret = cg.opaque_ptr_type().as_basic_type_enum();
-    RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE, RuntimeReturn::Basic(ret))
-        .arg_ptr(ptr)
+    RuntimeCall::new(cg, symbol::SHARED_DOWNGRADE)
+        .arg(ptr)
         .build_basic(labels::LL_DOWNGRADE)
 }
 
@@ -221,11 +211,10 @@ pub(in crate::hir_codegen) fn emit_downgrade<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let ptr = cg.lower_expr(inner)?.expect_pointer("upgrade source")?;
-    let ret = cg.opaque_ptr_type().as_basic_type_enum();
-    RuntimeCall::new(cg, symbol::WEAK_UPGRADE, RuntimeReturn::Basic(ret))
-        .arg_ptr(ptr)
+    RuntimeCall::new(cg, symbol::WEAK_UPGRADE)
+        .arg(ptr)
         .build_basic(labels::LL_UPGRADE)
 }
 
@@ -236,7 +225,7 @@ pub(in crate::hir_codegen) fn emit_upgrade<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     let ptr = val.expect_pointer("weak_dec source")?;
     emit_weak_dec_slot(cg, ptr)?;
@@ -254,10 +243,10 @@ pub(in crate::hir_codegen) fn emit_weak_dec<'ctx, 'hir>(
 /// consumed by `alloc::array_free` and `mem::reclaim_slot`).
 pub(in crate::hir_codegen) fn emit_weak_dec_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    RuntimeCall::new(cg, symbol::WEAK_DECREMENT, RuntimeReturn::Void)
-        .arg_ptr(ptr)
+    RuntimeCall::new(cg, symbol::WEAK_DECREMENT)
+        .arg(ptr)
         .build(labels::LL_WEAK_DEC)?;
     Ok(())
 }

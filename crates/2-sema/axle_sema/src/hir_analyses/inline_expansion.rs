@@ -20,10 +20,14 @@
 //! Which way it errs: towards a **larger** count, so towards fewer `Hint`
 //! stamps. A cycle or an unresolved call contributes nothing.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
+
 use axle_sema_kernel::dataflow::transitive::accumulate_transitive;
-use std::collections::{HashMap, HashSet};
+
+use super::inline_decision;
 
 /// Per-function expanded statement count.
 pub(super) type ExpandedSizes = HashMap<FunctionId, usize>;
@@ -45,7 +49,7 @@ pub(super) fn expanded_sizes(
         .collect();
 
     let totals = accumulate_transitive(&own, &succ, |i, _| match fns.get(i) {
-        Some(f) => super::inline_decision::folds_into_caller(f, recursive),
+        Some(f) => inline_decision::folds_into_caller(f, recursive),
         None => false,
     });
     fns.iter().map(|f| f.id).zip(totals).collect()

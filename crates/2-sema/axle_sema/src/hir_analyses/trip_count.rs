@@ -27,15 +27,17 @@
 //! The pass is therefore one-sided in the safe direction: a prover that
 //! gives up forfeits a refinement and never mis-states one.
 
-use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::Reason;
-use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
-    HirType, LocalId,
-};
 use std::collections::HashMap;
 use std::num::NonZeroU32;
+
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
+    HirType, LocalId, Reason,
+};
+
+use super::mul_induction;
 
 /// Walk every function body and stamp `meta.trip_count` on each loop
 /// whose iteration count this pass can bound.
@@ -73,8 +75,7 @@ impl HirVisitMut for TripCountAnnotator {
             let HirStmtKind::While(w) = &mut stmt.kind else {
                 continue;
             };
-            w.meta.trip_count =
-                super::mul_induction::while_trip_count(w, before.last(), &self.local_tys);
+            w.meta.trip_count = mul_induction::while_trip_count(w, before.last(), &self.local_tys);
             record_trip(w.condition.id, w.meta.trip_count, "multiplicative while");
         }
         // Canonical descent, so a loop nested in a body, a branch arm, or
@@ -141,12 +142,13 @@ fn literal_range_trip_count(iterable: &HirExpr) -> HirTripCount {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirForOfStmt, HirForPattern, HirNodeId, HirRangeBinary, HirType, HirWhileStmt,
         LocalId,
     };
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

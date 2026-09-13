@@ -51,10 +51,13 @@
 //! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
 //! originated from `axle_shared_alloc`.
 
+use std::mem;
+use std::sync::atomic::{fence, Ordering};
+
+use axle_common::limits::{self, REFCOUNT_LAST_DROP};
+
 use crate::halt;
 use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITIAL_STRONG};
-use axle_common::limits::REFCOUNT_LAST_DROP;
-use std::sync::atomic::{fence, Ordering};
 
 // The last strong drop happens exactly when the single remaining owner (the
 // `REFCOUNT_INITIAL_STRONG` state) decrements — so the shared last-drop sentinel
@@ -68,8 +71,8 @@ const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 // into user code. `shared_obj` re-states `HEADER_SIZE` / `ALIGN` as literals
 // (it must build standalone); the asserts here tie them back to the
 // canonical limits so a divergence fails the build.
-const _: () = assert!(HEADER_SIZE == axle_common::limits::SHARED_HEADER_SIZE);
-const _: () = assert!(ALIGN == axle_common::limits::SHARED_ALLOC_ALIGN);
+const _: () = assert!(HEADER_SIZE == limits::SHARED_HEADER_SIZE);
+const _: () = assert!(ALIGN == limits::SHARED_ALLOC_ALIGN);
 
 // The `Header` field layout is the same convention codegen addresses through
 // `axle_common::limits::SHARED_{STRONG,WEAK,SIZE}_OFFSET` (user-pointer-relative,
@@ -82,9 +85,9 @@ const _: () = {
     // `strong` is the first field, so its header-relative offset is 0 — the
     // `SHARED_STRONG_OFFSET` datum is exactly `-HEADER_SIZE` (user-pointer
     // relative), the anchor the other two are measured against.
-    assert!(std::mem::offset_of!(Header, strong) == 0);
-    assert!(std::mem::offset_of!(Header, weak) as i64 == SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET);
-    assert!(std::mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
+    assert!(mem::offset_of!(Header, strong) == 0);
+    assert!(mem::offset_of!(Header, weak) as i64 == SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET);
+    assert!(mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
 };
 
 // Re-exported so `axle_runtime::refcount::axle_shared_{alloc,free}` /
@@ -224,6 +227,9 @@ pub extern "C" fn axle_weak_decrement(user_ptr: *mut u8) {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+    use std::{env, ptr, thread};
+
     use super::*;
 
     unsafe fn counts(p: *mut u8) -> (u32, u32) {
@@ -307,7 +313,7 @@ mod tests {
     #[test]
     fn test_strong_decrement_underflow_aborts_in_every_build() {
         const TRIGGER: &str = "AXLE_RT_TEST_STRONG_UNDERFLOW";
-        if std::env::var(TRIGGER).is_ok() {
+        if env::var(TRIGGER).is_ok() {
             // Child: keep the block mapped but force its strong count to 0
             // (the state an extra decrement would leave it in), then run
             // one more `axle_refcount_decrement`. The `fetch_sub` from 0
@@ -324,8 +330,8 @@ mod tests {
                                         // Unreachable in a correct build.
             halt::exit(0);
         }
-        let exe = std::env::current_exe().expect("test binary path");
-        let status = std::process::Command::new(exe)
+        let exe = env::current_exe().expect("test binary path");
+        let status = Command::new(exe)
             .args([
                 "--exact",
                 "refcount::tests::test_strong_decrement_underflow_aborts_in_every_build",
@@ -348,7 +354,7 @@ mod tests {
     #[test]
     fn test_strong_increment_overflow_aborts_in_every_build() {
         const TRIGGER: &str = "AXLE_RT_TEST_STRONG_INCREMENT_OVERFLOW";
-        if std::env::var(TRIGGER).is_ok() {
+        if env::var(TRIGGER).is_ok() {
             let p = axle_shared_alloc(16);
             // SAFETY: `p` is live; overwrite the header's strong counter to
             // simulate the saturated state without 2^32 real increments.
@@ -360,8 +366,8 @@ mod tests {
                                         // Unreachable in a correct build.
             halt::exit(0);
         }
-        let exe = std::env::current_exe().expect("test binary path");
-        let status = std::process::Command::new(exe)
+        let exe = env::current_exe().expect("test binary path");
+        let status = Command::new(exe)
             .args([
                 "--exact",
                 "refcount::tests::test_strong_increment_overflow_aborts_in_every_build",
@@ -385,7 +391,7 @@ mod tests {
     /// deterministic.
     #[test]
     fn test_freed_block_recycled_with_fresh_header() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let p1 = axle_shared_alloc(32);
             assert_eq!(unsafe { counts(p1) }, (1, 1));
             // Last strong drop → free → the block is pushed onto the cache.
@@ -417,7 +423,7 @@ mod tests {
     /// its write. Run on a dedicated thread for a clean starting cache.
     #[test]
     fn test_shared_alloc_free_churn_keeps_payload_intact() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             for i in 0..10_000u64 {
                 // 8-byte payload; the user pointer addresses it directly.
                 let p = axle_shared_alloc(8);
@@ -446,7 +452,7 @@ mod tests {
     /// class-B block (which would under- or over-lay the payload).
     #[test]
     fn test_shared_two_sizes_interleaved_no_cross_class() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             for i in 0..5_000u64 {
                 let small = axle_shared_alloc(8); // total 24 → class 32
                 let big = axle_shared_alloc(56); // total 72 → class 80
@@ -470,12 +476,12 @@ mod tests {
 
     #[test]
     fn null_ptr_is_safe() {
-        axle_refcount_increment(std::ptr::null_mut());
-        assert_eq!(axle_refcount_decrement(std::ptr::null_mut()), 0);
-        axle_shared_free(std::ptr::null_mut());
-        axle_weak_decrement(std::ptr::null_mut());
-        assert!(axle_shared_downgrade(std::ptr::null_mut()).is_null());
-        assert!(axle_weak_upgrade(std::ptr::null_mut()).is_null());
+        axle_refcount_increment(ptr::null_mut());
+        assert_eq!(axle_refcount_decrement(ptr::null_mut()), 0);
+        axle_shared_free(ptr::null_mut());
+        axle_weak_decrement(ptr::null_mut());
+        assert!(axle_shared_downgrade(ptr::null_mut()).is_null());
+        assert!(axle_weak_upgrade(ptr::null_mut()).is_null());
     }
 
     #[test]
@@ -534,7 +540,7 @@ mod tests {
     #[test]
     fn test_weak_underflow_aborts_in_every_build() {
         const TRIGGER: &str = "AXLE_RT_TEST_WEAK_UNDERFLOW";
-        if std::env::var(TRIGGER).is_ok() {
+        if env::var(TRIGGER).is_ok() {
             // Child: keep the block mapped but force its weak count to 0
             // (the state a double-free would leave it in), then run one
             // more `axle_weak_decrement`. The `fetch_sub` from 0 must
@@ -550,8 +556,8 @@ mod tests {
                                     // Unreachable in a correct build.
             halt::exit(0);
         }
-        let exe = std::env::current_exe().expect("test binary path");
-        let status = std::process::Command::new(exe)
+        let exe = env::current_exe().expect("test binary path");
+        let status = Command::new(exe)
             .args([
                 "--exact",
                 "refcount::tests::test_weak_underflow_aborts_in_every_build",
@@ -574,7 +580,7 @@ mod tests {
     #[test]
     fn test_weak_upgrade_overflow_aborts_in_every_build() {
         const TRIGGER: &str = "AXLE_RT_TEST_UPGRADE_OVERFLOW";
-        if std::env::var(TRIGGER).is_ok() {
+        if env::var(TRIGGER).is_ok() {
             // Child: keep the block mapped but saturate its strong count to
             // `u32::MAX` (the pre-overflow state) without 2^32 real
             // increments, then upgrade once. The `checked_add` in the CAS
@@ -590,8 +596,8 @@ mod tests {
                                   // Unreachable in a correct build.
             halt::exit(0);
         }
-        let exe = std::env::current_exe().expect("test binary path");
-        let status = std::process::Command::new(exe)
+        let exe = env::current_exe().expect("test binary path");
+        let status = Command::new(exe)
             .args([
                 "--exact",
                 "refcount::tests::test_weak_upgrade_overflow_aborts_in_every_build",

@@ -3,6 +3,8 @@
 //! Kept separate from `compiler/` so the module stays focused
 //! on the `Compiler` builder + its `compile_*` entry points.
 
+use axle_codegen_kernel::machine::{self, MergeFunctions, PassPipeline};
+
 /// Optimisation level requested by the caller.
 ///
 /// One number governs two independent pipelines, and the ladder is a monotone
@@ -96,7 +98,7 @@ impl OptLevel {
         matches!(self, Self::O2 | Self::O3)
     }
 
-    /// Map to LLVM's `OptimizationLevel` for the target machine's
+    /// Map to the kernel's `machine::OptLevel` for the target machine's
     /// code-generation phase (instruction selection, register allocation,
     /// scheduling). Distinct from the IR-pass pipeline driven by
     /// `run_passes`: `-O3` should make BOTH the IR passes and the code-gen
@@ -113,16 +115,15 @@ impl OptLevel {
     /// while staying cheap to run, so `-O0` keeps its *IR*-level contract
     /// (the pipeline is still only `always-inline,mem2reg,sroa,simplifycfg`
     /// — no IR optimisation) yet emits register-based machine code.
-    pub(crate) fn to_inkwell(self) -> inkwell::OptimizationLevel {
+    pub(crate) fn to_machine(self) -> machine::OptLevel {
         match self {
-            Self::O0 => inkwell::OptimizationLevel::Less,
-            Self::O1 => inkwell::OptimizationLevel::Less,
-            // Os/Oz reuse the Default codegen tier (clang's
-            // approach): the IR pipeline string carries the
-            // size-vs-speed signal, the codegen scheduler is left
-            // at -O2-ish behaviour to keep generated code sane.
-            Self::O2 | Self::Os | Self::Oz => inkwell::OptimizationLevel::Default,
-            Self::O3 => inkwell::OptimizationLevel::Aggressive,
+            Self::O0 | Self::O1 => machine::OptLevel::Less,
+            // Os/Oz reuse the Default codegen tier (clang's approach): the IR
+            // pipeline string carries the size-vs-speed signal, the codegen
+            // scheduler is left at -O2-ish behaviour to keep generated code
+            // sane.
+            Self::O2 | Self::Os | Self::Oz => machine::OptLevel::Default,
+            Self::O3 => machine::OptLevel::Aggressive,
         }
     }
 
@@ -203,12 +204,28 @@ impl OptLevel {
 
     /// True when the level should merge structurally-identical function
     /// bodies (`mergefunc`) — not part of the `default<O…>` pipeline, so
-    /// it is force-enabled on `PassBuilderOptions`. Axle monomorphises
+    /// the [`PassPipeline`] carries it beside the spec. Axle monomorphises
     /// generics, so a generic instantiated for several concrete types
     /// produces near-identical bodies worth folding. Skipped at `O0`
     /// (canonicalization only) and `O1` (kept lean); on at `O2`..`Oz`.
-    pub(crate) fn wants_merge_functions(self) -> bool {
-        matches!(self, Self::O2 | Self::O3 | Self::Os | Self::Oz)
+    pub(crate) fn merge_functions(self) -> MergeFunctions {
+        match self {
+            Self::O2 | Self::O3 | Self::Os | Self::Oz => MergeFunctions::Yes,
+            Self::O0 | Self::O1 => MergeFunctions::No,
+        }
+    }
+
+    /// The whole pass-manager request this level asks for: the spec and the
+    /// options the spec string does not carry.
+    ///
+    /// One accessor rather than two, because they are one decision — a level
+    /// that changed its spec and not its options would be a level whose two
+    /// halves disagree, and the call site is the wrong place to notice.
+    pub(crate) fn pipeline(self) -> PassPipeline<'static> {
+        PassPipeline {
+            spec: self.pass_pipeline_spec(),
+            merge_functions: self.merge_functions(),
+        }
     }
 }
 
@@ -309,12 +326,22 @@ mod opt_level_tests {
     /// `mergefunc` is force-enabled from `O2` upward (monomorphised
     /// generics fold), and off at `O0`/`O1`.
     #[test]
-    fn wants_merge_functions_o2_and_above() {
-        assert!(!OptLevel::O0.wants_merge_functions());
-        assert!(!OptLevel::O1.wants_merge_functions());
-        assert!(OptLevel::O2.wants_merge_functions());
-        assert!(OptLevel::O3.wants_merge_functions());
-        assert!(OptLevel::Os.wants_merge_functions());
-        assert!(OptLevel::Oz.wants_merge_functions());
+    fn merge_functions_o2_and_above() {
+        for off in [OptLevel::O0, OptLevel::O1] {
+            assert_eq!(off.merge_functions(), MergeFunctions::No);
+        }
+        for on in [OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz] {
+            assert_eq!(on.merge_functions(), MergeFunctions::Yes);
+        }
+    }
+
+    /// The two halves travel together: the level's spec and its options are
+    /// one request, and reading them apart is what lets them drift.
+    #[test]
+    fn pipeline_carries_the_level_s_spec_and_its_options() {
+        let o3 = OptLevel::O3.pipeline();
+        assert_eq!(o3.spec, OptLevel::O3.pass_pipeline_spec());
+        assert_eq!(o3.merge_functions, MergeFunctions::Yes);
+        assert_eq!(OptLevel::O0.pipeline().merge_functions, MergeFunctions::No);
     }
 }

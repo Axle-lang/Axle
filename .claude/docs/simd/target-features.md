@@ -1,8 +1,8 @@
 # Target features — `SimdCapabilities` + `host_simd_capabilities`
 
-`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths a target CPU can actually execute, derived from the LLVM feature string returned by `TargetMachine::get_host_cpu_features()`.
+`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths a target CPU can actually execute, derived from the LLVM feature string the kernel's `machine::host_cpu()` returns.
 
-The feature string is a comma-separated list of `+feature` / `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); `axle_common` parses it syntactically so the codegen crate is the only consumer that needs to depend on inkwell.
+The feature string is a comma-separated list of `+feature` / `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); `axle_common` parses it syntactically, so no consumer of the snapshot needs to reach LLVM for it — the kernel's `machine::host_cpu()` produces the string and everything downstream reads a `SimdCapabilities`.
 
 ## Shape
 
@@ -26,7 +26,7 @@ pub struct SimdCapabilities {
 
 ## Host detection
 
-`axle_codegen::host_simd_capabilities()` calls `inkwell::TargetMachine::get_host_cpu_features()` and parses the result, cached in a `OnceLock` so repeated invocations (test suite, LSP keystrokes, multi-file `axle build`) pay the LLVM scrape once per process.
+`axle_codegen::host_simd_capabilities()` asks the kernel's `machine::host_cpu()` for the host CPU name and feature string and parses the second half, cached in a `OnceLock` so repeated invocations (test suite, LSP keystrokes, multi-file `axle build`) pay the LLVM scrape once per process.
 
 ## Sema usage
 

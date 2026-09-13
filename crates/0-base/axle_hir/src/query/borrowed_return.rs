@@ -19,7 +19,7 @@
 //! wrongly-`true` method leaks its result instead.
 
 use crate::visitor::{walk_hir_function, HirVisit};
-use crate::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
+use crate::{visitor, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind};
 
 /// `true` when some `return` in `f`'s body hands back a field read off the
 /// receiver — `return self.x`, or `return self.x.y`.
@@ -47,7 +47,7 @@ impl HirVisit for Finder {
         if let HirStmtKind::Return(Some(value)) = &stmt.kind {
             self.found |= reads_receiver_field(value);
         }
-        crate::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 }
 

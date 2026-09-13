@@ -7,23 +7,25 @@
 //! order, every body defined exactly once across them.
 //!
 //! No LLVM mechanism lives here. The threads and the per-worker `Context` are
-//! [`axle_codegen_kernel::emit_units`]; the module → object write is
+//! [`axle_codegen_kernel::machine::emit_units`]; the module → object write is
 //! `binary::write_module`, the same door every other emit path takes. What is
 //! left is the Axle half: which plan a worker builds, and what a split build
 //! reports.
 
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use axle_common::Profiler;
+use axle_hir::HirProgram;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::machine::{self, UnitEmitError};
+
 use super::Compiler;
 use crate::binary::{write_module, MachineSource, ObjectEmit, TargetCpu};
-use crate::ensure_targets_for_triple;
 use crate::error::{internal_err, llvm_err_vec, msg, CodegenError};
 use crate::timings::{self, EMIT_DEPTH, IR_BUILD, LLVM_OPT, OBJ_EMIT};
 use crate::units::UnitPlan;
-use axle_codegen_kernel::UnitEmitError;
-use axle_common::Profiler;
-use axle_hir::HirProgram;
-use inkwell::context::Context;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// What one unit spent, so a split build reports the stages a single-module
 /// build reports.
@@ -58,9 +60,9 @@ pub(super) fn emit_units(
 ) -> Result<(), Vec<CodegenError>> {
     // Registering LLVM's backends mutates a process-global registry. It is
     // `Once`-guarded; doing it here keeps that guard uncontended.
-    ensure_targets_for_triple(compiler.effective_target().triple());
+    machine::ensure_backends_for(compiler.effective_target().triple());
 
-    let timings = axle_codegen_kernel::emit_units(outputs, |context, index, object| {
+    let timings = machine::emit_units(outputs, |context, index, object| {
         let plan = plans
             .get(index)
             .ok_or_else(|| vec![internal_err(msg::CODEGEN_UNIT_PLAN_MISSING)])?;
@@ -88,16 +90,16 @@ fn emit_one_unit(
 ) -> Result<UnitTimings, Vec<CodegenError>> {
     let mut timings = UnitTimings::default();
 
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let module = compiler.prepare_user_module(hir, context, plan)?;
     timings.ir_build = started.elapsed();
 
     let machine = compiler.pass_target_machine()?;
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     compiler.run_passes(&module, machine.as_ref())?;
     timings.llvm_opt = started.elapsed();
 
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let emit = ObjectEmit::object(
         match &machine {
             Some(m) => MachineSource::Shared(m),
@@ -106,7 +108,7 @@ fn emit_one_unit(
             // `-O0` build takes.
             None => MachineSource::Build {
                 cpu: TargetCpu::Generic,
-                opt: compiler.opt_level.to_inkwell(),
+                opt: compiler.opt_level.to_machine(),
                 reloc: compiler.reloc_mode(),
             },
         },

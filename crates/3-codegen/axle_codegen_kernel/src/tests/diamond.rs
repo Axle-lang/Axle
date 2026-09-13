@@ -1,22 +1,25 @@
 //! [`Diamond::seal`] live-shape coverage — all four shapes plus the
-//! shape-error path — and [`NullGuard`]'s geometry.
+//! shape-error path.
+
+use axle_common::IntBits;
 
 use super::i64_fn_fixture;
-use crate::{Addr, Diamond, FnBuilder, IrError, NullGuard, NullGuardLabels};
-use inkwell::context::Context;
-use inkwell::AddressSpace;
-use inkwell::IntPredicate;
+use crate::builder::IntCmp;
+use crate::diamond::{BranchOutcome, Diamond};
+use crate::ir::{Context, IrError, Value};
+use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 #[test]
 fn diamond_both_branches_live_seals_a_two_incoming_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let param = f.get_nth_param(0).unwrap().into_int_value();
+    let param = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -24,36 +27,42 @@ fn diamond_both_branches_live_seals_a_two_incoming_phi() {
     fb.cond_br(cond, then_bb, else_bb).unwrap();
 
     fb.position(then_bb);
-    let tv = i64t.const_int(10, false);
+    let tv = i64t.const_bits(10, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
-    let ev = i64t.const_int(20, false);
+    let ev = i64t.const_bits(20, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
 
     fb.position(merge_bb);
     let out = Diamond::seal(
         &fb,
         i64t.into(),
-        (Some(tv.into()), Some(then_bb)),
-        (Some(ev.into()), Some(else_bb)),
+        BranchOutcome::Reached {
+            block: then_bb,
+            value: Some(tv.into()),
+        },
+        BranchOutcome::Reached {
+            block: else_bb,
+            value: Some(ev.into()),
+        },
         "phi",
     )
     .unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out)).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn diamond_both_live_identical_value_skips_the_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let param = f.get_nth_param(0).unwrap().into_int_value();
+    let param = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -62,7 +71,7 @@ fn diamond_both_live_identical_value_skips_the_phi() {
 
     // The same SSA value flows out of both arms (a constant is uniqued),
     // so seal must return the bare value and emit no φ.
-    let v = i64t.const_int(7, false);
+    let v = i64t.const_bits(7, SignFill::Zeroed);
     fb.position(then_bb);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
@@ -72,31 +81,37 @@ fn diamond_both_live_identical_value_skips_the_phi() {
     let out = Diamond::seal(
         &fb,
         i64t.into(),
-        (Some(v.into()), Some(then_bb)),
-        (Some(v.into()), Some(else_bb)),
+        BranchOutcome::Reached {
+            block: then_bb,
+            value: Some(v.into()),
+        },
+        BranchOutcome::Reached {
+            block: else_bb,
+            value: Some(v.into()),
+        },
         "phi",
     )
     .unwrap();
-    let bare: inkwell::values::BasicValueEnum = v.into();
     assert_eq!(
-        out, bare,
+        out,
+        v.into(),
         "identical-value diamond must return the bare value"
     );
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out)).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn diamond_only_else_live_seals_a_single_incoming_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let param = f.get_nth_param(0).unwrap().into_int_value();
+    let param = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -105,35 +120,39 @@ fn diamond_only_else_live_seals_a_single_incoming_phi() {
 
     // `then` returns early (dead at the merge); only `else` reaches it.
     fb.position(then_bb);
-    fb.ret(Some(&i64t.const_int(1, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
     fb.position(else_bb);
-    let ev = i64t.const_int(20, false);
+    let ev = i64t.const_bits(20, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
 
     fb.position(merge_bb);
     let out = Diamond::seal(
         &fb,
         i64t.into(),
-        (None, None),
-        (Some(ev.into()), Some(else_bb)),
+        BranchOutcome::Dead,
+        BranchOutcome::Reached {
+            block: else_bb,
+            value: Some(ev.into()),
+        },
         "phi",
     )
     .unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out)).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn diamond_only_then_live_seals_a_single_incoming_phi() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let param = f.get_nth_param(0).unwrap().into_int_value();
+    let param = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -142,35 +161,39 @@ fn diamond_only_then_live_seals_a_single_incoming_phi() {
 
     // Mirror of the else-live shape: `else` returns early, `then` flows.
     fb.position(then_bb);
-    let tv = i64t.const_int(10, false);
+    let tv = i64t.const_bits(10, SignFill::Zeroed);
     fb.br(merge_bb).unwrap();
     fb.position(else_bb);
-    fb.ret(Some(&i64t.const_int(2, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(2, SignFill::Zeroed).into()))
+        .unwrap();
 
     fb.position(merge_bb);
     let out = Diamond::seal(
         &fb,
         i64t.into(),
-        (Some(tv.into()), Some(then_bb)),
-        (None, None),
+        BranchOutcome::Reached {
+            block: then_bb,
+            value: Some(tv.into()),
+        },
+        BranchOutcome::Dead,
         "phi",
     )
     .unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out)).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn diamond_both_dead_caps_merge_with_unreachable() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let param = f.get_nth_param(0).unwrap().into_int_value();
+    let param = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(IntPredicate::NE, param, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, param, i64t.const_zero(), "c")
         .unwrap();
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
@@ -179,225 +202,108 @@ fn diamond_both_dead_caps_merge_with_unreachable() {
 
     // Both arms return early — the merge is unreachable.
     fb.position(then_bb);
-    fb.ret(Some(&i64t.const_int(1, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
     fb.position(else_bb);
-    fb.ret(Some(&i64t.const_int(2, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(2, SignFill::Zeroed).into()))
+        .unwrap();
 
     fb.position(merge_bb);
-    let out = Diamond::seal(&fb, i64t.into(), (None, None), (None, None), "phi").unwrap();
+    let out = Diamond::seal(
+        &fb,
+        i64t.into(),
+        BranchOutcome::Dead,
+        BranchOutcome::Dead,
+        "phi",
+    )
+    .unwrap();
     // seal returns a typed zero and caps the block with `unreachable`; the
     // value is unused but must be well-typed so the caller's slot is valid.
-    assert!(out.is_int_value());
+    assert!(out.as_int().is_some());
 
     assert_valid!(module);
 }
 
+/// The two malformed shapes, each refused where it becomes wrong.
+///
+/// A value whose block is gone describes no arm at all, so the constructor
+/// refuses it and `Diamond::seal` cannot be handed one. An arm that rejoined
+/// with no value is only wrong for a close that answers something, so that one
+/// is the seal's. The four tests this replaces each drove one arm of the seal's
+/// match to the same guard; there is one path to each now.
 #[test]
-fn diamond_value_without_exit_block_is_a_shape_error() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let v = i64t.const_int(1, false);
-    // A branch claims a value but hands no live exit block: a caller bug,
-    // surfaced as a typed Shape error rather than an unwrap.
-    let r = Diamond::seal(
-        &fb,
-        i64t.into(),
-        (Some(v.into()), None),
-        (None, None),
-        "phi",
-    );
-    assert!(matches!(r, Err(IrError::Shape { .. })));
-}
+fn branch_outcome_refuses_a_value_whose_block_is_gone() {
+    let ctx = Context::new();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let v = i64t.const_bits(1, SignFill::Zeroed);
+    let join = fb.append_in(f, "join");
+    fb.position(join);
 
-/// The `require_exit` guard is reached from three distinct arms of the
-/// live-shape match, and each arm calls it on its own operand. A test of one
-/// arm proves nothing about the others: the else-only arm, and each side of
-/// the both-live arm, need their own refusal.
-#[test]
-fn diamond_else_only_value_without_exit_block_is_a_shape_error() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let v = i64t.const_int(1, false);
-
-    // Mirror of the then-only shape: the `(None, Some(v))` arm reads `els.1`,
-    // and an arm that read `then.1` by copy-paste would report success here.
-    let r = Diamond::seal(
-        &fb,
-        i64t.into(),
-        (None, None),
-        (Some(v.into()), None),
-        "phi",
-    );
     assert!(matches!(
-        r,
+        BranchOutcome::read(Some(v.into()), None),
         Err(IrError::Shape {
-            invariant: "diamond branch produced a value without a live exit block",
+            invariant: "diamond arm produced a value without a live exit block",
+            ..
+        })
+    ));
+    // The other half is not the constructor's: an arm may rejoin without a
+    // value when the region only closes, so it is `seal` — the close that
+    // *answers* something — that refuses it.
+    let reached_empty =
+        BranchOutcome::read(None, Some(join)).expect("rejoining with no value is a shape");
+    assert!(matches!(
+        Diamond::seal(&fb, i64t.into(), reached_empty, BranchOutcome::Dead, "phi"),
+        Err(IrError::Shape {
+            invariant: "diamond arm reached the merge with no value for the phi",
             ..
         })
     ));
 }
 
+/// And the two that do describe one are read back as themselves.
 #[test]
-fn diamond_both_live_then_without_exit_block_is_a_shape_error() {
-    let ctx = Context::create();
-    let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let else_bb = fb.append("else").unwrap();
+fn branch_outcome_reads_a_live_arm_and_a_dead_one() {
+    let ctx = Context::new();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let v = i64t.const_bits(1, SignFill::Zeroed);
+    let block = fb.append_in(f, "b");
 
-    // Both arms live, but `then` hands no exit block. The guard runs before
-    // the identical-value short-circuit, so it must fire even here.
-    let r = Diamond::seal(
-        &fb,
-        i64t.into(),
-        (Some(i64t.const_int(1, false).into()), None),
-        (Some(i64t.const_int(2, false).into()), Some(else_bb)),
-        "phi",
-    );
-    assert!(matches!(r, Err(IrError::Shape { .. })));
-}
-
-#[test]
-fn diamond_both_live_else_without_exit_block_is_a_shape_error() {
-    let ctx = Context::create();
-    let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let then_bb = fb.append("then").unwrap();
-
-    // The other side of the both-live arm: `then` is complete and `else` is
-    // not. Checking only `then.1` would let this reach `phi` with a bad edge.
-    let r = Diamond::seal(
-        &fb,
-        i64t.into(),
-        (Some(i64t.const_int(1, false).into()), Some(then_bb)),
-        (Some(i64t.const_int(2, false).into()), None),
-        "phi",
-    );
-    assert!(matches!(r, Err(IrError::Shape { .. })));
-}
-
-#[test]
-fn diamond_both_live_identical_value_still_requires_both_exits() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let v = i64t.const_int(7, false);
-
-    // The `tv == ev` short-circuit sits *after* the exit checks. Hoisting it
-    // above them would silently accept a caller that lost track of a branch's
-    // exit block — the very bug the guard exists to name.
-    let r = Diamond::seal(
-        &fb,
-        i64t.into(),
-        (Some(v.into()), None),
-        (Some(v.into()), None),
-        "phi",
-    );
-    assert!(matches!(r, Err(IrError::Shape { .. })));
+    assert!(matches!(
+        BranchOutcome::read(Some(v.into()), Some(block)),
+        Ok(BranchOutcome::Reached { value: Some(_), .. })
+    ));
+    assert!(matches!(
+        BranchOutcome::read(None, None),
+        Ok(BranchOutcome::Dead)
+    ));
 }
 
 #[test]
 fn diamond_both_dead_returns_a_zero_of_the_requested_type() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let f64t = ctx.f64_type();
+    let fb = builder.ir();
+    let f64t = ctx.types().float(FloatBits::B64);
 
     // The unreachable-merge arm must type its filler off `ty`, not off a
     // hard-wired int: the caller's slot is whatever type the diamond declared.
-    let out = Diamond::seal(&fb, f64t.into(), (None, None), (None, None), "phi").unwrap();
+    let out = Diamond::seal(
+        &fb,
+        f64t.into(),
+        BranchOutcome::Dead,
+        BranchOutcome::Dead,
+        "phi",
+    )
+    .unwrap();
 
     assert!(
-        out.is_float_value(),
+        out.as_float().is_some(),
         "the dead-merge filler must match the requested type"
     );
     assert!(fb.is_terminated(), "the dead merge must be capped");
-    assert_valid!(module);
-}
-
-/// The guard hands its branch back rather than annotating it: which side of a
-/// null test is hot is a judgement about the program, and the caller is the one
-/// holding it.
-#[test]
-fn null_guard_hands_back_the_branch_it_emitted() {
-    let ctx = Context::create();
-    let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
-    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
-    let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
-        .unwrap()
-        .into_pointer_value();
-
-    let guard = NullGuard::open(
-        &fb,
-        ptr,
-        NullGuardLabels {
-            test: "isnull",
-            work: "work",
-            join: "join",
-        },
-    )
-    .unwrap();
-    assert!(
-        guard.branch().is_conditional().unwrap(),
-        "the guard's branch is the conditional one a profile attaches to"
-    );
-    guard.close(&fb).unwrap();
-    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
-
-    assert_valid!(module);
-}
-
-/// The shape `?.` lowers to: a slot pre-set to the answer for null, written
-/// again under the guard, and read once at the join. The null path costs no
-/// block of its own — the guard branches straight there — so the function holds
-/// entry, work and join and nothing else.
-#[test]
-fn null_guard_join_reads_the_slot_both_paths_left_written() {
-    let ctx = Context::create();
-    let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-
-    let ptr_ty = ctx.ptr_type(AddressSpace::default());
-    let holder = fb.alloca_in_entry(ptr_ty, "holder").unwrap();
-    let ptr = fb
-        .load_at(Addr::assume(holder, ptr_ty.into()), "p")
-        .unwrap()
-        .into_pointer_value();
-
-    let slot = Addr::assume(fb.alloca_in_entry(i64t, "slot").unwrap(), i64t.into());
-    fb.store_at(slot, i64t.const_zero()).unwrap();
-
-    let guard = NullGuard::open(
-        &fb,
-        ptr,
-        NullGuardLabels {
-            test: "isnull",
-            work: "work",
-            join: "join",
-        },
-    )
-    .unwrap();
-    fb.store_at(slot, i64t.const_int(42, false)).unwrap();
-    guard.close(&fb).unwrap();
-
-    let merged = fb.load_at(slot, "val").unwrap();
-    fb.ret(Some(&merged)).unwrap();
-
-    assert_eq!(
-        f.count_basic_blocks(),
-        3,
-        "entry, work and join — the null path branches to the join directly"
-    );
     assert_valid!(module);
 }

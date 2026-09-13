@@ -30,20 +30,27 @@
 //! immediately above the user-visible pointer — the array layout
 //! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::tier_resolver::emit_buffer_free;
-use super::ProgramCodegen;
-use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::mem::{array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound};
-use crate::labels;
-use axle_codegen_kernel::{
-    expect_int, expect_ptr, CountedLoop, CountedLoopLabels, ElemGep, NullGuard, NullGuardLabels,
-};
 use axle_common::abi::fn_name;
-use axle_common::limits::{ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
+use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
+use axle_common::IntBits;
 use axle_hir::{ArrayElementCleanup, HirExpr, HirType};
-use inkwell::values::PointerValue;
+
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::ir::{ElemGep, Pointer};
+use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels, NullGuard, NullGuardLabels};
+
+use super::refcount::{self, PointerNullability};
+use super::runtime_call::RuntimeCall;
+use super::tier_resolver::emit_buffer_free;
+use super::{dtor, transitions, ProgramCodegen};
+use crate::abi_resolver::runtime_symbol;
+use crate::error::CodegenError;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
+use crate::hir_codegen::mem::{
+    array_total_bytes, dynamic_array_alloc_base, ArraySize, CountBound, ObjectHeaders,
+};
+use crate::labels;
 
 /// `FreeArray` lowering from a HIR expression that evaluates to the array
 /// pointer (the `HirStmtKind::FreeArray` scope-exit / field-teardown site).
@@ -70,7 +77,7 @@ pub(in crate::hir_codegen) fn lower_free_array<'ctx, 'hir>(
 /// storage slot.
 pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arr_ptr: PointerValue<'ctx>,
+    arr_ptr: Pointer<'ctx>,
     arr_ty: &HirType,
     element_cleanup: &ArrayElementCleanup,
 ) -> Result<(), CodegenError> {
@@ -91,12 +98,12 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
                 // sema `zero_data` contract), so a per-slot element — even
                 // one typed as a non-nullable `Shared<U>` — can be null
                 // here; the guarded branch always stays on.
-                super::refcount::emit_refcount_dec_with_drop(
+                refcount::emit_refcount_dec_with_drop(
                     cg,
                     slot_ptr,
                     class,
                     atomicity,
-                    super::refcount::PointerNullability::MaybeNull,
+                    PointerNullability::MaybeNull,
                 )
             })?;
         }
@@ -114,7 +121,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
             // non-null slot (`axle_weak_decrement`, null-safe) — never a strong
             // dtor/free, so the pointed-to `U` a live strong owner still holds
             // is never touched here.
-            emit_element_walk(cg, arr_ptr, super::transitions::emit_weak_dec_slot)?;
+            emit_element_walk(cg, arr_ptr, transitions::emit_weak_dec_slot)?;
         }
     }
 
@@ -138,7 +145,7 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
 /// their agreement is checked.
 pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
     NullGuardLabels {
-        test: labels::LL_ARR_FREE_GUARD_NULL,
+        compare: labels::LL_ARR_FREE_GUARD_NULL,
         work: labels::LL_ARR_FREE_WORK_BB,
         join: labels::LL_ARR_FREE_DONE_BB,
     }
@@ -164,7 +171,7 @@ pub(in crate::hir_codegen) fn null_guard_labels() -> NullGuardLabels<'static> {
 pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arr_ty: &HirType,
-    base: PointerValue<'ctx>,
+    base: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     // Not a `T[]`, or an element type with no LLVM storage mapping: the
     // exact byte size the allocation used cannot be recomputed, so release
@@ -181,11 +188,8 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
     // it through `base` rather than re-deriving `arr_ptr + ARRAY_CAP_OFFSET`
     // keeps one address under one name — the two GEPs were byte-identical and
     // differed only in their label.
-    let cap = expect_int(
-        cg.ir()
-            .load(cg.context.i64_type(), base, labels::LL_ARR_FREE_CAP)?,
-        "dynamic-array capacity header is i64",
-    )?;
+    let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
+    let cap = cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?;
     let n = array_total_bytes(
         cg,
         ArraySize {
@@ -202,10 +206,10 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
             bound: CountBound::HeaderRoundTrip,
         },
     )?;
-    let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-    RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-        .arg_ptr(base)
-        .arg_int(n)
+    let sym = runtime_symbol(fn_name::HUGE_FREE)?;
+    RuntimeCall::new(cg, sym)
+        .arg(base)
+        .arg(n)
         .build(labels::LL_HUGE_FREE_CALL)?;
     Ok(())
 }
@@ -218,11 +222,11 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
 /// literal (the static length-tag), so no guard is needed here.
 pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    slot_ptr: PointerValue<'ctx>,
+    slot_ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    let free_sym = cg.abi().resolve_runtime(fn_name::STRING_FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(slot_ptr)
+    let free_sym = runtime_symbol(fn_name::STRING_FREE)?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(slot_ptr)
         .build(labels::LL_ARR_FREE_STRING_CALL)?;
     Ok(())
 }
@@ -240,14 +244,14 @@ pub(in crate::hir_codegen) fn emit_free_string_slot<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class: Option<axle_hir::TypeId>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(class) = class {
-        super::dtor::emit_if_any(cg, class, ptr)?;
+        dtor::emit_if_any(cg, class, ptr)?;
     }
-    let free_sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(ptr)
+    let free_sym = runtime_symbol(fn_name::FREE)?;
+    RuntimeCall::new(cg, free_sym)
+        .arg(ptr)
         .build(labels::LL_FREE_CALL)?;
     Ok(())
 }
@@ -257,73 +261,64 @@ pub(in crate::hir_codegen) fn emit_dtor_then_free<'ctx, 'hir>(
 /// slot's pointer, run `body` for every non-null slot.
 fn emit_element_walk<'ctx, 'hir, F>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    arr_ptr: PointerValue<'ctx>,
+    arr_ptr: Pointer<'ctx>,
     mut body: F,
 ) -> Result<(), CodegenError>
 where
-    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, PointerValue<'ctx>) -> Result<(), CodegenError>,
+    F: FnMut(&mut ProgramCodegen<'ctx, 'hir>, Pointer<'ctx>) -> Result<(), CodegenError>,
 {
-    let i64_ty = cg.context.i64_type();
-    let opaque_ptr_ty = cg.opaque_ptr_type();
+    let i64_ty = cg.types().int(IntBits::B64);
+    let opaque_ptr_ty = cg.pointer_type();
 
-    // Length lives at `ARRAY_LEN_OFFSET` from the user pointer. The
-    // shared `header_slot` helper owns the byte-offset GEP and its
-    // SAFETY, so the free walk, the header write, and the bounds guard
-    // all address the slot through one offset table.
-    let len_ptr = crate::hir_codegen::mem::header_slot(
-        cg,
-        arr_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_ARR_FREE_LEN_GEP,
-    )?;
-    let len_val = expect_int(
-        cg.ir().load_at(len_ptr, labels::LL_ARR_FREE_LEN)?,
-        "dynamic-array length header is i64",
-    )?;
+    // The kernel's length door owns the offset and the SAFETY of the backward
+    // GEP, so the free walk, the header write and the bounds guard all reach
+    // the slot through one layout table.
+    let len_ptr = cg
+        .ir()
+        .array_len_field(arr_ptr, labels::LL_ARR_FREE_LEN_GEP)?;
+    let len_val = cg.ir().load_int_at(len_ptr, labels::LL_ARR_FREE_LEN)?;
 
     // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
     // dynamic array declared-and-freed each iteration), so a body-positioned
     // counter slot would re-allocate every iteration and overflow the stack.
     // Where a slot lives is codegen's rule, so the slot is made here and the
     // kernel loop is handed it; the loop re-initialises it to 0 on entry.
-    let i_slot = cg.build_entry_alloca(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
+    let i_slot = cg.entry_slot(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
     let walk = CountedLoop::open(
         &cg.ir(),
         i_slot,
         len_val,
+        // Signed, where every other buffer walk reads its count unsigned: this
+        // length comes out of the heap header rather than a register the
+        // compiler filled. A corrupted header with its top bit set reads as
+        // negative and ends the walk at once, where an unsigned compare reads
+        // the same bits as a huge count and walks off the end.
+        Signedness::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,
             body: labels::LL_ARR_FREE_BODY_BB,
-            cont: labels::LL_ARR_FREE_CONT_BB,
+            latch: labels::LL_ARR_FREE_LATCH,
             exit: labels::LL_ARR_FREE_EXIT_BB,
             iv: labels::LL_ARR_FREE_IV,
-            test: labels::LL_ARR_FREE_IN_RANGE,
+            compare: labels::LL_ARR_FREE_IN_RANGE,
             next: labels::LL_ARR_FREE_NEXT,
         },
     )?;
     let iv = walk.iv();
-    // SAFETY: `iv` is bounded by the `SLT iv, len_val` header check above
-    // (this block only runs when `iv < len`), and `len_val` was read from
-    // the buffer's own length header — which only a header-bearing dynamic
-    // array carries, the entry invariant of this walk. So `arr_ptr[iv]`
-    // lands inside the element storage, discharging the `inbounds`
-    // obligation `element_gep` carries; the walk's own `header_slot` step
-    // rests on the same layout invariant. The GEP computes an address
-    // without dereferencing.
-    let slot_gep = unsafe {
-        cg.ir().element_gep(
-            ElemGep::Flat(opaque_ptr_ty.into()),
-            arr_ptr,
-            iv,
-            labels::LL_ARR_FREE_SLOT_GEP,
-        )?
-    };
-    let elem = expect_ptr(
-        cg.ir()
-            .load(opaque_ptr_ty, slot_gep, labels::LL_ARR_FREE_ELEM)?,
-        "array element slot loads a pointer",
+    let inside = InBounds::assume_static(
+        iv,
+        "the loop header's `iv < len` gates this block, and len was read from the buffer's own \
+         length header — which only a header-bearing dynamic array carries, this walk's entry \
+         invariant",
+    );
+    let slot_gep = cg.ir().element_addr(
+        ElemGep::Flat(opaque_ptr_ty.into()),
+        arr_ptr,
+        iv,
+        IndexProof::Bounded(inside),
+        labels::LL_ARR_FREE_SLOT_GEP,
     )?;
+    let elem = cg.ir().load_ptr_at(slot_gep, labels::LL_ARR_FREE_ELEM)?;
     // An unwritten capacity slot is zeroed, so a slot can hold null whatever
     // its element type says; the release runs only on the ones that hold
     // something.
@@ -331,7 +326,7 @@ where
         &cg.ir(),
         elem,
         NullGuardLabels {
-            test: labels::LL_ARR_FREE_IS_NULL,
+            compare: labels::LL_ARR_FREE_IS_NULL,
             work: labels::LL_ARR_FREE_CLEANUP_BB,
             join: labels::LL_ARR_FREE_SLOT_DONE_BB,
         },

@@ -54,13 +54,15 @@
 //! `new Class()` heap-resident — otherwise a loop-local instance is
 //! stack-promoted and every stored element aliases one reused frame slot.
 
-use crate::hir_builder::ctx::LowerCtx;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite, HirVisit};
 use axle_hir::{
     ArraySize, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirField, HirLValue,
     HirStmt, HirStmtKind, HirType, MethodId, NodeBuilder, NodeIdAllocator, TypeId,
 };
-use std::collections::HashSet;
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Field indices of a collection instance whose backing array holds
 /// **owned** `string` elements: the template field is a dynamic array of a

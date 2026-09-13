@@ -14,7 +14,7 @@
 //! receiver's tag and emits an `(tag == c1) || (tag == c2) || …` chain
 //! over an **accept set** of concrete classes. No runtime helper, no
 //! global table — LLVM folds the chain into a switch / icmp+or sequence
-//! under `-O1+`. Two target families share one lowering:
+//! under `-O2+`. Two target families share one lowering:
 //!
 //! * **`x is Class`** — the accept set is `{ C ∪ descendants_of(C) }`,
 //!   walked from the codegen `class_bases` index. An empty descendant
@@ -28,22 +28,22 @@
 //!   capability (`if (m is Flies)`). An empty closure (no implementer)
 //!   folds to a constant `false`.
 //!
-//! The receiver's tag lives at offset 0 for a trait-typed (or otherwise
-//! polymorphic) receiver — every trait implementer is a header class
-//! (E0609 forbids a throwable implementer), so the tag is the leading
-//! i32 readable off the bare object pointer. A class-typed receiver
-//! routes through `tag_slot_ptr`, which also places a throwable class's
-//! trailing tag correctly.
+//! Either receiver shape reaches the slot through `rtti_tag`, which owns where
+//! it sits: `tag_slot_ptr` for a class-typed receiver, `header_tag_ptr` for a
+//! trait-typed one.
+
+use axle_common::limits;
+use axle_hir::{HirExpr, HirTypeDef, TypeId};
+
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond, Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::{HirExpr, HirTypeDef, TypeId};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// `expr is T` — load the receiver's runtime tag and compare against
 /// the accept set of `against` (its class-descendant set, or its
@@ -54,7 +54,7 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
     against: TypeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let recv_class = expr
         .ty
         .peel_class_id()
@@ -62,52 +62,48 @@ pub(in crate::hir_codegen) fn type_check<'ctx, 'hir>(
     let recv_val = cg.lower_expr(expr)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     let tag_ptr = tag_pointer(cg, recv_class, recv_ptr)?;
-    let i32_ty = cg.context.i32_type();
-    let tag_loaded = cg.ir().load(i32_ty, tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
+    let tag_loaded = cg.ir().load_at(tag_ptr, labels::LL_RTTI_TAG_LOAD)?;
     // No `!range` on the load. A normal class's tag is derived from its name
-    // (`rtti_tag`), so it is a value spread over the whole `i32`, not an index
+    // (`rtti_tag`), so it is a value spread over the whole word, not an index
     // below the program's type count — and a `!range` that claimed otherwise
     // would license LLVM to fold away comparisons that are the whole check.
-    invariant_md::attach_to_load_value(cg.context, tag_loaded)?;
-    let tag = expect_int(tag_loaded, "RTTI receiver __type_id loads as an i32")?;
+    invariant_md::attach_to_load_value(cg.md(), tag_loaded)?;
+    let tag = downcast::expect_int(tag_loaded, "an RTTI tag slot holds an integer")?;
 
     let accept = accept_set(cg, against);
-    let mut result: Option<IntValue<'ctx>> = None;
+    let mut result: Option<Cond<'ctx>> = None;
     for id in accept {
         // The same value the allocation stamped — `rtti_tag` owns it, so a
         // reader cannot spell the receiver's identity differently from the
         // writer.
-        let case = cg
-            .ir()
-            .const_int_of(i32_ty, u64::from(cg.rtti_tag_value(id)?), false);
+        let case = cg.rtti_tag_const(id)?;
         let cmp = cg
             .ir()
-            .int_compare(IntPredicate::EQ, tag, case, labels::LL_RTTI_IS_CHECK)?;
+            .int_compare(IntCmp::Eq, tag, case, labels::LL_RTTI_IS_CHECK)?;
         result = Some(match result {
             None => cmp,
-            Some(prev) => cg.ir().or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
+            Some(prev) => cg.ir().cond_or(prev, cmp, labels::LL_RTTI_IS_CHECK)?,
         });
     }
-    let bool_result = result.unwrap_or_else(|| cg.const_bool(false));
+    let bool_result = result.unwrap_or_else(|| cg.const_bool(false)).as_int();
     Ok(bool_result.into())
 }
 
-/// GEP to the receiver's `__type_id` slot. A class receiver routes
-/// through `tag_slot_ptr` (index 0 for a header class — correct even
-/// when `recv_class` is a base of the concrete runtime class — the
-/// trailing slot for a throwable class); a trait-typed receiver reads
-/// the tag as the leading i32 off the bare object pointer.
+/// The receiver's `__type_id` slot. A class receiver routes through
+/// `tag_slot_ptr`, whose index 0 stays correct even when `recv_class` is a
+/// base of the concrete runtime class; a trait-typed one through
+/// `header_tag_ptr`.
 fn tag_pointer<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     recv_class: TypeId,
-    recv_ptr: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    recv_ptr: Pointer<'ctx>,
+) -> Result<Addr<'ctx>, CodegenError> {
     match cg.type_def(recv_class) {
         Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
             let receiver_st = cg.resolve_struct_type(recv_class)?;
             cg.tag_slot_ptr(receiver_st, recv_ptr, recv_class)
         }
-        Some(HirTypeDef::Trait { .. }) => Ok(recv_ptr),
+        Some(HirTypeDef::Trait { .. }) => Ok(cg.header_tag_ptr(recv_ptr)),
         _ => Err(internal_err(msg::IS_CHECK_NON_CLASS_TYPEDEF)),
     }
 }
@@ -151,7 +147,7 @@ fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
 fn reaches(cg: &ProgramCodegen, start: TypeId, target: TypeId) -> bool {
     let mut cur = start;
     let mut depth = 0;
-    while depth < axle_common::limits::MAX_INHERITANCE_DEPTH {
+    while depth < limits::MAX_INHERITANCE_DEPTH {
         depth += 1;
         match read::class::base(cg, cur) {
             Some(base) if base == target => return true,

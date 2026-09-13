@@ -17,8 +17,7 @@ path = "src/lib.rs"
 clap = { workspace = true, features = ["derive"] }
 # The whole point of the crate: a pass asks the syntax tree, not the text. A
 # grep is written against one spelling of a shape and rustfmt is free to
-# produce another — `check_no_burst_builder.sh` reported OK over 68 violations
-# for exactly that reason.
+# produce another; the README tells the story that paid for it.
 # `visit` is the read-only walk generated for every node type: a pass says
 # which node it cares about and inherits the descent into everything else, so
 # no pass hand-rolls a traversal it can get wrong by omission.

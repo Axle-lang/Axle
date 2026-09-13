@@ -3,16 +3,20 @@
 //! function (or lambda) *is*: signature, body, FP precision contract,
 //! analysis-result stamps that codegen consumes verbatim.
 
+use std::collections::HashSet;
+
+use axle_common::abi::fn_name;
+use axle_common::OwnershipKind;
+use axle_diagnostics::Span;
+
 use super::accessor::HirAccessor;
-use super::binding;
-use super::binding::HirParameter;
-use super::binding::UpsertRole;
+use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
-use crate::ids::{CrateId, FunctionId, LambdaId, ParamId, TypeId};
+use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
-use axle_diagnostics::Span;
+use crate::verdict::SelfAbiKind;
 
 /// Floating-point precision contract for a [`HirFunction`].
 ///
@@ -215,7 +219,7 @@ pub struct HirFunction {
     /// by the `CURRENT_SCHEMA_VERSION` gate rather than read against this
     /// default.
     #[serde(default)]
-    pub self_abi: crate::verdict::SelfAbiKind,
+    pub self_abi: SelfAbiKind,
     pub return_type: HirType,
     pub body: HirBlock,
     pub throws: Vec<HirType>,
@@ -319,7 +323,7 @@ pub struct HirFunction {
     /// anything: `index_signedness` walks every function in *every* compilation,
     /// so the stamp is always re-established where it is read.
     #[serde(skip)]
-    pub nonneg_locals: std::collections::HashSet<crate::ids::LocalId>,
+    pub nonneg_locals: HashSet<LocalId>,
     pub span: Span,
     /// Floating-point precision contract.
     /// Defaults to [`FpMode::Contract`] when no annotation is
@@ -649,7 +653,7 @@ impl HirFunction {
         if let Some(id) = self.kind.self_param() {
             return Some(id);
         }
-        if self.self_abi == crate::verdict::SelfAbiKind::None {
+        if self.self_abi == SelfAbiKind::None {
             return None;
         }
         self.params.first().map(|p| p.id)
@@ -674,7 +678,7 @@ impl HirFunction {
     pub fn mut_params(&self) -> impl Iterator<Item = &HirParameter> {
         self.params
             .iter()
-            .filter(|p| p.ownership == axle_common::OwnershipKind::Mutable)
+            .filter(|p| p.ownership == OwnershipKind::Mutable)
     }
 
     /// Stamp `effective_return_type` from the source return type +
@@ -734,7 +738,7 @@ impl HirFunction {
     /// `promoted_effective_return_type` came to be callable without sema in
     /// the first place.
     pub fn is_program_entry(&self) -> bool {
-        self.name == axle_common::abi::fn_name::MAIN
+        self.name == fn_name::MAIN
     }
 }
 
@@ -773,7 +777,7 @@ mod promote_signature_tests {
     #[test]
     fn test_promote_main_signature_void_main_becomes_i32() {
         let mut f = HirFunction {
-            name: axle_common::abi::fn_name::MAIN.to_string(),
+            name: fn_name::MAIN.to_string(),
             return_type: HirType::Unit,
             ..Default::default()
         };
@@ -788,7 +792,7 @@ mod promote_signature_tests {
         // the stripping variant would declare every unstamped function one
         // parameter short of its call sites.
         let f = HirFunction::default();
-        assert_eq!(f.self_abi, crate::verdict::SelfAbiKind::None);
+        assert_eq!(f.self_abi, SelfAbiKind::None);
         assert_eq!(f.self_abi.stripped_leading_params(), 0);
     }
 
@@ -797,7 +801,7 @@ mod promote_signature_tests {
         // The receiver shape is an ABI contract, not a re-derivable conclusion:
         // a carried stdlib method body monomorphised in a user compilation must
         // arrive with the same receiver it was declared with.
-        let synthesized = crate::verdict::SelfAbiKind::SynthesizedNotPassed;
+        let synthesized = SelfAbiKind::SynthesizedNotPassed;
         let f = HirFunction {
             name: "m".to_string(),
             self_abi: synthesized,

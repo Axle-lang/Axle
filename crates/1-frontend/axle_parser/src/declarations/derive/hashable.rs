@@ -6,11 +6,13 @@
 //! in one width. Fields must be `i64`-castable (the numeric case); a
 //! non-numeric field surfaces as an `as`-cast error downstream.
 
-use super::build::{field_names, has_method, implement_trait};
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
 use axle_ast::{AxleType, BinaryOp, Expression};
+
+use super::build::{field_names, has_method, implement_trait};
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     /// Inject the derived `hashCode` method. Errors on a collision with a
@@ -21,7 +23,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "hashCode") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_HASHABLE_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_HASHABLE_COLLISION, span));
         }
         let fields = field_names(class);
         let body = self.hash_body(&fields, span);
@@ -55,9 +57,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");

@@ -46,6 +46,7 @@
 mod substitute;
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
@@ -325,7 +326,7 @@ struct Splicer<'a> {
 
 impl HirVisitMut for Splicer<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
-        let old = std::mem::take(&mut block.stmts);
+        let old = mem::take(&mut block.stmts);
         let mut rebuilt = Vec::with_capacity(old.len());
         for mut stmt in old {
             let spliced = self.try_splice(&mut stmt);
@@ -395,12 +396,14 @@ impl Splicer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue,
         HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -504,7 +507,7 @@ mod tests {
             id: ParamId::new(id),
             name: "v".into(),
             ty: HirType::I64,
-            ownership: axle_common::OwnershipKind::Borrowed,
+            ownership: OwnershipKind::Borrowed,
             span: sp(),
             ..Default::default()
         };
@@ -550,7 +553,7 @@ mod tests {
                         name: "p".into(),
                         ty: HirType::heap_owned_class(pair),
                         init: Some(alloc),
-                        mutability: axle_common::Mutability::Mutable,
+                        mutability: Mutability::Mutable,
                     }),
                     sp(),
                 )],

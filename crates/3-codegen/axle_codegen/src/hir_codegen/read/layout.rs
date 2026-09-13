@@ -1,8 +1,9 @@
 //! Facts about how a user type is laid out — the shapes the LLVM struct and
 //! the tag comparisons are built from.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::{HirEnumVariant, HirType, HirTypeDef, TypeId};
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// The variants of enum `id`, or `None` when `id` names anything else.
 pub(in crate::hir_codegen) fn enum_variants<'hir>(

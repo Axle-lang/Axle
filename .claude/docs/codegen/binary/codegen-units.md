@@ -16,7 +16,7 @@ LLVM's `Context` owns every type and value derived from it and is not `Send`, so
 a `Module` built on one thread cannot be used on another. Each worker therefore
 creates its own context and lowers **its own module from the shared HIR**.
 Splitting an already-built module instead would need `llvm::SplitModule`, which
-inkwell does not expose.
+the kernel opens no door onto.
 
 The consequence is the useful one: lowering per unit parallelises the HIR→IR
 build and the LLVM pass pipeline, not only the backend.

@@ -11,10 +11,13 @@
 //!
 //! Design, costs and hazards: `.claude/docs/codegen/binary/codegen-units.md`.
 
-use axle_codegen_kernel::GlobalScope;
-use axle_hir::{HirFunction, HirProgram, InlineHint};
 use std::collections::HashSet;
 use std::sync::Arc;
+
+use axle_common::limits;
+use axle_hir::{HirFunction, HirProgram, InlineHint};
+
+use axle_codegen_kernel::module::GlobalScope;
 
 /// Which of a program's functions a build emits a body for at all.
 #[derive(Debug, Clone)]
@@ -168,9 +171,7 @@ pub fn plan(hir: &HirProgram, count: usize, emitted: &EmittedSet) -> Vec<UnitPla
         .filter(|(i, _)| emitted.contains(*i) && !replicated.get(*i).copied().unwrap_or(false))
         .map(|(i, f)| (u64::from(f.expanded_size), i))
         .collect();
-    let count = count
-        .min(axle_common::limits::CODEGEN_UNITS_MAX)
-        .min(items.len());
+    let count = count.min(limits::CODEGEN_UNITS_MAX).min(items.len());
     if count <= 1 {
         return vec![UnitPlan::whole_program()];
     }
@@ -261,12 +262,12 @@ pub(crate) fn emits_a_body(f: &HirFunction) -> bool {
 /// fixed cost and no throughput) and by
 /// [`axle_common::limits::CODEGEN_UNITS_MAX`].
 pub fn unit_count_for(total_weight: u64, parallelism: usize) -> usize {
-    let min_weight = axle_common::limits::CODEGEN_UNIT_MIN_WEIGHT;
+    let min_weight = limits::CODEGEN_UNIT_MIN_WEIGHT;
     if total_weight < min_weight {
         return 1;
     }
     let by_size = usize::try_from(total_weight / min_weight).unwrap_or(usize::MAX);
-    let ceiling = parallelism.clamp(1, axle_common::limits::CODEGEN_UNITS_MAX);
+    let ceiling = parallelism.clamp(1, limits::CODEGEN_UNITS_MAX);
     by_size.clamp(1, ceiling)
 }
 
@@ -282,13 +283,15 @@ pub fn total_weight(hir: &HirProgram, emitted: &EmittedSet) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::limits::{CODEGEN_UNITS_MAX, CODEGEN_UNIT_MIN_WEIGHT};
+    use axle_diagnostics::Span;
+
+    use super::*;
 
     fn program_with_weights(weights: &[u32]) -> HirProgram {
         let mut p = HirProgram::default();
         for (i, w) in weights.iter().enumerate() {
-            let mut f = HirFunction::placeholder(format!("f{i}"), axle_diagnostics::Span::dummy());
+            let mut f = HirFunction::placeholder(format!("f{i}"), Span::dummy());
             f.expanded_size = *w;
             p.functions.push(f);
         }

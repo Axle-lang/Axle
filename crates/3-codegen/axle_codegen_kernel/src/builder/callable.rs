@@ -19,12 +19,7 @@
 //! aggregate itself; this module is about the *signature* that aggregate's
 //! code half carries, and about calling either shape.
 
-use inkwell::context::Context;
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType};
-use inkwell::values::{BasicMetadataValueEnum, CallSiteValue, PointerValue};
-use inkwell::AddressSpace;
-
-use super::{FnBuilder, IrResult};
+use super::{CallArgs, CallSite, FnBuilder, FnParams, FnRepr, IrResult, Pointer, Repr, Types};
 
 /// How a function value carries — and therefore how it is called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,22 +56,18 @@ impl CallShape {
 /// env itself would be a second definition of where it sits, and the two
 /// would agree until one of them was edited.
 pub fn code_fn_type<'ctx>(
-    ctx: &'ctx Context,
-    ret: Option<BasicTypeEnum<'ctx>>,
-    params: &[BasicMetadataTypeEnum<'ctx>],
+    types: Types<'ctx>,
+    ret: Option<Repr<'ctx>>,
+    params: &FnParams<'ctx>,
     shape: CallShape,
-) -> FunctionType<'ctx> {
-    let mut all: Vec<BasicMetadataTypeEnum<'ctx>> = params.to_vec();
+) -> FnRepr<'ctx> {
+    let mut all = params.clone();
     if !shape.is_thin() {
-        all.push(
-            ctx.ptr_type(AddressSpace::default())
-                .as_basic_type_enum()
-                .into(),
-        );
+        all.push(types.pointer());
     }
     match ret {
-        None => ctx.void_type().fn_type(&all, false),
-        Some(t) => t.fn_type(&all, false),
+        None => all.fn_type_void(types),
+        Some(t) => all.fn_type(t),
     }
 }
 
@@ -95,17 +86,17 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// indirect call.
     pub fn call_through(
         &self,
-        fn_ty: FunctionType<'ctx>,
-        callee: PointerValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
-        env: Option<PointerValue<'ctx>>,
+        fn_ty: FnRepr<'ctx>,
+        callee: Pointer<'ctx>,
+        args: &CallArgs<'ctx>,
+        env: Option<Pointer<'ctx>>,
         shape: CallShape,
         name: &str,
-    ) -> IrResult<CallSiteValue<'ctx>> {
-        let mut all: Vec<BasicMetadataValueEnum<'ctx>> = args.to_vec();
+    ) -> IrResult<CallSite<'ctx>> {
+        let mut all = args.clone();
         if !shape.is_thin() {
             if let Some(e) = env {
-                all.push(e.into());
+                all.push(e);
             }
         }
         self.call_indirect(fn_ty, callee, &all, name)
@@ -114,20 +105,22 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
     use super::*;
-    use inkwell::context::Context;
+    use crate::ir::Context;
 
     #[test]
     fn test_code_fn_type_thin_takes_exactly_the_declared_parameters() {
-        let ctx = Context::create();
-        let i32t = ctx.i32_type();
+        let ctx = Context::new();
+        let i32t = ctx.types().int(IntBits::B32);
         let ty = code_fn_type(
-            &ctx,
-            Some(i32t.as_basic_type_enum()),
-            &[i32t.into(), i32t.into()],
+            ctx.types(),
+            Some(i32t.into()),
+            &FnParams::new().and(i32t).and(i32t),
             CallShape::Thin,
         );
-        assert_eq!(ty.count_param_types(), 2);
+        assert_eq!(ty.param_count(), 2);
     }
 
     /// The pair is the point: the same declared parameters, one shape
@@ -135,32 +128,32 @@ mod tests {
     /// had stopped appending the env at all.
     #[test]
     fn test_code_fn_type_fat_appends_the_environment_last() {
-        let ctx = Context::create();
-        let i32t = ctx.i32_type();
+        let ctx = Context::new();
+        let i32t = ctx.types().int(IntBits::B32);
         let ty = code_fn_type(
-            &ctx,
-            Some(i32t.as_basic_type_enum()),
-            &[i32t.into(), i32t.into()],
+            ctx.types(),
+            Some(i32t.into()),
+            &FnParams::new().and(i32t).and(i32t),
             CallShape::Fat,
         );
-        assert_eq!(ty.count_param_types(), 3);
-        let params = ty.get_param_types();
+        assert_eq!(ty.param_count(), 3);
+        let params = ty.params();
         assert!(
-            params[2].is_pointer_type(),
+            params[2].as_pointer().is_some(),
             "the trailing parameter is the environment pointer"
         );
         assert!(
-            params[0].is_int_type() && params[1].is_int_type(),
+            params[0].as_int().is_some() && params[1].as_int().is_some(),
             "and the declared parameters keep slots 0..n"
         );
     }
 
     #[test]
     fn test_code_fn_type_void_return_is_a_void_function() {
-        let ctx = Context::create();
-        let ty = code_fn_type(&ctx, None, &[], CallShape::Thin);
-        assert_eq!(ty.get_return_type(), None);
-        assert_eq!(ty.count_param_types(), 0);
+        let ctx = Context::new();
+        let ty = code_fn_type(ctx.types(), None, &FnParams::new(), CallShape::Thin);
+        assert_eq!(ty.returns(), None);
+        assert_eq!(ty.param_count(), 0);
     }
 
     #[test]

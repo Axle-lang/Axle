@@ -247,9 +247,10 @@ fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_method_fid;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirProgram, HirTypeDef, MethodId};
+
+    use super::resolve_method_fid;
 
     /// A program holding one class and one exception, each with a single
     /// method, plus a spare function so the two method ids differ.

@@ -7,8 +7,9 @@
 //! (a nested field, an index, a call result, a **shared** object) yields
 //! `None`, so the access keeps its guard.
 
-use axle_hir::{HirExpr, HirExprKind, HirType};
 use std::collections::HashSet;
+
+use axle_hir::{CastKind, HirExpr, HirExprKind, HirType};
 
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 
@@ -86,9 +87,7 @@ pub(super) fn nonneg_literal(expr: &HirExpr) -> Option<i128> {
         // The widening peel is this caller's own premise — a value-preserving
         // cast — applied *before* the question. The question itself goes to the
         // one reader, so "is this literal >= 0" has a single answer in sema.
-        HirExprKind::Cast(c) if matches!(c.kind, axle_hir::CastKind::IntWidening) => {
-            nonneg_literal(&c.expr)
-        }
+        HirExprKind::Cast(c) if matches!(c.kind, CastKind::IntWidening) => nonneg_literal(&c.expr),
         _ => literal_proves_nonneg(expr),
     }
 }

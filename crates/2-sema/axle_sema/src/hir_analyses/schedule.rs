@@ -21,13 +21,16 @@
 //! and here is why" is a different statement from "nobody looked", and only the
 //! adapter can tell them apart.
 
-use super::*;
-use crate::pass::facts::{self, FactSet};
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     always, no_hook, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass, StampPass,
 };
+
+use super::*;
+use crate::hir_passes::realloc_idiom;
+use crate::pass::facts::{self, FactSet};
 
 /// What the analyses phase needs from the run: whether the optional rows run at
 /// all.
@@ -332,7 +335,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         // from a rewrite nobody looked at, and the point of making it say so.
         rewrite!(
             "realloc_idiom",
-            crate::hir_passes::realloc_idiom::run,
+            realloc_idiom::run,
             destroys = FactSet::NONE,
             requires = &["alloc_routing", "template_body"],
             flips = realloc_idiom

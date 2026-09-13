@@ -5,7 +5,7 @@
 //!
 //! The two platforms reach lld differently, and the asymmetry is deliberate.
 //! A Windows image is linked **in this process**, through
-//! [`axle_codegen_kernel::lld`]: the argv this module builds is already the
+//! [`axle_codegen_kernel::machine::lld_link`]: the argv this module builds is already the
 //! complete `lld-link` command line, so there is nothing for a subprocess to
 //! add — and not spawning one is what lets a user compile without
 //! `lld-link.exe` on their `PATH`.
@@ -18,15 +18,13 @@
 //! unversioned `ld.lld` symlink in the scratch tempdir and pass
 //! `-B<scratch>` so the driver finds it.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{env, fs};
 
-use inkwell::targets::RelocMode;
+use axle_codegen_kernel::machine::{self, LldError, LldFlavor, Reloc};
 
-use axle_codegen_kernel::lld as kernel_lld;
-
-use crate::error::{emit_err, CodegenError};
+use crate::error::{emit_err, msg, CodegenError};
 use crate::target::TargetSpec;
 
 mod argv;
@@ -113,7 +111,7 @@ pub(super) fn link_to_executable(
     scratch_dir: &Path,
     objects: &[PathBuf],
     output: &Path,
-    reloc: RelocMode,
+    reloc: Reloc,
     link: &LinkConfig,
 ) -> Result<(), CodegenError> {
     // Resolved as a set, so the link line cannot mix a stdlib from one build
@@ -131,7 +129,7 @@ pub(super) fn link_to_executable(
     if target.is_windows() {
         // No subprocess: the argv below *is* lld-link's command line, and LLD
         // is linked into this compiler. A failed link is LLD's own report.
-        return kernel_lld::link(kernel_lld::Flavor::Coff, &argv::windows(&inputs, link))
+        return machine::lld_link(LldFlavor::Coff, &argv::windows(&inputs, link))
             .map_err(|e| failed_link(output, e));
     }
 
@@ -154,12 +152,12 @@ pub(super) fn link_to_executable(
     // production deployment hits a hang loop.
     let result = cmd
         .output()
-        .map_err(|e| emit_err(crate::error::msg::linker_spawn_failed(e)))?;
+        .map_err(|e| emit_err(msg::linker_spawn_failed(e)))?;
 
     if !result.status.success() {
         clear_partial_output(output);
         let stderr = String::from_utf8_lossy(&result.stderr);
-        return Err(emit_err(crate::error::msg::linker_exit_failed(
+        return Err(emit_err(msg::linker_exit_failed(
             stderr,
             result.status.code(),
         )));
@@ -174,15 +172,11 @@ pub(super) fn link_to_executable(
 /// The two halves belong together for the same reason they do on the spawning
 /// path: a caller that tests for the file rather than for the status must not
 /// find a truncated one.
-fn failed_link(output: &Path, err: kernel_lld::LldError) -> CodegenError {
+fn failed_link(output: &Path, err: LldError) -> CodegenError {
     clear_partial_output(output);
     match err {
-        kernel_lld::LldError::LinkFailed(report) => {
-            emit_err(crate::error::msg::lld_link_failed(&report))
-        }
-        kernel_lld::LldError::Unusable(report) => {
-            emit_err(crate::error::msg::lld_unusable(&report))
-        }
+        LldError::LinkFailed(report) => emit_err(msg::lld_link_failed(&report)),
+        LldError::Unusable(report) => emit_err(msg::lld_unusable(&report)),
     }
 }
 
@@ -209,7 +203,7 @@ fn pick_cc_driver() -> Result<&'static str, CodegenError> {
             return Ok(*driver);
         }
     }
-    Err(emit_err(crate::error::msg::cc_driver_not_found()))
+    Err(emit_err(msg::cc_driver_not_found()))
 }
 
 /// Make sure an unversioned `ld.lld` is reachable to the C driver.
@@ -235,18 +229,13 @@ fn ensure_unversioned_lld_alias(scratch_dir: &Path) -> Result<Option<PathBuf>, C
     // but a prior crashed run with the same PID could leave a stale
     // symlink — clear it before recreating.
     let _ = fs::remove_file(&alias);
-    create_lld_alias(&lld, &alias).map_err(|e| {
-        emit_err(crate::error::msg::linker_alias_failed(
-            alias.display(),
-            lld.display(),
-            e,
-        ))
-    })?;
+    create_lld_alias(&lld, &alias)
+        .map_err(|e| emit_err(msg::linker_alias_failed(alias.display(), lld.display(), e)))?;
     Ok(Some(scratch_dir.to_path_buf()))
 }
 
 fn locate_ld_lld() -> Result<PathBuf, CodegenError> {
-    find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| emit_err(crate::error::msg::ld_lld_not_found()))
+    find_on_path(LD_LLD_CANDIDATES).ok_or_else(|| emit_err(msg::ld_lld_not_found()))
 }
 
 #[cfg(unix)]
@@ -273,9 +262,9 @@ fn create_lld_alias(_target: &Path, _link: &Path) -> std::io::Result<()> {
 /// `Command::new(...).arg("--version").output()` would do) and keeps
 /// linker / driver detection on one consistent code path.
 fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
+    let path_var = env::var_os("PATH")?;
     for name in candidates {
-        for dir in std::env::split_paths(&path_var) {
+        for dir in env::split_paths(&path_var) {
             let candidate = dir.join(name);
             if candidate.is_file() {
                 return Some(candidate);

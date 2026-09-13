@@ -6,10 +6,11 @@
 //! uniformly across bare-identifier, type, and `new` positions, and the
 //! edit is suppressed once the symbol is already in scope.
 
+use tower_lsp::lsp_types::{CompletionItem, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::completion;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{CompletionItem, Position};
 
 const PATH: &str = "/tmp/scratch.axle";
 

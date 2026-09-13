@@ -29,7 +29,9 @@
 //! compiler tags today, so the value-side classification leaves them
 //! unclassified rather than asserting disjointness it has not established.
 
-use super::HirType;
+use axle_common::IntBits;
+
+use super::{ArraySize, HirType};
 
 /// The alias partition a value belongs to.
 ///
@@ -63,10 +65,10 @@ pub enum AliasClass {
 /// signedness needs no edit here.
 fn int_width_class(kind: axle_common::IntKind) -> AliasClass {
     match kind.width() {
-        axle_common::IntBits::B8 => AliasClass::I8,
-        axle_common::IntBits::B16 => AliasClass::I16,
-        axle_common::IntBits::B32 => AliasClass::I32,
-        axle_common::IntBits::B64 => AliasClass::I64,
+        IntBits::B8 => AliasClass::I8,
+        IntBits::B16 => AliasClass::I16,
+        IntBits::B32 => AliasClass::I32,
+        IntBits::B64 => AliasClass::I64,
     }
 }
 
@@ -109,8 +111,8 @@ impl HirType {
             | HirType::Nullable(_)
             | HirType::String => AliasClass::Ptr,
             HirType::Array { size, .. } => match size {
-                super::ArraySize::Dynamic => AliasClass::Ptr,
-                super::ArraySize::Static(_) => AliasClass::Unknown,
+                ArraySize::Dynamic => AliasClass::Ptr,
+                ArraySize::Static(_) => AliasClass::Unknown,
             },
             HirType::Vec { elem, .. } => elem.alias_class(),
             // Unclassified on the value side. `Ptr`/`Function` are single
@@ -181,8 +183,8 @@ impl HirType {
                     .then_some(AliasClass::Ptr)
             }
             HirType::Array { size, .. } => match size {
-                super::ArraySize::Dynamic => Some(AliasClass::Ptr),
-                super::ArraySize::Static(_) => None,
+                ArraySize::Dynamic => Some(AliasClass::Ptr),
+                ArraySize::Static(_) => None,
             },
             HirType::Vec { .. }
             | HirType::Unit
@@ -199,6 +201,7 @@ impl HirType {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntKind;
 
     /// The alias class of an integer is its width, and a signedness flip must
     /// not move it. Two kinds of one width describe the same bytes, so
@@ -206,7 +209,7 @@ mod tests {
     /// address — silently.
     #[test]
     fn test_alias_class_of_an_integer_ignores_signedness() {
-        for kind in axle_common::IntKind::ALL {
+        for kind in IntKind::ALL {
             assert_eq!(
                 super::int_width_class(kind),
                 super::int_width_class(kind.flip_sign()),
@@ -219,9 +222,9 @@ mod tests {
     /// buying any disjointness at all.
     #[test]
     fn test_alias_class_separates_the_integer_widths() {
-        let classes: Vec<_> = axle_common::IntBits::ALL
+        let classes: Vec<_> = IntBits::ALL
             .into_iter()
-            .map(|b| super::int_width_class(axle_common::IntKind::of(b, true)))
+            .map(|b| super::int_width_class(IntKind::of(b, true)))
             .collect();
         let mut seen = classes.clone();
         seen.sort_by_key(|c| format!("{c:?}"));

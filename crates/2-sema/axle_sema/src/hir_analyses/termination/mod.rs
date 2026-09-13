@@ -105,10 +105,11 @@ use axle_hir::{
     HirStmt, HirStmtKind, HirTypeDef, TypeId,
 };
 
-use call_edges::{build_dtor_lookup, owning_object_class};
-
 use axle_hir_facts::call::edge::CallEdge;
 use axle_hir_facts::call::resolve::{resolve_target, CtorIndex};
+use axle_sema_kernel::dataflow;
+
+use call_edges::{build_dtor_lookup, owning_object_class};
 use counted_for::{collect_addr_taken, Root};
 use loop_class::{loop_class, LoopClass};
 
@@ -207,7 +208,7 @@ fn will_return_fixpoint(
         .chain(locals.iter().map(|(id, _)| id.0))
         .collect();
 
-    axle_sema_kernel::dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {
+    dataflow::grow_fixpoint(&candidates, |id, proven| match by_id.get(&id) {
         Some(l) => !l.has_loop && l.callees_return(proven),
         None => true,
     })

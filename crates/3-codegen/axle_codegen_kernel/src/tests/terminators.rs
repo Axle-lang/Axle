@@ -11,16 +11,19 @@
 //! op, so a copy-pasted guard that reports `br` from `cond_br` points the
 //! codegen-side diagnostic at the wrong instruction.
 
-use super::i64_fn_fixture;
-use crate::{FnBuilder, IrError};
-use inkwell::basic_block::BasicBlock;
-use inkwell::context::Context;
+use axle_common::IntBits;
+
+use super::{i64_fn_fixture, is_conditional_branch};
+use crate::builder::IntCmp;
+use crate::ir::{Block, Context, FnBuilder, IrError, Value};
+use crate::widths::SignFill;
 
 /// Cap the entry block with `ret` and hand back a spare block a second
 /// terminator can target.
-fn terminate_and_spare<'ctx>(ctx: &'ctx Context, fb: &FnBuilder<'ctx, '_>) -> BasicBlock<'ctx> {
+fn terminate_and_spare<'ctx>(ctx: &'ctx Context, fb: &FnBuilder<'ctx, '_>) -> Block<'ctx> {
     let spare = fb.append("spare").unwrap();
-    fb.ret(Some(&ctx.i64_type().const_zero())).unwrap();
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
+        .unwrap();
     assert!(
         fb.is_terminated(),
         "fixture precondition: the block must be terminated"
@@ -30,9 +33,9 @@ fn terminate_and_spare<'ctx>(ctx: &'ctx Context, fb: &FnBuilder<'ctx, '_>) -> Ba
 
 #[test]
 fn test_br_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let spare = terminate_and_spare(&ctx, &fb);
 
     assert!(matches!(
@@ -46,9 +49,9 @@ fn test_br_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_cond_br_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let spare = terminate_and_spare(&ctx, &fb);
     let cond = fb.const_bool(true);
 
@@ -63,13 +66,13 @@ fn test_cond_br_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_ret_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let _spare = terminate_and_spare(&ctx, &fb);
 
     assert!(matches!(
-        fb.ret(Some(&ctx.i64_type().const_zero())),
+        fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into())),
         Err(IrError::Shape {
             invariant: "ret on an already-terminated block",
             ..
@@ -79,9 +82,9 @@ fn test_ret_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_ret_void_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let _spare = terminate_and_spare(&ctx, &fb);
 
     // The `None` arm takes the same guard: a void return is a terminator too.
@@ -96,17 +99,17 @@ fn test_ret_void_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_switch_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let spare = terminate_and_spare(&ctx, &fb);
 
     assert!(matches!(
         fb.switch(
             i64t.const_zero(),
             spare,
-            &[(i64t.const_int(1, false), spare)]
+            &[(i64t.const_bits(1, SignFill::Zeroed), spare)]
         ),
         Err(IrError::Shape {
             invariant: "switch on an already-terminated block",
@@ -117,9 +120,9 @@ fn test_switch_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_unreachable_on_a_terminated_block_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
     let _spare = terminate_and_spare(&ctx, &fb);
 
     assert!(matches!(
@@ -133,13 +136,13 @@ fn test_unreachable_on_a_terminated_block_is_a_shape_error() {
 
 #[test]
 fn test_terminator_guard_reads_the_current_block_not_a_sticky_flag() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     let next = fb.append("next").unwrap();
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     assert!(fb.is_terminated(), "entry is terminated");
 
     // Repositioning must clear the guard: a `Cell<bool>` implementation would
@@ -150,24 +153,25 @@ fn test_terminator_guard_reads_the_current_block_not_a_sticky_flag() {
         !fb.is_terminated(),
         "a freshly-positioned block carries no terminator"
     );
-    fb.ret(Some(&i64t.const_int(1, false))).unwrap();
+    fb.ret(Some(i64t.const_bits(1, SignFill::Zeroed).into()))
+        .unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn test_br_on_an_open_block_emits_the_branch_and_latches_the_guard() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     let dst = fb.append("dst").unwrap();
     let inst = fb.br(dst).unwrap();
-    assert_eq!(
-        inst.get_num_operands(),
-        1,
-        "an unconditional branch carries exactly its destination"
+    assert!(
+        !is_conditional_branch(inst),
+        "br names one destination and no condition: {}",
+        inst.text()
     );
     assert!(
         fb.is_terminated(),
@@ -175,31 +179,32 @@ fn test_br_on_an_open_block_emits_the_branch_and_latches_the_guard() {
     );
 
     fb.position(dst);
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     assert_valid!(module);
 }
 
 #[test]
 fn test_cond_br_on_an_open_block_emits_both_edges() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     let then_bb = fb.append("then").unwrap();
     let else_bb = fb.append("else").unwrap();
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let cond = fb
-        .int_compare(inkwell::IntPredicate::NE, p, i64t.const_zero(), "c")
+        .int_compare(IntCmp::Ne, p, i64t.const_zero(), "c")
         .unwrap();
     fb.cond_br(cond, then_bb, else_bb).unwrap();
 
     for (bb, v) in [(then_bb, 1), (else_bb, 2)] {
         fb.position(bb);
-        fb.ret(Some(&i64t.const_int(v, false))).unwrap();
+        fb.ret(Some(i64t.const_bits(v, SignFill::Zeroed).into()))
+            .unwrap();
     }
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("br i1") && ir.contains("label %then") && ir.contains("label %else"),
         "both successors must reach the IR in the order given — IR was:\n{ir}"
@@ -209,9 +214,9 @@ fn test_cond_br_on_an_open_block_emits_both_edges() {
 
 #[test]
 fn test_unreachable_on_an_open_block_caps_it() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
     fb.unreachable().unwrap();
     assert!(
@@ -219,7 +224,7 @@ fn test_unreachable_on_an_open_block_caps_it() {
         "`unreachable` is a terminator: the guard must see it"
     );
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(ir.contains("unreachable"), "IR was:\n{ir}");
     assert_valid!(module);
 }

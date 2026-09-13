@@ -3,6 +3,7 @@
 //! match arms that decide "is this a literal / pure leaf / trivial
 //! sub-tree" live in one place.
 
+use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
 use crate::expr::{HirExpr, HirExprKind, HirLValue};
 
@@ -15,7 +16,7 @@ impl HirExpr {
     /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
     /// keeping the single `IntLiteral` match in [`super::project`].
     pub fn as_int_literal(&self) -> Option<i128> {
-        self.as_literal().and_then(super::LiteralRef::as_int)
+        self.as_literal().and_then(LiteralRef::as_int)
     }
 
     /// The **destination** `self` stores into, or `None` when it names no
@@ -388,12 +389,13 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::ty::HirType;
     use crate::{
         CastKind, HirAssignExpr, HirCastExpr, HirNodeId, LocalId, ParamId, ScalarSignedness,
     };
-    use axle_diagnostics::Span;
 
     fn assign_to_local(id: u32) -> HirExpr {
         let value = Box::new(HirExpr::new(

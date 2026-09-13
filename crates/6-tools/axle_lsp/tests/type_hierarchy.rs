@@ -1,10 +1,11 @@
 //! Type hierarchy: prepare resolves a type, subtypes lists implementors,
 //! supertypes lists the base / traits.
 
+use tower_lsp::lsp_types::{Position, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::type_hierarchy;
-use tower_lsp::lsp_types::{Position, Url};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

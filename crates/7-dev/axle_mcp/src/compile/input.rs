@@ -9,13 +9,20 @@
 //! Entry: `compile_input(args)` reads the request's JSON arguments and
 //! returns the analysed HIR or a [`CompileFail`].
 
-use super::{fail, CompileFail, Phase, Unit};
-use axle_diagnostics::SourceMap;
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+
+use axle_ast::Program;
+use axle_common::target::TargetFacts;
+use axle_diagnostics::{SourceMap, Span};
+
 use axle_lexer::tokenize_with_source;
 use axle_project::{load_workspace, workspace_units};
 use axle_sema::{AnalyzeOptions, CrateInput};
-use serde_json::Value;
-use std::path::Path;
+
+use super::{fail, CompileFail, Phase, Unit};
 
 /// Build a `TOOL`-class input failure (bad path / missing argument).
 fn input_fail(message: String) -> CompileFail {
@@ -48,7 +55,7 @@ pub fn compile_input_profiled(
         return super::compile_once_profiled(src, "<inline>.axle", &[], profiler);
     }
     if let Some(file) = args.get("file").and_then(Value::as_str) {
-        let content = std::fs::read_to_string(file)
+        let content = fs::read_to_string(file)
             .map_err(|e| input_fail(format!("cannot read file `{file}`: {e}")))?;
         return super::compile_once_profiled(&content, file, &[], profiler);
     }
@@ -77,7 +84,7 @@ fn compile_project(
         .map_err(|e| input_fail(format!("cannot load project `{dir}`: {e:?}")))?;
     // The MCP server answers questions about a build on this machine, so
     // a module tree's ports resolve for the host.
-    let sources = workspace_units(&ws, &axle_common::target::TargetFacts::host())
+    let sources = workspace_units(&ws, &TargetFacts::host())
         .map_err(|e| input_fail(format!("cannot resolve project `{dir}`: {e:?}")))?;
     let root = ws.root;
 
@@ -97,8 +104,8 @@ fn compile_project(
         // no file of its own frames against.
         let span = ids
             .last()
-            .map(|id| axle_diagnostics::Span::with_source(*id, 0, 0))
-            .unwrap_or_else(|| axle_diagnostics::Span::new(0, 0));
+            .map(|id| Span::with_source(*id, 0, 0))
+            .unwrap_or_else(|| Span::new(0, 0));
         if cu.id == root {
             if let Some(entry) = cu.files.last() {
                 root_src = entry.original.clone();
@@ -124,7 +131,7 @@ fn compile_project(
             name: cu.name.clone(),
             deps: cu.deps.clone(),
             is_root: cu.id == root,
-            program: axle_ast::Program::with_link_libs(declarations, span, link_libs),
+            program: Program::with_link_libs(declarations, span, link_libs),
         });
     }
 

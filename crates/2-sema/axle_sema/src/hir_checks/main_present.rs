@@ -8,9 +8,10 @@
 //! the diagnostic renderer still highlights *something* even when
 //! the program is otherwise empty.
 
-use crate::error::SemanticError;
 use axle_diagnostics::Span;
 use axle_hir::{HirFunctionKind, HirProgram, HirType};
+
+use crate::error::SemanticError;
 
 /// Returns `true` when `f` is a free function named `main` with
 /// the executable-entry shape (no parameters, returns `i32` or
@@ -38,8 +39,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::{FunctionId, HirBlock, HirFunction, HirParameter, HirType};
+
     use super::*;
-    use axle_hir::{FunctionId, HirFunction, HirParameter, HirType};
+    use crate::error::ErrorCode;
 
     fn main_fn(return_type: HirType, params: Vec<HirParameter>) -> HirFunction {
         HirFunction {
@@ -48,7 +51,7 @@ mod tests {
             name: "main".into(),
             params,
             return_type,
-            body: axle_hir::HirBlock::new(vec![], Span::dummy()),
+            body: HirBlock::new(vec![], Span::dummy()),
             span: Span::dummy(),
             ..Default::default()
         }
@@ -106,7 +109,7 @@ mod tests {
         let mut errors = Vec::new();
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
     }
 
     /// A program whose only `main` takes parameters is still treated as
@@ -118,6 +121,6 @@ mod tests {
         let mut errors = Vec::new();
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0001);
+        assert_eq!(errors[0].code, ErrorCode::E0001);
     }
 }

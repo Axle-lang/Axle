@@ -17,10 +17,13 @@
 //! a wrong claim propagates furthest, so they are where review time is worth
 //! the most.
 
-use crate::corpus::Page;
-use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
+
+use serde::Serialize;
+
+use crate::checks::links;
+use crate::corpus::Page;
 
 /// The mesh readings for one documentation tree.
 #[derive(Debug, Serialize)]
@@ -48,7 +51,7 @@ impl Mesh {
 
         for page in pages {
             let targets = out_edges.entry(page.rel.as_str()).or_default();
-            for dest in crate::checks::links::outgoing_pages(page, &index) {
+            for dest in links::outgoing_pages(page, &index) {
                 if dest == page.rel {
                     continue;
                 }

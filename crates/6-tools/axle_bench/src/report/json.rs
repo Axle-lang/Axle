@@ -2,8 +2,7 @@
 //! `schema_version` lets external consumers gate.
 
 use super::BenchReport;
-use crate::error::msg;
-use crate::error::BenchError;
+use crate::error::{msg, BenchError};
 
 /// Pretty-printed JSON. Wraps `serde_json::to_string_pretty` so the
 /// error type is `BenchError` rather than `serde_json::Error`,

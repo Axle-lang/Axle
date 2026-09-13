@@ -25,6 +25,16 @@
 //! memory management of its own. Any change that drops the separate
 //! `let` (e.g. a direct init) must preserve that guarantee.
 
+use axle_ast::statement::Block as AstBlock;
+use axle_ast::{AxleType, Expression as AstExpression, Mutability};
+use axle_common::abi::runtime_fn::never_returns_axle;
+use axle_common::lang::exception_name;
+use axle_diagnostics::Span;
+use axle_hir::{
+    HirAssignExpr, HirBlock, HirCallTarget, HirCatchClause, HirExpr, HirExprKind, HirLValue,
+    HirStmt, HirStmtKind, HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
+};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -32,14 +42,6 @@ use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::statement::Block as AstBlock;
-use axle_ast::{AxleType, Expression as AstExpression, Mutability};
-use axle_common::abi::runtime_fn::never_returns_axle;
-use axle_diagnostics::Span;
-use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    HirTryCatchStmt, HirType, HirVariableDecl, LocalId,
-};
 
 /// Synthetic slot holding the guarded expression's value across both
 /// arms — written once per arm, read as the block's trailing value.
@@ -85,7 +87,7 @@ pub(crate) fn catch_expr(
     let exc_ty = resolve_type(
         ctx,
         &AxleType::Named {
-            name: axle_common::lang::exception_name::BASE.to_string(),
+            name: exception_name::BASE.to_string(),
             generic_args: vec![],
             is_dyn: false,
         },
@@ -154,7 +156,7 @@ fn never_returns_call(ctx: &LowerCtx, e: &HirExpr) -> bool {
     let HirExprKind::Call(call) = &e.kind else {
         return false;
     };
-    let axle_hir::HirCallTarget::Function(fid) = &call.target else {
+    let HirCallTarget::Function(fid) = &call.target else {
         return false;
     };
     ctx.program
@@ -246,10 +248,11 @@ fn block_terminates(hb: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::{Expression, ExpressionKind, NodeId};
     use axle_hir::TypeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -275,10 +278,9 @@ mod tests {
     /// so `resolve_type` resolves the catch binding cleanly.
     fn ctx_with_exception() -> LowerCtx {
         let mut ctx = LowerCtx::new();
-        ctx.naming.ids.insert_type(
-            axle_common::lang::exception_name::BASE.into(),
-            TypeId::new(0),
-        );
+        ctx.naming
+            .ids
+            .insert_type(exception_name::BASE.into(), TypeId::new(0));
         ctx
     }
 

@@ -1,17 +1,14 @@
 # axle_project
 
-**Layer L3** — Project & module resolution for the Axle compiler: the
-single source of truth for how a `.axle` entry file and its imports become
-a compilation unit. Shared by both drivers (`axle_cli` and `axle_lsp`) so
-module resolution can never drift between batch builds and the editor.
+How a `.axle` entry file and its imports become a compilation unit — the single
+source of truth for it, shared by both drivers so module resolution cannot
+drift between a batch build and the editor.
 
-## Dependencies
-
-Internal: `axle_lexer`, `axle_parser`, `axle_ast`, `axle_hir` (`CrateId`),
-`axle_diagnostics` — all L1/L2, so both L4 drivers can use it without an
-L4→L4 edge. External: `serde` + `toml` (`axle.toml` parsing). Returns
-diagnostics as data (`ResolveError` / `WorkspaceError`); rendering them is
-the caller's job.
+That sharing is the reason the crate sits below them: everything it depends on
+is L1 or L2, so `axle_cli` and `axle_lsp` both reach it without either becoming
+the other's dependency. It returns its failures as data (`ResolveError`,
+`WorkspaceError`) and renders none of them — that is the caller's job, and the
+two callers render differently.
 
 ## Two consumers, two shapes
 
@@ -43,10 +40,16 @@ The canonical layout spellings (`src/`, `main.axle`, `lib.axle`, the
 | Module | Role |
 |---|---|
 | `graph` | import-discovery graph + path canonicalisation (`ResolveError`) |
+| `use_paths` | the classifier beneath it: which file a `use` path names, or none |
+| `use_sig` | the canonical signature a kept `use` de-duplicates on |
+| `qualifiers` | module-alias qualifier rewriting |
 | `manifest` | `axle.toml` parsing (`CrateKind`, `Manifest`) |
-| `model` | project discovery + file enumeration for the LSP (`ProjectModel`) |
+| `model` | project discovery and file enumeration for the LSP (`ProjectModel`) |
 | `unit` | per-file compilation unit with preserved spans (`UnitFile`, `CrateUnit`) |
-| `workspace` | `[workspace] members` graph, cycle-detected + topo-ordered |
+| `workspace` | `[workspace] members` graph, cycle-detected and topo-ordered |
+| `ports` | a named, declared, checkable backend — see [`.claude/docs/overview/ports.md`](../../../.claude/docs/overview/ports.md) |
+| `pathutil` | the path and source-slice helpers the graph and the merge share |
+| `layout` | the canonical spellings, inline in `lib.rs` |
 
 ## Entry points
 

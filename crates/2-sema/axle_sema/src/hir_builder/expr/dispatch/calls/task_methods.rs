@@ -6,12 +6,13 @@
 //! the cross-world diagnostics; the `await` keyword's typing lives
 //! in `expr/dispatch/concurrency.rs`.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{AwaitRuntime, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 /// Lower `receiver.method(args)` for a `Task<T>` / `Future<T>`
 /// receiver.

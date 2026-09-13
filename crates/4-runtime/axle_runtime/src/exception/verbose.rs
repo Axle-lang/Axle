@@ -11,6 +11,8 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use crate::os_env;
+
 /// Not asked yet. Never an answer — the two states below are.
 const UNKNOWN: u8 = 0;
 const OFF: u8 = 1;
@@ -51,7 +53,7 @@ fn read_or_probe() -> bool {
         ON => true,
         OFF => false,
         _ => {
-            let on = crate::os_env::is_set("AXLE_VERBOSE");
+            let on = os_env::is_set("AXLE_VERBOSE");
             STATE.store(if on { ON } else { OFF }, Ordering::Relaxed);
             on
         }

@@ -10,15 +10,18 @@
 //! The one thing read off the LLVM values is compile-time constness, which is an
 //! LLVM property sema cannot see.
 
+use axle_hir::{ArithOp, HirArithBinary, HirType, Interval, ProvenRange, ScalarSignedness};
+
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp};
+use axle_codegen_kernel::ir::{Float, Int};
+use axle_codegen_kernel::widths::SignFill;
+
 use super::guard_msg;
 use crate::error::CodegenError;
 use crate::hir_codegen::ops::const_div;
 use crate::hir_codegen::runtime_call::emit_runtime_guard;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::{ArithOp, HirArithBinary, Interval, ProvenRange, ScalarSignedness};
-use inkwell::values::{FloatValue, IntValue};
-use inkwell::{FloatPredicate, IntPredicate};
 
 /// Whether codegen must emit the div/mod UB guard for a node, or sema proved it
 /// dead.
@@ -92,8 +95,8 @@ pub(in crate::hir_codegen) fn proven_nonneg(range: ProvenRange) -> bool {
 /// merely `>= 0` can still be `0` at run time.
 pub(in crate::hir_codegen) fn emit_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
     signedness: ScalarSignedness,
 ) -> Result<(), CodegenError> {
     if signedness.is_signed() {
@@ -112,12 +115,12 @@ pub(in crate::hir_codegen) fn emit_div_guard<'ctx, 'hir>(
 /// win of the unsigned selection — only the necessary compare stays.
 fn emit_unsigned_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    r: IntValue<'ctx>,
+    r: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = r.get_type().const_zero();
+    let zero = r.repr().const_zero();
     let bad = cg
         .ir()
-        .int_compare(IntPredicate::EQ, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
+        .int_compare(IntCmp::Eq, r, zero, labels::LL_UDIV_GUARD_RZERO)?;
     emit_runtime_guard(
         cg,
         bad,
@@ -134,34 +137,36 @@ fn emit_unsigned_div_guard<'ctx, 'hir>(
 /// instead of the generic "unhandled exception at 0x0".
 fn emit_signed_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
+    l: Int<'ctx>,
+    r: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let int_ty = l.get_type();
+    let int_ty = l.repr();
     let zero = int_ty.const_zero();
-    let neg_one = cg.ir().const_all_ones(int_ty);
-    let width = int_ty.get_bit_width();
+    let neg_one = int_ty.const_all_ones();
+    let width = int_ty.bits();
     // INT_MIN as a width-correct constant (sign bit set, rest clear).
-    // `const_int_of(int_ty, 0x8000…, false)` works for every supported width and
+    // `const_bits(int_ty, 0x8000…, SignFill::Zeroed)` works for every supported width and
     // matches LLVM's IntegerType layout. The bit pattern is the shared
     // `HirType::int_min_u64` so the scalar and vector guards agree.
     let int_min = cg
         .ir()
-        .const_int_of(int_ty, axle_hir::HirType::int_min_u64(width), false);
+        .const_bits(int_ty, HirType::int_min_u64(width), SignFill::Zeroed);
 
     let r_is_zero = cg
         .ir()
-        .int_compare(IntPredicate::EQ, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
-    let r_is_neg_one =
-        cg.ir()
-            .int_compare(IntPredicate::EQ, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
+        .int_compare(IntCmp::Eq, r, zero, labels::LL_SDIV_GUARD_RZERO)?;
+    let r_is_neg_one = cg
+        .ir()
+        .int_compare(IntCmp::Eq, r, neg_one, labels::LL_SDIV_GUARD_RNEG1)?;
     let l_is_min = cg
         .ir()
-        .int_compare(IntPredicate::EQ, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
+        .int_compare(IntCmp::Eq, l, int_min, labels::LL_SDIV_GUARD_LMIN)?;
     let overflow = cg
         .ir()
-        .and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
-    let bad = cg.ir().or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
+        .cond_and(r_is_neg_one, l_is_min, labels::LL_SDIV_GUARD_OVF)?;
+    let bad = cg
+        .ir()
+        .cond_or(r_is_zero, overflow, labels::LL_SDIV_GUARD_BAD)?;
 
     // Shared `emit_runtime_guard` owns panic_bb / ok_bb / cond_branch /
     // position_at_end. This site only builds the diagnostic condition.
@@ -183,8 +188,8 @@ fn emit_signed_div_guard<'ctx, 'hir>(
 /// A constant `NaN` returns `true` (it is `!= 0.0`) and so skips the guard —
 /// intentional: `x / NaN` is `NaN`, not a divide-by-zero divergence to `±Inf`,
 /// so there is nothing to trap. The guard targets the zero divisor specifically.
-pub(in crate::hir_codegen) fn is_const_nonzero_float(r: FloatValue<'_>) -> bool {
-    matches!(r.get_constant(), Some((v, _)) if v != 0.0)
+pub(in crate::hir_codegen) fn is_const_nonzero_float(r: Float<'_>) -> bool {
+    matches!(r.constant(), Some(v) if v != 0.0)
 }
 
 /// Emit `if (r == 0.0) { abort; }` before a float div / rem. The ordered-equal
@@ -193,12 +198,12 @@ pub(in crate::hir_codegen) fn is_const_nonzero_float(r: FloatValue<'_>) -> bool 
 /// zero-divide. `axle_panic_msg` names the cause on stderr.
 pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    r: FloatValue<'ctx>,
+    r: Float<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = r.get_type().const_zero();
+    let zero = r.repr().const_zero();
     let bad = cg
         .ir()
-        .float_compare(FloatPredicate::OEQ, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
+        .float_compare(FloatCmp::Eq, r, zero, labels::LL_FDIV_GUARD_RZERO)?;
     emit_runtime_guard(
         cg,
         bad,
@@ -211,9 +216,10 @@ pub(in crate::hir_codegen) fn emit_float_div_guard<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{DivFacts, DivGuard, HirExpr, HirExprKind, HirNodeId, HirType, Stamped};
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(

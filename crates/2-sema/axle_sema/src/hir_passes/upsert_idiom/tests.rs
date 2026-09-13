@@ -9,11 +9,15 @@
 //! the last an `if` with both arms. The pass has no stamp to check, so the
 //! emitted HIR is the only witness there is.
 
-use super::*;
+use std::collections::HashMap;
 
 use axle_common::Mutability;
-use axle_hir::{HirCallExpr, HirFunction, HirFunctionKind, HirNodeId, MapUpsertOps};
-use std::collections::HashMap;
+use axle_hir::{
+    visitor, ArithOp, CastKind, FunctionId, HirCallExpr, HirFunction, HirFunctionKind, HirLValue,
+    HirNodeId, MapUpsertOps,
+};
+
+use super::*;
 
 /// The nominated map instantiation every test builds against.
 const MAP: u32 = 7;
@@ -119,7 +123,7 @@ fn incremented(bound: u32) -> HirExpr {
     expr(
         HirType::I64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(local_expr(bound, HirType::I64)),
             rhs: Box::new(int(1)),
             unified_ty: HirType::I64,
@@ -163,7 +167,7 @@ fn counting_pair() -> Vec<HirStmt> {
 /// Run the pass over a function body holding `stmts`, and answer what it left.
 fn fused(stmts: Vec<HirStmt>) -> Vec<HirStmt> {
     let mut f = HirFunction {
-        id: axle_hir::FunctionId::new(0),
+        id: FunctionId::new(0),
         name: "main".into(),
         kind: HirFunctionKind::Free,
         body: HirBlock::new(stmts, sp()),
@@ -285,7 +289,7 @@ fn test_upsert_a_statement_touching_the_map_between_the_two_is_refused() {
     let rebind = expr(
         HirType::Unit,
         HirExprKind::Assign(axle_hir::HirAssignExpr {
-            target: axle_hir::HirLValue::Local(LocalId::new(0)),
+            target: HirLValue::Local(LocalId::new(0)),
             value: Box::new(local_expr(9, HirType::Unit)),
         }),
     );
@@ -659,7 +663,7 @@ fn test_upsert_a_cast_default_is_admitted() {
         HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(int(0)),
             to: HirType::I64,
-            kind: axle_hir::CastKind::IntWidening,
+            kind: CastKind::IntWidening,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }),
@@ -831,7 +835,7 @@ fn test_upsert_a_statement_rebinding_the_key_is_refused() {
     let rebind = expr(
         HirType::Unit,
         HirExprKind::Assign(axle_hir::HirAssignExpr {
-            target: axle_hir::HirLValue::Local(LocalId::new(1)),
+            target: HirLValue::Local(LocalId::new(1)),
             value: Box::new(local_expr(9, HirType::String)),
         }),
     );
@@ -970,7 +974,7 @@ fn test_upsert_every_emitted_node_has_a_distinct_id() {
     let out = accepted(counting_pair());
     let mut ids = Ids(Vec::new());
     for st in &out {
-        axle_hir::visitor::walk_hir_stmt(&mut ids, st);
+        visitor::walk_hir_stmt(&mut ids, st);
     }
     let mut seen = ids.0.clone();
     seen.sort_by_key(|i| i.0);

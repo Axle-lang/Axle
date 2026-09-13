@@ -11,7 +11,7 @@
 //! connects on one host connects on all of them, which is the property a
 //! cross-platform language owes its users.
 
-use std::io::{Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
@@ -111,8 +111,8 @@ impl TlsStream {
 /// the read loop ends, and the caller is handed a truncation with a `200`.
 /// The sibling `ConnectionReset` is refused for exactly that reason and this
 /// one was let in beside it without the same argument.
-fn is_clean_close(e: &std::io::Error) -> bool {
-    matches!(e.kind(), std::io::ErrorKind::UnexpectedEof)
+fn is_clean_close(e: &io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::UnexpectedEof)
 }
 
 /// Resolve `host:port` and connect to the first address that answers.
@@ -121,7 +121,7 @@ fn open_socket(host: &str, port: u16, deadline: Option<Duration>) -> Result<TcpS
     let addrs = target
         .to_socket_addrs()
         .map_err(|e| format!("tls connect: resolve {target}: {e}"))?;
-    let mut last: Option<std::io::Error> = None;
+    let mut last: Option<io::Error> = None;
     for addr in addrs {
         let attempt = match deadline {
             Some(d) => TcpStream::connect_timeout(&addr, d),
@@ -140,6 +140,8 @@ fn open_socket(host: &str, port: u16, deadline: Option<Duration>) -> Result<TcpS
 
 #[cfg(test)]
 mod tests {
+    use std::io::Error;
+
     use super::*;
 
     #[test]
@@ -164,14 +166,14 @@ mod tests {
     fn test_an_unexpected_eof_reads_as_end_of_stream() {
         // HTTP/1.1 framing by EOF depends on this: a server that closes
         // without close-notify has still delivered a complete body.
-        let e = std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        let e = Error::from(ErrorKind::UnexpectedEof);
         assert!(is_clean_close(&e));
-        let e = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        let e = Error::from(ErrorKind::ConnectionReset);
         assert!(!is_clean_close(&e), "a reset is a failure, not an ending");
         // Same argument, and the kind that was once let through: an abort off
         // the socket read as an ending hands the caller a truncated body with
         // the status code of a complete one.
-        let e = std::io::Error::from(std::io::ErrorKind::ConnectionAborted);
+        let e = Error::from(ErrorKind::ConnectionAborted);
         assert!(!is_clean_close(&e), "an abort is a failure, not an ending");
     }
 

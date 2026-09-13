@@ -138,7 +138,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`bugs.md`](bugs.md) |
 | `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
-| `§33.1` | La vérification avant émission d'objet est une convention, pas un gate | [`refactor.md`](refactor.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§37` | Résidus de balayage, front-end et codegen | [`bugs.md`](bugs.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
@@ -149,6 +148,17 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
 | `§58` | Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation | [`bugs.md`](bugs.md) |
 | `§59` | L'inventaire `sema/tree.md` est compté à la main et dérive | [`docs.md`](docs.md) |
+| `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
+| `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
+| `§72` | Un appel `extern "C"` n'est pas une opération unsafe | [`features.md`](features.md) |
+| `§73` | Aucune assertion à la compilation (`static_assert`) | [`features.md`](features.md) |
+| `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | [`tooling.md`](tooling.md) |
+| `§75` | La famille de warnings est déclarée et jamais émise | [`tooling.md`](tooling.md) |
+| `§76` | Deux paramètres nommés `_` entrent en collision | [`features.md`](features.md) |
+| `§77` | Pas de surcharge d'opérateurs | [`features.md`](features.md) |
+| `§78` | Un enum à payload ne peut pas en porter un autre | [`features.md`](features.md) |
+| `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
+| `§80` | Un type LLVM est minté au site de lowering, pas demandé au mapper | [`refactor.md`](refactor.md) |
 
 ## Comment ajouter une entrée
 

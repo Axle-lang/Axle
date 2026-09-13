@@ -20,12 +20,14 @@
 //! a temporary is a supported construct, not a defect to reject at
 //! lowering.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
+use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
+
+use crate::error::SemanticError;
+use crate::hir_builder::bounds::place_key_of;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
@@ -35,7 +37,7 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // runtime guard — the lowering-time mirror of `range`'s address-of
     // poisoning.
     //
-    // `len_key_of` names a **binding** (`Local` / `Param`) and nothing else,
+    // `place_key_of` names a **binding** (`Local` / `Param`) and nothing else,
     // so `&arr[i]` and `&obj.f` invalidate nothing. That is deliberate, and
     // it needs saying because those two now hand out the element's and the
     // field's real address rather than a copy's: what becomes writable is one
@@ -50,10 +52,10 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     // So the silence is sound on today's facts, not on principle. A fact
     // keyed on an element or a field value — an interval for `arr[i]`, a
     // length read out of a field — makes this a hole the moment it lands,
-    // and closing it means giving `len_key_of` a key for that shape rather
+    // and closing it means giving `place_key_of` a key for that shape rather
     // than adding a case here.
-    if let Some(key) = crate::hir_builder::bounds::len_key_of(&inner) {
-        ctx.fn_ctx.bounds_scope.invalidate_place_key(key);
+    if let Some(key) = place_key_of(&inner) {
+        ctx.fn_ctx.bounds_scope.invalidate_place(key);
     }
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))
@@ -115,7 +117,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         span,
         ty,
         HirExprKind::RefcountDec {
-            nullability: axle_hir::PointerNullability::of_operand(&inner),
+            nullability: PointerNullability::of_operand(&inner),
             class_id,
             inner: Box::new(inner),
             atomicity: Default::default(),
@@ -133,8 +135,11 @@ fn check_heap_shared(ctx: &mut LowerCtx, ty: &HirType, span: Span) {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_hir::LocalId;
+
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -201,12 +206,13 @@ mod tests {
     /// Bind `p : ptr<i8>` in scope and return an identifier reading it.
     fn raw_ptr_local(ctx: &mut LowerCtx) -> Expression {
         use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             "p".into(),
             Symbol {
-                kind: SymbolKind::Local(axle_hir::LocalId::new(0)),
+                kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::Ptr(Some(Box::new(HirType::I8))),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0))
@@ -220,9 +226,7 @@ mod tests {
         let p = raw_ptr_local(&mut ctx);
         let _ = dereference(&mut ctx, &p, sp());
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0707),
             "expected E0707, got {:?}",
             ctx.errors
         );
@@ -237,9 +241,7 @@ mod tests {
             let _ = dereference(ctx, &p, sp());
         });
         assert!(
-            !ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            !ctx.errors.iter().any(|d| d.code == ErrorCode::E0707),
             "no E0707 expected inside unsafe, got {:?}",
             ctx.errors
         );

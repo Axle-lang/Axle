@@ -1,27 +1,22 @@
 //! Per-function ephemeral codegen state and the side-table types
 //! it carries.
 //!
-//! These fields are kept on a dedicated struct (rather than directly on
-//! [`super::program_codegen::ProgramCodegen`]) so:
-//!
-//! 1. `emit_function` resets them through a single `Default::default()`
-//!    swap rather than reaching into half a dozen scattered fields.
-//! 2. The state shape is named, documented, and constructible in
-//!    isolation — useful for unit-testing helpers that depend on it.
-//!
-//! `EmitState` is held as a sub-field of `ProgramCodegen` (`cg.state`)
-//! and split into three thematic sub-structs: downstream call sites
-//! read `cg.state.bindings.locals`, `cg.state.scopes.loop_stack`,
-//! `cg.state.caches.local_load_cache`, etc.
+//! Held on a dedicated struct rather than spread over
+//! [`super::program_codegen::ProgramCodegen`] so that `emit_function` resets
+//! the whole of it through one `Default::default()` swap — a field left
+//! behind on a scattered reset is a value from the previous function read as
+//! this one's. Split into three thematic sub-structs (`bindings`, `scopes`,
+//! `caches`).
+
+use axle_codegen_kernel::caches::DenseMap;
+use axle_codegen_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::block_cache_state::BlockCaches;
 use super::ProgramCodegen;
+use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::ChunkSlots;
 use crate::hir_codegen::optimization::lifetime::LifetimeSlot;
 use crate::hir_codegen::slot;
-use axle_codegen_kernel::DenseMap;
-use inkwell::basic_block::BasicBlock;
-use inkwell::values::{IntValue, PointerValue};
 
 /// Sentinel stored in [`BindingState::local_index`] for a `LocalId.0`
 /// that has no matching `HirLocal` in the current function's table —
@@ -39,8 +34,8 @@ pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 /// before the unconditional branch out of the loop.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
-    pub(crate) continue_block: BasicBlock<'ctx>,
-    pub(crate) break_block: BasicBlock<'ctx>,
+    pub(crate) continue_block: Block<'ctx>,
+    pub(crate) break_block: Block<'ctx>,
     pub(crate) cleanup_depth: usize,
     /// Snapshot of `owned_ffi_strings` length at loop entry. Break
     /// and continue free every owned `AxleString` registered inside
@@ -57,7 +52,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
     /// rewind the bump allocator to its pre-iteration state.
-    pub(crate) arena_mark: Option<inkwell::values::IntValue<'ctx>>,
+    pub(crate) arena_mark: Option<Int<'ctx>>,
     /// The finalizer-registration count captured beside [`Self::arena_mark`],
     /// when the body was also stamped
     /// `HirLoopMeta::arena_finalizers_per_iteration`.
@@ -66,7 +61,7 @@ pub(crate) struct LoopContext<'ctx> {
     /// the objects live in the chunks the rewind is about to hand back, so a
     /// registration that outlived one iteration would be walked at the
     /// function's own rewind against storage already reused.
-    pub(crate) arena_finalizer_mark: Option<inkwell::values::IntValue<'ctx>>,
+    pub(crate) arena_finalizer_mark: Option<Int<'ctx>>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -79,7 +74,7 @@ pub(crate) struct LoopContext<'ctx> {
 /// block-scoped — see that field's doc).
 #[derive(Clone, Copy)]
 pub(crate) enum Cleanup<'ctx> {
-    MutexUnlock(PointerValue<'ctx>),
+    MutexUnlock(Pointer<'ctx>),
 }
 
 /// Identifies the alloca slot a heap-pointer load reads from. Mirrors
@@ -95,27 +90,19 @@ pub(crate) enum HeapPtrSlot {
 /// the try body is being lowered. The `throw` lowerer reads the
 /// stack to decide whether to short-circuit into a dispatch BB or
 /// fall back to the abort-via-runtime path. Cleared when the
-/// `lower_try_catch` lowering pops its scope.
-///
-/// Implementation note: dispatch is a chained `i32` class-id compare
-/// with no RTTI / runtime type-info globals. The id-set a catch
-/// matches against is the expected class id plus its transitive
-/// subclass closure (stamped by sema), so `catch e : Exception`
-/// catches every subclass. Throws that escape via a function call
-/// are caught too — the polling model checks `axle_has_exception`
-/// after each user call and routes a pending throw to the enclosing
-/// dispatch. LLVM-native `invoke` / `landingpad` remains unused.
+/// `lower_try_catch` lowering pops its scope. The dispatch mechanism
+/// itself is documented in `exceptions/`.
 #[derive(Clone, Copy)]
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —
     /// loaded by the catch handler to bind the catch variable.
-    pub(crate) value_slot: PointerValue<'ctx>,
+    pub(crate) value_slot: Addr<'ctx>,
     /// `i32` slot holding the thrown exception's static
     /// `TypeId.0` — read by the dispatch chain to pick a handler.
-    pub(crate) class_slot: PointerValue<'ctx>,
+    pub(crate) class_slot: Addr<'ctx>,
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
-    pub(crate) dispatch_bb: BasicBlock<'ctx>,
+    pub(crate) dispatch_bb: Block<'ctx>,
     /// Snapshot of `EmitState::cleanup_stack` total depth (sum of
     /// all frame lengths) at the moment this try-scope was pushed.
     /// Unwind paths targeting this scope must emit cleanups
@@ -144,11 +131,11 @@ impl<'ctx> TryScope<'ctx> {
     pub(in crate::hir_codegen) fn store_and_branch<'hir>(
         &self,
         cg: &ProgramCodegen<'ctx, 'hir>,
-        value: PointerValue<'ctx>,
-        class_id: inkwell::values::IntValue<'ctx>,
-    ) -> Result<(), crate::error::CodegenError> {
-        cg.ir().store(self.value_slot, value)?;
-        cg.ir().store(self.class_slot, class_id)?;
+        value: Pointer<'ctx>,
+        class_id: Int<'ctx>,
+    ) -> Result<(), CodegenError> {
+        cg.ir().store_at(self.value_slot, value)?;
+        cg.ir().store_at(self.class_slot, class_id)?;
         cg.ir().br(self.dispatch_bb)?;
         Ok(())
     }
@@ -214,14 +201,14 @@ pub(crate) struct BindingState<'ctx> {
     /// instruction produced during this emission, and no HIR field
     /// carries it. Emitting it in the entry block is what makes it
     /// dominate every exit, so no stack slot is needed.
-    pub(crate) current_fn_arena_mark: Option<IntValue<'ctx>>,
+    pub(crate) current_fn_arena_mark: Option<Int<'ctx>>,
 
     /// The finalizer-registration count this frame inherited — the same nesting
     /// contract [`Self::current_fn_arena_mark`] carries for the bump position,
     /// applied to the teardown list: the frame runs what it registered and none
     /// of its caller's. `None` (the common case) emits neither the capture nor
     /// the run.
-    pub(crate) current_fn_arena_finalizer_mark: Option<IntValue<'ctx>>,
+    pub(crate) current_fn_arena_finalizer_mark: Option<Int<'ctx>>,
     /// Entry-block `alloca` holding the arena bump **cursor** for this
     /// function's arena scope. The fast path bumps this slot instead of the
     /// `@axle_arena_cursor` thread-local, and the slow path
@@ -231,7 +218,7 @@ pub(crate) struct BindingState<'ctx> {
     /// slot only where another frame observes it — before a call
     /// (`ProgramCodegen::sync_arena_cursor`) and at the scope-exit rewind.
     /// `None` until the mark creates it.
-    pub(crate) arena_cursor_slot: Option<PointerValue<'ctx>>,
+    pub(crate) arena_cursor_slot: Option<Addr<'ctx>>,
     /// Entry-block `alloca`s holding the active chunk's **base pointer** and
     /// **offset cap**, as `(base, end)`.
     ///
@@ -249,7 +236,7 @@ pub(crate) struct BindingState<'ctx> {
     pub(crate) current_fn_is_program_entry: bool,
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
-    pub(crate) entry_block: Option<BasicBlock<'ctx>>,
+    pub(crate) entry_block: Option<Block<'ctx>>,
     /// The entry-block slot holding the shadow-stack depth the profiler's
     /// exit hook unwinds to. `None` in every build but a profiling one, and
     /// `None` for a function whose entry hook was not emitted.
@@ -257,7 +244,7 @@ pub(crate) struct BindingState<'ctx> {
     /// One slot per function rather than a value threaded to each exit: a
     /// function has one entry and many exits, and the exits are emitted from
     /// several places that do not share a path.
-    pub(crate) prof_depth_slot: Option<PointerValue<'ctx>>,
+    pub(crate) prof_depth_slot: Option<Addr<'ctx>>,
 }
 
 /// Per-function scope stacks. Reset between functions via
@@ -287,7 +274,7 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// Kept outside `cleanup_stack` so the scope-nesting depth math
     /// used by try-scope dispatch (`emit_cleanups_above_depth`) isn't
     /// perturbed — these are function-scoped, not block-scoped.
-    pub(crate) owned_ffi_strings: Vec<inkwell::values::PointerValue<'ctx>>,
+    pub(crate) owned_ffi_strings: Vec<Addr<'ctx>>,
     /// Stack-alloca slots registered for `@llvm.lifetime.{start,end}`
     /// emission. Pushed by every entry alloca; drained on clean
     /// function exit. Lives here (rather than alongside `locals` in
@@ -359,7 +346,7 @@ pub(crate) struct EmitState<'ctx> {
 mod tests {
     use super::LOCAL_INDEX_NONE;
 
-    // `DenseMap` lives in `axle_codegen_kernel::dense_map`, which owns its
+    // `DenseMap` lives behind `axle_codegen_kernel::caches`, which owns its
     // round-trip / grow / out-of-range unit tests.
 
     #[test]

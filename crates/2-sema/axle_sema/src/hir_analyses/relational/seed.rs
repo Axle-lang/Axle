@@ -8,6 +8,7 @@
 //! in `Build`.
 
 use axle_hir::{ArithOp, HirExpr, HirExprKind};
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::decompose::{len_term_of, operand_affine};

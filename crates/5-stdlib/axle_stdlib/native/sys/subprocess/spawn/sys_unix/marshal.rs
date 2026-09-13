@@ -6,6 +6,7 @@
 //! alive across the spawn — the pointer arrays built from them borrow, so
 //! dropping the owners before the call would hand the OS freed memory.
 
+use core::slice;
 use std::ffi::CString;
 use std::os::raw::c_char;
 
@@ -53,7 +54,7 @@ fn for_each_parent_entry(mut visit: impl FnMut(&[u8])) {
             while *entry.add(len) != 0 {
                 len += 1;
             }
-            visit(core::slice::from_raw_parts(entry.cast::<u8>(), len));
+            visit(slice::from_raw_parts(entry.cast::<u8>(), len));
             cursor = cursor.add(1);
         }
     }

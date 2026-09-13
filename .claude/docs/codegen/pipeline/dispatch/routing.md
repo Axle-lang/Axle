@@ -138,7 +138,7 @@ Allocation arms route into `alloc/` and ownership transitions into
 
 `calls::lower_call` routes `HirCallTarget::Builtin(id)` to
 `builtins::lower_builtin_call`, which builds a generic
-`axle_codegen_kernel::BuiltinDispatcher` (the L0 kernel router) and registers
+`axle_codegen_kernel::dispatch::BuiltinDispatcher` (the L0 kernel router) and registers
 one entry per builtin from the `axle_hir::builtins::BUILTINS` SSOT table —
 each entry pairing the table's `Arity` with a per-area lowering fn, resolved
 by name so a `BUILTINS` reorder never silently misroutes.
@@ -184,6 +184,35 @@ wrappers call through:
 | `bswap_i64` | `@llvm.bswap.i64` | `bswap` | `byteSwap64` |
 | `rotl_i64` / `rotr_i64` | `@llvm.fshl.i64` / `@llvm.fshr.i64` | `rol` / `ror` / `rorx` | `rotateLeft64` / `rotateRight64` |
 
+**One lowering, parameterised by the row.** The ten builtins above do not each
+own a function: the dispatcher rows read
+`bits::lower_bit_intrinsic::<FAMILY, BITS>`, and `BitIntrinsicRow::of` resolves
+that pair into the LLVM symbol, the integer type the signature is built at, and
+the operand shape — *one* decision, so the symbol cannot name one width while
+the signature is built at another.
+
+The symbol itself is a **stem plus a width**, joined by the kernel's
+`module::int_intrinsic_symbol`: `labels` names `llvm.cttz` once (CONV-006) and
+LLVM's overload-mangling rule appends `.i32`. `BitIntrinsicRow::family_of` is
+then the single place a family constant is named at all — the row lookup reads
+it, and so does the refusal below, which is why the two cannot come to disagree
+about what `FSHR` is.
+
+Const generics rather than data because a dispatcher row is a plain `fn`
+pointer with nowhere to carry a value: `lower_bit_intrinsic::<CTTZ, 32>` is one,
+a closure over `(CTTZ, 32)` is not. The cost is a `u8` where an enum belongs
+(`adt_const_params` is unstable), and `family`'s named constants are what a row
+spells instead of a number.
+
+**Both matches are total.** An unnamed width and an unnamed family leave with no
+row rather than falling into a default — the bug that shape invites, and the one
+the two `_ => None` arms exist for: a `_ => i64_type()` width default mints
+`llvm.cttz.i16` against a 64-bit signature, an intrinsic LLVM reports only at
+`module.verify()`, far from the row that asked for it. The refusal names the
+family by its LLVM stem (`llvm.cttz`) when the constant is one the table
+declares, and reports the constant itself when it is not — those are the two
+different faults.
+
 The rotates lower through the funnel-shift intrinsics with the value repeated
 on both operands (`rotl(x, n) = fshl(x, x, n)`); the `i32` rotate count is
 zero-extended to the `i64` value width, and the intrinsic's mod-width reduction
@@ -228,16 +257,20 @@ receiver's `__type_id`.
 
 The receiver is a plain object pointer (no fat pointer, zero ABI change): sema's
 E0609 gate forbids an exception from implementing a trait, so every implementer
-is a normal (header) class whose tag is the **leading** `i32` at offset 0 (a
-throwable would prepend its exception header and shift the tag).
+is a normal (header) class whose tag is the **leading** word at offset 0 (a
+throwable would prepend its exception header and shift the tag). That claim is
+`rtti_tag::header_tag_ptr`'s, stated there once instead of at each site that
+would otherwise spell the width beside a raw load.
 
 `trait_dispatch::lower` loads that tag and emits a `switch` with one case block
 per implementing class, keyed by the class's **runtime tag**. The case *order*
 is `read::class::trait_dispatch_rows`', sorted by `TypeId` for a
 bit-reproducible build — an ordering, not the key. The *key* is
 `abi::rtti::tag_for_name` of the class's
-qualified name, minted in one place (`rtti_tag::rtti_tag_value`) for both the
-allocation that stamps it and the `switch` that tests it. A `TypeId` cannot key
+qualified name, minted in one place (`rtti_tag::rtti_tag_const`) for both the
+allocation that stamps it and the `switch` that tests it — as a constant of the
+declared width, so the label and the stamped word cannot differ in the number or
+in the bytes it occupies. A `TypeId` cannot key
 it: the object may have been built by another compilation — `openRead` allocates
 inside `std/io`'s blob while the `switch` is emitted where the call is written —
 and a `TypeId` is a dense index minted in registration order *within* one

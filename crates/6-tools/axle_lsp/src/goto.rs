@@ -5,15 +5,17 @@
 //! below covers one `HirExprKind` that can reasonably be "navigated
 //! to". Unsupported variants return `None` (LSP convention).
 
-use crate::conversions::position_to_offset;
-use crate::document::Document;
+use tower_lsp::lsp_types::{Location, Position, Url};
+
 use axle_diagnostics::Span;
 use axle_hir::ids::TypeId;
 use axle_hir::{
     walk_hir_expr, walk_hir_program, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-    HirProgram, HirTypeDef, HirVisit, LocalId, ParamId,
+    HirProgram, HirType, HirTypeDef, HirVisit, LocalId, ParamId,
 };
-use tower_lsp::lsp_types::{Location, Position, Url};
+
+use crate::conversions::{self, position_to_offset};
+use crate::document::Document;
 
 /// Compute a single `Location` that the cursor at `position` resolves to.
 pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Location> {
@@ -31,10 +33,10 @@ pub fn definition_at(doc: &Document, uri: &Url, position: Position) -> Option<Lo
         .smallest_enclosing(report.source_id, offset)?;
     let (expr, enclosing) = find_expr_with_fn(&analysis.hir, node)?;
     let span = resolve_definition_span(&expr, enclosing, &analysis.hir)?;
-    let range = crate::conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
+    let range = conversions::to_tower_range(report.source_map.span_to_lsp_range(span)?);
     // The target may live in another project file; resolve its URI from
     // the span's source, falling back to the current document.
-    let target_uri = crate::conversions::uri_for_source(&report.source_map, span.source())
+    let target_uri = conversions::uri_for_source(&report.source_map, span.source())
         .unwrap_or_else(|| uri.clone());
     Some(Location {
         uri: target_uri,
@@ -119,7 +121,7 @@ fn type_span(id: TypeId, hir: &HirProgram) -> Option<Span> {
 
 fn type_head_span(ty: &axle_hir::HirType, hir: &HirProgram) -> Option<Span> {
     match ty {
-        axle_hir::HirType::User(id) => type_span(*id, hir),
+        HirType::User(id) => type_span(*id, hir),
         _ => None,
     }
 }

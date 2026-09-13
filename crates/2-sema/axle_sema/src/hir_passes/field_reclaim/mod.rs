@@ -53,6 +53,7 @@
 //! construction: `Verdict` has no third arm.
 
 use axle_hir::HirProgram;
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 mod ctor;

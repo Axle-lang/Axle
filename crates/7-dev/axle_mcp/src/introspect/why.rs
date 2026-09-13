@@ -20,16 +20,20 @@
 //! what would supply it, because an answer that only restates the question
 //! sends the reader back to the pass's source — the trip this exists to save.
 
+use std::collections::{HashMap, HashSet};
+
+use serde_json::json;
+
+use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
+use axle_hir::{FunctionId, HirNodeId};
+
+use axle_codegen::attribution::{node_for_value, Lowering};
+use axle_codegen::{attribution, OptLevel};
+
 use crate::compile::{make_compiler, Unit};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::introspect::Budget;
-use axle_codegen::attribution::{node_for_value, Lowering};
-use axle_codegen::OptLevel;
-use axle_hir::decision::{Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, HirNodeId};
-use serde_json::json;
-use std::collections::HashMap;
 
 /// Route a `why` query to its target.
 pub fn render(unit: &Unit, log: &[Decision], target: &str, budget: &Budget) -> Envelope {
@@ -237,7 +241,7 @@ fn distinct_sites(hits: &[&Decision]) -> usize {
             (None, Some(f)) => Some(Site::Function(f)),
             (None, None) => None,
         })
-        .collect::<std::collections::HashSet<_>>()
+        .collect::<HashSet<_>>()
         .len()
 }
 
@@ -351,24 +355,24 @@ fn from_ir(unit: &Unit, log: &[Decision], value: &str) -> Envelope {
 
 /// Compile to IR with the attribution recorder live, and return what it saw.
 fn compile_recording_attribution(unit: &Unit) -> Option<Vec<Lowering>> {
-    let live = axle_codegen::attribution::recorder()?;
+    let live = attribution::recorder()?;
     let built = make_compiler("why", OptLevel::O0).compile_hir_to_ir_str(&unit.hir);
     let log = live.take();
     built.ok().map(|_| log)
 }
 
 /// Every `HirNodeId` inside a function body — the scope of a `fn:` answer.
-fn body_nodes(f: &axle_hir::HirFunction) -> std::collections::HashSet<axle_hir::HirNodeId> {
+fn body_nodes(f: &axle_hir::HirFunction) -> HashSet<axle_hir::HirNodeId> {
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-    struct Ids(std::collections::HashSet<axle_hir::HirNodeId>);
+    struct Ids(HashSet<axle_hir::HirNodeId>);
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
             self.0.insert(e.id);
             walk_hir_expr(self, e);
         }
     }
-    let mut ids = Ids(std::collections::HashSet::new());
+    let mut ids = Ids(HashSet::new());
     ids.visit_block(&f.body);
     ids.0
 }

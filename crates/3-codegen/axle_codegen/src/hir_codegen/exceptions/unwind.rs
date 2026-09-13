@@ -13,14 +13,15 @@
 //! chain. Routes to an outer try-scope if available, else runs the
 //! standard cleanup chain and emits the runtime abort.
 
+use axle_common::abi::symbol;
+
+use axle_codegen_kernel::ir::{Int, Pointer};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::cleanup::unwind_chain;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_common::abi::symbol;
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicMetadataValueEnum, IntValue, PointerValue};
 
 /// Terminate the current basic block on the unwind path. For
 /// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by
@@ -41,18 +42,17 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
     let is_main = cg.state.bindings.current_fn_is_program_entry;
     let function = cg.current_function()?;
     if is_main {
-        RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION, RuntimeReturn::Void)
-            .build(labels::LL_THROW_CALL)?;
+        RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION).build(labels::LL_THROW_CALL)?;
         cg.ir().unreachable()?;
         return Ok(());
     }
-    match function.get_type().get_return_type() {
+    match function.repr().returns() {
         None => {
             cg.ir().ret(None)?;
         }
         Some(ret_ty) => {
             let undef = cg.undef_of(ret_ty)?;
-            cg.ir().ret(Some(&undef))?;
+            cg.ir().ret(Some(undef))?;
         }
     }
     Ok(())
@@ -71,17 +71,13 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
 /// frame-by-frame poll.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    value: PointerValue<'ctx>,
-    class_id: IntValue<'ctx>,
+    value: Pointer<'ctx>,
+    class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     unwind_chain::run(cg)?;
-    let i32_ty = cg.context.i32_type();
-    RuntimeCall::new(cg, symbol::THROW, RuntimeReturn::Void)
-        .arg_ptr(value)
-        .arg(
-            BasicMetadataValueEnum::IntValue(class_id),
-            BasicMetadataTypeEnum::IntType(i32_ty),
-        )
+    RuntimeCall::new(cg, symbol::THROW)
+        .arg(value)
+        .arg(class_id)
         .build(labels::LL_THROW_CALL)?;
     emit_unwind_terminator(cg)
 }
@@ -102,8 +98,8 @@ pub(super) fn emit_unwind_propagation<'ctx>(
 /// unwound.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: PointerValue<'ctx>,
-    class_id: IntValue<'ctx>,
+    value: Pointer<'ctx>,
+    class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(outer) = cg.state.scopes.try_catch_stack.last().copied() {
         // Cleanups registered between the outer try and the

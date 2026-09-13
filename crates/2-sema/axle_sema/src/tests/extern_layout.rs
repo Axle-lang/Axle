@@ -6,8 +6,11 @@
 //! because the assertion is a difference — "this type was not permuted" says
 //! nothing unless the same type without the marker was.
 
+use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
 use super::analyze_code;
-use axle_hir::{HirProgram, TypeId};
+use crate::error::ErrorCode;
+use crate::hir_analyses::field_inline;
 
 /// The type named `name`, whatever kind of definition it is.
 fn type_id(program: &HirProgram, name: &str) -> TypeId {
@@ -15,8 +18,7 @@ fn type_id(program: &HirProgram, name: &str) -> TypeId {
         .types
         .iter()
         .find(|(_, def)| match def {
-            axle_hir::HirTypeDef::Struct { name: n, .. }
-            | axle_hir::HirTypeDef::Class { name: n, .. } => n == name,
+            HirTypeDef::Struct { name: n, .. } | HirTypeDef::Class { name: n, .. } => n == name,
             _ => false,
         })
         .map(|(id, _)| *id)
@@ -122,15 +124,13 @@ fn use_it(v : i64) : i64 {{
     let plain = analyze_code(&src("")).expect("the unmarked fixture compiles");
     let id = type_id(&plain, "Holder");
     assert!(
-        crate::hir_analyses::field_inline::is_inlined(&plain, id, 0),
+        field_inline::is_inlined(&plain, id, 0),
         "the plain parent folds its child in"
     );
 
     let errors = analyze_code(&src("extern \"C\" ")).expect_err("the marked one does not compile");
     assert!(
-        errors
-            .iter()
-            .any(|e| e.code == crate::error::ErrorCode::E0749),
+        errors.iter().any(|e| e.code == ErrorCode::E0749),
         "an `extern \"C\"` record with a class field earns E0749, got {errors:?}"
     );
 }
@@ -153,7 +153,5 @@ fn use_it(v : i64) : i64 {
 "#;
     let program = analyze_code(SRC).expect("the fixture compiles");
     let id = type_id(&program, "Holder");
-    assert!(!crate::hir_analyses::field_inline::is_inlined(
-        &program, id, 0
-    ));
+    assert!(!field_inline::is_inlined(&program, id, 0));
 }

@@ -7,15 +7,16 @@
 //! pushes a diagnostic and returns `HirLValue::Error` — no sentinel
 //! `TypeId(0)` or `LocalId(0)` flows into codegen.
 
-use super::access;
-use super::access::self_field_ref;
+use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, IndexSignedness, TypeId};
+
+use super::access::{self, self_field_ref};
 use crate::error::SemanticError;
+use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::scope::SymbolKind;
-use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, TypeId};
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
     match &expr.kind {
@@ -147,7 +148,7 @@ fn index_access_lvalue(
     // Mirror the rvalue bounds check on the write path so `arr[i] = …`
     // is rejected for the same provable cases and carries the same
     // bounds-guard policy for codegen.
-    let bounds = crate::hir_builder::bounds::check_index_access(
+    let bounds = check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -158,7 +159,7 @@ fn index_access_lvalue(
     HirLValue::Index {
         receiver: Box::new(receiver),
         idx: Box::new(idx),
-        idx_signedness: axle_hir::IndexSignedness::default(),
+        idx_signedness: IndexSignedness::default(),
         check: bounds.check,
         len_source: bounds.len_source,
     }
@@ -293,12 +294,14 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_builder::scope::Symbol;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_diagnostics::Span;
-    use axle_hir::{HirType, LocalId, ParamId};
+    use axle_hir::{ArraySize, HirType, LocalId, ParamId};
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_builder::scope::Symbol;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -312,7 +315,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(5)),
                 ty: HirType::I32,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
@@ -328,7 +331,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(2)),
                 ty: HirType::Bool,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
@@ -369,9 +372,9 @@ mod tests {
                 kind: SymbolKind::Local(LocalId::new(7)),
                 ty: HirType::Array {
                     elem: Box::new(HirType::I32),
-                    size: axle_hir::ArraySize::Static(3),
+                    size: ArraySize::Static(3),
                 },
-                mutability: axle_ast::Mutability::Const,
+                mutability: Mutability::Const,
             },
         );
         let e = Expression::new(
@@ -392,9 +395,7 @@ mod tests {
         );
         let _ = convert(&mut ctx, &e);
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0004),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
             "expected E0004 (immutable assignment) on arr[0] = … through const root, got {:?}",
             ctx.errors
         );
@@ -420,9 +421,7 @@ mod tests {
         let lv = convert(&mut ctx, &e);
         assert!(matches!(lv, HirLValue::Error));
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0001),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0001),
             "expected E0001 (deref non-pointer) on *42 = …, got {:?}",
             ctx.errors
         );
@@ -439,9 +438,9 @@ mod tests {
                 kind: SymbolKind::Local(LocalId::new(1)),
                 ty: HirType::Array {
                     elem: Box::new(HirType::I32),
-                    size: axle_hir::ArraySize::Static(3),
+                    size: ArraySize::Static(3),
                 },
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         // `arr[true] = …`
@@ -463,9 +462,7 @@ mod tests {
         );
         let _ = convert(&mut ctx, &e);
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0001),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0001),
             "expected E0001 (index not integer) on arr[true] = …, got {:?}",
             ctx.errors
         );
@@ -482,7 +479,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(2)),
                 ty: HirType::Ptr(Some(Box::new(HirType::I32))),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let e = Expression::new(
@@ -500,9 +497,7 @@ mod tests {
         let lv = convert(&mut ctx, &e);
         assert!(matches!(lv, HirLValue::Error));
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0707),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0707),
             "expected E0707 on p.x = … through raw ptr, got {:?}",
             ctx.errors
         );
@@ -517,7 +512,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::HeapOwned(Box::new(HirType::I32)),
-                mutability: axle_ast::Mutability::Const,
+                mutability: Mutability::Const,
             },
         );
         let e = Expression::new(
@@ -531,9 +526,7 @@ mod tests {
         );
         let _ = convert(&mut ctx, &e);
         assert!(
-            ctx.errors
-                .iter()
-                .any(|d| d.code == crate::error::ErrorCode::E0004),
+            ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
             "expected E0004 on *p = … through const root, got {:?}",
             ctx.errors
         );

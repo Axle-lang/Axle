@@ -71,19 +71,20 @@
 //! user-visible binding shape) and before `cleanup` (the inserted
 //! incs are paired with the cleanup-emitted decs at scope exit).
 
+use std::collections::{HashMap, HashSet};
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{
     rewrite_value_blocks, rewrite_value_blocks_in_stmt, walk_block_rewrite, walk_stmt_rewrite,
     HirStmtRewrite,
 };
-use axle_hir::NodeBuilder;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, ParamId,
-    ParamRcConvention,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator, ParamId,
+    ParamRcConvention, PointerNullability,
 };
+
 use axle_hir_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
-use std::collections::{HashMap, HashSet};
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -164,7 +165,7 @@ impl<'a> Walker<'a> {
                 // The source may be a projection (`obj.shared`, `arr[i]`), and
                 // a zero-initialised slot holds a null its non-nullable element
                 // type denies.
-                nullability: axle_hir::PointerNullability::of_operand(&inner),
+                nullability: PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -184,7 +185,7 @@ impl<'a> Walker<'a> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
-                nullability: axle_hir::PointerNullability::of_operand(&inner),
+                nullability: PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -388,12 +389,13 @@ impl HirStmtRewrite for Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_common::Mutability;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
-        HirNodeId, HirVariableDecl, TypeId,
+        HirNodeId, HirParameter, HirVariableDecl, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -792,11 +794,11 @@ mod tests {
     }
 
     fn shared_param(id: u32, conv: ParamRcConvention) -> axle_hir::HirParameter {
-        let mut p = axle_hir::HirParameter::new(
+        let mut p = HirParameter::new(
             ParamId::new(id),
             format!("p{id}"),
             shared_ty(),
-            axle_common::OwnershipKind::Borrowed,
+            OwnershipKind::Borrowed,
             sp(),
         );
         p.rc_convention = conv;

@@ -1,4 +1,4 @@
-use super::*;
+use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, dtor_of};
 use axle_hir::{
@@ -7,6 +7,8 @@ use axle_hir::{
     HirLoopMeta, HirNodeId, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IncDecOp, LocalId,
     ScalarSignedness,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::dummy()
@@ -76,7 +78,7 @@ fn decl_i(id: u32) -> HirStmt {
             name: format!("i{id}"),
             ty: HirType::I32,
             init: Some(int_lit(0)),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         }),
         sp(),
     )

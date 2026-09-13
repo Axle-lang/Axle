@@ -1,9 +1,10 @@
 //! Arithmetic / comparison / logical / bitwise / unary operator
 //! diagnostics + division-by-zero gate.
 
+use axle_ast::Span;
+
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
-use axle_ast::Span;
 
 impl SemanticError {
     def_error!(

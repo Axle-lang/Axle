@@ -33,10 +33,13 @@
 
 mod synth;
 
-use crate::hir_builder::ctx::LowerCtx;
+use std::mem;
+
 use axle_hir::{
     HirAllocStrategy, HirAllocation, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId,
 };
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// How a boxed value's shim resolves and calls the concrete trait body.
 pub(super) enum BoxKind {
@@ -79,7 +82,7 @@ pub(crate) fn try_box_coercion(ctx: &mut LowerCtx, arg: &mut HirExpr, pty: &HirT
     // node id. The wrapping `HeapAlloc` gets a FRESH id — reusing the operand's
     // would make two distinct nodes share one identity and corrupt any id-keyed
     // analysis (escape sets, per-node caches).
-    let inner = std::mem::replace(arg, HirExpr::error(arg.id, span, boxable.field_ty.clone()));
+    let inner = mem::replace(arg, HirExpr::error(arg.id, span, boxable.field_ty.clone()));
     *arg = HirExpr {
         id: ctx.alloc_hir_node_id(),
         span,

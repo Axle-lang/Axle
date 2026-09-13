@@ -7,11 +7,13 @@
 //! way into a slot, an argument, or a return. What remains is the read: the
 //! three places that want the discriminant rather than the value.
 
+use axle_hir::HirType;
+
+use axle_codegen_kernel::ir::Value;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 /// The discriminant of an enum operand.
 ///
@@ -22,11 +24,11 @@ use inkwell::values::BasicValueEnum;
 /// a mixed comparison, only one of which is the enum.
 pub(in crate::hir_codegen) fn unwrap_enum_tag<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    match v {
-        BasicValueEnum::StructValue(sv) => Ok(cg.ir().extract_value(sv, 0, labels::LL_ENUM_TAG)?),
-        other => Ok(other),
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    match v.as_struct() {
+        Some(sv) => Ok(cg.ir().extract_field(sv, 0, labels::LL_ENUM_TAG)?),
+        None => Ok(v),
     }
 }
 

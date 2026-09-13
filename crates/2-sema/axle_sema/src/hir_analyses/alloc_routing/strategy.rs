@@ -22,8 +22,9 @@
 
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
-use axle_hir::{HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck};
+use axle_hir::{
+    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck, Reason,
+};
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
 /// `drop_insertion` pass reads this (via [`classify_array_buffer_init`])
@@ -354,10 +355,11 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::abi::symbol::HUGE_PAGE_MIN_BYTES;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType, LocalId};
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

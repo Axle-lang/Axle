@@ -23,15 +23,16 @@
 
 use std::collections::HashMap;
 
-use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
-use super::instantiate::{map_user_ids, rebind_kind_class};
-use super::synthesize;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::{GenericBodyRefs, HirFunctionExport};
 use axle_hir::visitor::HirVisitMut;
-use axle_hir::{FunctionId, HirType, MethodId, StringId, TypeId};
+use axle_hir::{naming, FunctionId, HirType, HirTypeDef, MethodId, StringId, TypeId};
+
+use super::body_remap::{remap_stdlib_body, IdDrift, MethodSlotRemapper};
+use super::instantiate::{map_user_ids, rebind_kind_class};
+use super::{definition, synthesize};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Reconstruct one template method (or constructor) from its
 /// `generic_body`, returning the new [`FunctionId`] — or `None` when the
@@ -229,7 +230,7 @@ pub(super) fn remap_template_method_slots(
     span: Span,
 ) {
     let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
-        Some((_, axle_hir::HirTypeDef::Class { methods, .. })) => methods.clone(),
+        Some((_, HirTypeDef::Class { methods, .. })) => methods.clone(),
         _ => return,
     };
     // user short-name → ordered list of user slots. A generic stdlib class
@@ -240,7 +241,7 @@ pub(super) fn remap_template_method_slots(
     let mut slots_by_name: HashMap<String, Vec<MethodId>> = HashMap::new();
     for (slot, fid) in user_methods.iter().enumerate() {
         if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
-            let short = axle_hir::naming::short_method_name(&f.name).to_string();
+            let short = naming::short_method_name(&f.name).to_string();
             slots_by_name
                 .entry(short)
                 .or_default()
@@ -309,7 +310,7 @@ pub(super) fn remap_template_method_slots(
     };
     if let Some(err) = unplaced {
         ctx.err(err);
-        super::definition::abandon_dispatch(ctx, class_id);
+        definition::abandon_dispatch(ctx, class_id);
     }
 }
 

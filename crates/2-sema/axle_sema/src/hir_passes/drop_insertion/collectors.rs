@@ -14,7 +14,16 @@
 //!
 //! Each is a small `HirVisit` pass over the function body.
 
-use super::release::Backed;
+use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, ParamId, TypeId,
+};
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::place::alias;
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer: `field_reclaim` keys on the same one, and two passes
 /// that disagreed about what a receiver is would see two places where the
@@ -23,14 +32,7 @@ pub(crate) use axle_hir_facts::place::receiver::{
     lvalue_field_key, projection_field_key, PlaceRoot,
 };
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{
-    HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
-    HirType, HirTypeDef, LocalId, ParamId, TypeId,
-};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-use axle_hir_facts::place::alias;
-use std::collections::HashSet;
+use super::release::Backed;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -607,10 +609,11 @@ impl HirVisit for AssignPairs {
 
 #[cfg(test)]
 mod exit_escape_tests {
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
-    use axle_hir::{CallEffect, HirCallExpr, HirNodeId, HirType};
+    use axle_hir::{CallEffect, FunctionId, HirCallExpr, HirNodeId, HirType};
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -628,7 +631,7 @@ mod exit_escape_tests {
             Span::dummy(),
             HirType::String,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![arg],
                 callee_span: Span::dummy(),
                 effect: CallEffect::default(),
@@ -664,7 +667,12 @@ mod exit_escape_tests {
 
 #[cfg(test)]
 mod ctor_arg_tests {
+    use axle_hir::TypeIndices;
+
+    use axle_hir_facts::place::writes;
+
     use super::*;
+    use crate::tests;
 
     /// The source of `tests/samples/compile_pass/memory/
     /// array_argument_parked_in_a_constructor_field.axle`, minus its header.
@@ -740,8 +748,8 @@ fn main() : i32 {
     /// a `new Holder(..)` node with its two arguments attached.
     #[test]
     fn test_the_ctor_sample_still_reaches_codegen_as_an_allocation_with_arguments() {
-        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
-            .expect("the guard program must compile");
+        let hir =
+            tests::analyze_code(PARKED_IN_A_CTOR_FIELD).expect("the guard program must compile");
         let main = hir
             .functions
             .iter()
@@ -763,8 +771,8 @@ fn main() : i32 {
     /// binary double-frees.
     #[test]
     fn test_collect_moved_out_moves_a_buffer_parked_by_a_constructor() {
-        let hir = crate::tests::analyze_code(PARKED_IN_A_CTOR_FIELD)
-            .expect("the guard program must compile");
+        let hir =
+            tests::analyze_code(PARKED_IN_A_CTOR_FIELD).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
@@ -812,7 +820,7 @@ fn main() : i32 {
     return h.data[0] as i32;
 }
 ";
-        let hir = crate::tests::analyze_code(src).expect("the guard program must compile");
+        let hir = tests::analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
         let main = hir
             .functions
@@ -832,12 +840,12 @@ fn main() : i32 {
         f: &axle_hir::HirFunction,
         facts: &OwnershipFacts,
     ) -> HashSet<LocalId> {
-        let destructors: HashSet<TypeId> = axle_hir::TypeIndices::compute(program)
+        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
             .destructors
             .keys()
             .copied()
             .collect();
-        let rebound_locals = axle_hir_facts::place::writes::written_locals(&f.body);
+        let rebound_locals = writes::written_locals(&f.body);
         collect_moved_out(
             &f.body,
             facts,
@@ -851,9 +859,10 @@ fn main() : i32 {
 
 #[cfg(test)]
 mod peel_tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType};
+    use axle_hir::{CastKind, HirNodeId, HirType};
+
+    use super::*;
 
     fn ex(kind: HirExprKind) -> HirExpr {
         HirExpr::new(
@@ -908,7 +917,7 @@ mod peel_tests {
         let cast = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(inner),
             to: HirType::I64,
-            kind: axle_hir::CastKind::Reinterpret,
+            kind: CastKind::Reinterpret,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }));

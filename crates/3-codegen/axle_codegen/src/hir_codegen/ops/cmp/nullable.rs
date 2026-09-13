@@ -3,13 +3,15 @@
 //! the scalar / pointer paths (which assume plain operands) by the
 //! `cmp` dispatcher in the parent module.
 
+use axle_hir::{CmpOp, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Value;
+
 use super::{value_cmp, CmpOperand};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{nullable, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::{CmpOp, HirType, ScalarSignedness};
-use inkwell::values::BasicValueEnum;
 
 /// `==` / `!=` where one operand is a tagged `Nullable<value-primitive>`
 /// (`{ i1 present, T value }`). Returns `Some(i1)` when handled, `None`
@@ -32,7 +34,7 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     lhs: CmpOperand<'ctx, '_>,
     rhs: CmpOperand<'ctx, '_>,
     signedness: ScalarSignedness,
-) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+) -> Result<Option<Value<'ctx>>, CodegenError> {
     // Identify the tagged-nullable side, its payload type, and the other
     // operand. Asked of the types: a payload may itself be a struct, so
     // the `{ i1, T }` wrapper and a bare aggregate are the same
@@ -55,22 +57,24 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
     let Some(present) = nullable::present_flag(cg, nv)? else {
         return Ok(None);
     };
-    let bool_ty = cg.context.bool_type();
     // The constant an absent operand contributes: `!= null` / a one-sided
     // mismatch is `true` only for `NotEq`; `==`-of-equals and every
     // ordering yield `false` when absent.
-    let absent = bool_ty.const_int(u64::from(matches!(op, CmpOp::NotEq)), false);
+    let absent = cg.const_bool(matches!(op, CmpOp::NotEq)).as_int();
 
     // Bare `null` literal on the other side (a null pointer): no payload to
     // compare — the result is the present flag (`!= null`) or its negation
     // (`== null`); an ordering against `null` is vacuously `false`.
-    if matches!(other_raw, BasicValueEnum::PointerValue(_)) {
+    if other_raw.as_pointer().is_some() {
         let res = match op {
-            CmpOp::NotEq => present.into(),
-            CmpOp::Eq => cg.ir().not(present, labels::LL_NULLABLE_IS_NULL)?.into(),
-            _ => absent.into(),
+            CmpOp::NotEq => present.as_int(),
+            CmpOp::Eq => cg
+                .ir()
+                .cond_not(present, labels::LL_NULLABLE_IS_NULL)?
+                .as_int(),
+            _ => absent,
         };
-        return Ok(Some(res));
+        return Ok(Some(res.into()));
     }
 
     // A second tagged nullable: both payloads exist only when both are
@@ -81,43 +85,41 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
             .ok_or_else(|| internal_err(msg::NULLABLE_TAGGED_NOT_STRUCT))?;
         let lv = nullable::extract_value(cg, nv)?;
         let rv = nullable::extract_value(cg, other_raw)?;
-        let payload_cmp = expect_int(
+        let payload_cmp = downcast::expect_int(
             value_cmp(cg, op, lv, rv, inner, signedness)?,
             "nullable payload compare yields i1",
         )?;
-        let both_present = cg
-            .ir()
-            .and(present, other_present, labels::LL_NULLABLE_BOTH_PRESENT)?;
-        let neither = cg.ir().not(
+        let both_present =
             cg.ir()
-                .or(present, other_present, labels::LL_NULLABLE_NEITHER)?,
+                .cond_and(present, other_present, labels::LL_NULLABLE_BOTH_PRESENT)?;
+        let neither = cg.ir().cond_not(
+            cg.ir()
+                .cond_or(present, other_present, labels::LL_NULLABLE_NEITHER)?,
             labels::LL_NULLABLE_NEITHER,
         )?;
         // both absent → `op == Eq`; exactly one present → `op == NotEq`.
-        let both_absent = bool_ty.const_int(u64::from(matches!(op, CmpOp::Eq)), false);
-        let one_sided = expect_int(
-            cg.ir()
-                .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?,
-            "nullable one-sided select is i1",
-        )?;
+        let both_absent = cg.const_bool(matches!(op, CmpOp::Eq)).as_int();
+        let one_sided = cg
+            .ir()
+            .select(neither, both_absent, absent, labels::LL_NULLABLE_SELECT)?;
         let res = cg.ir().select(
             both_present,
             payload_cmp,
             one_sided,
             labels::LL_NULLABLE_SELECT,
         )?;
-        return Ok(Some(res));
+        return Ok(Some(res.into()));
     }
 
     // Concrete value: compare the payload at the inner type, fold in the
     // present flag. An absent nullable yields the `absent` constant.
     let value = nullable::extract_value(cg, nv)?;
-    let payload_cmp = expect_int(
+    let payload_cmp = downcast::expect_int(
         value_cmp(cg, op, value, other_raw, inner, signedness)?,
         "nullable payload cmp yields i1",
     )?;
     let res = cg
         .ir()
         .select(present, payload_cmp, absent, labels::LL_NULLABLE_SELECT)?;
-    Ok(Some(res))
+    Ok(Some(res.into()))
 }

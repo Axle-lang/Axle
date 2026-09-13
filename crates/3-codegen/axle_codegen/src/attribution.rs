@@ -34,10 +34,12 @@
 //! belongs to the **first** record that claims it: the innermost node that
 //! produced it. Consumers read the log in order and keep the first match.
 
+use std::cell::RefCell;
+
 use axle_common::journal::{Guard, Journal, JournalSlot};
 use axle_hir::HirExpr;
-use inkwell::values::InstructionValue;
-use std::cell::RefCell;
+
+use axle_codegen_kernel::ir::{Block, Instruction};
 
 /// One lowered node, and what it put in the module.
 #[derive(Debug, Clone)]
@@ -75,15 +77,15 @@ pub fn recording() -> bool {
 /// `None` outside a function body (a constant fold at module scope), which is
 /// also the shape that makes the observation a no-op there.
 pub struct Mark<'ctx> {
-    block: Option<inkwell::basic_block::BasicBlock<'ctx>>,
-    last: Option<InstructionValue<'ctx>>,
+    block: Option<Block<'ctx>>,
+    last: Option<Instruction<'ctx>>,
 }
 
 /// Note where the builder is, before a lowerer runs.
-pub fn mark<'ctx>(block: Option<inkwell::basic_block::BasicBlock<'ctx>>) -> Mark<'ctx> {
+pub fn mark<'ctx>(block: Option<Block<'ctx>>) -> Mark<'ctx> {
     Mark {
         block,
-        last: block.and_then(|b| b.get_last_instruction()),
+        last: block.and_then(|b| b.last_instruction()),
     }
 }
 
@@ -93,7 +95,7 @@ pub fn mark<'ctx>(block: Option<inkwell::basic_block::BasicBlock<'ctx>>) -> Mark
 /// blocks (a branch, a loop) leaves earlier ones unattributed here — its
 /// children claimed those, and a parent range that swept them up would file the
 /// same value twice under two nodes.
-pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block::BasicBlock<'_>>) {
+pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<Block<'_>>) {
     if !recording() {
         return;
     }
@@ -103,23 +105,15 @@ pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block
     // Same block: everything after the mark. A different block: everything in
     // it, since the lowerer opened it.
     let same = before.block == Some(block);
-    let first = if same {
-        match before.last {
-            Some(i) => i.get_next_instruction(),
-            None => block.get_first_instruction(),
-        }
-    } else {
-        block.get_first_instruction()
+    let first = match (same, before.last) {
+        (true, Some(i)) => i.next(),
+        _ => block.first_instruction(),
     };
     let mut values = Vec::new();
     let mut cur = first;
     while let Some(inst) = cur {
-        if let Some(name) = inst.get_name().map(|n| n.to_string_lossy().into_owned()) {
-            if !name.is_empty() {
-                values.push(name);
-            }
-        }
-        cur = inst.get_next_instruction();
+        values.extend(inst.value_name());
+        cur = inst.next();
     }
     if values.is_empty() {
         return;
@@ -127,7 +121,7 @@ pub fn note(expr: &HirExpr, before: Mark<'_>, after: Option<inkwell::basic_block
     LOG.push(Lowering {
         node: expr.id.0,
         span_start: expr.span.start(),
-        block: block.get_name().to_string_lossy().into_owned(),
+        block: block.name(),
         values,
     });
 }

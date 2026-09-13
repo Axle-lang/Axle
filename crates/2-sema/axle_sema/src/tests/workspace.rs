@@ -2,10 +2,12 @@
 //! calls, `pub` visibility enforcement, and collision-freedom between
 //! crates that declare the same bare name.
 
-use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode};
 use axle_hir::CrateId;
+
 use axle_lexer::tokenize;
 use axle_parser::parse;
+
+use crate::{analyze_workspace, AnalyzeOptions, CrateInput, ErrorCode};
 
 fn crate_input(id: u32, name: &str, deps: &[(&str, u32)], src: &str) -> CrateInput {
     let tokens = tokenize(src).expect("lex");

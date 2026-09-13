@@ -1,5 +1,6 @@
-use crate::declaration::ExternAbi;
 use std::fmt;
+
+use crate::declaration::ExternAbi;
 
 /// Representation of an Axle type in the AST.
 /// At this stage, types are NOT yet resolved (no type-checking).

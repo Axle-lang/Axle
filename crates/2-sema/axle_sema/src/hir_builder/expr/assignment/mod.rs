@@ -19,14 +19,6 @@
 //! invisible — and the shapes it must decline, starting with a
 //! side-effecting index — are stated in that module.
 
-use super::coerce::into_slot;
-use super::convert_expression;
-use super::logic_binary;
-use super::lvalue;
-use super::thin_fn;
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -34,6 +26,12 @@ use axle_hir::{
     BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr,
     HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
 };
+
+use super::coerce::into_slot;
+use super::{convert_expression, logic_binary, lvalue, thin_fn};
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 mod classify;
 mod narrowing;
@@ -347,9 +345,7 @@ pub(crate) fn inc_dec(
     // integer or float surfaces a typed E0001.
     if !matches!(ty, HirType::Error) && !ty.is_numeric() {
         let found = ctx.pretty_type(&ty);
-        ctx.err(crate::error::SemanticError::inc_dec_non_numeric(
-            &found, span,
-        ));
+        ctx.err(SemanticError::inc_dec_non_numeric(&found, span));
     }
     // No null-producing value (`None`); the type-narrowing drop is a no-op
     // for the numeric target but keeps the reassignment policy uniform.
@@ -418,10 +414,12 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_hir::{ArithOp, ArraySize, BitOp, HirType, LocalId};
+
     use super::*;
+    use crate::error::ErrorCode;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
-    use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{ArithOp, BitOp, HirType, LocalId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -445,7 +443,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(id)),
                 ty,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
     }
@@ -509,7 +507,7 @@ mod tests {
         );
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "expected E0001 for `f64 &= f64`, got {:?}",
             codes
         );
@@ -525,7 +523,7 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::Compound(_)));
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            !codes.contains(&crate::error::ErrorCode::E0001),
+            !codes.contains(&ErrorCode::E0001),
             "a legal integer compound bit must not emit E0001, got {:?}",
             codes
         );
@@ -579,7 +577,7 @@ mod tests {
         assert!(matches!(e.kind, HirExprKind::Error));
         let codes: Vec<_> = ctx.errors.iter().map(|err| err.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "an unclassified compound operator must emit a diagnostic, got {:?}",
             codes
         );
@@ -630,7 +628,7 @@ mod tests {
             1,
             HirType::Array {
                 elem: Box::new(HirType::Bool),
-                size: axle_hir::ArraySize::Static(4),
+                size: ArraySize::Static(4),
             },
         );
         declare(&mut ctx, "b", 2, HirType::Bool);
@@ -651,7 +649,7 @@ mod tests {
         let _ = inc_dec(&mut ctx, &ident("s"), IncDecOp::PreInc, sp());
         let codes: Vec<_> = ctx.errors.iter().map(|err| err.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0001),
+            codes.contains(&ErrorCode::E0001),
             "non-numeric inc/dec must emit E0001, got {:?}",
             codes
         );

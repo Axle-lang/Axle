@@ -87,11 +87,12 @@ mod return_summary;
 /// tier rules are global, and a per-table check cannot see them.
 pub(crate) mod schedule;
 
+use axle_common::Profiler;
+use axle_hir::HirProgram;
+
 use crate::pass::report::report_schedule_error;
 use crate::pass::watch;
 use crate::SemanticError;
-use axle_common::Profiler;
-use axle_hir::HirProgram;
 
 /// Run every read-only analysis on `program` and flip the matching
 /// `analyses_run` bit. The order, the per-analysis timing, and the

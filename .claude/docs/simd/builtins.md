@@ -115,10 +115,11 @@ codegen surfaces the breach through one of:
 - `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` — integer-lane FMA.
 - `VECTOR_BUILTIN_BAD_LANE_TYPE` — the `HirType::Vec` did not map to
   an LLVM vector type.
-- `VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED` — element-alignment `set_alignment`
-  call failed (inkwell API drift).
-- `VECTOR_BUILTIN_NO_BASIC_VALUE` — intrinsic call returned a
-  non-basic value (LLVM API drift).
+- `VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED` — LLVM refused the element alignment.
+  It takes one only on an instruction carrying a memory operand, so a refusal
+  means the load or store the override was aimed at is not one.
+- `VECTOR_BUILTIN_NO_BASIC_VALUE` — the intrinsic call site produced no value,
+  which means the intrinsic was declared returning `void`.
 - `VECTOR_BUILTIN_UNSUPPORTED_OP` — `reduce_op_tag()` returned `None`
   for a reducer that reached `emit_runtime_reduce`.
 

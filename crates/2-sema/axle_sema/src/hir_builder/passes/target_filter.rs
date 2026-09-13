@@ -316,8 +316,10 @@ fn names_in(value: &Expression) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::target::{Arch, Platform};
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn parse(source: &str) -> Program {
         let tokens = axle_lexer::tokenize(source).expect("lex");
@@ -427,7 +429,7 @@ mod tests {
         let ast = parse("@target(os = linex)\nfn f() : i32 { return 1; }\n");
         let (out, errors) = apply(&ast, &facts(Platform::Linux));
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0757);
+        assert_eq!(errors[0].code, ErrorCode::E0757);
         assert_eq!(
             names(&out),
             vec!["f"],
@@ -440,7 +442,7 @@ mod tests {
         let ast = parse("@target(platform = linux)\nfn f() : i32 { return 1; }\n");
         let (_, errors) = apply(&ast, &facts(Platform::Linux));
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0757);
+        assert_eq!(errors[0].code, ErrorCode::E0757);
     }
 
     /// A feature cannot be checked against the manifest that declares it,
@@ -450,7 +452,7 @@ mod tests {
         let ast = parse("@target(feature = wayland)\nfn f() : i32 { return 1; }\n");
         let (_, errors) = apply(&ast, &facts(Platform::Linux));
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0757);
+        assert_eq!(errors[0].code, ErrorCode::E0757);
     }
 
     #[test]
@@ -506,7 +508,7 @@ mod tests {
         );
         let (_, errors) = apply(&ast, &facts(Platform::Windows));
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0757);
+        assert_eq!(errors[0].code, ErrorCode::E0757);
     }
 
     /// A struct's methods are filtered like a class's. They were not,

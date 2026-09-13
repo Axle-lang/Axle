@@ -187,10 +187,6 @@ pub const SPAWN: &str = "spawn";
 
 // Exception functions
 pub const THROW: &str = "throw";
-/// C-level FFI symbol emitted by throw lowering in codegen.
-/// Distinct from the user-level `THROW = "throw"` and from
-/// the Rust internal `__axle_throw` in axle_runtime.
-pub const AXLE_THROW: &str = "axle_throw";
 /// Polling-model exception runtime — fast `has` check + `take`
 /// + non-clearing class id read + terminal unhandled abort.
 pub const HAS_EXCEPTION: &str = "has_exception";

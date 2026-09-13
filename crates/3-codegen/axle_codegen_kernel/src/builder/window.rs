@@ -13,9 +13,11 @@
 //! is what the kernel has no view on: which symbol aborts, what it is told,
 //! and how cold the abort path is.
 
-use super::{FnBuilder, GuardAbort, GuardLabels, IrResult};
-use inkwell::values::{InstructionValue, IntValue};
-use inkwell::IntPredicate;
+use super::SignFill;
+use super::{
+    FnBuilder, GuardAbort, GuardLabels, Instruction, Int, IntCmp, IrResult, OrderRel, Signedness,
+    SplitLabels,
+};
 
 /// The inclusive range of values an integer type holds, at a width wide
 /// enough for every one of them.
@@ -38,6 +40,52 @@ impl IntWindow {
     pub fn holds_all_of(self, other: Self) -> bool {
         self.min <= other.min && self.max >= other.max
     }
+
+    /// Whether `value` is one of the values `self` holds.
+    pub fn holds(self, value: i128) -> bool {
+        self.min <= value && value <= self.max
+    }
+
+    /// The values an `bits`-wide integer holds when it is read **signed**.
+    ///
+    /// `None` past 64 bits: the bounds no longer fit an `i128` for every
+    /// width, and every consumer here mints through LLVM's `u64`-taking
+    /// constant door anyway.
+    pub fn signed(bits: u32) -> Option<Self> {
+        (1..=64).contains(&bits).then(|| {
+            let half = 1i128 << (bits - 1);
+            Self::new(-half, half - 1)
+        })
+    }
+
+    /// The values an `bits`-wide integer holds when it is read **unsigned**.
+    pub fn unsigned(bits: u32) -> Option<Self> {
+        (1..=64)
+            .contains(&bits)
+            .then(|| Self::new(0, (1i128 << bits) - 1))
+    }
+
+    /// The values an `bits`-wide integer holds under **either** reading —
+    /// `[-128, 255]` at eight bits.
+    ///
+    /// An LLVM integer type carries a width and no signedness, so this is the
+    /// only window that answers "can this type hold this value" without the
+    /// caller first stating a reading it may not have. `0xFF` and `-1` are both
+    /// eight-bit values; a rule that admitted one and refused the other would
+    /// reject writing a byte.
+    ///
+    /// It is the same union the front end's provable-truncation refusal takes,
+    /// and deliberately so: a constant codegen mints and a cast sema refuses
+    /// answer to one definition of "fits", or the two disagree about a program
+    /// that reached the back end.
+    pub fn either_reading(bits: u32) -> Option<Self> {
+        let signed = Self::signed(bits)?;
+        let unsigned = Self::unsigned(bits)?;
+        Some(Self::new(
+            signed.min.min(unsigned.min),
+            signed.max.max(unsigned.max),
+        ))
+    }
 }
 
 /// The names a range guard's blocks and compares carry.
@@ -49,10 +97,9 @@ pub struct WindowGuardLabels<'a> {
     pub low_compare: &'a str,
     /// Names the compare against the window's ceiling.
     pub high_compare: &'a str,
-    /// The block a missed bound branches to.
-    pub abort_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    /// The two blocks, composed for [`GuardLabels`]'s reason: a guard is a
+    /// split plus its compares and its call.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the abort block.
     pub abort_call: &'a str,
 }
@@ -68,7 +115,7 @@ pub struct WindowGuardLabels<'a> {
 /// of what was emitted.
 pub struct WindowGuard<'ctx> {
     /// One per bound the source can miss, in emission order.
-    pub branches: Vec<InstructionValue<'ctx>>,
+    pub branches: Vec<Instruction<'ctx>>,
 }
 
 impl<'ctx> FnBuilder<'ctx, '_> {
@@ -94,32 +141,30 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// builder is not inside a function.
     pub fn guard_int_window(
         &self,
-        value: IntValue<'ctx>,
+        value: Int<'ctx>,
         source: IntWindow,
         target: IntWindow,
-        signed: bool,
+        of: Signedness,
         labels: WindowGuardLabels<'_>,
         abort: GuardAbort<'ctx, '_>,
     ) -> IrResult<WindowGuard<'ctx>> {
-        let width = value.get_type();
+        let width = value.repr();
         let misses = [
             // A source that starts at or above the window's floor cannot fall
             // below it: the compare would be a branch on a constant false.
             (target.min > source.min).then(|| {
-                let pred = if signed {
-                    IntPredicate::SLT
-                } else {
-                    IntPredicate::ULT
-                };
-                (pred, target.min, labels.low_compare)
+                (
+                    IntCmp::ordered(OrderRel::Lt, of),
+                    target.min,
+                    labels.low_compare,
+                )
             }),
             (target.max < source.max).then(|| {
-                let pred = if signed {
-                    IntPredicate::SGT
-                } else {
-                    IntPredicate::UGT
-                };
-                (pred, target.max, labels.high_compare)
+                (
+                    IntCmp::ordered(OrderRel::Gt, of),
+                    target.max,
+                    labels.high_compare,
+                )
             }),
         ];
         let mut guard = WindowGuard {
@@ -129,17 +174,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             // `const_int` takes the bound's bits; the sign flag only says how
             // a value narrower than the requested width is filled out, and the
             // cast from `i128` has already produced those bits.
-            let bound = width.const_int(bound as u64, bound < 0);
+            let bound = self.const_bits(width, bound as u64, SignFill::of_signed(bound));
             let bad = self.int_compare(pred, value, bound, compare)?;
-            let (_, br) = self.guard_condition(
+            let emitted = self.guard_condition(
                 // The guard is about `value`; the evidence it mints is
                 // therefore about `value` and cannot be carried to a GEP index.
                 value,
                 bad,
                 GuardLabels {
                     compare,
-                    abort_block: labels.abort_block,
-                    ok_block: labels.ok_block,
+                    split: labels.split,
                     abort_call: labels.abort_call,
                 },
                 GuardAbort {
@@ -147,7 +191,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                     args: abort.args,
                 },
             )?;
-            guard.branches.extend(br);
+            guard.branches.extend(emitted.branch);
         }
         Ok(guard)
     }

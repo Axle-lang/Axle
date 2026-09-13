@@ -119,8 +119,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::cell::RefCell;
+
+    use super::*;
 
     /// Every directed graph on `N` nodes, as a successor adjacency. The engines
     /// here are graph algorithms, and a graph algorithm that is right on the

@@ -4,10 +4,11 @@
 //! argument keeps its own hover and appends it. A bare literal outside a
 //! call produces no hover at all.
 
+use tower_lsp::lsp_types::{HoverContents, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::hover;
-use tower_lsp::lsp_types::{HoverContents, Position};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

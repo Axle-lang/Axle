@@ -33,10 +33,11 @@
 //! does not yet have; until then those samples assert their exit code and no
 //! more.
 
-use super::alloc_stats::{build_source_and_run, field};
-use super::support::workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use super::alloc_stats::{build_source_and_run, field};
+use super::support::workspace_root;
 
 /// The header a sample writes to enter this sweep.
 const MARKER: &str = "// ALLOC_BALANCED";

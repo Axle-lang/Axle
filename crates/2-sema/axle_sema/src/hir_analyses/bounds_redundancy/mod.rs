@@ -73,11 +73,14 @@ mod access;
 mod scan;
 mod spine;
 
-use access::Access;
-use axle_hir::{collect_binding_writes, HirProgram, LocalId};
-use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
-use scan::Scan;
 use std::collections::HashSet;
+
+use axle_hir::{collect_binding_writes, HirProgram, LocalId};
+
+use axle_sema_kernel::graph::dominators::{BlockId, DomTree};
+
+use access::Access;
+use scan::Scan;
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated,
 /// covered index guard across the program's user functions. Skips native /

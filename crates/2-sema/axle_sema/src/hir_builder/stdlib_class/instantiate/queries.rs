@@ -3,8 +3,9 @@
 //! canonical pointer wrapping of a resolved class id. All read the
 //! already-built naming / type tables; none mutate instantiation state.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::{ClassOrigin, HirType, HirTypeDef, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// The provenance an instantiation of `template` inherits.
 ///
@@ -66,8 +67,9 @@ pub(super) fn wrap_class_or_handle(ctx: &LowerCtx, id: TypeId) -> HirType {
 /// path as a generic class and its instance is looked up by the same name.
 pub(crate) fn type_name(ctx: &LowerCtx, id: TypeId) -> Option<String> {
     match ctx.program.types.get(id.0 as usize).map(|(_, def)| def) {
-        Some(axle_hir::HirTypeDef::Class { name, .. })
-        | Some(axle_hir::HirTypeDef::Struct { name, .. }) => Some(name.clone()),
+        Some(HirTypeDef::Class { name, .. }) | Some(HirTypeDef::Struct { name, .. }) => {
+            Some(name.clone())
+        }
         _ => None,
     }
 }

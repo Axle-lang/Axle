@@ -47,9 +47,10 @@
 //! pass leaves the strict literal-divisor set untouched (correct, just less
 //! elision), like [`super::div_guard`] / [`super::range`].
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{ArithOp, HirExpr, HirExprKind, HirNodeId, HirProgram};
-use std::collections::{HashMap, HashSet};
 
 use axle_sema_kernel::interval::Interval;
 
@@ -120,12 +121,15 @@ impl HirVisit for PositiveDivisorCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::iter;
+
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirArithBinary, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        LocalId, ScalarSignedness,
+        DivGuard, HirArithBinary, HirBlock, HirExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind,
+        HirType, LocalId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
@@ -226,10 +230,7 @@ mod tests {
         let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(1, 100))]);
         run(&mut p);
         assert!(p.div_guard_safe.contains(&HirNodeId::new(10)));
-        assert_eq!(
-            first_div_guard(&p),
-            axle_hir::DivGuard::ProvenPositiveDivisor
-        );
+        assert_eq!(first_div_guard(&p), DivGuard::ProvenPositiveDivisor);
     }
 
     /// A divisor `range` bounded at zero proves nothing the guard can be
@@ -240,7 +241,7 @@ mod tests {
         let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(0, 100))]);
         run(&mut p);
         assert!(!p.div_guard_safe.contains(&HirNodeId::new(10)));
-        assert_eq!(first_div_guard(&p), axle_hir::DivGuard::Checked);
+        assert_eq!(first_div_guard(&p), DivGuard::Checked);
     }
 
     /// The magic-multiply half survives this pass: a division already proven
@@ -249,18 +250,14 @@ mod tests {
     #[test]
     fn test_positive_range_folds_into_a_loop_invariant_half() {
         let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::range(1, 100))]);
-        let invariant: std::collections::HashSet<HirNodeId> =
-            std::iter::once(HirNodeId::new(10)).collect();
+        let invariant: HashSet<HirNodeId> = iter::once(HirNodeId::new(10)).collect();
         crate::hir_analyses::div_facts::refine(
             &mut p,
             &invariant,
             crate::hir_analyses::div_facts::GuardHalf::LoopInvariant,
         );
         run(&mut p);
-        assert_eq!(
-            first_div_guard(&p),
-            axle_hir::DivGuard::MagicMultiplyProvenPositive
-        );
+        assert_eq!(first_div_guard(&p), DivGuard::MagicMultiplyProvenPositive);
     }
 
     /// The guard plan of the program's first division.
@@ -290,7 +287,7 @@ mod tests {
         let mut p = program_with_div(div(10, 11, 12), vec![(12, Interval::empty())]);
         run(&mut p);
         assert!(!p.div_guard_safe.contains(&HirNodeId::new(10)));
-        assert_eq!(first_div_guard(&p), axle_hir::DivGuard::Checked);
+        assert_eq!(first_div_guard(&p), DivGuard::Checked);
     }
 
     #[test]

@@ -1,15 +1,25 @@
 # Parameter attributes — `noalias` / `nonnull` / `nocapture` / `readonly` / `writeonly` / `dereferenceable`
 
-`hir_codegen/optimization/attrs/param_attrs/` — attaches LLVM attributes to pointer parameters.
+`hir_codegen/optimization/attrs/param_attrs/` — the parameter-position half of a function's [`FnAttrPlan`](../../overview/kernels/ir-builder.md).
 
-The folder splits into sub-modules by concern:
+The folder splits into sub-modules by the evidence each reads:
 
-- `nullness.rs::apply` — lowers `abi_attrs.nonnull` / `abi_attrs.noundef`
-- `annotated.rs::apply` — lowers `abi_attrs.noalias`
-- `ref_attrs.rs::apply` — lowers `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`
-- `mod.rs` — param-attr application entry point
+- `nullness.rs::attrs` — `abi_attrs.nonnull` / `abi_attrs.noundef`
+- `annotated.rs::attrs` — `abi_attrs.noalias`
+- `ref_attrs.rs::attrs` — `abi_attrs.readonly` / `abi_attrs.writeonly` / `abi_attrs.nocapture`
+- `dereferenceable.rs::layout` — the pointee's `dereferenceable(n)` / `align(n)`, via `attrs::pointee::layout_of`
+- `mod.rs` — `contribute`, the single walk
 
-Every `apply` function reads `HirParameter.abi_attrs` and never inspects `HirType` — the classification is decided in sema (CONV-001).
+Each answers for **one slot** and answers with data: no LLVM context, no
+attachment, nothing to sequence — so a derivation is testable by value
+equality. `contribute` is the one place that asks LLVM what shape a slot is
+(`SlotShape::Pointer` gates every pointer-only attribute) and files each
+answer into the plan, so a parameter's whole attribute set is a single entry
+rather than the residue of four independent passes. `functions::declare`
+then attaches the plan once, through the kernel's `apply_fn_plan`, which
+screens it whole before the first attribute lands.
+
+Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType` — the classification is decided in sema (CONV-001). The one exception is `dereferenceable.rs`, which reads the type to *size* a pointee sema already proved non-null.
 
 ## Attached attributes
 
@@ -40,11 +50,11 @@ returns `true` for the five owning / borrowing pointer wrappers:
 - `ArenaRef<T>` (always non-null)
 - **Not** `Nullable<T>` (can be null), and not a non-pointer primitive
 
-Codegen never calls this predicate: `nullness.rs::apply` reads the
+Codegen never calls this predicate: `nullness.rs::attrs` reads the
 already-stamped `HirParameter.abi_attrs` (`ParamAbiAttrs`, populated by
 `axle_sema::hir_analyses::param_abi_attrs::run`) and lowers each boolean
 — `nonnull`, `noundef` — to the matching LLVM attribute on every
-pointer-shaped slot. `annotated.rs::apply` does the same for `noalias`,
+pointer-shaped slot. `annotated.rs::attrs` does the same for `noalias`,
 which `param_abi_attrs::run` decides as the OR of the source `@noalias`
 annotation and the structural lone-`own<T>`-pointer rule (a function
 with one pointer parameter has nothing for it to alias; two-or-more-
@@ -61,8 +71,8 @@ read-only — every `self` is `Borrowed`, yet a method writes `this.field` — s
 reading these attributes off the keyword would be a miscompile. Instead
 `axle_sema::hir_analyses::param_ref_attrs` walks each function body once and
 stamps `ParamAbiAttrs.readonly` / `writeonly` / `nocapture`;
-`ref_attrs.rs::apply` lowers the bits to the LLVM attributes on the pointer
-slot (skipping any non-pointer slot, where they are invalid).
+`ref_attrs.rs::attrs` answers the matching LLVM attributes for a pointer
+slot, and nothing for a non-pointer one, where they are invalid.
 
 The walk is a conservative over-approximation of "written-through",
 "read-through" and "escapes":
@@ -115,7 +125,7 @@ never inspects HIR shape:
 | `nonnull` | `is_nonnull_pointer(effective_return_type)` **and** `!may_throw` — the return is one of the five non-null pointer wrappers, on a function that cannot throw | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) + `hir_analyses::may_throw` |
 | `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
-| `dereferenceable(N)` | `apply_dereferenceable` — the return is `own` / `shared` / `borrow` / `arenaref` of a resolvable user class, on a function that cannot throw | `HirType::peel_class_id` + `AbiLayout::abi_size` (kernel layout oracle) |
+| `dereferenceable(N)` | the `nonnull` predicate holds **and** `attrs::pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
 
 `dereferenceable` on the return is the result-slot half of the same
 projection the parameter slots make, resting on the same filter:
@@ -127,10 +137,9 @@ object. What it buys is at the *caller*: a factory's result becomes a
 pointer LLVM may speculate loads through, so a field read after a `new`
 can be hoisted out of the branch or loop that guards it.
 
-The `align` counterpart is **not** stamped on the return slot:
-`axle_codegen_kernel` exposes `apply_param_align` /
-`apply_call_param_align` but no `apply_return_align`, and
-`ReturnAttrPlan` carries no alignment field.
+The `align` counterpart is **not** stamped on the return slot: the kernel's
+parameter plan carries `align`, and `ReturnAttrPlan` carries no alignment
+field (only `attrs` and `dereferenceable`).
 
 `noalias` on the return is the malloc-style contract: the returned
 pointer is based on no pre-existing pointer and is not otherwise reachable

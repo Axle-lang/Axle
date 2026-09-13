@@ -11,9 +11,9 @@
 //! The RHS symbols live in [`axle_common::abi::stdlib_text`], shared with
 //! the `extern "C" fn __stringX` declarations in `stdlib/axle/text/text.axle`.
 
+use axle_common::abi::{stdlib_math as math_sym, stdlib_text as sym};
+
 use crate::HirType;
-use axle_common::abi::stdlib_math as math_sym;
-use axle_common::abi::stdlib_text as sym;
 
 /// One primitive method: its name, the stdlib free-function symbol it
 /// lowers to, and its return type.
@@ -281,6 +281,8 @@ pub fn numeric_method(receiver: &HirType, method: &str) -> Option<(&'static str,
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     /// The contract stated on [`admits_receiver`]: it answers for the type as
@@ -430,7 +432,7 @@ mod tests {
     /// declaration order — a silent choice between two symbols.
     #[test]
     fn test_primitive_method_rows_are_unique_per_receiver() {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for e in NUMERIC_METHODS {
             assert!(
                 seen.insert((format!("{:?}", e.receiver), e.name)),
@@ -439,7 +441,7 @@ mod tests {
                 e.name
             );
         }
-        let mut names = std::collections::HashSet::new();
+        let mut names = HashSet::new();
         for e in STRING_METHODS {
             assert!(names.insert(e.name), "duplicate string row: {}", e.name);
         }

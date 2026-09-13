@@ -8,13 +8,9 @@
 //! Lifecycle / notification handlers (`initialize`, `did_*`) stay in
 //! `server.rs` — they own the document store and analysis lifecycle.
 
-use crate::server::AxleLanguageServer;
-use crate::{
-    call_hierarchy, code_actions, completion, diagnostics, document_symbols, folding, goto,
-    highlight, hover, inlay_hints, references, rename, selection, semantic_tokens, signature_help,
-    type_nav, workspace_symbols,
-};
-use std::panic::AssertUnwindSafe;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
+
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
 use tower_lsp::lsp_types::{
@@ -32,6 +28,13 @@ use tower_lsp::lsp_types::{
     WorkspaceSymbolParams,
 };
 use tracing::instrument;
+
+use crate::server::{self, AxleLanguageServer};
+use crate::{
+    call_hierarchy, code_actions, completion, diagnostics, document_symbols, folding, goto,
+    highlight, hover, inlay_hints, references, rename, selection, semantic_tokens, signature_help,
+    type_nav, workspace_symbols,
+};
 
 impl AxleLanguageServer {
     #[instrument(skip_all)]
@@ -289,9 +292,7 @@ impl AxleLanguageServer {
     ) -> LspResult<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri.clone();
         let pos = params.text_document_position.position;
-        let snippets = self
-            .snippet_support
-            .load(std::sync::atomic::Ordering::Relaxed);
+        let snippets = self.snippet_support.load(Ordering::Relaxed);
         let items: Vec<CompletionItem> = self.with_doc(&uri, Vec::new(), |doc| {
             completion::items(doc, pos, snippets)
         });
@@ -305,14 +306,13 @@ impl AxleLanguageServer {
         // doc lookup falls back to the item as received (no doc), so the
         // completion list stays usable.
         let fallback = item.clone();
-        let resolved =
-            match std::panic::catch_unwind(AssertUnwindSafe(|| completion::resolve(item))) {
-                Ok(r) => r,
-                Err(panic) => {
-                    tracing::error!(?panic, "completionItem/resolve handler panicked");
-                    fallback
-                }
-            };
+        let resolved = match panic::catch_unwind(AssertUnwindSafe(|| completion::resolve(item))) {
+            Ok(r) => r,
+            Err(panic) => {
+                tracing::error!(?panic, "completionItem/resolve handler panicked");
+                fallback
+            }
+        };
         Ok(resolved)
     }
 
@@ -379,7 +379,7 @@ impl AxleLanguageServer {
         let Some(doc) = self.documents.get(&uri) else {
             return Ok(None);
         };
-        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
             rename::rename(&doc, &uri, pos, &new_name)
         }));
         match result {
@@ -410,7 +410,7 @@ impl AxleLanguageServer {
         // A formatter error (un-parseable buffer mid-edit) returns `None`
         // rather than failing the request — the edit must never crash.
         let uri = params.text_document.uri.clone();
-        let out = self.with_doc(&uri, None, crate::server::format_document);
+        let out = self.with_doc(&uri, None, server::format_document);
         Ok(out)
     }
 
@@ -419,7 +419,7 @@ impl AxleLanguageServer {
         &self,
         params: WorkspaceSymbolParams,
     ) -> LspResult<Option<Vec<SymbolInformation>>> {
-        let result = match std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let result = match panic::catch_unwind(AssertUnwindSafe(|| {
             workspace_symbols::search(&self.documents, &params.query)
         })) {
             Ok(r) => r,

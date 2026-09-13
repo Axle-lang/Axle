@@ -13,9 +13,8 @@
 //! the back-end's policy) and knows nothing about what a leaf's body does;
 //! it only carries named blobs and folds them in registration order.
 
-use inkwell::context::Context;
-use inkwell::module::Module;
-
+use crate::context::Context;
+use crate::ir_module::Module;
 use crate::link::{import_ir_as_available_externally, import_ir_as_linkonce_odr, ModuleLinkError};
 
 /// One named blob of self-contained textual LLVM IR to fold into a
@@ -133,8 +132,11 @@ impl NativeIrRegistry {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
     use super::*;
-    use inkwell::module::Linkage;
+    use crate::calls::FnParams;
+    use crate::module::Linkage;
 
     /// A tiny self-contained `i32 @leaf_fn(i32)` module, textual IR,
     /// NUL-terminated (the parser's invariant) — same shape as a real
@@ -154,10 +156,10 @@ mod tests {
     /// attach to and is dropped, which would make this test vacuous.
     #[test]
     fn test_fold_into_registered_leaf_becomes_available_externally() {
-        let ctx = Context::create();
-        let dest = ctx.create_module("dest");
-        let i32t = ctx.i32_type();
-        dest.add_function("leaf_fn", i32t.fn_type(&[i32t.into()], false), None);
+        let ctx = Context::new();
+        let dest = ctx.open_module("dest");
+        let i32t = ctx.types().int(IntBits::B32);
+        dest.declare_function("leaf_fn", FnParams::new().and(i32t).fn_type(i32t), None);
 
         let mut registry = NativeIrRegistry::new();
         registry.register(NativeIrLeaf::new("leaf", LEAF_IR.as_bytes()));
@@ -167,16 +169,16 @@ mod tests {
             .expect("a well-formed leaf must fold");
 
         let f = dest
-            .get_function("leaf_fn")
+            .function("leaf_fn")
             .expect("folded leaf must define leaf_fn in dest");
         assert_eq!(
-            f.get_linkage(),
+            f.linkage(),
             Linkage::AvailableExternally,
             "a folded leaf's definition must be available_externally so the \
              inliner treats it as inlinable rather than a competing symbol"
         );
         assert!(
-            f.count_basic_blocks() > 0,
+            f.block_count() > 0,
             "the folded leaf must carry a body (not stay a bare declaration)"
         );
     }
@@ -198,8 +200,8 @@ mod tests {
     /// offending leaf, not a panic.
     #[test]
     fn test_fold_into_bad_ir_returns_named_error() {
-        let ctx = Context::create();
-        let dest = ctx.create_module("dest");
+        let ctx = Context::new();
+        let dest = ctx.open_module("dest");
 
         let mut registry = NativeIrRegistry::new();
         registry.register(NativeIrLeaf::new("broken", b"not valid llvm ir\0"));

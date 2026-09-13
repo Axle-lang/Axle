@@ -42,12 +42,16 @@
 //! monitors does not leak. Debug builds assert against a 64 Ki
 //! live-entry cap as a tripwire for a runaway concurrent fan-out.
 
-use crate::hash::FxBuildHasher;
-use crate::sync::{current_tid, Mutex, RawMutex};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+
+use axle_common::lang::exception_name;
+
+use crate::hash::FxBuildHasher;
+use crate::marshal;
+use crate::sync::{current_tid, Mutex, RawMutex};
 
 /// Debug counter: total `axle_mutex_lock` calls. One per
 /// `synchronized` entry, regardless of whether the call blocks.
@@ -231,8 +235,8 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
                 // touches thread-local state and must not run while the
                 // global registry lock is held.
                 drop(map);
-                crate::marshal::raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                marshal::raise(
+                    exception_name::ILLEGAL_STATE,
                     "axle_mutex_unlock: unknown mutex key (double-unlock?)",
                 );
                 return;
@@ -242,8 +246,8 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
 
     let tid = current_tid();
     if state.owner_tid.load(Ordering::Acquire) != tid {
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
+        marshal::raise(
+            exception_name::ILLEGAL_STATE,
             "axle_mutex_unlock: unlock called by non-owner thread",
         );
         return;
@@ -371,11 +375,13 @@ fn unlocks_count() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc as StdArc, Mutex as StdMutex};
     use std::thread;
     use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::marshal::AxleException;
 
     /// All tests in this module mutate the process-global lock
     /// registry (`KEYS`) and the `LOCKS` / `UNLOCKS` counters via
@@ -496,7 +502,7 @@ mod tests {
     fn test_mutex_double_unlock_raises() {
         with_fresh_state(|| {
             let ptr = 0x6200 as *const c_void;
-            crate::marshal::AxleException::reset_last_raised();
+            AxleException::reset_last_raised();
             unsafe {
                 axle_mutex_lock(ptr);
                 axle_mutex_unlock(ptr);
@@ -504,7 +510,7 @@ mod tests {
                 // evicted, so the registry lookup misses and raises.
                 axle_mutex_unlock(ptr);
             }
-            let raised = crate::marshal::AxleException::last_raised();
+            let raised = AxleException::last_raised();
             assert!(
                 raised.is_some(),
                 "double unlock should raise an IllegalStateException"

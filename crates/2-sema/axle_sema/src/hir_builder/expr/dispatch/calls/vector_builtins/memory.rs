@@ -3,11 +3,13 @@
 //! matching store is the instance form `v.store(buf, i)`, validated in
 //! `dispatch_vec_instance`.
 
-use super::shape::{check_array_buf_arg, check_integer_index_arg};
-use super::{make_vec_call, LowerCtx, SemanticError};
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
+
+use super::shape::{check_array_buf_arg, check_integer_index_arg};
+use super::{make_vec_call, LowerCtx, SemanticError};
+use crate::hir_builder::expr;
 
 pub(super) fn build_load(
     ctx: &mut LowerCtx,
@@ -29,7 +31,7 @@ pub(super) fn build_load(
     }
     let hir_args: Vec<HirExpr> = args
         .iter()
-        .map(|a| crate::hir_builder::expr::convert_expression(ctx, a))
+        .map(|a| expr::convert_expression(ctx, a))
         .collect();
     let buf_ok = check_array_buf_arg(ctx, &hir_args[0], shape, op, span);
     let idx_ok = check_integer_index_arg(ctx, &hir_args[1], shape, op, span);

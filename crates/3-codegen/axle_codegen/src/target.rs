@@ -1,6 +1,6 @@
 //! Target specification: platform, architecture, and LLVM target triple.
 //!
-//! Side-effect free except one host-detection warning: no inkwell
+//! Side-effect free except one host-detection warning: no back-end
 //! imports and no file/network I/O. `host()` emits a single `eprintln!`
 //! when it meets an unrecognised host arch (falling back to `X86_64`);
 //! every other path just computes a `TargetSpec` from explicit

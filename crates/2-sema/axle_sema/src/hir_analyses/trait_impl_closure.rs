@@ -51,8 +51,9 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{FunctionId, HirProgram, TypeId};
+
+    use super::*;
 
     /// Two classes implementing one trait yield both, sorted by id.
     #[test]

@@ -176,6 +176,31 @@ path a `None` result — the target returned void yet the HIR result type
 is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`
 (sema's async return-type gate E0729 should already have rejected it).
 
+**Which encoding a type gets is decided once**, in `abi64_map.rs`: the single
+projection from `HirType` onto the kernel's `Abi64Encoding`, and
+`FnBuilder::widen_to_abi64` / `narrow_from_abi64` are two readings of that one
+value. The pair must be exact inverses, and written as two independent matches
+over `HirType` nothing holds them together — the failure is a value silently
+corrupted across a thread boundary, surfacing far from the site that encoded
+it. A variant added to `Abi64Encoding` breaks both directions inside the
+kernel; one added to `HirType` breaks the projection here. `None` means the
+slot cannot carry that type, which E0729 already refuses, so a `None` reaching
+a caller is drift and both callers surface it as a typed internal error.
+
+## The join — a synthesised suspending machine
+
+`JoinCreate` (`await all` / `Async::all`) is the third `SynthFn` site beside
+the spawn thunk and a closure's code pointer, and it splits three ways:
+`join_create.rs` lowers the entry and builds the `{ state, children, count }`
+frame, `join_resume.rs` emits the state machine the frame is registered with,
+and `join_narrow.rs` converts its result. The machine reads
+`axle_join_step`'s status through `CondGuard` regions rather than blocks it
+appends itself, and the narrowing is a `CountedLoop` over the raw `i64[count]`
+buffer that reuses `await_op::narrow_i64_to_hir_type` — so a joined child and
+an awaited one cannot disagree about what a 64-bit slot held. The protocol,
+the parking discipline and the raise-first order are
+[`../../concurrency/join-all.md`](../../concurrency/join-all.md).
+
 ## Known limitation — `spawn new Class()` with a throwing ctor
 
 A `spawn new Class()` whose constructor throws leaks the libc-malloc'd

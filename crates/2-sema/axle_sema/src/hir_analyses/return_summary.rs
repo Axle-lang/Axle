@@ -55,6 +55,8 @@ use std::collections::HashMap;
 use axle_hir::query::return_sites;
 use axle_hir::{FunctionId, HirFunction, HirNodeId, HirProgram, HirReturnBound, Interval, ParamId};
 
+use axle_sema_kernel::interval;
+
 use crate::hir_analyses::range;
 
 /// Derive and publish every function's summary.
@@ -112,7 +114,7 @@ fn derive_return_bound(
         .take(MAX_PREMISE_CANDIDATES)
         .map(|hi| Interval::range(0, hi))
         .collect();
-    candidates.push(Interval::range(0, axle_sema_kernel::interval::POS_INF));
+    candidates.push(Interval::range(0, interval::POS_INF));
     for premise in candidates {
         let result = interpret_under(f, premise, ret_nodes, known)?;
         if result.le(premise) {
@@ -178,9 +180,10 @@ fn is_summarisable(f: &HirFunction) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType};
+
+    use super::*;
 
     fn lit(id: u32, n: i128) -> HirExpr {
         HirExpr::new(

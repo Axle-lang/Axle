@@ -9,11 +9,13 @@
 //! `VectorShape` itself (the `(elem, lanes)` carrier) is defined in
 //! `axle_hir::expr::vector_op` so codegen + sema agree on the shape.
 
+use axle_diagnostics::Span;
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::literals;
 use crate::hir_builder::int_eval;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
 
 /// `true` when `ty` is the lane scalar of `elem` — `HirType::F32` for
 /// `VectorElem::F32`, `HirType::U8` for `VectorElem::U8`.
@@ -37,7 +39,7 @@ pub(super) fn type_matches_scalar(ty: &HirType, elem: VectorElem) -> bool {
 /// A literal that does not fit is left alone, so `u8x16(300, …)` is reported
 /// against the lane type rather than silently truncated.
 pub(super) fn adopt_lane_literal(arg: &mut HirExpr, elem: VectorElem) {
-    crate::hir_builder::expr::literals::adopt_literal_type(arg, &elem.to_hir_type());
+    literals::adopt_literal_type(arg, &elem.to_hir_type());
 }
 
 /// Validate that `arg` is an array of the lane scalar — `elem[]` or
@@ -136,7 +138,7 @@ pub(super) fn check_shuffle_indices_arg(
         &arg.ty,
         HirType::Array {
             elem,
-            size: axle_hir::ArraySize::Static(n),
+            size: ArraySize::Static(n),
         } if **elem == HirType::I32 && *n == shape.lanes as u64
     );
     if !type_ok {

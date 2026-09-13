@@ -32,6 +32,9 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use super::cache_query;
+use crate::os_env;
+
 /// Environment override. Wins over every probe: it is the answer for a host
 /// none of them can read, and the lever a test uses to put the guard on either
 /// side of its threshold deliberately.
@@ -101,14 +104,14 @@ fn probe() -> i64 {
     let positive = |f: fn() -> Option<i64>| f().filter(|n| *n > 0);
     positive(from_env)
         .or_else(|| positive(from_cpuid))
-        .or_else(|| positive(super::cache_query::largest_cache_bytes))
+        .or_else(|| positive(cache_query::largest_cache_bytes))
         .unwrap_or(UNKNOWN)
 }
 
 /// The `AXLE_LLC_BYTES` override, when it is set to a positive integer.
 fn from_env() -> Option<i64> {
-    let mut buf = [0u8; crate::os_env::MAX_VALUE_BYTES];
-    parse_override(crate::os_env::read_ascii(OVERRIDE_VAR, &mut buf))
+    let mut buf = [0u8; os_env::MAX_VALUE_BYTES];
+    parse_override(os_env::read_ascii(OVERRIDE_VAR, &mut buf))
 }
 
 /// What the override means, apart from where it is read.
@@ -232,6 +235,8 @@ fn from_cpuid() -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     #[test]
@@ -255,23 +260,23 @@ mod tests {
         // SAFETY (Rust 2024 will require it; stated here for the reader): the
         // whole variable's lifetime is inside this one test, and no other test
         // in this module reads it.
-        std::env::set_var(OVERRIDE_VAR, " 4194304 ");
+        env::set_var(OVERRIDE_VAR, " 4194304 ");
         assert_eq!(from_env(), Some(4 * 1024 * 1024), "a padded integer parses");
 
-        std::env::set_var(OVERRIDE_VAR, "not a size");
+        env::set_var(OVERRIDE_VAR, "not a size");
         assert_eq!(
             from_env(),
             None,
             "an unparsable value is ignored, not fatal"
         );
 
-        std::env::set_var(OVERRIDE_VAR, "0");
+        env::set_var(OVERRIDE_VAR, "0");
         assert_eq!(from_env(), None, "zero is 'no figure', never a cache size");
 
-        std::env::set_var(OVERRIDE_VAR, "-8");
+        env::set_var(OVERRIDE_VAR, "-8");
         assert_eq!(from_env(), None, "a negative size is not a size");
 
-        std::env::remove_var(OVERRIDE_VAR);
+        env::remove_var(OVERRIDE_VAR);
         assert_eq!(from_env(), None, "unset is the ordinary case");
     }
 

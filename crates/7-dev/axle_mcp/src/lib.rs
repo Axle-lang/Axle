@@ -28,13 +28,15 @@ mod protocol;
 mod sandbox;
 mod tools;
 
+use std::io;
+
 use serde_json::Value;
 
 /// Run the MCP server over stdio until the client closes the connection.
 ///
 /// # Errors
 /// Propagates a fatal stdio I/O error from the read/write loop.
-pub fn serve() -> std::io::Result<()> {
+pub fn serve() -> io::Result<()> {
     protocol::serve()
 }
 

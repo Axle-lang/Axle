@@ -16,12 +16,13 @@ use std::collections::{HashMap, HashSet};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, FunctionId, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    UnaryOp,
 };
-use axle_sema_kernel::dataflow::propagate;
-use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use axle_hir_facts::call::param_index::{param_flow_graph, ParamIndex};
 use axle_hir_facts::call::resolve::FunctionIndex;
+use axle_sema_kernel::dataflow::propagate;
+use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use super::{peel_casts, resolve_callee};
 
@@ -156,9 +157,7 @@ fn is_int_constant(e: &HirExpr) -> bool {
     let e = peel_casts(e);
     match &e.kind {
         HirExprKind::IntLiteral(_) | HirExprKind::CharLiteral(_) => true,
-        HirExprKind::Unary(u) => {
-            matches!(u.op, axle_hir::UnaryOp::Neg) && is_int_constant(&u.operand)
-        }
+        HirExprKind::Unary(u) => matches!(u.op, UnaryOp::Neg) && is_int_constant(&u.operand),
         _ => false,
     }
 }

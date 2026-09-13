@@ -28,9 +28,12 @@
 //! survives with a receiver that has an `impl Self` body — every such call is
 //! a static `Function` call.
 
-use crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for;
+use std::mem;
+
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ImplSelfMethod};
+
+use crate::hir_builder::expr::dispatch::calls::trait_fallback::impl_self_fn_for;
 
 /// Retarget every primitive-receiver `TraitMethod` call to the receiver's
 /// `impl Self` body. Idempotent: a second run finds only `Function` targets.
@@ -41,7 +44,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Move the table aside so the function bodies can be walked mutably while
     // the resolver reads it — the two `HirProgram` fields would otherwise
     // alias. Restored before returning.
-    let methods = std::mem::take(&mut program.impl_self_methods);
+    let methods = mem::take(&mut program.impl_self_methods);
     let mut rw = Retargeter { methods: &methods };
     for f in &mut program.functions {
         rw.visit_block(&mut f.body);
@@ -76,12 +79,13 @@ impl<'a> HirVisitMut for Retargeter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
         TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()

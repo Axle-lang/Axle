@@ -13,13 +13,14 @@
 //! element's *value* into a temporary — would hand out a pointer the
 //! write path never agrees with.
 
+use axle_hir::{HirExpr, HirLValue, TypeId};
+
+use axle_codegen_kernel::ir::Addr;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
-use crate::hir_codegen::mem;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_ptr, Addr};
-use axle_hir::{HirExpr, HirLValue};
 
 /// Resolve a `HirLValue` to the address it writes through, carrying the type
 /// that address holds.
@@ -89,7 +90,7 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
     index: u32,
     origin: u32,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let origin_ty = axle_hir::TypeId::new(origin);
+    let origin_ty = TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
     let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
     // Shift past the class `__type_id` header (no-op for structs), then
@@ -136,11 +137,10 @@ fn deref_place_addr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    let v = cg.lower_expr(expr)?;
-    if !v.is_pointer_value() {
-        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
-    }
-    let ptr = expect_ptr(v, "deref lvalue operand is a pointer")?;
+    let ptr = cg
+        .lower_expr(expr)?
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let pointee = expr
         .ty
         .peel_pointer()

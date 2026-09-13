@@ -21,8 +21,9 @@
 //! the staticlib body, only slower. So the guard asserts on the **emitted IR**,
 //! not just the exit code.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 /// The curated sample calls all three leaves in a loop over a runtime
 /// (non-const-foldable) string, so each `call @<leaf>` is genuinely emitted at

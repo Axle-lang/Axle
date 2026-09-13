@@ -8,14 +8,15 @@
 //! could disagree with the others on the same class — a stripped real
 //! receiver, or a heap ctor keyed under the handle slot.
 
-use super::type_ref::lower_type_ref;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::OwnershipKind;
 use axle_common::abi::stdlib_naming::CTOR_METHOD_KEY;
 use axle_diagnostics::Span;
 use axle_hir::naming::{synthetic_arg_name, CTOR_NAME};
 use axle_hir::stdlib_metadata::HirTypeRef;
 use axle_hir::{HirParameter, ParamId, SelfAbiKind, TypeId};
+
+use super::type_ref::lower_type_ref;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// The receiver (`self`) parameter for a synthesised stdlib ctor.
 ///

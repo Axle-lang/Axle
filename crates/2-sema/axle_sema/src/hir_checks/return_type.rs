@@ -6,16 +6,18 @@
 //! `assignability::is_assignable_checked` so `User↔User`
 //! honours the class `base` chain.
 
+use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
+
+use super::harness;
 use crate::assignability::{
     is_assignable_checked, is_subclass_of, plain_new_into_shared, AssignContext,
 };
 use crate::error::SemanticError;
 use crate::pretty::{pretty_type, pretty_type_id};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
-use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         ReturnTypeChecker {
             expected: &f.return_type,
             types: &program.types,
@@ -103,10 +105,13 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, StringId,
+    };
+
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt};
 
     fn sp() -> Span {
         Span::dummy()
@@ -167,7 +172,7 @@ mod tests {
             HirNodeId::new(1),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         ));
         let errs = run(&HirType::I32, &body, &[]);
         assert_eq!(errs.len(), 1);
@@ -188,7 +193,7 @@ mod tests {
             ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(
@@ -221,7 +226,7 @@ mod tests {
             ctor: Default::default(),
             ty: report_id,
             args: Vec::new(),
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         };
         let body = return_stmt(HirExpr::new(

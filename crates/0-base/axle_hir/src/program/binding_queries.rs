@@ -7,11 +7,13 @@
 //! different responsibility. Entry: a binding. Exit: a fact about it, folded
 //! from its type and its stamps; nothing here mutates.
 
-use super::binding::{HirLocal, HirParameter};
-use crate::ids::{LocalId, ParamId};
-use crate::ty::HirType;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+
+use super::binding::{HirLocal, HirParameter};
+use crate::ids::{LocalId, ParamId, TypeId};
+use crate::naming;
+use crate::ty::HirType;
 
 impl HirParameter {
     /// Build the implicit `self` parameter for an instance method
@@ -24,10 +26,10 @@ impl HirParameter {
     /// `User(class)`; the emission sites that pass `self` as a pointer
     /// (instance-method / constructor / destructor bodies) use
     /// [`Self::self_ptr`] instead.
-    pub fn self_param(class: crate::ids::TypeId, span: Span) -> Self {
+    pub fn self_param(class: TypeId, span: Span) -> Self {
         Self {
             id: ParamId::new(0),
-            name: crate::naming::SELF_PARAM_NAME.to_string(),
+            name: naming::SELF_PARAM_NAME.to_string(),
             ty: HirType::User(class),
             ownership: OwnershipKind::Borrowed,
             span,
@@ -43,7 +45,7 @@ impl HirParameter {
     /// remains only for the pre-registration placeholder (rewritten in
     /// pass 3) and for stdlib handle-class ctors, whose synthetic
     /// `self` is stripped from the native stub's signature.
-    pub fn self_ptr(class: crate::ids::TypeId, span: Span) -> Self {
+    pub fn self_ptr(class: TypeId, span: Span) -> Self {
         Self {
             ty: HirType::HeapOwned(Box::new(HirType::User(class))),
             ..Self::self_param(class, span)

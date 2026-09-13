@@ -16,11 +16,12 @@
 //! `@llvm.invariant.start` / `@llvm.invariant.end` are not emitted: they
 //! need an explicit lifetime tracker like the one in `lifetime.rs`.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
-use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::{Instruction, Value};
+
+use crate::error::CodegenError;
 
 /// Stamp `!invariant.load !{}` onto `inst`. Caller must guarantee
 /// the loaded location never observes a write after the load
@@ -29,17 +30,16 @@ use inkwell::values::{BasicValueEnum, InstructionValue};
 /// CSE / hoist the tag fetch across repeated `is T` checks.
 ///
 /// The low-level primitive: a caller that already holds the load
-/// `InstructionValue` uses this directly; [`attach_to_load_value`] is
-/// the convenience wrapper for a `BasicValueEnum`.
+/// `Instruction` uses this directly; [`attach_to_load_value`] is
+/// the convenience wrapper for a `Value`.
 ///
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
-    inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    inst: Instruction<'ctx>,
 ) -> Result<(), CodegenError> {
-    let node = md_node(context, &[]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_INVARIANT_LOAD), node)?;
+    md.stamp(inst, llvm_md::KIND_INVARIANT_LOAD, &[])?;
     Ok(())
 }
 
@@ -51,50 +51,63 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
-    context: &'ctx Context,
-    value: BasicValueEnum<'ctx>,
+    md: MdBuilder<'ctx>,
+    value: Value<'ctx>,
 ) -> Result<(), CodegenError> {
-    let Some(inst) = super::underlying_load(value) else {
+    let Some(inst) = value.defining_load() else {
         return Ok(());
     };
-    attach(context, inst)
+    attach(md, inst)
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::bounds::IndexProof;
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::{Context, ElemGep};
+
     use super::*;
-    use inkwell::values::BasicValue;
-    use inkwell::AddressSpace;
+    use axle_codegen_kernel::widths::SignFill;
 
     /// `!invariant.load` on a real load must keep the module valid;
     /// a non-load value (here a GEP) is a no-op.
     #[test]
     fn invariant_load_stamped_only_on_load_and_verifies() {
-        let context = Context::create();
-        let module = context.create_module("invariant_md_test");
-        let builder = context.create_builder();
+        let context = Context::new();
+        let module = context.open_module("invariant_md_test");
+        let builder = context.open_builder();
 
-        let i32_ty = context.i32_type();
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("read_const", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("read_const", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
 
-        let ptr = f.get_nth_param(0).expect("p0").into_pointer_value();
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("p0");
         // A GEP is not a load — must be skipped silently.
-        let gep = unsafe {
-            builder
-                .build_gep(i32_ty, ptr, &[i32_ty.const_int(0, false)], "gep")
-                .expect("gep")
-        };
-        attach_to_load_value(&context, gep.as_basic_value_enum()).expect("no-op attach");
+        let gep = builder
+            .ir()
+            .element_addr(
+                ElemGep::Flat(i32_ty.into()),
+                ptr,
+                i32_ty.const_bits(0, SignFill::Zeroed),
+                IndexProof::Unbounded {
+                    because: "a test address nothing dereferences",
+                },
+                "gep",
+            )
+            .expect("gep");
+        attach_to_load_value(MdBuilder::new(&context), gep.ptr().into()).expect("no-op attach");
 
-        let loaded = builder.build_load(i32_ty, ptr, "v").expect("load");
-        attach_to_load_value(&context, loaded).expect("attach invariant.load");
-        builder.build_return(Some(&loaded)).expect("ret");
+        let loaded = builder.ir().load(i32_ty, ptr, "v").expect("load");
+        attach_to_load_value(MdBuilder::new(&context), loaded.into())
+            .expect("attach invariant.load");
+        builder.ir().ret(Some(loaded.into())).expect("ret");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("!invariant.load"),
             "load must carry !invariant.load; got:\n{ir}"

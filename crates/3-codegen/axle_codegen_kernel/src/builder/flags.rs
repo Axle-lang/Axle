@@ -25,9 +25,10 @@
 // every back-end site that needs a both-flags `add`.
 #![allow(unsafe_code)]
 
-use inkwell::values::{AsValueRef, InstructionOpcode, IntValue};
+use inkwell::values::{AsValueRef, InstructionOpcode};
 
-use super::{FnBuilder, IrError, IrResult};
+use super::sealed::Wraps;
+use super::{FnBuilder, Int, IntRepr, IrError, IrResult};
 
 /// The refusal when the value handed back by `build_int_add` is an
 /// instruction that is not an `add` — the flag patch would then be setting
@@ -104,22 +105,22 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// exact.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the emitted instruction is not an `add`;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not an `add`;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_add_flags(
         &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
+        lhs: Int<'ctx>,
+        rhs: Int<'ctx>,
         flags: IntWrapFlags,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        let sum = self.builder.build_int_add(lhs, rhs, name)?;
+    ) -> IrResult<Int<'ctx>> {
+        let sum = self.builder.build_int_add(lhs.llvm(), rhs.llvm(), name)?;
         if flags == IntWrapFlags::WRAPPING {
-            return Ok(sum);
+            return Ok(Int::wrap(sum));
         }
         let Some(inst) = sum.as_instruction() else {
             // Constant-folded: there is no instruction to annotate.
-            return Ok(sum);
+            return Ok(Int::wrap(sum));
         };
         if inst.get_opcode() != InstructionOpcode::Add {
             return Err(IrError::shape(NOT_AN_ADD));
@@ -141,7 +142,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                 LLVMSetNUW(value_ref, 1);
             }
         }
-        Ok(sum)
+        Ok(Int::wrap(sum))
     }
 
     /// `value` truncated to `to`, carrying exactly `flags`.
@@ -164,29 +165,31 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// reasons [`Self::int_add_flags`] gives.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the emitted instruction is not a `trunc`;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not a `trunc`;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_truncate_flags(
         &self,
-        value: IntValue<'ctx>,
-        to: inkwell::types::IntType<'ctx>,
+        value: Int<'ctx>,
+        to: IntRepr<'ctx>,
         flags: IntWrapFlags,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
-        let (from_bits, to_bits) = (value.get_type().get_bit_width(), to.get_bit_width());
+    ) -> IrResult<Int<'ctx>> {
+        let (from_bits, to_bits) = (value.bits(), to.bits());
         if to_bits >= from_bits {
             return Err(IrError::illegal_argument(
                 TRUNC_NOT_NARROWING,
                 format!("i{from_bits} -> i{to_bits}"),
             ));
         }
-        let narrowed = self.builder.build_int_truncate(value, to, name)?;
+        let narrowed = self
+            .builder
+            .build_int_truncate(value.llvm(), to.llvm(), name)?;
         if flags == IntWrapFlags::WRAPPING {
-            return Ok(narrowed);
+            return Ok(Int::wrap(narrowed));
         }
         let Some(inst) = narrowed.as_instruction() else {
             // Constant-folded: there is no instruction to annotate.
-            return Ok(narrowed);
+            return Ok(Int::wrap(narrowed));
         };
         if inst.get_opcode() != InstructionOpcode::Trunc {
             return Err(IrError::shape(NOT_A_TRUNC));
@@ -210,7 +213,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                 LLVMSetNUW(value_ref, 1);
             }
         }
-        Ok(narrowed)
+        Ok(Int::wrap(narrowed))
     }
 
     /// `lhs + rhs` with `nsw` alone: signed overflow is poison, so an
@@ -223,21 +226,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// See [`Self::int_add_flags`].
-    pub fn int_nsw_add(
-        &self,
-        lhs: IntValue<'ctx>,
-        rhs: IntValue<'ctx>,
-        name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    pub fn int_nsw_add(&self, lhs: Int<'ctx>, rhs: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         self.int_add_flags(lhs, rhs, IntWrapFlags::NSW, name)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
     use super::*;
-    use inkwell::context::Context;
-    use inkwell::values::AnyValue;
+    use crate::calls::FnParams;
+    use crate::ir::{Context, Value};
 
     /// The round trip that makes the flag more than a hope: build a flagged
     /// `trunc`, print the function, and read the flag back off the text.
@@ -248,26 +248,24 @@ mod tests {
     /// happen with nothing to grep for. This is the only test that can tell the
     /// two apart.
     fn trunc_text(flags: IntWrapFlags) -> String {
-        let ctx = Context::create();
-        let module = ctx.create_module("t");
-        let builder = ctx.create_builder();
-        let i64_ty = ctx.i64_type();
-        let i32_ty = ctx.i32_type();
-        let f = module.add_function("f", i32_ty.fn_type(&[i64_ty.into()], false), None);
-        let entry = ctx.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let fb = FnBuilder::new(&ctx, &builder);
+        let ctx = Context::new();
+        let module = ctx.open_module("t");
+        let builder = ctx.open_builder();
+        let i64_ty = ctx.types().int(IntBits::B64);
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let f = module.declare_function("f", FnParams::new().and(i64_ty).fn_type(i32_ty), None);
+        let fb = builder.ir();
+        fb.position(fb.append_in(f, "entry"));
         let x = f
-            .get_nth_param(0)
-            .expect("f has one i64 param")
-            .into_int_value();
+            .param(0)
+            .and_then(Value::as_int)
+            .expect("f has one i64 param");
         let narrowed = fb
             .int_truncate_flags(x, i32_ty, flags, "n")
             .expect("the truncation is emitted");
-        builder
-            .build_return(Some(&narrowed))
+        fb.ret(Some(narrowed.into()))
             .expect("the return is emitted");
-        f.print_to_string().to_string()
+        f.text()
     }
 
     #[test]

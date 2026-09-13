@@ -35,13 +35,16 @@
 //! already refuses every non-numeric operand at lowering, where the answer
 //! does not depend on another type's definition.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
 
+use super::harness;
+use crate::error::SemanticError;
+use crate::pretty;
+
 /// Walk every user function and refuse each aggregate equality.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         let mut visitor = AggregateEquality { program, errors };
         walk_hir_block(&mut visitor, &f.body);
     });
@@ -78,7 +81,7 @@ impl AggregateEquality<'_> {
             .find(|ty| self.is_aggregate(ty))
             .cloned();
         if let Some(ty) = offender {
-            let pretty = crate::pretty::pretty_type(&self.program.types, &ty);
+            let pretty = pretty::pretty_type(&self.program.types, &ty);
             self.errors
                 .push(SemanticError::equality_on_aggregate(&pretty, span));
         }

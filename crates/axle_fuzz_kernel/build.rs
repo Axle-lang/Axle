@@ -14,14 +14,15 @@
 //! this script could invent.
 
 use std::path::PathBuf;
+use std::{env, fs};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=LLVM_SYS_211_PREFIX");
-    let Ok(prefix) = std::env::var("LLVM_SYS_211_PREFIX") else {
+    let Ok(prefix) = env::var("LLVM_SYS_211_PREFIX") else {
         return;
     };
     let lib = PathBuf::from(&prefix).join("lib").join("clang");
-    let Ok(versions) = std::fs::read_dir(&lib) else {
+    let Ok(versions) = fs::read_dir(&lib) else {
         return;
     };
     // One directory per clang major version; take whichever is installed.

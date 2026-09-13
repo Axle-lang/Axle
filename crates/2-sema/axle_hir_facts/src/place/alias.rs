@@ -132,9 +132,10 @@ pub fn peel_transparent(expr: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFieldExpr, HirNodeId, HirType, LocalId, TypeId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

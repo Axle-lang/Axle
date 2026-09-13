@@ -1,8 +1,10 @@
 //! Sample collection + descriptive statistics for benchmark runs.
 
-use crate::error::msg;
-use crate::error::BenchError;
+use std::cmp::Ordering;
+
 use serde::Serialize;
+
+use crate::error::{msg, BenchError};
 
 /// Descriptive stats for a series of execution-time samples (ms).
 ///
@@ -45,7 +47,7 @@ impl Stats {
         let stddev = variance.sqrt();
 
         let mut sorted = samples_ms.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
         let median = if sorted.len().is_multiple_of(2) {
             let mid = sorted.len() / 2;
             (sorted[mid - 1] + sorted[mid]) / 2.0

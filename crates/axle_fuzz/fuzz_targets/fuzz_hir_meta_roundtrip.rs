@@ -19,10 +19,12 @@
 
 use libfuzzer_sys::fuzz_target;
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
 fuzz_target!(|data: &[u8]| {
     // Part 1: decode must not panic. `StdlibMetadata::decode` is the
     // exact codec the compiler runs at every invocation.
-    let Ok(meta) = axle_hir::stdlib_metadata::StdlibMetadata::decode(data) else {
+    let Ok(meta) = StdlibMetadata::decode(data) else {
         return;
     };
 
@@ -30,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
     let re_encoded = meta
         .encode()
         .expect("a value that just deserialised must re-serialise");
-    let re_decoded = axle_hir::stdlib_metadata::StdlibMetadata::decode(&re_encoded)
+    let re_decoded = StdlibMetadata::decode(&re_encoded)
         .expect("self-produced bytes must always decode");
 
     // Use the re-encoded bytes as the equality witness — comparing

@@ -15,11 +15,14 @@
 //! and a container whose claim is not proven is absent exactly like one that
 //! declared nothing.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
     FunctionId, HirProgram, HirTypeDef, MapUpsertOps, MethodId, Reason, TypeId, UpsertRole,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::shape;
 
 /// Which container types offered a complete set of roles, and in which slots.
 pub(super) type UpsertOps = HashMap<TypeId, MapUpsertOps>;
@@ -171,7 +174,7 @@ fn ops_of(
     // And the three the rewrite synthesises calls to must have the shape it
     // calls them with — nothing has type-checked those calls, because they do
     // not exist until this pass writes them.
-    if !super::shape::is_callable(program, methods, &ops) {
+    if !shape::is_callable(program, methods, &ops) {
         verdict(
             name,
             Outcome::Declined(Blocker::MethodShapeNotCallable),
@@ -192,9 +195,13 @@ fn ops_of(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExprKind, HirFunction, HirParameter, HirType, ParamId};
+    use axle_hir::{
+        decision, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, ParamId,
+    };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -217,9 +224,7 @@ mod tests {
     /// `return self.field#0[param#1];` — a body that indexes with the slot
     /// parameter, which is what `shape` reads to learn where the slot goes.
     fn indexes_the_slot() -> Vec<axle_hir::HirStmt> {
-        let ex = |ty: HirType, kind: HirExprKind| {
-            axle_hir::HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
-        };
+        let ex = |ty: HirType, kind: HirExprKind| HirExpr::new(HirNodeId::new(0), sp(), ty, kind);
         let arr = ex(
             HirType::I64,
             HirExprKind::Field(axle_hir::HirFieldExpr {
@@ -239,10 +244,7 @@ mod tests {
                 len_source: Default::default(),
             }),
         );
-        vec![axle_hir::HirStmt::new(
-            axle_hir::HirStmtKind::Return(Some(read)),
-            sp(),
-        )]
+        vec![HirStmt::new(HirStmtKind::Return(Some(read)), sp())]
     }
 
     /// A method carrying `role`, shaped so `shape::is_callable` accepts it.
@@ -256,7 +258,7 @@ mod tests {
             Some(UpsertRole::SlotRead) | Some(UpsertRole::SlotWrite)
         );
         HirFunction {
-            id: axle_hir::FunctionId::new(id),
+            id: FunctionId::new(id),
             upsert_role: role,
             params: vec![p(HirType::I64); arity],
             return_type: if matches!(role, Some(UpsertRole::SlotWrite)) {
@@ -668,7 +670,7 @@ mod tests {
     /// read.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!axle_hir::decision::recording());
+        assert!(!decision::recording());
         let _ = resolved(five());
     }
 }

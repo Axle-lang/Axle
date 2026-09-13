@@ -1,29 +1,33 @@
 # axle_diagnostics
 
-**Layer L1** — Single source of truth for everything diagnostic-shaped: source
-positions, the source map, and the phase-agnostic `Diagnostic` type.
+Everything diagnostic-shaped: source positions, the source map, and the
+phase-agnostic `Diagnostic`.
 
-Pure data. These primitives live in their own L1 crate so every phase produces
-and consumes the *same* `Span` and `Diagnostic` types. `axle_common` re-exports
-nothing from here — consumers depend on `axle_diagnostics` directly.
+A crate of its own so every phase produces and consumes the *same* `Span` and
+`Diagnostic`. Two phases with two span types cannot render one error list, and
+the conversion between them is where a position quietly shifts.
+[`axle_common`](../axle_common/) re-exports none of it: a consumer depends on
+this crate directly, or not at all.
 
-## Public surface
+## What is here
 
-```rust
-pub use code::ErrorCode;
-pub use diagnostic::{DiagResult, Diagnostic, Severity};
-pub use source::{Location, LspPosition, LspRange, SourceFile, SourceId, SourceMap};
-pub use span::{SourceSpan, Span, SyntheticReason};
-```
+`span.rs` carries the load. `Span` is a three-variant enum, **not** a struct
+with a `dummy()` sentinel:
 
-## Module map
+| variant | what the node's position means |
+|---|---|
+| `Source(SourceSpan)` | real bytes of a real file |
+| `Inherited { from, reason }` | synthesised from another node — a strength-reduce rewrite, an inlined body |
+| `RuntimeSynth { function }` | no source origin at all; the compiler invented it |
 
-| File            | Role                                                                                                                                                                                                                                                                                                                                            |
-|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `span.rs`       | `Span` — a three-variant enum, **not** a struct with a `dummy()` sentinel: `Source(SourceSpan)` (real source bytes), `Inherited { from, reason }` (a node synthesised from another, e.g. a strength-reduce rewrite), `RuntimeSynth { function }` (a node with no source origin). The variant *encodes why* a HIR node carries the span it does. |
-| `source.rs`     | `SourceMap` / `SourceId` / `SourceFile` + LSP position/range conversions — colocated with the renderer so position math has one home.                                                                                                                                                                                                           |
-| `diagnostic.rs` | `Diagnostic` / `Severity` / `DiagResult` — the phase-agnostic diagnostic shape (message + primary span + optional labelled secondary spans + hint).                                                                                                                                                                                             |
-| `code.rs`       | `ErrorCode` — the `E0xxx` newtype.                                                                                                                                                                                                                                                                                                              |
+The variant *encodes why* a node carries the position it does, which is what
+lets a diagnostic point somewhere a reader recognises. A wrong variant points it
+somewhere real and wrong, and nothing goes red.
+
+Around it: `source.rs` holds the `SourceMap` and the LSP position conversions,
+colocated so position arithmetic has one home; `diagnostic.rs` the
+phase-agnostic shape (message, primary span, labelled secondaries, hint); and
+`code.rs` the `E0xxx` newtype.
 
 ## Invariants
 
@@ -31,22 +35,10 @@ pub use span::{SourceSpan, Span, SyntheticReason};
   `Span` (`Source` for source bytes, `Inherited` / `RuntimeSynth` for synthesised
   nodes). `dummy()` is reserved for tests (CONV-024, enforced by
   `axle_internal_lint`'s `no-dummy-span`).
-- The `Span` variant is load-bearing: it tells a reader (and ariadne) where to
-  point — a wrong variant points the diagnostic at the wrong place.
-- Pure: no I/O beyond reading the `SourceMap` it is handed; no `inkwell`.
-
-## Dependencies
-
-L1 only. No `inkwell`, no compiler-phase crates.
-
-## Consumers
-
-Every phase: lexer / parser / sema emit `Diagnostic`s; codegen carries `Span` on
-synthesised nodes; `axle_cli` renders them via `ariadne`; `axle_lsp` converts
-`Span` ↔ LSP ranges.
+- Pure data. No I/O beyond the `SourceMap` it is handed, no `inkwell`, no phase
+  logic — rendering is `axle_cli`'s, conversion to LSP ranges is `axle_lsp`'s.
 
 ## See also
 
-- `.claude/docs/errors/README.md` — diagnostic style guide + ariadne rendering
-- `.claude/docs/overview/crate-layout.md` — the L1–L4 layering
-- `crates/0-base/axle_common/` — the non-diagnostic L1 sibling
+- [`.claude/docs/errors/README.md`](../../../.claude/docs/errors/README.md) — the diagnostic style guide and the ariadne rendering
+- [`.claude/docs/overview/crate-layout.md`](../../../.claude/docs/overview/crate-layout.md) — the layering and R-01…R-09

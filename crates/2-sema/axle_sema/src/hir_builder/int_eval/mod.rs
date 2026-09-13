@@ -163,9 +163,10 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr};
+    use axle_hir::{HirArithBinary, HirNodeId, HirUnaryExpr, LocalId, ScalarSignedness};
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -183,7 +184,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -199,7 +200,7 @@ mod tests {
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -293,7 +294,7 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         assert_eq!(try_eval(&local), None);
     }

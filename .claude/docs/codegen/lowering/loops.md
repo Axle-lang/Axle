@@ -6,7 +6,10 @@
 
 ```
 loops/
-├── mod.rs            — HirLoopBuilder + while / do-while lowering
+├── mod.rs            — HirLoopBuilder's surface + the LoopShape enum
+├── emit.rs           — the phases that surface runs: which blocks exist, what the
+│                       header tests, what an iteration owes at its end, which
+│                       branch carries !llvm.loop
 ├── range/            — for-of-range specialised
 │   ├── mod.rs        — for_of_range: phi-driven induction (header φ)
 │   ├── latch.rs      — induction step (nsw/nuw), back-edge, !llvm.loop at latch
@@ -15,6 +18,25 @@ loops/
 ├── idiom.rs          — ArrayFill / ArrayCopy emission (memset / memcpy)
 └── metadata.rs       — attach !llvm.loop at latch
 ```
+
+A loop codegen writes for itself — an array fill, a spread copy, a free walk,
+the join's result narrowing — does not go through `HirLoopBuilder` at all: it
+opens the kernel's `CountedLoop` region over an entry slot the caller supplies,
+reads the induction variable off `walk.iv()`, and closes it.
+`CountedLoopLabels` names the five blocks and two values the region mints:
+`header`, `body`, `latch`, `exit`, `iv`, `compare`, `next`.
+
+Where the slot lives is codegen's rule, not the region's: the caller allocates
+it through `cg.entry_slot` so a walk inside a user loop does not re-allocate a
+stack slot per iteration, and the region zeroes it on entry.
+
+**The header's compare carries a `Signedness`, and it is a decision.** Every
+walk over a buffer the compiler itself sized reads its count `Unsigned` — an
+element count is never negative. `alloc/array_free.rs`'s element walk is the
+exception and says so: its length comes out of the **heap header** rather than
+a register the compiler filled, so a signed compare leaves the loop on a
+corrupted header where an unsigned one would read the same bits as a huge count
+and walk off the end freeing whatever follows.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 
@@ -39,7 +61,7 @@ way in both paths.
 
 `range/mod.rs` carries the induction variable `i` as a phi-driven SSA
 value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, matching
-the shape `mem2reg` produces at -O1+. The post-increment
+the shape `mem2reg` produces at every level. The post-increment
 (`build_induction_inc`) applies wrap flags gated on the sema-stamped
 `range.signedness`:
 
@@ -51,19 +73,21 @@ the shape `mem2reg` produces at -O1+. The post-increment
   `RangeSignedness::BothNonNeg` (`InductionNuw::Allowed`). A range that
   can start negative (`for i of -5..5`) steps through `-1 → 0`
   (`add 0xFFFF_FFFF, 1`), an unsigned wrap that `nuw` would poison; the
-  header then branches on that poison — immediate UB. `nsw_add` is
-  emitted first, then `LLVMSetNUW` patches the flag on when allowed.
+  header then branches on that poison — immediate UB. The step is one
+  `int_add_flags` carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
-The comparison predicate (`compare.rs::emit_range_compare`) mirrors the
-same gate — a `(inclusive, both_bounds_nonneg)` table picks the LLVM
-predicate:
+The comparison predicate (`compare.rs::emit_range_compare`) reads the same
+stamp. `range/mod.rs` turns it into the two answers once each —
+`compare_signedness` (a `Signedness` carried on `RangeCompare`) and
+`induction_nuw` — and the compare is `IntCmp::ordered(rel, signedness)`,
+the relation coming from the bound's inclusivity:
 
-| inclusive | both_bounds_nonneg | predicate |
+| inclusive | `RangeSignedness` | predicate |
 |---|---|---|
-| `false` | `true`  | `ULT` |
-| `false` | `false` | `SLT` |
-| `true`  | `true`  | `ULE` |
-| `true`  | `false` | `SLE` |
+| `false` | `BothNonNeg`  | `ULT` |
+| `false` | `MixedSigned` | `SLT` |
+| `true`  | `BothNonNeg`  | `ULE` |
+| `true`  | `MixedSigned` | `SLE` |
 
 So the step's signedness and the header test's signedness stay in
 lock-step: a negative-capable range uses signed compare **and** drops
@@ -98,6 +122,30 @@ zero-extends, an `i8` is used as-is).
 `ArrayBulkMode::Inline { bytes }` routes through `@llvm.memcpy.inline`
 for small constant byte counts ; `RuntimeIntrinsic` falls back to
 `@llvm.memcpy`. The cutoff lives in `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
+
+### Every operand is lowered exactly once
+
+The rewrite replaces a loop whose header evaluated `lo`, `hi` and the receiver
+**once** with a bulk call whose operands are a base pointer and a byte count.
+So each of the three has one door, and a lowerer that opened a second one would
+be paying twice for the same expression:
+
+| operand | the one door | what a second evaluation costs |
+|---|---|---|
+| `range.lo` / `range.hi` | `lower_range_bounds` | a repeated side effect, and a length that can disagree with the one the buffer was sized from — the `@llvm.memset` / `@llvm.memcpy` argument |
+| the receiver | `mem::receiver_base_ptr` | a repeated side effect, and a second refusal replacing the first: the resolver lowers before it can refuse, so its error is propagated rather than retried |
+
+`compute_byte_extent` is the byte view of the first row and nothing more: it
+takes the element pair from `lower_range_bounds` and scales it, const-folding
+when the start, the count and the element width are all known. `ArrayMove` takes
+the same pair and scales it twice, once per side, because its `dst` and `src`
+are the same buffer at two offsets.
+
+The count is clamped to `max(count, 0)` inside that one door. A reversed dynamic
+range (`hi < lo`) ran the original loop zero times; as an `i64` length a negative
+count is a multi-exabyte unsigned span, so the clamp is what keeps the
+zero-iteration reading — sema's `array_idioms` proves the span fits the buffer
+but does not gate the runtime-bounds case.
 
 ## Per-loop metadata
 

@@ -14,20 +14,24 @@
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HirLayoutQuery {
     /// The type being measured.
-    pub ty: crate::ty::HirType,
+    pub ty: HirType,
     /// `None` asks for the type's size; `Some(i)` asks for the byte
     /// offset of the field declared at index `i`.
     pub field: Option<u32>,
 }
 
+use axle_diagnostics::Span;
+
 use super::call_target::HirLValue;
-use super::HirExpr;
-use super::{call_target, signedness};
+use super::{call_target, signedness, HirExpr};
+use crate::expr::HirReallocSource;
 use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
+use crate::pattern::HirPattern;
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
+use crate::stamp::Stamped;
 use crate::ty::HirType;
-use axle_diagnostics::Span;
+use crate::verdict::{AllocEscape, CtorDisposition, DivFacts};
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -97,7 +101,7 @@ pub struct HirAllocation {
     /// [`crate::CtorDisposition::Invoked`], which constructs every object
     /// exactly once.
     #[serde(skip)]
-    pub ctor: crate::verdict::CtorDisposition,
+    pub ctor: CtorDisposition,
     /// Whether the value allocated here outlives the scope that made it —
     /// stamped by `axle_sema::hir_passes::escape`'s mandatory analysis, read by
     /// its optional promotion and by `drop_insertion`.
@@ -107,7 +111,7 @@ pub struct HirAllocation {
     /// compilation, and a serialised body carries the shape without the verdict.
     /// See [`crate::verdict::AllocEscape`] for which way its default runs.
     #[serde(skip)]
-    pub escape: crate::verdict::AllocEscape,
+    pub escape: AllocEscape,
     /// The cleanups the frame's unwind edge must replay when this allocation's
     /// constructor throws — see [`super::UnwindEdge`]. An allocation is a
     /// raising site because the constructor it invokes is an ordinary call.
@@ -194,19 +198,19 @@ pub struct HirArithBinary {
     /// "every guard kept, nothing proved" are the same statement, so the
     /// overwhelmingly common case costs a pointer and no allocation.
     #[serde(skip)]
-    pub div: Option<Box<crate::verdict::DivFacts>>,
+    pub div: Option<Box<DivFacts>>,
 }
 
 impl HirArithBinary {
     /// The division plan for this operation — the all-conservative default for
     /// an operation no pass stamped, which is every non-`Div`/`Mod` node.
-    pub fn div_facts(&self) -> crate::verdict::DivFacts {
+    pub fn div_facts(&self) -> DivFacts {
         self.div.as_deref().copied().unwrap_or_default()
     }
 
     /// The division plan, allocating the conservative default on first write.
     /// The only way a pass stamps a division.
-    pub fn div_mut(&mut self) -> &mut crate::verdict::DivFacts {
+    pub fn div_mut(&mut self) -> &mut DivFacts {
         self.div.get_or_insert_with(Box::default)
     }
 }
@@ -560,7 +564,7 @@ pub struct HirMallocArray {
     /// `axle_sema::hir_passes::realloc_idiom` returns early on
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
-    pub supersedes: Option<Box<crate::expr::HirReallocSource>>,
+    pub supersedes: Option<Box<HirReallocSource>>,
 }
 
 /// `expr as T` — type cast payload.
@@ -592,7 +596,7 @@ pub struct HirCastExpr {
     /// [`crate::stamp::Stamped`] and `range::carry::narrowing_fit` for the
     /// resulting who-wins rule.
     #[serde(default)]
-    pub narrowing_fit: crate::stamp::Stamped<signedness::NarrowingFit>,
+    pub narrowing_fit: Stamped<signedness::NarrowingFit>,
     /// Which signed/unsigned instruction this cast lowers to — `sext` vs
     /// `zext` on an `IntWidening`, `sitofp` vs `uitofp` on an `IntToFloat`,
     /// `fptosi` vs `fptoui` on a `FloatToInt`.
@@ -625,8 +629,8 @@ pub struct HirTypeCheck {
 /// moved into the frame's parameter fields.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirCoroCreate {
-    pub resume: crate::ids::FunctionId,
-    pub frame_type: crate::ids::TypeId,
+    pub resume: FunctionId,
+    pub frame_type: TypeId,
     pub args: Vec<HirExpr>,
 }
 
@@ -698,7 +702,7 @@ pub struct HirAwait {
 /// so codegen never touches `axle_ast::Pattern`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirMatchArm {
-    pub pattern: crate::pattern::HirPattern,
+    pub pattern: HirPattern,
     pub guard: Option<HirExpr>,
     pub body: HirExpr,
     pub span: Span,
@@ -734,6 +738,7 @@ pub struct HirTryUnwrap {
 #[cfg(test)]
 mod unwind_carrier_tests {
     use super::*;
+    use crate::expr::HirExprKind;
     use crate::ids::{ArenaId, HirNodeId};
     use crate::stmt::{HirStmt, HirStmtKind};
 
@@ -746,7 +751,7 @@ mod unwind_carrier_tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Unit,
-            crate::expr::HirExprKind::IntLiteral(0),
+            HirExprKind::IntLiteral(0),
         )
     }
 

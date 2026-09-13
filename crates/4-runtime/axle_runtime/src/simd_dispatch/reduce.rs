@@ -27,8 +27,10 @@
 //! On x86 the `Acquire` load is a plain `mov` — the contract is honoured
 //! at no cost.
 
-use super::cpu_features::CpuLevel;
 use core::sync::atomic::{AtomicPtr, Ordering};
+use core::{mem, ptr};
+
+use super::cpu_features::CpuLevel;
 
 /// Universal `(in*, out*)` reduction kernel signature. Common to
 /// every shape so the dispatch slot can be `AtomicPtr<()>`-sized and
@@ -52,9 +54,9 @@ macro_rules! define_reduce_shape {
         slot_sum  = $slot_sum:ident,  slot_max  = $slot_max:ident,  slot_min  = $slot_min:ident,
         base_sum  = $base_sum:ident,  base_max  = $base_max:ident,  base_min  = $base_min:ident $(,)?
     ) => {
-        static $slot_sum: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
-        static $slot_max: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
-        static $slot_min: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+        static $slot_sum: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+        static $slot_max: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
+        static $slot_min: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
         unsafe extern "C" fn $base_sum(input: *const u8, out: *mut u8) {
             let p = input as *const $lane;
@@ -104,7 +106,7 @@ macro_rules! define_reduce_trampoline {
             let f: ReduceFn = if ptr.is_null() {
                 $fallback
             } else {
-                core::mem::transmute::<*mut (), ReduceFn>(ptr)
+                mem::transmute::<*mut (), ReduceFn>(ptr)
             };
             f(input, out)
         }
@@ -264,6 +266,7 @@ pub fn install(level: CpuLevel) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simd_dispatch;
 
     #[test]
     fn sum_f32x4_baseline_matches_naive() {
@@ -280,7 +283,7 @@ mod tests {
 
     #[test]
     fn sum_f64x4_after_install_matches_naive() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f64; 4] = [10.0, 20.0, 30.0, 40.0];
         let mut out = 0.0f64;
         unsafe {
@@ -294,7 +297,7 @@ mod tests {
 
     #[test]
     fn max_min_f32x8_extreme_lanes() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f32; 8] = [1.0, -2.0, 3.0, -4.0, 5.0, -6.0, 7.0, -8.0];
         let mut hi = 0.0f32;
         let mut lo = 0.0f32;
@@ -308,7 +311,7 @@ mod tests {
 
     #[test]
     fn min_f64x2_single_pair() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f64; 2] = [42.5, -3.25];
         let mut lo = 0.0f64;
         unsafe {
@@ -319,7 +322,7 @@ mod tests {
 
     #[test]
     fn sum_f32x8_after_install_matches_naive() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f32; 8] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
         let mut out = 0.0f32;
         unsafe {
@@ -333,7 +336,7 @@ mod tests {
 
     #[test]
     fn sum_f64x2_after_install_matches_naive() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f64; 2] = [10.5, 20.25];
         let mut out = 0.0f64;
         unsafe {
@@ -347,7 +350,7 @@ mod tests {
 
     #[test]
     fn max_min_f64x4_extreme_lanes() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f64; 4] = [-1.5, 9.5, -20.0, 3.0];
         let mut hi = 0.0f64;
         let mut lo = 0.0f64;
@@ -361,7 +364,7 @@ mod tests {
 
     #[test]
     fn max_min_f32x4_single_extreme_lane() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let xs: [f32; 4] = [0.0, -0.5, 100.0, 50.0];
         let mut hi = 0.0f32;
         let mut lo = 0.0f32;

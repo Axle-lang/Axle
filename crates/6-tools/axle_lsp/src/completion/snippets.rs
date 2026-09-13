@@ -9,8 +9,9 @@
 //! positions. Bodies use the LSP snippet grammar (`${1:…}` tabstops,
 //! identical to the VS Code one).
 
-use super::{ranked, CompletionRank};
 use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind, InsertTextFormat};
+
+use super::{ranked, CompletionRank};
 
 /// `(prefix, body, description)` — one row per snippet.
 const SNIPPETS: &[(&str, &str, &str)] = &[

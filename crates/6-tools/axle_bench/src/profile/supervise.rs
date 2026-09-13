@@ -204,6 +204,7 @@ fn timeval_ms(tv: libc::timeval) -> f64 {
 #[cfg(windows)]
 pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Supervised> {
     use std::os::windows::io::AsRawHandle;
+
     use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
     use windows_sys::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,

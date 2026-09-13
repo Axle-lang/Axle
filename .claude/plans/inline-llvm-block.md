@@ -165,7 +165,7 @@ let r: f64 = unsafe {
   6. lower the input exprs to values and emit the `call` **through
      `cg.ir()`** (the kernel `FnBuilder`, `hir_codegen/ctx/llvm_helpers.rs`).
      A raw `cg.mcg.builder` use is rejected by
-     `check_no_burst_builder.sh`, and a panicking `into_*_value()` downcast
+     `raw-builder-in-codegen`, and a panicking `into_*_value()` downcast
      by `check_no_into_value_panic.sh` — use the kernel's fallible
      `expect_*` family, whose `IrError::Shape` `?`-propagates.
 - Linking a by-name wrapper does **not** touch the frozen

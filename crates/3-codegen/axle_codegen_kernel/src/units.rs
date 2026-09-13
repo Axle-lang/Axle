@@ -11,8 +11,10 @@
 //! Mechanism only — what a unit *is*, and which functions it holds, is the
 //! back-end's decision.
 
-use inkwell::context::Context;
 use std::path::{Path, PathBuf};
+use std::thread;
+
+use crate::context::Context;
 
 /// Why one unit did not produce its object file.
 ///
@@ -54,14 +56,14 @@ where
     E: Send,
 {
     let mut results: Vec<Result<T, UnitEmitError<E>>> = Vec::with_capacity(outputs.len());
-    std::thread::scope(|scope| {
+    thread::scope(|scope| {
         let handles: Vec<_> = outputs
             .iter()
             .enumerate()
             .map(|(index, output)| {
                 let emit = &emit;
                 scope.spawn(move || {
-                    let context = Context::create();
+                    let context = Context::new();
                     emit(&context, index, output)
                 })
             })
@@ -98,6 +100,9 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+    use std::{panic, ptr};
+
     use super::*;
 
     /// Results come back in unit order whatever order the workers finish in —
@@ -108,7 +113,7 @@ mod tests {
         let got = emit_units(&outputs, |_ctx, index, path| {
             // The later units sleep longer, so completion order is the reverse
             // of unit order and an unordered collect would be visible.
-            std::thread::sleep(std::time::Duration::from_millis((8 - index as u64) * 2));
+            thread::sleep(Duration::from_millis((8 - index as u64) * 2));
             Ok::<_, ()>((index, path.to_path_buf()))
         })
         .expect("no unit fails");
@@ -123,7 +128,7 @@ mod tests {
     fn test_emit_units_gives_each_worker_its_own_context() {
         let outputs: Vec<PathBuf> = (0..4).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
         let addresses = emit_units(&outputs, |ctx, _index, _path| {
-            Ok::<_, ()>(std::ptr::from_ref(ctx) as usize)
+            Ok::<_, ()>(ptr::from_ref(ctx) as usize)
         })
         .expect("no unit fails");
         let mut unique = addresses.clone();
@@ -156,14 +161,14 @@ mod tests {
     #[test]
     fn test_emit_units_reports_a_panicking_worker_by_index() {
         let outputs: Vec<PathBuf> = (0..3).map(|i| PathBuf::from(format!("u{i}.o"))).collect();
-        let hook = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
+        let hook = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
         let err = emit_units(&outputs, |_ctx, index, _path| {
             assert_ne!(index, 1, "unit 1 unwinds on purpose");
             Ok::<_, ()>(index)
         })
         .expect_err("the panicking unit must surface");
-        std::panic::set_hook(hook);
+        panic::set_hook(hook);
         // The payload travels with the index: an `assert_ne!` names what it
         // compared, and that text is what the diagnostic will carry.
         assert!(matches!(

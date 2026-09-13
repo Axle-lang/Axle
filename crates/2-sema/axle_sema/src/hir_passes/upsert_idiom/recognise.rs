@@ -5,11 +5,13 @@
 //! program computes — so a shape this file does not positively recognise is left
 //! exactly as it was, which costs a probe and nothing else.
 
-use super::roles::UpsertOps;
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId, MapUpsertOps,
     MethodId, TypeId,
 };
+
+use super::inert;
+use super::roles::UpsertOps;
 
 /// One recognised pair, with everything the rewrite needs read out of it.
 pub(super) struct Upsert<'a> {
@@ -94,7 +96,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
             }
             // And it is computed there with the slot already taken, so a call
             // inside it runs while the slot is carried.
-            if !super::inert::computes_in_place(updated) {
+            if !inert::computes_in_place(updated) {
                 return None;
             }
             return Some(Upsert {
@@ -110,7 +112,7 @@ pub(super) fn at<'a>(ops: &UpsertOps, stmts: &'a [HirStmt], i: usize) -> Option<
                 update_at,
             });
         }
-        if !super::inert::between(stmt, *map, *key_local) {
+        if !inert::between(stmt, *map, *key_local) {
             return None;
         }
     }

@@ -13,24 +13,28 @@
 //!     cannot classify contributes nothing, and the solver's wholesale
 //!     `ContainerSize` forget at every call keeps that fail-closed.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::{CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp};
+use axle_hir::{
+    CmpOp, FunctionId, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, LogicOp, UnaryOp,
+};
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg_types::{ArgKeys, CsEffect, FieldKeys};
-use crate::hir_analyses::relational::decompose::{is_self, operand_affine, operand_term, place_of};
+/// Peel value-preserving integer casts — the shared
+/// [`crate::hir_analyses::relational::decompose::peel_widening_int_cast`], so a
+/// size read through a cast and an index read through one are recognised by the
+/// same rule.
+use crate::hir_analyses::relational::decompose::{
+    is_self, operand_affine, operand_term,
+    peel_widening_int_cast as peel_value_preserving_int_cast, place_of,
+};
 use crate::hir_analyses::relational::grow::MethodTable;
 use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::size_effect::{length_accessor_fids, SizeEffect, SizeEffects};
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Term};
 use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
-
-/// Peel value-preserving integer casts — the shared
-/// [`crate::hir_analyses::relational::decompose::peel_widening_int_cast`], so a
-/// size read through a cast and an index read through one are recognised by the
-/// same rule.
-use crate::hir_analyses::relational::decompose::peel_widening_int_cast as peel_value_preserving_int_cast;
 
 /// The per-program recognition context: which functions are length accessors,
 /// and the size-effect summaries, borrowed for the pass's lifetime.
@@ -42,7 +46,7 @@ pub(super) struct SizeCtx<'a> {
     /// when `TP >= this width`, so [`Self::call_record`] peels the cast under that
     /// gate (a `size : i32` accessor makes `idx as i32` lossless: `idx < size <=
     /// i32::MAX`, but `idx as i16` could truncate).
-    size_bits: std::collections::HashMap<axle_hir::TypeId, u32>,
+    size_bits: HashMap<axle_hir::TypeId, u32>,
     effects: &'a SizeEffects,
     table: &'a MethodTable,
 }
@@ -84,7 +88,7 @@ impl<'a> SizeCtx<'a> {
         let accessors = length_accessor_fids(program);
         // The `.size()` accessor's return width per class — the `ContainerSize`
         // width the narrowing-cast gate reads.
-        let mut size_bits = std::collections::HashMap::new();
+        let mut size_bits = HashMap::new();
         for f in program.iter_user_functions() {
             if let Some(class) = f.kind.class() {
                 if accessors.contains(&f.id) {
@@ -163,7 +167,7 @@ impl<'a> SizeCtx<'a> {
                 }
                 _ => {}
             },
-            HirExprKind::Unary(u) if matches!(u.op, axle_hir::UnaryOp::LogicalNot) => {
+            HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
                 self.guard_seeds(&u.operand, !truth, keys, out);
             }
             HirExprKind::CmpBinary(b) => {
@@ -368,8 +372,9 @@ fn mirror(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
-    use super::mirror;
     use axle_hir::CmpOp;
+
+    use super::mirror;
 
     #[test]
     fn test_mirror_swaps_the_ordering_operators() {

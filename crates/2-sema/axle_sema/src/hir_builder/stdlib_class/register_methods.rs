@@ -4,14 +4,17 @@
 //! `instance.method(args)` call. Constructor synthesis lives in the
 //! sibling [`super::register`].
 
+use std::collections::HashMap;
+
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirClassExport;
+use axle_hir::{naming, FunctionId, MethodId, TypeId};
+
 use super::generic_template::synthesise_generic_template_fn;
 use super::native_fn::synthesise_native_fn;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::from_export;
-use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirClassExport;
-use axle_hir::{FunctionId, MethodId, TypeId};
 
 /// Synthesise and register one native `HirFunction` per method the
 /// class export declares. Returns the per-method `FunctionId`s in
@@ -38,20 +41,19 @@ pub(super) fn register_methods(
     span: Span,
 ) -> Option<Vec<FunctionId>> {
     let mut method_ids: Vec<FunctionId> = Vec::with_capacity(export.methods.len());
-    let mut table: std::collections::HashMap<String, Vec<MethodEntry>> =
-        std::collections::HashMap::new();
+    let mut table: HashMap<String, Vec<MethodEntry>> = HashMap::new();
     // Per-qualified-name occurrence counter. A generic class may export
     // several overloads under one `Class.method` key (`ArrayList.sort` /
     // `sort(dir)` / …); the metadata carries one body per overload in the
     // same declaration order we iterate `export.methods` here. Matching the
     // k-th occurrence of the name to the k-th metadata body gives each
     // overload its own signature/body — a unique name resolves at k == 0.
-    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
 
     for method_name in &export.methods {
         // Stdlib functions export their class methods as
         // `"ClassName.methodName"` — see `axle_stdlib/build.rs`.
-        let qualified = axle_hir::naming::qualified_method_key(class_name, method_name);
+        let qualified = naming::qualified_method_key(class_name, method_name);
         let occ = {
             let c = seen.entry(qualified.clone()).or_insert(0);
             let v = *c;

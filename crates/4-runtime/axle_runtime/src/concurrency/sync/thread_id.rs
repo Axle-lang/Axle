@@ -52,8 +52,9 @@ pub(crate) fn current_tid() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{current_tid, NO_THREAD};
     use std::thread;
+
+    use super::{current_tid, NO_THREAD};
 
     /// Stable within a thread — a lock taken under one id and released under
     /// another is an exclusion lost.

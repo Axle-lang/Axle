@@ -1,12 +1,13 @@
 //! `Namespace::name` resolution — enum variants today,
 //! associated constants reserved for future work.
 
+use axle_hir::TypeId;
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
-use axle_codegen_kernel::tag_first_constant;
-use axle_hir::TypeId;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::{BasicValue, BasicValueEnum};
 
 /// `ScopedPath { namespace, name }` — enum variant access.
 ///
@@ -38,7 +39,7 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     namespace: TypeId,
     name: &str,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let Some((variants, backing)) = read::layout::enum_shape(cg, namespace) else {
         return Err(internal_err(msg::scoped_path_not_enum(namespace)));
     };
@@ -46,13 +47,18 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
         .iter()
         .find(|v| v.name == name)
         .ok_or_else(|| internal_err(msg::scoped_path_unknown_variant(name, namespace)))?;
-    let BasicTypeEnum::IntType(int_ty) = cg.mcg.type_mapper.map(backing)? else {
-        return Err(internal_err(msg::enum_backing_not_int(namespace)));
-    };
+    let int_ty = cg
+        .mcg
+        .type_mapper
+        .map(backing)?
+        .as_int()
+        .ok_or_else(|| internal_err(msg::enum_backing_not_int(namespace)))?;
     // `discriminant as u64` reinterprets a negative tag's two's-complement
     // bits; `const_int` truncates to the backing width, so the comparison
     // against this variant in `match` sees the same bit pattern.
-    let tag = int_ty.const_int(variant.discriminant as u64, false);
+    let tag = cg
+        .ir()
+        .const_exact(int_ty, i128::from(variant.discriminant))?;
     // An enum is the kernel's tag-first aggregate: field 0 is the
     // discriminant, anything after it the payload union a variant named
     // without arguments does not write. The layout is asserted there rather
@@ -63,5 +69,5 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
         .type_mapper
         .user_type(namespace.0)
         .ok_or_else(|| internal_err(msg::scoped_path_not_enum(namespace)))?;
-    Ok(tag_first_constant(enum_st, tag)?.as_basic_value_enum())
+    Ok(types::tag_first_constant(enum_st, tag)?.into())
 }

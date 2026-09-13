@@ -5,10 +5,11 @@
 //! decisions are made by sema passes; codegen consumes the
 //! annotated fields without re-deriving them.
 
-use crate::ids::{LocalId, ParamId};
-use crate::ty::HirType;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+
+use crate::ids::{LocalId, MethodId, ParamId};
+use crate::ty::HirType;
 
 /// Storage class for a parameter — picked by sema's
 /// `slot_class_annotate` pass and consumed by codegen's
@@ -344,13 +345,13 @@ impl UpsertRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MapUpsertOps {
     /// The [`UpsertRole::Lookup`] method.
-    pub lookup: crate::ids::MethodId,
+    pub lookup: MethodId,
     /// The [`UpsertRole::Insert`] method.
-    pub update: crate::ids::MethodId,
+    pub update: MethodId,
     /// The [`UpsertRole::Probe`] method.
-    pub locate: crate::ids::MethodId,
+    pub locate: MethodId,
     /// The [`UpsertRole::SlotRead`] method.
-    pub value_at: crate::ids::MethodId,
+    pub value_at: MethodId,
     /// The [`UpsertRole::SlotWrite`] method.
-    pub set_value_at: crate::ids::MethodId,
+    pub set_value_at: MethodId,
 }

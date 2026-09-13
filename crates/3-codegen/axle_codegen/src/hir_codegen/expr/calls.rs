@@ -7,15 +7,21 @@
 //! `FunctionSig`. An `Import` target is `Unsupported` (deferred link-time
 //! resolution).
 
-use super::ProgramCodegen;
-use super::{allocation, args, builtins, exceptions};
+use std::mem;
+
+use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType, TailPosition};
+
+use axle_codegen_kernel::calls::CallShape;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Function, Value};
+
+use super::{allocation, args, builtins, exceptions, trait_dispatch, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
-use crate::hir_codegen::ctx::llvm_helpers;
+use crate::hir_codegen::optimization::attrs::call_conv;
+use crate::hir_codegen::read::function;
+use crate::hir_codegen::{ops, vector_builtins};
 use crate::labels::{LL_CALL, LL_FNVAL_CODE, LL_FNVAL_ENV};
-use axle_codegen_kernel::{expect_ptr, expect_struct, CallShape};
-use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType};
-use inkwell::values::BasicValueEnum;
 
 pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -24,7 +30,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
     expr_id: HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A call may clobber any local we cached a load for — by writing
     // through an alias handed out via `addr_of`, or via a global a
     // cached value depends on. Sema's `hir_analyses::call_effects`
@@ -41,8 +47,8 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             // emit the `@llvm.<op>.f64` intrinsic instead of a `call
             // @<sym>` into libm — codegen reads the stamped fact off the
             // callee (CONV-001), never inspecting the symbol name.
-            if let Some(kind) = crate::hir_codegen::read::function::intrinsic(cg, *id) {
-                return crate::hir_codegen::ops::lower_float_intrinsic(cg, kind, args);
+            if let Some(kind) = function::intrinsic(cg, *id) {
+                return ops::lower_float_intrinsic(cg, kind, args);
             }
             let fn_val = cg.resolve_function(*id)?;
             // Sema's `may_throw` analysis decides whether the
@@ -52,7 +58,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         }
         HirCallTarget::Builtin(id) => builtins::lower_builtin_call(cg, *id, args),
         HirCallTarget::VectorBuiltin { shape, op } => {
-            crate::hir_codegen::vector_builtins::lower(cg, *shape, *op, args, result_ty, expr_id)
+            vector_builtins::lower(cg, *shape, *op, args, result_ty, expr_id)
         }
         HirCallTarget::Method { class, method } => {
             // Methods *do* carry a top-level FunctionId (the dispatch
@@ -68,7 +74,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         HirCallTarget::TraitMethod {
             trait_id,
             method_index,
-        } => super::trait_dispatch::lower(cg, *trait_id, *method_index, args, result_ty, effect),
+        } => trait_dispatch::lower(cg, *trait_id, *method_index, args, result_ty, effect),
         HirCallTarget::Constructor(ty) => {
             // `Foo(args)` as a call expression — treat as
             // `new Foo(args)`: allocate, then let
@@ -94,7 +100,7 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
         // Import targets are a sema-time citizen (deferred link-time
         // resolution); codegen surfaces `Unsupported` for them.
         HirCallTarget::Import(_) => Err(unsupported(msg::call_target_not_implemented(
-            std::mem::discriminant(target),
+            mem::discriminant(target),
         ))),
     }
 }
@@ -110,7 +116,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     effect: &CallEffect,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let HirType::Function(sig) = &callee.ty else {
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
@@ -132,11 +138,12 @@ fn lower_indirect_call<'ctx, 'hir>(
     // with the environment in field 1.
     let (code, env) = if shape.is_thin() {
         (
-            expect_ptr(callee_val, "a thin function value is a code pointer")?,
+            downcast::expect_ptr(callee_val, "a thin function value is a code pointer")?,
             None,
         )
     } else {
-        let fat = expect_struct(callee_val, "indirect call callee is a fat function value")?;
+        let fat =
+            downcast::expect_struct(callee_val, "indirect call callee is a fat function value")?;
         let (code, env) = cg
             .ir()
             .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
@@ -146,7 +153,7 @@ fn lower_indirect_call<'ctx, 'hir>(
     let site = cg
         .ir()
         .call_through(fn_ty, code, &lowered, env, shape, LL_CALL)?;
-    let result = match (llvm_helpers::call_site_basic(site), result_ty) {
+    let result = match (downcast::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
@@ -157,12 +164,12 @@ fn lower_indirect_call<'ctx, 'hir>(
 
 fn lower_llvm_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    fn_val: inkwell::values::FunctionValue<'ctx>,
+    fn_val: Function<'ctx>,
     args: &[HirExpr],
     result_ty: &HirType,
     callee_id: Option<axle_hir::FunctionId>,
     effect: &CallEffect,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     // The callee marks `@axle_arena_cursor` at its entry; the fast path bumps a
     // local slot, so flush it to the global first or the callee would allocate
@@ -180,8 +187,8 @@ fn lower_llvm_call<'ctx, 'hir>(
     // optimisation; the strict `musttail` form is left for a later
     // pass that can verify ABI match. Read off the call node's
     // sema-stamped `effect` (CONV-001), not the program-level set.
-    if matches!(effect.tail_position, axle_hir::TailPosition::Tail) {
-        site.set_tail_call(true);
+    if matches!(effect.tail_position, TailPosition::Tail) {
+        site.mark_tail_call();
     }
     // Mirror the declaration's calling convention (`functions::declare`):
     // an internal, non-address-taken free callee is `fastcc` on both its
@@ -189,9 +196,9 @@ fn lower_llvm_call<'ctx, 'hir>(
     // both sides so the convention never diverges (a mismatch is UB); an
     // ineligible or `None`-keyed callee stays `ccc`.
     if let Some(id) = callee_id {
-        crate::hir_codegen::optimization::attrs::call_conv::apply_to_call_site(cg, site, id);
+        call_conv::apply_to_call_site(cg, site, id);
     }
-    let result = match (llvm_helpers::call_site_basic(site), result_ty) {
+    let result = match (downcast::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         // Callee returned void and HIR agrees: produce the canonical
         // Unit placeholder (`i8 0`) so the surrounding expression
@@ -228,14 +235,16 @@ fn lower_llvm_call<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::expr::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts as mk;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::expr::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
     fn int_lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -278,7 +287,7 @@ mod tests {
         hir.push_function(helper);
         hir.push_function(main);
 
-        let ctx = Context::create();
+        let ctx = Context::new();
         let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
         m.verify().unwrap();
     }

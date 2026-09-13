@@ -79,9 +79,10 @@ impl HirVisit for Collector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirStmt, HirStmtKind, HirType};
+
+    use super::*;
 
     fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::new(0, 1), ty, kind)

@@ -119,11 +119,13 @@ impl<T: ?Sized> Drop for RwLockWriteGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::thread;
+    use std::thread::JoinHandle;
+
+    use super::*;
 
     /// Writers under contention must not lose an insertion, and readers
     /// running alongside must never observe a half-written table.
@@ -208,7 +210,7 @@ mod tests {
         const SETTLE: Duration = Duration::from_millis(100);
         const DEADLINE: Duration = Duration::from_secs(5);
 
-        fn finished_within(h: &std::thread::JoinHandle<()>, d: Duration) -> bool {
+        fn finished_within(h: &JoinHandle<()>, d: Duration) -> bool {
             let start = Instant::now();
             while start.elapsed() < d {
                 if h.is_finished() {
@@ -301,7 +303,7 @@ mod tests {
 
         let start = Instant::now();
         loop {
-            if handles.iter().all(std::thread::JoinHandle::is_finished) {
+            if handles.iter().all(JoinHandle::is_finished) {
                 break;
             }
             assert!(

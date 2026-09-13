@@ -21,6 +21,10 @@
 //! against `IdTable` / `SignatureTable` without dragging the rest of
 //! `LowerCtx`.
 
+use std::collections::HashMap;
+
+use axle_ast::declaration::{ClassDecl, DeclarationKind, TraitDecl};
+
 use super::tables;
 
 mod class_statics;
@@ -43,13 +47,14 @@ pub(super) use register_refusals::reject_reserved_fn_name;
 pub(super) use use_tree::{classify_use_bindings, SymbolImport};
 pub(super) use xcrate::collect_use_leaves;
 
-use super::ctx::{IdTable, LowerCtx};
-use super::declaration_visitor;
-use crate::error::SemanticError;
 use axle_ast::Program;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{FunctionId, TypeId};
+
+use super::ctx::{IdTable, LowerCtx};
+use super::declaration_visitor;
+use crate::error::SemanticError;
 
 // ── Pass entry points (pub(super) — called from `build_with_ctx`) ─────────
 
@@ -77,13 +82,11 @@ pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
 /// Index the unit's `trait` declarations by name (whole-unit, not
 /// declaration order) so the graft passes reach a trait's AST-only default
 /// bodies regardless of where the implementing class sits.
-fn trait_decl_map(
-    ast: &Program,
-) -> std::collections::HashMap<&str, &axle_ast::declaration::TraitDecl> {
+fn trait_decl_map(ast: &Program) -> HashMap<&str, &TraitDecl> {
     ast.declarations
         .iter()
         .filter_map(|d| match &d.kind {
-            axle_ast::declaration::DeclarationKind::Trait(t) => Some((t.name.as_str(), t)),
+            DeclarationKind::Trait(t) => Some((t.name.as_str(), t)),
             _ => None,
         })
         .collect()
@@ -92,13 +95,11 @@ fn trait_decl_map(
 /// Index the unit's `class` declarations by name so the graft decision can
 /// walk a class's AST base chain to tell whether a method is provided
 /// (inherited) before grafting a trait default for it.
-fn class_decl_map(
-    ast: &Program,
-) -> std::collections::HashMap<&str, &axle_ast::declaration::ClassDecl> {
+fn class_decl_map(ast: &Program) -> HashMap<&str, &ClassDecl> {
     ast.declarations
         .iter()
         .filter_map(|d| match &d.kind {
-            axle_ast::declaration::DeclarationKind::Class(c) => Some((c.name.as_str(), c)),
+            DeclarationKind::Class(c) => Some((c.name.as_str(), c)),
             _ => None,
         })
         .collect()

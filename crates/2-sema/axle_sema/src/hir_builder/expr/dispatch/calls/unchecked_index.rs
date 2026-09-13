@@ -39,21 +39,20 @@
 //! send the user to the spelling that crashes, which is worse than saying
 //! nothing.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::{
+    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource,
+    HirType, IndexSignedness,
+};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-
-use axle_hir::{
-    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirType,
-    IndexSignedness,
-};
-
 use crate::hir_builder::expr::dispatch::calls::wrap_implicit_widening;
 
 /// Reserved intrinsic name for the unchecked read.
@@ -152,7 +151,7 @@ fn lower_unchecked_get(
             // codegen's `zext` / `sext` choice reads that stamp (CONV-001).
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Waived,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }),
     )
 }
@@ -186,7 +185,7 @@ fn lower_unchecked_set(
         check: BoundsCheckPolicy::Waived,
         // An `unsafe` unchecked store: the guard is gone by the caller's own
         // assertion, so there is no length for anything to read.
-        len_source: axle_hir::HirLenSource::Unknown,
+        len_source: HirLenSource::Unknown,
     };
     // Typed from the **element**, as a checked `arr[i] = v` is typed from its
     // lvalue (`expr::assignment::lower`). Codegen hands this type to `typed_store`
@@ -208,6 +207,7 @@ fn lower_unchecked_set(
 #[cfg(test)]
 mod tests {
     use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code;
 
     fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()
@@ -221,7 +221,7 @@ mod tests {
         let src = "\
 fn getUnchecked(x : i32) : i32 { return x + 1; }
 fn main() : i32 { return 0; }";
-        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        let errs = analyze_code(src).expect_err("reserved name must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
         assert!(!codes(&errs).contains(&ErrorCode::E0708), "{errs:?}");
     }
@@ -232,7 +232,7 @@ fn main() : i32 { return 0; }";
         let src = "\
 fn setUnchecked(x : i32) : i32 { return x; }
 fn main() : i32 { return 0; }";
-        let errs = crate::tests::analyze_code(src).expect_err("reserved name must be rejected");
+        let errs = analyze_code(src).expect_err("reserved name must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0003), "{errs:?}");
     }
 
@@ -250,6 +250,6 @@ fn main() : i32 {
     }
     return v as i32;
 }";
-        crate::tests::analyze_code(src).expect("scalar unchecked access must be accepted");
+        analyze_code(src).expect("scalar unchecked access must be accepted");
     }
 }

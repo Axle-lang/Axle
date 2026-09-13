@@ -20,8 +20,9 @@
 //! assertions below key on the `-16` GEP specifically rather than a bare
 //! `atomicrmw` substring count.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const NO_SPAWN_SAMPLE: &str =
     "tests/samples/compile_pass/optimize/shared_rc_thread_local_no_spawn.axle";

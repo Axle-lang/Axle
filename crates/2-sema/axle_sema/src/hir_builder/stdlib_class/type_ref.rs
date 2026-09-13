@@ -3,12 +3,12 @@
 //! data-driven mappers used by every helper in the stdlib_class
 //! synthesis pipeline.
 
-use super::LowerCtx;
-use super::{synthesize, synthesize_trait, synthesize_value_type};
-use crate::error::SemanticError;
 use axle_ast::Span;
 use axle_hir::stdlib_metadata::HirTypeRef;
-use axle_hir::{HirType, TupleShape};
+use axle_hir::{ArenaId, ArraySize, FnAbi, HirType, TupleShape};
+
+use super::{synthesize, synthesize_trait, synthesize_value_type, LowerCtx};
+use crate::error::SemanticError;
 
 /// Convert the serialisable `HirTypeRef` shape to a `HirType`.
 /// User-named references that don't resolve push a typed
@@ -52,17 +52,16 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             }
         }
         HeapShared(inner) => HirType::HeapShared(Box::new(lower_type_ref(ctx, inner, span))),
-        ArenaRef(inner) => HirType::ArenaRef(
-            Box::new(lower_type_ref(ctx, inner, span)),
-            axle_hir::ArenaId::new(0),
-        ),
+        ArenaRef(inner) => {
+            HirType::ArenaRef(Box::new(lower_type_ref(ctx, inner, span)), ArenaId::new(0))
+        }
         Borrow(inner) => HirType::Borrow(Box::new(lower_type_ref(ctx, inner, span))),
         Nullable(inner) => HirType::Nullable(Box::new(lower_type_ref(ctx, inner, span))),
         Array { elem, size } => HirType::Array {
             elem: Box::new(lower_type_ref(ctx, elem, span)),
             size: match size {
-                Some(n) => axle_hir::ArraySize::Static(*n),
-                None => axle_hir::ArraySize::Dynamic,
+                Some(n) => ArraySize::Static(*n),
+                None => ArraySize::Dynamic,
             },
         },
         Tuple(parts) => HirType::Tuple(TupleShape::unlabelled(
@@ -90,7 +89,7 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
             // The stdlib metadata carries no ABI: every function type it
             // describes is one the stdlib itself declared, and the stdlib
             // is Axle on both sides of every signature it exports.
-            abi: axle_hir::FnAbi::Axle,
+            abi: FnAbi::Axle,
         }),
     }
 }
@@ -203,10 +202,11 @@ pub(super) fn stdlib_visibility_to_ast(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::ArraySize;
+
     use super::*;
     use crate::error::ErrorCode;
     use crate::hir_builder::ctx::LowerCtx;
-    use axle_hir::ArraySize;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -274,7 +274,7 @@ mod tests {
         );
         assert_eq!(
             got,
-            HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0))
+            HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0))
         );
     }
 

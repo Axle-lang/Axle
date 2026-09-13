@@ -5,8 +5,9 @@
 //! turned into the 5-tuple delta encoding the protocol mandates (the first
 //! tuple absolute, the rest relative to the previous token).
 
-use super::collector::RawToken;
 use tower_lsp::lsp_types::{Range, SemanticToken};
+
+use super::collector::RawToken;
 
 /// Resolve each `RawToken` into `(line, character, length, type, mods)` via
 /// the SourceMap, then encode as delta-compressed LSP tokens.

@@ -8,14 +8,14 @@
 use std::collections::HashMap;
 
 use axle_hir::FunctionId;
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{summarize, tighten, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg_types::CallSiteRec;
 use crate::hir_analyses::relational::flow::meet_states;
-use crate::hir_analyses::relational::{interface, terms, St, MAX_HOPS};
-
 use crate::hir_analyses::relational::whole_program::Unit;
+use crate::hir_analyses::relational::{interface, terms, St, MAX_HOPS};
 
 /// The caller-local key a call site binds a callee's canonical interface key to,
 /// or `None` when the actual is not something the caller can name.

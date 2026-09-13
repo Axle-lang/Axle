@@ -17,8 +17,9 @@
 //! *properties*, that one the worked examples, and a property that fails names
 //! the pair that broke it without a reader having to find it among examples.
 
-use super::*;
 use axle_common::IntKind;
+
+use super::*;
 
 // ─────────────────────────────────────────────────────────────────────
 // Harness

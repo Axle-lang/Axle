@@ -6,11 +6,13 @@
 //! file's source — document highlight is, by definition, single-document
 //! (cross-file occurrences are surfaced by `references` instead).
 
+use tower_lsp::lsp_types::{DocumentHighlight, DocumentHighlightKind, Position};
+
+use axle_diagnostics::{SourceMap, Span};
+
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
 use crate::references::{classify_cursor, collect_reference_spans, declaration_span, RefTarget};
-use axle_diagnostics::{SourceMap, Span};
-use tower_lsp::lsp_types::{DocumentHighlight, DocumentHighlightKind, Position};
 
 /// Occurrences of the symbol at `position` in `doc`, for the active file.
 ///

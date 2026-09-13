@@ -288,9 +288,10 @@ fn is_ordered(op: CmpOp) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, LocalId};
+
+    use super::*;
 
     fn local(ty: HirType, slot: u32) -> HirExpr {
         HirExpr::new(

@@ -14,15 +14,20 @@
 //! `(method, args)`. Exit: a typed `HirExpr` carrying the
 //! `TraitMethod` call, or an error placeholder after a diagnostic.
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
+use std::iter;
+
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{HirCallTarget, HirExpr, HirTraitMethod, HirType, HirTypeDef, TypeId};
+
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
+
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` against the trait contract of
 /// `iface_id`. Resolves `method` by name through `iface_id`'s contract and
@@ -68,7 +73,7 @@ pub(super) fn trait_method_call(
     // mention of it.
     if let HirTypeDef::Trait { name, .. } = ctx.program.type_def(declaring_iface) {
         let iface_name = name.clone();
-        crate::hir_builder::stdlib_class::synthesize_implementors(ctx, &iface_name, method_span);
+        stdlib_class::synthesize_implementors(ctx, &iface_name, method_span);
     }
 
     let mut user_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
@@ -77,7 +82,7 @@ pub(super) fn trait_method_call(
     // The receiver leads the HIR arg list so codegen has the object
     // pointer whose `__type_id` selects the concrete row in
     // `trait_dispatch_rows`; the user args follow in declared order.
-    let call_args: Vec<HirExpr> = std::iter::once(receiver).chain(user_args).collect();
+    let call_args: Vec<HirExpr> = iter::once(receiver).chain(user_args).collect();
     let ret_ty = contract.return_type.clone();
     ctx.make_call(
         span,
@@ -184,7 +189,9 @@ fn check_contract_args(
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirExprKind, HirProgram, HirTypeDef, TypeId};
+    use axle_hir::{HirCallTarget, HirExprKind, HirProgram, HirStmtKind, HirTypeDef, TypeId};
+
+    use crate::tests::analyze_code;
 
     /// The `TypeId` of the trait named `name`.
     fn trait_id(hir: &HirProgram, name: &str) -> TypeId {
@@ -207,9 +214,9 @@ mod tests {
             .unwrap_or_else(|| panic!("function `{suffix}` not found"));
         let mut found = Vec::new();
         for st in &f.body.stmts {
-            if let axle_hir::HirStmtKind::Return(Some(e)) = &st.kind {
+            if let HirStmtKind::Return(Some(e)) = &st.kind {
                 if let HirExprKind::Call(c) = &e.kind {
-                    if let axle_hir::HirCallTarget::TraitMethod {
+                    if let HirCallTarget::TraitMethod {
                         trait_id,
                         method_index,
                     } = c.target
@@ -250,7 +257,7 @@ class C : Sub {
 }
 fn callThroughSub(s : Sub) : i32 { return s.m(); }
 ";
-        let hir = crate::tests::analyze_code(src).expect("redeclaring program compiles");
+        let hir = analyze_code(src).expect("redeclaring program compiles");
         assert_eq!(
             dispatched_slot(&hir, "callThroughSub"),
             (trait_id(&hir, "Sub"), 0),
@@ -278,7 +285,7 @@ class C : Sub {
 }
 fn callThroughSub(s : Sub) : i32 { return s.m(); }
 ";
-        let hir = crate::tests::analyze_code(src).expect("inheriting program compiles");
+        let hir = analyze_code(src).expect("inheriting program compiles");
         assert_eq!(
             dispatched_slot(&hir, "callThroughSub"),
             (trait_id(&hir, "Base"), 1),

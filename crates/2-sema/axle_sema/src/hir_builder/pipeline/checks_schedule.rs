@@ -18,16 +18,18 @@
 //! re-sort, so the intermediate HIR the downstream checks observe stays
 //! byte-identical.
 
-use crate::pass::facts::{self, FactSet};
-use crate::pass::report::report_schedule_error;
-use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 use axle_common::Profiler;
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     always, no_hook, Changed, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
-    VerifyPass,
+    ScheduledPass, VerifyPass,
 };
+
+use crate::pass::facts::{self, FactSet};
+use crate::pass::report::report_schedule_error;
+use crate::{hir_checks as checks, hir_passes as transforms, SemanticError};
 
 /// Run-time flags that gate conditional steps.
 pub(super) struct CheckFlags {
@@ -76,7 +78,7 @@ fn row(
     label: &'static str,
     tier: PassTier,
     requires: &'static [&'static str],
-    pass: Box<dyn axle_sema_kernel::pass::ScheduledPass<HirProgram, Vec<SemanticError>, FactSet>>,
+    pass: Box<dyn ScheduledPass<HirProgram, Vec<SemanticError>, FactSet>>,
 ) -> CheckEntry {
     PipelineEntry {
         label,

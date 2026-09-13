@@ -1,6 +1,7 @@
 //! The runtime type tag — an object's identity, as it crosses a compilation.
 //!
-//! Every polymorphic class instance carries a `__type_id : i32` in its header.
+//! Every polymorphic class instance carries a `__type_id` in its header, at
+//! the width [`TAG_KIND`] declares.
 //! A trait call and an `x is T` both read it and compare it against the tag of
 //! each candidate class, so the writer and every reader must agree on what the
 //! number means.
@@ -30,6 +31,22 @@
 //! with the ids of the unit that owns `main`, and the payload the runtime
 //! builds carries that id. Two bridges over one identity would have to be kept
 //! in step; there is one, and it is the registry's.
+
+use crate::IntKind;
+
+/// The machine width the tag occupies, on both sides of the bridge.
+///
+/// Unsigned, and named once rather than spelled at the slot that reserves it,
+/// the constant each case compares against and the two loads that read it:
+/// [`tag_for_name`] spreads its answer over the whole word, so a reader that
+/// reached the slot one width narrower would fold two unrelated classes onto
+/// one number and dispatch the wrong body — with no diagnostic, since each
+/// half is internally consistent.
+pub const TAG_KIND: crate::IntKind = IntKind::U32;
+
+/// The tag *is* what [`tag_for_name`] returns, so the declared width is that
+/// function's and not a choice a reader may revisit.
+const _: () = assert!(TAG_KIND.bits() == u32::BITS);
 
 /// The value a zeroed word takes, reserved so it is never a class's tag.
 ///

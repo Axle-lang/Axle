@@ -34,13 +34,19 @@
 //!
 //! Entry: `render(unit, filter)`.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{json, Value};
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    visitor, HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId,
+};
+
+use axle_sema::pretty::pretty_type;
+
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirLocal, HirStmt, HirStmtKind, LocalId};
-use axle_sema::pretty::pretty_type;
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// What the caller asked to see.
 pub struct Filter<'a> {
@@ -255,7 +261,7 @@ fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<
     let mut w = LifeWalk {
         lives: BTreeMap::new(),
     };
-    axle_hir::visitor::walk_hir_block(&mut w, &f.body);
+    visitor::walk_hir_block(&mut w, &f.body);
 
     let locals: Vec<Value> = f
         .locals

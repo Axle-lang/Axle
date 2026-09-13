@@ -8,7 +8,7 @@
 //! a node whose first operand is the node itself: LLVM cannot unique a
 //! cycle, so the node becomes `distinct` and its identity survives.
 //!
-//! inkwell 0.9 exposes no `metadata_node_distinct`, so slot 0 is rewritten
+//! inkwell exposes no `metadata_node_distinct`, so slot 0 is rewritten
 //! in place through `llvm-sys`. That is the whole reason this module
 //! carries `unsafe`, and the reason it lives here: the alternative is every
 //! back-end site that needs a distinct node re-deriving the operand
@@ -25,11 +25,12 @@
 // `forbid`). No module outside that list may repeat the `allow`.
 #![allow(unsafe_code)]
 
-use inkwell::context::Context;
 use inkwell::values::{AsValueRef, BasicMetadataValueEnum};
 
 use super::{md_node, md_string, MdNode};
-use crate::{IrError, IrResult};
+use crate::context::Context;
+use crate::ir::{IrError, IrResult};
+use crate::metadata::MdOperand;
 
 /// Fills the identity slot until the rewrite replaces it. Its text never
 /// reaches the printed IR — it exists only so the node is built with an
@@ -51,15 +52,17 @@ impl<'ctx> MdNode<'ctx> {
     /// result itself.
     ///
     /// # Errors
-    /// [`IrError::Shape`] if the value LLVM returns for the tuple is not a
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) if the value LLVM returns for the tuple is not a
     /// node carrying at least the identity operand.
     pub fn distinct_self_referential(
         ctx: &'ctx Context,
-        properties: &[BasicMetadataValueEnum<'ctx>],
+        properties: &[MdOperand<'ctx>],
     ) -> IrResult<MdNode<'ctx>> {
-        let mut operands = Vec::with_capacity(properties.len() + 1);
+        let ctx = ctx.llvm();
+        let mut operands: Vec<BasicMetadataValueEnum<'ctx>> =
+            Vec::with_capacity(properties.len() + 1);
         operands.push(md_string(ctx, IDENTITY_PLACEHOLDER).into());
-        operands.extend_from_slice(properties);
+        operands.extend(properties.iter().map(MdOperand::llvm));
         let node = md_node(ctx, &operands);
 
         // A non-node value, or a node with no operands, has no slot 0:

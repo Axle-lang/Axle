@@ -7,13 +7,14 @@
 //! `DeclarationKind` variant to the matching method. Adding a new
 //! variant fails to compile until every visitor picks it up.
 
-use super::ctx::LowerCtx;
-use super::module_key::ModuleKey;
 use axle_ast::declaration::{
     ClassDecl, EnumDecl, FunctionDecl, StructDecl, TraitDecl, TypeAliasDecl, UseDecl, VariableDecl,
 };
 use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_diagnostics::Span;
+
+use super::ctx::LowerCtx;
+use super::module_key::ModuleKey;
 
 /// Visitor trait consumed by [`walk_declarations`]. Each method
 /// handles one `DeclarationKind` variant; defaults are no-ops so a

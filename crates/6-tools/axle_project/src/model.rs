@@ -10,11 +10,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use axle_common::target::TargetFacts;
 
+use crate::graph::{canon, collect_axle_files, parse_file, visit, FileInfo, ReadFn, ResolveError};
 use crate::manifest::{FmtSection, Manifest};
-use crate::ports::ActivePorts;
+use crate::ports::{self, ActivePorts, PortTable};
+use crate::{layout, manifest};
 
 /// A discovered project: where `crate::` resolves from, the manifest
 /// entry, and its path dependencies. Cheap to clone; cached by the LSP.
@@ -80,11 +81,10 @@ pub fn discover(file: &Path) -> ProjectModel {
 /// The crate's own `[features]` defaults are folded in here, because a
 /// feature is declared in the manifest being read and nowhere else.
 fn ports_of(manifest: &Manifest, facts: &TargetFacts) -> ActivePorts {
-    let facts = facts.clone().with_features(crate::ports::fold_features(
-        &manifest.features,
-        &BTreeMap::new(),
-    ));
-    crate::ports::PortTable::from_manifest(manifest)
+    let facts = facts
+        .clone()
+        .with_features(ports::fold_features(&manifest.features, &BTreeMap::new()));
+    PortTable::from_manifest(manifest)
         .ok()
         .and_then(|table| ActivePorts::select(table, &facts).ok())
         .unwrap_or_default()
@@ -115,15 +115,12 @@ pub fn file_context(file: &Path, facts: &TargetFacts) -> (PathBuf, ActivePorts) 
     let start = canon(file);
     let mut dir = start.parent();
     while let Some(d) = dir {
-        if d.join(crate::manifest::MANIFEST_FILE).is_file() {
+        if d.join(manifest::MANIFEST_FILE).is_file() {
             // The nearest manifest owns the file even when malformed: a
             // table nobody can read carries no ports, and the root falls
             // back to the package layout's `src/`.
             let Ok(manifest) = Manifest::load(d) else {
-                return (
-                    canon(&d.join(crate::layout::SRC_DIR)),
-                    ActivePorts::default(),
-                );
+                return (canon(&d.join(layout::SRC_DIR)), ActivePorts::default());
             };
             let root = canon(&manifest.entry_path(d))
                 .parent()
@@ -154,23 +151,23 @@ fn host_ports_of(src_root: &Path) -> ActivePorts {
 fn discover_manifest(file: &Path) -> Option<ProjectModel> {
     let mut dir = file.parent();
     while let Some(d) = dir {
-        if d.join(crate::manifest::MANIFEST_FILE).is_file() {
+        if d.join(manifest::MANIFEST_FILE).is_file() {
             // The nearest manifest owns the file even when malformed —
             // degrade to a no-deps model on its package layout instead of
             // re-rooting at some other ancestor (the CLI surfaces the
             // manifest error for this same directory).
             let Ok(manifest) = Manifest::load(d) else {
-                let src = d.join(crate::layout::SRC_DIR);
+                let src = d.join(layout::SRC_DIR);
                 // No manifest to read the crate kind from — pick the entry
                 // by presence so a lib (only `src/lib.axle`, no `main.axle`)
                 // with a malformed manifest still resolves its import
                 // closure instead of pointing at a non-existent `main.axle`.
-                let entry_file = if !src.join(crate::layout::ENTRY_FILE).is_file()
-                    && src.join(crate::layout::LIB_ENTRY_FILE).is_file()
+                let entry_file = if !src.join(layout::ENTRY_FILE).is_file()
+                    && src.join(layout::LIB_ENTRY_FILE).is_file()
                 {
-                    crate::layout::LIB_ENTRY_FILE
+                    layout::LIB_ENTRY_FILE
                 } else {
-                    crate::layout::ENTRY_FILE
+                    layout::ENTRY_FILE
                 };
                 return Some(ProjectModel {
                     entry: canon(&src.join(entry_file)),
@@ -214,11 +211,8 @@ fn discover_manifest(file: &Path) -> Option<ProjectModel> {
 fn fallback(file: &Path) -> ProjectModel {
     let mut dir = file.parent();
     while let Some(d) = dir {
-        if d.file_name()
-            .map(|n| n == crate::layout::SRC_DIR)
-            .unwrap_or(false)
-        {
-            let main = d.join(crate::layout::ENTRY_FILE);
+        if d.file_name().map(|n| n == layout::SRC_DIR).unwrap_or(false) {
+            let main = d.join(layout::ENTRY_FILE);
             let entry = if main.is_file() {
                 canon(&main)
             } else {
@@ -284,7 +278,7 @@ pub(crate) fn build_unit(
             .into_iter()
             .filter(|f| {
                 f.file_name()
-                    .map(|n| n != crate::layout::ENTRY_FILE)
+                    .map(|n| n != layout::ENTRY_FILE)
                     .unwrap_or(true)
             })
             .filter(|f| !dep.ports.excludes(f))
@@ -331,12 +325,13 @@ pub(crate) fn build_unit(
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::*;
-    use std::fs;
-    use std::process;
+    use crate::graph;
 
     fn scratch_src(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
+        let dir = env::temp_dir()
             .join(format!("axle_model_{}_{}", process::id(), tag))
             .join("src");
         fs::create_dir_all(&dir).expect("create scratch src");
@@ -368,7 +363,7 @@ mod tests {
         )
         .unwrap();
         let model = discover(&src.join("main.axle"));
-        let files = file_set(&model, &[], &crate::graph::disk_read).expect("file set");
+        let files = file_set(&model, &[], &graph::disk_read).expect("file set");
         let names: Vec<String> = files
             .iter()
             .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
@@ -383,7 +378,7 @@ mod tests {
     }
 
     fn scratch_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("axle_model_proj_{}_{}", process::id(), tag));
+        let dir = env::temp_dir().join(format!("axle_model_proj_{}_{}", process::id(), tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch project");
         dir
@@ -481,7 +476,7 @@ mod tests {
         .unwrap();
 
         let model = discover(&src.join("main.axle"));
-        let files = file_set(&model, &[], &crate::graph::disk_read).expect("file set");
+        let files = file_set(&model, &[], &graph::disk_read).expect("file set");
         let names: Vec<String> = files
             .iter()
             .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
@@ -551,7 +546,7 @@ dirs = [\"x11\"]
         }
 
         let model = discover(&proj.join("app/src/main.axle"));
-        let files = file_set(&model, &[], &crate::graph::disk_read).expect("file set");
+        let files = file_set(&model, &[], &graph::disk_read).expect("file set");
         let taken: Vec<String> = files
             .iter()
             .filter(|p| p.ends_with("screen.axle"))

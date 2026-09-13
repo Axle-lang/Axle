@@ -51,6 +51,8 @@ pub mod ordered;
 pub mod transitive;
 pub mod worklist;
 
+use std::collections::{HashSet, VecDeque};
+
 pub use forward::{
     back_edge_targets, forward_dataflow, forward_dataflow_converged, forward_dataflow_widened,
     in_state, in_state_from, meet_all, EdgeKind,
@@ -61,8 +63,6 @@ pub use ordered::{walk_ordered, Order};
 pub use worklist::{
     arriving_at, grow_worklist, propagate_bounded, solve_forward, FixpointSpec, ForwardPlan, Solved,
 };
-
-use std::collections::{HashSet, VecDeque};
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node
 /// ids: start from the empty set and, each round, add every `candidate`
@@ -262,6 +262,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
 
     #[test]
@@ -372,7 +374,7 @@ mod tests {
     #[test]
     fn propagate_with_no_seeds_is_empty_and_never_calls_successors() {
         let mut calls = 0u32;
-        let out = propagate(std::iter::empty(), |_n| {
+        let out = propagate(iter::empty(), |_n| {
             calls += 1;
             Vec::<u32>::new()
         });

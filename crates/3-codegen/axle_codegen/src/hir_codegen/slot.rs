@@ -17,9 +17,9 @@
 //! alloca of a `Direct` slot is a sema bug and surfaces as
 //! [`CodegenError::Internal`].
 
+use axle_codegen_kernel::ir::{Addr, FnBuilder, Value};
+
 use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::{Addr, FnBuilder};
-use inkwell::values::BasicValueEnum;
 
 /// Storage classification for a `LocalId`. Either the binding lives
 /// as a direct SSA value (immutable, no alloca) or behind an entry-block
@@ -29,7 +29,7 @@ pub(crate) enum LocalSlot<'ctx> {
     /// Bound once via SSA — no alloca was emitted. Reads return the
     /// value verbatim; writes are forbidden (the binding is `Const`
     /// at the HIR level: today, for-of induction variables).
-    Direct(BasicValueEnum<'ctx>),
+    Direct(Value<'ctx>),
     /// Bound to an entry-block alloca, **with the type it was created at**.
     /// Reads emit `load`; writes emit `store`; `&local` returns the alloca
     /// pointer directly.
@@ -57,7 +57,7 @@ impl<'ctx> LocalSlot<'ctx> {
         &self,
         fb: FnBuilder<'ctx, '_>,
         label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         match self {
             LocalSlot::Direct(v) => Ok(*v),
             LocalSlot::Alloca(a) => fb.load_at(*a, label).map_err(Into::into),
@@ -85,7 +85,7 @@ pub(crate) enum ParamSlot<'ctx> {
     /// Read-only param — `param_analysis::mutated_param_ids` proved
     /// no body writes through it and no body takes its address. The
     /// LLVM `FunctionValue` parameter is the SSA value verbatim.
-    Direct(BasicValueEnum<'ctx>),
+    Direct(Value<'ctx>),
     /// Mutated or address-taken param — bound to an entry-block alloca
     /// initialised from the incoming SSA value, with the type it was created
     /// at. See [`LocalSlot::Alloca`].
@@ -97,7 +97,7 @@ impl<'ctx> ParamSlot<'ctx> {
         &self,
         fb: FnBuilder<'ctx, '_>,
         label: &str,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    ) -> Result<Value<'ctx>, CodegenError> {
         match self {
             ParamSlot::Direct(v) => Ok(*v),
             ParamSlot::Alloca(a) => fb.load_at(*a, label).map_err(Into::into),
@@ -120,10 +120,15 @@ mod tests {
     //! the asserts here pin down the *type-level* invariants that
     //! make those tests possible.
 
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
     use super::*;
     use crate::error::CodegenError;
     use crate::labels;
-    use inkwell::context::Context;
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Writing through a `LocalSlot::Direct` must fail loudly with
     /// `CodegenError::Internal`. Pre-fix, the cascade
@@ -132,9 +137,9 @@ mod tests {
     /// site; the new behaviour names the mistake.
     #[test]
     fn direct_local_rejects_alloca_request() {
-        let ctx = Context::create();
-        let i32_ty = ctx.i32_type();
-        let v = i32_ty.const_int(7, false);
+        let ctx = Context::new();
+        let i32_ty = ctx.types().int(IntBits::B32);
+        let v = i32_ty.const_bits(7, SignFill::Zeroed);
         let slot = LocalSlot::Direct(v.into());
         match slot.as_alloca() {
             Err(CodegenError::Internal { .. }) => {}
@@ -144,20 +149,20 @@ mod tests {
 
     #[test]
     fn alloca_local_returns_pointer() {
-        let ctx = Context::create();
-        let module = ctx.create_module(labels::LL_TEST_MODULE);
-        let void_fn = module.add_function(
+        let ctx = Context::new();
+        let module = ctx.open_module(labels::LL_TEST_MODULE);
+        let void_fn = module.declare_function(
             labels::LL_TEST_FN,
-            ctx.void_type().fn_type(&[], false),
+            FnParams::new().fn_type_void(ctx.types()),
             None,
         );
-        let bb = ctx.append_basic_block(void_fn, labels::LL_ENTRY_BB);
-        let builder = ctx.create_builder();
-        builder.position_at_end(bb);
-        let alloca = builder
-            .build_alloca(ctx.i32_type(), labels::LL_TEST_LOCAL)
+        let builder = ctx.open_builder();
+        let ir = builder.ir();
+        ir.position(ir.append_in(void_fn, labels::LL_ENTRY_BB));
+        let alloca = ir
+            .alloca_in_entry(ctx.types().int(IntBits::B32), labels::LL_TEST_LOCAL)
             .unwrap();
-        let addr = Addr::assume(alloca, ctx.i32_type().into());
+        let addr = Addr::assume(alloca, ctx.types().int(IntBits::B32));
         let slot = LocalSlot::Alloca(addr);
         let back = slot.as_alloca().unwrap();
         assert_eq!(
@@ -167,19 +172,21 @@ mod tests {
         );
         assert_eq!(
             back.holds(),
-            ctx.i32_type().into(),
+            ctx.types().int(IntBits::B32).into(),
             "and the type it was created at — the whole reason the slot keeps one"
         );
         // Reading the slot should emit a single `load` instruction, at the
         // slot's own width: the caller no longer supplies one to get wrong.
-        slot.read(FnBuilder::new(&ctx, &builder), labels::LL_TEST_LOAD_TMP)
-            .unwrap();
+        slot.read(builder.ir(), labels::LL_TEST_LOAD_TMP).unwrap();
     }
 
     #[test]
     fn direct_param_rejects_alloca_request() {
-        let ctx = Context::create();
-        let v = ctx.i32_type().const_int(42, false);
+        let ctx = Context::new();
+        let v = ctx
+            .types()
+            .int(IntBits::B32)
+            .const_bits(42, SignFill::Zeroed);
         let slot = ParamSlot::Direct(v.into());
         assert!(matches!(
             slot.as_alloca(),

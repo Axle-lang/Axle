@@ -94,8 +94,6 @@ mod fission;
 mod for_loop;
 mod recognise;
 
-use alias::AliasMap;
-
 use std::collections::HashMap;
 
 use axle_hir::visitor::{
@@ -105,6 +103,8 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirForPattern, HirLocal, HirProgram, HirStmt, HirStmtKind,
     LocalId,
 };
+
+use alias::AliasMap;
 
 pub(super) fn run(program: &mut HirProgram) {
     // Per-body alias map: aliasing is a body-local property, so a
@@ -257,13 +257,15 @@ pub(super) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FillByte, HirAllocStrategy, HirArrayFillStmt, HirAssignExpr, HirForOfStmt, HirLValue,
-        HirNodeId, HirRangeBinary, HirType, HirVariableDecl, IndexSignedness, RangeSignedness,
+        ArithOp, BoundsCheckPolicy, FillByte, HirAllocStrategy, HirArrayFillStmt, HirAssignExpr,
+        HirForOfStmt, HirLValue, HirLenSource, HirNodeId, HirRangeBinary, HirType, HirVariableDecl,
+        IndexSignedness, RangeSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -408,8 +410,8 @@ mod tests {
                         )),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -480,8 +482,8 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         );
         let body = store_index(0, 1, rhs);
@@ -505,8 +507,8 @@ mod tests {
                         receiver: Box::new(local(dst_id, HirType::HeapOwned(Box::new(elem)))),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -645,8 +647,8 @@ mod tests {
                         HirType::I32,
                         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                             div: Default::default(),
-                            signedness: axle_hir::ScalarSignedness::default(),
-                            op: axle_hir::ArithOp::Add,
+                            signedness: ScalarSignedness::default(),
+                            op: ArithOp::Add,
                             lhs: Box::new(local(count_id, HirType::I32)),
                             rhs: Box::new(int_lit(1)),
                             unified_ty: HirType::I32,

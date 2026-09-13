@@ -1,10 +1,17 @@
-//! Argument-vector lowering helpers.
+//! Argument lowering.
 //!
-//! Several call-emission sites need the same step: lower each HIR
-//! argument and collect the values into the `BasicMetadataValueEnum`
-//! shape `Builder::build_call` expects. These free functions own that
-//! loop so the sites stay a single `args::lower_args(...)?` call, and the
-//! per-argument bounds sema proved are announced from one place.
+//! Several call-emission sites need the same step: lower each HIR argument and
+//! collect the values into the [`CallArgs`] a call is emitted from. These free
+//! functions own that loop so the sites stay a single
+//! `args::lower_args(...)?` call, and the per-argument bounds sema proved are
+//! announced from one place.
+
+use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
@@ -12,9 +19,6 @@ use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::intrinsics::assume;
 use crate::hir_codegen::slot;
 use crate::labels;
-use axle_hir::{CallEffect, HirExpr, HirExprKind, Interval, ProvenRange, POS_INF};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum};
-use inkwell::IntPredicate;
 
 /// What an interval analysis proved about the arguments of one call site.
 ///
@@ -43,15 +47,14 @@ impl ArgProofs<'_> {
 }
 
 /// Lower a slice of HIR expression args into the
-/// `BasicMetadataValueEnum` shape `Builder::build_call` expects.
-/// Single allocation with `Vec::with_capacity` so repeated `push`
-/// doesn't grow the vec.
+/// [`CallArgs`], which is what a call is emitted from. Sized up front so
+/// repeated pushes never regrow it.
 pub(in crate::hir_codegen) fn lower_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
-) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len());
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    let mut out = CallArgs::with_capacity(args.len());
     push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
@@ -62,12 +65,12 @@ pub(in crate::hir_codegen) fn lower_args<'ctx>(
 /// `args`, so the proof indices still line up with the HIR list.
 pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    first: BasicValueEnum<'ctx>,
+    first: Value<'ctx>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
-) -> Result<Vec<BasicMetadataValueEnum<'ctx>>, CodegenError> {
-    let mut out = Vec::with_capacity(args.len() + 1);
-    out.push(first.into());
+) -> Result<CallArgs<'ctx>, CodegenError> {
+    let mut out = CallArgs::with_capacity(args.len() + 1);
+    out.push(first);
     push_lowered_args(cg, &mut out, args, proofs)?;
     Ok(out)
 }
@@ -79,12 +82,12 @@ pub(in crate::hir_codegen) fn lower_args_prepended<'ctx>(
 /// pre-`with_capacity`s `out` so this never regrows the vec.
 fn push_lowered_args<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    out: &mut Vec<BasicMetadataValueEnum<'ctx>>,
+    out: &mut CallArgs<'ctx>,
     args: &[HirExpr],
     proofs: ArgProofs<'_>,
 ) -> Result<(), CodegenError> {
     for (i, a) in args.iter().enumerate() {
-        out.push(lower_arg(cg, a, proofs.at(i))?.into());
+        out.push(lower_arg(cg, a, proofs.at(i))?);
     }
     Ok(())
 }
@@ -100,7 +103,7 @@ fn lower_arg<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
     range: ProvenRange,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if arg.ty.is_static_array() {
         return array_arg_pointer(cg, arg);
     }
@@ -128,7 +131,7 @@ fn lower_arg<'ctx>(
 /// codegen re-derives nothing (CONV-001).
 fn announce_arg_range<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     range: ProvenRange,
 ) -> Result<(), CodegenError> {
     // `to_announce` withholds the bound sema proved but found inert: a
@@ -143,10 +146,10 @@ fn announce_arg_range<'ctx>(
     let Interval::Range { lo, hi } = interval else {
         return Ok(());
     };
-    let BasicValueEnum::IntValue(iv) = v else {
+    let Some(iv) = v.as_int() else {
         return Ok(());
     };
-    let int_ty = iv.get_type();
+    let int_ty = iv.repr();
     // A negative `lo` would cast to a huge unsigned const → `assume(false)` →
     // silent deletion of every path reachable from here. The bound may be
     // legitimately negative (a `ProvenRange` states a range, not a positivity
@@ -155,16 +158,22 @@ fn announce_arg_range<'ctx>(
     if lo < 0 {
         return Ok(());
     }
-    let lo_const = cg.ir().const_int_of(int_ty, lo as u64, false);
-    let ge = cg
-        .ir()
-        .int_compare(IntPredicate::SGE, iv, lo_const, labels::LL_IDX_NONNEG)?;
+    let lo_const = cg.ir().const_bits(int_ty, lo as u64, SignFill::Zeroed);
+    let ge = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Ge),
+        iv,
+        lo_const,
+        labels::LL_IDX_NONNEG,
+    )?;
     assume::emit_assume(cg, ge)?;
     if hi != POS_INF {
-        let hi_const = cg.ir().const_int_of(int_ty, hi as u64, false);
-        let le =
-            cg.ir()
-                .int_compare(IntPredicate::SLE, iv, hi_const, labels::LL_IDX_UPPER_BOUND)?;
+        let hi_const = cg.ir().const_bits(int_ty, hi as u64, SignFill::Zeroed);
+        let le = cg.ir().int_compare(
+            IntCmp::signed(OrderRel::Le),
+            iv,
+            hi_const,
+            labels::LL_IDX_UPPER_BOUND,
+        )?;
         assume::emit_assume(cg, le)?;
     }
     Ok(())
@@ -178,7 +187,7 @@ fn announce_arg_range<'ctx>(
 fn array_arg_pointer<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     arg: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match &arg.kind {
         HirExprKind::Local(id) => {
             let s = cg.resolve_local(*id, ctx_hint::ADDR_OF)?;
@@ -202,10 +211,11 @@ fn array_arg_pointer<'ctx>(
                 // GEP/read would land one indirection off, corrupting
                 // memory. Do NOT "harmonise" this branch with the local one.
                 slot::ParamSlot::Alloca(a) => {
-                    let ptr_ty = cg.opaque_ptr_type();
+                    let ptr_ty = cg.pointer_type();
                     Ok(cg
                         .ir()
-                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?)
+                        .load(ptr_ty, a.ptr(), labels::LL_ARRAY_ARG_PTR_LOAD)?
+                        .into())
                 }
             }
         }
@@ -225,8 +235,8 @@ fn array_arg_pointer<'ctx>(
                 return Ok(ptr.into());
             }
             let v = cg.lower_expr(arg)?;
-            let ty = v.get_type();
-            let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
+            let ty = v.repr();
+            let ptr = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?.ptr();
             cg.record_array_arg_spill(arg.id, ptr);
             Ok(ptr.into())
         }
@@ -235,13 +245,17 @@ fn array_arg_pointer<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
-    use axle_codegen_kernel::Addr;
+    use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
-    use inkwell::context::Context;
+    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId, Stamped};
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::{Addr, Context};
+    use axle_codegen_kernel::types::array_type_of;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a fresh
     /// `void()` function entry block, ready to emit an assume — mirrors
@@ -258,12 +272,12 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
     }
@@ -271,16 +285,16 @@ mod tests {
     /// A non-constant `i32` SSA value (an alloca + load), so
     /// `emit_assume`'s literal-true fast path never masks the assertions
     /// below.
-    fn dynamic_i32<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>) -> BasicValueEnum<'ctx> {
-        let i32_ty = cg.context.i32_type();
+    fn dynamic_i32<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>) -> Value<'ctx> {
+        let i32_ty = cg.types().int(IntBits::B32);
         let slot = cg.ir().alloca_in_entry(i32_ty, "x").expect("alloca");
-        cg.ir().load(i32_ty, slot, "v").expect("load")
+        cg.ir().load(i32_ty, slot, "v").expect("load").into()
     }
 
     /// A `CallEffect` whose single argument carries `range`.
     fn effect_with(range: ProvenRange) -> CallEffect {
         let mut e = CallEffect::default();
-        e.site_mut().arg_ranges = vec![axle_hir::Stamped::conservative(range)];
+        e.site_mut().arg_ranges = vec![Stamped::conservative(range)];
         e
     }
 
@@ -289,13 +303,13 @@ mod tests {
         // A masked-index proof ([0, 1023]) must reach codegen as BOTH
         // bounds, not just the sign.
         let hir = HirProgram::default();
-        let context = Context::create();
+        let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
         announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
             .expect("announce_arg_range must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
             2,
@@ -316,13 +330,13 @@ mod tests {
         // A widened, never-masked value stays `[0, +inf)`: proven
         // non-negative, but with no finite upper bound to assume.
         let hir = HirProgram::default();
-        let context = Context::create();
+        let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, POS_INF)));
         announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
             .expect("announce_arg_range must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches("call void @llvm.assume").count(),
             1,
@@ -339,12 +353,12 @@ mod tests {
         // Nothing was proved about this argument, so nothing sound can be
         // assumed — which is also what a site with no carrier answers.
         let hir = HirProgram::default();
-        let context = Context::create();
+        let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         announce_arg_range(&mut cg, v, ArgProofs::None.at(0))
             .expect("announce_arg_range must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
             "an unproven argument must emit no assume:\n{ir}"
@@ -356,13 +370,13 @@ mod tests {
         // The state a proven/suppressed pair of sets could not express: the
         // bound holds, and announcing it would only cost instructions.
         let hir = HirProgram::default();
-        let context = Context::create();
+        let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::ProvenButInert(Interval::range(0, 1023)));
         announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(0))
             .expect("announce_arg_range must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
             "an inert bound must emit no assume:\n{ir}"
@@ -374,13 +388,13 @@ mod tests {
         // An argument list longer than the stamped ranges must answer
         // "nothing proved" rather than borrow a neighbour's bound.
         let hir = HirProgram::default();
-        let context = Context::create();
+        let context = Context::new();
         let mut cg = cg_with_entry(&context, &hir);
         let v = dynamic_i32(&mut cg);
         let effect = effect_with(ProvenRange::Proven(Interval::range(0, 1023)));
         announce_arg_range(&mut cg, v, ArgProofs::Stamped(&effect).at(1))
             .expect("announce_arg_range must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
             "an out-of-range index must emit no assume:\n{ir}"
@@ -399,15 +413,15 @@ mod tests {
     /// no extra spill alloca.
     #[test]
     fn test_array_arg_pointer_local_slot_passes_alloca_address_directly() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let arr_ty = cg.context.i32_type().array_type(4);
+        let arr_ty = array_type_of(cg.types().int(IntBits::B32), 4).expect("four i32s fit LLVM");
         let alloca = cg.ir().alloca_in_entry(arr_ty, "arr").expect("alloca");
-        cg.state.bindings.locals.insert(
-            0,
-            slot::LocalSlot::Alloca(Addr::assume(alloca, arr_ty.into())),
-        );
+        cg.state
+            .bindings
+            .locals
+            .insert(0, slot::LocalSlot::Alloca(Addr::assume(alloca, arr_ty)));
 
         let arg = HirExpr::new(
             HirNodeId::new(0),
@@ -417,11 +431,11 @@ mod tests {
         );
         let result = array_arg_pointer(&mut cg, &arg).expect("array_arg_pointer must succeed");
         assert_eq!(
-            result,
-            BasicValueEnum::PointerValue(alloca),
+            result.as_pointer(),
+            Some(alloca),
             "a Local array's own alloca must be returned verbatim"
         );
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches(" alloca ").count(),
             1,
@@ -435,17 +449,17 @@ mod tests {
     /// pointer-to-pointer.
     #[test]
     fn test_array_arg_pointer_param_slot_loads_indirect_pointer() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let ptr_ty = cg.opaque_ptr_type();
+        let ptr_ty = cg.pointer_type();
         let slot_alloca = cg
             .ir()
             .alloca_in_entry(ptr_ty, "arr_param_slot")
             .expect("alloca");
         cg.state.bindings.params.insert(
             0,
-            slot::ParamSlot::Alloca(Addr::assume(slot_alloca, ptr_ty.into())),
+            slot::ParamSlot::Alloca(Addr::assume(slot_alloca, ptr_ty)),
         );
 
         let arg = HirExpr::new(
@@ -455,8 +469,8 @@ mod tests {
             HirExprKind::Param(ParamId::new(0)),
         );
         let result = array_arg_pointer(&mut cg, &arg).expect("array_arg_pointer must succeed");
-        assert!(matches!(result, BasicValueEnum::PointerValue(_)));
-        let ir = cg.mcg.module.print_to_string().to_string();
+        assert!(result.as_pointer().is_some());
+        let ir = cg.mcg.module.ir_text();
         assert!(
             ir.contains(&format!(
                 "{} = load ptr, ptr",
@@ -472,7 +486,7 @@ mod tests {
     /// that cached spill rather than allocate + store again.
     #[test]
     fn test_array_arg_pointer_computed_temp_spills_once_and_reuses_cache() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
 
@@ -488,7 +502,7 @@ mod tests {
             first, second,
             "a repeated call for the same node id must return the same cached pointer"
         );
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert_eq!(
             ir.matches(" alloca ").count(),
             1,
@@ -501,11 +515,11 @@ mod tests {
     /// order — the convention every method-call emission site relies on.
     #[test]
     fn test_lower_args_prepended_places_receiver_first_then_args_in_order() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let i32_ty = cg.context.i32_type();
-        let receiver = BasicValueEnum::IntValue(i32_ty.const_int(11, false));
+        let i32_ty = cg.types().int(IntBits::B32);
+        let receiver = Value::from(i32_ty.const_bits(11, SignFill::Zeroed));
         let args = vec![
             HirExpr::new(
                 HirNodeId::new(1),
@@ -527,12 +541,16 @@ mod tests {
             3,
             "receiver + 2 args must yield 3 metadata slots"
         );
-        let extract = |m: BasicMetadataValueEnum| match m {
-            BasicMetadataValueEnum::IntValue(i) => i.get_zero_extended_constant(),
-            _ => None,
-        };
-        assert_eq!(extract(out[0]), Some(11), "slot 0 must be the receiver");
-        assert_eq!(extract(out[1]), Some(22), "slot 1 must be the first arg");
-        assert_eq!(extract(out[2]), Some(33), "slot 2 must be the second arg");
+        assert_eq!(out.const_int_at(0), Some(11), "slot 0 must be the receiver");
+        assert_eq!(
+            out.const_int_at(1),
+            Some(22),
+            "slot 1 must be the first arg"
+        );
+        assert_eq!(
+            out.const_int_at(2),
+            Some(33),
+            "slot 2 must be the second arg"
+        );
     }
 }

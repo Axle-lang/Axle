@@ -5,10 +5,12 @@
 //! lattice `meet` for branch joins, and the `seed_params` helper
 //! that produces the entry state from a function's parameter list.
 
-use crate::error::SemanticError;
+use std::collections::{HashMap, HashSet};
+
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
-use std::collections::{HashMap, HashSet};
+
+use crate::error::SemanticError;
 
 /// Typed key for the binding state map.
 /// `BindingKey::{Local, Param}` carries the binding's id and kind
@@ -252,8 +254,9 @@ pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::SourceSpan;
+
+    use super::*;
 
     fn at(start: u32) -> Span {
         Span::new(start, start + 1)

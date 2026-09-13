@@ -31,10 +31,11 @@ pub mod doc;
 pub mod error;
 pub mod lower;
 
-pub use config::{FmtConfig, FmtOverrides};
-pub use error::FmtError;
+use std::collections::HashMap;
 
 use comments::Trivia;
+pub use config::{FmtConfig, FmtOverrides};
+pub use error::FmtError;
 use lower::{lower_program, LowerCtx};
 
 /// Format `source` under `cfg`.
@@ -58,7 +59,9 @@ pub fn format_source(source: &str, cfg: &FmtConfig) -> Result<String, Vec<FmtErr
         cfg,
         src: source,
         trivia: Trivia::scan(source),
-        field_align: std::collections::HashMap::new(),
+        field_align: HashMap::new(),
+        indent_cols: 0,
+        in_interpolation: false,
     };
     let document = lower_program(&mut cx, &program);
     Ok(doc::layout(&document, cfg))

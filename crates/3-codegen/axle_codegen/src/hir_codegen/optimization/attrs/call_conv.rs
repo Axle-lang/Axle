@@ -1,15 +1,15 @@
 //! LLVM calling-convention policy — `fastcc` on internal, non
 //! address-taken free functions.
 //!
-//! Entry: a resolved `FunctionValue` (definition) or `CallSiteValue`
-//! (direct call) plus the callee's [`HirFunction`]. Exit: the LLVM
-//! `fastcc` convention stamped on it when eligible, else the default
-//! `ccc` left untouched.
+//! Entry: the callee's [`HirFunction`], plus the `CallSite` for a direct
+//! call. Exit: the declaration's convention as a plan value
+//! ([`decl_conv`]), or `fastcc` stamped on the call site when eligible, the
+//! default `ccc` left untouched otherwise.
 //!
 //! **Symmetry is the whole point.** A calling-convention mismatch
 //! between a function's definition and any of its call sites is
-//! undefined behaviour, so `fastcc` is applied to the declaration
-//! ([`apply_to_decl`], `functions/declare.rs`) AND every direct call
+//! undefined behaviour, so `fastcc` reaches the declaration
+//! ([`decl_conv`], `functions/declare.rs`) AND every direct call
 //! site ([`apply_to_call_site`], `expr/calls.rs`) through the single
 //! predicate [`is_fastcc_eligible`] — never one without the other.
 //!
@@ -25,12 +25,14 @@
 //! function that is not address-taken is reached *only* through
 //! `expr/calls.rs`, so its decl↔call convention stays symmetric.
 
-use crate::hir_codegen::{read, ProgramCodegen};
-use crate::units::BodyRole;
-use axle_codegen_kernel::{set_call_conv, set_call_site_conv};
 use axle_common::abi::LLVM_CALLCONV_FAST;
 use axle_hir::{FunctionId, HirFunction, HirFunctionKind};
-use inkwell::values::{CallSiteValue, FunctionValue};
+
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::ir::CallSite;
+
+use crate::hir_codegen::{read, ProgramCodegen};
+use crate::units::BodyRole;
 
 /// `true` when `f` may carry the LLVM `fastcc` convention: an
 /// `Internal`-linkage, non-address-taken free function that is neither
@@ -62,29 +64,29 @@ fn has_internal_linkage(cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> bool {
         || cg.opts.unit.bodies.role(f.id.index()) == BodyRole::Replicated
 }
 
-/// Stamp `fastcc` on an eligible function *definition*. No-op otherwise
-/// (the LLVM default `ccc` is left in place).
-pub(in crate::hir_codegen) fn apply_to_decl<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    llvm_fn: FunctionValue<'ctx>,
+/// The calling convention an eligible function *definition* earns, or `None`
+/// for the LLVM default `ccc`.
+///
+/// Answered rather than attached, so it travels on the declaration's one
+/// attribute plan instead of landing through a second door.
+pub(in crate::hir_codegen) fn decl_conv(
+    cg: &ProgramCodegen<'_, '_>,
     f: &HirFunction,
-) {
-    if is_fastcc_eligible(cg, f) {
-        set_call_conv(llvm_fn, LLVM_CALLCONV_FAST);
-    }
+) -> Option<u32> {
+    is_fastcc_eligible(cg, f).then_some(LLVM_CALLCONV_FAST)
 }
 
 /// Stamp `fastcc` on a *direct call site* whose resolved callee is
-/// eligible — the mirror of [`apply_to_decl`]. No-op when the callee is
+/// eligible — the mirror of [`decl_conv`]. No-op when the callee is
 /// unknown or ineligible, keeping the call `ccc`.
 pub(in crate::hir_codegen) fn apply_to_call_site<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    site: CallSiteValue<'ctx>,
+    site: CallSite<'ctx>,
     callee: FunctionId,
 ) {
     if let Some(f) = read::function::definition(cg, callee) {
         if is_fastcc_eligible(cg, f) {
-            set_call_site_conv(site, LLVM_CALLCONV_FAST);
+            annotate::set_call_site_conv(site, LLVM_CALLCONV_FAST);
         }
     }
 }

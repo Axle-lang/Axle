@@ -1,86 +1,93 @@
-//! [`FnBuilder`] SIMD vector ops — lane-wise compares and element access.
+//! SIMD lane access, and the lane-wise compares.
 //!
-//! Fourth `impl` block for [`super::FnBuilder`]. inkwell's `build_int_compare`
-//! / `build_float_compare` are generic over the math-value trait and yield a
-//! `<N x i1>` vector for vector operands; these wrappers pin the vector case to
-//! concrete `VectorValue` so the auto-vectorize / SIMD-builtin paths get the
-//! same guarded surface as the scalar `int_compare` / `float_compare`. Being a
-//! descendant module of the struct's, it reaches the private `builder` field.
+//! The arithmetic is not here: `add` on lanes is the same door `add` on a
+//! scalar takes ([`super::arith`]), generic over
+//! [`IntOperand`](super::IntOperand) so one opcode table serves both. A
+//! comparison cannot be, because the two answer different things — a scalar
+//! compare is a [`Cond`], one truth a branch may test, and a lane-wise one is
+//! a mask with an `i1` per lane that no branch accepts. Two doors say that;
+//! one generic door would have to hide it behind an associated type nobody
+//! reads.
+//!
+//! The rest is what has no scalar counterpart at all: writing a lane, reading
+//! one, and permuting two bundles into a third.
 
-use inkwell::values::{BasicValue, BasicValueEnum, IntValue, VectorValue};
-use inkwell::{FloatPredicate, IntPredicate};
+use super::sealed::Wraps;
+use super::{FloatCmp, FnBuilder, Int, IntCmp, IrResult, Value, Vector};
 
-use super::{FnBuilder, IrResult};
-
-impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
-    /// Lane-wise integer compare `lhs <op> rhs` → `<N x i1>`.
+impl<'ctx> FnBuilder<'ctx, '_> {
+    /// Lane-wise integer compare — one `i1` per lane.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_int_compare(
         &self,
-        op: IntPredicate,
-        lhs: VectorValue<'ctx>,
-        rhs: VectorValue<'ctx>,
+        cmp: IntCmp,
+        lhs: Vector<'ctx>,
+        rhs: Vector<'ctx>,
         name: &str,
-    ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self.builder.build_int_compare(op, lhs, rhs, name)?)
+    ) -> IrResult<Vector<'ctx>> {
+        self.emit(|b| b.build_int_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
-    /// Lane-wise float compare `lhs <op> rhs` → `<N x i1>`.
+    /// Lane-wise floating-point compare — one `i1` per lane.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_float_compare(
         &self,
-        op: FloatPredicate,
-        lhs: VectorValue<'ctx>,
-        rhs: VectorValue<'ctx>,
+        cmp: FloatCmp,
+        lhs: Vector<'ctx>,
+        rhs: Vector<'ctx>,
         name: &str,
-    ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self.builder.build_float_compare(op, lhs, rhs, name)?)
+    ) -> IrResult<Vector<'ctx>> {
+        self.emit(|b| b.build_float_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
-    /// Insert `element` at lane `index` of `vector` (`insertelement`).
+    /// `vector` with `element` written into lane `index` (`insertelement`).
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
-    pub fn insert_element<V: BasicValue<'ctx>>(
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    pub fn insert_element(
         &self,
-        vector: VectorValue<'ctx>,
-        element: V,
-        index: IntValue<'ctx>,
+        vector: Vector<'ctx>,
+        element: impl Into<Value<'ctx>>,
+        index: Int<'ctx>,
         name: &str,
-    ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self
-            .builder
-            .build_insert_element(vector, element, index, name)?)
+    ) -> IrResult<Vector<'ctx>> {
+        self.emit(|b| {
+            b.build_insert_element(vector.llvm(), element.into().llvm(), index.llvm(), name)
+        })
     }
 
-    /// Extract lane `index` of `vector` (`extractelement`).
+    /// Lane `index` of `vector` (`extractelement`).
+    ///
+    /// Answers un-narrowed: what a lane holds is the bundle's element type,
+    /// which the caller named when it built the bundle and this cannot restate.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn extract_element(
         &self,
-        vector: VectorValue<'ctx>,
-        index: IntValue<'ctx>,
+        vector: Vector<'ctx>,
+        index: Int<'ctx>,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
-        Ok(self.builder.build_extract_element(vector, index, name)?)
+    ) -> IrResult<Value<'ctx>> {
+        self.emit(|b| b.build_extract_element(vector.llvm(), index.llvm(), name))
     }
 
-    /// `shufflevector left, right, mask`.
+    /// `shufflevector left, right, mask` — one bundle whose lanes are picked
+    /// out of two by the constant `mask`.
     ///
     /// # Errors
-    /// Propagates an inkwell [`BuilderError`].
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn shuffle_vector(
         &self,
-        left: VectorValue<'ctx>,
-        right: VectorValue<'ctx>,
-        mask: VectorValue<'ctx>,
+        left: Vector<'ctx>,
+        right: Vector<'ctx>,
+        mask: Vector<'ctx>,
         name: &str,
-    ) -> IrResult<VectorValue<'ctx>> {
-        Ok(self.builder.build_shuffle_vector(left, right, mask, name)?)
+    ) -> IrResult<Vector<'ctx>> {
+        self.emit(|b| b.build_shuffle_vector(left.llvm(), right.llvm(), mask.llvm(), name))
     }
 }

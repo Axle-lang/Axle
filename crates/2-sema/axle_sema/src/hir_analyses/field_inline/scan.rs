@@ -9,13 +9,16 @@
 //! through* and may not be *materialised*, and every arm below either sets
 //! that bit or answers to it.
 
-use super::FieldRef;
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
-    HirProgram, HirTypeDef, TypeId,
+    visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind,
+    HirLValue, HirProgram, HirStmtKind, HirTypeDef, TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::FieldRef;
 
 /// What the walk concluded: the fields given a fresh child, and the fields
 /// handed to somebody. Returned together because the decision needs both and
@@ -90,7 +93,7 @@ impl UseScan<'_> {
     /// Visit an expression that is only ever reached *through* — a field
     /// access's receiver. Nothing here materialises the inner value.
     fn reach_through(&mut self, expr: &HirExpr) {
-        let saved = std::mem::replace(&mut self.in_receiver, true);
+        let saved = mem::replace(&mut self.in_receiver, true);
         self.visit_expr(expr);
         self.in_receiver = saved;
     }
@@ -98,7 +101,7 @@ impl UseScan<'_> {
     /// Visit an expression whose value is consumed by something that may keep
     /// it.
     fn as_value(&mut self, expr: &HirExpr) {
-        let saved = std::mem::replace(&mut self.in_receiver, false);
+        let saved = mem::replace(&mut self.in_receiver, false);
         self.visit_expr(expr);
         self.in_receiver = saved;
     }
@@ -275,7 +278,7 @@ impl HirVisit for UseScan<'_> {
             }
             // Every other form consumes its operands as values.
             _ => {
-                let saved = std::mem::replace(&mut self.in_receiver, false);
+                let saved = mem::replace(&mut self.in_receiver, false);
                 walk_hir_expr(self, expr);
                 self.in_receiver = saved;
             }
@@ -296,8 +299,8 @@ impl HirVisit for UseScan<'_> {
         // every class-typed child, which is the majority of what a container
         // owns.
         let released = match &stmt.kind {
-            axle_hir::HirStmtKind::Free(expr) => Some(expr),
-            axle_hir::HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
+            HirStmtKind::Free(expr) => Some(expr),
+            HirStmtKind::DropOwnedObject { ptr, .. } => Some(ptr),
             _ => None,
         };
         if let Some(expr) = released {
@@ -306,7 +309,7 @@ impl HirVisit for UseScan<'_> {
                 return;
             }
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
@@ -324,7 +327,7 @@ impl HirVisit for UseScan<'_> {
             self.reach_through(receiver);
             return;
         }
-        let saved = std::mem::replace(&mut self.in_receiver, false);
+        let saved = mem::replace(&mut self.in_receiver, false);
         walk_hir_lvalue(self, lvalue);
         self.in_receiver = saved;
     }

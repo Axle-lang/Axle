@@ -3,13 +3,18 @@
 //! `HirProgram` via `compile_hir_to_module` and inspects the
 //! produced LLVM IR for the expected op shape.
 
-use crate::hir_codegen::compile_hir_to_module;
-use crate::hir_codegen::test_support::fn_from_stmts as fn_with;
+use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, CmpOp, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
+    ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind, HirLenSource, HirNodeId,
+    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, ParamAbiAttrs,
+    ParamId, ScalarSignedness, SlotClass, UnaryOp,
 };
-use inkwell::context::Context;
+
+use axle_codegen_kernel::ir::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts as fn_with;
 
 fn int_lit(v: i128) -> HirExpr {
     HirExpr::new(
@@ -22,14 +27,14 @@ fn int_lit(v: i128) -> HirExpr {
 
 #[test]
 fn arith_add_compiles() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let add = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(int_lit(2)),
             rhs: Box::new(int_lit(3)),
@@ -45,13 +50,13 @@ fn arith_add_compiles() {
 
 #[test]
 fn cmp_less_than_compiles() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let cmp = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Less,
             lhs: Box::new(int_lit(1)),
             rhs: Box::new(int_lit(2)),
@@ -67,14 +72,14 @@ fn cmp_less_than_compiles() {
 
 #[test]
 fn bit_xor_compiles() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let xor = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
             signedness: Default::default(),
-            op: axle_hir::BitOp::Xor,
+            op: BitOp::Xor,
             lhs: Box::new(int_lit(0xff)),
             rhs: Box::new(int_lit(0x0f)),
         }),
@@ -93,7 +98,7 @@ fn bit_xor_compiles() {
 #[test]
 fn arith_i32_plus_i64_sign_extends_lhs() {
     use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -112,7 +117,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         HirType::I64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -125,10 +130,10 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -136,7 +141,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("sext"),
         "expected sext on i32 operand; IR was:\n{}",
@@ -150,8 +155,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
 /// folder's reach.
 #[test]
 fn arith_int_plus_float_converts_int_to_float() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -170,7 +174,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         HirType::F64,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -183,10 +187,10 @@ fn arith_int_plus_float_converts_int_to_float() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -194,7 +198,7 @@ fn arith_int_plus_float_converts_int_to_float() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("sitofp"),
         "expected sitofp on the i32 operand; IR was:\n{}",
@@ -212,13 +216,13 @@ fn arith_int_plus_float_converts_int_to_float() {
 /// `bool[i]` peephole does not fire) and produces verifiable IR.
 #[test]
 fn unary_logical_not_bool_compiles() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let not = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::LogicalNot,
+            op: UnaryOp::LogicalNot,
             operand: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
@@ -242,7 +246,7 @@ fn unary_logical_not_bool_compiles() {
 #[test]
 fn unary_logical_not_over_bool_index_verifies() {
     use axle_hir::{ArraySize, HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(4),
@@ -260,9 +264,9 @@ fn unary_logical_not_over_bool_index_verifies() {
                 HirExprKind::Param(ParamId::new(0)),
             )),
             idx: Box::new(int_lit(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::Elided,
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::Elided,
+            len_source: HirLenSource::Unknown,
         }),
     );
     let not = HirExpr::new(
@@ -270,7 +274,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::LogicalNot,
+            op: UnaryOp::LogicalNot,
             operand: Box::new(index),
         }),
     );
@@ -280,10 +284,10 @@ fn unary_logical_not_over_bool_index_verifies() {
         id: ParamId::new(0),
         name: "arr".into(),
         ty: arr_ty,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -298,8 +302,7 @@ fn unary_logical_not_over_bool_index_verifies() {
 /// the emitted IR. Drives the shift-flavour tests.
 #[cfg(test)]
 fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
             HirNodeId::new(0),
@@ -333,7 +336,7 @@ fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    m.print_to_string().to_string()
+    m.ir_text()
 }
 
 /// `a >>> b` (logical) must lower to LLVM `lshr` (zero-fill), never the
@@ -341,7 +344,7 @@ fn shift_over_two_params_ir(op: axle_hir::BitOp) -> String {
 /// with `>>>` fold to a funnel shift.
 #[test]
 fn bit_ushr_lowers_to_lshr() {
-    let ir = shift_over_two_params_ir(axle_hir::BitOp::Ushr);
+    let ir = shift_over_two_params_ir(BitOp::Ushr);
     assert!(
         ir.contains("lshr"),
         "`>>>` must lower to lshr — IR was:\n{}",
@@ -358,7 +361,7 @@ fn bit_ushr_lowers_to_lshr() {
 /// behaviour is unchanged by the addition of `>>>`.
 #[test]
 fn bit_shr_lowers_to_ashr() {
-    let ir = shift_over_two_params_ir(axle_hir::BitOp::Shr);
+    let ir = shift_over_two_params_ir(BitOp::Shr);
     assert!(
         ir.contains("ashr"),
         "`>>` must lower to ashr — IR was:\n{}",
@@ -373,13 +376,13 @@ fn bit_shr_lowers_to_ashr() {
 
 #[test]
 fn unary_neg_compiles() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let neg = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I32,
         HirExprKind::Unary(axle_hir::HirUnaryExpr {
-            op: axle_hir::UnaryOp::Neg,
+            op: UnaryOp::Neg,
             operand: Box::new(int_lit(5)),
         }),
     );
@@ -395,8 +398,7 @@ fn unary_neg_compiles() {
 /// emitted IR. Used by the division-guard tests.
 #[cfg(test)]
 fn binop_over_two_params_ir(op: ArithOp) -> String {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
             HirNodeId::new(0),
@@ -411,7 +413,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -432,7 +434,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    m.print_to_string().to_string()
+    m.ir_text()
 }
 
 /// A non-constant `a / b` must emit the signed-div UB guard: both the
@@ -457,8 +459,7 @@ fn arith_div_emits_signed_guard() {
 /// neither UB shape can fire, so `is_const_signed_div_safe` skips it.
 #[test]
 fn arith_div_const_divisor_elides_guard() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -471,7 +472,7 @@ fn arith_div_const_divisor_elides_guard() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(7)),
@@ -490,7 +491,7 @@ fn arith_div_const_divisor_elides_guard() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         !ir.contains("sdiv.guard"),
         "a constant non-zero divisor must elide the signed-div guard — IR was:\n{}",
@@ -509,8 +510,7 @@ fn arith_div_const_divisor_elides_guard() {
 /// wrongly abort valid unsigned operands like `255 / 255`.
 #[test]
 fn arith_vector_unsigned_div_guards_zero_only() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     // The lane type is what makes the vector unsigned — there is no separate
     // flag to set, and `U32` is the whole of the claim.
     let vec_ty = HirType::Vec {
@@ -531,7 +531,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
         vec_ty.clone(),
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Div,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -552,7 +552,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("vdiv.guard.rzero"),
         "unsigned vector div must guard the zero divisor lane — IR was:\n{}",
@@ -574,8 +574,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
 /// `cmp_pointers` fast path), not detour through the numeric coercion.
 #[test]
 fn cmp_pointer_eq_uses_icmp() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ptr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let lhs = HirExpr::new(
         HirNodeId::new(0),
@@ -594,7 +593,7 @@ fn cmp_pointer_eq_uses_icmp() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(lhs),
             rhs: Box::new(null),
@@ -613,7 +612,7 @@ fn cmp_pointer_eq_uses_icmp() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("icmp eq ptr"),
         "pointer == null must lower to `icmp eq ptr` — IR was:\n{}",
@@ -625,8 +624,7 @@ fn cmp_pointer_eq_uses_icmp() {
 /// content-equality call, not a pointer `icmp`.
 #[test]
 fn cmp_string_eq_calls_string_equals() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
             HirNodeId::new(0),
@@ -640,7 +638,7 @@ fn cmp_string_eq_calls_string_equals() {
         Span::dummy(),
         HirType::Bool,
         HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: CmpOp::Eq,
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
@@ -661,7 +659,7 @@ fn cmp_string_eq_calls_string_equals() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("stringEquals"),
         "string == string must call __stringEquals — IR was:\n{}",
@@ -680,8 +678,7 @@ fn cmp_string_eq_calls_string_equals() {
 /// `build_int_add` two different widths (a bitcode-reader reject).
 #[test]
 fn arith_char_add_compiles_as_i32() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -702,7 +699,7 @@ fn arith_char_add_compiles_as_i32() {
         HirType::Char,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
@@ -721,7 +718,7 @@ fn arith_char_add_compiles_as_i32() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("add i32"),
         "char arith must reconcile to a well-typed `add i32` — IR was:\n{}",
@@ -733,8 +730,7 @@ fn arith_char_add_compiles_as_i32() {
 /// emitted IR. A parameter rather than a literal on the shifted side so LLVM's
 /// constant folder cannot collapse the shift and hide which one was emitted.
 fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -753,7 +749,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         ty.clone(),
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
             signedness,
-            op: axle_hir::BitOp::Shr,
+            op: BitOp::Shr,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
         }),
@@ -764,10 +760,10 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         id: ParamId::new(0),
         name: "a".into(),
         ty,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -775,7 +771,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    m.print_to_string().to_string()
+    m.ir_text()
 }
 
 /// Regression: `>>` picked its instruction from the **operator** — `Shr` meant
@@ -788,7 +784,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
 /// this goes red.
 #[test]
 fn test_shift_right_unsigned_emits_lshr_not_ashr() {
-    let ir = shift_right_ir(HirType::U32, axle_hir::ScalarSignedness::Unsigned);
+    let ir = shift_right_ir(HirType::U32, ScalarSignedness::Unsigned);
     assert!(
         ir.contains("lshr"),
         "an unsigned `>>` must shift in zeros; IR was:\n{ir}"
@@ -804,7 +800,7 @@ fn test_shift_right_unsigned_emits_lshr_not_ashr() {
 /// would pass the test above and silently break every signed shift.
 #[test]
 fn test_shift_right_signed_stays_ashr() {
-    let ir = shift_right_ir(HirType::I32, axle_hir::ScalarSignedness::Signed);
+    let ir = shift_right_ir(HirType::I32, ScalarSignedness::Signed);
     assert!(
         ir.contains("ashr"),
         "a signed `>>` must preserve the sign; IR was:\n{ir}"
@@ -822,8 +818,7 @@ fn test_shift_right_signed_stays_ashr() {
 /// value.
 #[test]
 fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let lhs = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -835,8 +830,8 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         Span::dummy(),
         HirType::I32,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: axle_hir::ScalarSignedness::Signed,
-            op: axle_hir::BitOp::Ushr,
+            signedness: ScalarSignedness::Signed,
+            op: BitOp::Ushr,
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(1)),
         }),
@@ -847,10 +842,10 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::I32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -858,7 +853,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("lshr") && !ir.contains("ashr"),
         "`>>>` is logical whatever the operand's signedness; IR was:\n{ir}"
@@ -872,8 +867,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
 /// The narrow operand is a parameter so the extension survives folding.
 #[test]
 fn test_bitand_widening_zero_extends_an_unsigned_operand() {
-    use axle_hir::{HirParameter, ParamId};
-    let ctx = Context::create();
+    let ctx = Context::new();
     let narrow = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -891,8 +885,8 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         Span::dummy(),
         HirType::U64,
         HirExprKind::BitBinary(axle_hir::HirBitBinary {
-            signedness: axle_hir::ScalarSignedness::Unsigned,
-            op: axle_hir::BitOp::And,
+            signedness: ScalarSignedness::Unsigned,
+            op: BitOp::And,
             lhs: Box::new(narrow),
             rhs: Box::new(wide),
         }),
@@ -903,10 +897,10 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         id: ParamId::new(0),
         name: "a".into(),
         ty: HirType::U32,
-        ownership: axle_common::OwnershipKind::Borrowed,
+        ownership: OwnershipKind::Borrowed,
         span: Span::dummy(),
-        slot_class: axle_hir::SlotClass::default(),
-        abi_attrs: axle_hir::ParamAbiAttrs::default(),
+        slot_class: SlotClass::default(),
+        abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
     });
@@ -914,7 +908,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
-    let ir = m.print_to_string().to_string();
+    let ir = m.ir_text();
     assert!(
         ir.contains("zext"),
         "an unsigned operand widens with zext; IR was:\n{ir}"

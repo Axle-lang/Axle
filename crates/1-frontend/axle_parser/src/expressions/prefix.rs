@@ -2,11 +2,14 @@
 //! atoms it delegates to (literal, identifier, unary, await, async
 //! block, struct init, array literal).
 
+use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+
+use axle_lexer::Token;
+
 use super::PREFIX_BINDING_POWER;
 use crate::error::ParseError;
+use crate::messages;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
-use axle_lexer::Token;
 
 impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
@@ -146,7 +149,7 @@ impl Parser {
             {
                 self.parse_typed_array_constructor(start)
             }
-            _ => Err(self.error(&crate::messages::unexpected_in_expression(&self.peek()))),
+            _ => Err(self.error(&messages::unexpected_in_expression(&self.peek()))),
         }
     }
 
@@ -193,7 +196,7 @@ impl Parser {
     pub(super) fn parse_async_block_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance(); // consume 'async'
         if !self.check(&Token::LBrace) {
-            return Err(self.error(crate::messages::ERR_EXPECTED_LBRACE_AFTER_ASYNC));
+            return Err(self.error(messages::ERR_EXPECTED_LBRACE_AFTER_ASYNC));
         }
         let block = self.parse_block()?;
         let span = start.merge(self.previous_span());
@@ -247,7 +250,7 @@ impl Parser {
     ) -> Result<Expression, ParseError> {
         let generic_args = self.maybe_parse_type_args()?;
         if generic_args.is_empty() {
-            return Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX));
+            return Err(self.error(messages::ERR_UNEXPECTED_POSTFIX));
         }
         self.expect(Token::ColonColon)?;
         let leaf = self.expect_identifier()?;

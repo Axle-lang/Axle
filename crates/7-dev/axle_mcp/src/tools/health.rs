@@ -14,12 +14,17 @@
 //!
 //! Entry: `doctor` / `stdlib_freshness`.
 
+use std::time::Duration;
+use std::{process, thread};
+
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+use axle_stdlib_drift::fingerprint::SourceDrift;
+
 use crate::compile::{compile_once, make_compiler};
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
-use axle_codegen::OptLevel;
-use axle_stdlib_drift::fingerprint::SourceDrift;
-use serde_json::{json, Value};
 
 /// A canonical, always-valid program used as the compiler's self-test.
 const CANARY: &str = "fn main() : void { }";
@@ -42,9 +47,9 @@ pub fn restart(_args: &Value) -> Envelope {
     // Exit *after* this call returns, so the protocol layer can serialise
     // and flush the response before stdout closes. The client sees a clean
     // disconnect and respawns the server per its launch config.
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        std::process::exit(0);
+    thread::spawn(|| {
+        thread::sleep(Duration::from_millis(400));
+        process::exit(0);
     });
     Envelope::new(
         Verdict::Pass,

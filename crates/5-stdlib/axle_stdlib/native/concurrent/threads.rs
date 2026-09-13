@@ -17,6 +17,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use axle_common::lang::exception_name;
+
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
@@ -95,7 +97,7 @@ fn __axle_stdlib_concurrent_Thread_start(_handle: i64, _err: *mut AxleException)
     // through handle-based stdlib classes (AtomicI32, channels,
     // …) — see `tests/samples/compile_pass/concurrency/`.
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "Thread.start(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads",
     );
 }
@@ -103,7 +105,7 @@ fn __axle_stdlib_concurrent_Thread_start(_handle: i64, _err: *mut AxleException)
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_join(_handle: i64, _err: *mut AxleException) -> bool {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "Thread.join(): Thread.start is not implemented — nothing to join. Use `await spawn fn()`.",
     );
     true
@@ -116,7 +118,7 @@ fn __axle_stdlib_concurrent_Thread_joinWithTimeout(
     _err: *mut AxleException,
 ) -> bool {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "Thread.joinWithTimeout(): Thread.start is not implemented — nothing to join. Use `await spawn fn()`.",
     );
     true
@@ -140,7 +142,7 @@ fn __axle_stdlib_concurrent_Thread_getId(handle: i64) -> i64 {
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_isDaemon(_handle: i64) -> bool {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "Thread.isDaemon(): no started thread (Thread.start is not implemented).",
     );
     false
@@ -149,7 +151,7 @@ fn __axle_stdlib_concurrent_Thread_isDaemon(_handle: i64) -> bool {
 #[axle_native]
 fn __axle_stdlib_concurrent_Thread_setDaemon(_handle: i64, _daemon: bool) {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "Thread.setDaemon(): no started thread (Thread.start is not implemented).",
     );
 }
@@ -177,7 +179,7 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_execute(
     // instead of silently dropping the task. Recommendation: use the
     // `spawn` / `await` built-ins plus a `channels`-based work queue.
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "ThreadPoolExecutor.execute(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads",
     );
 }
@@ -193,7 +195,7 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_waitForTermination(
     _err: *mut AxleException,
 ) -> bool {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "ThreadPoolExecutor.waitForTermination(): execute() is not implemented.",
     );
     true
@@ -206,7 +208,7 @@ fn __axle_stdlib_concurrent_ThreadPoolExecutor_waitForTerminationWithTimeout(
     _err: *mut AxleException,
 ) -> bool {
     AxleException::raise(
-        axle_common::lang::exception_name::UNSUPPORTED_OPERATION,
+        exception_name::UNSUPPORTED_OPERATION,
         "ThreadPoolExecutor.waitForTerminationWithTimeout(): execute() is not implemented.",
     );
     true
@@ -252,13 +254,13 @@ mod tests {
     /// un-started thread — confirming the type is interpreted correctly.
     #[test]
     fn test_ffi_thread_is_alive_returns_false_for_idle_thread() {
-        let h = crate::native::handles::register_locked(Thread::new("ffi-idle"));
+        let h = handles::register_locked(Thread::new("ffi-idle"));
         let alive = __axle_stdlib_concurrent_Thread_isAlive(h);
         assert!(
             !alive,
             "isAlive must be false for a thread that was never started"
         );
-        crate::native::handles::release::<Mutex<Thread>>(h);
+        handles::release::<Mutex<Thread>>(h);
     }
 
     /// `Thread_getName` reads through `with_string::<Mutex<Thread>>`. Both
@@ -267,9 +269,9 @@ mod tests {
     /// the round-trip through the FFI accessor.
     #[test]
     fn test_ffi_thread_get_name_returns_recorded_name() {
-        let h = crate::native::handles::register_locked(Thread::new("my-thread"));
+        let h = handles::register_locked(Thread::new("my-thread"));
         let name = __axle_stdlib_concurrent_Thread_getName(h);
         assert_eq!(name.as_str(), "my-thread");
-        crate::native::handles::release::<Mutex<Thread>>(h);
+        handles::release::<Mutex<Thread>>(h);
     }
 }

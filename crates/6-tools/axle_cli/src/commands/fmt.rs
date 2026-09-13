@@ -6,12 +6,14 @@
 //! the result is either written back (default) or compared (`--check`).
 //! A file that fails to lex / parse is reported and never rewritten.
 
+use std::fs;
 use std::path::{Path, PathBuf};
+
+use colored::*;
 
 use axle_cli::errors;
 use axle_fmt::{FmtConfig, FmtError, FmtOverrides};
 use axle_project::layout::AXLE_EXT;
-use colored::*;
 
 /// Run the formatter over `files` (or the current directory when empty).
 /// In check mode, prints the files that would change and fails if any do.
@@ -26,7 +28,7 @@ pub(crate) fn fmt_command(files: Vec<PathBuf>, check: bool) -> Result<(), String
     let mut had_error = false;
 
     for path in targets {
-        let source = match std::fs::read_to_string(&path) {
+        let source = match fs::read_to_string(&path) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!(
@@ -43,7 +45,7 @@ pub(crate) fn fmt_command(files: Vec<PathBuf>, check: bool) -> Result<(), String
             Ok(formatted) => {
                 if check {
                     changed.push(path);
-                } else if let Err(e) = std::fs::write(&path, &formatted) {
+                } else if let Err(e) = fs::write(&path, &formatted) {
                     eprintln!(
                         "{}",
                         format!("error: cannot write {}: {}", path.display(), e).red()
@@ -121,7 +123,7 @@ fn collect_targets(files: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 /// Recursively collect `.axle` files under `dir`, skipping build / VCS
 /// directories.
 fn walk_dir(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {

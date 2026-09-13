@@ -8,10 +8,13 @@
 //! what lets the exclusion list — stdlib, throwable, async frame, polymorphic,
 //! destructor-bearing — be read as one list rather than found among a walk.
 
-use super::FieldRef;
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
-use axle_sema_kernel::dataflow;
 use std::collections::{HashMap, HashSet};
+
+use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+
+use axle_sema_kernel::dataflow;
+
+use super::FieldRef;
 
 /// Every `(class, field)` whose *shape* admits inlining, mapped to the child
 /// class it would inline. Shape only — whether the program observes the field
@@ -186,9 +189,11 @@ fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{drop_cycles, FieldRef};
-    use axle_hir::TypeId;
     use std::collections::HashMap;
+
+    use axle_hir::TypeId;
+
+    use super::{drop_cycles, FieldRef};
 
     /// `(class, field) -> child` for a hand-built edge list.
     fn graph(edges: &[(u32, u32, u32)]) -> (Vec<FieldRef>, HashMap<FieldRef, TypeId>) {

@@ -18,13 +18,13 @@ use axle_hir::visitor::{
 };
 use axle_hir::{
     HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeIdAllocator,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
 };
+
+use axle_hir_facts::cfg::unwind;
 
 use crate::hir_passes::async_lowering::frame::FrameLayout;
 use crate::hir_passes::async_lowering::{synth, FRAME_PARAM};
-use axle_hir::NodeBuilder;
-use axle_hir_facts::cfg::unwind;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
 /// for the synthesised frame accesses.
@@ -288,10 +288,11 @@ pub(super) fn rewrite_unwind_cleanups(
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirFunction, HirNodeId, HirProgram, LocalId};
+
     use super::*;
     use crate::hir_passes::async_lowering::frame::build_for;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirFunction, HirNodeId, HirProgram};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -410,7 +411,7 @@ mod tests {
             name: "f".to_string(),
             is_async: true,
             locals: vec![axle_hir::HirLocal {
-                id: axle_hir::LocalId::new(0),
+                id: LocalId::new(0),
                 name: "r".to_string(),
                 ty: HirType::I32,
                 span: sp(),
@@ -449,7 +450,7 @@ mod tests {
     #[test]
     fn test_rewrite_unwind_cleanups_scopes_to_call_site_ids() {
         let (mut p, layout) = async_frame_with_one_local();
-        let local = axle_hir::LocalId::new(0);
+        let local = LocalId::new(0);
         let owned_call = HirNodeId::new(100);
         let foreign_call = HirNodeId::new(200);
         p.call_site_unwind_cleanups

@@ -12,6 +12,8 @@
 //! the ordinary case and carries no entry, so the table names exactly the
 //! types whose arrangement is a promise to something outside the program.
 
+use axle_common::layout::LayoutPolicy;
+
 /// The arrangement a type's fields are guaranteed to have.
 ///
 /// Both variants are a refusal of the packing, and they differ in what
@@ -33,10 +35,10 @@ impl LayoutRepr {
     /// between what the source declared and what the layout engine is
     /// handed, so a new repr is one arm here rather than a condition
     /// spelled out at each call site.
-    pub fn policy(self) -> axle_common::layout::LayoutPolicy {
+    pub fn policy(self) -> LayoutPolicy {
         match self {
-            Self::C => axle_common::layout::LayoutPolicy::SourceOrder,
-            Self::CPacked => axle_common::layout::LayoutPolicy::NoPadding,
+            Self::C => LayoutPolicy::SourceOrder,
+            Self::CPacked => LayoutPolicy::NoPadding,
         }
     }
 
@@ -50,8 +52,9 @@ impl LayoutRepr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::layout::LayoutPolicy;
+
+    use super::*;
 
     #[test]
     fn test_policy_c_keeps_source_order() {

@@ -18,12 +18,13 @@
 //! Codegen bounds no loop of its own (CONV-001) — it reads the bound and
 //! turns it into a ratio.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{branch_weights_node, kind_id, set_metadata};
 use axle_common::abi::llvm_md;
 use axle_hir::HirTripCount;
-use inkwell::context::Context;
-use inkwell::values::InstructionValue;
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::Instruction;
+
+use crate::error::CodegenError;
 
 /// Back-edge weight for a loop whose iteration count sema could not
 /// bound. It is a **heuristic default, not a claim**: nothing here has
@@ -37,8 +38,9 @@ use inkwell::values::InstructionValue;
 /// this one — it stamps the count, not the weight).
 const UNKNOWN_LOOP_BACKEDGE_WEIGHT: u32 = 1024;
 
-/// Per-profile branch weight pair. `(true_taken, false_taken)`
-/// matches the operand order of `build_conditional_branch`.
+/// Per-profile branch weight pair. `(true_taken, false_taken)` matches the
+/// operand order of `cond_br`, which is the order a region's `branch()` hands
+/// back — so a profile attached to a region weights the edge its labels name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BranchProfile {
     /// Post-call `axle_has_exception` poll: the throw path is
@@ -134,12 +136,12 @@ const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
-    branch_inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    branch_inst: Instruction<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, taken, not_taken)
+    stamp(md, branch_inst, taken, not_taken)
 }
 
 /// Like [`attach`] but with the (true, false) weights swapped. Used
@@ -149,34 +151,35 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
-    context: &'ctx Context,
-    branch_inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    branch_inst: Instruction<'ctx>,
     profile: BranchProfile,
 ) -> Result<(), CodegenError> {
     let (taken, not_taken) = profile.weights();
-    stamp(context, branch_inst, not_taken, taken)
+    stamp(md, branch_inst, not_taken, taken)
 }
 
 fn stamp<'ctx>(
-    context: &'ctx Context,
-    branch_inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    branch_inst: Instruction<'ctx>,
     taken: u32,
     not_taken: u32,
 ) -> Result<(), CodegenError> {
-    let weights_node = branch_weights_node(context, taken, not_taken);
-    set_metadata(
+    md.stamp_node(
         branch_inst,
-        kind_id(context, llvm_md::KIND_PROF),
-        weights_node,
+        llvm_md::KIND_PROF,
+        md.branch_weights(taken, not_taken),
     )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     use std::num::NonZeroU32;
+
+    use axle_hir::{ParamAbiAttrs, SlotClass};
+
+    use super::*;
 
     fn at_most(n: u32) -> HirTripCount {
         HirTripCount::AtMost(NonZeroU32::new(n).expect("test bounds are non-zero"))
@@ -262,13 +265,14 @@ mod tests {
     /// built on `is_null` (cold-when-true) such as `??` and `?.`.
     #[test]
     fn flipped_attachment_emits_inverse_weights_in_ir() {
-        use crate::Compiler;
         use axle_common::OwnershipKind;
         use axle_diagnostics::Span;
         use axle_hir::{
             HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram,
             HirStmt, HirStmtKind, HirType, ParamId,
         };
+
+        use crate::Compiler;
 
         let sp = Span::dummy();
         let f = HirFunction {
@@ -280,8 +284,8 @@ mod tests {
                     ty: HirType::Nullable(Box::new(HirType::String)),
                     ownership: OwnershipKind::Borrowed,
                     span: sp,
-                    slot_class: axle_hir::SlotClass::Direct,
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    slot_class: SlotClass::Direct,
+                    abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                 },
@@ -291,8 +295,8 @@ mod tests {
                     ty: HirType::String,
                     ownership: OwnershipKind::Borrowed,
                     span: sp,
-                    slot_class: axle_hir::SlotClass::Direct,
-                    abi_attrs: axle_hir::ParamAbiAttrs::default(),
+                    slot_class: SlotClass::Direct,
+                    abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
                 },

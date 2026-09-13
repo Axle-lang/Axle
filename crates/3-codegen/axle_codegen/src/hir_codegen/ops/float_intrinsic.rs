@@ -12,14 +12,17 @@
 //! Codegen reads the stamped fact off the callee — it never inspects
 //! the symbol name to pick the intrinsic (CONV-001).
 
+use axle_hir::{HirExpr, IntrinsicLowering};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::types::FloatBits;
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
-use axle_codegen_kernel::expect_float;
-use axle_hir::{HirExpr, IntrinsicLowering};
-use inkwell::types::BasicType;
-use inkwell::values::BasicValueEnum;
 
 /// Intrinsic stem for the `llvm.<stem>.f64` symbol of `kind`.
 /// Single source of truth for the `IntrinsicLowering` → LLVM stem
@@ -44,7 +47,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     kind: IntrinsicLowering,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let symbol = labels::ll_float_unary_intrinsic(intrinsic_stem(kind));
     if args.len() != 1 {
         return Err(internal_err(msg::float_intrinsic_arity(
@@ -53,14 +56,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         )));
     }
     let arg = cg.lower_expr(&args[0])?;
-    let f64_ty = cg.context.f64_type();
-    let lowered = expect_float(arg, "faithful-libm intrinsic argument is a float")?;
-    if lowered.get_type() != f64_ty {
+    let f64_ty = cg.types().float(FloatBits::B64);
+    let lowered = downcast::expect_float(arg, "faithful-libm intrinsic argument is a float")?;
+    if lowered.repr() != f64_ty {
         return Err(internal_err(msg::float_intrinsic_operand_not_f64(&symbol)));
     }
-    let fn_ty = f64_ty.fn_type(&[f64_ty.as_basic_type_enum().into()], false);
-    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg.ir().call(func, &[lowered.into()], labels::LL_NOOP)?;
+    let call_args = CallArgs::new().and(lowered);
+    let signature = call_args.fn_type(f64_ty)?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
+    let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     let basic = cg.call_basic_value(site, msg::float_intrinsic_no_value(&symbol))?;
     // `sqrt` under `@fast` gains `afn`/`nnan`/`ninf` (domain-check-free
     // approximation); the exact libm intrinsics take no useful flag, and

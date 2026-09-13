@@ -2,12 +2,13 @@
 //! `Weak` transition intrinsics. Split out of `method` to keep that
 //! file under the size cap; the `Shared::*` half stays there.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
 
 /// `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
 /// alive, else `null`. The operand is a `Weak<T>` (`HeapWeak`); the

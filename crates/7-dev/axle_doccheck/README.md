@@ -1,15 +1,21 @@
 # `axle_doccheck` — the watchdog for every written reference
 
-A written reference is a claim that rots: a page cites
-`crates/2-sema/axle_sema/src/hir_builder/passes/mod.rs:296`, the file is split,
-and the citation points at an empty line with nothing going red. This is that
-gate.
+A written reference is a claim that rots: a page cites a file and a line, the
+file is split, and the citation now points past its end with nothing going red.
+This is the gate that reads every such claim and asks whether it still lands.
 
-**Both trees and the code.** The markdown pages under `.claude/docs/` and
-`docs/`, and the **comments** of every Rust file under `crates/`. A `//!` block
-cites the same things a page does — a repository path, a `file.rs:120` line, an
-`E0xxx`, a `check_*.sh` — and retiring a gate or splitting a file leaves those
-citations behind just as surely.
+**Five roots and the code.** The markdown under `.claude/docs/`, `docs/`,
+`.claude/rules/` and `crates/` — the per-crate READMEs — plus the four
+top-level pages, and the **comments** of every Rust file under `crates/`. A
+`//!` block cites the same things a page does: a repository path, a
+`file.rs:120` line, an `E0xxx`, a script name. Retiring a gate or splitting a
+file leaves those citations behind just as surely.
+
+The last three roots are there for a reason the documentation trees do not
+need. A page inside `.claude/docs/` is cross-referenced by its siblings, so a
+drifting claim tends to contradict one of them; nothing has to agree with
+`CONVENTIONS.md`, with a crate README, or with the pages a reader consults
+before anything else.
 
 Only the comments are read: everything outside one is blanked before the checks
 run, so a gate name written as *test data* in a string literal is not a claim.
@@ -30,14 +36,14 @@ cargo run -p axle_doccheck -- --json   # for CI
 | `dead-anchor` | does `page.md#heading` exist? | the headings of the target page |
 | `dead-line-ref` | does `file.rs:120` have 120 lines? | the file's length |
 | `dead-path` | does this backticked path exist? | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | does this name exist? | `E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant` |
+| `unknown-symbol` | does this name exist? | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
 
 Plus two health readings, which **measure** without failing the run:
 
 - `--mesh` — pages unreachable from the index, orphans, dead ends, depth, and
   the hubs (where an error propagates furthest).
 - `--coverage` — how much of the compiler's enumerable entities (error codes,
-  passes, HIR variants, crates, watchdogs, stdlib modules) is named somewhere
+  passes, HIR variants, crates, scripts, stdlib modules) is named somewhere
   in `.claude/docs/`.
 
 ## The two design decisions
@@ -72,7 +78,7 @@ the list nobody dares touch, which is how a guardian dies.
 ## The guards
 
 `tests/fixtures.rs` runs each check over a tree it **must reject** and one it
-**must accept**. A gate never seen to fail is not a gate:
-`check_no_burst_builder.sh` reported OK over 68 violations for months. The
+**must accept**. A gate never seen to fail is not a gate: this repository's
+raw-builder gate reported OK over 68 violations for months. The
 fixtures are what distinguishes "this check found nothing" from "this check
 looks for nothing".

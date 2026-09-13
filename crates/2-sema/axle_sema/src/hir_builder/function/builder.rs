@@ -17,15 +17,18 @@
 //! Each `convert_*` boils down to constructing the builder with
 //! the appropriate shape and calling `.build(body)`.
 
+use std::mem;
+
+use axle_ast::declaration::Parameter;
+use axle_ast::statement::Block as AstBlock;
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId, Visibility};
+
 use super::declared::Declared;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::receiver::{self, SelfBinding};
 use crate::hir_builder::rebound::rebound_names;
 use crate::hir_builder::stmt::block;
-use axle_ast::declaration::Parameter;
-use axle_ast::statement::Block as AstBlock;
-use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId};
 
 /// Provisional kind tag carried by the builder while the implicit
 /// `self_param` id is still being allocated. `build()` resolves the
@@ -279,7 +282,7 @@ impl<'a> HirFunctionBuilder<'a> {
         // Which names this body re-binds, asked before the walk because the
         // reader — `promote_array_size` — decides a local's slot shape at its
         // declaration, and a slot is emitted, not revisable.
-        let prev_rebound = std::mem::replace(&mut ctx.fn_ctx.rebound_names, rebound_names(body));
+        let prev_rebound = mem::replace(&mut ctx.fn_ctx.rebound_names, rebound_names(body));
         let hir_body = block::convert(ctx, body);
         ctx.fn_ctx.rebound_names = prev_rebound;
         ctx.fn_ctx.current_return_type = prev_return;
@@ -337,7 +340,7 @@ impl<'a> HirFunctionBuilder<'a> {
         // Materialise the `__`-convention privacy onto the HIR now, so the
         // relational positivity / grow-precondition discharges read a stamped
         // field rather than re-parsing the name (mirrors `HirField::visibility`).
-        let visibility = axle_hir::Visibility::of_member_name(&name);
+        let visibility = Visibility::of_member_name(&name);
 
         HirFunction {
             id: FunctionId::new(0),

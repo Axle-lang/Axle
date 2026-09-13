@@ -41,15 +41,19 @@
 //! temporary, so the hoist then binds it and the `Consumes` stamp keeps that
 //! binding out of the caller's own release set — the payload is the container's.
 
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisit, HirVisitMut};
 use axle_hir::{
-    BuiltinId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder, NodeIdAllocator,
+    builtins, visitor, BuiltinId, CaptureSource, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
+    HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    NodeIdAllocator,
 };
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
-use std::collections::{HashMap, HashSet};
 
 /// Wrap every surviving-source `string` argument of a consuming container
 /// mutator in a `__string_clone`, leaving a fresh producer's buffer to be handed
@@ -61,7 +65,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // impossible rather than silent. The `BUILTINS` table is append-only and
     // compile-checked, so `None` here is unreachable; the early return exists so
     // this file needs no panic (CONV-023).
-    let Some(clone) = axle_hir::builtins::id_for(fn_name::STRING_CLONE) else {
+    let Some(clone) = builtins::id_for(fn_name::STRING_CLONE) else {
         return;
     };
     let facts = OwnershipFacts::build(program);
@@ -110,16 +114,16 @@ fn dying_string_locals(f: &HirFunction) -> HashSet<LocalId> {
             if let HirExprKind::Local(id) = expr.kind {
                 *self.0.entry(id).or_insert(0) += 1;
             }
-            axle_hir::visitor::walk_hir_expr(self, expr);
+            visitor::walk_hir_expr(self, expr);
         }
         fn visit_capture_source(&mut self, source: &axle_hir::CaptureSource) {
-            if let axle_hir::CaptureSource::Local(id) = source {
+            if let CaptureSource::Local(id) = source {
                 *self.0.entry(*id).or_insert(0) += 1;
             }
         }
     }
     let mut c = Counter(HashMap::new());
-    axle_hir::visitor::walk_hir_function(&mut c, f);
+    visitor::walk_hir_function(&mut c, f);
     let written = axle_hir::collect_local_writes(&f.body);
     f.locals
         .iter()
@@ -199,7 +203,7 @@ impl Rewriter<'_> {
     fn wrap_in_clone(&mut self, arg: &mut HirExpr) {
         let span = arg.span;
         let placeholder = self.build_expr(span, HirType::I64, HirExprKind::IntLiteral(0));
-        let inner = std::mem::replace(arg, placeholder);
+        let inner = mem::replace(arg, placeholder);
         *arg = self.build_expr(
             span,
             HirType::String,
@@ -240,7 +244,7 @@ impl HirVisitMut for Rewriter<'_> {
     /// entitled to write. Verified by relaxing the block scope, which turns the
     /// guard sample into an E0505 rather than into a crash.
     fn visit_block(&mut self, block: &mut HirBlock) {
-        let outer = std::mem::take(&mut self.handover);
+        let outer = mem::take(&mut self.handover);
         for stmt in block.stmts.iter_mut() {
             walk_hir_stmt_mut(self, stmt);
             self.register_producer_decl(stmt);

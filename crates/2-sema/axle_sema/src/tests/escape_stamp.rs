@@ -6,9 +6,10 @@
 //! sema; these compile source, so the two together say the fact is both correct
 //! and correctly read.
 
-use super::analyze_code;
 use axle_hir::visitor::{walk_hir_block, HirVisit};
-use axle_hir::{AllocEscape, HirExpr, HirExprKind, HirProgram};
+use axle_hir::{visitor, AllocEscape, HirExpr, HirExprKind, HirProgram};
+
+use super::analyze_code;
 
 /// The verdict on every allocation of the named function, in body order.
 ///
@@ -23,7 +24,7 @@ fn verdicts(program: &HirProgram, function: &str) -> Vec<AllocEscape> {
                 HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => self.0.push(a.escape),
                 _ => {}
             }
-            axle_hir::visitor::walk_hir_expr(self, expr);
+            visitor::walk_hir_expr(self, expr);
         }
     }
     let f = program

@@ -335,6 +335,7 @@ compile_error!(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spawn_latch::test_override;
 
     /// Names are prefixed so a parallel test binary cannot collide with an
     /// ordinary variable, and each test removes what it set.
@@ -344,7 +345,7 @@ mod tests {
     /// after the removal.
     #[test]
     fn test_set_then_get_round_trips_and_unset_clears() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         assert_eq!(set(NAME, "vertical"), Ok(()));
         assert!(is_set(NAME));
         assert_eq!(get(NAME).as_deref(), Some("vertical"));
@@ -358,7 +359,7 @@ mod tests {
     /// count as present, which on Windows only the last-error check tells apart.
     #[test]
     fn test_empty_value_is_present_and_reads_as_empty() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         const EMPTY: &str = "AXLE_PROCESS_ENV_TEST_EMPTY";
         assert_eq!(set(EMPTY, ""), Ok(()));
         assert!(is_set(EMPTY), "a variable set to the empty string is set");
@@ -371,7 +372,7 @@ mod tests {
     /// silently cut at it would parse as a different, shorter one.
     #[test]
     fn test_value_longer_than_the_probe_is_returned_whole() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         const LONG: &str = "AXLE_PROCESS_ENV_TEST_LONG";
         let value = "9".repeat(4096);
         assert_eq!(set(LONG, &value), Ok(()));
@@ -391,7 +392,7 @@ mod tests {
     /// the string at it — which would write a *different* variable.
     #[test]
     fn test_embedded_nul_is_refused_on_both_sides() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         assert_eq!(set("AXLE\0SPLIT", "x"), Err(WriteRefused::EmbeddedNul));
         assert_eq!(set(NAME, "va\0lue"), Err(WriteRefused::EmbeddedNul));
         assert_eq!(unset("AXLE\0SPLIT"), Err(WriteRefused::EmbeddedNul));
@@ -403,7 +404,7 @@ mod tests {
     #[test]
     fn test_write_is_refused_once_a_thread_exists() {
         const GUARDED: &str = "AXLE_PROCESS_ENV_TEST_LATCHED";
-        let _forced = crate::spawn_latch::test_override::force(true);
+        let _forced = test_override::force(true);
         assert_eq!(set(GUARDED, "x"), Err(WriteRefused::ThreadsExist));
         assert_eq!(unset(GUARDED), Err(WriteRefused::ThreadsExist));
         assert!(

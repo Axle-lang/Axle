@@ -7,10 +7,12 @@
 //! disqualify a bound and admits everything else, so every shape must be
 //! classified explicitly.
 
-use super::keys::{is_mutated, place_key, ArrayKey};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind};
-use std::collections::HashSet;
+
+use super::keys::{is_mutated, place_key, ArrayKey};
 
 /// Whether the loop bound is safe to precheck once at entry: it references no
 /// place the body reassigns, reads no memory whose per-iteration mutation the
@@ -146,9 +148,10 @@ impl HirVisit for BoundInvariance<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, IncDecOp, LocalId};
+    use axle_hir::{HirLValue, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId};
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -201,7 +204,7 @@ mod tests {
                 idx: Box::new(int(0)),
                 idx_signedness: Default::default(),
                 check: Default::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         );
         // Empty `mutated`: the element store is invisible to it, which is
@@ -233,7 +236,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(2)),
+                target: HirLValue::Local(LocalId::new(2)),
                 op: IncDecOp::PostInc,
             }),
         );
@@ -248,7 +251,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(2)),
+                target: HirLValue::Local(LocalId::new(2)),
                 value: Box::new(int(1)),
             }),
         );

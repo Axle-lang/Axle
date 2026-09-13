@@ -1,6 +1,8 @@
 //! The exactly-once discipline, exercised operation by operation and over
 //! every ordering of the operations that can disagree.
 
+use std::collections::BTreeSet;
+
 use super::super::backing::BackingId;
 use super::*;
 
@@ -314,7 +316,7 @@ fn prop_one_backing_never_carries_two_releases_under_any_operation_order() {
                 }
             }
         }
-        let mut per_backing: std::collections::BTreeSet<usize> = Default::default();
+        let mut per_backing: BTreeSet<usize> = Default::default();
         for (name, _) in l.claims() {
             let b = l.backing_of(name).expect("a filed name is interned");
             assert!(
@@ -529,7 +531,7 @@ fn prop_a_reassignment_never_leaves_a_backing_with_two_releases() {
                 }
             }
         }
-        let mut per_backing: std::collections::BTreeSet<usize> = Default::default();
+        let mut per_backing: BTreeSet<usize> = Default::default();
         for (name, _) in l.claims() {
             let b = l.backing_of(name).expect("a filed name is interned");
             assert!(
@@ -845,7 +847,7 @@ fn prop_a_reassignment_against_a_by_hand_release_never_files_twice() {
                 }
             }
         }
-        let mut per_backing: std::collections::BTreeSet<usize> = Default::default();
+        let mut per_backing: BTreeSet<usize> = Default::default();
         for (name, _) in l.claims() {
             let b = l.backing_of(name).expect("a filed name is interned");
             assert!(

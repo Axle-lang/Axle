@@ -17,11 +17,14 @@
 //!   directly.
 
 mod signatures;
-use crate::hir_builder::module_key::ModuleKey;
-use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
+use std::collections::HashMap;
+
 pub(crate) use signatures::resolve_user_type_in;
 pub(crate) use signatures::{NamingCache, SignatureTable};
-use std::collections::HashMap;
+
+use axle_hir::{FunctionId, GlobalId, HirType, MethodId, TypeId};
+
+use crate::hir_builder::module_key::ModuleKey;
 
 /// The three facts that answer who may see a field, together and `Copy`.
 ///

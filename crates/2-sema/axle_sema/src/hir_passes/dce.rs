@@ -25,14 +25,18 @@
 //! pass to fixed point — see [`prune_to_fixpoint`] for the round
 //! budget and which way exhausting it runs.
 
+use std::collections::HashSet;
+
 use axle_common::limits;
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_block_mut, walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit,
     HirVisitMut,
 };
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+};
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
-use std::collections::HashSet;
 
 pub(super) fn run(program: &mut HirProgram) {
     let mut pruner = DcePruner;
@@ -130,7 +134,7 @@ impl HirVisit for LocalReadCollector {
         // A closure captures its source binding by reading it in the
         // creating frame — the captured local must stay live, or dropping
         // its `VariableDecl` here leaves codegen with an unbound capture.
-        if let axle_hir::CaptureSource::Local(id) = source {
+        if let CaptureSource::Local(id) = source {
             self.0.insert(id.0);
         }
     }
@@ -146,10 +150,11 @@ impl HirVisit for LocalReadCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirAssignExpr, HirFunction, HirNodeId, HirType, HirVariableDecl, LocalId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

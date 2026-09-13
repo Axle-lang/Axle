@@ -60,10 +60,12 @@
 
 mod walk;
 
-use self::walk::ParamCaptureWalk;
+use std::collections::HashSet;
+
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirCallTarget, HirExpr, HirExprKind};
-use std::collections::HashSet;
+
+use self::walk::ParamCaptureWalk;
 
 /// Whether handing a parameter to argument slot `i` of `target` is a
 /// **read-through** rather than a capture.
@@ -190,12 +192,15 @@ pub fn captured_params_policy(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr, HirIndexExpr,
-        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, ParamId, TypeId,
+        CastKind, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirIndexExpr, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, LocalId,
+        ParamId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -263,7 +268,7 @@ mod tests {
         ex(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(inner),
             to: ptr_ty(),
-            kind: axle_hir::CastKind::Reinterpret,
+            kind: CastKind::Reinterpret,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }))
@@ -273,11 +278,11 @@ mod tests {
     fn decl(id: u32, init: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
-                local: axle_hir::LocalId::new(id),
+                local: LocalId::new(id),
                 name: format!("l{id}"),
                 ty: ptr_ty(),
                 init: Some(init),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )

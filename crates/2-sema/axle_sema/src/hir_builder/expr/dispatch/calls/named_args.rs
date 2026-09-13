@@ -38,10 +38,11 @@
 //! and the general expression lowering refuses it (E0745) — a label is never
 //! silently ignored.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// One argument's label, or `None` where it was written positionally.
 pub(crate) type Label = Option<(String, Span)>;

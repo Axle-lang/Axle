@@ -4,7 +4,9 @@
 //! dispatch builder stays focused on the state machine itself.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
+use axle_hir::{
+    visitor, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind,
+};
 
 /// A bare `return;` node. The suspend yield, the re-entry guard's early
 /// yield, the machine's fall-off terminator, and the dispatch fallback
@@ -81,7 +83,7 @@ pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
             if matches!(e.kind, HirExprKind::Await(_)) {
                 self.0 = true;
             }
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
     let mut f = Finder(false);
@@ -91,11 +93,12 @@ pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         AwaitRuntime, FunctionId, HirAwait, HirCallExpr, HirCallTarget, HirNodeId, HirType, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

@@ -1,5 +1,8 @@
-use crate::token::Token;
+use std::iter::Peekable;
+
 use logos::Lexer;
+
+use crate::token::Token;
 
 // === Constants ===
 const PREFIX_LEN: usize = 2; // Length of 0x, 0b, 0o prefixes
@@ -195,7 +198,7 @@ fn unescape_char(s: &str) -> char {
 /// Parse `\u{XXXXXX}` unicode escape sequence.
 /// Consumes characters from the iterator until `}` is found.
 /// Returns the resulting unicode character, or `'?'` if invalid.
-fn parse_unicode_escape<I>(chars: &mut std::iter::Peekable<I>) -> char
+fn parse_unicode_escape<I>(chars: &mut Peekable<I>) -> char
 where
     I: Iterator<Item = char>,
 {

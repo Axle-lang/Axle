@@ -11,6 +11,7 @@
 //! computed once per node rather than per operand.
 
 use axle_hir::HirType;
+
 use axle_sema_kernel::interval::Interval;
 
 /// Keep `v` only when it wholly fits the result type's range `ty_range`; a
@@ -143,8 +144,9 @@ mod tests {
         assert_eq!(int_type_range(&HirType::Char), None);
         assert_eq!(fit_or_top(Interval::range(0, 1), None), Interval::top());
     }
-    use super::*;
     use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
+
+    use super::*;
 
     #[test]
     fn test_int_type_range_i8_is_the_signed_byte_window() {

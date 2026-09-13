@@ -17,6 +17,8 @@
 //! freed by codegen via `axle_string_free` exactly like the binary concat's
 //! result, so the `ffi_string_ownership` drop pipeline is unchanged.
 
+use std::slice;
+
 use super::AxleString;
 
 /// Join `count` borrowed [`AxleString`] parts into one freshly-allocated owned
@@ -40,7 +42,7 @@ pub unsafe extern "C" fn axle_string_concat_n(parts: *const AxleString, count: i
     let n = count as usize;
     // SAFETY: the caller contract guarantees `parts` addresses `count`
     // consecutive, readable `AxleString` values for this call's duration.
-    let slice = unsafe { std::slice::from_raw_parts(parts, n) };
+    let slice = unsafe { slice::from_raw_parts(parts, n) };
 
     // Saturating sum so an attacker-influenced / corrupt length can never wrap
     // to a small allocation the fill loop would then overrun. Saturation caps
@@ -63,6 +65,8 @@ pub unsafe extern "C" fn axle_string_concat_n(parts: *const AxleString, count: i
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     fn s(x: &str) -> AxleString {
@@ -102,7 +106,7 @@ mod tests {
     #[test]
     fn concat_n_null_base_is_empty() {
         // SAFETY: null base is the documented "no parts" sentinel.
-        let out = unsafe { axle_string_concat_n(std::ptr::null(), 3) };
+        let out = unsafe { axle_string_concat_n(ptr::null(), 3) };
         assert!(out.is_empty());
     }
 

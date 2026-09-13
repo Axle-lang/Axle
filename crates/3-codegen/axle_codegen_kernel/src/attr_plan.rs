@@ -12,17 +12,19 @@
 //! [`FnAttrPlan`] splits the derivation from the effect. Deriving produces a
 //! plain value with `PartialEq`, so a test asserts an *equality of plans*
 //! and fails the moment a derivation changes policy — no LLVM context
-//! needed, no IR text parsed. [`apply_fn_plan`] is then the single site that
-//! touches inkwell, and the only place where an operand LLVM would reject
-//! (a non-power-of-two `align`, a slot past the function's arity) is caught
-//! as a typed error rather than at a `verify()` far downstream.
+//! needed, no IR text parsed. [`apply_fn_plan`] is then the one site that
+//! attaches anything to a *declaration* — the per-attribute appliers beneath it
+//! are crate-private — and the only place where an operand LLVM would reject (a
+//! non-power-of-two `align`, a slot past the function's arity) is caught as a
+//! typed error rather than at a `verify()` far downstream. A refusal leaves
+//! nothing attached, which a derivation attaching as it went could not offer.
+//!
+//! A *call site* is the one thing the plan does not model, and
+//! `apply_call_param_align` is its own door.
 //!
 //! R-09: the plan describes LLVM attributes, not source-language facts.
 //! *Which* attributes a function deserves stays entirely the back-end's
 //! decision — this is the vocabulary it writes that decision in.
-
-use inkwell::context::Context;
-use inkwell::values::FunctionValue;
 
 use crate::attributes::{
     align_is_representable, apply_fn_allocsize, apply_fn_attr, apply_fn_memory_effect,
@@ -30,13 +32,21 @@ use crate::attributes::{
     apply_return_attr, apply_return_dereferenceable, set_call_conv, AttrKind, MemoryEffectSpec,
     ERR_ALIGN_DOMAIN,
 };
-use crate::{IrError, IrResult};
+use crate::builder::{Function, Types};
+use crate::ir::{IrError, IrResult};
 
 /// A parameter slot in the plan does not exist on the function. LLVM
 /// indexes parameter attributes positionally, so an out-of-range slot is
 /// either an attribute silently lost or one landing on nothing — both are
 /// caught here instead of at `verify()`.
 const SLOT_PAST_ARITY: &str = "apply_fn_plan: a parameter slot is past the function's arity";
+
+/// An `allocsize` operand names an argument the function does not have.
+/// LLVM reads the allocation size *out of that argument*, so an index past
+/// the arity is malformed IR — rejected by the verifier at the end of the
+/// compilation, with nothing naming the row that produced it.
+const ALLOCSIZE_SLOT_PAST_ARITY: &str =
+    "apply_fn_plan: an allocsize operand names an argument past the function's arity";
 
 /// `allocsize(elt_size_arg[, num_elts_arg])` — the argument *indices* LLVM
 /// reads the allocation size from, not the size itself.
@@ -47,6 +57,32 @@ pub struct AllocSizePlan {
     /// Index of the argument holding the element count, for a `calloc`-
     /// shaped allocator. `None` is the single-argument `malloc` shape.
     pub num_elts_arg: Option<u32>,
+}
+
+impl AllocSizePlan {
+    /// The `malloc` shape: argument `arg` holds the byte count.
+    pub const fn bytes(arg: u32) -> Self {
+        Self {
+            elt_size_arg: arg,
+            num_elts_arg: None,
+        }
+    }
+
+    /// The `calloc` shape: `size_arg` holds one element's size, `count_arg`
+    /// how many.
+    ///
+    /// Size first, which is both the field order above and LLVM's own —
+    /// `allocsize(<EltSizeParam>[, <NumElemsParam>])`. The two indices are
+    /// what an allocator's declaration swaps (libc's `calloc(nmemb, size)`
+    /// counts from argument 0 and sizes from argument 1), so a pair written
+    /// in a third order would read the same either way round with nothing to
+    /// catch the inversion.
+    pub const fn elements(size_arg: u32, count_arg: u32) -> Self {
+        Self {
+            elt_size_arg: size_arg,
+            num_elts_arg: Some(count_arg),
+        }
+    }
 }
 
 /// Everything one parameter position deserves.
@@ -127,12 +163,12 @@ impl FnAttrPlan {
 }
 
 /// The refusal when a would-be allocator does not return a pointer.
-pub const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
+pub(crate) const ERR_ALLOCATOR_RETURNS_NON_POINTER: &str =
     "allocator attributes need a pointer-returning callee";
 
 /// The refusal when parameter 0 — the one `allocsize(0)` names as the byte
 /// count — is not an integer.
-pub const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
+pub(crate) const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
     "allocator attributes need an integer size in parameter 0";
 
 /// The attribute set LLVM reads off a libc `malloc`: a `noalias` result of
@@ -153,10 +189,7 @@ pub const ERR_ALLOCATOR_SIZE_PARAM_NOT_INT: &str =
 pub fn allocator_plan() -> FnAttrPlan {
     FnAttrPlan {
         fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
-        allocsize: Some(AllocSizePlan {
-            elt_size_arg: 0,
-            num_elts_arg: None,
-        }),
+        allocsize: Some(AllocSizePlan::bytes(0)),
         ret: ReturnAttrPlan {
             attrs: vec![AttrKind::Noalias],
             dereferenceable: None,
@@ -175,31 +208,28 @@ pub fn allocator_plan() -> FnAttrPlan {
 /// byte count, is a mis-stamp. The second is not even valid IR. Refusing at the
 /// call is the difference between a diagnostic and a module the verifier
 /// rejects a hundred lines later.
-pub fn apply_allocator_attrs<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-) -> IrResult<()> {
-    let ty = llvm_fn.get_type();
-    if !ty.get_return_type().is_some_and(|r| r.is_pointer_type()) {
+pub fn apply_allocator_attrs<'ctx>(types: Types<'ctx>, function: Function<'ctx>) -> IrResult<()> {
+    let signature = function.repr();
+    if signature.returns().is_none_or(|r| r.as_pointer().is_none()) {
         return Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_RETURNS_NON_POINTER,
-            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+            got: function.name(),
         });
     }
-    if !ty
-        .get_param_types()
+    if signature
+        .params()
         .first()
-        .is_some_and(|p| p.is_int_type())
+        .is_none_or(|p| p.as_int().is_none())
     {
         return Err(IrError::IllegalArgument {
             what: ERR_ALLOCATOR_SIZE_PARAM_NOT_INT,
-            got: llvm_fn.get_name().to_string_lossy().into_owned(),
+            got: function.name(),
         });
     }
-    apply_fn_plan(context, llvm_fn, &allocator_plan())
+    apply_fn_plan(types, function, &allocator_plan())
 }
 
-/// Attach `plan` to `llvm_fn`. The one site in the attribute path that
+/// Attach `plan` to `function`. The one site in the attribute path that
 /// touches inkwell.
 ///
 /// Nothing is attached for an empty plan — the default plan is "state
@@ -218,65 +248,78 @@ pub fn apply_allocator_attrs<'ctx>(
 /// slot rather than appending a competing one.
 ///
 /// # Errors
-/// [`IrError::Shape`] when a parameter slot is past the function's arity, or
-/// when an `align` operand is not a non-zero power of two within LLVM's
-/// range. In both cases the function is left exactly as it was found.
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when a parameter slot or an `allocsize` operand is past
+/// the function's arity, or when an `align` operand is not a non-zero power of
+/// two within LLVM's range. In every case the function is left exactly as it
+/// was found.
 pub fn apply_fn_plan<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
+    types: Types<'ctx>,
+    function: Function<'ctx>,
     plan: &FnAttrPlan,
 ) -> IrResult<()> {
-    validate(llvm_fn, plan)?;
+    validate(function, plan)?;
 
     for kind in &plan.fn_attrs {
-        apply_fn_attr(context, llvm_fn, *kind);
+        apply_fn_attr(types, function, *kind);
     }
     if let Some(effect) = plan.memory {
-        apply_fn_memory_effect(context, llvm_fn, effect);
+        apply_fn_memory_effect(types, function, effect);
     }
     if let Some(alloc) = plan.allocsize {
-        apply_fn_allocsize(context, llvm_fn, alloc.elt_size_arg, alloc.num_elts_arg);
+        apply_fn_allocsize(types, function, alloc.elt_size_arg, alloc.num_elts_arg);
     }
     for (key, value) in &plan.strings {
-        apply_fn_string(context, llvm_fn, key, value);
+        apply_fn_string(types, function, key, value);
     }
     if let Some(conv) = plan.call_conv {
-        set_call_conv(llvm_fn, conv);
+        set_call_conv(function, conv);
     }
 
     for param in &plan.params {
         for kind in &param.attrs {
-            apply_param_attr(context, llvm_fn, *kind, param.slot);
+            apply_param_attr(types, function, *kind, param.slot);
         }
         if let Some(n) = param.dereferenceable {
-            apply_param_dereferenceable(context, llvm_fn, n, param.slot);
+            apply_param_dereferenceable(types, function, n, param.slot);
         }
         if let Some(n) = param.align {
             // `validate` has already screened the operand; this re-checks it
             // rather than assuming the bound a second time, and the `?` is
             // unreachable by construction.
-            apply_param_align(context, llvm_fn, n, param.slot)?;
+            apply_param_align(types, function, n, param.slot)?;
         }
     }
 
     for kind in &plan.ret.attrs {
-        apply_return_attr(context, llvm_fn, *kind);
+        apply_return_attr(types, function, *kind);
     }
     if let Some(n) = plan.ret.dereferenceable {
-        apply_return_dereferenceable(context, llvm_fn, n);
+        apply_return_dereferenceable(types, function, n);
     }
     Ok(())
 }
 
-/// Screen every operand of `plan` LLVM could reject against `llvm_fn`,
+/// Screen every operand of `plan` LLVM could reject against `function`,
 /// attaching nothing. Split out so the read of [`apply_fn_plan`] is
 /// "check, then attach" and neither half can quietly grow into the other.
-fn validate(llvm_fn: FunctionValue<'_>, plan: &FnAttrPlan) -> IrResult<()> {
-    let arity = llvm_fn.count_params();
+fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
+    let arity = function.param_count();
     if let Some(bad) = plan.params.iter().find(|p| p.slot >= arity) {
         return Err(IrError::shape_detail(
             SLOT_PAST_ARITY,
             format!("slot {} of a function taking {arity} parameters", bad.slot),
+        ));
+    }
+    if let Some(bad) = plan
+        .allocsize
+        .iter()
+        .flat_map(|a| [Some(a.elt_size_arg), a.num_elts_arg])
+        .flatten()
+        .find(|slot| *slot >= arity)
+    {
+        return Err(IrError::shape_detail(
+            ALLOCSIZE_SLOT_PAST_ARITY,
+            format!("argument {bad} of a function taking {arity} parameters"),
         ));
     }
     if let Some((slot, n)) = plan

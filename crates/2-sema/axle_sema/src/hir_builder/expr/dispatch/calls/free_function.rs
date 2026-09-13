@@ -1,12 +1,13 @@
 //! `f(args)` — free-function call lowering.
 
+use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
+use axle_diagnostics::Span;
+use axle_hir::{naming, HirCallTarget, HirExpr, HirType};
+
+use super::scoped_call;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{CallableResolution, LowerCtx};
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::{AxleType, Expression as AstExpression, ExpressionKind};
-use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirType};
-
 use crate::hir_builder::expr::dispatch::calls::return_ty::{fn_return_type, resolve_return_type};
 use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
@@ -14,6 +15,8 @@ use crate::hir_builder::expr::dispatch::calls::signature::{
 use crate::hir_builder::expr::dispatch::calls::{
     checked_narrow, lambda_args, named_args, unchecked_index, vector_builtins,
 };
+use crate::hir_builder::expr::leaves::identifier;
+use crate::hir_builder::{stdlib_class, types};
 
 /// Lower `f(args)` into a `HirExprKind::Call`, routing the callee by
 /// shape (bare identifier / scoped path) and stamping the resolved
@@ -50,7 +53,7 @@ pub(crate) fn function_call(
             name,
             generic_args,
         } => {
-            return super::scoped_call::scoped_path_call(
+            return scoped_call::scoped_path_call(
                 ctx,
                 namespace,
                 name,
@@ -94,7 +97,7 @@ pub(crate) fn function_call(
     // only in the body (uninferrable from the value args) becomes callable.
     let explicit: Vec<HirType> = generic_args
         .iter()
-        .map(|t| crate::hir_builder::types::resolve_type(ctx, t, span))
+        .map(|t| types::resolve_type(ctx, t, span))
         .collect();
     // Type arguments are only meaningful on a generic function; reject a
     // turbofish on a non-generic callee (`f<i32>()` where `f` has no type
@@ -128,7 +131,7 @@ pub(crate) fn function_call(
                     !f.type_params.is_empty() && f.params.len() == hir_args.len()
                 }) =>
             {
-                match crate::hir_builder::stdlib_class::monomorphise_free_fn_call(
+                match stdlib_class::monomorphise_free_fn_call(
                     ctx,
                     fid,
                     &hir_args,
@@ -210,7 +213,7 @@ fn resolve_identifier_target(
 ) -> IdentTarget {
     // `__`-prefixed names are stdlib-internal; user code reaches them
     // through their method-form receiver.
-    if !ctx.is_stdlib_module && name.starts_with(axle_hir::naming::INTERNAL_PREFIX) {
+    if !ctx.is_stdlib_module && name.starts_with(naming::INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(
             name,
             callee_span,
@@ -238,7 +241,7 @@ fn resolve_identifier_target(
         ctx.fn_ctx.scope.lookup(name).map(|s| &s.ty),
         Some(HirType::Function(_))
     ) {
-        let callee = crate::hir_builder::expr::leaves::identifier::check(ctx, name, span);
+        let callee = identifier::check(ctx, name, span);
         return IdentTarget::Ready(indirect_call(ctx, callee, args, span));
     }
     // The builtin → user fn → import alias → unknown cascade lives in
@@ -312,9 +315,10 @@ fn callee_name(callee: &AstExpression) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code;
 
-    fn codes(errs: &[crate::error::SemanticError]) -> Vec<ErrorCode> {
+    fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()
     }
 
@@ -324,7 +328,7 @@ mod tests {
     #[test]
     fn test_call_undefined_function_reports_e0002() {
         let src = "fn main() : i32 { return nonexistentFn(1, 2); }";
-        let errs = crate::tests::analyze_code(src).expect_err("undefined callee must be rejected");
+        let errs = analyze_code(src).expect_err("undefined callee must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
     }
 
@@ -334,8 +338,7 @@ mod tests {
     #[test]
     fn test_call_reserved_internal_identifier_reports_e0002() {
         let src = "fn main() : i32 { return __axle_internal(1); }";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("reserved internal callee must be rejected");
+        let errs = analyze_code(src).expect_err("reserved internal callee must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
     }
 
@@ -352,8 +355,8 @@ fn main() : i32 {\n\
     return r;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src)
-            .expect_err("bare-imported static method call must be rejected");
+        let errs =
+            analyze_code(src).expect_err("bare-imported static method call must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
     }
 
@@ -366,8 +369,7 @@ fn main() : i32 {\n\
 pub fn add(a : i32, b : i32) : i32 { return a + b; }\n\
 fn main() : i32 { return add<i32>(1, 2); }\n\
 ";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("turbofish on non-generic must be rejected");
+        let errs = analyze_code(src).expect_err("turbofish on non-generic must be rejected");
         assert!(codes(&errs).contains(&ErrorCode::E0608), "{errs:?}");
     }
 
@@ -384,7 +386,7 @@ fn main() : i32 {\n\
     return n;\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "generic free function call must monomorphise cleanly, got {:?}",
@@ -423,7 +425,7 @@ fn main() : i32 {\n\
     return f(21);\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "an indirect call through a function-typed local must compile, got {:?}",
@@ -444,7 +446,7 @@ fn main() : void {\n\
     println(\"one\", \"two\", 3);\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "bare print/println must resolve to the builtin with no `use`, got {:?}",
@@ -462,7 +464,7 @@ fn main() : void {\n\
     eprintln(\"failed: \", 42);\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "bare eprint/eprintln must resolve to the builtin with no `use`, got {:?}",
@@ -477,7 +479,7 @@ fn main() : void {\n\
     #[test]
     fn test_call_bare_abs_still_reports_e0002() {
         let src = "fn main() : i32 { return abs(-3); }";
-        let errs = crate::tests::analyze_code(src)
+        let errs = analyze_code(src)
             .expect_err("a bare, unqualified `abs` must not resolve to the builtin");
         assert!(codes(&errs).contains(&ErrorCode::E0002), "{errs:?}");
     }

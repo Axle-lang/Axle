@@ -13,12 +13,13 @@
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU64, Ordering};
-use libc::c_void;
 use std::collections::HashMap;
 
-use crate::diag;
+use libc::c_void;
+
 use crate::hash::FxBuildHasher;
 use crate::sync::Mutex;
+use crate::{diag, profile};
 
 /// What the tracker last saw at an address.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,7 +111,7 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
         // Charged to the call path *before* the map is touched: the charge is
         // what a profiling build is for, and it is the answer that survives
         // even if the address bookkeeping below turns out to be wrong.
-        let node = crate::profile::note_alloc(bytes);
+        let node = profile::note_alloc(bytes);
         TRACKED
             .lock()
             .insert(ptr as usize, Slot::Live { node, bytes });
@@ -139,7 +140,7 @@ pub(crate) fn track_free(ptr: *mut c_void) {
             bytes,
         }) = previous
         {
-            crate::profile::note_free(node, bytes);
+            profile::note_free(node, bytes);
         }
         match verdict(previous) {
             Release::Balanced => {}
@@ -186,8 +187,9 @@ fn verdict(previous: Option<Slot>) -> Release {
 
 #[cfg(test)]
 mod tests {
-    use super::{outside_shim, verdict, Release, Slot};
     use std::collections::HashMap;
+
+    use super::{outside_shim, verdict, Release, Slot};
 
     /// A live block, with the fields the classification does not read.
     ///

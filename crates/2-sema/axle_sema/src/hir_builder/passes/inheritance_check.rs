@@ -24,16 +24,17 @@
 
 use std::collections::HashMap;
 
-use axle_sema_kernel::graph::chain::walk_chain;
-
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::type_def::as_named;
 use axle_ast::declaration::{ClassDecl, DeclarationKind};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::TypeId;
+
+use axle_sema_kernel::graph::chain::walk_chain;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::type_def::as_named;
 
 /// One user class declaration, indexed by its registered `TypeId`,
 /// paired with the `Declaration` span used to attribute its diagnostic.
@@ -184,10 +185,12 @@ fn chain_ending(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::declaration::{ClassDecl, ClassMember, Declaration, DeclarationKind};
     use axle_ast::{AxleType, Program};
     use axle_common::NodeId;
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -267,8 +270,7 @@ mod tests {
         ]);
         let errs = run(&ast);
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0032),
+            errs.iter().any(|e| e.code == ErrorCode::E0032),
             "expected E0032, got {errs:?}"
         );
     }
@@ -278,7 +280,7 @@ mod tests {
         let ast = program(vec![class("A", Some("A"), false)]);
         let errs = run(&ast);
         assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, crate::error::ErrorCode::E0032);
+        assert_eq!(errs[0].code, ErrorCode::E0032);
     }
 
     #[test]
@@ -292,8 +294,7 @@ mod tests {
         ]);
         let errs = run(&ast);
         assert!(
-            errs.iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0032),
+            errs.iter().any(|e| e.code == ErrorCode::E0032),
             "expected E0032, got {errs:?}"
         );
     }

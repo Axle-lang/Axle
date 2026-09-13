@@ -8,12 +8,15 @@
 //! reading are then the same thing in two places rather than two arithmetics
 //! that agree until they do not.
 
-use super::literal_nonneg;
-use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExprKind, HirForPattern, HirStmt, HirStmtKind, LocalId};
+
 use axle_sema_kernel::interval::{Interval, POS_INF};
-use std::collections::HashSet;
+
+use super::literal_nonneg;
+use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDNESS};
 
 /// Collect every local id that is provably ≥ 0 in `body`.
 ///
@@ -101,13 +104,14 @@ impl HirVisit for NonNegSeeds {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirNodeId, HirType,
-        HirVariableDecl, IncDecOp, IndexSignedness,
+        ArithOp, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirLenSource,
+        HirNodeId, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
     };
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -148,7 +152,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }
     }
 
@@ -268,7 +272,7 @@ mod tests {
         use axle_hir::{HirArithBinary, ScalarSignedness};
         let sum = expr(HirExprKind::ArithBinary(HirArithBinary {
             div: Default::default(),
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(int_lit(0)),
             rhs: Box::new(int_lit(1)),
             unified_ty: HirType::I64,

@@ -5,15 +5,18 @@
 //! non-zero too: the allowlist rotting is the failure mode this tool has to
 //! survive, and it can only survive it by refusing to ignore it.
 
-use axle_doccheck::{find_repo_root, report::Report, run, Config};
-use clap::Parser;
+use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+use clap::Parser;
+
+use axle_doccheck::{find_repo_root, report::Report, run, Config};
 
 #[derive(Parser)]
 #[command(
     name = "axle_doccheck",
-    about = "Checks the references of the documentation trees (.claude/docs and docs/)"
+    about = "Checks the references of the documentation trees and of the Rust comments"
 )]
 struct Cli {
     /// Repository root. Discovered by walking up from the working directory
@@ -48,12 +51,11 @@ struct Cli {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let Some(repo) = cli.repo.clone().or_else(|| {
-        std::env::current_dir()
-            .ok()
-            .as_deref()
-            .and_then(find_repo_root)
-    }) else {
+    let Some(repo) = cli
+        .repo
+        .clone()
+        .or_else(|| env::current_dir().ok().as_deref().and_then(find_repo_root))
+    else {
         eprintln!(
             "axle_doccheck: repository not found (no --repo, and no Cargo.toml + .claude/ above)"
         );

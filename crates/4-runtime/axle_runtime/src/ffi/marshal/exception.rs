@@ -12,7 +12,10 @@
 
 use core::fmt::Write as _;
 
+use axle_common::lang::exception_name;
+
 use super::AxleException;
+use crate::exception;
 use crate::stackfmt::StackStr;
 
 /// Room for a message this module composes rather than passes through.
@@ -44,25 +47,25 @@ impl AxleException {
 
     /// Build a generic `std/io::IOException`.
     pub fn io_exception(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::IO_EXCEPTION, msg);
+        raise(exception_name::IO_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/io::ParseException`.
     pub fn parse_exception(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::PARSE_EXCEPTION, msg);
+        raise(exception_name::PARSE_EXCEPTION, msg);
         Self
     }
 
     /// Build a `std/lang::NoSuchElementException`.
     pub fn no_such_element(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::NO_SUCH_ELEMENT, msg);
+        raise(exception_name::NO_SUCH_ELEMENT, msg);
         Self
     }
 
     /// Build a `std/lang::IndexOutOfBoundsException`.
     pub fn index_out_of_bounds(msg: &str) -> Self {
-        raise(axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS, msg);
+        raise(exception_name::INDEX_OUT_OF_BOUNDS, msg);
         Self
     }
 
@@ -76,10 +79,7 @@ impl AxleException {
         // is stamped over the tail because an append would itself be dropped.
         let _ = write!(message, "File not found: {path}");
         message.mark_truncated("…");
-        raise(
-            axle_common::lang::exception_name::FILE_NOT_FOUND,
-            message.as_str(),
-        );
+        raise(exception_name::FILE_NOT_FOUND, message.as_str());
         Self
     }
 
@@ -163,7 +163,7 @@ pub fn raise(class: &str, message: &str) {
     // its C-ABI callers.
     unsafe {
         match message.find('\0') {
-            None => crate::exception::throw_native_str(class, message),
+            None => exception::throw_native_str(class, message),
             Some(pos) => {
                 let mut clipped = RaisedMessage::new();
                 // Infallible: `StackStr` truncates instead of failing. The
@@ -172,7 +172,7 @@ pub fn raise(class: &str, message: &str) {
                 let _ = clipped.write_str(&message[..pos]);
                 let _ = clipped.write_str("…");
                 clipped.mark_truncated("…");
-                crate::exception::throw_native_str(class, clipped.as_str());
+                exception::throw_native_str(class, clipped.as_str());
             }
         }
     }
@@ -190,8 +190,8 @@ mod tests {
         // SAFETY: reads and clears only this thread's exception slot; no
         // pointer returned by `axle_take_exception` is dereferenced.
         unsafe {
-            if crate::exception::axle_has_exception() {
-                crate::exception::axle_take_exception();
+            if exception::axle_has_exception() {
+                exception::axle_take_exception();
             }
         }
     }
@@ -206,7 +206,7 @@ mod tests {
         );
         // SAFETY: a read-only poll of this thread's exception slot.
         assert!(
-            unsafe { crate::exception::axle_has_exception() },
+            unsafe { exception::axle_has_exception() },
             "raise must arm the real exception slot, not only the test mirror"
         );
         clear_state();
@@ -256,7 +256,7 @@ mod tests {
         clear_state();
         AxleException::io_exception("disk full");
         let (class, msg) = AxleException::last_raised().expect("io_exception must raise");
-        assert_eq!(class, axle_common::lang::exception_name::IO_EXCEPTION);
+        assert_eq!(class, exception_name::IO_EXCEPTION);
         assert_eq!(msg, "disk full");
         clear_state();
     }
@@ -266,7 +266,7 @@ mod tests {
         clear_state();
         AxleException::parse_exception("bad token");
         let (class, msg) = AxleException::last_raised().expect("parse_exception must raise");
-        assert_eq!(class, axle_common::lang::exception_name::PARSE_EXCEPTION);
+        assert_eq!(class, exception_name::PARSE_EXCEPTION);
         assert_eq!(msg, "bad token");
         clear_state();
     }
@@ -276,7 +276,7 @@ mod tests {
         clear_state();
         AxleException::no_such_element("empty iterator");
         let (class, _) = AxleException::last_raised().expect("no_such_element must raise");
-        assert_eq!(class, axle_common::lang::exception_name::NO_SUCH_ELEMENT);
+        assert_eq!(class, exception_name::NO_SUCH_ELEMENT);
         clear_state();
     }
 
@@ -285,10 +285,7 @@ mod tests {
         clear_state();
         AxleException::index_out_of_bounds("index 5 len 3");
         let (class, _) = AxleException::last_raised().expect("index_out_of_bounds must raise");
-        assert_eq!(
-            class,
-            axle_common::lang::exception_name::INDEX_OUT_OF_BOUNDS
-        );
+        assert_eq!(class, exception_name::INDEX_OUT_OF_BOUNDS);
         clear_state();
     }
 
@@ -297,7 +294,7 @@ mod tests {
         clear_state();
         AxleException::file_not_found("/tmp/missing.axle");
         let (class, msg) = AxleException::last_raised().expect("file_not_found must raise");
-        assert_eq!(class, axle_common::lang::exception_name::FILE_NOT_FOUND);
+        assert_eq!(class, exception_name::FILE_NOT_FOUND);
         assert_eq!(msg, "File not found: /tmp/missing.axle");
         clear_state();
     }

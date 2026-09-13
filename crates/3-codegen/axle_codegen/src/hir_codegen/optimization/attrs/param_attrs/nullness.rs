@@ -3,10 +3,11 @@
 //! The classification rule lives in sema
 //! (`axle_sema::hir_analyses::param_abi_attrs`) and is
 //! stamped onto each [`HirParameter::abi_attrs`] before codegen
-//! runs. This file reads the stamp and applies the matching LLVM
+//! runs. This file reads the stamp and answers the matching LLVM
 //! attributes; it does NOT inspect `HirType` itself — keeping the
 //! decision in sema means the classification is testable without
-//! standing up an LLVM context.
+//! standing up an LLVM context, and answering with data rather than
+//! attaching keeps this half testable the same way.
 //!
 //! The companion `dereferenceable(N)` attribute — which needs the
 //! pointee's `size_of`, so it also reads the class layout — lives in
@@ -24,40 +25,31 @@
 //! (`param_abi_attrs::derive`) must stop setting `noundef` for it —
 //! this emission site trusts that decision and does not re-check it.
 
-use axle_codegen_kernel::{apply_param_attr, AttrKind};
 use axle_hir::HirParameter;
-use inkwell::context::Context;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::FunctionValue;
 
-/// Apply `nonnull` / `noundef` to every parameter that supports them.
-/// No-op when the LLVM build doesn't expose either attribute kind id.
-pub(in crate::hir_codegen) fn apply<'ctx>(
-    context: &'ctx Context,
-    llvm_fn: FunctionValue<'ctx>,
-    params: &[HirParameter],
-) {
-    for (i, p) in params.iter().enumerate() {
-        let Some(param_value) = llvm_fn.get_nth_param(i as u32) else {
-            continue;
-        };
-        let is_ptr = matches!(param_value.get_type(), BasicTypeEnum::PointerType(_));
+use axle_codegen_kernel::annotate::AttrKind;
 
-        if is_ptr && p.abi_attrs.nonnull {
-            apply_param_attr(context, llvm_fn, AttrKind::Nonnull, i as u32);
-        }
-        if p.abi_attrs.noundef {
-            apply_param_attr(context, llvm_fn, AttrKind::Noundef, i as u32);
-        }
+use super::SlotShape;
+
+/// The nullness attributes one parameter earns, read off sema's stamp.
+pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
+    let mut out = Vec::new();
+    // `nonnull` describes a pointer; `noundef` describes any value, so it is
+    // the one of the two that a non-pointer slot still earns.
+    if p.abi_attrs.nonnull && shape == SlotShape::Pointer {
+        out.push(AttrKind::Nonnull);
     }
+    if p.abi_attrs.noundef {
+        out.push(AttrKind::Noundef);
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::ParamAbiAttrs;
-    use inkwell::context::Context;
-    use inkwell::AddressSpace;
+
+    use super::*;
 
     fn param(nonnull: bool, noundef: bool) -> HirParameter {
         HirParameter {
@@ -70,63 +62,24 @@ mod tests {
         }
     }
 
-    /// A pointer param stamped `nonnull` + `noundef` gets both LLVM
-    /// attributes on its slot; the module verifies.
+    /// The whole table in one assertion: `nonnull` is pointer-only, while
+    /// `noundef` is valid on any scalar and survives a non-pointer slot.
     #[test]
-    fn nonnull_and_noundef_land_on_pointer_slot() {
-        let context = Context::create();
-        let module = context.create_module("nullness_ptr_test");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("one_ptr", fn_ty, None);
+    fn test_attrs_gates_nonnull_on_the_slot_shape_and_noundef_on_neither() {
+        use AttrKind::{Nonnull, Noundef};
 
-        apply(&context, f, &[param(true, true)]);
-
-        let ir = module.print_to_string().to_string();
-        assert!(ir.contains("nonnull"), "expected nonnull; got:\n{ir}");
-        assert!(ir.contains("noundef"), "expected noundef; got:\n{ir}");
-        module.verify().expect("module must verify");
-    }
-
-    /// `nonnull` is pointer-only: stamped on a non-pointer slot it is
-    /// skipped, while `noundef` (valid on any scalar) still applies.
-    #[test]
-    fn nonnull_skipped_on_non_pointer_noundef_kept() {
-        let context = Context::create();
-        let module = context.create_module("nullness_int_test");
-        let i64_ty = context.i64_type();
-        let fn_ty = context.void_type().fn_type(&[i64_ty.into()], false);
-        let f = module.add_function("int_param", fn_ty, None);
-
-        apply(&context, f, &[param(true, true)]);
-
-        let ir = module.print_to_string().to_string();
-        assert!(
-            !ir.contains("nonnull"),
-            "nonnull must not attach to a non-pointer slot; got:\n{ir}"
-        );
-        assert!(
-            ir.contains("noundef"),
-            "noundef applies to any scalar slot; got:\n{ir}"
-        );
-        module.verify().expect("module must verify");
-    }
-
-    /// No stamps → no attributes.
-    #[test]
-    fn no_stamp_emits_no_attribute() {
-        let context = Context::create();
-        let module = context.create_module("nullness_none_test");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = context.void_type().fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("one_ptr", fn_ty, None);
-
-        apply(&context, f, &[param(false, false)]);
-
-        let ir = module.print_to_string().to_string();
-        assert!(
-            !ir.contains("nonnull") && !ir.contains("noundef"),
-            "no stamps means no attributes; got:\n{ir}"
-        );
+        for (stamps, shape, expected) in [
+            ((true, true), SlotShape::Pointer, vec![Nonnull, Noundef]),
+            ((true, true), SlotShape::Other, vec![Noundef]),
+            ((true, false), SlotShape::Other, vec![]),
+            ((false, false), SlotShape::Pointer, vec![]),
+        ] {
+            let (nonnull, noundef) = stamps;
+            assert_eq!(
+                attrs(&param(nonnull, noundef), shape),
+                expected,
+                "nonnull={nonnull} noundef={noundef} on {shape:?}"
+            );
+        }
     }
 }

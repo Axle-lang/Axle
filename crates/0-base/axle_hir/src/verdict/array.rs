@@ -4,8 +4,9 @@
 //! statements; written by `axle_sema`'s allocation routing and drop insertion,
 //! read by codegen's array lowering.
 
-use crate::program::HirAllocStrategy;
 use serde::{Deserialize, Serialize};
+
+use crate::program::HirAllocStrategy;
 
 /// Everything codegen needs to materialise an array buffer: where it lives,
 /// whether it carries the length prefix, and how its contents are produced.

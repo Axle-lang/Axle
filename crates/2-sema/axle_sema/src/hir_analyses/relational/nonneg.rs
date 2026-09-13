@@ -54,15 +54,20 @@
 //! — is ⊤ and the local is excluded (the conservative direction: an unproven
 //! index keeps its bounds check).
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{ArithOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
-use axle_sema_kernel::dataflow::grow_fixpoint;
-use axle_sema_kernel::interval::{Interval, POS_INF};
 use std::collections::{HashMap, HashSet};
 
-use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RELATIONAL};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{
+    ArithOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, IncDecOp,
+    LocalId,
+};
+
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
+use axle_sema_kernel::dataflow::grow_fixpoint;
+use axle_sema_kernel::interval::{Interval, POS_INF};
+
+use crate::hir_analyses::nonneg_facts::{interval_proves_nonneg, SRC_RELATIONAL};
 
 /// The claim this pass deposits for a value it has proven `≥ 0`: a floor of
 /// zero, ceilinged by the **type's** own window.
@@ -158,7 +163,7 @@ impl HirVisit for DefScan {
                 if let HirLValue::Local(l) = &c.target {
                     // `l += k` (k a non-negative literal) preserves `l ≥ 0`;
                     // every other compound may cross zero.
-                    let preserving = matches!(c.op, axle_hir::CompoundOp::Arith(ArithOp::Add))
+                    let preserving = matches!(c.op, CompoundOp::Arith(ArithOp::Add))
                         && matches!(&c.value.kind, HirExprKind::IntLiteral(k) if *k >= 0);
                     if !preserving {
                         self.excluded.insert(*l);
@@ -167,10 +172,7 @@ impl HirVisit for DefScan {
             }
             HirExprKind::IncDec(d) => {
                 if let HirLValue::Local(l) = &d.target {
-                    let is_inc = matches!(
-                        d.op,
-                        axle_hir::IncDecOp::PreInc | axle_hir::IncDecOp::PostInc
-                    );
+                    let is_inc = matches!(d.op, IncDecOp::PreInc | IncDecOp::PostInc);
                     if !is_inc {
                         self.excluded.insert(*l);
                     }
@@ -247,9 +249,11 @@ fn interval_of(e: &HirExpr, set: &HashSet<u32>, slf: LocalId) -> Interval {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir::{BitOp, HirArithBinary, HirNodeId, HirType, ScalarSignedness};
+    use axle_hir::{BitOp, HirArithBinary, HirLenSource, HirNodeId, HirType, ScalarSignedness};
+
+    use super::*;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -296,7 +300,7 @@ mod tests {
             local(0),
             node(HirExprKind::ArrayLen(axle_hir::HirArrayLen {
                 receiver: Box::new(local(3)),
-                len_source: axle_hir::HirLenSource::Header,
+                len_source: HirLenSource::Header,
             })),
         );
         assert!(
@@ -583,7 +587,7 @@ mod tests {
                 name: "i".into(),
                 ty: HirType::I64,
                 init: Some(lit(5)),
-                mutability: axle_ast::Mutability::Const,
+                mutability: Mutability::Const,
             }),
             Span::dummy(),
         );
@@ -617,7 +621,7 @@ mod tests {
                     name: format!("v{id}"),
                     ty: HirType::I64,
                     init: Some(init),
-                    mutability: axle_ast::Mutability::Const,
+                    mutability: Mutability::Const,
                 }),
                 Span::dummy(),
             )

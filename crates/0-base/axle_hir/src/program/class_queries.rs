@@ -6,10 +6,11 @@
 //! anything about a *field* — the shape questions live on
 //! [`HirTypeDef`](crate::HirTypeDef) itself.
 
+use std::collections::HashSet;
+
 use super::HirProgram;
 use crate::ids::TypeId;
 use crate::program::HirTypeDef;
-use std::collections::HashSet;
 
 impl HirProgram {
     /// Every class-like definition, with its id — [`HirTypeDef::Class`] and
@@ -84,13 +85,14 @@ impl HirProgram {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::ids::ParamId;
     use crate::program::{ClassFacts, HirField, HirFunction, HirFunctionKind};
     use crate::stdlib_metadata::Visibility;
     use crate::stmt::HirBlock;
     use crate::ty::{ArraySize, HirType};
-    use axle_diagnostics::Span;
 
     fn dyn_arr() -> HirType {
         HirType::Array {

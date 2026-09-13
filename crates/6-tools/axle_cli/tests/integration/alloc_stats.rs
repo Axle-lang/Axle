@@ -17,10 +17,14 @@
 //! codes — passes over it without a word. The `own`-parameter tests at the
 //! bottom are here for that reason and no other.
 
-use super::support::workspace_root;
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
+
 use axle_cli::pipeline::{compile_to_binary_with_opts, PipelineOptions};
 use axle_codegen::OptLevel;
-use std::process::Command;
+
+use super::support::workspace_root;
 
 /// A loop whose body builds a `Pair` holding two `Wrap`s, handed back across a
 /// call boundary so nothing can scalarise it away.
@@ -73,16 +77,16 @@ pub(super) fn build_source_and_run(
     alloc_stats: bool,
     tag: &str,
 ) -> (Option<i32>, String) {
-    let out_dir = std::env::temp_dir().join("axle_alloc_stats");
-    let _ = std::fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let out_dir = env::temp_dir().join("axle_alloc_stats");
+    let _ = fs::create_dir_all(&out_dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let exe = out_dir.join(if cfg!(windows) {
-        format!("churn_{tag}_{}_{nonce}.exe", std::process::id())
+        format!("churn_{tag}_{}_{nonce}.exe", process::id())
     } else {
-        format!("churn_{tag}_{}_{nonce}", std::process::id())
+        format!("churn_{tag}_{}_{nonce}", process::id())
     });
     let opts = PipelineOptions {
         opt_level: OptLevel::O2,
@@ -100,7 +104,7 @@ pub(super) fn build_source_and_run(
     let out = Command::new(&exe)
         .output()
         .unwrap_or_else(|e| panic!("spawn {}: {e}", exe.display()));
-    let _ = std::fs::remove_file(&exe);
+    let _ = fs::remove_file(&exe);
     (
         out.status.code(),
         String::from_utf8_lossy(&out.stderr).into_owned(),

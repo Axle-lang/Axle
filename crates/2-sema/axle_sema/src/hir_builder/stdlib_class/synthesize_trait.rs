@@ -11,12 +11,14 @@
 //! `ThreadPoolExecutor.execute(Runnable)`) to type-check in user
 //! compilation units.
 
+use axle_ast::OwnershipKind;
+use axle_diagnostics::Span;
+use axle_hir::stdlib_metadata::HirTypeExportKind;
+use axle_hir::{naming, HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef, TypeId};
+
 use super::free_function::with_saved_fn_counters;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::stdlib_metadata::HirTypeExportKind;
-use axle_hir::{HirEnumVariant, HirParameter, HirTraitMethod, HirTypeDef, TypeId};
 
 /// Synthesise the trait named `iface_name` if the stdlib
 /// metadata knows about it. Returns the newly-allocated [`TypeId`]
@@ -76,9 +78,9 @@ pub(in crate::hir_builder) fn synthesize_trait(
             for (i, p_ty) in m.params.iter().enumerate() {
                 params.push(HirParameter::new(
                     ctx.alloc_param_id(),
-                    axle_hir::naming::synthetic_arg_name(i),
+                    naming::synthetic_arg_name(i),
                     lower_type_ref(ctx, p_ty, span),
-                    axle_ast::OwnershipKind::default(),
+                    OwnershipKind::default(),
                     span,
                 ));
             }

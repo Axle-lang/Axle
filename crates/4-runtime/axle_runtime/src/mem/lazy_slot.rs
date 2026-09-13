@@ -110,8 +110,11 @@ impl<T> LazySlot<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs::File;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::{mem, thread};
+
+    use super::*;
 
     /// A re-entrant `init` builds a second value; the slot must **drop** the
     /// loser rather than overwrite its pointer. What these slots hold is a
@@ -209,8 +212,8 @@ mod tests {
     /// resource-holding `T` is.
     #[test]
     fn test_the_slot_has_no_drop_glue() {
-        assert!(!std::mem::needs_drop::<LazySlot<Vec<String>>>());
-        assert!(!std::mem::needs_drop::<LazySlot<std::fs::File>>());
+        assert!(!mem::needs_drop::<LazySlot<Vec<String>>>());
+        assert!(!mem::needs_drop::<LazySlot<File>>());
     }
 
     #[test]
@@ -219,7 +222,7 @@ mod tests {
             static SLOT: LazySlot<Vec<u8>> = const { LazySlot::new() };
         }
         SLOT.with(|s| s.with(Vec::new, |v| v.push(1)));
-        let other = std::thread::spawn(|| {
+        let other = thread::spawn(|| {
             SLOT.with(|s| {
                 assert!(
                     s.with_existing(|v| v.len()).is_none(),

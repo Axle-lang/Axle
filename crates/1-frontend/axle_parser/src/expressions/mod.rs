@@ -26,11 +26,16 @@ mod struct_literal;
 #[cfg(test)]
 mod tests;
 
+use std::mem;
+
+use axle_ast::{Expression, ExpressionKind};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
+use crate::messages;
 use crate::operator::{infix_binding_power, postfix_binding_power};
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind};
-use axle_lexer::Token;
 
 /// Binding power for unary prefix operators (`*`, `&`, `++`, `--`).
 pub(super) const PREFIX_BINDING_POWER: u8 = 27;
@@ -50,7 +55,7 @@ impl Parser {
     /// `if f(P { a: 1 }) { }` reads its literal while the head it sits in
     /// stays restricted. See [`Parser::brace_opens_block`].
     pub fn parse_expression(&mut self) -> Result<Expression, ParseError> {
-        let restricted = std::mem::replace(&mut self.brace_opens_block, false);
+        let restricted = mem::replace(&mut self.brace_opens_block, false);
         let parsed = self.parse_expression_bp(0);
         self.brace_opens_block = restricted;
         parsed
@@ -70,7 +75,7 @@ impl Parser {
         if parenthesised {
             return self.parse_expression();
         }
-        let restricted = std::mem::replace(&mut self.brace_opens_block, true);
+        let restricted = mem::replace(&mut self.brace_opens_block, true);
         let parsed = self.parse_expression_bp(0);
         self.brace_opens_block = restricted;
         parsed
@@ -83,7 +88,7 @@ impl Parser {
     fn try_parse_turbofish_call(&mut self, callee: Expression) -> Result<Expression, ParseError> {
         let generic_args = self.maybe_parse_type_args()?;
         if generic_args.is_empty() {
-            return Err(self.error(crate::messages::ERR_UNEXPECTED_POSTFIX));
+            return Err(self.error(messages::ERR_UNEXPECTED_POSTFIX));
         }
         self.expect(Token::LParen)?;
         let args = self.parse_call_args_content()?;
@@ -194,8 +199,8 @@ impl Parser {
             // diagnostic rather than leaving it to surface as "expected `;`".
             if matches!(token, Token::Not) {
                 return Err(self.error_hint(
-                    crate::messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,
-                    crate::messages::HINT_POSTFIX_BANG_CAPTURE,
+                    messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,
+                    messages::HINT_POSTFIX_BANG_CAPTURE,
                 ));
             }
 

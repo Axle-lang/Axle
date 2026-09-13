@@ -8,11 +8,12 @@
 //! The walks enumerate every `HirPattern` variant rather than wildcarding,
 //! so a pattern shape added later must declare what it covers.
 
-use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern, HirType, LocalId};
 use std::collections::{HashMap, HashSet};
 
+use axle_hir::{HirConstValue, HirExprKind, HirGlobal, HirMatchArm, HirPattern, HirType, LocalId};
+
 use super::pattern_variant::{enum_def, peel_user_id};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// `true` when a pattern is a catch-all by its own shape — a root wildcard /
 /// binding, or an or-pattern with such a branch — so a later arm can never

@@ -31,6 +31,7 @@
 //! the common path untouched keeps that resolution where the OS already
 //! performs it.
 
+use core::str;
 use std::char::decode_utf16;
 use std::ptr;
 
@@ -109,7 +110,7 @@ impl WidePath {
     ///
     /// [`LEGACY_PATH_UNITS`]: super::ffi::LEGACY_PATH_UNITS
     fn widen(bytes: &[u8]) -> Option<WidePath> {
-        let text = core::str::from_utf8(bytes).ok()?;
+        let text = str::from_utf8(bytes).ok()?;
         let mut wide = WidePath::empty();
         for unit in text.encode_utf16() {
             if wide.len >= MAX_PATH_BYTES {

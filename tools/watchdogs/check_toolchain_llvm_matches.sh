@@ -71,9 +71,16 @@ llvm_major_of() {
 #
 # **A verdict that flips on what happens to be installed cannot be asserted
 # on.** Skipping quietly makes the central check vacuous on a machine missing a
-# channel, and makes the harness's must-reject fixture pass. `AXLE_GATE_STRICT`
-# is what the harness and CI set: there, being unable to compare is itself the
-# failure, because those are the two places whose whole job is to have checked.
+# channel. `AXLE_GATE_STRICT` is what CI sets: there, being unable to compare is
+# itself the failure, because that is the place whose whole job is to have
+# checked.
+#
+# It does not extend to a fixture. A fixture's toolchain names are inventions —
+# no machine will ever have the dated nightly `good_matched` writes — so under
+# strictness an accept-fixture asserting a `rustc` lookup can never pass. The
+# harness therefore runs that one case unstrict, and the reject fixtures each
+# fail on their own textual grounds (an undated nightly, a declared LLVM major
+# that differs, an image ARG naming another nightly) with strictness left on.
 STRICT="${AXLE_GATE_STRICT:-0}"
 checked=0
 for tc in "$PIN" "$NIGHTLY"; do

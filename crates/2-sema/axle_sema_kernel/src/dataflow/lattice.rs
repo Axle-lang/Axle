@@ -19,8 +19,9 @@
 //! Language-agnostic (L0, R-09): `K` and `V` are caller generics bounded only
 //! by [`Ord`] and [`Lattice`]; nothing here names an Axle type.
 
-use crate::interval::Interval;
 use std::collections::BTreeMap;
+
+use crate::interval::Interval;
 
 /// An abstract domain: a lattice with a least element (⊥), a greatest element
 /// (⊤), a join (least upper bound), the induced order, and a **widening** that

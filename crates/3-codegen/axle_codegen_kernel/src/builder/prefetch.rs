@@ -19,7 +19,7 @@
 //!
 //! So the domain is a type, and the struct's fields are private: the only two
 //! ways in are [`PrefetchSpec::try_new`], which takes the integers a HIR node
-//! would carry and refuses an out-of-domain one as an [`IrError::Shape`] the
+//! would carry and refuses an out-of-domain one as an [`IrError::Shape`](crate::ir::IrError::Shape) the
 //! caller propagates like any other, and [`PrefetchSpec::read_data`], which
 //! takes the domain already spelled as types and so has nothing to refuse.
 //! Either way, a back-end holding a `PrefetchSpec` holds a proof that the three
@@ -29,12 +29,13 @@
 //!
 //! The declaration, as with every other intrinsic here: it is module state, and
 //! the guard against two sites declaring one name with two signatures already
-//! lives in [`get_or_declare_fn`](crate::get_or_declare_fn).
+//! lives in [`get_or_declare_fn`](crate::module::get_or_declare_fn).
 
-use inkwell::types::{BasicMetadataTypeEnum, FunctionType};
-use inkwell::values::{FunctionValue, PointerValue};
+use axle_common::IntBits;
 
-use super::{FnBuilder, IrError, IrResult};
+use super::{
+    CallArgs, FnBuilder, FnParams, FnRepr, Function, IrError, IrResult, Pointer, SignFill,
+};
 
 /// Whether the prefetched line is going to be read or written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +93,7 @@ impl PrefetchSpec {
     /// the HIR holds integers. This is the boundary between the two.
     ///
     /// # Errors
-    /// [`IrError::Shape`] naming the operand and the value, when `rw` is not
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) naming the operand and the value, when `rw` is not
     /// `0`/`1`, `locality` is not `0`..=`3`, or `cache` is not `0`/`1`.
     pub fn try_new(rw: u32, locality: u32, cache: u32) -> IrResult<Self> {
         let rw = match rw {
@@ -169,12 +170,14 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// Built here rather than at the declaration site so the registry's
     /// signature guard compares one shape against itself.
-    pub fn prefetch_intrinsic_type(&self) -> FunctionType<'ctx> {
-        let ptr = self.ctx.ptr_type(inkwell::AddressSpace::default());
-        let i32t = self.ctx.i32_type();
-        let args: [BasicMetadataTypeEnum<'ctx>; 4] =
-            [ptr.into(), i32t.into(), i32t.into(), i32t.into()];
-        self.ctx.void_type().fn_type(&args, false)
+    pub fn prefetch_intrinsic_type(&self) -> FnRepr<'ctx> {
+        let operand = self.int_type(IntBits::B32);
+        FnParams::new()
+            .and(self.pointer_type())
+            .and(operand)
+            .and(operand)
+            .and(operand)
+            .fn_type_void(self.types())
     }
 
     /// Emit a prefetch of `addr`.
@@ -187,24 +190,20 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// commonly.
     pub fn prefetch(
         &self,
-        intrinsic: FunctionValue<'ctx>,
-        addr: PointerValue<'ctx>,
+        intrinsic: Function<'ctx>,
+        addr: Pointer<'ctx>,
         spec: PrefetchSpec,
     ) -> IrResult<()> {
         let (rw, locality, cache) = spec.operands();
-        let i32t = self.ctx.i32_type();
+        let operand = self.int_type(IntBits::B32);
         // A prefetch answers nothing, so the call takes no name: naming a void
         // call is what makes LLVM append `.N` suffixes to an unused value.
-        self.call(
-            intrinsic,
-            &[
-                addr.into(),
-                i32t.const_int(rw, false).into(),
-                i32t.const_int(locality, false).into(),
-                i32t.const_int(cache, false).into(),
-            ],
-            "",
-        )?;
+        let args = CallArgs::new()
+            .and(addr)
+            .and(operand.const_bits(rw, SignFill::Zeroed))
+            .and(operand.const_bits(locality, SignFill::Zeroed))
+            .and(operand.const_bits(cache, SignFill::Zeroed));
+        self.call(intrinsic, &args, "")?;
         Ok(())
     }
 }

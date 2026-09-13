@@ -20,6 +20,7 @@
 //! subclass type instead of a "known non-null" flag).
 
 use axle_hir::{HirType, LocalId, ParamId};
+
 use axle_sema_kernel::scope::ScopeStack;
 
 /// Stable identity for a binding the narrowing can mention. Locals and
@@ -94,8 +95,9 @@ impl TypeScope {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
+
+    use super::*;
 
     fn user(id: u32) -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(id))))

@@ -11,18 +11,22 @@
 //! requires an integer index (shared with the write path), and stamps
 //! the `BoundsCheckPolicy` codegen reads.
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::expr::dispatch::calls::try_box_coercion;
-use crate::hir_builder::expr::leaves::literals;
-use axle_ast::Expression as AstExpression;
+use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArraySize, HirArraySegment, HirExpr, HirExprKind, HirIndexExpr, HirType,
-    HirTypeDef, NodeBuilder, TupleShape,
+    refresh_subtree_ids, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind,
+    HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
 };
+
+use super::{array_concat, owning_array};
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::bounds::check_index_access;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::access_grp::access;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::{try_box_coercion, vector_builtins};
+use crate::hir_builder::expr::leaves::literals;
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -55,18 +59,18 @@ pub(crate) fn array_init_with_target(
     // `HeapArrayInit`. Each element becomes a segment (spread or plain).
     if elements
         .iter()
-        .any(|e| matches!(e.kind, axle_ast::ExpressionKind::Spread(_)))
+        .any(|e| matches!(e.kind, ExpressionKind::Spread(_)))
     {
         let segments = elements
             .iter()
             .map(|e| match &e.kind {
-                axle_ast::ExpressionKind::Spread(inner) => {
+                ExpressionKind::Spread(inner) => {
                     HirArraySegment::Spread(convert_expression(ctx, inner))
                 }
                 _ => HirArraySegment::One(convert_expression(ctx, e)),
             })
             .collect();
-        return super::array_concat::build_array_concat(ctx, segments, span);
+        return array_concat::build_array_concat(ctx, segments, span);
     }
 
     let mut hir_elems: Vec<HirExpr> = elements
@@ -134,7 +138,7 @@ fn finish_array(
             ty,
             HirExprKind::HeapArrayInit {
                 elements: hir_elems,
-                strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+                strategy: HirAllocStrategy::LibcMalloc,
             },
         );
     }
@@ -144,7 +148,7 @@ fn finish_array(
     // (`Unit` elem) or an already-errored element keeps the inert
     // `Static` form below — there is nothing to own.
     if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
-        return super::owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
+        return owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
     }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
@@ -274,10 +278,10 @@ fn array_repeat_impl(
     span: Span,
 ) -> HirExpr {
     let hir_value = match (&value.kind, target_elem) {
-        (axle_ast::ExpressionKind::IntLiteral(v), Some(t)) => {
+        (ExpressionKind::IntLiteral(v), Some(t)) => {
             literals::int_literal_with_target(ctx, *v, Some(t), value.span)
         }
-        (axle_ast::ExpressionKind::FloatLiteral(v), Some(t)) => {
+        (ExpressionKind::FloatLiteral(v), Some(t)) => {
             literals::float_literal_with_target(ctx, *v, Some(t), value.span)
         }
         _ => convert_expression(ctx, value),
@@ -286,7 +290,7 @@ fn array_repeat_impl(
     let elem_ty = hir_value.ty.clone();
 
     let int_count = match &count.kind {
-        axle_ast::ExpressionKind::IntLiteral(n) if *n >= 0 => Some(*n as u64),
+        ExpressionKind::IntLiteral(n) if *n >= 0 => Some(*n as u64),
         _ => None,
     };
     if int_count.is_none() {
@@ -348,7 +352,7 @@ fn array_repeat_impl(
             value: Box::new(hir_value),
             count: Box::new(hir_count),
             uninit_ok: false,
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             // Stamped by `alloc_routing` alongside `strategy`; unresolved
             // until then.
             fill_byte: None,
@@ -412,19 +416,15 @@ pub(crate) fn index_access(
     // `extractelement` (VectorBuiltin Extract), not an array GEP. The
     // lane index must be a const in `[0, lanes)` — validated in
     // `build_lane_extract` (E0716 family on miss).
-    if let Some(shape) =
-        crate::hir_builder::expr::dispatch::calls::vector_builtins::vec_shape(&receiver.ty)
-    {
+    if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
         let idx = convert_expression(ctx, index);
-        return crate::hir_builder::expr::dispatch::calls::vector_builtins::build_lane_extract(
-            ctx, shape, receiver, idx, span,
-        );
+        return vector_builtins::build_lane_extract(ctx, shape, receiver, idx, span);
     }
 
     let idx = convert_expression(ctx, index);
     // The index must be an integer — shared with the write path
     // (`arr[i] = …`) so both stamp the same invariant for codegen.
-    crate::hir_builder::expr::access_grp::access::require_integer_index(ctx, &idx, span);
+    access::require_integer_index(ctx, &idx, span);
     index_of_lowered(ctx, receiver, idx, span)
 }
 
@@ -443,7 +443,7 @@ pub(crate) fn index_of_lowered(
     idx: HirExpr,
     span: Span,
 ) -> HirExpr {
-    let bounds = crate::hir_builder::bounds::check_index_access(
+    let bounds = check_index_access(
         &receiver,
         &idx,
         &ctx.fn_ctx.bounds_scope,
@@ -463,7 +463,7 @@ pub(crate) fn index_of_lowered(
             idx: Box::new(idx),
             // A placeholder: `hir_analyses::index_signedness` stamps the real
             // verdict after lowering, and codegen reads that (CONV-001).
-            idx_signedness: axle_hir::IndexSignedness::default(),
+            idx_signedness: IndexSignedness::default(),
             check: bounds.check,
             len_source: bounds.len_source,
         }),
@@ -472,6 +472,9 @@ pub(crate) fn index_of_lowered(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::{BoundsCheckPolicy, HirLenSource, LocalId};
+
     use super::*;
 
     fn sp() -> Span {
@@ -508,6 +511,7 @@ mod tests {
     #[test]
     fn tuple_init_types_each_element() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let b = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let e = tuple_init(&mut ctx, &[int_ast(1), b], sp());
@@ -535,9 +539,9 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(arr),
                 idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         );
         assert_eq!(e.ty, HirType::I32);
@@ -549,6 +553,7 @@ mod tests {
     #[test]
     fn array_repeat_with_small_count_promotes_to_stack_array_init() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(3), sp(), NodeId::new(0));
@@ -571,6 +576,7 @@ mod tests {
     #[test]
     fn array_repeat_with_huge_count_stays_heap_owned() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let count = Expression::new(ExpressionKind::IntLiteral(2_000_000), sp(), NodeId::new(0));
@@ -595,6 +601,7 @@ mod tests {
         // `String[2]` — String is not in the primitive_byte_size
         // table, so it must stay heap-backed.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(
             ExpressionKind::StringLiteral("x".into()),
@@ -615,6 +622,7 @@ mod tests {
         // `T[count](value)` should lower to `HeapOwned<elem>` where
         // `elem` is the value's HIR type.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::BoolLiteral(false), sp(), NodeId::new(0));
         let count = int_ast(1024);
@@ -632,6 +640,7 @@ mod tests {
         // the constructor must produce `HeapOwned<f32>`, not f64 — the
         // `f32[100]` initializer regression.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::FloatLiteral(0.0), sp(), NodeId::new(0));
         let count = int_ast(100);
@@ -648,6 +657,7 @@ mod tests {
         // Same shape for narrow ints: `i8[100]`'s `0` fill defaults to
         // i32; the i8 target must re-type it so the element matches.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let count = int_ast(100);
@@ -666,6 +676,7 @@ mod tests {
     #[test]
     fn test_array_repeat_at_count_and_bytes_threshold_stays_stack() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         // An i64 literal fill (8 bytes) × 64 = 512 bytes = threshold.
         let value = int_ast(0);
@@ -688,6 +699,7 @@ mod tests {
     #[test]
     fn test_array_repeat_headered_skips_stack_promotion() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(64), sp(), NodeId::new(0));
@@ -705,6 +717,7 @@ mod tests {
     #[test]
     fn test_array_repeat_above_count_threshold_is_heap() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(ExpressionKind::IntLiteral(65), sp(), NodeId::new(0));
@@ -723,16 +736,18 @@ mod tests {
     #[test]
     fn test_array_repeat_with_impure_fill_stays_heap() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         // Bind `seed : i32` so the identifier fill resolves to a Local
         // (non-literal → impure for promotion purposes).
         use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             "seed".into(),
             Symbol {
-                kind: SymbolKind::Local(axle_hir::LocalId::new(0)),
+                kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::I32,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let value = Expression::new(
@@ -754,6 +769,7 @@ mod tests {
         // `T[N]` requires a literal count; identifier expressions are
         // rejected at sema time.
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let value = int_ast(0);
         let count = Expression::new(

@@ -1,12 +1,13 @@
 //! Unused / prefer-const lints + the `let`→`const` quick fix.
 
-use axle_lsp::analysis::analyze_once;
-use axle_lsp::document::Document;
-use axle_lsp::{code_actions, lints};
 use tower_lsp::lsp_types::{
     CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,
     PartialResultParams, Position, Range, TextDocumentIdentifier, Url, WorkDoneProgressParams,
 };
+
+use axle_lsp::analysis::analyze_once;
+use axle_lsp::document::Document;
+use axle_lsp::{code_actions, lints};
 
 const PATH: &str = "/tmp/scratch.axle";
 

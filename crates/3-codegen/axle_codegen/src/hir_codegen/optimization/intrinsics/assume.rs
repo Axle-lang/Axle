@@ -16,13 +16,14 @@
 //! The helper declares the intrinsic lazily (one decl per
 //! module) and emits the call at the builder's current position.
 
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::{Cond, Context, Function};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::Module;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::get_or_declare_fn;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{FunctionValue, IntValue};
 
 /// LLVM symbol for the i1 `@llvm.assume(i1 %cond)` intrinsic — the
 /// single source of the spelling is [`labels::LL_INTR_ASSUME`].
@@ -35,17 +36,16 @@ const INTR_ASSUME: &str = labels::LL_INTR_ASSUME;
 /// module.
 ///
 /// # Errors
-/// Surfaces the kernel's [`get_or_declare_fn`] drift error (mapped to
+/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error (mapped to
 /// `CodegenError`) if `@llvm.assume` is already declared on the module
 /// with a signature other than `void(i1)`.
 pub(in crate::hir_codegen) fn intr_assume<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(&[i1_ty.into()], false);
-    Ok(get_or_declare_fn(module, INTR_ASSUME, fn_ty)?)
+) -> Result<Function<'ctx>, CodegenError> {
+    let i1_ty = context.types().bool();
+    let signature = FnParams::new().and(i1_ty).fn_type_void(context.types());
+    Ok(module::get_or_declare_fn(module, INTR_ASSUME, signature)?)
 }
 
 /// Emit `call void @llvm.assume(i1 %cond)` at the builder's
@@ -58,23 +58,32 @@ pub(in crate::hir_codegen) fn intr_assume<'ctx>(
 /// trivially-true.
 pub(in crate::hir_codegen) fn emit_assume<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    cond: IntValue<'ctx>,
+    cond: Cond<'ctx>,
 ) -> Result<(), CodegenError> {
-    if matches!(cond.get_zero_extended_constant(), Some(1)) {
+    if cond.is_const_true() {
         return Ok(());
     }
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
-    cg.ir().call(assume_fn, &[cond.into()], labels::LL_NOOP)?;
+    cg.ir().call(
+        assume_fn,
+        &CallArgs::new().and(cond.as_int()),
+        labels::LL_NOOP,
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::compare::IntCmp;
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a
     /// fresh `void()` function entry block, ready to emit an assume.
@@ -90,12 +99,12 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
         cg
     }
@@ -104,12 +113,12 @@ mod tests {
     /// `emit_assume` must skip it so the IR carries no `@llvm.assume`.
     #[test]
     fn assume_true_constant_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
-        let one = context.bool_type().const_int(1, false);
+        let one = Cond::assume(context.types().bool().const_bits(1, SignFill::Zeroed));
         emit_assume(&mut cg, one).expect("emit_assume must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             !ir.contains("@llvm.assume"),
             "assume(true) must be skipped; got:\n{ir}"
@@ -119,24 +128,20 @@ mod tests {
     /// A non-constant condition must emit a real `@llvm.assume` call.
     #[test]
     fn assume_dynamic_condition_emits_call() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let mut cg = cg_with_entry(&context, &hir);
         // A runtime fact: `icmp ne i64 %x, 0` built from an alloca load
         // so it isn't constant-folded.
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let slot = cg.ir().alloca_in_entry(i64_ty, "x").expect("alloca");
-        let loaded = cg
-            .ir()
-            .load(i64_ty, slot, "v")
-            .expect("load")
-            .into_int_value();
+        let loaded = cg.ir().load(i64_ty, slot, "v").expect("load");
         let cond = cg
             .ir()
-            .int_compare(inkwell::IntPredicate::NE, loaded, i64_ty.const_zero(), "ne")
+            .int_compare(IntCmp::Ne, loaded, i64_ty.const_zero(), "ne")
             .expect("icmp");
         emit_assume(&mut cg, cond).expect("emit_assume must succeed");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             ir.contains("@llvm.assume"),
             "a dynamic condition must emit @llvm.assume; got:\n{ir}"

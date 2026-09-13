@@ -41,8 +41,11 @@
 //! compiler produces (`.claude/roadmap/perf.md` §6.9). The runtime owns
 //! every thread it spawns, so it has a point of its own to free at.
 
+use std::alloc::{self, Layout};
+use std::ptr;
+
 use crate::lazy_slot::LazySlot;
-use std::alloc::Layout;
+use crate::thread;
 
 /// Frame blocks are allocated with 8-byte alignment (the widest scalar
 /// Axle stores inline). Must match `axle_spawn_args_alloc`.
@@ -135,7 +138,7 @@ impl Drop for FramePool {
                 // FRAME_ALIGN)` layout (the bucket key is the alloc
                 // size) and handed to the pool by `free` without being
                 // released elsewhere — so this is its single dealloc.
-                unsafe { std::alloc::dealloc(ptr, layout) };
+                unsafe { alloc::dealloc(ptr, layout) };
             }
         }
     }
@@ -148,18 +151,18 @@ impl Drop for FramePool {
 /// `size` is the exact byte size the matching [`free`] will pass back.
 pub(crate) unsafe fn alloc(size: usize) -> *mut u8 {
     if size == 0 {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     let pooled = with_pool(|pool| pool.bucket(size).and_then(Vec::pop));
     if let Some(ptr) = pooled {
         return ptr;
     }
     let Ok(layout) = Layout::from_size_align(size, FRAME_ALIGN) else {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     };
     // SAFETY: `layout` has a non-zero size (checked) and a valid
     // alignment; the returned block is exclusively owned by the caller.
-    unsafe { std::alloc::alloc(layout) }
+    unsafe { alloc::alloc(layout) }
 }
 
 /// Park a block for reuse, or release it if its size bucket is full.
@@ -188,7 +191,7 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     // Only the single-threaded fast path may park: with no second thread
     // in existence, the freeing thread is necessarily the allocating one,
     // so the free-list stays coherent.
-    let parked = if crate::thread::threads_spawned() {
+    let parked = if thread::threads_spawned() {
         false
     } else {
         with_pool(|pool| {
@@ -206,7 +209,7 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
         // parked block while threads exist would be the cross-pool drift
         // this gate exists to prevent.
         debug_assert!(
-            !crate::thread::threads_spawned(),
+            !thread::threads_spawned(),
             "frame_pool::free parked a block after a thread was spawned",
         );
         return;
@@ -217,7 +220,7 @@ pub(crate) unsafe fn free(ptr: *mut u8, size: usize) {
     // SAFETY: the block bypasses the pool (multi-threaded, or a full
     // bucket) — `ptr` was alloc'd with this `(size, FRAME_ALIGN)` layout
     // and is released exactly once here.
-    unsafe { std::alloc::dealloc(ptr, layout) };
+    unsafe { alloc::dealloc(ptr, layout) };
 }
 
 #[cfg(test)]

@@ -28,7 +28,8 @@
 //! debug-only invariant harness, and in a `const` they are the same build
 //! failure by another spelling.
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
+use syn::{Expr, ImplItem, Item, Lit};
 
 use super::{line_of, Pass};
 use crate::corpus::Corpus;
@@ -101,11 +102,11 @@ impl<'ast> Visit<'ast> for Walk {
         // A `const` / `static` initialiser is evaluated by the compiler, so a
         // panic in it is a build failure. Entering through the item is what
         // makes that structural instead of a list of blessed lines.
-        let is_const = matches!(item, syn::Item::Const(_) | syn::Item::Static(_));
+        let is_const = matches!(item, Item::Const(_) | Item::Static(_));
         if is_const {
             self.in_const += 1;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
         if is_const {
             self.in_const -= 1;
         }
@@ -115,11 +116,11 @@ impl<'ast> Visit<'ast> for Walk {
         if super::impl_item_is_test_gated(item) {
             return;
         }
-        let is_const = matches!(item, syn::ImplItem::Const(_));
+        let is_const = matches!(item, ImplItem::Const(_));
         if is_const {
             self.in_const += 1;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
         if is_const {
             self.in_const -= 1;
         }
@@ -127,13 +128,13 @@ impl<'ast> Visit<'ast> for Walk {
 
     fn visit_expr_const(&mut self, c: &'ast syn::ExprConst) {
         self.in_const += 1;
-        syn::visit::visit_expr_const(self, c);
+        visit::visit_expr_const(self, c);
         self.in_const -= 1;
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         self.note_macro(mac);
-        syn::visit::visit_macro(self, mac);
+        visit::visit_macro(self, mac);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -141,8 +142,8 @@ impl<'ast> Visit<'ast> for Walk {
         // Asked of the argument's *value*, so the raw and escaped spellings of
         // an empty string are one case rather than two patterns.
         if call.method == "expect" && call.args.len() == 1 {
-            if let syn::Expr::Lit(lit) = &call.args[0] {
-                if let syn::Lit::Str(s) = &lit.lit {
+            if let Expr::Lit(lit) = &call.args[0] {
+                if let Lit::Str(s) = &lit.lit {
                     if s.value().trim().is_empty() {
                         self.out.push((
                             line_of(call.method.span()),
@@ -155,6 +156,6 @@ impl<'ast> Visit<'ast> for Walk {
                 }
             }
         }
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 }

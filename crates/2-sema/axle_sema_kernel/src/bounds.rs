@@ -62,9 +62,10 @@
 //! obligation's lower half already runs on — instead of an analysis every
 //! consumer writes again, slightly differently, and stamps somewhere else.
 
+use std::collections::BTreeMap;
+
 use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::relational::{query_diff_bound, Dbc, DiffBound, SENTINEL_KEY};
-use std::collections::BTreeMap;
 
 mod facts;
 

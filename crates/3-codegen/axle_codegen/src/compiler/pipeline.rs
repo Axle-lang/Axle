@@ -5,23 +5,42 @@
 //! pinned triple/layout and (when stdlib bitcode was merged) no dead
 //! `Internal` stdlib bodies.
 
-use super::Compiler;
-use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::CodegenError;
-use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
-use crate::units::UnitPlan;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{TargetMachine, TargetTriple};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::OnceLock;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::machine::{
+    self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
+};
+use axle_codegen_kernel::module::{self, Module, ModuleLinkError};
+
+use super::{alloc_stats, Compiler};
+use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
+use crate::post_link::{internalize_post_link, link_visible_symbols, prune_dead_externals};
+use crate::units::UnitPlan;
+use crate::{hir_codegen, post_link, TargetSpec};
+
+/// Whether a compile may tune for the machine it is running on.
+///
+/// A two-variant enum rather than a `bool`, because the two consumers read it
+/// at call sites where `true` would say nothing about which way safety runs.
+/// `Refused` is the conservative answer: a generic CPU costs the instructions a
+/// tight loop would have used, and `Allowed` on a foreign target costs a
+/// `SIGILL` nothing reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HostTuning {
+    Allowed,
+    Refused,
+}
 
 impl Compiler {
     /// Lower HIR to a fresh module with stdlib metadata routed and
     /// per-fn `target-cpu` / `target-features` attrs sourced from the
     /// host — only where an LLVM pass pipeline runs (`-O ≥ 2`) AND the
-    /// effective target is the host (`host_tuned_cpu_attrs`). Below that, and
+    /// effective target is the host ([`Compiler::host_tuning`]). Below that, and
     /// for a cross-compile target, the attrs stay empty (generic CPU) for
     /// portable codegen.
     pub(crate) fn compile_module<'ctx>(
@@ -44,7 +63,7 @@ impl Compiler {
                 &default_meta
             }
         };
-        crate::hir_codegen::compile_hir_to_module_with_meta_and_opts(
+        hir_codegen::compile_hir_to_module_with_meta_and_opts(
             hir,
             context,
             &self.module_name,
@@ -64,14 +83,14 @@ impl Compiler {
         unit: &UnitPlan,
     ) -> Result<Module<'ctx>, Vec<CodegenError>> {
         let module = self.compile_module(hir, context, unit)?;
-        crate::pin_module_layout(&module, self.effective_target().triple());
-        // Stamp the PIC/PIE-level module flags now that the relocation
-        // model is known (skipped for a static build). `pin_module_layout`
-        // runs earlier without this context, so it deliberately omits them.
-        crate::pin_reloc_flags(&module, self.reloc_mode());
+        machine::pin_to_triple(&module, self.effective_target().triple());
+        // Stamp the PIC/PIE-level module flags now that the relocation model is
+        // known (skipped for a static build). The triple pin runs earlier, with
+        // no relocation context, so it deliberately omits them.
+        machine::pin_reloc_flags(&module, self.reloc_mode(), context.types());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
-        // Import native hot leaves as `available_externally` (gated to `-O ≥ 1`
+        // Import native hot leaves as `available_externally` (gated to `-O ≥ 2`
         // on a host target inside the method) so `run_passes` inlines them.
         // Kept out of `extra_bitcodes` because those blobs are merged verbatim,
         // whereas these are also defined in the linked staticlib.
@@ -91,8 +110,7 @@ impl Compiler {
             // half-instrumented binary that looks exactly like a whole one and
             // reports fewer allocations than were made. A build that cannot
             // measure what it was asked to measure must fail, not shrug.
-            axle_codegen_kernel::redirect::redirect_allocators(&module)
-                .map_err(|e| vec![CodegenError::from(e)])?;
+            alloc_stats::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
         // `internalize_post_link` exists to let `globaldce` drop
@@ -119,12 +137,12 @@ impl Compiler {
         // ELF only: put each defined symbol in its own section so the
         // linker's `--gc-sections` (passed only for ELF) can drop an
         // unreferenced symbol's whole section — the manual equivalent of
-        // `-ffunction-sections` inkwell 0.9 cannot request on the machine.
+        // `-ffunction-sections` the kernel's `build_machine` does not expose.
         // Runs after internalize/globaldce so it only tags the survivors,
         // and never on the reproducible `stdlib.bc` / `runtime.bc` blobs
         // (they bypass `prepare_user_module` via `compile_hir_to_bitcode`).
         if self.effective_target().is_linux() {
-            crate::post_link::apply_section_partitioning(&module);
+            post_link::apply_section_partitioning(&module);
         }
         // Every user-facing emit path (binary / ir / object / asm)
         // inherits this single verification: invalid-but-linkable IR
@@ -141,31 +159,29 @@ impl Compiler {
     /// target (no host-only feature stamped, so no cross-target `SIGILL`).
     ///
     /// Cached per thread in [`GENERIC_MACHINE_CACHE`]: constructing a
-    /// `TargetMachine` re-scrapes LLVM's subtarget info (not free), and
+    /// `Machine` re-scrapes LLVM's subtarget info (not free), and
     /// this path runs on every `-O0` compile plus every stdlib-merged
     /// build — the parallel `axle_cli` integration-test harness alone
-    /// drives many such calls per process. `TargetMachine` is
+    /// drives many such calls per process. `Machine` is
     /// `!Send + !Sync + !Clone`, so the cache cannot be a process-wide
     /// `static` (and `unsafe impl Send` would be UB the moment two
     /// threads touch the same machine); a `thread_local!` of `Rc`s keeps
     /// the reuse within one thread, where sharing is always sound.
-    fn generic_target_machine(&self) -> Result<Rc<TargetMachine>, Vec<CodegenError>> {
-        let key = axle_codegen_kernel::MachineKey {
+    fn generic_target_machine(&self) -> Result<Rc<Machine>, Vec<CodegenError>> {
+        let key = MachineKey {
             triple: self.effective_target().triple().to_string(),
             // Generic by design: this machine drives target-independent
             // passes, so it must not inherit the host's tuning.
             cpu: String::new(),
             features: String::new(),
-            opt: self.opt_level.to_inkwell(),
+            opt: self.opt_level.to_machine(),
             reloc: self.reloc_mode(),
-            code_model: axle_codegen_kernel::DEFAULT_CODE_MODEL,
         };
         GENERIC_MACHINE_CACHE
             .with(|cache| {
-                cache.borrow_mut().get_or_try_build(key, |k| {
-                    crate::ensure_targets_for_triple(&k.triple);
-                    axle_codegen_kernel::build_machine_for_key(k)
-                })
+                cache
+                    .borrow_mut()
+                    .get_or_try_build(key, machine::build_machine_for_key)
             })
             .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
     }
@@ -176,13 +192,8 @@ impl Compiler {
     /// the only goal is to stop dead stdlib bodies reaching object emit.
     fn strip_dead_globals(&self, module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
         let machine = self.generic_target_machine()?;
-        module
-            .run_passes(
-                "globaldce",
-                &machine,
-                inkwell::passes::PassBuilderOptions::create(),
-            )
-            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
+        machine::run_pipeline(module, &machine, PassPipeline::plain("globaldce"))
+            .map_err(|e| vec![CodegenError::from(e)])
     }
 
     /// Fold every `native_ir` blob into `module` as `available_externally`,
@@ -192,7 +203,7 @@ impl Compiler {
     /// `available_externally` emits no competing symbol and any non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 1` on a **host** target: only `-O ≥ 1` runs the inliner
+    /// Gated to `-O ≥ 2` on a **host** target: only `-O ≥ 2` runs the inliner
     /// (`run_passes` later), and the IR carries the host datalayout/triple
     /// (`build.rs` builds it for the host `TARGET`), so a cross-target user
     /// module would mismatch. A cross or `-O0` build keeps the calls
@@ -212,10 +223,9 @@ impl Compiler {
         // attrs stripped) → `link_in_module`, one leaf at a time — is
         // Axle-agnostic LLVM plumbing owned by the kernel's
         // `NativeIrRegistry`. The gate below is the Axle decision (only
-        // `-O ≥ 1` runs the inliner; the IR carries the host layout/triple)
+        // `-O ≥ 2` runs the inliner; the IR carries the host layout/triple)
         // and stays here.
-        if !self.opt_level.enables_passes() || self.effective_target() != crate::TargetSpec::host()
-        {
+        if !self.opt_level.enables_passes() || self.effective_target() != TargetSpec::host() {
             return Ok(());
         }
         if !self.native_ir.is_empty() {
@@ -243,36 +253,27 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         for (idx, bc) in self.extra_bitcodes.iter().enumerate() {
             let name = format!("extra-bitcode-{}", idx);
-            axle_codegen_kernel::link_bitcode_module(module, context, bc, &name)
+            module::link_bitcode_module(module, context, bc, &name)
                 .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
         }
         Ok(())
     }
 
-    /// Build the host-tuned target machine — `None` at `-O0` so
-    /// callers short-circuit the pass run AND the emit-with-machine
-    /// share path (`module_to_binary_with_cpu` then takes the legacy
-    /// generic-CPU emit for reproducible unoptimised output).
-    ///
-    /// LLVM 18 dropped the per-pass `PassManager` accessors; we drive
-    /// the New Pass Manager via `Module::run_passes("default<O…>")`,
-    /// which covers mem2reg / instcombine / inlining / LICM / DSE /
-    /// simplifycfg / GVN / loop-unroll / vectorisation in one shot.
-    pub(crate) fn pass_target_machine(&self) -> Result<Option<TargetMachine>, Vec<CodegenError>> {
+    /// Build the host-tuned target machine — `None` below `-O2`, so callers
+    /// run the canonicalisation spec on a generic machine instead and emit
+    /// through `module_to_binary_with_cpu`, which keeps unoptimised output
+    /// reproducible across hosts.
+    pub(crate) fn pass_target_machine(&self) -> Result<Option<Machine>, Vec<CodegenError>> {
         if !self.opt_level.enables_passes() {
             return Ok(None);
         }
-        let triple_str = self.effective_target().triple().to_string();
-        crate::ensure_targets_for_triple(&triple_str);
-        let triple = TargetTriple::create(&triple_str);
         let (cpu, features) = self.effective_cpu_attrs();
-        axle_codegen_kernel::build_machine(
-            &triple,
+        machine::build_machine(
+            self.effective_target().triple(),
             cpu.as_deref().unwrap_or(""),
             features.as_deref().unwrap_or(""),
-            self.opt_level.to_inkwell(),
+            self.opt_level.to_machine(),
             self.reloc_mode(),
-            axle_codegen_kernel::DEFAULT_CODE_MODEL,
         )
         .map(Some)
         .map_err(|e| codegen_err_vec(pass_manager_machine_error(e)))
@@ -281,16 +282,16 @@ impl Compiler {
     /// Run the pass pipeline for the current level.
     ///
     /// `Some(machine)` is the host-tuned machine from
-    /// `pass_target_machine` (`-O ≥ 1`) — the full `default<O…>`
-    /// pipeline. `None` is `-O0`: rather than skip passes entirely, run
-    /// the neutral canonicalization spec (`mem2reg,sroa,instcombine,
+    /// `pass_target_machine` (`-O ≥ 2`) — the full `default<O…>`
+    /// pipeline. `None` is below `-O2`: rather than skip passes entirely, run
+    /// the canonicalisation spec (`always-inline,mem2reg,sroa,early-cse,
     /// simplifycfg`) against a *generic* machine so the binding
     /// alloca/store traffic is promoted even in a default build. Both
-    /// funnel through `run_pipeline`, which reads the level's spec.
+    /// funnel through `machine::run_pipeline`, which reads the level's spec.
     pub(crate) fn run_passes(
         &self,
         module: &Module<'_>,
-        machine: Option<&TargetMachine>,
+        machine: Option<&Machine>,
     ) -> Result<(), Vec<CodegenError>> {
         match machine {
             Some(machine) => self.run_pipeline(module, machine),
@@ -307,43 +308,45 @@ impl Compiler {
     fn run_pipeline(
         &self,
         module: &Module<'_>,
-        machine: &TargetMachine,
+        machine: &Machine,
     ) -> Result<(), Vec<CodegenError>> {
-        let opts = inkwell::passes::PassBuilderOptions::create();
-        if self.opt_level.wants_merge_functions() {
-            opts.set_merge_functions(true);
-        }
-        module
-            .run_passes(self.opt_level.pass_pipeline_spec(), machine, opts)
-            .map_err(|e| codegen_err_vec(crate::error::msg::pass_manager_pipeline_failed(e)))
+        machine::run_pipeline(module, machine, self.opt_level.pipeline())
+            .map_err(|e| vec![CodegenError::from(e)])
     }
 
-    /// CPU + feature attribute pair to stamp on the module / target
-    /// machine. Returns the host CPU + features only when optimising
-    /// (`-O ≥ 1`) AND the effective target is the host; otherwise
-    /// `(None, None)` for a generic CPU.
+    /// Whether this compile may tune for the machine it is running on.
     ///
-    /// The host CPU name + feature string (e.g. `+avx512f`) describe
-    /// the machine running the compiler. Stamping them on a
-    /// cross-compile target (`--target aarch64-…` from an x86-64 host,
-    /// or vice versa) tells the backend to emit instructions the
-    /// *target* CPU may not implement — a `SIGILL` at runtime on the
-    /// target, with no diagnostic. The tuning is therefore gated on
-    /// `effective_target() == TargetSpec::host()`; a cross target
-    /// falls back to the generic CPU, matching the `TargetCpu::Generic`
-    /// object-emit path.
-    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
-        if self.opt_level.enables_passes() && self.effective_target() == crate::TargetSpec::host() {
-            host_cpu_attrs()
+    /// The host CPU name and feature string (`+avx512f`, …) describe the
+    /// machine running the compiler. Handing them to the backend for a
+    /// cross-compile target tells it to emit instructions the *target* CPU may
+    /// not implement — a `SIGILL` on the target, at runtime, with no
+    /// diagnostic anywhere in the build. So the answer is `Allowed` only when
+    /// passes run at all (`-O ≥ 2`) **and** the effective target is the host.
+    ///
+    /// The two consumers spell the consequence differently — a CPU/feature
+    /// attribute pair here, a `TargetCpu` on the object-emit path — and this is
+    /// the one place the question is asked. Two copies of a predicate whose
+    /// failure has no diagnostic is two chances to answer it differently.
+    pub(super) fn host_tuning(&self) -> HostTuning {
+        if self.opt_level.enables_passes() && self.effective_target() == TargetSpec::host() {
+            HostTuning::Allowed
         } else {
-            (None, None)
+            HostTuning::Refused
+        }
+    }
+
+    /// The host-tuned pair, or `(None, None)` for a generic CPU.
+    fn host_tuned_cpu_attrs(&self) -> (Option<String>, Option<String>) {
+        match self.host_tuning() {
+            HostTuning::Allowed => host_cpu_attrs(),
+            HostTuning::Refused => (None, None),
         }
     }
 
     /// CPU + feature attribute pair the emit paths actually use, in
     /// priority order: an explicit `--target-cpu` /
     /// `--target-features` (either axis) wins unconditionally;
-    /// otherwise the host-tuned default (host CPU at `-O ≥ 1` on a host
+    /// otherwise the host-tuned default (host CPU at `-O ≥ 2` on a host
     /// target, else generic). Keeping the no-flag branch on
     /// `host_tuned_cpu_attrs` preserves the cross-compile-safety and
     /// bitcode-reproducibility guarantees (a cross target with no flag
@@ -356,31 +359,27 @@ impl Compiler {
     }
 }
 
-/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::ModuleLinkError)
+/// Map a kernel [`ModuleLinkError`](axle_codegen_kernel::module::ModuleLinkError)
 /// onto the linker diagnostic factories, preserving both the
 /// parse-vs-link distinction and the blob's `name` (the kernel carries
 /// the LLVM detail but not the back-end's message wording — CONV-008).
-pub(crate) fn module_link_error(name: &str, e: axle_codegen_kernel::ModuleLinkError) -> String {
+pub(crate) fn module_link_error(name: &str, e: ModuleLinkError) -> String {
     match e {
-        axle_codegen_kernel::ModuleLinkError::Parse(detail) => {
-            crate::error::msg::failed_to_parse_bitcode(name, detail)
-        }
-        axle_codegen_kernel::ModuleLinkError::Link(detail) => {
-            crate::error::msg::llvm_link_of_failed(name, detail)
-        }
+        ModuleLinkError::Parse(detail) => msg::failed_to_parse_bitcode(name, detail),
+        ModuleLinkError::Link(detail) => msg::llvm_link_of_failed(name, detail),
     }
 }
 
-/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::TargetMachineError)
+/// Map a kernel [`TargetMachineError`](axle_codegen_kernel::machine::TargetMachineError)
 /// onto the pass-manager diagnostic factories: an unresolved triple and
 /// an unavailable machine surface as distinct user-facing messages.
-fn pass_manager_machine_error(e: axle_codegen_kernel::TargetMachineError) -> String {
+fn pass_manager_machine_error(e: TargetMachineError) -> String {
     match e {
-        axle_codegen_kernel::TargetMachineError::UnknownTriple(detail) => {
-            crate::error::msg::pass_manager_target_resolution_failed(detail)
+        TargetMachineError::UnknownTriple(detail) => {
+            msg::pass_manager_target_resolution_failed(detail)
         }
-        axle_codegen_kernel::TargetMachineError::MachineUnavailable => {
-            crate::error::msg::pass_manager_target_machine_failed().to_string()
+        TargetMachineError::MachineUnavailable => {
+            msg::pass_manager_target_machine_failed().to_string()
         }
     }
 }
@@ -391,20 +390,20 @@ fn pass_manager_machine_error(e: axle_codegen_kernel::TargetMachineError) -> Str
 /// leaves codegen) and by `prepare_user_module`, so every user-facing
 /// emit path (binary / ir / object / asm) is verified too.
 pub(super) fn verify_module(module: &Module<'_>) -> Result<(), Vec<CodegenError>> {
-    module.verify().map_err(|errors| {
-        codegen_err_vec(crate::error::msg::module_verify_failed(errors.to_string()))
-    })
+    module
+        .verify()
+        .map_err(|errors| codegen_err_vec(msg::module_verify_failed(errors.to_string())))
 }
 
 thread_local! {
     /// Per-thread memo of the generic target machines
     /// [`Compiler::generic_target_machine`] has already built. The reuse
     /// mechanism (linear-scan `Vec`, `Rc` sharing, cache-or-build) lives
-    /// in the kernel's [`MachineCache`](axle_codegen_kernel::MachineCache);
-    /// a `thread_local!` keeps it per thread because `TargetMachine` is
+    /// in the kernel's [`MachineCache`](axle_codegen_kernel::machine::MachineCache);
+    /// a `thread_local!` keeps it per thread because `Machine` is
     /// `!Send + !Sync`, so a process-wide `static` would be unsound.
-    static GENERIC_MACHINE_CACHE: RefCell<axle_codegen_kernel::MachineCache> =
-        const { RefCell::new(axle_codegen_kernel::MachineCache::new()) };
+    static GENERIC_MACHINE_CACHE: RefCell<MachineCache> =
+        const { RefCell::new(MachineCache::new()) };
 }
 
 /// Host CPU + feature attribute pair, cached for the process lifetime.
@@ -414,12 +413,10 @@ thread_local! {
 /// matters in long-running consumers (LSP, test harnesses driving many
 /// compiles).
 fn host_cpu_attrs() -> (Option<String>, Option<String>) {
-    static CACHE: std::sync::OnceLock<(Option<String>, Option<String>)> =
-        std::sync::OnceLock::new();
+    static CACHE: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
     CACHE
         .get_or_init(|| {
-            let cpu = TargetMachine::get_host_cpu_name().to_string();
-            let feats = TargetMachine::get_host_cpu_features().to_string();
+            let (cpu, feats) = machine::host_cpu();
             (
                 if cpu.is_empty() { None } else { Some(cpu) },
                 if feats.is_empty() { None } else { Some(feats) },
@@ -430,20 +427,22 @@ fn host_cpu_attrs() -> (Option<String>, Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::verify_module;
-    use super::Compiler;
-    use inkwell::context::Context;
     use std::rc::Rc;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
+    use super::{verify_module, Compiler};
+    use crate::target::TargetSpec;
 
     /// A second call with the same `(triple, opt, reloc)` key must hit
     /// the thread-local cache — the very allocation the first call
-    /// built, not a freshly-scraped `TargetMachine` — proving the cache
+    /// built, not a freshly-scraped `Machine` — proving the cache
     /// actually short-circuits the expensive LLVM subtarget lookup
     /// rather than merely compiling.
     #[test]
     fn test_generic_target_machine_reuses_the_cached_allocation() {
-        let compiler =
-            Compiler::new("generic_machine_cache_test").with_target(crate::TargetSpec::host());
+        let compiler = Compiler::new("generic_machine_cache_test").with_target(TargetSpec::host());
         let first = compiler
             .generic_target_machine()
             .expect("the host triple must resolve to a generic target machine");
@@ -462,14 +461,14 @@ mod tests {
     /// transparent for valid IR.
     #[test]
     fn test_verify_module_valid_module_returns_ok() {
-        let ctx = Context::create();
-        let module = ctx.create_module("verify_ok");
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function("f", fn_ty, None);
-        let builder = ctx.create_builder();
-        let entry = ctx.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        builder.build_return(None).expect("ret must build");
+        let ctx = Context::new();
+        let module = ctx.open_module("verify_ok");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = ctx.open_builder();
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        builder.ir().ret(None).expect("ret must build");
 
         assert!(
             verify_module(&module).is_ok(),
@@ -483,11 +482,12 @@ mod tests {
     /// lld as an opaque failure or a silent -O0 miscompile.
     #[test]
     fn test_verify_module_block_without_terminator_returns_error() {
-        let ctx = Context::create();
-        let module = ctx.create_module("verify_bad");
-        let fn_ty = ctx.void_type().fn_type(&[], false);
-        let f = module.add_function("f", fn_ty, None);
-        let _entry = ctx.append_basic_block(f, "entry");
+        let ctx = Context::new();
+        let module = ctx.open_module("verify_bad");
+        let fn_ty = FnParams::new().fn_type_void(ctx.types());
+        let f = module.declare_function("f", fn_ty, None);
+        let builder = ctx.open_builder();
+        let _entry = builder.ir().append_in(f, "entry");
 
         assert!(
             verify_module(&module).is_err(),

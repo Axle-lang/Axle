@@ -20,19 +20,20 @@ use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeIdAllocator, ParamId,
+    FunctionId, HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirIfStmt,
+    HirLValue, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder,
+    NodeIdAllocator, ParamId,
 };
 
 use super::synth;
-use axle_hir::NodeBuilder;
+use crate::hir_passes::LocalMinter;
 
 /// Mutating context for one function's TRE rewrite.
 pub(super) struct Tre<'a> {
     pub ids: &'a mut NodeIdAllocator,
     /// Detached `tre.tmp` minter — seeded past the shadows `prepare_shadows`
     /// already appended, and drained onto `f.locals` after the walk.
-    pub minter: crate::hir_passes::LocalMinter,
+    pub minter: LocalMinter,
     /// Shadow local per parameter position (`shadows[k]` shadows the
     /// `k`-th parameter). Indexed by the tail-call argument position.
     pub shadows: Vec<LocalId>,
@@ -144,11 +145,9 @@ impl Tre<'_> {
     fn expand_if(&mut self, ifs: HirIfStmt, self_id: FunctionId, arity: usize) -> HirIfStmt {
         let then_block = self.expand_inner(ifs.then_block, self_id, arity);
         let else_arm = ifs.else_arm.map(|arm| match arm {
-            axle_hir::HirElse::Block(b) => {
-                axle_hir::HirElse::Block(self.expand_inner(b, self_id, arity))
-            }
-            axle_hir::HirElse::ElseIf(s) => {
-                axle_hir::HirElse::ElseIf(Box::new(self.expand_else_if(*s, self_id, arity)))
+            HirElse::Block(b) => HirElse::Block(self.expand_inner(b, self_id, arity)),
+            HirElse::ElseIf(s) => {
+                HirElse::ElseIf(Box::new(self.expand_else_if(*s, self_id, arity)))
             }
         });
         HirIfStmt {
@@ -269,7 +268,7 @@ fn var_decl(local: LocalId, ty: &HirType, init: HirExpr, span: Span) -> HirStmt 
 /// arguments — the shape a tail `return` may loop instead of recurse.
 pub(super) fn is_tail_self(e: &HirExpr, self_id: FunctionId, arity: usize) -> bool {
     if let HirExprKind::Call(call) = &e.kind {
-        if let axle_hir::HirCallTarget::Function(id) = call.target {
+        if let HirCallTarget::Function(id) = call.target {
             return id == self_id && call.args.len() == arity;
         }
     }

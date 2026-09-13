@@ -8,11 +8,13 @@
 //! lowered by `ctrl::lambda::check`. The lookup is only paid when a lambda
 //! argument is actually present.
 
+use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
+
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::resolution::resolve_method;
-use axle_ast::{Expression as AstExpression, ExpressionKind};
-use axle_hir::{HirCallTarget, HirExpr, HirType, TypeId};
+use crate::hir_builder::stdlib_class;
 
 /// `true` when the argument expression is a lambda literal.
 pub(super) fn is_lambda_arg(a: &AstExpression) -> bool {
@@ -111,7 +113,7 @@ fn method_param_types(
     // (E0001 on the lambda body), never a miscompile.
     let off = func.params.len().saturating_sub(arg_count);
     let subst = match ctx.program.type_def(class) {
-        axle_hir::HirTypeDef::Class { type_args, .. } => type_args.clone(),
+        HirTypeDef::Class { type_args, .. } => type_args.clone(),
         _ => Vec::new(),
     };
     (0..arg_count)
@@ -120,7 +122,7 @@ fn method_param_types(
                 if subst.is_empty() {
                     p.ty.clone()
                 } else {
-                    crate::hir_builder::stdlib_class::substitute(&p.ty, &subst)
+                    stdlib_class::substitute(&p.ty, &subst)
                 }
             })
         })
@@ -129,7 +131,10 @@ fn method_param_types(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirType;
+
     use crate::error::ErrorCode;
+    use crate::tests::analyze_code;
 
     /// A hoisted (non-capturing) lambda's `HirFunction` — every lowered
     /// lambda argument lands on `HirProgram.functions` with a name
@@ -156,7 +161,7 @@ fn use_it() : i32 {\n\
     return apply((x, y) => x - y, 5, 2);\n\
 }\n\
 ";
-        let hir = crate::tests::analyze_code(src).expect("lambda-arg-inference program compiles");
+        let hir = analyze_code(src).expect("lambda-arg-inference program compiles");
         let lambda_fn = hoisted_lambda(&hir);
         assert_eq!(
             lambda_fn
@@ -164,7 +169,7 @@ fn use_it() : i32 {\n\
                 .iter()
                 .map(|p| p.ty.clone())
                 .collect::<Vec<_>>(),
-            vec![axle_hir::HirType::I32, axle_hir::HirType::I32],
+            vec![HirType::I32, HirType::I32],
             "both untyped lambda params must infer i32 from apply's declared Function param"
         );
     }
@@ -187,8 +192,8 @@ fn use_it() : i32 {\n\
     return 0;\n\
 }\n\
 ";
-        let errs = crate::tests::analyze_code(src)
-            .expect_err("an untyped lambda arg to a constructor must be rejected");
+        let errs =
+            analyze_code(src).expect_err("an untyped lambda arg to a constructor must be rejected");
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0730),
             "expected E0730 (lambda_param_type_unresolved), got {errs:#?}"
@@ -215,8 +220,7 @@ fn use_it() : i32 {\n\
     return r.apply((x, y) => x - y, 5, 2);\n\
 }\n\
 ";
-        let hir =
-            crate::tests::analyze_code(src).expect("method-lambda-arg-inference program compiles");
+        let hir = analyze_code(src).expect("method-lambda-arg-inference program compiles");
         let lambda_fn = hoisted_lambda(&hir);
         assert_eq!(
             lambda_fn
@@ -224,7 +228,7 @@ fn use_it() : i32 {\n\
                 .iter()
                 .map(|p| p.ty.clone())
                 .collect::<Vec<_>>(),
-            vec![axle_hir::HirType::I32, axle_hir::HirType::I32],
+            vec![HirType::I32, HirType::I32],
             "the self-offset alignment must land the lambda's inference on the \
              SECOND declared method param (`f`), not `self`"
         );

@@ -1,12 +1,14 @@
 //! Concurrency expressions: `spawn f(...)`, `await future`,
 //! and async blocks.
 
+use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
+use axle_diagnostics::Span;
+use axle_hir::{naming, AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::{Expression as AstExpression, ExpressionKind as AstKind};
-use axle_diagnostics::Span;
-use axle_hir::{AwaitRuntime, HirAwait, HirExpr, HirExprKind, HirType};
+use crate::hir_builder::expr::dispatch::calls::async_call;
 
 /// `await future` — block until the future resolves.
 pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span) -> HirExpr {
@@ -45,9 +47,7 @@ pub(crate) fn await_expr(ctx: &mut LowerCtx, future: &AstExpression, span: Span)
 /// [`crate::hir_builder::expr::dispatch::calls::async_call::build_join_create`]
 /// helper (one recognition site, one set of checks — E0738/E0729).
 pub(crate) fn await_all_expr(ctx: &mut LowerCtx, futures: &AstExpression, span: Span) -> HirExpr {
-    let joined = crate::hir_builder::expr::dispatch::calls::async_call::build_join_create(
-        ctx, futures, span,
-    );
+    let joined = async_call::build_join_create(ctx, futures, span);
     let ty = match &joined.ty {
         HirType::Future(inner) => (**inner).clone(),
         // A bad operand already produced an `Error`-typed placeholder
@@ -131,8 +131,8 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
                     .iter()
                     .find(|l| l.id.0 == id.0)
                     .map(|l| l.name.clone())
-                    .unwrap_or_else(|| axle_hir::naming::fallback_local_label(id.0)),
-                HirExprKind::Param(id) => axle_hir::naming::fallback_param_label(id.0),
+                    .unwrap_or_else(|| naming::fallback_local_label(id.0)),
+                HirExprKind::Param(id) => naming::fallback_param_label(id.0),
                 _ => "<address-expression>".to_string(),
             };
             ctx.err(SemanticError::spawn_borrows_caller_local(&name, arg.span));
@@ -148,8 +148,11 @@ fn flag_borrowed_caller_locals(ctx: &mut LowerCtx, arg: &HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
+    use axle_hir::FunctionId;
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -213,7 +216,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![addrof],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -222,7 +225,7 @@ mod tests {
         check_spawn_borrow_capture(&mut ctx, &call);
         let codes: Vec<_> = ctx.errors.iter().map(|e| e.code).collect();
         assert!(
-            codes.contains(&crate::error::ErrorCode::E0509),
+            codes.contains(&ErrorCode::E0509),
             "expected E0509 in {:?}",
             codes
         );
@@ -245,7 +248,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![local],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -253,9 +256,7 @@ mod tests {
         );
         check_spawn_borrow_capture(&mut ctx, &call);
         assert!(
-            !ctx.errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0509),
+            !ctx.errors.iter().any(|e| e.code == ErrorCode::E0509),
             "value-arg spawn must not trigger E0509: {:?}",
             ctx.errors
         );

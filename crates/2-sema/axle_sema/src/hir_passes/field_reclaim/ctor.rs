@@ -22,9 +22,13 @@
 //! no other reference.
 
 use std::collections::HashSet;
+use std::mem;
 
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind};
-use axle_hir::{NodeIdAllocator, TypeId};
+use axle_hir::{
+    HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, NodeIdAllocator,
+    TypeId,
+};
+
 use axle_sema_kernel::ownership::Claim;
 
 use super::eligibility::FieldPlan;
@@ -45,7 +49,7 @@ pub(super) fn restores(
 ) {
     let mut stored: HashSet<(TypeId, u32)> = HashSet::new();
     let mut out: Vec<HirStmt> = Vec::with_capacity(body.stmts.len());
-    for stmt in std::mem::take(&mut body.stmts) {
+    for stmt in mem::take(&mut body.stmts) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
                 if let Some(reclaim) = superseded_reclaim(

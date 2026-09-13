@@ -46,11 +46,21 @@ fits the remaining columns (the `fits` lookahead), broken otherwise. A
 final pass trims trailing whitespace and guarantees a single terminating
 newline.
 
+`doc::flat(d)` resolves every break in `d` at build time — `Line` and
+`HardLine` become a space, `SoftLine` nothing, `IfBreak` its flat side — so
+what comes back carries no decision for the renderer to take. It is for a
+document that is part of a *token* rather than part of the layout: inside the
+`${…}` hole of a string literal, a break the renderer chose does not lay the
+expression out, it edits the literal, and the lexer — which ends a string at
+the closing quote and not at a line end — accepts the result in silence.
+
 ## Lowering (`lower/`), split by language taxonomy
 
 | Module | Owns |
 |---|---|
 | `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`, `SeqLevel`), blank-line preservation, the `punctuated` list helpers |
+| | `LowerCtx.indent_cols` — how deep the node being lowered will sit, opened one level at a time by `LowerCtx::indented`. The `Doc` algebra is free of columns on purpose; this is the one question asked *before* the renderer runs, and the answer decides where a trailing comment goes. |
+| | `LowerCtx.in_interpolation` — the node sits inside a `${…}` hole, where neither the author's line breaks nor the renderer's mean anything (see `doc::flat`). |
 | `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker |
 | `lower/aggregates.rs` | `class` / `struct` / `trait` / `enum` and their members |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
@@ -124,6 +134,56 @@ Beyond width-driven wrapping, the lowerer applies a few shape rules:
   Self: A + B` blanket guard and an `unsupported "msg"` failure arm are
   rendered in their surface spelling.
 
+## What the formatter is not allowed to change
+
+`axle fmt` rewrites the file in place, so a construct the lowering forgets to
+print is a construct deleted from the user's source. Nothing goes red when that
+happens: the output still parses, and it still means *something* — a `static`
+field that became a per-instance slot, a `dyn` parameter that became a class of
+that name, an `extern "C"` class whose layout the compiler is now free to
+rearrange, an enum whose methods are simply gone.
+
+So the lowering must name every modifier the AST carries, and two tests hold it
+(`crates/6-tools/axle_fmt/tests/preserves_the_program.rs`):
+
+- **per construct** — `static`, `dyn`, a call's explicit type arguments, an
+  enum's methods, a class's `when T : Bound { … }` group, and the `extern`
+  marker each survive a round trip;
+- **over the corpus** — every `.axle` file under `tests/samples/compile_pass`,
+  `tests/programs` and `crates/5-stdlib` is formatted, and the count of
+  `static` / `dyn` / `extern` / `fn` must not drop. Those four can only be
+  *lost*; what the formatter is entitled to change — where a line breaks, how
+  a list is spaced, `,` and `;` normalised between members — only ever adds
+  tokens, so comparing these four reports a deletion without reporting a
+  reformat.
+
+The same corpus pass asserts the output re-parses and that formatting it again
+changes nothing. Idempotency is what `--check` rests on: a formatter whose
+output is not a fixed point reports every file as unformatted, forever.
+
+### Two spellings the AST cannot tell apart, and the flags that can
+
+Some surface forms reach the lowering already collapsed into the form they are
+sugar for, and the type alone then says the wrong thing. Two are recorded
+beside the value by the parser, the way `Expression::parenthesized` is, and
+read by nothing but this crate:
+
+| written | reaches the AST as | the flag |
+|---|---|---|
+| `Vec3 { x, y }` | `FieldInit { name: "x", value: Identifier("x") }` | `FieldInit::shorthand` |
+| `fn f() { … }` | `return_type: Void` | `FunctionDecl::return_clause_written` |
+
+Neither is a loss the formatter could route around by judging the value. A
+`FieldInit` whose value is the identifier of its own name was written either
+way, and a `Void` return type was written either way; picking one spelling for
+both rewrites the author's, and picking the *other* one rewrites it just as
+much in the other direction — which is why both directions are tested.
+
+**A `MethodCall` carries a `generic_args` field the grammar has no spelling
+for**, so the lowering must not print one — inventing a syntax is what made a
+formatted function type unparseable once already, and
+`test_the_grammar_has_no_method_call_turbofish` is the guard that says so.
+
 ## Verbatim re-emission (`lower/decls.rs`)
 
 Two declaration kinds are re-emitted **verbatim** from their source slice
@@ -160,7 +220,16 @@ comments (`x = 1; // note`) are kept on their node's own line
 (`Trivia::take_trailing`), with a run of consecutive trailing comments
 aligned to a common column (`lower_seq`'s two-phase pass: capture each
 node's flat width, then `align_columns` picks the shared column, bounded by
-`ALIGN_MAX_SPREAD`). Blank-line spacing between items is preserved up to
+`ALIGN_MAX_SPREAD`).
+
+Two things bound that column, and both exist because the padding is decided
+*before* the node is rendered. A node's width is measured against what the line
+actually has — `max_line_width` less `LowerCtx.indent_cols` — so a statement
+that fits the page only because the measurement forgot eight columns of
+indentation is not called single-line. And the column itself must leave room
+for the widest comment in the run: one that does not breaks the very node it
+was measured against, the comment lands after the broken tail instead, and the
+next run of the formatter moves it back — the output was never a fixed point. Blank-line spacing between items is preserved up to
 `max_blank_lines`, counted from the run of whitespace immediately before
 each node (robust to a compound statement's AST span under-covering its
 trailing block).

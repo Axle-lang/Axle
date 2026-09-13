@@ -33,13 +33,12 @@
 //!   are expressed as [`forget_keys`] over the interface keys, so they constrain
 //!   *every* fact the store carries rather than one relation.
 mod call_site;
-use call_site::{collect_call_sites, site_facts, CallArgs};
-
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, TypeId,
+    visitor, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
+    TypeId,
 };
 
 use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
@@ -52,6 +51,7 @@ use crate::hir_analyses::relational::size_effect::{
 use crate::hir_analyses::relational::terms::{Place, Term};
 use crate::hir_analyses::relational::trace::{self, rel_trace};
 use crate::hir_analyses::relational::ty_facts::{class_of, int_bits};
+use call_site::{collect_call_sites, site_facts, CallArgs};
 
 /// What a synthesised length-guard needs to *emit* a read of a container
 /// parameter's length: its class, the field holding the length, and the width
@@ -228,7 +228,7 @@ pub(super) fn is_closed_world(program: &HirProgram) -> bool {
     let mut scan = Scan(false);
     for f in program.iter_user_functions() {
         for s in &f.body.stmts {
-            axle_hir::visitor::walk_hir_stmt(&mut scan, s);
+            visitor::walk_hir_stmt(&mut scan, s);
         }
         if let Some(r) = &f.body.result {
             scan.visit_expr(r);
@@ -263,8 +263,8 @@ fn accessor_return_bits(
 /// from their entry value, so no entry-fact about them may be consumed. Every
 /// channel that could rebind or alias a parameter drops it; an unrecognised
 /// channel never adds one, so the set is a conservative over-approximation.
-fn mutated_or_addressed_params(f: &HirFunction) -> std::collections::HashSet<u32> {
-    struct W(std::collections::HashSet<u32>);
+fn mutated_or_addressed_params(f: &HirFunction) -> HashSet<u32> {
+    struct W(HashSet<u32>);
     impl W {
         fn note_lvalue(&mut self, lv: &HirLValue) {
             if let HirLValue::Param(id) = lv {
@@ -288,9 +288,9 @@ fn mutated_or_addressed_params(f: &HirFunction) -> std::collections::HashSet<u32
             walk_hir_expr(self, e);
         }
     }
-    let mut w = W(std::collections::HashSet::new());
+    let mut w = W(HashSet::new());
     for s in &f.body.stmts {
-        axle_hir::visitor::walk_hir_stmt(&mut w, s);
+        visitor::walk_hir_stmt(&mut w, s);
     }
     if let Some(r) = &f.body.result {
         w.visit_expr(r);

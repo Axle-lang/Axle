@@ -68,6 +68,8 @@ pub fn last_error_into(out: &mut [u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::str;
+
     use super::*;
 
     #[test]
@@ -102,7 +104,7 @@ mod tests {
         set_error(&long);
         let mut buf = [0u8; ERROR_MAX];
         let n = last_error_into(&mut buf);
-        assert!(std::str::from_utf8(&buf[..n]).is_ok());
+        assert!(str::from_utf8(&buf[..n]).is_ok());
     }
 
     #[test]

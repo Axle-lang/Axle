@@ -23,10 +23,11 @@
 //! Language-agnostic (L0, R-09): the payloads are node indices, opaque `u32`
 //! keys and `&'static str` tags. Nothing here names an Axle type.
 
+use std::fmt;
+
 use crate::graph::cfg::CfgError;
 use crate::graph::structured::{Jump, JumpError};
 use crate::pass::OrderError;
-use std::fmt;
 
 /// Every way an operation in this crate can refuse.
 ///

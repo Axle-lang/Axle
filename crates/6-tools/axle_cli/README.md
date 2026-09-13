@@ -1,10 +1,10 @@
 # axle_cli
 
-**Layer L4** — `axle` command-line driver.
+The `axle` command. It owns no compilation logic of its own — it resolves what
+to compile, threads the phases, and turns every failure into something a person
+can read.
 
-Orchestrates the full pipeline: source files → lexer → parser → sema → codegen → object → linker → binary.
-
-## Public surface
+## Commands
 
 ```bash
 axle new     <NAME> [--lib] [--workspace]   # scaffold a new package / workspace
@@ -17,33 +17,20 @@ axle profile [SOURCE] [--frequency N] [--output FILE.svg] [--timeout SECS]
 
 `build`/`run`/`check` accept either a single `.axle` file or a package directory containing `axle.toml` (resolved through `axle_project`). `--emit` stops the build at an intermediate stage (`ast`, `hir`, `llvm`, `bitcode`, `asm`, `object`, `binary`). `bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (diagnostics rendered via `ariadne` + `colored` over sema's span/source info).
 
-## Module map
+## What is here
 
-| File / dir      | Role                                                                                      |
-|-----------------|-------------------------------------------------------------------------------------------|
-| `main.rs`       | clap entrypoint + subcommand dispatch (`New` / `Build` / `Run` / `Check` / `Bench` / `Profile`) |
-| `cli_args.rs`   | clap argument structs (`Cli`, `Commands`, `EmitKind`)                                      |
-| `lib.rs`        | Public module surface for integration tests                                               |
-| `commands/`     | One module per subcommand (`new`, `build`, `run`, `check`, `bench`, `profile`)             |
-| `pipeline/`     | End-to-end orchestration + `--emit` staging + per-pass profiling                          |
-| `project.rs` + `manifest.rs` | `axle.toml` loading + package/workspace scaffolding for `axle new`            |
-| `build_cache.rs` | The `--incremental` stamp: the build key, the skip decision, the post-build record |
-| `errors.rs`     | CLI-side error wrapping + ariadne rendering                                               |
+`main.rs` and `cli_args.rs` are the clap surface, `commands/` one module per
+subcommand, and `pipeline/` the end-to-end orchestration with its `--emit`
+staging and per-pass profiling. `project.rs` and `manifest.rs` load `axle.toml`
+and scaffold what `axle new` writes. `errors.rs` renders diagnostics through
+ariadne.
 
-### Library API (`pipeline/`)
-
-```rust
-pub struct PipelineOptions { /* opt-level, sema toggles, output paths */ }
-
-pub fn run_pipeline           (source: &str, path: &str) -> Result<String, ()>;
-pub fn run_pipeline_with_opts (source: &str, path: &str, opts: PipelineOptions) -> Result<String, ()>;
-pub fn run_check_pipeline     (source: &str, path: &str) -> Result<(), ()>;
-pub fn run_check_pipeline_with_opts(source: &str, path: &str, opts: PipelineOptions) -> Result<(), ()>;
-pub fn analyze_capturing      (source: &str, path: &str) -> AnalysisOutcome;
-pub fn compile_to_binary      (source: &str, path: &str, output: &str) -> Result<(), ()>;
-pub fn compile_to_binary_with_opts(/* ... */) -> Result<(), ()>;
-pub fn compile_emit_with_opts (/* ... */) -> Result<(), ()>;
-```
+Four modules answer questions the build asks around the compile:
+`build_cache.rs` holds the `--incremental` stamp (below), `stdlib_guard.rs`
+checks at startup whether the standard library baked into this `axle` still
+matches the sources on disk, and `profile_map.rs` plus `profile_dump.rs` join a
+run's samples to the function names the build recorded. `port_audit.rs` reports
+what a build asks of a crate's ports beyond compiling one of them.
 
 ## Pipeline (build path)
 
@@ -92,19 +79,14 @@ workspace build can never read one another's stamp.
 
 ## Invariants
 
-- No `panic!` reaches the user — internal errors render as "internal compiler error: …" with bug-report link
-- Imports are resolved before sema (single merged `Program`)
-- Linker selection: `lld-link` on Windows, `ld.lld` elsewhere — invoked as a subprocess, not linked in
-
-## Dependencies
-
-L1-L3: `axle_common`, `axle_diagnostics`, `axle_lexer`, `axle_parser`, `axle_ast`, `axle_sema`, `axle_hir`,
-`axle_project` (manifest + import resolution), `axle_codegen`, `axle_stdlib` (embedded bitcode + metadata),
-`axle_runtime` (runtime bitcode), `axle_bench` (library backing `bench` / `profile` subcommands).
-
-External: `clap`, `colored`, `ariadne`, `bincode` (+ `windows-sys` for the RSS probe on Windows).
+- **No `panic!` reaches the user.** An internal failure renders as "internal
+  compiler error: …" with a bug-report link — a stack trace is not a diagnostic.
+- Imports are resolved *before* sema, so analysis sees one merged `Program` and
+  a cross-module name is resolved the same way a local one is.
+- The linker is a subprocess, never linked in: `lld-link` on Windows, `ld.lld`
+  elsewhere.
 
 ## See also
 
-- `.claude/docs/overview/pipeline.md`
-- `.claude/docs/codegen/binary/linker.md`
+- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md) — the phases this driver threads
+- [`.claude/docs/codegen/binary/linker.md`](../../../.claude/docs/codegen/binary/linker.md) — the link line, and the order it depends on

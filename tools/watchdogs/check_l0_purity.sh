@@ -83,6 +83,28 @@ for crate in "${L0_CRATES[@]}"; do
         fi
     fi
 
+    # `axle_common` is an allowed edge, but not all of it. The kernels read its
+    # MECHANISM — `IntKind` / `IntBits` / `strength_reduce`, the vocabulary of a
+    # machine integer, which names no language. Two of its modules are POLICY:
+    # `limits` states where a field of an *Axle* object lives (an array's
+    # `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged
+    # length), and `abi` names the symbols of Axle's runtime. A kernel that
+    # reads either is a kernel a back end for another language cannot reuse,
+    # which is the whole of R-09.
+    #
+    # This half is why the type scan above is not enough: it looks for Axle
+    # type NAMES, and `ARRAY_CAP_OFFSET` is not one. The layout constants
+    # crossed the boundary for the life of the repository with the gate green.
+    for f in $(grep -rlE "axle_common::(limits|abi)\b" "$src" || true); do
+        policy_hits=$(grep -nE "axle_common::(limits|abi)\b" "$f" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
+        if [[ -n "$policy_hits" ]]; then
+            echo "[L0 PURITY] ${crate}/src reads Axle policy out of axle_common (R-09) in ${f}:"
+            echo "$policy_hits"
+            echo "  (the mechanism half — IntKind / IntBits / strength_reduce — is the allowed edge)"
+            EXIT=1
+        fi
+    done
+
     # Source reference check — code only. Doc/line comments may name the
     # consumer crate in prose (e.g. "the mechanism `axle_sema` builds on"),
     # which is documentation, not a dependency; comment-only lines are
@@ -106,7 +128,7 @@ if (( MATCHED_CRATES == 0 )); then
 fi
 
 if (( EXIT == 0 )); then
-    echo "OK: L0 kernel crates reference no Axle domain type (R-09) (${MATCHED_CRATES} kernels checked)."
+    echo "OK: L0 kernel crates reference no Axle domain type and read no Axle policy (R-09) (${MATCHED_CRATES} kernels checked)."
 fi
 
 exit "$EXIT"

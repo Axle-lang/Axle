@@ -38,24 +38,31 @@
 //! rewind would themselves be unreachable), so funnelling them
 //! through this dispatcher would only add a no-op branch.
 
+use std::mem;
+
+use axle_common::abi::symbol;
+use axle_hir::HirType;
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::Value;
+
+use super::functions::prof_hooks;
+use super::nullable;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
 use crate::hir_codegen::optimization::lifetime;
 use crate::hir_codegen::ProgramCodegen;
-use axle_common::abi::symbol;
-use axle_hir::HirType;
-use inkwell::values::BasicValueEnum;
 
 /// Discriminator for the two clean-exit shapes
 /// [`ProgramCodegen::emit_function_exit`] knows how to terminate.
 pub(in crate::hir_codegen) enum ExitReason<'ctx> {
     /// Explicit `return` / `return expr`.
-    Return { value: Option<BasicValueEnum<'ctx>> },
+    Return { value: Option<Value<'ctx>> },
     /// Implicit tail expression in a non-Unit function — same
     /// terminator as `Return { Some(value) }` semantically; kept
     /// distinct so reading the call site says exactly which source
     /// shape produced the exit.
-    TailExpr { value: BasicValueEnum<'ctx> },
+    TailExpr { value: Value<'ctx> },
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -96,14 +103,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // those are this function's cost too, and a hook that ran before them
         // would credit them to the caller. Emits nothing unless this is a
         // profiling build.
-        super::functions::prof_hooks::emit_exit(self)?;
+        prof_hooks::emit_exit(self)?;
 
         // Close every alloca lifetime registered during body emission.
         // `mem::take` empties the vec so the
         // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds
         // — a leftover slot would surface here as an "lifetime_slots
         // leaked across functions" panic in the next `EmitFnCtx::new`.
-        let slots = std::mem::take(&mut self.state.scopes.lifetime_slots);
+        let slots = mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
@@ -150,23 +157,21 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// OS thread teardown and can block for good. `__axle_exit` leaves through
     /// libc's `exit` directly, bypassing it; every Axle stream has already
     /// flushed at the write, so nothing is lost by not unwinding.
-    fn emit_valued_terminator(&mut self, v: BasicValueEnum<'ctx>) -> Result<(), CodegenError> {
+    fn emit_valued_terminator(&mut self, v: Value<'ctx>) -> Result<(), CodegenError> {
         if self.current_fn_is_main() {
             // `__axle_exit(i32)`: sema types main's effective return as i32,
             // so the value must already be an i32. Guard rather than trust
             // the caller — a width mismatch would otherwise surface only at
             // module-verify, not at this call site.
-            let code = match v {
-                BasicValueEnum::IntValue(iv) if iv.get_type().get_bit_width() == 32 => iv,
-                _ => return Err(internal_err(msg::EXIT_CODE_NOT_I32)),
-            };
-            let i32_ty = self.context.i32_type();
-            let exit_fn_ty = self.context.void_type().fn_type(&[i32_ty.into()], false);
-            let exit_fn = self.declare_runtime_fn(symbol::EXIT, exit_fn_ty)?;
-            self.ir().call(exit_fn, &[code.into()], "")?;
+            let code = v
+                .as_int()
+                .filter(|iv| iv.bits() == 32)
+                .ok_or_else(|| internal_err(msg::EXIT_CODE_NOT_I32))?;
+            let exit_fn = self.declare_runtime(symbol::EXIT)?;
+            self.ir().call(exit_fn, &CallArgs::new().and(code), "")?;
             self.ir().unreachable()?;
         } else {
-            self.ir().ret(Some(&v))?;
+            self.ir().ret(Some(v))?;
         }
         Ok(())
     }
@@ -190,15 +195,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// it in the enum's own layout, so the return slot receives the shape it
     /// declares without asking. That is a property of the producers, not of
     /// this site — see `aggregates::scoped_path`.
-    fn coerce_return_value(
-        &self,
-        v: BasicValueEnum<'ctx>,
-    ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    fn coerce_return_value(&self, v: Value<'ctx>) -> Result<Value<'ctx>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(v);
         };
         let ret_ty = f.return_type.clone();
-        super::nullable::coerce_nullable_boundary(self, &ret_ty, v)
+        nullable::coerce_nullable_boundary(self, &ret_ty, v)
     }
 
     /// `Some(return_type)` when the current function is an async
@@ -216,7 +218,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// for true Unit-returning functions (which terminate as
     /// `ret void`) and for missing / out-of-range `current_fn_id`
     /// (fuzz / test fixture edge cases).
-    fn zero_for_promoted_return(&mut self) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    fn zero_for_promoted_return(&mut self) -> Result<Option<Value<'ctx>>, CodegenError> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };

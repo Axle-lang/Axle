@@ -30,8 +30,9 @@
 //! this by itself on samples this small, and would elide the control's guards
 //! too.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const CONST_CAP: &str = "tests/samples/compile_pass/optimize/field_len_const_capacity.axle";
 const RUNTIME_CAP: &str = "tests/samples/compile_pass/optimize/field_len_runtime_capacity.axle";

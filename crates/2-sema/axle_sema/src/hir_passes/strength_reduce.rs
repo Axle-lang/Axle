@@ -26,7 +26,7 @@
 //! * A **constant non-power-of-two** divisor (`x % C`, `x / C`) is
 //!   already lowered to an exact magic-multiply by codegen's
 //!   `ops::const_div::const_int_div_strength_reduce` at every opt level
-//!   (the number theory lives in `axle_codegen_kernel::signed_magic_64`),
+//!   (the number theory lives in `axle_common::strength_reduce::signed_magic_64`),
 //!   so this HIR pass adds nothing there — a second producer would be a
 //!   drift channel for the same sequence.
 //!
@@ -35,17 +35,19 @@
 //! the pass is a no-op for the optimiser's benefit — the rewrite
 //! ends up identical to what instcombine would emit.
 
-use crate::hir_analyses::index_signedness::compute_nonneg_locals;
+use std::collections::HashSet;
+use std::mem;
+
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::visitor::{
     walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
 };
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, BitOp, CastKind, HirBitBinary, HirExpr, HirExprKind, HirFunction, HirLambda,
-    HirProgram, HirUnaryExpr, LocalId, NodeIdAllocator, UnaryOp,
+    HirProgram, HirUnaryExpr, LocalId, NodeBuilder, NodeIdAllocator, ScalarSignedness, UnaryOp,
 };
-use std::collections::HashSet;
+
+use crate::hir_analyses::index_signedness::compute_nonneg_locals;
 
 /// Public entry: apply strength reduction across every function in
 /// `program`.
@@ -111,7 +113,7 @@ impl StrengthReducer<'_> {
             HirExprKind::Cast(c) if c.kind == CastKind::Reinterpret && c.expr.ty == c.to
         );
         if is_reinterpret_identity {
-            if let HirExprKind::Cast(c) = std::mem::replace(&mut expr.kind, HirExprKind::Error) {
+            if let HirExprKind::Cast(c) = mem::replace(&mut expr.kind, HirExprKind::Error) {
                 *expr = *c.expr;
             }
             return;
@@ -344,7 +346,7 @@ impl StrengthReducer<'_> {
         let var_node = self.build_expr(span, var_ty, var_kind);
         expr.kind = HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             op: ArithOp::Mul,
             lhs: Box::new(var_node),
             rhs: Box::new(lit_node),
@@ -383,8 +385,9 @@ fn match_self_times_lit<'a>(left: &'a HirExpr, right: &'a HirExpr) -> Option<(&'
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, NodeIdAllocator};
+
+    use super::*;
 
     /// Run the in-place rewrite with a throwaway allocator and no
     /// proven-non-negative local (the tests only assert node *shape*, not
@@ -429,7 +432,7 @@ mod tests {
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -728,7 +731,7 @@ mod tests {
                 expr: Box::new(inner),
                 to,
                 kind: CastKind::Reinterpret,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 narrowing_fit: Default::default(),
             }),
         )
@@ -765,7 +768,7 @@ mod tests {
                 expr: Box::new(var()),
                 to: HirType::I32,
                 kind: CastKind::IntWidening,
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 narrowing_fit: Default::default(),
             }),
         );

@@ -3,10 +3,11 @@
 //! Kept separate from `BitBinary` because codegen must emit a
 //! branching pattern, not a bitwise op.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirExprKind, HirLogicBinary, HirType, LogicOp};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -41,6 +42,8 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir::HirNodeId;
+
     use super::*;
     use crate::hir_builder::expr::leaves::literals;
 
@@ -84,12 +87,7 @@ mod tests {
     #[test]
     fn test_logic_and_errored_operand_does_not_cascade() {
         let mut ctx = LowerCtx::new();
-        let lhs = HirExpr::new(
-            axle_hir::HirNodeId::new(0),
-            sp(),
-            HirType::Error,
-            HirExprKind::Error,
-        );
+        let lhs = HirExpr::new(HirNodeId::new(0), sp(), HirType::Error, HirExprKind::Error);
         let rhs = literals::bool_literal(&mut ctx, true, sp());
         let _ = check(&mut ctx, LogicOp::And, lhs, rhs, sp());
         assert!(

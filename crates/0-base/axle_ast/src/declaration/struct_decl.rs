@@ -1,12 +1,13 @@
 //! Struct declarations and their fields.
 
+use axle_diagnostics::Span;
+
 use super::annotation::Annotation;
 use super::extern_abi::ExternAbi;
 use super::function::FunctionDecl;
 use super::variable::Mutability;
 use super::{GenericParam, Visibility};
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct StructDecl {

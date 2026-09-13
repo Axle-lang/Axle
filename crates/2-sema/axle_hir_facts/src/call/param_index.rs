@@ -15,9 +15,11 @@
 //! is the part that must live on the Axle side; this module is that part and
 //! carries no iteration of its own.
 
-use axle_hir::HirProgram;
-use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 use std::collections::HashSet;
+
+use axle_hir::HirProgram;
+
+use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 /// One row of parameter flags per function, in `program.functions` order.
 pub type ParamRows = Vec<Vec<bool>>;

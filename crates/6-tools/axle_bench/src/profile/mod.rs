@@ -20,13 +20,14 @@
 //!
 //! An unusable sampler is a missing section of the report, not a failed run.
 
-use crate::error::BenchError;
-use serde::Serialize;
 use std::path::Path;
 use std::time::Duration;
 
+use serde::Serialize;
+
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use crate::error::msg;
+use crate::error::BenchError;
 
 /// Rendering folded stacks to an SVG. Public because the driver folds the
 /// instrumented call tree itself — it owns the function names — and needs

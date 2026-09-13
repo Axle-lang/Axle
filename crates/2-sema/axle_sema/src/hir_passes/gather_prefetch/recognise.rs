@@ -11,8 +11,9 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirLenSource, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
-use super::declared::{declared_in, declared_inside};
 use axle_hir_facts::place::index::{classify, IndexClass};
+
+use super::declared::{declared_in, declared_inside};
 
 /// One recognised gather, with everything the rewrite needs.
 ///

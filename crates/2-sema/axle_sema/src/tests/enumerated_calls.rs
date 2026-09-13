@@ -7,9 +7,10 @@
 //! fixture would only prove the oracle agrees with the author's model of what
 //! sema emits, and it is sema's actual output the oracle has to classify.
 
+use axle_hir::HirProgram;
+
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::tests::analyze_code;
-use axle_hir::HirProgram;
 
 /// The id of the function whose HIR name ends in `suffix`.
 fn fid_of(hir: &HirProgram, suffix: &str) -> axle_hir::FunctionId {

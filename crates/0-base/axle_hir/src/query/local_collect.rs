@@ -6,9 +6,10 @@
 //! Lives in `axle_hir` (L1): a pure HIR walk over `HirExpr` / `HirBlock`,
 //! usable by any HIR consumer.
 
+use std::collections::HashSet;
+
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
-use std::collections::HashSet;
 
 /// Tracks whether a specific local binding escapes the block being walked.
 struct Escape {
@@ -192,7 +193,7 @@ pub fn collect_local_reads(expr: &HirExpr) -> HashSet<LocalId> {
         fn visit_capture_source(&mut self, source: &crate::CaptureSource) {
             // A closure captures its source binding by reading it in the
             // creating frame — count a captured local as a read.
-            if let crate::CaptureSource::Local(id) = source {
+            if let CaptureSource::Local(id) = source {
                 self.0.insert(*id);
             }
         }
@@ -281,9 +282,12 @@ pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<Pa
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{HirNodeId, HirType};
     use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::expr::HirFieldExpr;
+    use crate::ids::TypeId;
+    use crate::{HirNodeId, HirStmt, HirStmtKind, HirType};
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)
@@ -303,10 +307,7 @@ mod tests {
 
     fn block_with(e: HirExpr) -> HirBlock {
         HirBlock {
-            stmts: vec![crate::HirStmt::new(
-                crate::HirStmtKind::Expression(e),
-                Span::dummy(),
-            )],
+            stmts: vec![HirStmt::new(HirStmtKind::Expression(e), Span::dummy())],
             result: None,
             span: Span::dummy(),
         }
@@ -334,10 +335,10 @@ mod tests {
         // `binding.f` extracts a field value; the object pointer is contained.
         let field = expr(
             2,
-            HirExprKind::Field(crate::expr::HirFieldExpr::new(
+            HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(1, HirExprKind::Local(LocalId::new(7)))),
                 0,
-                crate::ids::TypeId::new(1),
+                TypeId::new(1),
             )),
         );
         let body = block_with(field);

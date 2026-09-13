@@ -1,46 +1,61 @@
-//! The flow-sensitive state the bounds check reads: per-local integer
+//! The flow-sensitive state the bounds check reads: per-binding integer
 //! ranges and symbolic length bounds, held on a frame stack.
 //!
-//! [`BoundsScope`] pairs two [`ScopeStack`] frames that move in lockstep:
-//! - `scope` — a numeric [`IntRange`] per local (`if (i < N)` narrowing,
-//!   `for-of` induction pinning). Proves `lo <= i < hi` for constant `N`.
-//! - `len_bound` — an index local's symbolic upper bound, a [`LenKey`]
-//!   naming the array whose `.length` bounds it. Proves `i < length(place)`
-//!   when the upper bound is a runtime length, which a numeric range cannot
+//! [`BoundsScope`] pairs two [`ScopeStack`] frames that move in lockstep,
+//! both keyed on a [`PlaceKey`]:
+//! - `scope` — a numeric [`IntRange`] (`if (i < N)` narrowing, `for-of`
+//!   induction pinning). Proves `lo <= i < hi` for constant `N`.
+//! - `len_bound` — an index's symbolic upper bound, a [`PlaceKey`] naming
+//!   the array whose `.length` bounds it. Proves `i < length(place)` when
+//!   the upper bound is a runtime length, which a numeric range cannot
 //!   express.
 //!
 //! Both frames are pushed on `if` / loop entry and popped on exit, so a
 //! narrowing never leaks to a sibling or parent scope. Reassignment /
-//! address-of invalidation clears the stale facts (see the `invalidate_*`
-//! methods); [`super::check_index_access`] reads them to pick the policy.
+//! address-of invalidation clears the stale facts
+//! ([`BoundsScope::invalidate_place`]); [`super::check_index_access`] reads
+//! them to pick the policy.
 
 use axle_hir::{HirExpr, HirExprKind, LocalId};
+
 use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use axle_sema_kernel::scope::ScopeStack;
 
-/// Identity of an array *place* whose `.length` bounds an index — the
-/// symbolic upper bound a numeric [`IntRange`] cannot express. Two
-/// occurrences of the same place (the `arr` in `0..arr.length` and the
-/// `arr` in `arr[i]`) map to the same key, which is how the elision proof
-/// links an index's proven upper bound to the array it indexes.
+/// Identity of a *binding* — the subject of a range narrowing, and the
+/// array whose `.length` bounds an index.
 ///
-/// Only bindings whose length is stable between the proof and the access
-/// are representable: a plain `Local` / `Param`. A field / index / call
-/// receiver yields `None` (no symbolic bound → the access stays guarded),
-/// because proving its length loop-invariant needs alias reasoning this
-/// pass does not attempt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LenKey {
+/// Both halves of the scope key on it, and that is what lets a parameter
+/// carry a proof: `while (n > 0)` over a parameter is the same fact as over
+/// a local, and the sibling scopes (`NullKey`, `TypeKey`) have always said
+/// so. Two occurrences of one place (the `arr` in `0..arr.length` and the
+/// `arr` in `arr[i]`) map to the same key, which is how the elision links an
+/// index's proven upper bound to the array it indexes.
+///
+/// Only bindings whose value is stable between the proof and the use are
+/// representable: a plain `Local` / `Param`. A field / index / call receiver
+/// yields `None` — no key, so no proof and the access stays guarded —
+/// because following one needs the alias reasoning this pass does not
+/// attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PlaceKey {
     Local(u32),
     Param(u32),
 }
 
-/// The [`LenKey`] of an array-valued place expression, or `None` when the
-/// place is not a bare binding (see [`LenKey`]).
-pub(crate) fn len_key_of(expr: &HirExpr) -> Option<LenKey> {
+impl PlaceKey {
+    /// The key of a local, for the sites that hold a [`LocalId`] and no
+    /// expression to read it from.
+    pub(crate) fn local(id: LocalId) -> Self {
+        PlaceKey::Local(id.0)
+    }
+}
+
+/// The [`PlaceKey`] of a place expression, or `None` when it is not a bare
+/// binding (see [`PlaceKey`]).
+pub(crate) fn place_key_of(expr: &HirExpr) -> Option<PlaceKey> {
     match &expr.kind {
-        HirExprKind::Local(id) => Some(LenKey::Local(id.0)),
-        HirExprKind::Param(id) => Some(LenKey::Param(id.0)),
+        HirExprKind::Local(id) => Some(PlaceKey::Local(id.0)),
+        HirExprKind::Param(id) => Some(PlaceKey::Param(id.0)),
         _ => None,
     }
 }
@@ -124,19 +139,19 @@ impl IntRange {
 /// Per-binding range table over a [`ScopeStack`] so `if` / `for-of`
 /// frames propagate constraints without leaking them to siblings. The
 /// frame-stack mechanism lives in the kernel; this type adds the
-/// range-specific narrowing ([`BoundsScope::narrow_local`] tightens the
+/// range-specific narrowing ([`BoundsScope::narrow_place`] tightens the
 /// binding through a kernel interval narrowing, seeding a fresh top-frame
 /// entry from ⊤ on a miss).
 #[derive(Debug, Default)]
 pub(crate) struct BoundsScope {
-    scope: ScopeStack<u32, IntRange>,
-    /// Index local (`.0`) → the array place its value is strictly below.
+    scope: ScopeStack<PlaceKey, IntRange>,
+    /// Index place → the array place its value is strictly below.
     /// The symbolic sibling of `scope`: `scope` proves `lo <= i < hi` for
     /// constant bounds, `len_bound` proves `i < length(place)` when the
     /// upper bound is a runtime `.length`. Both frames move in lockstep
     /// through [`Self::push`] / [`Self::pop`] so a narrowing never leaks
     /// past its `if` / loop scope.
-    len_bound: ScopeStack<u32, LenKey>,
+    len_bound: ScopeStack<PlaceKey, PlaceKey>,
 }
 
 impl BoundsScope {
@@ -164,13 +179,13 @@ impl BoundsScope {
         self.scope.depth()
     }
 
-    /// Record a range for `id` in the top frame. Overwrites any
+    /// Record a range for `key` in the top frame. Overwrites any
     /// shadowed range from a parent frame within this scope.
-    pub(crate) fn bind_local(&mut self, id: LocalId, range: IntRange) {
-        self.scope.insert(id.0, range);
+    pub(crate) fn bind_place(&mut self, key: PlaceKey, range: IntRange) {
+        self.scope.insert(key, range);
     }
 
-    /// Tighten `id`'s recorded range by a kernel narrowing.
+    /// Tighten `key`'s recorded range by a kernel narrowing.
     ///
     /// The caller names the *predicate* (`narrow_lt`, `narrow_ge`, …) and the
     /// kernel decides what it does to the endpoints — including the saturation a
@@ -178,79 +193,66 @@ impl BoundsScope {
     /// exclusive upper, which overflows at `i64::MAX`, and an over-narrowed `hi`
     /// there would elide a bounds check the value needs.
     ///
-    /// A local with no entry starts from ⊤, so a first constraint seeds a
+    /// A binding with no entry starts from ⊤, so a first constraint seeds a
     /// one-sided range exactly as a fresh binding did.
-    pub(crate) fn narrow_local(
+    pub(crate) fn narrow_place(
         &mut self,
-        id: LocalId,
+        key: PlaceKey,
         narrowing: impl FnOnce(Interval) -> Interval,
     ) {
-        let existing = self.scope.get(&id.0);
+        let existing = self.scope.get(&key);
         let had_entry = existing.is_some();
         let current = existing.map_or_else(Interval::top, |r| r.to_interval());
         let next = IntRange::from_interval(narrowing(current));
         // An entry that asserts nothing is not recorded: `range_of` returning
         // `Some` must mean something is known, and `i != 7` against an unrecorded
-        // local narrows ⊤ to ⊤. An *existing* entry is overwritten even by an
+        // binding narrows ⊤ to ⊤. An *existing* entry is overwritten even by an
         // unknown, because that is how a contradiction (`i >= 10 && i < 5`) erases
         // the bound it contradicts instead of leaving half of it standing.
         if had_entry || next != IntRange::unknown() {
-            self.scope.insert(id.0, next);
+            self.scope.insert(key, next);
         }
     }
 
-    /// Look up `id` from innermost frame outward. `None` if no
+    /// Look up `key` from innermost frame outward. `None` if no
     /// frame ever bound or constrained it.
-    pub(crate) fn range_of(&self, id: LocalId) -> Option<IntRange> {
-        self.scope.get(&id.0).cloned()
+    pub(crate) fn range_of(&self, key: PlaceKey) -> Option<IntRange> {
+        self.scope.get(&key).cloned()
     }
 
-    /// Drop every range fact about `id` across all frames — called when
-    /// `id` is reassigned. The narrowing proven from an earlier
-    /// `if (id < N)` no longer describes `id`'s new value, so leaving it
-    /// in place would let `if (i >= 0 && i < n) { i = k; a[i] }` elide
-    /// `a[i]` against the stale `[0, n)` range — a silent out-of-bounds.
-    /// The invalidating write can sit in an inner frame while the proof
-    /// lives in an outer one, so the clear spans every frame.
+    /// Drop every bounds fact tied to `key`, across all frames.
     ///
-    /// Reassignment invalidates in **both** directions: `id`'s own numeric
-    /// range and length bound go (it holds a new value), and every *other*
-    /// index whose length bound was `length(id)` goes too — `id` was the
-    /// array, and its new binding may be shorter, so a proof built on its
-    /// former length is stale.
-    pub(crate) fn invalidate_local(&mut self, id: LocalId) {
-        self.scope.remove_all(&id.0);
-        self.len_bound.remove_all(&id.0);
-        self.len_bound
-            .retain(|_idx, key| *key != LenKey::Local(id.0));
-    }
-
-    /// Invalidate every bounds fact tied to a place whose address was just
-    /// taken (`&x`): the pointer is an opaque mutation channel this
-    /// value-blind pass cannot follow, so any range or length proof about
-    /// `x` — or any index bounded by `length(x)` — is dropped. Mirrors the
-    /// `range` interpreter's address-of poisoning at lowering time. For a
-    /// `Local` place its own numeric range and index bound go too; for a
-    /// `Param` (never numerically narrowed here) only the dependent length
-    /// bounds are cleared.
-    pub(crate) fn invalidate_place_key(&mut self, key: LenKey) {
-        if let LenKey::Local(id) = key {
-            self.scope.remove_all(&id);
-            self.len_bound.remove_all(&id);
-        }
+    /// The one invalidation door, and it serves both writers: a reassignment
+    /// (`x = …`) and an address-of (`&x`, an opaque mutation channel this
+    /// value-blind pass cannot follow). They ask for the same thing, so they
+    /// get the same answer — a proof about `x` is stale either way, and the
+    /// invalidating write can sit in an inner frame while the proof lives in
+    /// an outer one, hence the clear spans every frame.
+    ///
+    /// It cuts in **both** directions: `key`'s own numeric range and length
+    /// bound go (it holds a new value), and every *other* index whose length
+    /// bound was `length(key)` goes too — `key` was the array, and its new
+    /// binding may be shorter, so a proof built on its former length is stale.
+    ///
+    /// Missing an invalidation is the unsound direction: without it,
+    /// `if (i >= 0 && i < n) { i = k; a[i] }` elides `a[i]` against the stale
+    /// `[0, n)`. A spurious one only costs an elision.
+    pub(crate) fn invalidate_place(&mut self, key: PlaceKey) {
+        self.scope.remove_all(&key);
+        self.len_bound.remove_all(&key);
         self.len_bound.retain(|_idx, k| *k != key);
     }
 
-    /// Record that index local `idx` is strictly below `length(key)` — the
+    /// Record that index `idx` is strictly below `length(key)` — the
     /// symbolic upper bound propagated from `i < arr.length` or a
     /// `0..arr.length` induction range.
-    pub(crate) fn bind_len_bound(&mut self, idx: LocalId, key: LenKey) {
-        self.len_bound.insert(idx.0, key);
+    pub(crate) fn bind_len_bound(&mut self, idx: PlaceKey, key: PlaceKey) {
+        self.len_bound.insert(idx, key);
     }
 
     /// The array place `idx` was proven strictly below, if any.
-    pub(crate) fn len_bound_of(&self, idx: LocalId) -> Option<LenKey> {
-        self.len_bound.get(&idx.0).copied()
+    pub(crate) fn len_bound_of(&self, idx: PlaceKey) -> Option<PlaceKey> {
+        self.len_bound.get(&idx).copied()
     }
 
     /// Drop every symbolic length bound. Called when lowering any
@@ -291,50 +293,80 @@ mod tests {
     /// A narrowing tightens the recorded range in place and leaves the other
     /// end alone — `i < 10` against `[0, 100)` keeps the proven `lo`.
     #[test]
-    fn scope_narrow_local_tightens_existing() {
+    fn scope_narrow_place_tightens_existing() {
         let mut s = BoundsScope::new();
-        let id = LocalId::new(0);
-        s.bind_local(id, IntRange::from_range(0, 100));
-        s.narrow_local(id, |iv| iv.narrow_lt(Interval::constant(10)));
-        let r = s.range_of(id).unwrap();
+        let k = PlaceKey::Local(0);
+        s.bind_place(k, IntRange::from_range(0, 100));
+        s.narrow_place(k, |iv| iv.narrow_lt(Interval::constant(10)));
+        let r = s.range_of(k).unwrap();
         assert_eq!(r.hi, Some(10));
         assert_eq!(r.lo, Some(0));
     }
 
-    /// A local with no entry starts from ⊤, so a first constraint seeds a
+    /// A binding with no entry starts from ⊤, so a first constraint seeds a
     /// one-sided range rather than being dropped.
     #[test]
-    fn scope_narrow_local_seeds_an_unrecorded_local() {
+    fn scope_narrow_place_seeds_an_unrecorded_binding() {
         let mut s = BoundsScope::new();
-        let id = LocalId::new(4);
-        s.narrow_local(id, |iv| iv.narrow_ge(Interval::constant(3)));
-        let r = s.range_of(id).unwrap();
+        let k = PlaceKey::Local(4);
+        s.narrow_place(k, |iv| iv.narrow_ge(Interval::constant(3)));
+        let r = s.range_of(k).unwrap();
         assert_eq!((r.lo, r.hi), (Some(3), None));
     }
 
+    /// A parameter carries a range like a local, and a local and a parameter
+    /// with the same numeric id are different bindings.
+    ///
+    /// The second half is what the key exists for: before it, both halves of
+    /// the scope were keyed on a bare `u32` and a parameter had no entry at
+    /// all. Collapsing the two would answer a question about `Param(0)` with
+    /// a proof about `Local(0)`.
     #[test]
-    fn invalidate_local_drops_range_across_frames() {
+    fn test_a_parameter_carries_its_own_range() {
+        let mut s = BoundsScope::new();
+        s.narrow_place(PlaceKey::Param(0), |iv| iv.narrow_gt(Interval::constant(0)));
+        assert_eq!(s.range_of(PlaceKey::Param(0)).unwrap().lo, Some(1));
+        assert!(
+            s.range_of(PlaceKey::Local(0)).is_none(),
+            "a local and a parameter numbered alike are two bindings"
+        );
+    }
+
+    #[test]
+    fn invalidate_place_drops_range_across_frames() {
         // A range proven in an outer frame must be dropped even when the
         // invalidating reassignment happens in an inner frame — otherwise
         // an `a[i]` after `i = k` would elide against the stale range.
         let mut s = BoundsScope::new();
-        let id = LocalId::new(0);
-        s.bind_local(id, IntRange::from_range(0, 4));
+        let k = PlaceKey::Local(0);
+        s.bind_place(k, IntRange::from_range(0, 4));
         s.push();
-        s.invalidate_local(id);
-        assert!(s.range_of(id).is_none());
+        s.invalidate_place(k);
+        assert!(s.range_of(k).is_none());
         s.pop();
-        assert!(s.range_of(id).is_none());
+        assert!(s.range_of(k).is_none());
+    }
+
+    /// A parameter's range dies on the write, which is the half that makes
+    /// narrowing one sound at all: `while (n > 0) { … n = n / 10; }` proves
+    /// `n > 0` at the top and nothing after the assignment.
+    #[test]
+    fn test_invalidate_place_drops_a_parameter_range() {
+        let mut s = BoundsScope::new();
+        let k = PlaceKey::Param(0);
+        s.bind_place(k, IntRange::from_range(1, 100));
+        s.invalidate_place(k);
+        assert!(s.range_of(k).is_none());
     }
 
     #[test]
     fn scope_pop_drops_frame_constraints() {
         let mut s = BoundsScope::new();
-        let id = LocalId::new(0);
+        let k = PlaceKey::Local(0);
         s.push();
-        s.bind_local(id, IntRange::exact(3));
+        s.bind_place(k, IntRange::exact(3));
         s.pop();
-        assert!(s.range_of(id).is_none());
+        assert!(s.range_of(k).is_none());
     }
 
     #[test]
@@ -342,25 +374,24 @@ mod tests {
         // A length bound recorded in an inner frame is dropped on pop,
         // like the numeric range — both stacks move in lockstep.
         let mut s = BoundsScope::new();
+        let (idx, arr) = (PlaceKey::Local(1), PlaceKey::Local(0));
         s.push();
-        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
-        assert_eq!(s.len_bound_of(LocalId::new(1)), Some(LenKey::Local(0)));
+        s.bind_len_bound(idx, arr);
+        assert_eq!(s.len_bound_of(idx), Some(arr));
         s.pop();
-        assert_eq!(s.len_bound_of(LocalId::new(1)), None);
+        assert_eq!(s.len_bound_of(idx), None);
     }
 
     #[test]
     fn clear_len_bounds_leaves_numeric_range() {
         // A call drops length bounds but not integer ranges (a call
-        // cannot change an integer local's value).
+        // cannot change an integer binding's value).
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(1), IntRange::from_range(0, 4));
-        s.bind_len_bound(LocalId::new(1), LenKey::Local(0));
+        let idx = PlaceKey::Local(1);
+        s.bind_place(idx, IntRange::from_range(0, 4));
+        s.bind_len_bound(idx, PlaceKey::Local(0));
         s.clear_len_bounds();
-        assert_eq!(s.len_bound_of(LocalId::new(1)), None);
-        assert_eq!(
-            s.range_of(LocalId::new(1)),
-            Some(IntRange::from_range(0, 4))
-        );
+        assert_eq!(s.len_bound_of(idx), None);
+        assert_eq!(s.range_of(idx), Some(IntRange::from_range(0, 4)));
     }
 }

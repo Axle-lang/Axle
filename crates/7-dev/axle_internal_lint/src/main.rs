@@ -7,9 +7,10 @@
 
 use std::process::ExitCode;
 
+use clap::Parser;
+
 use axle_internal_lint::report::Rule;
 use axle_internal_lint::{run, Config};
-use clap::Parser;
 
 #[derive(Parser)]
 #[command(about = "Check the CONVENTIONS.md invariants against the syntax tree")]

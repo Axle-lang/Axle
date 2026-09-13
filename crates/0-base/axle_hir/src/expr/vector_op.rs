@@ -20,6 +20,8 @@
 //! constructor `f32x8(1.0, 2.0, …)`. Each maps to one variant of
 //! [`VectorOp`].
 
+use crate::ty::HirType;
+
 /// Numeric lane kind allowed for SIMD vectors. Mirrors the scalar
 /// arm of [`crate::ty::HirType`] but restricted to the six types
 /// `parse_simd_vec_name` accepts (`i8` / `i16` / `i32` / `i64` /
@@ -64,8 +66,8 @@ impl VectorShape {
 
     /// Build the corresponding [`crate::ty::HirType::Vec`] — boxes `elem`
     /// once so callers don't repeat `Box::new`.
-    pub fn vec(self) -> crate::ty::HirType {
-        crate::ty::HirType::Vec {
+    pub fn vec(self) -> HirType {
+        HirType::Vec {
             elem: Box::new(self.elem.to_hir_type()),
             lanes: self.lanes,
         }
@@ -73,8 +75,8 @@ impl VectorShape {
 
     /// Recover a shape from a `HirType::Vec` (the inverse of [`vec`]). `None`
     /// for any non-vector type, or a lane that is not a numeric primitive.
-    pub fn from_vec_type(ty: &crate::ty::HirType) -> Option<Self> {
-        if let crate::ty::HirType::Vec { elem, lanes } = ty {
+    pub fn from_vec_type(ty: &HirType) -> Option<Self> {
+        if let HirType::Vec { elem, lanes } = ty {
             VectorElem::from_hir_type(elem).map(|e| Self::new(e, *lanes))
         } else {
             None
@@ -89,7 +91,7 @@ impl VectorShape {
     /// `true` when `ty` is exactly `Vec<elem, lanes>` matching this
     /// shape (lane kind incl. signedness + lane count). Used by sema's
     /// per-op arg validators.
-    pub fn matches_vec(self, ty: &crate::ty::HirType) -> bool {
+    pub fn matches_vec(self, ty: &HirType) -> bool {
         Self::from_vec_type(ty) == Some(self)
     }
 
@@ -201,18 +203,18 @@ impl VectorElem {
     /// included. Answering the *bit* type (`U8 → I8`) and leaving signedness
     /// to a flag on the enclosing `Vec` makes the projection lossy and the
     /// lane's identity a pair of fields free to disagree.
-    pub fn to_hir_type(self) -> crate::ty::HirType {
+    pub fn to_hir_type(self) -> HirType {
         match self {
-            VectorElem::I8 => crate::ty::HirType::I8,
-            VectorElem::I16 => crate::ty::HirType::I16,
-            VectorElem::I32 => crate::ty::HirType::I32,
-            VectorElem::I64 => crate::ty::HirType::I64,
-            VectorElem::U8 => crate::ty::HirType::U8,
-            VectorElem::U16 => crate::ty::HirType::U16,
-            VectorElem::U32 => crate::ty::HirType::U32,
-            VectorElem::U64 => crate::ty::HirType::U64,
-            VectorElem::F32 => crate::ty::HirType::F32,
-            VectorElem::F64 => crate::ty::HirType::F64,
+            VectorElem::I8 => HirType::I8,
+            VectorElem::I16 => HirType::I16,
+            VectorElem::I32 => HirType::I32,
+            VectorElem::I64 => HirType::I64,
+            VectorElem::U8 => HirType::U8,
+            VectorElem::U16 => HirType::U16,
+            VectorElem::U32 => HirType::U32,
+            VectorElem::U64 => HirType::U64,
+            VectorElem::F32 => HirType::F32,
+            VectorElem::F64 => HirType::F64,
         }
     }
 
@@ -225,7 +227,7 @@ impl VectorElem {
     /// before choosing a shape, and `VectorShape::vec` then derives the
     /// enclosing `signed` from the kind — so the flag agrees with the array
     /// the loop actually reads rather than being assumed.
-    pub fn from_hir_type(ty: &crate::ty::HirType) -> Option<Self> {
+    pub fn from_hir_type(ty: &HirType) -> Option<Self> {
         use crate::ty::HirType;
         match ty {
             HirType::I8 => Some(VectorElem::I8),

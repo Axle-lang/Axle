@@ -3,160 +3,186 @@
 //! `module.verify()`, so a broken wrapper (wrong builder call, wrong
 //! operand order) reddens here instead of shipping invalid IR.
 
+use axle_common::IntBits;
+
 use super::i64_fn_fixture;
-use crate::FnBuilder;
-use inkwell::context::Context;
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, FloatPredicate, IntPredicate};
+use crate::atomics::{Ordering, RmwOp, SyncScope};
+use crate::builder::{call_site_basic, FloatCmp, IntCmp, Signedness};
+use crate::calls::{CallArgs, FnParams};
+use crate::ir::{Context, Value};
+use crate::types::FloatBits;
+use crate::widths::SignFill;
 
 #[test]
 fn arithmetic_and_pointer_ops_build_valid_ir() {
-    let ctx = Context::create();
-    let module = ctx.create_module("t");
-    let builder = ctx.create_builder();
-    let i64t = ctx.i64_type();
-    let i32t = ctx.i32_type();
-    let f = module.add_function("f", i64t.fn_type(&[i32t.into()], false), None);
-    builder.position_at_end(ctx.append_basic_block(f, "entry"));
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let module = ctx.open_module("t");
+    let builder = ctx.open_builder();
+    let i64t = ctx.types().int(IntBits::B64);
+    let i32t = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("f", FnParams::new().and(i32t).fn_type(i64t), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+    let fb = builder.ir();
 
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let widened = fb.int_s_extend(p, i64t, "sext").unwrap();
     let zwidened = fb.int_z_extend(p, i64t, "zext").unwrap();
     let sum = fb.int_add(widened, zwidened, "add").unwrap();
-    let diff = fb.int_sub(sum, i64t.const_int(1, false), "sub").unwrap();
-    let prod = fb.int_mul(diff, i64t.const_int(2, false), "mul").unwrap();
-    let bumped = fb
-        .int_nsw_add(prod, i64t.const_int(1, false), "nsw")
+    let diff = fb
+        .int_sub(sum, i64t.const_bits(1, SignFill::Zeroed), "sub")
         .unwrap();
-    let masked = fb.and(bumped, i64t.const_int(0xff, false), "and").unwrap();
+    let prod = fb
+        .int_mul(diff, i64t.const_bits(2, SignFill::Zeroed), "mul")
+        .unwrap();
+    let bumped = fb
+        .int_nsw_add(prod, i64t.const_bits(1, SignFill::Zeroed), "nsw")
+        .unwrap();
+    let masked = fb
+        .and(bumped, i64t.const_bits(0xff, SignFill::Zeroed), "and")
+        .unwrap();
 
     let slot = fb.alloca(i64t, "s").unwrap();
     let null_test = fb.is_null(slot, "isn").unwrap();
     let notnull = fb.is_not_null(slot, "isnn").unwrap();
     let addr = fb.ptr_to_int(slot, i64t, "p2i").unwrap();
-    let cond_sum = fb.and(null_test, notnull, "and2").unwrap();
-    let picked = fb
-        .select(cond_sum, masked, addr, "sel")
-        .unwrap()
-        .into_int_value();
-    fb.ret(Some(&picked)).unwrap();
+    let cond_sum = fb.cond_and(null_test, notnull, "and2").unwrap();
+    let picked = fb.select(cond_sum, masked, addr, "sel").unwrap();
+    fb.ret(Some(picked.into())).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn memory_ops_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let i8t = ctx.i8_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i8t = ctx.types().int(IntBits::B8);
+    let fb = builder.ir();
 
     let src = fb.alloca(i64t, "src").unwrap();
     let dst = fb.alloca(i64t, "dst").unwrap();
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let store_inst = fb.store(src, p).unwrap();
     // Insert an extra slot before the store via position_before, then
     // resume at the block end.
-    fb.position_before(&store_inst);
+    fb.position_before(store_inst);
     fb.alloca(i64t, "early").unwrap();
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.insert_block().unwrap();
     fb.position(entry);
 
-    fb.memset(dst, 8, i8t.const_zero(), i64t.const_int(8, false))
+    fb.memset(
+        dst,
+        8,
+        i8t.const_zero(),
+        i64t.const_bits(8, SignFill::Zeroed),
+    )
+    .unwrap();
+    fb.memcpy(dst, 8, src, 8, i64t.const_bits(8, SignFill::Zeroed))
         .unwrap();
-    fb.memcpy(dst, 8, src, 8, i64t.const_int(8, false)).unwrap();
-    let loaded = fb.load(i64t, dst, "ld").unwrap().into_int_value();
-    fb.ret(Some(&loaded)).unwrap();
+    let loaded = fb.load(i64t, dst, "ld").unwrap();
+    fb.ret(Some(loaded.into())).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn bitwise_and_cast_ops_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let p = f.get_nth_param(0).unwrap().into_int_value();
-    let x = fb.xor(p, i64t.const_int(0b1010, false), "xor").unwrap();
-    let o = fb.or(x, i64t.const_int(1, false), "or").unwrap();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let x = fb
+        .xor(p, i64t.const_bits(0b1010, SignFill::Zeroed), "xor")
+        .unwrap();
+    let o = fb
+        .or(x, i64t.const_bits(1, SignFill::Zeroed), "or")
+        .unwrap();
     let n = fb.not(o, "not").unwrap();
-    // Already at the target width: both *_or_bit_cast forms take the
-    // bit-cast path.
-    let s = fb.int_s_extend_or_bit_cast(n, i64t, "sbc").unwrap();
-    let z = fb.int_z_extend_or_bit_cast(s, i64t, "zbc").unwrap();
-    let as_f64 = fb.bit_cast(z, ctx.f64_type(), "bc").unwrap();
-    let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap().into_int_value();
+    // Already at the target width, so both signednesses take the bit-cast
+    // path rather than emitting an extension.
+    let s = fb.int_widen(n, i64t, Signedness::Signed, "sbc").unwrap();
+    let z = fb.int_widen(s, i64t, Signedness::Unsigned, "zbc").unwrap();
+    let as_f64 = fb
+        .bit_cast(z, ctx.types().float(FloatBits::B64), "bc")
+        .unwrap();
+    let back = fb.bit_cast(as_f64, i64t, "bc2").unwrap();
     let flag = fb.const_bool(true);
-    let wide_flag = fb.int_z_extend(flag, i64t, "flag").unwrap();
+    let wide_flag = fb.int_z_extend(flag.as_int(), i64t, "flag").unwrap();
     let out = fb.int_add(back, wide_flag, "out").unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out.into())).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn float_ops_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let f64t = ctx.f64_type();
-    let f32t = ctx.f32_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let f64t = ctx.types().float(FloatBits::B64);
+    let f32t = ctx.types().float(FloatBits::B32);
+    let fb = builder.ir();
 
-    let a = f64t.const_float(1.5);
+    let a = f64t.const_value(1.5);
     let narrowed = fb.float_trunc(a, f32t, "trunc").unwrap();
     let widened = fb.float_ext(narrowed, f64t, "ext").unwrap();
     let cmp = fb
-        .float_compare(FloatPredicate::OLT, widened, f64t.const_float(2.0), "lt")
+        .float_compare(FloatCmp::Lt, widened, f64t.const_value(2.0), "lt")
         .unwrap();
-    let out = fb.int_z_extend(cmp, i64t, "zext").unwrap();
-    fb.ret(Some(&out)).unwrap();
+    let out = fb.int_z_extend(cmp.as_int(), i64t, "zext").unwrap();
+    fb.ret(Some(out.into())).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn phi_seal_with_zero_incomings_is_a_shape_error() {
-    let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    fb.position(f.get_first_basic_block().unwrap());
-    let phi = fb.phi_seal(ctx.i64_type(), "empty").unwrap();
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+    fb.position(fb.insert_block().unwrap());
+    let phi = fb.phi_seal(ctx.types().int(IntBits::B64), "empty").unwrap();
     assert!(
-        matches!(phi.seal(), Err(super::super::IrError::Shape { .. })),
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
         "sealing a φ with no incoming edges must be a Shape error, not invalid IR"
     );
 }
 
 #[test]
 fn phi_seal_with_mismatched_incoming_type_is_a_shape_error() {
-    let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+    let entry = fb.insert_block().unwrap();
     fb.position(entry);
     // An i64 φ fed an i32 incoming — a type-inconsistent φ that only
     // `verify()` would otherwise catch. `add_incoming` stays chainable; the
     // mismatch surfaces at `seal`.
-    let mut phi = fb.phi_seal(ctx.i64_type(), "bad").unwrap();
-    phi.add_incoming(&ctx.i32_type().const_int(1, false), entry);
+    let mut phi = fb.phi_seal(ctx.types().int(IntBits::B64), "bad").unwrap();
+    phi.add_incoming(
+        ctx.types()
+            .int(IntBits::B32)
+            .const_bits(1, SignFill::Zeroed),
+        entry,
+    );
     assert!(
-        matches!(phi.seal(), Err(super::super::IrError::Shape { .. })),
+        matches!(phi.seal(), Err(crate::ir::IrError::Shape { .. })),
         "sealing a φ whose incoming type differs from the φ type must be a Shape error"
     );
 }
 
 #[test]
 fn switch_and_phi_seal_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let case1 = fb.append("case1").unwrap();
     let case2 = fb.append("case2").unwrap();
     let default = fb.append("default").unwrap();
@@ -165,8 +191,8 @@ fn switch_and_phi_seal_build_valid_ir() {
         p,
         default,
         &[
-            (i64t.const_int(1, false), case1),
-            (i64t.const_int(2, false), case2),
+            (i64t.const_bits(1, SignFill::Zeroed), case1),
+            (i64t.const_bits(2, SignFill::Zeroed), case2),
         ],
     )
     .unwrap();
@@ -180,80 +206,67 @@ fn switch_and_phi_seal_build_valid_ir() {
     // The two-phase φ: built empty, incomings added once the
     // predecessors exist, then sealed (non-empty checked).
     let mut phi = fb.phi_seal(i64t, "sel").unwrap();
-    phi.add_incoming(&i64t.const_int(10, false), case1)
-        .add_incoming(&i64t.const_int(20, false), case2)
-        .add_incoming(&i64t.const_zero(), default);
+    phi.add_incoming(i64t.const_bits(10, SignFill::Zeroed), case1)
+        .add_incoming(i64t.const_bits(20, SignFill::Zeroed), case2)
+        .add_incoming(i64t.const_zero(), default);
     let out = phi.seal().unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out)).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn call_and_global_string_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let callee = module.add_function("g", i64t.fn_type(&[i64t.into()], false), None);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let callee = module.declare_function("g", FnParams::new().and(i64t).fn_type(i64t), None);
+    let fb = builder.ir();
 
-    let p = f.get_nth_param(0).unwrap().into_int_value();
-    let site = fb.call(callee, &[p.into()], "call").unwrap();
-    let returned = match site.try_as_basic_value() {
-        inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
-        inkwell::values::ValueKind::Instruction(_) => {
-            panic!("g returns i64, so the call yields a basic value")
-        }
-    };
+    let p = f.param(0).and_then(Value::as_int).unwrap();
+    let site = fb.call(callee, &CallArgs::new().and(p), "call").unwrap();
+    let returned = call_site_basic(site)
+        .and_then(Value::as_int)
+        .expect("g returns i64, so the call yields a basic value");
 
     let text = fb.global_string_ptr("hello", "str").unwrap();
-    let text_ptr = text.as_pointer_value();
+    let text_ptr = text.address();
     let same = fb
-        .ptr_compare(IntPredicate::EQ, text_ptr, text_ptr, "eq")
+        .ptr_compare(IntCmp::Eq, text_ptr, text_ptr, "eq")
         .unwrap();
-    let bump = fb.int_z_extend(same, i64t, "z").unwrap();
+    let bump = fb.int_z_extend(same.as_int(), i64t, "z").unwrap();
     let out = fb.int_add(returned, bump, "out").unwrap();
-    fb.ret(Some(&out)).unwrap();
+    fb.ret(Some(out.into())).unwrap();
 
     assert_valid!(module);
 }
 
 #[test]
 fn atomicrmw_add_and_sub_build_valid_ir() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = i64_fn_fixture(&ctx);
-    let i32t = ctx.i32_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i32t = ctx.types().int(IntBits::B32);
+    let fb = builder.ir();
 
     // A stack i32 stands in for the refcount field; the two atomicrmw ops
     // mirror the inlined inc (`add … monotonic`) and dec (`sub … release`).
     let slot = fb.alloca_in_entry(i32t, "count").unwrap();
-    let one = i32t.const_int(1, false);
+    let one = i32t.const_bits(1, SignFill::Zeroed);
     let prev_inc = fb
-        .atomicrmw(
-            AtomicRMWBinOp::Add,
-            slot,
-            one,
-            AtomicOrdering::Monotonic,
-            "inc",
-        )
+        .atomicrmw(RmwOp::Add, slot, one, Ordering::Relaxed, "inc")
         .unwrap();
     let prev_dec = fb
-        .atomicrmw(
-            AtomicRMWBinOp::Sub,
-            slot,
-            one,
-            AtomicOrdering::Release,
-            "dec",
-        )
+        .atomicrmw(RmwOp::Sub, slot, one, Ordering::Release, "dec")
         .unwrap();
     // A fence is void-typed, so it takes no SSA name.
-    fb.fence(AtomicOrdering::Acquire, false, "").unwrap();
+    fb.fence(Ordering::Acquire, SyncScope::System).unwrap();
     let sum = fb.int_add(prev_inc, prev_dec, "sum").unwrap();
-    let wide = fb.int_z_extend(sum, ctx.i64_type(), "wide").unwrap();
-    fb.ret(Some(&wide)).unwrap();
+    let wide = fb
+        .int_z_extend(sum, ctx.types().int(IntBits::B64), "wide")
+        .unwrap();
+    fb.ret(Some(wide.into())).unwrap();
 
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("atomicrmw add") && ir.contains("atomicrmw sub"),
         "the kernel op must emit both atomicrmw forms — IR was:\n{ir}"
@@ -265,25 +278,33 @@ fn atomicrmw_add_and_sub_build_valid_ir() {
     assert_valid!(module);
 }
 
+/// Each scope reaches the instruction it names.
+///
+/// The failure this catches is silent and severe: a cross-thread release fence
+/// emitted as `syncscope("singlethread")` orders nothing against the thread it
+/// was handing off to, and the program races. Both directions are asserted, so
+/// an inverted mapping cannot pass by being wrong twice.
 #[test]
-fn atomicrmw_unordered_is_a_builder_error() {
-    let ctx = Context::create();
-    let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i32t = ctx.i32_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+fn test_a_fence_carries_the_scope_it_was_given() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
 
-    let slot = fb.alloca_in_entry(i32t, "count").unwrap();
-    // `Unordered` is invalid for a read-modify-write; inkwell rejects it and
-    // the kernel surfaces the error rather than emitting invalid IR.
-    let bad = fb.atomicrmw(
-        AtomicRMWBinOp::Add,
-        slot,
-        i32t.const_int(1, false),
-        AtomicOrdering::Unordered,
-        "bad",
+    fb.fence(Ordering::Release, SyncScope::System)
+        .expect("a system-wide fence");
+    fb.fence(Ordering::Acquire, SyncScope::SingleThread)
+        .expect("a thread-local fence");
+    fb.ret(Some(ctx.types().int(IntBits::B64).const_zero().into()))
+        .expect("the fixture returns");
+
+    assert_valid!(module);
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("fence release") && !ir.contains(r#"fence syncscope("singlethread") release"#),
+        "the system scope prints no syncscope clause:\n{ir}"
     );
     assert!(
-        bad.is_err(),
-        "an Unordered atomicrmw ordering must be a builder error"
+        ir.contains(r#"fence syncscope("singlethread") acquire"#),
+        "the single-thread scope prints its clause:\n{ir}"
     );
 }

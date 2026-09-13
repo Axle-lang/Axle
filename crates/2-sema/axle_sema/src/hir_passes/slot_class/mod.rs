@@ -92,12 +92,16 @@ fn apply_locals(locals: &mut [axle_hir::HirLocal], mutated: &HashSet<u32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
+        ArraySize, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+        HirFunctionKind, HirLValue, HirLenSource, HirNodeId, HirParameter, HirStmt, HirStmtKind,
+        HirType, IndexSignedness, ParamId,
     };
+
+    use super::*;
 
     fn dummy_fn(body: HirBlock) -> HirFunction {
         HirFunction {
@@ -108,7 +112,7 @@ mod tests {
                 id: ParamId::new(0),
                 name: "x".into(),
                 ty: HirType::I32,
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
                 ..Default::default()
             }],
@@ -146,7 +150,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: axle_hir::HirLValue::Param(ParamId::new(0)),
+                target: HirLValue::Param(ParamId::new(0)),
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(0),
                     Span::dummy(),
@@ -203,7 +207,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int_lit),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );
@@ -235,7 +239,7 @@ mod tests {
             Span::dummy(),
             HirType::Array {
                 elem: Box::new(HirType::I32),
-                size: axle_hir::ArraySize::Static(4),
+                size: ArraySize::Static(4),
             },
             HirExprKind::Param(ParamId::new(0)),
         );
@@ -252,9 +256,9 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         );
         let addr = HirExpr::new(
@@ -289,7 +293,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 init: Some(int_lit),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );
@@ -298,7 +302,7 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Assign(HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(0)),
+                target: HirLValue::Local(LocalId::new(0)),
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(0),
                     Span::dummy(),

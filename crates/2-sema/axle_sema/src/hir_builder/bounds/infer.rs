@@ -45,12 +45,13 @@
 //! cover rather than a doubled maximum, and `&` is bounded by whichever operand
 //! is provably non-negative, literal or not.
 
-use super::BoundsScope;
-use super::IntRange;
 use axle_hir::{HirExpr, HirExprKind, UnaryOp};
+
 use axle_hir_facts::int::transfers;
-use axle_hir_facts::int::ty_range::int_type_range;
+use axle_hir_facts::int::ty_range::{self, int_type_range};
 use axle_sema_kernel::interval::Interval;
+
+use super::{place_key_of, BoundsScope, IntRange};
 
 /// Infer a static range for `expr` against the current `scope`.
 /// Returns [`IntRange::unknown`] for anything it cannot prove.
@@ -68,8 +69,11 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
     let self_ty_range = int_type_range(&expr.ty);
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Interval::constant(*v),
-        HirExprKind::Local(id) => scope
-            .range_of(*id)
+        // A parameter reads its range the same way a local does: the scope
+        // keys both on a `PlaceKey`, so `while (n > 0)` bounds a parameter's
+        // `n % 10` exactly as it bounds a local's.
+        HirExprKind::Local(_) | HirExprKind::Param(_) => place_key_of(expr)
+            .and_then(|key| scope.range_of(key))
             .map_or_else(Interval::top, |r| r.to_interval()),
         // A negative literal parses as `Unary(Neg, IntLiteral(n))`, so folding it
         // here is what lets `arr[-1]` be flagged at all. Negation wraps at the
@@ -77,7 +81,7 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
         // wrapping binaries get.
         HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
             let operand = infer_interval(&u.operand, scope);
-            axle_hir_facts::int::ty_range::fit_or_top(operand.neg(), self_ty_range)
+            ty_range::fit_or_top(operand.neg(), self_ty_range)
         }
         HirExprKind::ArithBinary(ab) => transfers::arith_binary(
             ab.op,
@@ -97,9 +101,11 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId};
+    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+
+    use super::*;
+    use crate::hir_builder::bounds::PlaceKey;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -119,7 +125,7 @@ mod tests {
     #[test]
     fn local_uses_scope_lookup() {
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(3), IntRange::from_range(0, 10));
+        s.bind_place(PlaceKey::Local(3), IntRange::from_range(0, 10));
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -140,7 +146,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -154,6 +160,7 @@ mod tests {
     #[test]
     fn and_with_constant_mask_bounds_unknown_operand() {
         use axle_hir::{BitOp, HirBitBinary};
+
         let s = BoundsScope::new();
         // `x & 7` where `x` is an unbound local — provably `[0, 8)`
         // regardless of `x`, since masking by a non-negative constant
@@ -191,8 +198,9 @@ mod tests {
     #[test]
     fn shift_by_an_empty_count_range_is_unknown() {
         use axle_hir::{BitOp, HirBitBinary};
+
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(7), IntRange::from_range(64, 64));
+        s.bind_place(PlaceKey::Local(7), IntRange::from_range(64, 64));
         let count = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -245,7 +253,7 @@ mod tests {
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lit(i128::from(i64::MAX))),
                 rhs: Box::new(lit(1)),
@@ -264,6 +272,7 @@ mod tests {
     #[test]
     fn test_shl_beyond_the_result_type_yields_unknown() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let big = 1i64 << 62;
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, i128::from(big) + 1));
@@ -276,6 +285,7 @@ mod tests {
     #[test]
     fn test_shl_within_the_result_type_propagates() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 9));
         let e = bit(BitOp::Shl, l, lit(2));
@@ -302,7 +312,7 @@ mod tests {
     /// that reads it — the shape the bit tests need to hand a *range* rather
     /// than a literal to an operand.
     fn ranged_local(s: &mut BoundsScope, id: u32, range: IntRange) -> HirExpr {
-        s.bind_local(LocalId::new(id), range);
+        s.bind_place(PlaceKey::Local(id), range);
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -318,7 +328,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -369,7 +379,7 @@ mod tests {
     #[test]
     fn test_div_by_a_range_touching_zero_peels_the_trap() {
         let mut s = BoundsScope::new();
-        s.bind_local(LocalId::new(1), IntRange::from_range(0, 3));
+        s.bind_place(PlaceKey::Local(1), IntRange::from_range(0, 3));
         let divisor = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -398,6 +408,7 @@ mod tests {
     #[test]
     fn test_or_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
@@ -408,6 +419,7 @@ mod tests {
     #[test]
     fn test_xor_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(0, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
@@ -424,6 +436,7 @@ mod tests {
     #[test]
     fn test_and_is_bounded_by_the_nonneg_operand_alone() {
         use axle_hir::BitOp;
+
         let mut s = BoundsScope::new();
         let l = ranged_local(&mut s, 1, IntRange::from_range(-4, 4));
         let r = ranged_local(&mut s, 2, IntRange::from_range(0, 8));
@@ -447,7 +460,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local),
                 rhs: Box::new(lit(1)),
@@ -456,6 +469,6 @@ mod tests {
         );
         assert_eq!(infer_range(&add, &s), IntRange::unknown());
         // Sanity: silence unused-mut.
-        s.bind_local(LocalId::new(0), IntRange::exact(0));
+        s.bind_place(PlaceKey::Local(0), IntRange::exact(0));
     }
 }

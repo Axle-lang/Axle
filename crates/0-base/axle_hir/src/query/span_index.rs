@@ -13,12 +13,14 @@
 //! in O(log n). Pair it with the node's stored span to check
 //! `end > cursor` and the lookup is complete.
 
+use std::collections::BTreeMap;
+
+use axle_diagnostics::{SourceId, Span};
+
 use crate::{
     walk_hir_expr, walk_hir_program, walk_hir_stmt, HirExpr, HirNodeId, HirProgram, HirStmt,
     HirVisit,
 };
-use axle_diagnostics::{SourceId, Span};
-use std::collections::BTreeMap;
 
 /// One entry in the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,12 +139,14 @@ impl HirVisit for Collector {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
+    use crate::HirFunctionKind;
     use crate::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType,
     };
-    use axle_diagnostics::Span;
 
     fn sp(src: SourceId, a: u32, b: u32) -> Span {
         Span::with_source(src, a, b)
@@ -171,7 +175,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), sp(src, 0, 8));
         let body = HirBlock::new(vec![stmt], sp(src, 0, 8));
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,
@@ -202,7 +206,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Return(Some(lit)), Span::new(0, 2));
         let body = HirBlock::new(vec![stmt], Span::new(0, 2));
         let f = HirFunction {
-            kind: crate::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,

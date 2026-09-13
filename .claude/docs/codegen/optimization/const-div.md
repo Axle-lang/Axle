@@ -21,21 +21,22 @@ it). The array-bounds guard is the parallel case on the memory side —
 
 ## Why strength-reduce in codegen
 
-A hardware signed `idiv` is ~40–90 cycles on x86-64. At `-O ≥ 1` LLVM's
+A hardware signed `idiv` is ~40–90 cycles on x86-64. At `-O ≥ 2` LLVM's
 own strength reduction replaces a constant-divisor `idiv` with a
-multiply/shift, but at `-O0` no IR pass runs, so the `idiv` survives
+multiply/shift, but below `-O2` only the canonicalisation spec runs
+(`always-inline,mem2reg,sroa,early-cse,simplifycfg`), so the `idiv` survives
 into the object file and dominates any div-heavy loop. `const_div.rs`
 performs the substitution during lowering, so the profile holds even in
 an unoptimised build — the one place codegen emits a *shape* the backend
-would otherwise reach on its own, done here because the backend is switched
-off at `-O0`. At `-O ≥ 1` the emitted sequence is what LLVM would have
+would otherwise reach on its own, done here because that pass is not in the
+pipeline below `-O2`. At `-O ≥ 2` the emitted sequence is what LLVM would have
 produced anyway, so there is no pessimisation.
 
 The number theory — the Hacker's-Delight magic constant `(M, s)` for a
 divisor `d` — lives in L0 as `axle_common::strength_reduce::signed_magic_64`:
 it manipulates plain machine integers, references no IR value and no Axle
 type, so L0 owns the arithmetic while `axle_codegen` owns the *decision* to
-reduce and the LLVM *emission* (R-09). `axle_codegen_kernel::signed_magic_64`
+reduce and the LLVM *emission* (R-09). `axle_common::strength_reduce::signed_magic_64`
 re-exports it so the kernel API is unchanged; the runtime
 (`axle_runtime::strength_reduce`, below) keeps a self-contained copy pinned to
 it by a test, since its native-IR-leaf compile may reference no other crate.
@@ -103,7 +104,7 @@ never miscompiles.
 
 **Codegen transcribes** (`magic_div::try_lower`, read by `ops::arith::arith`):
 for a stamped, non-constant, negative-capable-dividend, signed `i64` node at
-`OptLevel::wants_runtime_div_magic()` (`-O1`..`-O3`), it emits a divisor-value
+`OptLevel::wants_runtime_div_magic()` (`-O2` / `-O3`), it emits a divisor-value
 unswitch —
 
 ```text
@@ -124,7 +125,7 @@ preheader; `noinline` keeps it out-of-line (its body carries its own bounded
 loop — inlining it into the caller's loop would sink that loop inside,
 unhoistable). It reaches the user module as an inlinable-but-out-of-line
 `linkonce_odr` native-IR leaf (`RUNTIME_LINKONCE_IR`, folded by
-`import_native_ir` at `-O ≥ 1` on host): a real in-module symbol so the
+`import_native_ir` at `-O ≥ 2` on host): a real in-module symbol so the
 monolithic `libaxle_runtime.a` object is never pulled (which would clash with
 the folded `runtime.bc`), dropped by `globaldce` when unused. `build.rs`
 rewrites `rustc`'s conservative `memory(inaccessiblemem: write)` on the leaf to

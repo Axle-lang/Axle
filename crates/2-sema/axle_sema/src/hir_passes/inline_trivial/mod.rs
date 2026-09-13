@@ -33,12 +33,15 @@
 
 mod substitute;
 
+use std::collections::HashMap;
+
 use axle_common::limits;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
     NodeIdAllocator,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use substitute::substitute_params;
@@ -74,7 +77,7 @@ pub(super) fn run(program: &mut HirProgram) {
 /// the body: `try_inline_call` must refuse a call that supplies fewer
 /// arguments than the callee references, or substitution would leave a
 /// `Param(idx)` orphan in the caller (see [`TrivialBody`]).
-fn trivial_body_table(program: &HirProgram) -> std::collections::HashMap<FunctionId, TrivialBody> {
+fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> {
     program
         .functions
         .iter()
@@ -109,7 +112,7 @@ fn trivial_body_table(program: &HirProgram) -> std::collections::HashMap<Functio
 /// [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
 fn inline_to_fixpoint(
     program: &mut HirProgram,
-    bodies: &std::collections::HashMap<FunctionId, TrivialBody>,
+    bodies: &HashMap<FunctionId, TrivialBody>,
     ids: &mut NodeIdAllocator,
     max_rounds: u32,
 ) -> bool {
@@ -177,7 +180,7 @@ struct TrivialBody {
 }
 
 struct TrivialInliner<'a> {
-    bodies: &'a std::collections::HashMap<FunctionId, TrivialBody>,
+    bodies: &'a HashMap<FunctionId, TrivialBody>,
     ids: &'a mut NodeIdAllocator,
     /// Set to `true` whenever a `Call` is replaced with an inlined
     /// body. The outer fixpoint loop reads this to decide whether
@@ -215,7 +218,7 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
 /// `HirNodeId`s drawn from `next_node_id`.
 fn try_inline_call(
     expr: &mut HirExpr,
-    bodies: &std::collections::HashMap<FunctionId, TrivialBody>,
+    bodies: &HashMap<FunctionId, TrivialBody>,
     ids: &mut NodeIdAllocator,
 ) -> bool {
     let HirExprKind::Call(call) = &expr.kind else {
@@ -257,12 +260,14 @@ fn is_pure_arg(e: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirType, ParamId,
+        HirParameter, HirStmt, HirType, ParamId, ScalarSignedness,
     };
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -289,7 +294,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -315,7 +320,7 @@ mod tests {
                 id: ParamId::new(0),
                 name: "state".into(),
                 ty: HirType::I32,
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
                 ..Default::default()
             }],
@@ -347,7 +352,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(param(0)),
                 rhs: Box::new(lit(31)),
@@ -370,7 +375,7 @@ mod tests {
                     id: ParamId::new(0),
                     name: "h".into(),
                     ty: HirType::I32,
-                    ownership: axle_common::OwnershipKind::Borrowed,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::dummy(),
                     ..Default::default()
                 },
@@ -378,7 +383,7 @@ mod tests {
                     id: ParamId::new(1),
                     name: "v".into(),
                     ty: HirType::I32,
-                    ownership: axle_common::OwnershipKind::Borrowed,
+                    ownership: OwnershipKind::Borrowed,
                     span: Span::dummy(),
                     ..Default::default()
                 },

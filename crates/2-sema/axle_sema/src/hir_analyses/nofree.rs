@@ -7,7 +7,7 @@
 //! [`super::arena_usage`] already run. Exit: `program.purity[f].no_free`
 //! set `true` for every proven-`nofree` user function (the same field
 //! [`super::purity`] fills for its strict body-local classification and
-//! codegen reads in `functions::declare::apply_purity_attrs`). This pass
+//! codegen reads through `functions::declare`'s `with_purity`). This pass
 //! only ever *raises* `no_free` — it never clears one purity set, so the
 //! two writers compose.
 //!
@@ -46,12 +46,13 @@
 //! (caller) call graph by [`axle_sema_kernel::dataflow::propagate`]. A
 //! user function absent from the resulting may-free set is `nofree`.
 
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use axle_sema_kernel::dataflow;
 use std::collections::HashSet;
 
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+
 use axle_hir_facts::call::from_hir::{self, TraitPolicy};
+use axle_sema_kernel::dataflow;
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after `purity` (whose native whitelist this
@@ -303,13 +304,14 @@ impl HirVisit for LocalFree {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::HirCallTarget;
+    use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind,
-        HirType,
+        HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -440,8 +442,8 @@ mod tests {
         let mut p = program_of(vec![f0, f1]);
         p.purity.insert(
             FunctionId::new(0),
-            axle_hir::analysis::PurityInfo {
-                memory_effect: axle_hir::analysis::MemoryEffect::None,
+            PurityInfo {
+                memory_effect: MemoryEffect::None,
                 no_free: true,
                 no_sync: true,
             },

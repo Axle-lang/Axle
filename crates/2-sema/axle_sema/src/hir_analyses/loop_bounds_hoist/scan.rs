@@ -7,9 +7,8 @@
 //! induction variable and its bound; once they have those, the body
 //! analysis and the guard rewrite are identical and live here.
 
-use super::every_iteration;
-use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
-use super::verdict;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::builtins::builtin_writes_caller_memory;
 use axle_hir::decision::record;
 use axle_hir::visitor::{
@@ -20,7 +19,9 @@ use axle_hir::{
     refresh_subtree_ids, BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirCallTarget, HirExpr,
     HirExprKind, HirLValue, HirLenSource, HirStmt, HirStmtKind, LocalId, NodeIdAllocator,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
+use super::{every_iteration, verdict};
 
 /// Finalise a hoist once the loop shape and bound are validated: keep only
 /// the arrays that are loop-invariant and live before the loop, flip their
@@ -441,12 +442,13 @@ impl HirVisitMut for GuardFlipper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, BuiltinId, FunctionId, HirAssignExpr, HirIndexExpr, HirNodeId, HirType,
         IndexSignedness,
     };
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(

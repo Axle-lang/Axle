@@ -45,18 +45,19 @@
 //! proves every source in bounds), shares [`Vectorizer::build_n_vec`], and
 //! clones only `Local | Param | IntLiteral` bounds and the original body.
 
+use axle_ast::Mutability;
+use axle_hir::{
+    ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
+    HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, NodeBuilder, RangeSignedness, ScalarSignedness, VectorElem, VectorOp,
+    VectorShape,
+};
+
 use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
 use crate::hir_passes::auto_vectorize::legality::{
     self, index_bounds_proven_safe, is_pure_bound, select_lanes,
 };
 use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
-use axle_ast::Mutability;
-use axle_hir::NodeBuilder;
-use axle_hir::{
-    ArithOp, CmpOp, FpMode, HirBlock, HirCmpBinary, HirExpr, HirExprKind, HirForLoopStmt,
-    HirForOfStmt, HirForPattern, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId, RangeSignedness, ScalarSignedness, VectorElem, VectorOp, VectorShape,
-};
 
 /// One vectorisable integer reduction, fully classified: the induction and
 /// its bounds, the scalar accumulator local, the per-iteration addend, the
@@ -397,12 +398,14 @@ fn expr_reads_local(e: &HirExpr, target: LocalId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, IndexSignedness,
-        NodeIdAllocator,
+        ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr, HirLenSource,
+        HirNodeId, IndexSignedness, NodeIdAllocator,
     };
+
+    use super::*;
 
     fn span() -> Span {
         Span::dummy()
@@ -412,7 +415,7 @@ mod tests {
         ids: &'a mut NodeIdAllocator,
         locals: &'a mut Vec<axle_hir::HirLocal>,
     ) -> Vectorizer<'a> {
-        seeded_with_fp_mode(ids, locals, axle_hir::FpMode::default())
+        seeded_with_fp_mode(ids, locals, FpMode::default())
     }
 
     fn seeded_with_fp_mode<'a>(
@@ -424,7 +427,7 @@ mod tests {
             ids,
             locals,
             next_local: 100,
-            caps: axle_common::SimdCapabilities::baseline(),
+            caps: SimdCapabilities::baseline(),
             fp_mode,
         }
     }
@@ -459,8 +462,8 @@ mod tests {
                 receiver: Box::new(array_local(arr, elem)),
                 idx: Box::new(local(induction, HirType::I32)),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::Checked,
+                len_source: HirLenSource::Unknown,
             }),
         )
     }

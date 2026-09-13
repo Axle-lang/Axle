@@ -17,6 +17,7 @@
 //! caller would report success beside a page of complaints.
 
 use std::ffi::{c_char, CStr, CString, OsStr};
+use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -31,14 +32,14 @@ mod ffi {
 
     unsafe extern "C" {
         /// Link a COFF image; returns LLD's own code, zero on success.
-        pub fn axle_lld_link_coff(
+        pub(crate) fn axle_lld_link_coff(
             argc: i32,
             argv: *const *const c_char,
             report_out: *mut *mut c_char,
             can_run_again: *mut i32,
         ) -> i32;
         /// Release a report `axle_lld_link_coff` handed back.
-        pub fn axle_lld_free_report(report: *mut c_char);
+        pub(crate) fn axle_lld_free_report(report: *mut c_char);
     }
 }
 
@@ -124,7 +125,7 @@ pub fn link(flavor: Flavor, args: &[impl AsRef<OsStr>]) -> Result<(), LldError> 
 
     let owned = c_argv(flavor, args)?;
     let argv: Vec<*const c_char> = owned.iter().map(|a| a.as_ptr()).collect();
-    let mut report: *mut c_char = std::ptr::null_mut();
+    let mut report: *mut c_char = ptr::null_mut();
     let mut can_run_again: i32 = 1;
 
     // SAFETY: `argv` holds one pointer per live `CString` in `owned`, which

@@ -175,11 +175,12 @@ impl HirExpr {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirFieldExpr, HirIndexExpr};
     use crate::ty::HirType;
-    use crate::{GlobalId, HirNodeId, LocalId, ParamId};
-    use axle_diagnostics::Span;
+    use crate::{GlobalId, HirLenSource, HirNodeId, LocalId, ParamId, TypeId};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -193,7 +194,7 @@ mod tests {
         expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
             0,
-            crate::TypeId::new(1),
+            TypeId::new(1),
         )))
     }
 
@@ -203,7 +204,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: Default::default(),
             check: Default::default(),
-            len_source: crate::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }))
     }
 

@@ -14,11 +14,12 @@
 //! Entry: the AST declaration being reserved. Exit: a diagnostic on
 //! `ctx.errors`, or nothing; no program state is written here.
 
+use axle_common::abi::mod_path;
+use axle_diagnostics::Span;
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::{checked_narrow, unchecked_index, vector_builtins};
-use axle_common::abi::mod_path;
-use axle_diagnostics::Span;
 
 /// Does the module path the author wrote actually hold `name`?
 ///

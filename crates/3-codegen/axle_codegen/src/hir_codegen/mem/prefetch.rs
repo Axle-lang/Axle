@@ -49,12 +49,16 @@
 //! clamp the minting pass applies; this reads the place the way an address-of
 //! does, with the guard policy sema stamped.
 
-use inkwell::values::BasicValueEnum;
-use inkwell::IntPredicate;
-
-use axle_codegen_kernel::{expect_int, get_or_declare_fn, PrefetchLocality, PrefetchSpec};
 use axle_common::abi::host_symbol;
+use axle_common::IntBits;
 use axle_hir::{HirExpr, HirExprKind, HirIndexExpr, HirLenSource};
+
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::ir::{Cond, Int, Value};
+use axle_codegen_kernel::prefetch::{PrefetchLocality, PrefetchSpec};
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+use axle_codegen_kernel::{downcast, module};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_size_bytes;
@@ -71,7 +75,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     place: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let HirExprKind::Index(ix) = &place.kind else {
         return Err(internal_err(msg::PREFETCH_PLACE_IS_NOT_AN_ELEMENT));
     };
@@ -81,18 +85,20 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // loop-invariant chain rather than one buried in a conditional block.
     let too_big = table_exceeds_llc(cg, ix, &place.ty)?;
 
-    let function = cg.current_function()?;
-    let hint_bb = cg.ir().append_in(function, labels::LL_PREFETCH_HINT_BB);
-    let cont_bb = cg.ir().append_in(function, labels::LL_PREFETCH_CONT_BB);
     // No branch weights: which way this goes is a property of the host, not a
     // static profile, and a hot/cold hint here would be an invention.
-    cg.ir().cond_br(too_big, hint_bb, cont_bb)?;
-
-    cg.ir().position(hint_bb);
+    let guard = CondGuard::open(
+        &cg.ir(),
+        too_big,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_PREFETCH_HINT_BB,
+            join: labels::LL_PREFETCH_CONT_BB,
+        },
+    )?;
     emit_hint(cg, ix)?;
-    cg.ir().br(cont_bb)?;
+    guard.close(&cg.ir())?;
 
-    cg.ir().position(cont_bb);
     // A fresh constant, so it is valid in the block the caller continues in
     // rather than the one it entered — no φ is owed for a value nothing reads.
     Ok(cg.unit_placeholder())
@@ -108,7 +114,7 @@ fn table_exceeds_llc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ix: &HirIndexExpr,
     elem: &axle_hir::HirType,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if ix.len_source == HirLenSource::Unknown {
         return Err(internal_err(msg::PREFETCH_TABLE_LENGTH_UNSTAMPED));
     }
@@ -117,14 +123,19 @@ fn table_exceeds_llc<'ctx, 'hir>(
     };
 
     let count = mem::stamped_array_len(cg, &ix.receiver, ix.len_source)?;
-    let width = cg.context.i64_type().const_int(width, false);
+    let width = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B64), i128::from(width))?;
     let bytes = cg.ir().int_mul(count, width, labels::LL_PREFETCH_BYTES)?;
 
     let llc = host_cache_size(cg)?;
 
-    Ok(cg
-        .ir()
-        .int_compare(IntPredicate::SGE, bytes, llc, labels::LL_PREFETCH_BIG)?)
+    Ok(cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Ge),
+        bytes,
+        llc,
+        labels::LL_PREFETCH_BIG,
+    )?)
 }
 
 /// The host's last-level cache size, asked **once per function** and emitted in
@@ -141,24 +152,21 @@ fn table_exceeds_llc<'ctx, 'hir>(
 /// level below it that could not.
 fn host_cache_size<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    if let Some(cached) = cg.state.caches.llc_bytes {
+) -> Result<Int<'ctx>, CodegenError> {
+    if let Some(cached) = *cg.state.caches.llc_bytes {
         return Ok(cached);
     }
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // Declared through the funnel so the purity attributes the catalogue holds
     // for this symbol are stamped on the first declaration.
-    let func = cg.declare_runtime_fn(host_symbol::LLC_BYTES, i64_ty.fn_type(&[], false))?;
-    let entry = cg
-        .current_function()?
-        .get_first_basic_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    let func = cg.declare_shaped_fn(host_symbol::LLC_BYTES, FnParams::new().fn_type(i64_ty))?;
+    let entry = cg.ir().entry_block(cg.current_function()?)?;
     let site = cg
         .ir()
-        .call_at_top_of(entry, func, &[], labels::LL_PREFETCH_LLC)?;
-    let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE.to_string())?;
-    let value = expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
-    cg.state.caches.llc_bytes = Some(value);
+        .call_at_top_of(entry, func, &CallArgs::new(), labels::LL_PREFETCH_LLC)?;
+    let value = cg.call_basic_value(site, msg::PREFETCH_HOST_QUERY_NO_VALUE)?;
+    let value = downcast::expect_int(value, "__axle_llc_bytes answers an i64 byte count")?;
+    *cg.state.caches.llc_bytes = Some(value);
     Ok(value)
 }
 
@@ -181,7 +189,7 @@ fn emit_hint<'ctx, 'hir>(
     // asking for a place in every level would evict the lines that *are* reused.
     let spec = PrefetchSpec::read_data(PrefetchLocality::Low);
     let fty = cg.ir().prefetch_intrinsic_type();
-    let intrinsic = get_or_declare_fn(&cg.mcg.module, labels::LL_INTR_PREFETCH, fty)?;
+    let intrinsic = module::get_or_declare_fn(&cg.mcg.module, labels::LL_INTR_PREFETCH, fty)?;
     cg.ir().prefetch(intrinsic, addr, spec)?;
     Ok(())
 }

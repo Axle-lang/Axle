@@ -3,12 +3,13 @@
 //! intrinsics. Split out of `method` to keep that file under the size
 //! cap; the `Weak::*` half lives in `weak_call`.
 
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType};
 
 /// Compiler-intrinsic dispatch for `Shared::wrap(x)` and
 /// `Shared::try_unwrap(s)`. Both move ownership across the `own
@@ -64,7 +65,7 @@ pub(super) fn shared_transition_call(
                 span,
                 result_ty,
                 HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
-                    nullability: axle_hir::PointerNullability::of_operand(&inner),
+                    nullability: PointerNullability::of_operand(&inner),
                     inner: Box::new(inner),
                 })),
             ))

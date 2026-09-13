@@ -14,8 +14,9 @@
 //! forward scan settles both. Anything short of an exhaustive cover keeps
 //! the calloc: a partial fill would leave raw heap bytes readable.
 
-use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 use axle_hir::{FillByte, HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind};
+
+use crate::hir_analyses::alloc_routing::array_repeat_freed_when_uninit;
 
 /// Drop whichever of the `calloc` / `ArrayFill` pair is the redundant
 /// write, for every adjacent pair in `block`.

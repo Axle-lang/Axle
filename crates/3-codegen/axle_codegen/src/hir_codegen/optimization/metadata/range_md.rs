@@ -30,12 +30,15 @@
 //! owns them — `@llvm.assume` in `expr::args`, which is
 //! control-dependent by construction — and never stamped here.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
+use std::num::NonZeroU32;
+
 use axle_common::abi::llvm_md;
 use axle_hir::HirType;
-use inkwell::context::Context;
-use inkwell::values::{BasicValueEnum, InstructionValue};
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::{Instruction, Value};
+
+use crate::error::CodegenError;
 
 /// Storage width of `Bool` in memory (Axle stores bool as `i8`).
 const BOOL_STORAGE_WIDTH: u32 = 8;
@@ -60,18 +63,16 @@ const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
-    context: &'ctx Context,
-    inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    inst: Instruction<'ctx>,
     bit_width: u32,
     lo: u64,
     hi_exclusive: u64,
 ) -> Result<(), CodegenError> {
-    // inkwell 0.9 took `bit_width: NonZeroU32` and returns
-    // `Result<IntType, &str>`. The width is sema-pinned at the call
-    // site (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so the
-    // unwrap path is unreachable in practice; surface as a no-op
-    // attach-failure rather than a panic.
-    let Some(nz_bits) = std::num::NonZeroU32::new(bit_width) else {
+    // A zero width names no integer. The width is sema-pinned at the call site
+    // (only `i1`/`i8`/`i16`/`i32`/`i64` reach here), so this arm is unreachable
+    // in practice; it is a no-op attach rather than a panic.
+    let Some(nz_bits) = NonZeroU32::new(bit_width) else {
         return Ok(());
     };
     // `const_int` silently truncates an out-of-width value, and a
@@ -107,13 +108,17 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     if lo >= hi_exclusive {
         return Ok(());
     }
-    let Ok(int_ty) = context.custom_width_int_type(nz_bits) else {
+    // Both endpoints are read at the loaded value's width, so both are minted
+    // from the same `nz_bits`. A width LLVM does not hold is a caller error the
+    // module already ruled out above; dropping the stamp keeps that a lost hint
+    // rather than a refusal.
+    let (Some(lo_md), Some(hi_md)) = (
+        md.int_operand_of_width(nz_bits, lo),
+        md.int_operand_of_width(nz_bits, hi_exclusive),
+    ) else {
         return Ok(());
     };
-    let lo_md = int_ty.const_int(lo, false);
-    let hi_md = int_ty.const_int(hi_exclusive, false);
-    let node = md_node(context, &[lo_md.into(), hi_md.into()]);
-    set_metadata(inst, kind_id(context, llvm_md::KIND_RANGE), node)?;
+    md.stamp(inst, llvm_md::KIND_RANGE, &[lo_md, hi_md])?;
     Ok(())
 }
 
@@ -134,25 +139,17 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
 /// # Errors
 /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
-    context: &'ctx Context,
-    value: BasicValueEnum<'ctx>,
+    md: MdBuilder<'ctx>,
+    value: Value<'ctx>,
     hir_ty: &HirType,
 ) -> Result<(), CodegenError> {
     match hir_ty {
-        HirType::Bool => attach_fixed_range(
-            context,
-            value,
-            BOOL_STORAGE_WIDTH,
-            0,
-            BOOL_RANGE_HI_EXCLUSIVE,
-        ),
-        HirType::Char => attach_fixed_range(
-            context,
-            value,
-            CHAR_STORAGE_WIDTH,
-            0,
-            CHAR_RANGE_HI_EXCLUSIVE,
-        ),
+        HirType::Bool => {
+            attach_fixed_range(md, value, BOOL_STORAGE_WIDTH, 0, BOOL_RANGE_HI_EXCLUSIVE)
+        }
+        HirType::Char => {
+            attach_fixed_range(md, value, CHAR_STORAGE_WIDTH, 0, CHAR_RANGE_HI_EXCLUSIVE)
+        }
         _ => Ok(()),
     }
 }
@@ -163,61 +160,62 @@ pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
 /// non-load instructions where the metadata would be either
 /// meaningless or misattached.
 fn attach_fixed_range<'ctx>(
-    context: &'ctx Context,
-    value: BasicValueEnum<'ctx>,
+    md: MdBuilder<'ctx>,
+    value: Value<'ctx>,
     expected_bits: u32,
     lo: u64,
     hi_exclusive: u64,
 ) -> Result<(), CodegenError> {
-    let BasicValueEnum::IntValue(iv) = value else {
+    let Some(iv) = value.as_int() else {
         return Ok(());
     };
-    if iv.get_type().get_bit_width() != expected_bits {
+    if iv.bits() != expected_bits {
         return Ok(());
     }
-    let Some(inst) = iv.as_instruction() else {
+    let Some(inst) = value.defining_load() else {
         return Ok(());
     };
-    if inst.get_opcode() != inkwell::values::InstructionOpcode::Load {
-        return Ok(());
-    }
-    attach_int_range(context, inst, expected_bits, lo, hi_exclusive)
+    attach_int_range(md, inst, expected_bits, lo, hi_exclusive)
 }
 
 #[cfg(test)]
 mod int_range_tests {
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::Context;
+
     use super::*;
-    use inkwell::context::Context;
-    use inkwell::AddressSpace;
 
     /// Emit an `iN` load, call [`attach_int_range`] directly with
     /// `(lo, hi_exclusive)`, and return the module IR. Exercises the
     /// well-formedness guard on its own frontier rather than only
     /// through a caller that pre-filters its endpoints.
     fn int_range_ir(context: &Context, bit_width: u32, lo: u64, hi_exclusive: u64) -> String {
-        let module = context.create_module("int_range_guard_test");
-        let builder = context.create_builder();
+        let module = context.open_module("int_range_guard_test");
+        let builder = context.open_builder();
         let int_ty = context
-            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .types()
+            .int_of_width(bit_width)
             .expect("valid integer width");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_v", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
-        let loaded = builder.build_load(int_ty, ptr, "v").expect("load");
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(int_ty);
+        let f = module.declare_function("load_v", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("param 0");
+        let loaded = builder.ir().load(int_ty, ptr, "v").expect("load");
         let inst = loaded
-            .into_int_value()
-            .as_instruction()
+            .instruction()
             .expect("a load lowers to an instruction");
-        attach_int_range(context, inst, bit_width, lo, hi_exclusive).expect("attach must succeed");
-        builder.build_return(Some(&loaded)).expect("ret");
+        attach_int_range(MdBuilder::new(context), inst, bit_width, lo, hi_exclusive)
+            .expect("attach must succeed");
+        builder.ir().ret(Some(loaded.into())).expect("ret");
         // A malformed `!range` is exactly what the verifier catches, so a
         // guard that lets one through must fail here and not only on the
         // substring assertions.
         module.verify().expect("the module must stay verifiable");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// The full-range case: `hi_exclusive == 2^bit_width` with `lo == 0`
@@ -225,7 +223,7 @@ mod int_range_tests {
     /// constrains nothing anyway, so it is dropped.
     #[test]
     fn test_attach_int_range_hi_equals_representable_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = int_range_ir(&context, 8, 0, 256);
         assert!(
             !ir.contains("!range"),
@@ -240,7 +238,7 @@ mod int_range_tests {
     /// impossible to reach by accident.
     #[test]
     fn test_attach_int_range_hi_equals_representable_nonzero_lo_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = int_range_ir(&context, 8, 5, 256);
         assert!(
             !ir.contains("!range"),
@@ -253,7 +251,7 @@ mod int_range_tests {
     /// the representability test exempts.
     #[test]
     fn test_attach_int_range_lo_equal_hi_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         assert!(!int_range_ir(&context, 32, 5, 5).contains("!range"));
         assert!(!int_range_ir(&context, 64, 0, 0).contains("!range"));
     }
@@ -263,7 +261,7 @@ mod int_range_tests {
     /// transcribed into a claim nobody proved.
     #[test]
     fn test_attach_int_range_inverted_endpoints_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = int_range_ir(&context, 32, 100, 4);
         assert!(
             !ir.contains("!range"),
@@ -275,7 +273,7 @@ mod int_range_tests {
     /// pair still lands, endpoints and all.
     #[test]
     fn test_attach_int_range_well_formed_pair_is_attached_with_its_endpoints() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = int_range_ir(&context, 32, 0, 255);
         assert!(ir.contains("!range"), "expected a range; got:\n{ir}");
         assert!(
@@ -287,25 +285,29 @@ mod int_range_tests {
     /// Load an `iN` value, run `attach_for_hir_load` with `hir_ty`, and
     /// return the module IR so tests can assert what `!range` landed.
     fn load_for_hir_ty_ir(context: &Context, bit_width: u32, hir_ty: &HirType) -> String {
-        let module = context.create_module("hir_load_range_test");
-        let builder = context.create_builder();
+        let module = context.open_module("hir_load_range_test");
+        let builder = context.open_builder();
         let int_ty = context
-            .custom_width_int_type(std::num::NonZeroU32::new(bit_width).expect("non-zero width"))
+            .types()
+            .int_of_width(bit_width)
             .expect("valid integer width");
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = int_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_typed", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(int_ty);
+        let f = module.declare_function("load_typed", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("param 0");
         let loaded = builder
-            .build_load(int_ty, ptr, "v")
+            .ir()
+            .load(int_ty, ptr, "v")
             .expect("build_load must succeed");
-        attach_for_hir_load(context, loaded, hir_ty).expect("attach hir range");
+        attach_for_hir_load(MdBuilder::new(context), loaded.into(), hir_ty)
+            .expect("attach hir range");
         builder
-            .build_return(Some(&loaded))
+            .ir()
+            .ret(Some(loaded.into()))
             .expect("build_return must succeed");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// A `Bool` load (`i8`) is stamped with the `[0, 2)` range node.
@@ -314,7 +316,7 @@ mod int_range_tests {
     /// separately.
     #[test]
     fn test_attach_for_hir_load_bool_stamps_i8_range() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = load_for_hir_ty_ir(&context, BOOL_STORAGE_WIDTH, &HirType::Bool);
         assert!(
             ir.contains("!range"),
@@ -329,7 +331,7 @@ mod int_range_tests {
     /// A `Char` load (`i32`) is stamped `[0, 0x110000)`.
     #[test]
     fn test_attach_for_hir_load_char_stamps_i32_range() {
-        let context = Context::create();
+        let context = Context::new();
         let ir = load_for_hir_ty_ir(&context, CHAR_STORAGE_WIDTH, &HirType::Char);
         assert!(
             ir.contains("!range"),
@@ -345,7 +347,7 @@ mod int_range_tests {
     /// does not match the `i8` storage width, so no `!range` attaches.
     #[test]
     fn test_attach_for_hir_load_wrong_width_is_noop() {
-        let context = Context::create();
+        let context = Context::new();
         // i32 load with HirType::Bool (expects i8) → width mismatch.
         let ir = load_for_hir_ty_ir(&context, 32, &HirType::Bool);
         assert!(
@@ -358,24 +360,21 @@ mod int_range_tests {
     /// `NonZeroU32` guard) — the load stays unannotated.
     #[test]
     fn test_attach_int_range_zero_width_is_noop() {
-        let context = Context::create();
-        let module = context.create_module("int_range_zero_test");
-        let builder = context.create_builder();
-        let i32_ty = context.i32_type();
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_v", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
-        let loaded = builder.build_load(i32_ty, ptr, "v").expect("load");
-        let inst = loaded
-            .into_int_value()
-            .as_instruction()
-            .expect("load lowers to an instruction");
-        attach_int_range(&context, inst, 0, 0, 4).expect("no-op attach");
-        builder.build_return(Some(&loaded)).expect("ret");
-        let ir = module.print_to_string().to_string();
+        let context = Context::new();
+        let module = context.open_module("int_range_zero_test");
+        let builder = context.open_builder();
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("load_v", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("param 0");
+        let loaded = builder.ir().load(i32_ty, ptr, "v").expect("load");
+        let inst = loaded.instruction().expect("load lowers to an instruction");
+        attach_int_range(MdBuilder::new(&context), inst, 0, 0, 4).expect("no-op attach");
+        builder.ir().ret(Some(loaded.into())).expect("ret");
+        let ir = module.ir_text();
         assert!(
             !ir.contains("!range"),
             "zero-width range must be a no-op; got:\n{ir}"

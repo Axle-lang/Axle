@@ -59,7 +59,8 @@
 //! diagnostic: the visible half of the same shape is E0526's, and a leak is
 //! not an error.
 
-use super::returns_fresh::ReturnedStorage;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
 };
@@ -67,10 +68,12 @@ use axle_hir::{
     ArraySize, HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind,
     HirType, LocalId, TypeId,
 };
+
 use axle_hir_facts::ownership::reclaim::{arg_is_moved, clean_move_in_locals};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
-use std::collections::{HashMap, HashSet};
+
+use super::returns_fresh::ReturnedStorage;
 
 /// Every local whose `T[]` slots hold objects nothing else can reach.
 ///

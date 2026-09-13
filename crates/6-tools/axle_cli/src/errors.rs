@@ -23,7 +23,10 @@
 //!
 //! [`labels`]: axle_sema::SemanticError::labels
 
+use std::ops::Range;
+
 use ariadne::{Color, Label, Report, ReportKind, Source};
+
 use axle_diagnostics::{SourceId, Span};
 
 /// The source texts a diagnostic may point into, keyed by the
@@ -97,7 +100,7 @@ impl<'a> SourceIndex<'a> {
 /// expects. Mixing the two silently mislocates every diagnostic after
 /// the first multi-byte UTF-8 character in the file (e.g. box-drawing
 /// `─` in a comment shifts every later span forward by 2 positions).
-fn span_range(source: &str, span: Span) -> std::ops::Range<usize> {
+fn span_range(source: &str, span: Span) -> Range<usize> {
     let start = byte_to_char(source, span.start() as usize);
     let end = byte_to_char(source, span.end() as usize);
     // ariadne degrades zero-length spans to no underline — widen to

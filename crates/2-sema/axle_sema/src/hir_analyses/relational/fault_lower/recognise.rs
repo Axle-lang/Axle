@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     CmpOp, FunctionId, HirAccessor, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt,
-    HirStmtKind, TypeId,
+    HirStmtKind, LogicOp, TypeId,
 };
 
 use crate::hir_analyses::relational::ty_facts::int_bits;
@@ -86,7 +86,7 @@ pub(crate) fn oob_guard_shape(guard: &HirExpr) -> Option<(usize, u32)> {
     let HirExprKind::LogicBinary(b) = &guard.kind else {
         return None;
     };
-    if !matches!(b.op, axle_hir::LogicOp::Or) {
+    if !matches!(b.op, LogicOp::Or) {
         return None;
     }
     // `index >= self.<F>` on one side (the upper bound), `index < 0` on the other.
@@ -259,10 +259,10 @@ pub(super) fn peel_cast(e: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::HirType;
-    use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, LocalId};
+    use axle_hir::{HirBlock, HirIfStmt, HirNodeId, HirStmt, HirType, LocalId, ParamId};
+
+    use super::*;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -334,7 +334,7 @@ mod tests {
     /// stays green; the strict rule rejects only branchy / local-reading tails).
     #[test]
     fn test_non_fault_return_accepts_a_single_param_return() {
-        let happy = node(HirExprKind::Param(axle_hir::ParamId::new(1)));
+        let happy = node(HirExprKind::Param(ParamId::new(1)));
         let body = HirBlock::new(vec![guard_placeholder(), ret(happy)], Span::dummy());
         assert!(
             non_fault_return(&body).is_some(),

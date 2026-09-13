@@ -5,18 +5,19 @@
 //! leaves, to `expr::leaves`. The dispatcher itself emits no
 //! IR.
 
-use super::layout_query;
-use super::leaves;
-use super::ProgramCodegen;
+use axle_hir::{HirExpr, HirExprKind};
+
+use axle_codegen_kernel::ir::Value;
+
 use super::{
-    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, logic,
-    match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
+    aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
+    leaves, logic, match_expr, mem, ops, range_value, refcount, rtti, strings, stubs,
+    ProgramCodegen,
 };
 use crate::attribution::{mark, note, recording};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::transitions;
-use axle_hir::{HirExpr, HirExprKind};
-use inkwell::values::BasicValueEnum;
+use crate::hir_codegen::closures;
 
 /// Lower a `HirExpr` into an LLVM value.
 ///
@@ -28,7 +29,7 @@ use inkwell::values::BasicValueEnum;
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if !recording() {
         return lower_kind(cg, expr);
     }
@@ -43,7 +44,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 fn lower_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     expr: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match &expr.kind {
         HirExprKind::Prefetch(place) => mem::prefetch::lower(cg, place),
         HirExprKind::IntLiteral(v) => leaves::literals::lower_int(cg, *v, &expr.ty),
@@ -218,12 +219,10 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),
         // A capturing closure: build the environment (each capture read in
         // this frame) and assemble the fat `{ code, env }` value.
-        HirExprKind::Closure(c) => crate::hir_codegen::closures::lower_closure(cg, c),
+        HirExprKind::Closure(c) => closures::lower_closure(cg, c),
         // Inside a hoisted body: read the i-th capture out of the trailing
         // env parameter.
-        HirExprKind::EnvCapture(i) => {
-            crate::hir_codegen::closures::lower_env_capture(cg, *i, &expr.ty)
-        }
+        HirExprKind::EnvCapture(i) => closures::lower_env_capture(cg, *i),
 
         HirExprKind::NullCoalesce(nc) => control::null_coalesce(cg, nc, &expr.ty),
 
@@ -233,14 +232,16 @@ fn lower_kind<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
         HirType, LambdaId,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     /// Compile a single-function program whose body returns `expr`, and
     /// return the codegen result. The function returns `i32` so a leaf
@@ -258,7 +259,7 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         compile_hir_to_module(&hir, &ctx, "t").map(|_| ())
     }
 

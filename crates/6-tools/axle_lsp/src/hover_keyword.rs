@@ -11,8 +11,9 @@
 //! test re-lexes every key and rejects any that the grammar would read as
 //! a plain identifier, so the table can't drift away from `axle_lexer`.
 
-use crate::document::Document;
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
+
+use crate::document::Document;
 
 /// A resolved keyword / operator hover, tagged with whether the token is an
 /// operator. The caller gives operators precedence over the enclosing
@@ -156,6 +157,8 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
 
 #[cfg(test)]
 mod tests {
+    use axle_lexer::Token;
+
     use super::*;
 
     /// Every doc-table key must be a real token spelling — re-lex it and
@@ -167,10 +170,7 @@ mod tests {
         for (key, _) in KEYWORD_DOCS {
             let toks = axle_lexer::tokenize(key).expect("doc key must lex");
             assert!(
-                !matches!(
-                    toks.first().map(|t| &t.token),
-                    Some(axle_lexer::Token::Identifier(_))
-                ),
+                !matches!(toks.first().map(|t| &t.token), Some(Token::Identifier(_))),
                 "doc key `{key}` lexes as an identifier — not a keyword / operator"
             );
         }

@@ -43,11 +43,16 @@
 //! re-stashed once every child has settled; every other outcome is discarded.
 //! No child is skipped: the cursor always reaches `count`.
 
+use std::{mem, ptr};
+
+use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
+use axle_common::lang::exception_name as exception_class_name;
+
+use super::consume;
 use super::consume::{try_consume_raw, ConsumeRaw};
 use crate::coro::{StashedException, PARK_DEP};
 use crate::coro_scheduler::capture_pending;
-use axle_common::abi::{JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
-use axle_common::lang::exception_name as exception_class_name;
+use crate::{diag, marshal};
 
 /// The join's cross-suspension state, heap-owned and reached by the
 /// codegen-synthesised join-resume function through an opaque `*mut u8` it
@@ -166,7 +171,7 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
 /// contract the completed-exceptionally branch upholds. A `0` result stands in
 /// for the failed slot.
 fn record_synthetic_failure(state: &mut JoinState, message: &str) {
-    crate::marshal::raise(exception_class_name::ILLEGAL_STATE, message);
+    marshal::raise(exception_class_name::ILLEGAL_STATE, message);
     match capture_pending() {
         Some(exc) if state.first_exc.is_none() => state.first_exc = Some(exc),
         // A later synthetic failure is discarded like a later real one. These
@@ -214,7 +219,7 @@ pub unsafe extern "C" fn axle_join_finish(js: *mut u8, threw: i64) {
             // SAFETY: restash on the consuming thread, right before the
             // join-resume's `axle_has_exception` poll (the single-await
             // contract `restash_exception` already relies on).
-            unsafe { super::consume::restash_exception(exc) };
+            unsafe { consume::restash_exception(exc) };
         }
     }
     // `state` (and its `results` buffer) dropped here.
@@ -238,14 +243,14 @@ unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
     // derived from the SSOT constants, never a hand-typed byte offset.
     let cap_off = (header as i64 + ARRAY_CAP_OFFSET) as usize;
     let len_off = (header as i64 + ARRAY_LEN_OFFSET) as usize;
-    let data = std::mem::size_of_val(values);
+    let data = mem::size_of_val(values);
     // `values` is an existing slice, so `data` cannot overflow `usize`; the
     // `checked_add` guards the header term defensively and refuses rather than
     // wrapping to an undersized allocation.
     let Some(total) = header.checked_add(data) else {
         // Returning null would hand codegen a pointer it dereferences
         // unconditionally; abort deterministically like `axle_spawn_args_alloc`.
-        crate::diag::abort_with_diag(format_args!(
+        diag::abort_with_diag(format_args!(
             "Axle runtime: join result array size overflow ({header} + {data} bytes)"
         ))
     };
@@ -253,7 +258,7 @@ unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
     // are fully initialised below before any reader can observe them.
     let base = unsafe { libc::malloc(total) as *mut u8 };
     if base.is_null() {
-        crate::diag::abort_with_diag(format_args!(
+        diag::abort_with_diag(format_args!(
             "Axle runtime: join result array allocation failed ({total} bytes, OOM)"
         ))
     }
@@ -266,7 +271,7 @@ unsafe fn alloc_raw_i64_array(values: &[i64]) -> *mut u8 {
         *cap_ptr = values.len() as i64;
         *len_ptr = values.len() as i64;
         let user_ptr = base.add(header) as *mut i64;
-        std::ptr::copy_nonoverlapping(values.as_ptr(), user_ptr, values.len());
+        ptr::copy_nonoverlapping(values.as_ptr(), user_ptr, values.len());
         user_ptr as *mut u8
     }
 }

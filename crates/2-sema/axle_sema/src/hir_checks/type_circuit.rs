@@ -27,9 +27,10 @@
 //! before lowering; this one owns the circuit question, because only the
 //! lowered program knows which circuit a cross-crate base belongs to.
 
-use crate::error::SemanticError;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
 
 /// Reject every `base` edge that crosses the class / exception circuits.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -91,8 +92,9 @@ fn type_name_of(program: &HirProgram, id: TypeId) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     fn class(name: &str, base: Option<TypeId>) -> HirTypeDef {
         HirTypeDef::Class {

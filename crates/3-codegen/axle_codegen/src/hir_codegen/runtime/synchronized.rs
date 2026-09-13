@@ -7,14 +7,16 @@
 //! that escape the synchronized body — without that, an early-exit
 //! path would leak the mutex permanently.
 
-use super::call_builder::{RuntimeCall, RuntimeReturn};
-use super::dispatch_stmt;
-use super::{Cleanup, ProgramCodegen};
+use axle_common::abi::symbol;
+use axle_hir::HirExpr;
+
+use axle_codegen_kernel::ir::Pointer;
+
+use super::call_builder::RuntimeCall;
+use super::{dispatch_stmt, Cleanup, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::cleanup::emit_cleanup;
 use crate::labels;
-use axle_common::abi::symbol;
-use axle_hir::HirExpr;
 
 pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -23,7 +25,7 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let lock_val = match lock {
         Some(l) => cg.lower_expr(l)?,
-        None => cg.opaque_ptr_type().const_null().into(),
+        None => cg.pointer_type().const_null().into(),
     };
     let lock_ptr = cg.as_ptr_or_spill(lock_val, labels::LL_SYNC_LOCK)?;
     mutex_call(cg, symbol::MUTEX_LOCK, lock_ptr)?;
@@ -63,10 +65,10 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
 fn mutex_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sym: &str,
-    lock_ptr: inkwell::values::PointerValue<'ctx>,
+    lock_ptr: Pointer<'ctx>,
 ) -> Result<(), CodegenError> {
-    RuntimeCall::new(cg, sym, RuntimeReturn::Void)
-        .arg_ptr(lock_ptr)
+    RuntimeCall::new(cg, sym)
+        .arg(lock_ptr)
         .build(labels::LL_SYNC_CALL)?;
     Ok(())
 }

@@ -20,8 +20,11 @@
 use std::alloc::{alloc, Layout};
 use std::ptr;
 
+use axle_common::lang::exception_name;
+
 use super::chunk::{align_up, ArenaChunk, ALIGN, CHUNK_SIZE};
 use super::state::{with_state, ArenaState};
+use crate::marshal;
 
 /// Outcome of a chunk-backed allocation attempt run inside `with_state`.
 /// Distinguishes a real OOM — which the entry point must report by
@@ -41,8 +44,8 @@ impl ArenaAlloc {
         match self {
             ArenaAlloc::Served(p) => p,
             ArenaAlloc::Oom => {
-                crate::marshal::raise(
-                    axle_common::lang::exception_name::ILLEGAL_STATE,
+                marshal::raise(
+                    exception_name::ILLEGAL_STATE,
                     "arena: out of memory allocating chunk",
                 );
                 ptr::null_mut()
@@ -53,8 +56,8 @@ impl ArenaAlloc {
 
 fn big_alloc(size: usize) -> *mut u8 {
     let Ok(layout) = Layout::from_size_align(size, ALIGN) else {
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
+        marshal::raise(
+            exception_name::ILLEGAL_STATE,
             "arena: invalid big-alloc layout",
         );
         return ptr::null_mut();
@@ -62,8 +65,8 @@ fn big_alloc(size: usize) -> *mut u8 {
     // SAFETY: layout is non-zero.
     let ptr = unsafe { alloc(layout) };
     if ptr.is_null() {
-        crate::marshal::raise(
-            axle_common::lang::exception_name::ILLEGAL_STATE,
+        marshal::raise(
+            exception_name::ILLEGAL_STATE,
             "arena: out of memory (big alloc)",
         );
         return ptr::null_mut();

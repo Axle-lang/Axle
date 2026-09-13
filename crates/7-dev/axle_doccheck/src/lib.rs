@@ -18,22 +18,27 @@
 //! the great majority of spans, which are ordinary English prose, and a gate
 //! that cries wolf is a gate somebody adds `|| true` to.
 //!
-//! Both trees are scanned: `.claude/docs/` (the design source of truth) and
-//! `docs/` (the user-facing tree), because CONV-035 makes them one duty.
+//! Three trees are scanned: `.claude/docs/` (the design source of truth) and
+//! `docs/` (the user-facing tree), because CONV-035 makes them one duty, plus
+//! `.claude/rules/`, which holds the authoritative watchdog list and so is the
+//! one page with nobody to contradict a gate name that names nothing.
 
 pub mod checks;
 pub mod corpus;
 pub mod coverage;
 pub mod exceptions;
+pub mod ignored;
 pub mod mesh;
 pub mod report;
 pub mod rust_comments;
 pub mod universe;
 
+use std::path::{Component, Path, PathBuf};
+
 use corpus::Page;
 use exceptions::Exceptions;
+use ignored::Ignored;
 use report::Report;
-use std::path::{Path, PathBuf};
 use universe::Universe;
 
 /// What a run is pointed at.
@@ -45,10 +50,12 @@ pub struct Config {
     /// and the user tree is checked for broken references, not for shape.
     pub roots: Vec<String>,
     /// Trees of Rust sources whose **comments** are read as documentation.
+    /// Disjoint from [`Self::roots`] even where the two name the same tree:
+    /// this pass reads `.rs`, that one `.md`.
     ///
     /// A `//!` block cites the same things a page does — a repository path, a
-    /// `file.rs:120` line, an `E0xxx`, a `check_*.sh` — and those rot the same
-    /// way. Empty skips the Rust pass entirely.
+    /// `file.rs:120` line, an `E0xxx`, a `tools/` or `crates/` script — and
+    /// those rot the same way. Empty skips the Rust pass entirely.
     pub rust_roots: Vec<String>,
     /// The allowlist, repository-relative.
     pub exceptions: String,
@@ -61,7 +68,27 @@ impl Config {
     pub fn for_repo(repo: PathBuf) -> Self {
         Self {
             repo,
-            roots: vec![".claude/docs".to_string(), "docs".to_string()],
+            roots: vec![
+                ".claude/docs".to_string(),
+                "docs".to_string(),
+                // `.claude/rules/CONVENTIONS.md` is the authoritative list of
+                // watchdogs, so it is the one file where a gate name that
+                // names nothing has nobody to contradict it: no other page has
+                // to agree with it, and the list it heads is what a reader
+                // consults instead of `ls`.
+                ".claude/rules".to_string(),
+                // The crate READMEs. `crates` is named in `rust_roots` too, and
+                // the two readings are disjoint: there the `.rs` comments, here
+                // the `.md` beside them.
+                "crates".to_string(),
+                // The four top-level pages, for the reason `.claude/rules` is
+                // here: they are read before anything else, so a path written
+                // wrong in them is followed rather than checked.
+                "CLAUDE.md".to_string(),
+                "ARCHITECTURE.md".to_string(),
+                "CONTRIBUTING.md".to_string(),
+                "README.md".to_string(),
+            ],
             rust_roots: vec!["crates".to_string()],
             exceptions: "tools/doccheck.toml".to_string(),
             want_mesh: false,
@@ -79,14 +106,17 @@ pub struct Scan {
     pub exceptions: Exceptions,
     /// Repository-relative prefix of the tree the readings describe.
     pub primary_root: String,
+    /// What git ignores — absent from every checkout but this one.
+    pub ignored: Ignored,
 }
 
 impl Scan {
     /// Load the corpus and the namespaces for `cfg`.
     pub fn load(cfg: &Config) -> Self {
+        let ignored = Ignored::load(&cfg.repo);
         let mut pages = Vec::new();
         for root in &cfg.roots {
-            pages.extend(corpus::load_tree(&cfg.repo, &cfg.repo.join(root)));
+            pages.extend(corpus::load_root(&cfg.repo, &cfg.repo.join(root)));
         }
         // Rust comments join the same corpus rather than getting a second
         // pipeline: the universe of closed namespaces, the exception file and
@@ -95,12 +125,28 @@ impl Scan {
         for root in &cfg.rust_roots {
             pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
         }
+        // An ignored page is generated or local, and a CI checkout has none of
+        // them: scanning one here would report what no other run can see.
+        pages.retain(|p| !ignored.covers(&p.rel));
         Self {
             universe: Universe::scan(&cfg.repo),
             exceptions: Exceptions::load(&cfg.repo.join(&cfg.exceptions)),
             primary_root: cfg.roots.first().cloned().unwrap_or_default(),
             repo: cfg.repo.clone(),
             pages,
+            ignored,
+        }
+    }
+
+    /// Whether `path` exists in the repository as any checkout of it has it:
+    /// on disk, and not ignored by git. See [`ignored`].
+    pub fn exists(&self, path: &Path) -> bool {
+        if !path.exists() {
+            return false;
+        }
+        match path.strip_prefix(&self.repo) {
+            Ok(rel) => !self.ignored.covers(&slash_separated(rel)),
+            Err(_) => true,
         }
     }
 
@@ -120,6 +166,7 @@ pub fn run(cfg: &Config) -> Report {
         pages_scanned: scan.pages.len(),
         universe_populated: scan.universe.is_populated(),
         exceptions_declared: scan.exceptions.len(),
+        git_ran: scan.ignored.git_ran(),
         ..Report::default()
     };
 
@@ -144,6 +191,18 @@ pub fn run(cfg: &Config) -> Report {
     }
     report.stale_exceptions = scan.exceptions.stale();
     report
+}
+
+/// `rel` with `/` between its components, the spelling git reports paths in on
+/// every platform.
+fn slash_separated(rel: &Path) -> String {
+    rel.components()
+        .filter_map(|c| match c {
+            Component::Normal(part) => part.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The entry page of a tree — its `README.md`, by convention.

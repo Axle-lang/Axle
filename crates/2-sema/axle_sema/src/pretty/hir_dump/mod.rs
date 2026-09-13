@@ -18,9 +18,11 @@ mod loops;
 mod ops;
 mod stmt;
 
-use super::pretty_type;
-use axle_hir::{HirFunction, HirProgram, HirTypeDef};
 use std::fmt::Write;
+
+use axle_hir::{HirFunction, HirProgram, HirTypeDef};
+
+use super::pretty_type;
 use stmt::write_block;
 
 /// Pretty-print an entire [`HirProgram`] in a dense, indented shape
@@ -302,14 +304,16 @@ fn write_lambda(
 
 #[cfg(test)]
 mod tests {
-    use super::expr::expr_to_str;
-    use super::*;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirExpr, HirExprKind, HirFunction,
         HirFunctionKind, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, LocalId, ParamId,
+        HirVariableDecl, LocalId, ParamId, ScalarSignedness,
     };
+
+    use super::expr::expr_to_str;
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -347,7 +351,7 @@ mod tests {
                         name: "x".into(),
                         ty: HirType::I32,
                         init: Some(lit(7)),
-                        mutability: axle_common::Mutability::Mutable,
+                        mutability: Mutability::Mutable,
                     }),
                     Span::dummy(),
                 ),
@@ -363,7 +367,7 @@ mod tests {
                 id: ParamId::new(0),
                 name: "n".into(),
                 ty: HirType::I32,
-                ownership: axle_common::OwnershipKind::Borrowed,
+                ownership: OwnershipKind::Borrowed,
                 span: Span::dummy(),
                 ..Default::default()
             }],
@@ -390,7 +394,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(local_read(0)),
                 rhs: Box::new(lit(1)),

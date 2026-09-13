@@ -6,8 +6,9 @@
 //! aligned with codegen's id-based `catch` dispatch — two exception classes
 //! sharing a simple name across crates must not cover one another.
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 use std::collections::HashSet;
+
+use axle_hir::{primitive_methods, HirProgram, HirType, HirTypeDef, TypeId};
 
 /// Walk the `thrown` exception's class `base` chain **once**, collecting
 /// both the ancestor [`TypeId`]s (every level) and their class names
@@ -95,5 +96,5 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
 /// forbidden to type (E0002 reserves the prefix) instead of about the call
 /// they wrote. The table that minted the symbol is asked for the spelling.
 pub(super) fn user_facing_callee(resolved: &str) -> &str {
-    axle_hir::primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
+    primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
 }

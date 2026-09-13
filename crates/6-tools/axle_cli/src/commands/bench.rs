@@ -2,10 +2,14 @@
 //! the requested optimisation level(s). Streams a live table on a
 //! tty; emits structured JSON when `--format json`.
 
+use std::path::PathBuf;
+use std::{env, fs, io};
+
 use clap::ValueEnum;
 use colored::*;
-use std::fs;
-use std::path::PathBuf;
+
+use axle_bench::meta::{self, Snapshot};
+use axle_bench::{compare, report, BenchEvent};
 
 #[derive(Copy, Clone, Debug, ValueEnum)]
 pub(crate) enum CliBenchFormat {
@@ -30,11 +34,11 @@ pub(crate) fn bench_command(
         return Err(format!("input not found: {}", input.display()));
     }
     let compare_langs = match compare {
-        Some(raw) => axle_bench::compare::parse_compare_list(&raw).map_err(|e| format!("{}", e))?,
+        Some(raw) => compare::parse_compare_list(&raw).map_err(|e| format!("{}", e))?,
         None => Vec::new(),
     };
-    let axle_bin = std::env::current_exe()
-        .map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
+    let axle_bin =
+        env::current_exe().map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
 
     let opt_levels: Vec<u8> = match opt_level {
         Some(n) => vec![n.min(3)],
@@ -85,24 +89,22 @@ pub(crate) fn bench_command(
             // (warnings) at the end. The header needs the full host
             // snapshot, so we capture it up front.
             use std::io::Write as _;
-            let host_snapshot = axle_bench::meta::Snapshot::capture(
-                &axle_bench::meta::probe_axle_version(axle_bin.as_path()),
-            );
+            let host_snapshot = Snapshot::capture(&meta::probe_axle_version(axle_bin.as_path()));
             print!(
                 "{}",
-                axle_bench::report::format_header(&input.display().to_string(), &host_snapshot)
+                report::format_header(&input.display().to_string(), &host_snapshot)
             );
-            let _ = std::io::stdout().flush();
+            let _ = io::stdout().flush();
 
             // Only animate the "running …" line on an actual
             // terminal: in pipes / file redirects the carriage-return
             // wouldn't erase anything and we'd just emit junk.
             use std::io::IsTerminal as _;
-            let is_tty = std::io::stdout().is_terminal();
-            let mut stdout = std::io::stdout().lock();
+            let is_tty = io::stdout().is_terminal();
+            let mut stdout = io::stdout().lock();
             let r = axle_bench::run_benchmark_with_progress(spec, |event| {
                 match event {
-                    axle_bench::BenchEvent::VariantStarted { lang, opt_level } => {
+                    BenchEvent::VariantStarted { lang, opt_level } => {
                         if is_tty {
                             let _ = write!(
                                 stdout,
@@ -114,18 +116,17 @@ pub(crate) fn bench_command(
                             let _ = stdout.flush();
                         }
                     }
-                    axle_bench::BenchEvent::VariantFinished(report) => {
+                    BenchEvent::VariantFinished(report) => {
                         if is_tty {
                             // Wipe the "running …" placeholder with
                             // \r + padding + \r, then emit the real
                             // row (which already carries its newline).
                             let _ = write!(stdout, "\r{:<80}\r", "");
                         }
-                        let _ =
-                            write!(stdout, "{}", axle_bench::report::format_variant_row(report));
+                        let _ = write!(stdout, "{}", report::format_variant_row(report));
                         let _ = stdout.flush();
                     }
-                    axle_bench::BenchEvent::VariantSkipped { lang, reason } => {
+                    BenchEvent::VariantSkipped { lang, reason } => {
                         if is_tty {
                             let _ = write!(stdout, "\r{:<80}\r", "");
                         }
@@ -141,10 +142,7 @@ pub(crate) fn bench_command(
                 }
             })
             .map_err(|e| format!("{}", e))?;
-            print!(
-                "{}",
-                axle_bench::report::format_footer(r.outputs_match, &r.warnings)
-            );
+            print!("{}", report::format_footer(r.outputs_match, &r.warnings));
             r
         }
         CliBenchFormat::Json => {

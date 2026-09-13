@@ -38,22 +38,29 @@
 //! The `axle_refcount_*` runtime symbols remain the cold cross-FFI fallback;
 //! the inline path is the only one codegen emits.
 
-use super::runtime_call::{emit_runtime_guard, RuntimeCall, RuntimeReturn};
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+pub(in crate::hir_codegen) use axle_hir::PointerNullability;
+
+use axle_common::abi::{fn_name, REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
+use axle_common::limits;
+use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
+
+use axle_codegen_kernel::atomics::{Ordering, RmwOp, SyncScope};
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Addr, Cond, Int, Pointer, Value};
+use axle_codegen_kernel::regions::{
+    CondGuard, CondGuardLabels, GuardedEdge, NullGuard, NullGuardLabels,
+};
+
+use super::runtime_call::{emit_runtime_guard, RuntimeCall};
+use super::{dtor, ProgramCodegen};
+use crate::abi_resolver::runtime_symbol;
+use crate::error::CodegenError;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, NullGuard, NullGuardLabels};
-use axle_common::abi::fn_name;
-use axle_common::abi::{REFCOUNT_DEC_UNDERFLOW_MSG, REFCOUNT_INC_OVERFLOW_MSG};
-use axle_hir::{HirExpr, HirExprKind, RefcountAtomicity, TypeId};
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::{AtomicOrdering, AtomicRMWBinOp, IntPredicate};
-
-pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 
 /// Strong count the last-drop compares against — i.e. the **pre-decrement**
 /// value when the caller held the **last** strong reference and now owns the
@@ -61,18 +68,20 @@ pub(in crate::hir_codegen) use axle_hir::PointerNullability;
 /// count just reached zero). Sourced from the cross-crate protocol constant
 /// (`axle_common::limits`) the runtime's `axle_refcount_decrement` return
 /// encodes, so the drop sentinel cannot drift between the two.
-pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 =
-    axle_common::limits::REFCOUNT_LAST_DROP as u64;
+pub(in crate::hir_codegen) const REFCOUNT_LAST_DROP: u64 = limits::REFCOUNT_LAST_DROP as u64;
 
-/// GEP to the `i32` strong-count field of a `shared<T>` header. Delegates to
+/// The invariant the strong-count slot's width is read under.
+const COUNT_IS_AN_INT: &str = "the shared strong count is an integer field";
+
+/// GEP to the strong-count field of a `shared<T>` header. Delegates to
 /// the kernel's [`FnBuilder::shared_strong_field`](axle_codegen_kernel), the
 /// single owner of the refcount-header field offsets — codegen never
 /// hand-writes the header arithmetic.
 fn shared_strong_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    user_ptr: PointerValue<'ctx>,
+    user_ptr: Pointer<'ctx>,
     label: &str,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Addr<'ctx>, CodegenError> {
     Ok(cg.ir().shared_strong_field(user_ptr, label)?)
 }
 
@@ -84,14 +93,14 @@ fn shared_strong_field<'ctx, 'hir>(
 /// carried by the decrement's `Release` + the last-drop `Acquire` fence.
 fn emit_inc_atomic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
-    one: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    strong: Addr<'ctx>,
+    one: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     Ok(cg.ir().atomicrmw(
-        AtomicRMWBinOp::Add,
-        strong,
+        RmwOp::Add,
+        strong.ptr(),
         one,
-        AtomicOrdering::Monotonic,
+        Ordering::Relaxed,
         labels::LL_REFCOUNT_INC,
     )?)
 }
@@ -100,16 +109,12 @@ fn emit_inc_atomic<'ctx, 'hir>(
 /// [`RefcountAtomicity::Plain`] (a class proven to never cross a `spawn`).
 fn emit_inc_plain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
-    one: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let cur = expect_int(
-        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_INC)?,
-        "shared strong count is i32",
-    )?;
+    strong: Addr<'ctx>,
+    one: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let cur = cg.ir().load_int_at(strong, labels::LL_REFCOUNT_INC)?;
     let next = cg.ir().int_add(cur, one, labels::LL_REFCOUNT_INC)?;
-    cg.ir().store(strong, next)?;
+    cg.ir().store_at(strong, next)?;
     Ok(cur)
 }
 
@@ -119,14 +124,14 @@ fn emit_inc_plain<'ctx, 'hir>(
 /// `Acquire` fence is emitted by the caller on the last-drop edge.
 fn emit_dec_atomic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
-    one: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
+    strong: Addr<'ctx>,
+    one: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
     Ok(cg.ir().atomicrmw(
-        AtomicRMWBinOp::Sub,
-        strong,
+        RmwOp::Sub,
+        strong.ptr(),
         one,
-        AtomicOrdering::Release,
+        Ordering::Release,
         labels::LL_REFCOUNT_DEC,
     )?)
 }
@@ -135,16 +140,12 @@ fn emit_dec_atomic<'ctx, 'hir>(
 /// [`RefcountAtomicity::Plain`].
 fn emit_dec_plain<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    strong: PointerValue<'ctx>,
-    one: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let cur = expect_int(
-        cg.ir().load(i32_ty, strong, labels::LL_REFCOUNT_DEC)?,
-        "shared strong count is i32",
-    )?;
+    strong: Addr<'ctx>,
+    one: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let cur = cg.ir().load_int_at(strong, labels::LL_REFCOUNT_DEC)?;
     let next = cg.ir().int_sub(cur, one, labels::LL_REFCOUNT_DEC)?;
-    cg.ir().store(strong, next)?;
+    cg.ir().store_at(strong, next)?;
     Ok(cur)
 }
 
@@ -155,7 +156,7 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     // A `Borrows` param (proven non-retaining + caller-dominated by
     // `param_rc_convention`) has a net-zero co-ownership inc — read the stamped
@@ -184,10 +185,9 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     atomicity: RefcountAtomicity,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    let i32_ty = cg.context.i32_type();
     // Incrementing a null handle is a no-op, so the null path is the branch
     // itself and needs no block: the kernel's guard. Opening it here and
     // closing it below is the shape it exists for — the overflow guard between
@@ -199,7 +199,7 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
             &cg.ir(),
             ptr,
             NullGuardLabels {
-                test: labels::LL_REFCOUNT_INC_NULL_CMP,
+                compare: labels::LL_REFCOUNT_INC_NULL_CMP,
                 work: labels::LL_REFCOUNT_INC_DO_BB,
                 join: labels::LL_REFCOUNT_INC_CONT_BB,
             },
@@ -208,7 +208,11 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     };
 
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = i32_ty.const_int(1, false);
+    // The count's width comes from the slot the constants are written to, not
+    // from a second naming of it here: `limits` states it once, beside the
+    // offset it also decides, and the address carries it from there.
+    let count_ty = downcast::expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_inc_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_inc_plain(cg, strong, one)?,
@@ -217,10 +221,10 @@ pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     // strong count from `u32::MAX` to 0 would let the next decrement free
     // still-live data. Unreachable in practice (the live handles would
     // exhaust memory long first), so this is a cold branch never taken.
-    let max = i32_ty.const_int(u32::MAX as u64, false);
+    let max = cg.ir().const_exact(count_ty, i128::from(u32::MAX))?;
     let ovf = cg
         .ir()
-        .int_compare(IntPredicate::EQ, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
+        .int_compare(IntCmp::Eq, prev, max, labels::LL_REFCOUNT_INC_OVF_CMP)?;
     emit_runtime_guard(
         cg,
         ovf,
@@ -244,7 +248,7 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
     inner: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let val = cg.lower_expr(inner)?;
     // A `Borrows` param never received a co-ownership inc, so its matching dec
     // is net-zero too — skip the count / drop diamond (pairs with the sema
@@ -271,37 +275,65 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 /// [`emit_refcount_dec_with_drop`]) and the `Shared::try_unwrap` recovery —
 /// so the drop sentinel is compared in exactly one place.
 ///
+/// The null guard is the region the increment opens, closed with `seal`
+/// because it answers a question. The underflow guard splits the do-path and
+/// leaves the builder in its own continuation, so a hand-written φ keyed on
+/// the block the region *started* in would name an incoming that is not a
+/// predecessor — which is why the region reads the exit block itself.
+///
 /// # Errors
 /// Propagates the GEP / atomicrmw / guard / φ IR-assembly failures.
 pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let bool_ty = cg.context.bool_type();
-
-    let null_edge = match nullability {
-        PointerNullability::MaybeNull => {
-            let parent_fn = cg.current_function()?;
-            let do_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DEC_DO_BB);
-            let null_bb = cg
-                .ir()
-                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_NULL_BB);
-            let cont_bb = cg
-                .ir()
-                .append_in(parent_fn, labels::LL_REFCOUNT_DEC_CONT_BB);
-            let is_null = cg.ir().is_null(ptr, labels::LL_REFCOUNT_DEC_NULL_CMP)?;
-            cg.ir().cond_br(is_null, null_bb, do_bb)?;
-            cg.ir().position(do_bb);
-            Some((null_bb, cont_bb))
-        }
+) -> Result<Cond<'ctx>, CodegenError> {
+    let guard = match nullability {
+        PointerNullability::MaybeNull => Some(NullGuard::open(
+            &cg.ir(),
+            ptr,
+            NullGuardLabels {
+                compare: labels::LL_REFCOUNT_DEC_NULL_CMP,
+                work: labels::LL_REFCOUNT_DEC_DO_BB,
+                join: labels::LL_REFCOUNT_DEC_CONT_BB,
+            },
+        )?),
         PointerNullability::NonNull => None,
     };
 
+    let is_last_do = emit_dec_and_test(cg, ptr, atomicity)?;
+
+    match guard {
+        // A skipped null decrement dropped nothing, so the null edge answers
+        // `false`.
+        Some(guard) => Ok(guard.seal_cond(
+            &cg.ir(),
+            is_last_do,
+            cg.const_bool(false),
+            labels::LL_REFCOUNT_IS_LAST_PHI,
+        )?),
+        // Proven non-null: there is no null edge to join — the do-path
+        // comparison is the whole answer.
+        None => Ok(is_last_do),
+    }
+}
+
+/// Decrement the strong count and answer whether this decrement owned the last
+/// strong reference.
+///
+/// Split from [`emit_dec_is_last`] because the null-guarded and the proven
+/// non-null paths run exactly this and differ only in what surrounds it — and
+/// a second copy is how the underflow guard comes to exist on one path and not
+/// the other.
+fn emit_dec_and_test<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ptr: Pointer<'ctx>,
+    atomicity: RefcountAtomicity,
+) -> Result<Cond<'ctx>, CodegenError> {
     let strong = shared_strong_field(cg, ptr, labels::LL_REFCOUNT_STRONG_GEP)?;
-    let one = i32_ty.const_int(1, false);
+    let count_ty = downcast::expect_int_type(strong.holds(), COUNT_IS_AN_INT)?;
+    let one = cg.ir().const_exact(count_ty, 1)?;
     let prev = match atomicity {
         RefcountAtomicity::Atomic => emit_dec_atomic(cg, strong, one)?,
         RefcountAtomicity::Plain => emit_dec_plain(cg, strong, one)?,
@@ -311,10 +343,10 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     // so the destructor never runs. In correct codegen the count is always
     // ≥ 1 here (`refcount_balance` pairs every dec with an inc), so this is a
     // cold defence against a compiler-side balance bug, never user-reachable.
-    let zero = i32_ty.const_zero();
+    let zero = count_ty.const_zero();
     let uf = cg
         .ir()
-        .int_compare(IntPredicate::EQ, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
+        .int_compare(IntCmp::Eq, prev, zero, labels::LL_REFCOUNT_DEC_UF_CMP)?;
     emit_runtime_guard(
         cg,
         uf,
@@ -323,44 +355,12 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
         labels::LL_REFCOUNT_DEC_UF_ABORT,
         REFCOUNT_DEC_UNDERFLOW_MSG,
     )?;
-    let sentinel = i32_ty.const_int(REFCOUNT_LAST_DROP, false);
-    let is_last_do = cg.ir().int_compare(
-        IntPredicate::EQ,
-        prev,
-        sentinel,
-        labels::LL_REFCOUNT_IS_ZERO,
-    )?;
-
-    let Some((null_bb, cont_bb)) = null_edge else {
-        // Proven non-null: there is no null edge to merge into a φ — the
-        // do-path comparison is the whole answer.
-        return Ok(is_last_do);
-    };
-
-    // The underflow guard split the do-path, so the φ predecessor is the
-    // block the builder now sits in (the guard's ok continuation), not `do_bb`.
-    let do_exit = cg
+    let sentinel = cg
         .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    cg.ir().br(cont_bb)?;
-
-    cg.ir().position(null_bb);
-    cg.ir().br(cont_bb)?;
-
-    cg.ir().position(cont_bb);
-    let is_last = expect_int(
-        cg.ir().phi(
-            bool_ty.as_basic_type_enum(),
-            &[
-                (is_last_do.into(), do_exit),
-                (bool_ty.const_zero().into(), null_bb),
-            ],
-            labels::LL_REFCOUNT_IS_LAST_PHI,
-        )?,
-        "refcount dec last-drop predicate is i1",
-    )?;
-    Ok(is_last)
+        .const_exact(count_ty, i128::from(REFCOUNT_LAST_DROP))?;
+    Ok(cg
+        .ir()
+        .int_compare(IntCmp::Eq, prev, sentinel, labels::LL_REFCOUNT_IS_ZERO)?)
 }
 
 /// The dec-then-conditional-drop diamond documented in the module header:
@@ -376,7 +376,7 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
 /// failures.
 pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ptr: PointerValue<'ctx>,
+    ptr: Pointer<'ctx>,
     class_id: Option<TypeId>,
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
@@ -395,25 +395,25 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     } else {
         fn_name::SHARED_FREE
     };
-    let free_sym = cg.abi().resolve_runtime(free_role)?;
+    let free_sym = runtime_symbol(free_role)?;
 
-    let parent_fn = cg
-        .ir()
-        .insert_block()
-        .and_then(|bb| bb.get_parent())
-        .ok_or_else(|| internal_err(msg::REFCOUNT_DEC_NO_INSERT_BLOCK))?;
-    let drop_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_DROP_BB);
-    let end_bb = cg.ir().append_in(parent_fn, labels::LL_REFCOUNT_END_BB);
-    let drop_br = cg.ir().cond_br(is_last, drop_bb, end_bb)?;
-    // Tag `drop_bb` (the last-strong edge, `is_last == true`) as the cold
-    // arm: for aliased `shared<T>` a decrement is usually *not* the last
-    // reference, so the destructor + `axle_shared_free` sequence stays off
-    // the hot dec path. The `RuntimeErrorGuard` profile `(1, 1000)` puts
-    // the weight on the false (continue) edge — the same cold-when-true
-    // shape the inc/dec overflow guards in this file already carry.
-    branch_weights::attach(cg.context, drop_br, BranchProfile::RuntimeErrorGuard)?;
+    let guard = CondGuard::open(
+        &cg.ir(),
+        is_last,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_REFCOUNT_DROP_BB,
+            join: labels::LL_REFCOUNT_END_BB,
+        },
+    )?;
+    // Tag the last-strong edge (`is_last == true`) as the cold arm: for
+    // aliased `shared<T>` a decrement is usually *not* the last reference, so
+    // the destructor + `axle_shared_free` sequence stays off the hot dec path.
+    // The `RuntimeErrorGuard` profile puts the weight on the false (continue)
+    // edge — the same cold-when-true shape the inc/dec overflow guards in this
+    // file already carry.
+    branch_weights::attach(cg.md(), guard.branch(), BranchProfile::RuntimeErrorGuard)?;
 
-    cg.ir().position(drop_bb);
     // Acquire fence on the last-drop edge, mirroring the runtime's
     // `fence(Acquire)`: it synchronises with every prior release-decrement
     // (this dec used `Release`) so the destructor below reads the latest
@@ -423,20 +423,18 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // cross-thread writer to synchronise with, so the fence is skipped
     // entirely on that path. A fence is void-typed, so it carries no SSA name.
     if atomicity == RefcountAtomicity::Atomic {
-        cg.ir().fence(AtomicOrdering::Acquire, false, "")?;
+        cg.ir().fence(Ordering::Acquire, SyncScope::System)?;
     }
     // Run the class destructor before releasing the storage —
     // `axle_shared_free` frees the block but never invokes the user dtor,
     // so without this an owning element's RAII resources leak on the last
     // drop.
     if let Some(class_id) = class_id {
-        super::dtor::emit_if_any(cg, class_id, ptr)?;
+        dtor::emit_if_any(cg, class_id, ptr)?;
     }
-    RuntimeCall::new(cg, &free_sym, RuntimeReturn::Void)
-        .arg_ptr(ptr)
+    RuntimeCall::new(cg, free_sym)
+        .arg(ptr)
         .build(labels::LL_REFCOUNT_FREE_CALL)?;
-    cg.ir().br(end_bb)?;
-
-    cg.ir().position(end_bb);
+    guard.close(&cg.ir())?;
     Ok(())
 }

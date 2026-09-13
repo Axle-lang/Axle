@@ -38,7 +38,7 @@
 //! not a return value). Exit invariant: every function carries its
 //! final `tail_expr_returns`.
 
-use axle_hir::{HirExpr, HirProgram, HirType};
+use axle_hir::{control_flow, HirExpr, HirProgram, HirType};
 
 /// `true` when this tail hands nothing back — its type is `Unit` **and** every
 /// path through it exits the function.
@@ -51,7 +51,7 @@ use axle_hir::{HirExpr, HirProgram, HirType};
 /// Divergence alone is not enough either: a tail that both diverges and is
 /// typed by a value arm has a value to route.
 fn yields_nothing(tail: &HirExpr) -> bool {
-    matches!(tail.ty, HirType::Unit) && axle_hir::control_flow::expr_diverges(tail)
+    matches!(tail.ty, HirType::Unit) && control_flow::expr_diverges(tail)
 }
 
 /// Stamp `tail_expr_returns` on every function in `program`.
@@ -70,7 +70,11 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirType};
+    use axle_hir::pattern::HirPattern;
+    use axle_hir::{
+        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
+        HirType,
+    };
 
     fn tail_expr(ty: HirType) -> HirExpr {
         HirExpr::new(
@@ -105,7 +109,7 @@ mod tests {
 
     fn arm(body: HirExpr) -> axle_hir::HirMatchArm {
         axle_hir::HirMatchArm {
-            pattern: axle_hir::pattern::HirPattern::Wildcard,
+            pattern: HirPattern::Wildcard,
             guard: None,
             body,
             span: Span::dummy(),
@@ -114,8 +118,8 @@ mod tests {
 
     fn returning_arm() -> axle_hir::HirMatchArm {
         let body = axle_hir::HirBlock::new(
-            vec![axle_hir::HirStmt::new(
-                axle_hir::HirStmtKind::Return(Some(tail_expr(HirType::I32))),
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(tail_expr(HirType::I32))),
                 Span::dummy(),
             )],
             Span::dummy(),

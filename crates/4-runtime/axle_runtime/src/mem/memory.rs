@@ -43,11 +43,14 @@
 //!   the safer baseline.
 
 use std::os::raw::c_void;
+use std::ptr;
+
+use axle_common::limits;
 
 /// Allocator threshold, derived from the shared SSOT so the codegen
 /// routing decision (`limits::HUGE_PAGE_MIN_BYTES`) and the runtime
 /// allocator can never disagree on which sizes take the huge-page path.
-const HUGE_THRESHOLD: usize = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+const HUGE_THRESHOLD: usize = limits::HUGE_PAGE_MIN_BYTES as usize;
 
 /// Drop-in `malloc(size)` replacement for a heap allocation sema routed to the
 /// huge tier. Returns a pointer the caller treats as opaque.
@@ -74,7 +77,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_alloc(size: usize) -> *mut c_void {
     // sensible array backing. A zero-size request returns null directly so
     // the contract is uniform across platforms and callers.
     if size == 0 {
-        return std::ptr::null_mut();
+        return ptr::null_mut();
     }
     #[cfg(target_os = "linux")]
     {
@@ -110,7 +113,7 @@ pub unsafe extern "C" fn __axle_runtime_huge_calloc(nmemb: usize, size: usize) -
     );
     let total = match nmemb.checked_mul(size) {
         Some(v) => v,
-        None => return std::ptr::null_mut(),
+        None => return ptr::null_mut(),
     };
     #[cfg(target_os = "linux")]
     {
@@ -355,7 +358,7 @@ mod tests {
         unsafe {
             let p = __axle_runtime_huge_alloc(64) as *mut u8;
             assert!(!p.is_null());
-            std::ptr::write_bytes(p, 0xAB, 64);
+            ptr::write_bytes(p, 0xAB, 64);
             __axle_runtime_huge_free(p as *mut c_void, 64);
         }
     }
@@ -406,17 +409,17 @@ mod tests {
         // returned block must be fully writable across its whole span and
         // free cleanly through the paired deallocator — the property that
         // matters for every caller regardless of platform.
-        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        let size = limits::HUGE_PAGE_MIN_BYTES as usize;
         // SAFETY: `size` is non-zero; the block is written within its own
         // bounds (first and last byte) then freed exactly once with the
         // same size that was requested.
         unsafe {
             let p = __axle_runtime_huge_alloc(size) as *mut u8;
             assert!(!p.is_null());
-            std::ptr::write_volatile(p, 0x11);
-            std::ptr::write_volatile(p.add(size - 1), 0x22);
-            assert_eq!(std::ptr::read_volatile(p), 0x11);
-            assert_eq!(std::ptr::read_volatile(p.add(size - 1)), 0x22);
+            ptr::write_volatile(p, 0x11);
+            ptr::write_volatile(p.add(size - 1), 0x22);
+            assert_eq!(ptr::read_volatile(p), 0x11);
+            assert_eq!(ptr::read_volatile(p.add(size - 1)), 0x22);
             #[cfg(target_os = "linux")]
             {
                 // The huge-page path always returns a page-aligned (4 KiB)
@@ -437,7 +440,7 @@ mod tests {
         // byte of a large zero-init request reads back as zero, not
         // whatever the kernel/allocator happened to leave mapped.
         let nmemb = 4usize;
-        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        let size = limits::HUGE_PAGE_MIN_BYTES as usize;
         // SAFETY: `nmemb * size` does not overflow (both are small,
         // well-known constants); the block is scanned within its own
         // bounds then freed exactly once with the matching total size.
@@ -451,7 +454,7 @@ mod tests {
             let mut offset = 0usize;
             while offset < total {
                 assert_eq!(
-                    std::ptr::read_volatile(p.add(offset)),
+                    ptr::read_volatile(p.add(offset)),
                     0,
                     "byte at offset {offset} was not zeroed"
                 );
@@ -503,15 +506,15 @@ mod tests {
     /// recomputes a size that may well clear the threshold.
     #[test]
     fn test_huge_free_releases_a_libc_block_handed_to_it_at_a_huge_size() {
-        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        let size = limits::HUGE_PAGE_MIN_BYTES as usize;
         // SAFETY: the block is `libc::malloc`'d at `size`, written within its
         // own bounds, and released exactly once through the paired entry point
         // — which must route it back to `libc::free`, not to `munmap`.
         unsafe {
             let p = libc::malloc(size) as *mut u8;
             assert!(!p.is_null());
-            std::ptr::write_volatile(p, 0x5A);
-            std::ptr::write_volatile(p.add(size - 1), 0xA5);
+            ptr::write_volatile(p, 0x5A);
+            ptr::write_volatile(p.add(size - 1), 0xA5);
             assert!(
                 !is_mmap_block(p as usize, size),
                 "a libc block must not be classified as a mapping: {p:p}"
@@ -528,8 +531,8 @@ mod tests {
         // SAFETY: a null pointer is the one input the function must not
         // dereference, and returning early is the whole behaviour under test.
         unsafe {
-            __axle_runtime_huge_free(std::ptr::null_mut(), 0);
-            __axle_runtime_huge_free(std::ptr::null_mut(), HUGE_THRESHOLD * 4);
+            __axle_runtime_huge_free(ptr::null_mut(), 0);
+            __axle_runtime_huge_free(ptr::null_mut(), HUGE_THRESHOLD * 4);
         }
     }
 
@@ -547,10 +550,10 @@ mod tests {
             unsafe {
                 let p = __axle_runtime_huge_alloc(size) as *mut u8;
                 assert!(!p.is_null(), "allocation of {size} bytes failed");
-                std::ptr::write_volatile(p, 0x3C);
-                std::ptr::write_volatile(p.add(size - 1), 0xC3);
-                assert_eq!(std::ptr::read_volatile(p), 0x3C);
-                assert_eq!(std::ptr::read_volatile(p.add(size - 1)), 0xC3);
+                ptr::write_volatile(p, 0x3C);
+                ptr::write_volatile(p.add(size - 1), 0xC3);
+                assert_eq!(ptr::read_volatile(p), 0x3C);
+                assert_eq!(ptr::read_volatile(p.add(size - 1)), 0xC3);
                 __axle_runtime_huge_free(p as *mut c_void, size);
             }
         }
@@ -561,7 +564,7 @@ mod tests {
         // Two live large allocations must never alias — writing a marker
         // through one and reading it back through the other would mean the
         // allocator handed out overlapping memory.
-        let size = axle_common::limits::HUGE_PAGE_MIN_BYTES as usize;
+        let size = limits::HUGE_PAGE_MIN_BYTES as usize;
         // SAFETY: two independent blocks of `size` bytes, each written and
         // read within its own bounds, each freed exactly once.
         unsafe {
@@ -569,10 +572,10 @@ mod tests {
             let b = __axle_runtime_huge_alloc(size) as *mut u8;
             assert!(!a.is_null() && !b.is_null());
             assert_ne!(a, b, "two live huge allocations must not alias");
-            std::ptr::write_volatile(a, 0xAA);
-            std::ptr::write_volatile(b, 0xBB);
-            assert_eq!(std::ptr::read_volatile(a), 0xAA);
-            assert_eq!(std::ptr::read_volatile(b), 0xBB);
+            ptr::write_volatile(a, 0xAA);
+            ptr::write_volatile(b, 0xBB);
+            assert_eq!(ptr::read_volatile(a), 0xAA);
+            assert_eq!(ptr::read_volatile(b), 0xBB);
             __axle_runtime_huge_free(a as *mut c_void, size);
             __axle_runtime_huge_free(b as *mut c_void, size);
         }

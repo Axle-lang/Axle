@@ -30,12 +30,13 @@
 //! refcount-inc rewrite. Two walkers over the same bodies, two responsibilities,
 //! one file each.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction,
     HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
 };
-use std::collections::HashSet;
 
 /// How the container takes hold of the element a `self.<arr>[i] = <param>`
 /// store hands it. A named pair rather than a `bool`, so the answer reads at

@@ -3,13 +3,15 @@
 //! Colocated here (rather than in `mod.rs`) so the module entry point
 //! stays wiring + re-exports (CONV-019).
 
-use crate::hir_codegen::compile_hir_to_module;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef,
+    ArraySize, HirAllocStrategy, HirBlock, HirEnumVariant, HirExpr, HirExprKind, HirFunction,
+    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, ParamId,
 };
-use inkwell::context::Context;
+
+use axle_codegen_kernel::ir::Context;
+
+use crate::hir_codegen::compile_hir_to_module;
 
 /// `(10, 20, 30).1` must lower to an `extractvalue` of the
 /// loaded tuple struct at index 1 — no GEP, no bounds branch.
@@ -56,10 +58,10 @@ fn tuple_access_lowers_to_extractvalue() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("extractvalue { i32, i32, i32 } %tuple.load, 1"),
         "tuple.1 must lower via `extractvalue … %tuple.load, 1` — IR was:\n{}",
@@ -186,13 +188,13 @@ fn enum_return_ir(
         span: Span::dummy(),
         ..Default::default()
     });
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module =
         compile_hir_to_module(hir, &ctx, "t").expect("a function returning an enum assembles");
     module
         .verify()
         .expect("the returned enum matches the return slot");
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// Helper: build a single-statement function `fn mk(): HeapOwned<T>
@@ -241,10 +243,10 @@ fn compile_repeat_ir(
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// `T[count](false)` for small `count` (under
@@ -258,7 +260,7 @@ fn array_repeat_zero_init_small_uses_stack_alloca() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         500,
-        axle_hir::HirAllocStrategy::StackAlloca,
+        HirAllocStrategy::StackAlloca,
         Some(0),
     );
     assert!(
@@ -288,7 +290,7 @@ fn array_repeat_zero_init_large_uses_calloc() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         40_000,
-        axle_hir::HirAllocStrategy::LibcCalloc,
+        HirAllocStrategy::LibcCalloc,
         Some(0),
     );
     assert!(
@@ -355,10 +357,10 @@ fn compile_repeat_ir_uninit(
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// Finding-1 lock: a stamped `HugeCalloc` must call
@@ -372,7 +374,7 @@ fn test_array_repeat_huge_calloc_uses_huge_allocator() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeCalloc,
+        HirAllocStrategy::HugeCalloc,
         Some(0),
     );
     assert!(
@@ -397,7 +399,7 @@ fn test_array_repeat_huge_alloc_uses_huge_allocator() {
         // 0x01020304 is not byte-replicable → malloc + fill path.
         HirExprKind::IntLiteral(0x0102_0304),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeAlloc,
         None,
     );
     assert!(
@@ -422,7 +424,7 @@ fn test_array_repeat_malloc_nonreplicable_uses_fill_loop() {
         HirType::I32,
         HirExprKind::IntLiteral(0x0102_0304),
         40_000,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         None,
     );
     assert!(
@@ -451,7 +453,7 @@ fn test_array_repeat_uninit_huge_skips_fill() {
         HirType::I32,
         HirExprKind::IntLiteral(0),
         1_000_000,
-        axle_hir::HirAllocStrategy::HugeAlloc,
+        HirAllocStrategy::HugeAlloc,
         true,
     );
     assert!(
@@ -491,7 +493,7 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
             value: Box::new(value_e),
             count: Box::new(count_e),
             uninit_ok: false,
-            strategy: axle_hir::HirAllocStrategy::ArenaBump,
+            strategy: HirAllocStrategy::ArenaBump,
             // Rejected on the strategy before any fill is emitted.
             fill_byte: None,
             headered: false,
@@ -512,7 +514,7 @@ fn test_array_repeat_arena_strategy_is_internal_error() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     assert!(
         compile_hir_to_module(&hir, &ctx, "t").is_err(),
         "an ArenaBump strategy on ArrayRepeat must be rejected as an internal error",
@@ -542,10 +544,10 @@ fn compile_return_ir(ret_ty: HirType, body: HirExpr) -> String {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// `[a, b, c]` of constant `i32`s **is** an LLVM constant array: no
@@ -589,7 +591,6 @@ fn test_array_init_all_constant_folds_to_one_constant_array() {
 /// value it cannot fold must still reach its slot.
 #[test]
 fn test_array_init_with_a_runtime_element_stores_each_slot() {
-    use axle_hir::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::I32),
         size: ArraySize::Static(3),
@@ -628,10 +629,10 @@ fn test_array_init_with_a_runtime_element_stores_each_slot() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("alloca [3 x i32]"),
         "a literal with a runtime element must alloca [N x T] — IR was:\n{}",
@@ -651,7 +652,6 @@ fn test_array_init_with_a_runtime_element_stores_each_slot() {
 /// exists to prevent, and folding to a constant does not excuse it.
 #[test]
 fn test_array_init_bool_widens_to_i8_storage() {
-    use axle_hir::ArraySize;
     let arr_ty = HirType::Array {
         elem: Box::new(HirType::Bool),
         size: ArraySize::Static(2),
@@ -719,7 +719,6 @@ fn test_tuple_init_allocas_and_stores_fields() {
 /// undersized allocation that the fill loop then writes past.
 #[test]
 fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
-    use axle_hir::{HirParameter, ParamId};
     let count_e = HirExpr::new(
         HirNodeId::new(0),
         Span::dummy(),
@@ -742,7 +741,7 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
             value: Box::new(value_e),
             count: Box::new(count_e),
             uninit_ok: false,
-            strategy: axle_hir::HirAllocStrategy::LibcMalloc,
+            strategy: HirAllocStrategy::LibcMalloc,
             fill_byte: None,
             headered: false,
         },
@@ -768,10 +767,10 @@ fn test_array_repeat_dynamic_count_uses_checked_size_and_fill_loop() {
     };
     let mut hir = HirProgram::new();
     hir.push_function(f);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
-    let ir = module.print_to_string().to_string();
+    let ir = module.ir_text();
     assert!(
         ir.contains("llvm.umul.with.overflow.i64"),
         "a dynamic-count array_repeat must size the buffer with the checked-multiply intrinsic — IR was:\n{}",
@@ -802,7 +801,7 @@ fn test_array_repeat_memset_fill_at_threshold_uses_inline_memset() {
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         64,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         Some(0),
     );
     assert!(
@@ -824,7 +823,7 @@ fn test_array_repeat_memset_fill_above_threshold_uses_regular_memset_not_inline(
         HirType::Bool,
         HirExprKind::BoolLiteral(false),
         20_000,
-        axle_hir::HirAllocStrategy::LibcMalloc,
+        HirAllocStrategy::LibcMalloc,
         Some(0),
     );
     assert!(

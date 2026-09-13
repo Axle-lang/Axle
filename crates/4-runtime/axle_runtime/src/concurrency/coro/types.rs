@@ -12,6 +12,10 @@
 //!   `crate::coro::offload`.
 
 use core::time::Duration;
+use std::cell::Cell;
+use std::os::raw;
+
+use crate::{exception, marshal, refcount};
 
 /// How to release a coroutine's **result** value when `axle_future_cancel`
 /// drops a resolved `Future<T>` before its single `await` consumes it — the
@@ -66,14 +70,14 @@ impl ResultDrop {
                 // `Future<string>` resume fn returned; `axle_string_free` is
                 // null-safe and header-aware.
                 unsafe {
-                    crate::marshal::axle_string_free(result as *const std::os::raw::c_char);
+                    marshal::axle_string_free(result as *const raw::c_char);
                 }
             }
             ResultDrop::Shared(dtor) => {
                 let ptr = result as *mut u8;
                 // `axle_refcount_decrement` null-checks internally and
                 // returns `1` only on the strong count's last drop.
-                if crate::refcount::axle_refcount_decrement(ptr) == 1 {
+                if refcount::axle_refcount_decrement(ptr) == 1 {
                     // `dtor` is the class's `__dtor(self)` codegen resolved
                     // for this exact class at `axle_coro_create` time — a
                     // safe `extern "C" fn(*mut u8)` value, calling it needs
@@ -83,7 +87,7 @@ impl ResultDrop {
                     if let Some(dtor) = dtor {
                         dtor(ptr);
                     }
-                    crate::refcount::axle_shared_free(ptr);
+                    refcount::axle_shared_free(ptr);
                 }
             }
             ResultDrop::Owned(dtor) => {
@@ -186,7 +190,7 @@ impl StashedException {
             // SAFETY: a heap exception object, independently owned; freed once
             // here as the abandoned capture's sole owner. `free_exception` is
             // additionally null- and placeholder-guarded.
-            unsafe { crate::exception::free_exception(self.ptr) };
+            unsafe { exception::free_exception(self.ptr) };
         }
     }
 }
@@ -202,9 +206,9 @@ thread_local! {
     /// Handle of the coroutine the scheduler is currently resuming
     /// (`0` = none). Lets [`super::axle_future_is_done`] attribute a
     /// `false` re-entry-guard check to the right machine.
-    pub static RESUMING: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    pub static RESUMING: Cell<i64> = const { Cell::new(0) };
     /// The handle the in-flight resume last found *not* done at a re-entry
     /// guard — the dependency to park the machine on. Reset by the scheduler
     /// before each resume, read after.
-    pub static PARK_DEP: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    pub static PARK_DEP: Cell<i64> = const { Cell::new(0) };
 }

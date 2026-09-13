@@ -123,13 +123,23 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     HIR then carries it. It does not settle a value that already has a type
     and a *narrower* one than the slot: assignability widens, so `stamp : i64`
     accepts an `i32` expression, and no cast is stamped for it at these three
-    boundaries. (A call argument is different: `calls::signature` stamps an
-    explicit `wrap_implicit_widening` cast, so an argument's width is settled
-    in the HIR.) The width is therefore reconciled where the store is —
+    boundaries. The width is therefore reconciled where the store is —
     `stmt::var_decl`, `assignment::assign` and `mem::struct_init` each read the
     **declared** type and widen against it. Reading the initialiser's own type
     instead would make the reconciliation a no-op, since that type is the
     narrower side of the very mismatch being closed.
+
+    The *argument* boundaries settle the width in the HIR instead, by stamping
+    an explicit `wrap_implicit_widening` cast on the operand: `calls::signature`
+    for a call argument, `calls::enum_ctor` for an enum variant's payload. Every
+    slot an operand can flow into belongs to one family or the other, and the
+    enum payload is the case that shows why the enumeration has to be complete
+    rather than approximately right. It was in neither: assignability accepted
+    an `i32` into an `i64` field, the operand kept its own type, and codegen
+    stored four bytes into an eight-byte slot. Nothing was refused and nothing
+    faulted — the value read back only because the union is zeroed before the
+    payload write and the target is little-endian, which is a correctness no
+    rule states.
 
 16. **A method on a primitive receiver is an ordinary call by the time codegen
     looks.** `x.sqrt()`, `n.abs()`, `s.toI32()` resolve through the

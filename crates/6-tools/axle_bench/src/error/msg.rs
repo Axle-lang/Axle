@@ -14,7 +14,7 @@
 // half on every build.
 #![allow(dead_code)]
 
-use std::fmt::Write as _;
+use std::fmt::{Debug, Display, Write as _};
 
 // ── Generic ────────────────────────────────────────────────────────
 
@@ -87,14 +87,14 @@ pub(crate) fn no_stacks_after_folding() -> String {
 
 // ── Profiler — Windows blondie / ETW ──────────────────────────────
 
-pub(crate) fn blondie_etw_failed(err: impl std::fmt::Debug) -> String {
+pub(crate) fn blondie_etw_failed(err: impl Debug) -> String {
     format!(
         "blondie ETW session failed (run from an Administrator shell): {:?}",
         err
     )
 }
 
-pub(crate) fn blondie_dtrace_dump_failed(err: impl std::fmt::Debug) -> String {
+pub(crate) fn blondie_dtrace_dump_failed(err: impl Debug) -> String {
     format!("blondie dtrace dump: {:?}", err)
 }
 
@@ -108,15 +108,15 @@ pub(crate) fn profiler_unsupported_platform() -> String {
 
 // ── Inferno — flamegraph rendering ────────────────────────────────
 
-pub(crate) fn perf_folder_failed(e: impl std::fmt::Display) -> String {
+pub(crate) fn perf_folder_failed(e: impl Display) -> String {
     format!("perf-folder: {}", e)
 }
 
-pub(crate) fn dtrace_folder_failed(e: impl std::fmt::Display) -> String {
+pub(crate) fn dtrace_folder_failed(e: impl Display) -> String {
     format!("dtrace-folder: {}", e)
 }
 
-pub(crate) fn inferno_failed(e: impl std::fmt::Display) -> String {
+pub(crate) fn inferno_failed(e: impl Display) -> String {
     format!("inferno: {}", e)
 }
 
@@ -130,7 +130,7 @@ pub(crate) fn variant_source_missing(lang: &str, path: &str) -> String {
     format!("{} comparison source missing: {}", lang, path)
 }
 
-pub(crate) fn variant_skipped(lang: &str, opt_level: u8, err: impl std::fmt::Display) -> String {
+pub(crate) fn variant_skipped(lang: &str, opt_level: u8, err: impl Display) -> String {
     let mut s = String::new();
     let _ = write!(s, "{} -O{} skipped: {}", lang, opt_level, err);
     s

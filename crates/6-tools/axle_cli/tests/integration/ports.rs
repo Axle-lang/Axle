@@ -15,13 +15,15 @@
 //! absence of the other's: a merge that folded in both files, or neither,
 //! passes a one-sided assertion.
 
-use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
-use axle_codegen::{Arch, Platform, TargetSpec};
-use axle_common::target::TargetFacts;
-use axle_project::{ActivePorts, PortResolveError, PortTable};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process;
+use std::{env, fs, process};
+
+use axle_common::target::TargetFacts;
+
+use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
+use axle_cli::{pipeline, port_audit};
+use axle_codegen::{Arch, Platform, TargetSpec};
+use axle_project::{ActivePorts, Manifest, PortResolveError, PortTable, ResolveError};
 
 /// The marker each port returns, distinct per port so a merged unit says
 /// which file it took.
@@ -30,7 +32,7 @@ const X11_MARKER: &str = "port-took-x11";
 
 /// A throwaway project directory, removed by the caller.
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("axle_ports_e2e_{}_{}", process::id(), tag));
+    let dir = env::temp_dir().join(format!("axle_ports_e2e_{}_{}", process::id(), tag));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create scratch project");
     dir
@@ -121,7 +123,7 @@ fn opts_for(platform: Platform) -> PipelineOptions {
 /// The port selection a build of `dir` for `platform` produces — the
 /// whole chain the CLI runs, in one call.
 fn ports_for(dir: &Path, platform: Platform) -> Result<ActivePorts, String> {
-    let manifest = axle_project::Manifest::load(dir).expect("manifest parses");
+    let manifest = Manifest::load(dir).expect("manifest parses");
     let table = PortTable::from_manifest(&manifest).map_err(|e| format!("{e:?}"))?;
     let facts = TargetFacts::new(platform, Arch::X86_64);
     ActivePorts::select(table, &facts).map_err(|e| format!("{e:?}"))
@@ -215,7 +217,7 @@ fn test_a_module_the_active_port_lacks_is_a_typed_error() {
         .expect_err("a linux build of a win32-only module must fail");
 
     match err {
-        axle_project::ResolveError::PortResolve { error, .. } => match *error {
+        ResolveError::PortResolve { error, .. } => match *error {
             PortResolveError::Unsupported {
                 port, provided_by, ..
             } => {
@@ -248,7 +250,7 @@ fn test_a_portable_module_shadowed_by_a_port_is_rejected() {
 
     let ambiguous = matches!(
         &err,
-        axle_project::ResolveError::PortResolve { error, .. }
+        ResolveError::PortResolve { error, .. }
             if matches!(**error, PortResolveError::Ambiguous { .. })
     );
     assert!(ambiguous, "expected an Ambiguous port error, got {err:?}");
@@ -333,7 +335,7 @@ fn test_an_incomplete_port_is_refused_once_the_project_promises_its_target() {
         .find(|c| c.id == ws.root)
         .expect("root crate");
 
-    let refusal = axle_cli::port_audit::completeness(root, &root.ports, &seams)
+    let refusal = port_audit::completeness(root, &root.ports, &seams)
         .expect_err("a promised linux port missing the seam must be refused");
     assert!(
         refusal.contains("x11") && refusal.contains("sys_name"),
@@ -360,7 +362,7 @@ fn test_an_incomplete_port_is_accepted_while_nothing_is_promised() {
         .expect("root crate");
 
     assert!(
-        axle_cli::port_audit::completeness(root, &root.ports, &seams).is_ok(),
+        port_audit::completeness(root, &root.ports, &seams).is_ok(),
         "an unpromised target owes no port"
     );
 
@@ -379,7 +381,7 @@ fn test_a_promised_target_with_no_port_is_refused_on_any_machine() {
     );
     let ws = workspace_of(&dir).expect("workspace loads");
 
-    let refusal = axle_cli::port_audit::promised_coverage(&ws)
+    let refusal = port_audit::promised_coverage(&ws)
         .expect_err("a promised target no port serves must be refused");
     assert!(
         refusal.contains("x86_64-apple-darwin"),
@@ -417,7 +419,7 @@ fn test_a_declared_directory_that_exists_nowhere_is_refused() {
     fs::remove_dir_all(dir.join("src/platform/x11")).expect("drop the x11 directory");
     let ws = workspace_of(&dir).expect("workspace loads");
 
-    let refusal = axle_cli::port_audit::declared_directories(&ws)
+    let refusal = port_audit::declared_directories(&ws)
         .expect_err("a directory no file lives in must be refused");
     assert!(
         refusal.contains("x11"),
@@ -538,7 +540,7 @@ fn test_a_cross_check_analyses_the_other_ports_source() {
         let files = axle_project::unit(&entry, &ports)
             .expect("resolution succeeds either way")
             .files;
-        axle_cli::pipeline::run_check_pipeline_unit(&files, opts_for(platform))
+        pipeline::run_check_pipeline_unit(&files, opts_for(platform))
     };
 
     assert!(
@@ -579,7 +581,7 @@ fn test_a_declaration_another_target_selects_is_never_typechecked() {
     let source = fs::read_to_string(&entry).expect("read the scratch source");
 
     let check = |platform: Platform| {
-        axle_cli::pipeline::run_check_pipeline_with_opts(
+        pipeline::run_check_pipeline_with_opts(
             &source,
             &entry.to_string_lossy(),
             opts_for(platform),
@@ -625,7 +627,7 @@ fn test_one_target_decides_both_the_port_and_the_declaration() {
         .expect("resolve")
         .files;
     let out = dir.join("both.ll");
-    axle_cli::pipeline::compile_emit_unit(
+    pipeline::compile_emit_unit(
         &files,
         &out.to_string_lossy(),
         EmitKind::Llvm,
@@ -706,7 +708,7 @@ fn test_two_ports_implementing_a_seam_differently_are_refused() {
         .find(|c| c.id == ws.root)
         .expect("root crate");
 
-    let refusal = axle_cli::port_audit::completeness(root, &root.ports, &seams)
+    let refusal = port_audit::completeness(root, &root.ports, &seams)
         .expect_err("two surfaces for one seam must be refused");
 
     assert!(
@@ -774,7 +776,7 @@ fn test_two_ports_agreeing_on_a_seams_surface_are_accepted() {
         .expect("root crate");
 
     assert!(
-        axle_cli::port_audit::completeness(root, &root.ports, &seams).is_ok(),
+        port_audit::completeness(root, &root.ports, &seams).is_ok(),
         "agreeing surfaces are not a refusal"
     );
 

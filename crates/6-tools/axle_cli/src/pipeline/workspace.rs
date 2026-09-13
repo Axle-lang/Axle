@@ -14,9 +14,12 @@
 //! function a build does, so a project that checks green is a project
 //! whose sema a build has already agreed with.
 
-use super::{errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 use axle_diagnostics::SourceMap;
+
 use axle_sema::AnalyzeOptions;
+
+use super::front::{parse_unit, source_index, FileFrame};
+use super::{emit, errors, make_profiler, render, stdlib_metadata, EmitKind, PipelineOptions};
 
 /// Compile a resolved workspace (≥2 crates) to the requested artefact.
 ///
@@ -46,7 +49,7 @@ pub fn compile_workspace_emit(
     let Some(entry) = front.root_frame() else {
         return Err(());
     };
-    let index = super::front::source_index(&front.frames, entry);
+    let index = source_index(&front.frames, entry);
     let hir = analyze(&front, &index, opts, &prof)?;
 
     // Appended to whatever the manifests and `--link-lib` already asked
@@ -55,7 +58,7 @@ pub fn compile_workspace_emit(
     let mut opts = opts.clone();
     opts.link_libs.extend(front.link_libs.iter().cloned());
 
-    let outcome = super::emit::emit_hir(
+    let outcome = emit::emit_hir(
         &hir,
         &index,
         front.root_program(),
@@ -90,7 +93,7 @@ pub fn check_workspace(
     let Some(entry) = front.root_frame() else {
         return Err(());
     };
-    let index = super::front::source_index(&front.frames, entry);
+    let index = source_index(&front.frames, entry);
     analyze(&front, &index, opts, &prof)?;
     render(&prof);
     Ok(())
@@ -101,7 +104,7 @@ pub fn check_workspace(
 struct Front {
     crate_inputs: Vec<axle_sema::CrateInput>,
     /// One frame per **file**, across every crate, in walk order.
-    frames: Vec<super::front::FileFrame>,
+    frames: Vec<FileFrame>,
     /// Index of the root crate in `crate_inputs`.
     root_index: usize,
     /// Index into `frames` of the root crate's **entry** — the last file
@@ -114,7 +117,7 @@ struct Front {
 
 impl Front {
     /// The root crate's entry file.
-    fn root_frame(&self) -> Option<&super::front::FileFrame> {
+    fn root_frame(&self) -> Option<&FileFrame> {
         self.frames.get(self.root_frame)
     }
 
@@ -136,14 +139,13 @@ fn front(
 ) -> Result<Front, ()> {
     let mut source_map = SourceMap::new();
     let mut crate_inputs = Vec::with_capacity(units.len());
-    let mut frames: Vec<super::front::FileFrame> = Vec::new();
+    let mut frames: Vec<FileFrame> = Vec::new();
     let mut root_index = 0usize;
     let mut root_frame = 0usize;
     let mut link_libs: Vec<String> = Vec::new();
 
     for (i, cu) in units.iter().enumerate() {
-        let (program, mut crate_frames) =
-            super::front::parse_unit(&cu.files, &mut source_map, prof)?;
+        let (program, mut crate_frames) = parse_unit(&cu.files, &mut source_map, prof)?;
         // A crate that says where its symbols come from — `extern "C" from
         // "gdi32" { … }` — has answered the link line's question, and the
         // answer is the *crate's*, not the root's. Collected from every

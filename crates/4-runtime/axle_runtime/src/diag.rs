@@ -101,6 +101,8 @@ pub(crate) fn abort_with_diag(args: fmt::Arguments<'_>) -> ! {
 
 #[cfg(test)]
 mod tests {
+    use core::str;
+
     use super::*;
 
     /// What [`diag_eprint`] hands [`eprint_bytes`], without the stream.
@@ -142,7 +144,7 @@ mod tests {
     fn test_diag_eprint_marks_a_line_that_overran() {
         let long = "x".repeat(DIAG_LINE_BYTES * 2);
         let out = composed(format_args!("{long}"));
-        let text = core::str::from_utf8(&out).expect("the marker keeps it decodable");
+        let text = str::from_utf8(&out).expect("the marker keeps it decodable");
         assert!(
             text.ends_with(&format!("{TRUNCATION_MARKER}\n")),
             "a clipped line must read as clipped"

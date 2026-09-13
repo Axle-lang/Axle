@@ -47,7 +47,11 @@ pub(super) mod stmt;
 mod tests;
 mod wire;
 
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
 use axle_hir::{HirBlock, HirExpr, HirExprKind};
+
 use axle_sema_kernel::graph::build::{BuiltCfg, Frontier, Shape, StructuredBuilder};
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
@@ -59,8 +63,8 @@ use crate::hir_analyses::relational::decompose::{
     mask_operands, operand_affine, product_operand, quotient_operand, selection_operands, to_edge,
     Selection,
 };
-use crate::hir_analyses::relational::extract::len_of_target;
-use crate::hir_analyses::relational::extract::{lvalue_term, self_alias_locals};
+use crate::hir_analyses::relational::extract::{len_of_target, lvalue_term, self_alias_locals};
+use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::record::Rec;
 use crate::hir_analyses::relational::seed::seed_assign;
 use crate::hir_analyses::relational::size_ctx::SizeCtx;
@@ -89,12 +93,7 @@ pub(super) struct Cfg<'a> {
     /// construction `let v = new C()` seeds `C`'s invariant onto `v`'s
     /// place-rooted terms (the fresh instance satisfies it). `None` for the
     /// invariant-verification build (which is inferring them, not consuming).
-    invariants: Option<
-        &'a std::collections::HashMap<
-            axle_hir::TypeId,
-            Vec<crate::hir_analyses::relational::invariant::InvEdge>,
-        >,
-    >,
+    invariants: Option<&'a HashMap<axle_hir::TypeId, Vec<InvEdge>>>,
     /// The resolved call sites, lifted off the node payloads once the graph is
     /// finished — the interprocedural entry-fact query sites.
     call_sites: Vec<CallSiteRec>,
@@ -106,16 +105,16 @@ pub(super) struct Cfg<'a> {
     /// It is what turns an index bound by a container into a bound by a
     /// **constant**, which is the only thing that discharges the no-overflow side
     /// of the product transfer (`consume::close_products`).
-    cs_caps: std::collections::HashMap<u32, i128>,
+    cs_caps: HashMap<u32, i128>,
     /// The recorded index accesses, in sequence order, lifted off the node
     /// payloads once the graph is finished.
     accesses: Vec<Rec>,
     access_ix: usize,
     bailed: bool,
-    elide: std::collections::HashSet<usize>,
+    elide: HashSet<usize>,
     /// Locals that may alias `self` (`let r = self`) — a call receiving one is a
     /// field barrier just as if it received `self`. Computed once per function.
-    self_aliases: std::collections::HashSet<u32>,
+    self_aliases: HashSet<u32>,
 }
 
 impl<'a> Cfg<'a> {
@@ -129,12 +128,12 @@ impl<'a> Cfg<'a> {
             size_ctx,
             invariants: None,
             call_sites: Vec::new(),
-            cs_caps: std::collections::HashMap::new(),
+            cs_caps: HashMap::new(),
             accesses: Vec::new(),
             access_ix: 0,
             bailed: false,
-            elide: std::collections::HashSet::new(),
-            self_aliases: std::collections::HashSet::new(),
+            elide: HashSet::new(),
+            self_aliases: HashSet::new(),
         }
     }
 
@@ -142,10 +141,7 @@ impl<'a> Cfg<'a> {
     /// constructed place (the elision path only).
     pub(super) fn set_invariants(
         &mut self,
-        invariants: &'a std::collections::HashMap<
-            axle_hir::TypeId,
-            Vec<crate::hir_analyses::relational::invariant::InvEdge>,
-        >,
+        invariants: &'a HashMap<axle_hir::TypeId, Vec<InvEdge>>,
     ) {
         self.invariants = Some(invariants);
     }
@@ -174,10 +170,10 @@ impl<'a> Cfg<'a> {
         };
         let mut built = builder.finish();
         for (node, p) in built.nodes_mut().iter_mut().enumerate() {
-            for rec in std::mem::take(&mut p.accesses) {
+            for rec in mem::take(&mut p.accesses) {
                 self.accesses.push(rec.at(node));
             }
-            for call in std::mem::take(&mut p.calls) {
+            for call in mem::take(&mut p.calls) {
                 self.call_sites.push(CallSiteRec {
                     node,
                     hir_node: call.hir_node,
@@ -194,7 +190,7 @@ impl<'a> Cfg<'a> {
         self.built = Some(built);
     }
 
-    pub(super) fn begin_stamp(&mut self, elide: std::collections::HashSet<usize>) {
+    pub(super) fn begin_stamp(&mut self, elide: HashSet<usize>) {
         self.mode = Mode::Stamp;
         self.elide = elide;
     }

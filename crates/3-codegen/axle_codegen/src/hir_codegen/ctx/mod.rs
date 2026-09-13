@@ -26,6 +26,7 @@ pub(crate) mod attr;
 mod block_cache_state;
 mod block_caches;
 mod cache_api;
+mod cache_api_addresses;
 mod cache_api_array_spill;
 mod cache_keys;
 pub(crate) mod cleanup;
@@ -38,8 +39,9 @@ mod module_target;
 mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;
+mod runtime_decl;
 
-pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
+pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{Cleanup, HeapPtrSlot, LoopContext, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`

@@ -35,12 +35,15 @@ pub use dispatch::{calls, concurrency};
 pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
-use super::ctx::LowerCtx;
-use crate::error::SemanticError;
 use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp};
+use axle_hir::{
+    ArithOp, BitOp, CmpOp, HirArraySegment, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp,
+};
+
+use super::ctx::LowerCtx;
+use crate::error::SemanticError;
 
 /// Convert an AST expression to its HIR counterpart.
 pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
@@ -100,9 +103,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         // expression so its own diagnostics / node ids are minted.
         ExpressionKind::Spread(inner) => {
             let _ = convert_expression(ctx, inner);
-            ctx.err(crate::error::SemanticError::spread_outside_array_literal(
-                expr.span,
-            ));
+            ctx.err(SemanticError::spread_outside_array_literal(expr.span));
             ctx.make_error(expr.span, HirType::Error)
         }
         ExpressionKind::ArrayRepeat { value, count } => {
@@ -257,6 +258,27 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
     }
 }
 
+/// Lower the right operand of `left <op> right`, under what reaching it proves.
+///
+/// `&&` reaches its right operand only where the left held, `||` only where it
+/// did not — the same fact an `if` gives its branches, so it is recorded the
+/// same way. Every analysis riding `with_narrowed_guard` gets it at once: the
+/// interval that bounds an index, the nullable already peeled, the class an
+/// `is` test settled. Every other operator evaluates both sides and narrows
+/// nothing.
+fn lower_right_operand(
+    ctx: &mut LowerCtx,
+    op: &AstBinaryOp,
+    lhs: &HirExpr,
+    right: &AstExpression,
+) -> HirExpr {
+    match op {
+        AstBinaryOp::And => ctx.with_narrowed_guard(lhs, false, |c| convert_expression(c, right)),
+        AstBinaryOp::Or => ctx.with_narrowed_guard(lhs, true, |c| convert_expression(c, right)),
+        _ => convert_expression(ctx, right),
+    }
+}
+
 /// Whether lowering this expression node can transitively execute user
 /// code — a call, a constructor, or a concurrency op — and so may
 /// reallocate or shrink an array a length bound depends on. Nested calls
@@ -287,7 +309,7 @@ fn dispatch_binary(
     span: Span,
 ) -> HirExpr {
     let lhs = convert_expression(ctx, left);
-    let rhs = convert_expression(ctx, right);
+    let rhs = lower_right_operand(ctx, op, &lhs, right);
 
     match op {
         // `+` is overloaded: arith vs string concat. The decision lives in
@@ -332,6 +354,7 @@ fn dispatch_binary(
 /// surfaces a typed diagnostic.
 fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
     use crate::assignability::AssignContext;
+
     if matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Error);
     }
@@ -340,16 +363,14 @@ fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Spa
         ty if ty.is_pointer_like() => ty.clone(),
         other => {
             let found = ctx.pretty_type(other);
-            ctx.err(crate::error::SemanticError::null_coalesce_lhs_not_nullable(
-                &found, span,
-            ));
+            ctx.err(SemanticError::null_coalesce_lhs_not_nullable(&found, span));
             return ctx.make_error(span, HirType::Error);
         }
     };
     if !ctx.is_assignable_in(&rhs.ty, &result_ty, AssignContext::TernaryBranch) {
         let expected = ctx.pretty_type(&result_ty);
         let actual = ctx.pretty_type(&rhs.ty);
-        ctx.err(crate::error::SemanticError::null_coalesce_rhs_mismatch(
+        ctx.err(SemanticError::null_coalesce_rhs_mismatch(
             &expected, &actual, span,
         ));
         return ctx.make_error(span, result_ty);
@@ -399,18 +420,13 @@ fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirE
         if lhs_arr && rhs_arr {
             return mem::array_concat::build_array_concat(
                 ctx,
-                vec![
-                    axle_hir::HirArraySegment::Spread(lhs),
-                    axle_hir::HirArraySegment::Spread(rhs),
-                ],
+                vec![HirArraySegment::Spread(lhs), HirArraySegment::Spread(rhs)],
                 span,
             );
         }
         let non_array = if lhs_arr { &rhs.ty } else { &lhs.ty };
         let found = ctx.pretty_type(non_array);
-        ctx.err(crate::error::SemanticError::spread_operand_not_array(
-            &found, span,
-        ));
+        ctx.err(SemanticError::spread_operand_not_array(&found, span));
         return ctx.make_error(span, HirType::Error);
     }
     arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)

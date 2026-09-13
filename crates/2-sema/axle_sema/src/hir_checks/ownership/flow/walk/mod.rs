@@ -17,9 +17,10 @@ mod branches;
 mod expr;
 mod stmt;
 
+use axle_hir::{HirBlock, HirExpr, HirExprKind};
+
 use super::state::State;
 use super::tracker::Tracker;
-use axle_hir::{HirBlock, HirExpr, HirExprKind};
 
 pub(crate) fn walk_block(t: &mut Tracker<'_>, block: &HirBlock, state: &mut State) {
     // Defers introduced inside the block stack onto a fresh frame ;

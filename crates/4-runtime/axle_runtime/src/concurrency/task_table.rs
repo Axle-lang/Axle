@@ -26,14 +26,14 @@
 //! call sites are unchanged; only the mutating + draining operations are
 //! methods, which is the one place the indices are kept in step.
 
-use crate::coro::types::ResultDrop;
-use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
-use crate::hash::FxBuildHasher;
-use crate::os_thread::JoinHandle;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ops::Deref;
 use std::sync::Arc;
 
+use crate::coro::types::ResultDrop;
+use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
+use crate::hash::FxBuildHasher;
+use crate::os_thread::JoinHandle;
 use crate::os_time::Monotonic;
 
 /// What a spawned worker thread hands back: its widened `i64` result and any

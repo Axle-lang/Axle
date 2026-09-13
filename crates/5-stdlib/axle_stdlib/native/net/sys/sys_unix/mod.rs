@@ -19,8 +19,7 @@
 //! inherit a live connection, and a write to a closed peer reports an error
 //! instead of raising `SIGPIPE`, whose default disposition ends the process.
 
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 
 use axle_runtime::coro::RawSocketHandle;
 

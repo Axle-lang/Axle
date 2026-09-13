@@ -128,12 +128,13 @@ use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
-use axle_hir::Reason;
 use axle_hir::{
     HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirLValue,
-    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, VectorElem,
-    VectorShape,
+    HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
+    VectorElem, VectorShape,
 };
+
+use crate::hir_passes;
 use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
@@ -146,7 +147,7 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
     // C-style loop counter). `f.locals` and `f.body` are disjoint
     // fields, so both borrow concurrently.
     for f in &mut program.functions {
-        let next_local = crate::hir_passes::mint_seed(f);
+        let next_local = hir_passes::mint_seed(f);
         let fp_mode = f.fp_mode;
         let mut v = Vectorizer {
             ids: &mut ids,
@@ -193,7 +194,7 @@ impl HirVisitMut for Vectorizer<'_> {
             // Only a loop is a candidate; anything else is not a refusal.
             let candidate = matches!(
                 block.stmts[i].kind,
-                axle_hir::HirStmtKind::ForOf(_) | axle_hir::HirStmtKind::ForLoop(_)
+                HirStmtKind::ForOf(_) | HirStmtKind::ForLoop(_)
             );
             let attempt = self.try_vectorize(&block.stmts[i]);
             if candidate {
@@ -411,8 +412,9 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
 }
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::{HirAssignExpr, HirLValue, HirNodeId};
+
+    use super::*;
 
     fn lit(n: i128) -> HirExpr {
         HirExpr::new(

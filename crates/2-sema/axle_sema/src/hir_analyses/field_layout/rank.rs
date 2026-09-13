@@ -13,7 +13,9 @@
 //! [`super::shape`] instead, which refuses to answer rather than
 //! approximate.
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
+
+use crate::hir_analyses::field_inline;
 
 /// The alignment rank of one *field* of `host`, by declaration index.
 ///
@@ -23,7 +25,7 @@ use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 /// is why this pass runs after that one — ranking a folded child as a pointer
 /// sorts the packing against a width the field does not have.
 pub(super) fn field_rank(program: &HirProgram, host: TypeId, index: u32, ty: &HirType) -> u8 {
-    if crate::hir_analyses::field_inline::is_inlined(program, host, index) {
+    if field_inline::is_inlined(program, host, index) {
         if let HirType::HeapOwned(inner) = ty {
             if let HirType::User(child) = inner.as_ref() {
                 return type_rank(program, *child, 0);
@@ -49,7 +51,7 @@ fn align_rank(program: &HirProgram, ty: &HirType, depth: u8) -> u8 {
         // A statically-sized inline array is aligned to its element, not to a
         // pointer: `i8[16]` is a 16-byte field wanting 1-byte alignment, and
         // ranking it 8 would push a genuinely 8-aligned neighbour behind it.
-        HirType::Array { elem, size } if !matches!(size, axle_hir::ArraySize::Dynamic) => {
+        HirType::Array { elem, size } if !matches!(size, ArraySize::Dynamic) => {
             align_rank(program, elem, depth)
         }
         // A vector is aligned to its whole width, not to its lane: LLVM gives
@@ -111,9 +113,10 @@ const MAX_RANK_DEPTH: u8 = 8;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirField, Visibility};
+
+    use super::*;
 
     fn field(name: &str, ty: HirType) -> HirField {
         HirField {
@@ -161,12 +164,12 @@ mod tests {
     fn test_align_rank_reads_an_inline_array_through_its_element() {
         let inline = HirType::Array {
             elem: Box::new(HirType::I8),
-            size: axle_hir::ArraySize::Static(16),
+            size: ArraySize::Static(16),
         };
         assert_eq!(rank(&inline), 1);
         let dynamic = HirType::Array {
             elem: Box::new(HirType::I8),
-            size: axle_hir::ArraySize::Dynamic,
+            size: ArraySize::Dynamic,
         };
         assert_eq!(rank(&dynamic), 8, "a dynamic array is a pointer");
     }

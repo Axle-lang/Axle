@@ -10,13 +10,14 @@
 use core::fmt::Write as _;
 use core::time::Duration;
 use std::collections::VecDeque;
-use std::panic::AssertUnwindSafe;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
 use super::outcome::{OffloadOutcome, OffloadSlot};
+use crate::coro_scheduler;
 use crate::os_thread::{self, JoinHandle};
 use crate::stackfmt::StackStr;
 use crate::sync::{Condvar, Mutex};
@@ -193,7 +194,7 @@ fn worker_loop(pool: Arc<Pool>) {
         // Drain a stray raise left by a PREVIOUS job on this worker before
         // starting a new one — belt-and-braces alongside the post-job drain
         // below, so no job ever starts under another job's exception state.
-        let _ = crate::coro_scheduler::capture_pending();
+        let _ = coro_scheduler::capture_pending();
         // A job closure resolves its own errors into `OffloadOutcome::err`, so
         // a panic escaping one is already a bug — but letting it unwind out of
         // `worker_loop` turns that bug into two unrecoverable ones: this worker
@@ -205,7 +206,7 @@ fn worker_loop(pool: Arc<Pool>) {
         // raises from: the worker survives and the awaiter gets a diagnosable
         // exception, exactly as it did when each offload owned a joinable
         // thread and `join()` surfaced the panic as `Err`.
-        let outcome = match std::panic::catch_unwind(AssertUnwindSafe(|| (envelope.job)())) {
+        let outcome = match panic::catch_unwind(AssertUnwindSafe(|| (envelope.job)())) {
             Ok(outcome) => outcome,
             Err(_) => OffloadOutcome::err(
                 exception_class_name::ILLEGAL_STATE,
@@ -217,7 +218,7 @@ fn worker_loop(pool: Arc<Pool>) {
         // capture is a defensive reset, not the primary error channel: it
         // exists solely so a worker reused for the next job never starts it
         // with this job's exception slot still armed.
-        let _ = crate::coro_scheduler::capture_pending();
+        let _ = coro_scheduler::capture_pending();
         envelope.slot.publish(outcome);
         pool.in_flight.fetch_sub(1, Ordering::Relaxed);
         // Publish-then-notify: the outcome is behind `slot.result`'s own
@@ -236,12 +237,13 @@ fn worker_loop(pool: Arc<Pool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     // `sleep` only. A thread is created through `crate::os_thread`, never
     // `std::thread::spawn` — see that module for why naming it anywhere in
     // this crate is not free.
     use std::sync::Arc;
     use std::thread;
+
+    use super::*;
 
     #[test]
     fn should_keep_waiting_exits_on_shutdown_even_with_an_empty_queue() {

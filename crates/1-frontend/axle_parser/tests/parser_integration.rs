@@ -1,5 +1,7 @@
 //! Integration tests for Axle parser.
 
+use axle_ast::ExternLink;
+
 use axle_parser::parse;
 
 #[test]
@@ -37,7 +39,7 @@ fn test_parse_extern_qualifies_fn_struct_and_class() {
     match kinds[0] {
         DeclarationKind::Function(f) => assert_eq!(
             f.extern_link,
-            Some(axle_ast::ExternLink::Import(ExternAbi::C)),
+            Some(ExternLink::Import(ExternAbi::C)),
             "a body-less `extern \"C\" fn` still reaches the fn parser, as an import"
         ),
         other => panic!("expected a function, got {other:?}"),

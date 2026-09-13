@@ -8,17 +8,19 @@
 //! three concat checks (E0736 / E0001 / E0737) and stamps `copy_inc`, which
 //! codegen reads for the per-slot `Shared<U>` `RefcountInc` (CONV-001).
 
-use crate::assignability::AssignContext;
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use std::mem;
+
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, TypeId,
+    ArraySize, HirAllocStrategy, HirArraySegment, HirBlock, HirExpr, HirExprKind, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, RefcountAtomicity, TypeId,
 };
 
 use super::collections::{is_scalar_elem, is_trait_object};
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Debug name for a synthesised spread-source temp (see
 /// [`materialise_fresh_spread_sources`]). Names are cosmetic — the
@@ -116,9 +118,9 @@ pub(crate) fn build_array_concat(
         ty.clone(),
         HirExprKind::ArrayConcat {
             segments,
-            strategy: axle_hir::HirAllocStrategy::default(),
+            strategy: HirAllocStrategy::default(),
             copy_inc,
-            atomicity: axle_hir::RefcountAtomicity::default(),
+            atomicity: RefcountAtomicity::default(),
         },
     );
     if temp_decls.is_empty() {
@@ -230,7 +232,7 @@ fn materialise_fresh_owned_operands(
         let id = ctx.alloc_local_id();
         ctx.push_local(id, SPREAD_SRC_TMP_NAME, ty.clone(), span);
         let local_read = ctx.make_expr(span, ty.clone(), HirExprKind::Local(id));
-        let source = std::mem::replace(src, local_read);
+        let source = mem::replace(src, local_read);
         decls.push(HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: id,

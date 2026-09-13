@@ -14,6 +14,7 @@
 //! in [`emit`]. Bitcode linking + multi-bitcode merge live in
 //! `super::linker`.
 
+mod alloc_stats;
 mod codegen_options;
 mod emit;
 mod parallel;
@@ -21,10 +22,15 @@ mod pipeline;
 
 pub(crate) use pipeline::module_link_error;
 
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
+use axle_codegen_kernel::machine;
+use axle_codegen_kernel::machine::Reloc;
+use axle_codegen_kernel::module::{NativeIrLeaf, NativeIrRegistry};
+
+use crate::binary::LinkConfig;
 use crate::config::OptLevel;
 use crate::target::TargetSpec;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use inkwell::targets::RelocMode;
 
 /// Configuration for a single codegen run.
 #[derive(Debug, Clone)]
@@ -54,11 +60,11 @@ pub struct Compiler {
     /// bodies merged verbatim), each leaf is imported as `available_externally`
     /// (target-features stripped) so LLVM inlines it at the call site while
     /// the real definition stays in the `.a` — no competing symbol is
-    /// emitted. Folded in only at `-O ≥ 1` on a host target (the IR carries
+    /// emitted. Folded in only at `-O ≥ 2` on a host target (the IR carries
     /// the host datalayout). An empty leaf (registered by
     /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
-    /// fold mechanism itself — lives in `axle_codegen_kernel::NativeIrRegistry`.
-    native_ir: axle_codegen_kernel::NativeIrRegistry,
+    /// fold mechanism itself — lives in `axle_codegen_kernel::module::NativeIrRegistry`.
+    native_ir: NativeIrRegistry,
     /// Native (Rust) leaves that must be folded **out-of-line** as
     /// `linkonce_odr` rather than `available_externally` (e.g.
     /// `axle_runtime::RUNTIME_LINKONCE_IR`'s `axle_sdiv_magic`). Their whole
@@ -67,8 +73,8 @@ pub struct Compiler {
     /// loop that must stay out of the caller's hot loop. `linkonce_odr` emits
     /// the definition in-module — satisfying the reference so the monolithic
     /// `libaxle_runtime.a` object is never pulled — and `globaldce` drops it
-    /// when unused. Folded at the same `-O ≥ 1` host gate as `native_ir`.
-    linkonce_ir: axle_codegen_kernel::NativeIrRegistry,
+    /// when unused. Folded at the same `-O ≥ 2` host gate as `native_ir`.
+    linkonce_ir: NativeIrRegistry,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
     /// `--link-lib` / `--lib-path` flags and the project manifest's
@@ -81,7 +87,7 @@ pub struct Compiler {
     /// wins over that policy (the `--pie` escape hatch rides this). Read
     /// only through [`Compiler::reloc_mode`] so one decision governs the
     /// pass, generic, and object-emit machines.
-    reloc_override: Option<RelocMode>,
+    reloc_override: Option<Reloc>,
     /// Intent bit: this compile produces a final, self-linked executable
     /// (as opposed to a relocatable object / bitcode blob the user links
     /// later). Routed — not a shape read off the HIR — so the linked-exe
@@ -101,7 +107,7 @@ pub struct Compiler {
     target_features: Option<String>,
     /// Intent bit: this build counts its allocations. Redirects the linked
     /// module's allocator declarations onto the runtime's counting stand-ins
-    /// (`axle_codegen_kernel::redirect::redirect_allocators`), which then
+    /// (see `alloc_stats`), which then
     /// report at exit. Off by default, and off is byte-identical to a build
     /// that has never heard of the flag — the redirect is the whole mechanism,
     /// so there is nothing to pay for when it does not run.
@@ -138,8 +144,8 @@ impl Compiler {
             opt_level: OptLevel::default(),
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),
-            native_ir: axle_codegen_kernel::NativeIrRegistry::new(),
-            linkonce_ir: axle_codegen_kernel::NativeIrRegistry::new(),
+            native_ir: NativeIrRegistry::new(),
+            linkonce_ir: NativeIrRegistry::new(),
             link_libs: Vec::new(),
             lib_paths: Vec::new(),
             reloc_override: None,
@@ -215,8 +221,8 @@ impl Compiler {
 
     /// The external-library link configuration assembled from
     /// `with_link_lib` / `with_lib_path`.
-    fn link_config(&self) -> crate::binary::LinkConfig {
-        crate::binary::LinkConfig {
+    fn link_config(&self) -> LinkConfig {
+        LinkConfig {
             libs: self.link_libs.clone(),
             paths: self.lib_paths.clone(),
         }
@@ -245,12 +251,11 @@ impl Compiler {
     /// documented no-op per entry — that leaf's calls stay out-of-line, a
     /// perf difference only. Each `name` surfaces only in LLVM's own
     /// diagnostics and a fold-failure message (CONV-008 stays here, not in
-    /// the kernel). The merge is gated to `-O ≥ 1` on a host target in
+    /// the kernel). The merge is gated to `-O ≥ 2` on a host target in
     /// `prepare_user_module`.
     pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
-            self.native_ir
-                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
+            self.native_ir.register(NativeIrLeaf::new(name, ir));
         }
         self
     }
@@ -259,12 +264,11 @@ impl Compiler {
     /// (e.g. `axle_runtime::RUNTIME_LINKONCE_IR`). Unlike
     /// [`Self::with_native_ir_leaves`], these keep their call — LLVM's LICM
     /// hoists it; the body (paired with `#[inline(never)]` in its source) is
-    /// never inlined into the caller's loop. Same `-O ≥ 1` host gate and same
+    /// never inlined into the caller's loop. Same `-O ≥ 2` host gate and same
     /// empty-blob-is-a-no-op contract. See the `linkonce_ir` field doc.
     pub fn with_linkonce_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
-            self.linkonce_ir
-                .register(axle_codegen_kernel::NativeIrLeaf::new(name, ir));
+            self.linkonce_ir.register(NativeIrLeaf::new(name, ir));
         }
         self
     }
@@ -306,12 +310,12 @@ impl Compiler {
     }
 
     /// Pin the relocation model explicitly, overriding the intent-driven
-    /// policy. Pass [`RelocMode::Static`] for a fully static build, or
-    /// [`RelocMode::PIC`] to force position-independence back on (the
+    /// policy. Pass [`Reloc::Static`] for a fully static build, or
+    /// [`Reloc::Pic`] to force position-independence back on (the
     /// `--pie` escape hatch on a hardened distro). An explicit override
     /// always wins over [`Compiler::with_final_exe`]; governs every
-    /// `TargetMachine` the compiler constructs.
-    pub fn with_reloc_mode(mut self, reloc: RelocMode) -> Self {
+    /// `Machine` the compiler constructs.
+    pub fn with_reloc_mode(mut self, reloc: Reloc) -> Self {
         self.reloc_override = Some(reloc);
         self
     }
@@ -319,7 +323,7 @@ impl Compiler {
     /// Declare that this compile produces a final, self-linked
     /// executable. When set (and no explicit [`Compiler::with_reloc_mode`]
     /// override is present), an ELF/Linux target switches to
-    /// [`RelocMode::Static`] so the linker can emit a non-PIE binary
+    /// [`Reloc::Static`] so the linker can emit a non-PIE binary
     /// (`-no-pie`), trading ASLR for smaller/faster relocations. macOS,
     /// Windows, and every relocatable-artefact path leave it off and stay
     /// PIC. Off by default.
@@ -353,15 +357,15 @@ impl Compiler {
     /// override always wins; otherwise a final ELF/Linux executable
     /// ([`Compiler::with_final_exe`]) is `Static` (non-PIE), and every
     /// other case keeps the position-independent default
-    /// ([`axle_codegen_kernel::DEFAULT_RELOC`], `PIC`).
-    pub(crate) fn reloc_mode(&self) -> RelocMode {
+    /// ([`axle_codegen_kernel::machine::DEFAULT_RELOC`], `PIC`).
+    pub(crate) fn reloc_mode(&self) -> Reloc {
         if let Some(reloc) = self.reloc_override {
             return reloc;
         }
         if self.final_exe && self.effective_target().is_linux() {
-            return RelocMode::Static;
+            return Reloc::Static;
         }
-        axle_codegen_kernel::DEFAULT_RELOC
+        machine::DEFAULT_RELOC
     }
 }
 
@@ -379,7 +383,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_final_exe_linux_is_static() {
         let compiler = compiler_for(Platform::Linux).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+        assert_eq!(compiler.reloc_mode(), Reloc::Static);
     }
 
     /// A relocatable artefact (no `final_exe`) keeps the PIC default even
@@ -387,7 +391,7 @@ mod tests {
     #[test]
     fn test_reloc_mode_linux_without_final_exe_is_pic() {
         let compiler = compiler_for(Platform::Linux);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// macOS never takes the static path — a final exe there stays PIC
@@ -395,14 +399,14 @@ mod tests {
     #[test]
     fn test_reloc_mode_final_exe_macos_stays_pic() {
         let compiler = compiler_for(Platform::MacOs).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// Windows (COFF) is untouched by the ELF static policy.
     #[test]
     fn test_reloc_mode_final_exe_windows_stays_pic() {
         let compiler = compiler_for(Platform::Windows).with_final_exe(true);
-        assert_eq!(compiler.reloc_mode(), axle_codegen_kernel::DEFAULT_RELOC);
+        assert_eq!(compiler.reloc_mode(), machine::DEFAULT_RELOC);
     }
 
     /// The explicit `--pie` override (`with_reloc_mode(PIC)`) wins even on
@@ -411,15 +415,15 @@ mod tests {
     fn test_reloc_mode_pic_override_wins_over_final_exe_linux() {
         let compiler = compiler_for(Platform::Linux)
             .with_final_exe(true)
-            .with_reloc_mode(RelocMode::PIC);
-        assert_eq!(compiler.reloc_mode(), RelocMode::PIC);
+            .with_reloc_mode(Reloc::Pic);
+        assert_eq!(compiler.reloc_mode(), Reloc::Pic);
     }
 
     /// An explicit `Static` override applies even without the `final_exe`
     /// intent — the override is unconditional.
     #[test]
     fn test_reloc_mode_static_override_wins_without_final_exe() {
-        let compiler = compiler_for(Platform::Linux).with_reloc_mode(RelocMode::Static);
-        assert_eq!(compiler.reloc_mode(), RelocMode::Static);
+        let compiler = compiler_for(Platform::Linux).with_reloc_mode(Reloc::Static);
+        assert_eq!(compiler.reloc_mode(), Reloc::Static);
     }
 }

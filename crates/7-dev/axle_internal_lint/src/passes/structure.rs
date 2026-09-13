@@ -18,7 +18,8 @@
 //! explaining why a mirror is forbidden was a violation, and the field written
 //! in an unrelated struct was one too.
 
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
+use syn::{Item, Member};
 
 use super::scope::{Scope, CODEGEN, SEMA_AND_CODEGEN};
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
@@ -105,14 +106,14 @@ impl<'ast> Visit<'ast> for StructLitWalk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_struct(&mut self, lit: &'ast syn::ExprStruct) {
@@ -122,11 +123,11 @@ impl<'ast> Visit<'ast> for StructLitWalk {
             .last()
             .is_some_and(|s| s.ident == "HirFunction");
         if !is_hir_function {
-            syn::visit::visit_expr_struct(self, lit);
+            visit::visit_expr_struct(self, lit);
             return;
         }
         for f in &lit.fields {
-            let syn::Member::Named(name) = &f.member else {
+            let Member::Named(name) = &f.member else {
                 continue;
             };
             let n = name.to_string();
@@ -137,7 +138,7 @@ impl<'ast> Visit<'ast> for StructLitWalk {
                 self.out.push((line_of(name.span()), n));
             }
         }
-        syn::visit::visit_expr_struct(self, lit);
+        visit::visit_expr_struct(self, lit);
     }
 }
 
@@ -169,7 +170,7 @@ impl Pass for EmitStateMirror {
                 continue;
             }
             for item in &file.ast.items {
-                let syn::Item::Struct(s) = item else { continue };
+                let Item::Struct(s) = item else { continue };
                 if s.ident != CARRIER {
                     continue;
                 }
@@ -258,14 +259,14 @@ impl<'ast> Visit<'ast> for DowncastWalk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
@@ -273,7 +274,7 @@ impl<'ast> Visit<'ast> for DowncastWalk {
         if is_panicking_downcast(&name) {
             self.out.push((line_of(call.method.span()), name));
         }
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 }
 
@@ -326,7 +327,7 @@ impl Pass for TestModuleIsLast {
 /// is where it belongs. Counting either reported nineteen files that are
 /// correctly written, which is how a rule stops being read.
 fn is_inline_test_module(item: &syn::Item) -> bool {
-    matches!(item, syn::Item::Mod(m) if m.content.is_some() && item_is_test_gated(item))
+    matches!(item, Item::Mod(m) if m.content.is_some() && item_is_test_gated(item))
 }
 
 /// A span to point at for any item kind. The identifier where there is one,
@@ -334,14 +335,14 @@ fn is_inline_test_module(item: &syn::Item) -> bool {
 fn item_span(item: &syn::Item) -> proc_macro2::Span {
     use syn::spanned::Spanned;
     match item {
-        syn::Item::Fn(f) => f.sig.ident.span(),
-        syn::Item::Struct(s) => s.ident.span(),
-        syn::Item::Enum(e) => e.ident.span(),
-        syn::Item::Mod(m) => m.ident.span(),
-        syn::Item::Const(c) => c.ident.span(),
-        syn::Item::Static(s) => s.ident.span(),
-        syn::Item::Trait(t) => t.ident.span(),
-        syn::Item::Type(t) => t.ident.span(),
+        Item::Fn(f) => f.sig.ident.span(),
+        Item::Struct(s) => s.ident.span(),
+        Item::Enum(e) => e.ident.span(),
+        Item::Mod(m) => m.ident.span(),
+        Item::Const(c) => c.ident.span(),
+        Item::Static(s) => s.ident.span(),
+        Item::Trait(t) => t.ident.span(),
+        Item::Type(t) => t.ident.span(),
         other => other.span(),
     }
 }

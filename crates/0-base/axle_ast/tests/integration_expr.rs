@@ -162,6 +162,7 @@ fn test_expression_struct_init() {
             NodeId::new(0),
         ),
         span: Span::new(0, 2),
+        shorthand: false,
     };
 
     let struct_init = Expression::new(

@@ -30,8 +30,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirStmt, HirStmtKind, TypeId,
+    visitor, CmpOp, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirElse, HirExpr,
+    HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, TypeId,
 };
 
 use crate::hir_analyses::relational::decompose::is_self;
@@ -160,7 +160,7 @@ impl Discharge<'_> {
             n: 0,
         };
         for s in &body.stmts {
-            axle_hir::visitor::walk_hir_stmt(&mut v, s);
+            visitor::walk_hir_stmt(&mut v, s);
         }
         if let Some(r) = &body.result {
             v.visit_expr(r);
@@ -285,7 +285,7 @@ impl Discharge<'_> {
                     field: self.field,
                     hit: false,
                 };
-                axle_hir::visitor::walk_hir_stmt(&mut w, s);
+                visitor::walk_hir_stmt(&mut w, s);
                 w.hit
             }
             None => false,
@@ -339,7 +339,7 @@ fn rebinds_any(b: &HirBlock, x: u32, field: u32) -> bool {
         hit: false,
     };
     for s in &b.stmts {
-        axle_hir::visitor::walk_hir_stmt(&mut w, s);
+        visitor::walk_hir_stmt(&mut w, s);
     }
     if let Some(r) = &b.result {
         w.visit_expr(r);

@@ -1,11 +1,18 @@
 # Function attributes — `alwaysinline` / `cold` / `nounwind` / `willreturn` / `memory(...)`
 
-`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline`) +
-`attrs/fn_attrs.rs` (`inlinehint`) + `functions/declare.rs`
-(`nounwind` / `cold` via `apply_nounwind_if_pure` / `apply_cold_attr`,
-and `willreturn` / `mustprogress` / `memory(...)` / `nofree` / `nosync`
-via `apply_purity_attrs`) — attach LLVM attributes on fn `declare` /
-`define`.
+`hir_codegen/optimization/attrs/inline_hint.rs` (`alwaysinline` /
+`inlinehint`) + `functions/declare.rs` — attach LLVM attributes on fn
+`declare` / `define`.
+
+Every attribute a declaration earns is **filed into one `FnAttrPlan` and
+attached in one go**: `declare.rs` builds it through the `DeclaredAttrs`
+extension trait (`.with_target` / `.with_inline_hint` / `.with_unwind` /
+`.with_purity` / `.with_cold` / `.with_call_conv` / `.with_return` /
+`.with_params`) and hands it to `annotate::apply_fn_plan`. Two things follow:
+the plan is screened whole before its first attribute lands, so a declaration
+is never half-attributed by a derivation that failed after the second one; and
+what each *position* carries is a value a test can compare, which an IR
+substring search cannot answer.
 
 ## Attached attributes
 
@@ -21,10 +28,11 @@ via `apply_purity_attrs`) — attach LLVM attributes on fn `declare` /
 | `nofree` | `purity.no_free` | `hir_analyses::purity` (+ the call-graph `hir_analyses::nofree`) |
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 
-`apply_purity_attrs` projects the sema `MemoryEffect` onto LLVM 18's
-**typed** `memory(...)` attribute via `attr::api::memory_effect_spec`
-(mapping the sema effect to the kernel `MemoryEffectSpec`) and the kernel
-`apply_fn_memory_effect`. The legacy single-bit `readnone` /
+`.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
+`memory(...)` attribute via `attr::api::memory_effect_spec`, which maps the
+sema effect onto the kernel's `MemoryEffectSpec` and files it as a field of the
+plan — so it lands through `apply_fn_plan` like everything else rather than
+through a stamping call of its own. The legacy single-bit `readnone` /
 `readonly` / `writeonly` fn-level enums are rejected by the LLVM
 verifier from version 16 onwards, so they are never emitted. The pack
 layout mirrors LLVM's `MemoryEffects::toIntValue` (2 bits per location

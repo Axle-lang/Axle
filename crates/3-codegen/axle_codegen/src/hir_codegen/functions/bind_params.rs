@@ -15,14 +15,17 @@
 //! (`SelfAbiKind::SynthesizedNotPassed`) is therefore absent from both sides,
 //! and never shifts a user argument onto the wrong slot.
 
-use crate::error::{internal_err, CodegenError};
-use crate::hir_codegen::{read, slot, ProgramCodegen};
-use axle_codegen_kernel::Addr;
 use axle_hir::{HirFunction, SlotClass};
+
+use axle_codegen_kernel::calls;
+use axle_codegen_kernel::ir::Function;
+
+use crate::error::CodegenError;
+use crate::hir_codegen::{read, slot, ProgramCodegen};
 
 pub(super) fn bind_parameters<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    llvm_fn: inkwell::values::FunctionValue<'ctx>,
+    llvm_fn: Function<'ctx>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
     // A function-value target carries a synthetic **trailing** `ptr env`
@@ -32,23 +35,20 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     let env_slots = usize::from(f.closure_env.is_some());
     let abi_params = read::function::abi_params(f);
     debug_assert_eq!(
-        llvm_fn.count_params() as usize,
+        llvm_fn.param_count() as usize,
         abi_params.len() + env_slots,
         "the LLVM signature carries exactly the ABI parameter slice plus the optional \
          trailing closure env slot; a divergence here means the declaration and the body \
          disagree about the receiver's ABI contract"
     );
     for (i, p) in abi_params.iter().enumerate() {
-        let incoming = llvm_fn
-            .get_nth_param(i as u32)
-            .ok_or_else(|| internal_err(crate::error::msg::param_index_missing(i)))?;
+        let incoming = calls::nth_param(llvm_fn, i)?;
         let s = match p.slot_class {
             // The alloca lives in the entry BB so mem2reg can sink
-            // it at -O1+.
+            // it at -O2+.
             SlotClass::Alloca => {
                 let llvm_ty = cg.mcg.type_mapper.param_abi_type(&p.ty)?;
-                let alloca = cg.entry_alloca_init(llvm_ty, incoming, &p.name)?;
-                slot::ParamSlot::Alloca(Addr::assume(alloca, llvm_ty))
+                slot::ParamSlot::Alloca(cg.entry_alloca_init(llvm_ty, incoming, &p.name)?)
             }
             SlotClass::Direct => slot::ParamSlot::Direct(incoming),
         };

@@ -1,12 +1,21 @@
 //! Arity + arg-type checks for resolved call targets, plus the
 //! implicit-widening cast wrapper for numeric arg/param mismatches.
 
+use std::mem;
+
+use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::{
+    builtins, CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator,
+    ScalarSignedness,
+};
+
+use super::trait_box;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::build::NodeBuilder;
-use axle_hir::{CastKind, FunctionId, HirCastExpr, HirExpr, HirExprKind, HirType, NodeIdAllocator};
+use crate::hir_builder::expr::{literals, thin_fn};
+use crate::hir_builder::stdlib_class;
 
 /// Check a builtin call against the arity its own table entry declares.
 ///
@@ -26,7 +35,7 @@ pub(super) fn check_builtin_signature(
     // An id past the table is not this check's business — resolution never
     // produced one, and inventing a diagnostic for it would report the
     // compiler's own bug as the user's.
-    let Some(arity) = axle_hir::builtins::arity_for(id) else {
+    let Some(arity) = builtins::arity_for(id) else {
         return;
     };
     let got = args.len();
@@ -91,7 +100,7 @@ pub(super) fn check_call_signature_subst(
     } else {
         raw_params
             .iter()
-            .map(|p| crate::hir_builder::stdlib_class::substitute(p, subst))
+            .map(|p| stdlib_class::substitute(p, subst))
             .collect()
     };
     coerce_call_args(ctx, &params, args);
@@ -117,7 +126,7 @@ pub(super) fn check_call_signature_subst(
 /// silent miscompile).
 pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mut [HirExpr]) {
     for (arg, pty) in args.iter_mut().zip(params.iter()) {
-        if super::trait_box::try_box_coercion(ctx, arg, pty) {
+        if trait_box::try_box_coercion(ctx, arg, pty) {
             continue;
         }
         // A named function reaching a thin `extern "C"` parameter takes that
@@ -127,7 +136,7 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
         // the ordinary rule would report a mismatch instead of the reason the
         // degradation was refused.
         use crate::hir_builder::expr::thin_fn::Adoption;
-        match crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, arg, pty) {
+        match thin_fn::adopt_thin_fn_type(ctx, arg, pty) {
             // Refused as well as adopted: the refusal already named the
             // reason, and the ordinary rule would add "expected `extern
             // \"C\"` fn, found fn" on top of it.
@@ -147,7 +156,7 @@ pub(crate) fn coerce_call_args(ctx: &mut LowerCtx, params: &[HirType], args: &mu
             // HIR, and the later passes are entitled to the shape they were
             // built against. Rescuing only what would otherwise be an error
             // adds programs without moving any that already compile.
-            if crate::hir_builder::expr::literals::adopt_literal_type(arg, pty)
+            if literals::adopt_literal_type(arg, pty)
                 && ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument)
             {
                 continue;
@@ -196,7 +205,7 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
         return;
     }
     let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
-    let inner = std::mem::replace(arg, placeholder);
+    let inner = mem::replace(arg, placeholder);
     // The operand keeps its own id and becomes this node's child, so the
     // wrapper takes a fresh one: two live nodes sharing one identity would
     // serve each other's facts to every id-keyed table and per-node cache.
@@ -206,7 +215,7 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind: CastKind::NullableWrap,
@@ -253,7 +262,7 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
     // a transient `Error` placeholder via `std::mem::replace` so the
     // inner HirExpr moves into the boxed `expr` slot without cloning.
     let placeholder = HirExpr::error(arg.id, arg.span, arg.ty.clone());
-    let inner = std::mem::replace(arg, placeholder);
+    let inner = mem::replace(arg, placeholder);
     let span = inner.span;
     // Fresh id for the wrapper, for the reason spelled out in
     // `wrap_nullable_param`: the operand survives as this node's child.
@@ -263,7 +272,7 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
         span,
         ty: pty.clone(),
         kind: HirExprKind::Cast(HirCastExpr {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(inner),
             to: pty.clone(),
             kind,
@@ -274,8 +283,11 @@ pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExp
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::abi::fn_name;
     use axle_hir::builtins::{id_for, Arity};
+    use axle_hir::{BuiltinId, HirNodeId};
+
+    use super::*;
 
     /// Every builtin's arity is checked, not two named ones.
     ///
@@ -309,11 +321,8 @@ mod tests {
     /// A variadic builtin takes any count, including none.
     #[test]
     fn test_check_builtin_signature_accepts_any_count_on_a_variadic_builtin() {
-        let id = id_for(axle_common::abi::fn_name::PRINTLN).expect("`println` is a builtin");
-        assert!(matches!(
-            axle_hir::builtins::arity_for(id),
-            Some(Arity::Variadic)
-        ));
+        let id = id_for(fn_name::PRINTLN).expect("`println` is a builtin");
+        assert!(matches!(builtins::arity_for(id), Some(Arity::Variadic)));
         let mut ctx = LowerCtx::new();
         check_builtin_signature(&mut ctx, id, &args(3), Span::new(0, 1));
         check_builtin_signature(&mut ctx, id, &args(0), Span::new(0, 1));
@@ -324,8 +333,8 @@ mod tests {
     /// declared arity so the test does not name a builtin either.
     fn fixed_arity_builtin() -> (axle_hir::BuiltinId, usize) {
         for i in 0.. {
-            let id = axle_hir::BuiltinId::new(i);
-            match axle_hir::builtins::arity_for(id) {
+            let id = BuiltinId::new(i);
+            match builtins::arity_for(id) {
                 Some(Arity::Exact(n)) => return (id, n as usize),
                 Some(_) => continue,
                 None => break,
@@ -338,7 +347,7 @@ mod tests {
         (0..n)
             .map(|_| {
                 HirExpr::new(
-                    axle_hir::HirNodeId::new(0),
+                    HirNodeId::new(0),
                     Span::new(0, 1),
                     HirType::I64,
                     HirExprKind::IntLiteral(0),

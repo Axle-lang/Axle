@@ -11,12 +11,15 @@
 //! exists is a reference that works. Only a target that resolves to nothing
 //! at all is a finding.
 
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+use regex::Regex;
+
 use crate::corpus::{slug, Page};
 use crate::report::{Finding, Rule};
 use crate::Scan;
-use regex::Regex;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 /// Check every link on every page. Returns the findings and how many links
 /// were examined, so a run that examined none cannot read as a clean one.
@@ -41,7 +44,7 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
                 continue;
             }
             let resolved = resolve(page.dir(), path_part);
-            if !resolved.exists() {
+            if !scan.exists(&resolved) {
                 if scan.exceptions.permits(Rule::DeadLink, &page.rel, &target) {
                     continue;
                 }
@@ -137,10 +140,10 @@ fn normalise(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in p.components() {
         match part {
-            std::path::Component::ParentDir => {
+            Component::ParentDir => {
                 out.pop();
             }
-            std::path::Component::CurDir => {}
+            Component::CurDir => {}
             other => out.push(other.as_os_str()),
         }
     }
@@ -185,10 +188,7 @@ fn reference_re() -> &'static Regex {
 /// A link to a **directory** reaches every page directly inside it: that is
 /// what a reader following `](language/)` sees, so modelling it as reaching
 /// nothing would report a dozen well-linked pages as unreachable.
-pub fn outgoing_pages<'a>(
-    page: &Page,
-    index: &std::collections::BTreeMap<&std::path::PathBuf, &'a Page>,
-) -> Vec<&'a str> {
+pub fn outgoing_pages<'a>(page: &Page, index: &BTreeMap<&PathBuf, &'a Page>) -> Vec<&'a str> {
     let mut out = Vec::new();
     for (_, target) in links_of(page) {
         if is_external(&target) {

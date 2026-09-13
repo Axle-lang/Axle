@@ -17,10 +17,13 @@
 //! node once and stops when the queue empties, so there is no budget to
 //! exhaust and no partial result to guard against.
 
-use super::OriginMap;
-use axle_hir::HirNodeId;
-use axle_sema_kernel::dataflow::propagate_bounded;
 use std::collections::{HashMap, HashSet};
+
+use axle_hir::HirNodeId;
+
+use axle_sema_kernel::dataflow::propagate_bounded;
+
+use super::OriginMap;
 
 /// What a reassignment `target = rhs` may store into `target`. Recorded
 /// during a walk and reconciled by [`seal`] once the escaping slots are known.
@@ -161,16 +164,17 @@ impl EdgeIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirExprKind, HirStmt, HirStmtKind,
         HirType, HirVariableDecl, LocalId, TypeId,
     };
 
+    use super::*;
+
     fn alloc_expr(id: u32) -> HirExpr {
         HirExpr::new(
-            axle_hir::HirNodeId::new(id),
+            HirNodeId::new(id),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirExprKind::HeapAlloc(HirAllocation {

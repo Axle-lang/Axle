@@ -12,13 +12,18 @@
 //! from the byte-iterating FNV-1a hash loop in
 //! `axle/text/hashing.axle`.
 
+use axle_common::limits::STRING_STATIC_LEN_TAG;
+use axle_common::IntBits;
+use axle_hir::HirExpr;
+
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::widths::SignFill;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr};
-use axle_common::limits::{STRING_HEADER_SIZE, STRING_STATIC_LEN_TAG};
-use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
 
 /// `string_byte_at(s, i) : i32` — load the unsigned byte at
 /// `s.ptr + i`. Caller is responsible for bounds (the builtin is
@@ -28,17 +33,17 @@ use inkwell::values::BasicValueEnum;
 pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (string + index) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let i_val = cg.lower_int(&args[1])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_byte_at source AxleString lowers to a pointer",
     )?;
-    let i8_ty = cg.context.i8_type();
-    let i32_ty = cg.context.i32_type();
+    let i8_ty = cg.types().int(IntBits::B8);
+    let i32_ty = cg.types().int(IntBits::B32);
     // SAFETY: `AxleString` is a single ptr to a heap buffer the
     // runtime guarantees stays NUL-terminated. The caller is
     // responsible for `i < length(s)` — `__string_byte_at` is the
@@ -47,10 +52,7 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     // those bounds, the byte-granular step `s_ptr + i` stays inside the
     // backing allocation, so `byte_gep`'s `inbounds` obligation holds.
     let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
-    let byte = expect_int(
-        cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?,
-        "__string_byte_at loaded byte is an i8",
-    )?;
+    let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?;
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix
     // without sign-extending high bytes. Matches the FFI shim's
     // i32 return that pure-Axle callers already consume.
@@ -79,23 +81,26 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
 pub(super) fn lower_string_word_at<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (string + offset) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
     let off = cg.lower_int(&args[1])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_word_at source AxleString lowers to a pointer",
     )?;
-    let i64_ty = cg.context.i64_type();
+    let i64_ty = cg.types().int(IntBits::B64);
     // SAFETY: the caller guarantees `off + 8 <= __string_byte_len(s)`, which is
     // the builtin's documented obligation (a wider one than
     // `__string_byte_at`'s `off < len`). Within it the eight bytes at
     // `s_ptr + off` all sit inside the backing allocation, so `byte_gep`'s
     // `inbounds` obligation holds for the whole word.
     let word_ptr = unsafe { cg.ir().byte_gep(s_ptr, off, labels::LL_NOOP)? };
-    Ok(cg.ir().load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?)
+    Ok(cg
+        .ir()
+        .load_unaligned(i64_ty, word_ptr, labels::LL_NOOP)?
+        .into())
 }
 
 /// `string_len(s) : i64` — the O(1) length-header read. Every
@@ -110,61 +115,56 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
 /// same `load` + `and` at its own call sites.
 ///
 /// The header is authoritative over a NUL scan: it counts the bytes
-/// the string actually holds, so an interior NUL no longer truncates
-/// the hashed span.
+/// the string actually holds, so an interior NUL does not truncate the
+/// hashed span.
 pub(super) fn lower_string_byte_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (exactly one string) is guaranteed by the builtin
     // dispatcher's `Arity::Exact(1)` check before this lowering runs.
     let s_val = cg.lower_expr(&args[0])?;
-    let s_ptr = expect_ptr(
+    let s_ptr = downcast::expect_ptr(
         s_val,
         "__string_byte_len source AxleString lowers to a pointer",
     )?;
 
-    let i64_ty = cg.context.i64_type();
-    // The header sits immediately before the payload, so the slot offset is
-    // the negated header size — derived from the `axle_common::limits` SSOT
-    // rather than restated, so a header-layout change moves both together.
-    let header_offset = -(STRING_HEADER_SIZE as i64);
-    let header_ptr = crate::hir_codegen::mem::header_slot(
-        cg,
-        s_ptr,
-        STRING_HEADER_SIZE,
-        header_offset,
-        labels::LL_STRLEN_HEADER_PTR,
-    )?;
-    let raw = expect_int(
-        cg.ir().load_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?,
-        "__string_byte_len loaded length header is an i64",
-    )?;
+    let header_ptr = cg
+        .ir()
+        .string_len_field(s_ptr, labels::LL_STRLEN_HEADER_PTR)?;
+    let raw = cg
+        .ir()
+        .load_int_at(header_ptr, labels::LL_STRLEN_HEADER_LOAD)?;
     // Mask off the static-literal tag: a literal's header carries the
     // length OR'd with the high bit, so an unmasked read would report
-    // ~2^63 bytes.
-    let mask = i64_ty.const_int(!STRING_STATIC_LEN_TAG, false);
+    // ~2^63 bytes. The mask takes its width from the value it masks, which
+    // took it from the slot — the door named it, so this site does not.
+    let mask = cg
+        .ir()
+        .const_bits(raw.repr(), !STRING_STATIC_LEN_TAG, SignFill::Zeroed);
     let len = cg.ir().and(raw, mask, labels::LL_STRLEN_LEN)?;
     Ok(len.into())
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        builtins, BuiltinId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
         HirProgram, HirStmt, HirStmtKind, HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()
     }
 
     fn call_builtin(name: &str, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
-        let id = axle_hir::builtins::id_for(name)
+        let id = builtins::id_for(name)
             .expect("builtin name must resolve to an id")
             .0;
         HirExpr::new(
@@ -202,11 +202,11 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module =
             compile_hir_to_module(&hir, &ctx, "t").expect("string builtin call must compile");
         module.verify().expect("emitted IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
@@ -274,7 +274,7 @@ mod tests {
 
     /// Error case (CONV-033): `string_byte_at` called with a non-pointer
     /// (a bare int) receiver must surface a typed error rather than
-    /// crash inside `expect_ptr`.
+    /// crash inside `downcast::expect_ptr`.
     #[test]
     fn test_string_byte_at_non_pointer_receiver_errors() {
         let bad_recv = int_lit(HirType::I32, 7);
@@ -291,7 +291,7 @@ mod tests {
             body: HirBlock::new(stmts, sp()),
             ..Default::default()
         });
-        let ctx = Context::create();
+        let ctx = Context::new();
         assert!(
             compile_hir_to_module(&hir, &ctx, "t").is_err(),
             "string_byte_at with a non-pointer receiver must error, not panic",

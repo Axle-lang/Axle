@@ -12,14 +12,14 @@
 //! whatever the source declaration order. Exit: a resolved
 //! `(base, traits)` pair, and a field list in base-first offset order.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use axle_ast::declaration::ClassDecl;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
 
-use super::as_named;
-use super::layout;
+use super::{as_named, layout};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::stdlib_class;
 
 /// Prepend the immediate base-class fields to `own_fields`/`own_layout`
 /// so a derived-class instance can read/write inherited fields (e.g.
@@ -151,7 +151,7 @@ fn resolve_inherited_type(
     // `find_class_any_module` is the gate — traits / enums
     // fall through silently and the E0014 below fires.
     if ctx.stdlib_meta.find_class_any_module(name).is_some() {
-        crate::hir_builder::stdlib_class::synthesize(ctx, name, span);
+        stdlib_class::synthesize(ctx, name, span);
         if let Some(id) = ctx.naming.ids.lookup_type(name) {
             return Some(id);
         }
@@ -161,7 +161,7 @@ fn resolve_inherited_type(
     // lazy-synthesised — otherwise the reference resolves to nothing and
     // E0014 fires even though the trait exists in the stdlib metadata.
     if ctx.stdlib_meta.find_trait_any_module(name).is_some() {
-        if let Some(id) = crate::hir_builder::stdlib_class::synthesize_trait(ctx, name, span) {
+        if let Some(id) = stdlib_class::synthesize_trait(ctx, name, span) {
             return Some(id);
         }
     }
@@ -171,6 +171,9 @@ fn resolve_inherited_type(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::AxleType;
+    use axle_hir::stdlib_metadata::StdlibModule;
+
     use super::*;
     use crate::error::ErrorCode;
 
@@ -179,7 +182,7 @@ mod tests {
     }
 
     fn named(name: &str) -> axle_ast::AxleType {
-        axle_ast::AxleType::Named {
+        AxleType::Named {
             name: name.to_string(),
             generic_args: Vec::new(),
             is_dyn: false,
@@ -187,12 +190,10 @@ mod tests {
     }
 
     fn with_sibling_view(ctx: &mut LowerCtx) {
-        ctx.stdlib_meta
-            .modules
-            .push(axle_hir::stdlib_metadata::StdlibModule {
-                path: "std/lang".into(),
-                hir: Default::default(),
-            });
+        ctx.stdlib_meta.modules.push(StdlibModule {
+            path: "std/lang".into(),
+            hir: Default::default(),
+        });
     }
 
     /// A stdlib module analysed in isolation genuinely cannot see a base

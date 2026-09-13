@@ -27,6 +27,8 @@
 //! negative one is a user method that parks the element in a field, which
 //! genuinely takes the pointer with no acquisition of its own.
 
+use std::collections::HashSet;
+
 use super::support::{emit_hir, workspace_root};
 
 const OWNS: &str = "tests/samples/compile_pass/memory/string_array_local_elements_freed.axle";
@@ -134,7 +136,7 @@ fn owned_string_elems_leaves_an_array_whose_element_a_field_kept_alone() {
 fn owned_string_elems_walks_both_the_direct_and_the_laundered_array() {
     let hir = emit_hir(&workspace_root().join(INTO_MAP)).expect("HIR emit for the map-fed array");
 
-    let walked: std::collections::HashSet<&str> = element_walks(&hir).into_iter().collect();
+    let walked: HashSet<&str> = element_walks(&hir).into_iter().collect();
     assert!(
         walked.len() >= 2,
         "both the directly-passed and the laundered array must release their \

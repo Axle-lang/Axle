@@ -50,14 +50,15 @@
 //! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
 //! caller's verified precondition rather than deciding it.
 
+use axle_hir::{HirExpr, VectorShape};
+
+use axle_codegen_kernel::ir::Value;
+
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
 use crate::labels;
-use axle_codegen_kernel::expect_vector;
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::BasicValueEnum;
 
 /// The alignment a `<L x T>` access at a free element index `i` is entitled
 /// to: the element's own, per the module `//!`.
@@ -70,7 +71,7 @@ pub(super) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -88,16 +89,15 @@ pub(super) fn lower_load<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
-    // `build_load <NxT>` always produces a `VectorValue` whose
-    // `.as_instruction()` is the backing `load` op. Override the vector
-    // type's own alignment down to the element's — `&buf[i]` is only
-    // element-aligned for a free `i`.
-    let inst = expect_vector(loaded, "vector builtin load produces a vector value")?
-        .as_instruction()
+    // Override the vector type's own alignment down to the element's —
+    // `&buf[i]` is only element-aligned for a free `i`.
+    let inst = loaded
+        .instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    inst.set_alignment(lane_align(cg, shape))
-        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
-    Ok(loaded)
+    if !inst.set_alignment(lane_align(cg, shape)) {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
+    }
+    Ok(loaded.into())
 }
 
 /// `Tx<L>.store(buf, i, v)` — typed `<L x T>` store at `&buf[i]`.
@@ -106,7 +106,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
@@ -122,9 +122,9 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
-    inst.set_alignment(lane_align(cg, shape))
-        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED))?;
-    // Store returns `Unit` — represented as the `i8` constant zero
-    // so value-flow stays uniform with scalar statements.
-    Ok(cg.ir().const_i8(0).into())
+    if !inst.set_alignment(lane_align(cg, shape)) {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
+    }
+    // Store returns `Unit`, so value-flow stays uniform with scalar statements.
+    Ok(cg.unit_placeholder())
 }

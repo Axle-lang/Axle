@@ -3,10 +3,13 @@
 //! skipping, and the speculative-backtracking `with_speculation`
 //! helper.
 
+use std::mem;
+
+use axle_lexer::Token;
+
 use super::Parser;
 use crate::error::ParseError;
 use crate::messages::{ERR_EXPECTED_SEMICOLON, HINT_EXPECTED_SEMICOLON};
-use axle_lexer::Token;
 
 impl Parser {
     /// Error helper — builds a `ParseError` at the current span.
@@ -34,7 +37,7 @@ impl Parser {
 
     /// Drain and return collected errors.
     pub fn take_errors(&mut self) -> Vec<ParseError> {
-        std::mem::take(&mut self.errors)
+        mem::take(&mut self.errors)
     }
 
     /// Synchronize after a top-level error by advancing until the next

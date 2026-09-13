@@ -52,10 +52,11 @@ mod invalidation;
 mod pass;
 mod reason;
 
+use std::ops::Deref;
+
 pub use invalidation::{invalidate, Invalidates};
 pub use pass::PassId;
 pub use reason::Reason;
-
 use serde::{Deserialize, Serialize};
 
 /// A fact, the pass that proved it, and the rule it proved it under.
@@ -133,7 +134,7 @@ impl<T: Default> Stamped<T> {
     }
 }
 
-impl<T> std::ops::Deref for Stamped<T> {
+impl<T> Deref for Stamped<T> {
     type Target = T;
 
     /// Read-through to the fact, so a consumer that does not care about

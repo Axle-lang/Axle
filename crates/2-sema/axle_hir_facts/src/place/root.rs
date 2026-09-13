@@ -60,11 +60,13 @@ pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirFieldExpr, HirIndexExpr, HirNodeId, HirType, LoadAbiAttrs, LocalId, ParamId, TypeId,
+        BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, LoadAbiAttrs, LocalId, ParamId, TypeId,
     };
+
+    use super::*;
 
     fn node(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -95,9 +97,9 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(receiver),
                 idx: Box::new(local(99)),
-                idx_signedness: axle_hir::IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                idx_signedness: IndexSignedness::default(),
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I32,
         )
@@ -134,9 +136,9 @@ mod tests {
         let lv = HirLValue::Index {
             receiver: Box::new(param(2)),
             idx: Box::new(local(0)),
-            idx_signedness: axle_hir::IndexSignedness::default(),
-            check: axle_hir::BoundsCheckPolicy::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            idx_signedness: IndexSignedness::default(),
+            check: BoundsCheckPolicy::default(),
+            len_source: HirLenSource::Unknown,
         };
         assert_eq!(root_binding_of_lvalue(&lv), Some(RootBinding::Param(2)));
     }

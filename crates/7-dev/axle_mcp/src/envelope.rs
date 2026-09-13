@@ -10,9 +10,10 @@
 //! hands it to the protocol layer, which serialises it as the text
 //! content of an MCP `tools/call` result.
 
-use crate::error_model::ErrorInfo;
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::error_model::ErrorInfo;
 
 /// Business-level outcome keyword, read first by the agent. Distinct
 /// from JSON-RPC transport success: a tool can run cleanly (`ok` at the

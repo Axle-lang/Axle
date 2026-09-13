@@ -4,8 +4,9 @@
 //! opens with the pretty-printer skeleton, a full-init ctor emits no
 //! redundant `llvm.memset`).
 
+use std::{env, fs};
+
 use axle_cli::pipeline::{compile_emit_with_opts, EmitKind, PipelineOptions};
-use std::fs;
 
 const TRIVIAL_SOURCE: &str = r#"
 fn main() : i32 {
@@ -15,7 +16,7 @@ fn main() : i32 {
 
 #[test]
 fn emit_llvm_writes_textual_ir() {
-    let dir = std::env::temp_dir().join("axle_emit_llvm");
+    let dir = env::temp_dir().join("axle_emit_llvm");
     let _ = fs::create_dir_all(&dir);
     let out = dir.join("trivial.ll");
     let out_str = out.to_string_lossy().to_string();
@@ -39,7 +40,7 @@ fn emit_llvm_writes_textual_ir() {
 
 #[test]
 fn emit_bitcode_writes_bitcode_magic() {
-    let dir = std::env::temp_dir().join("axle_emit_bc");
+    let dir = env::temp_dir().join("axle_emit_bc");
     let _ = fs::create_dir_all(&dir);
     let out = dir.join("trivial.bc");
     let out_str = out.to_string_lossy().to_string();
@@ -86,7 +87,7 @@ fn main() {
     Console::println(p.x);
 }
 "#;
-    let dir = std::env::temp_dir().join("axle_full_init_ctor");
+    let dir = env::temp_dir().join("axle_full_init_ctor");
     let _ = fs::create_dir_all(&dir);
     let out = dir.join("point.ll");
     let out_str = out.to_string_lossy().to_string();
@@ -112,7 +113,7 @@ fn main() {
 
 #[test]
 fn emit_hir_writes_debug_dump() {
-    let dir = std::env::temp_dir().join("axle_emit_hir");
+    let dir = env::temp_dir().join("axle_emit_hir");
     let _ = fs::create_dir_all(&dir);
     let out = dir.join("trivial.hir");
     let out_str = out.to_string_lossy().to_string();

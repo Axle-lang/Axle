@@ -29,12 +29,17 @@
 //! cache of whatever machine ran CI, and one of the two paths would go
 //! untested wherever the sample's table happened to land.
 
+use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::time::{self, SystemTime};
+use std::{env, fs};
+
 use axle_cli::pipeline::{
     compile_emit_with_opts, compile_to_binary_with_opts, EmitKind, PipelineOptions,
 };
 use axle_codegen::OptLevel;
+
 use scratch::ScratchExe;
-use std::path::{Path, PathBuf};
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -60,20 +65,20 @@ fn sample(rel: &str) -> (String, PathBuf) {
         .expect("the crate sits three deep under the workspace root")
         .join("tests/samples/compile_pass")
         .join(rel);
-    let src = std::fs::read_to_string(&root)
+    let src = fs::read_to_string(&root)
         .unwrap_or_else(|e| panic!("sample {} is readable: {e}", root.display()));
     (src, root)
 }
 
 /// A per-run scratch path, unique so two of these can link at once.
 fn scratch_path(tag: &str, ext: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("axle_gather_prefetch_opt");
-    let _ = std::fs::create_dir_all(&dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let dir = env::temp_dir().join("axle_gather_prefetch_opt");
+    let _ = fs::create_dir_all(&dir);
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    dir.join(format!("{}_{}_{}.{}", tag, std::process::id(), nonce, ext))
+    dir.join(format!("{}_{}_{}.{}", tag, process::id(), nonce, ext))
 }
 
 /// Compile a sample to optimised textual IR — what the pass pipeline left, not
@@ -93,8 +98,8 @@ fn optimised_ir(rel: &str) -> String {
         opts,
     )
     .unwrap_or_else(|_| panic!("compiling {rel} to IR"));
-    let ir = std::fs::read_to_string(&out).expect("emitted IR is readable");
-    let _ = std::fs::remove_file(&out);
+    let ir = fs::read_to_string(&out).expect("emitted IR is readable");
+    let _ = fs::remove_file(&out);
     ir
 }
 
@@ -211,7 +216,7 @@ fn exit_with_llc(rel: &str, tag: &str, llc_bytes: i64) -> Option<i32> {
         opts,
     )
     .unwrap_or_else(|_| panic!("compiling {rel} to a binary"));
-    std::process::Command::new(exe.path())
+    Command::new(exe.path())
         .env("AXLE_LLC_BYTES", llc_bytes.to_string())
         .output()
         .expect("the sample binary runs")
@@ -319,7 +324,7 @@ fn exit_at(rel: &str, tag: &str, opt: OptLevel, llc_bytes: i64) -> Option<i32> {
         opts,
     )
     .unwrap_or_else(|_| panic!("compiling {rel} to a binary at {opt:?}"));
-    std::process::Command::new(exe.path())
+    Command::new(exe.path())
         .env("AXLE_LLC_BYTES", llc_bytes.to_string())
         .output()
         .expect("the sample binary runs")

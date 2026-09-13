@@ -6,15 +6,17 @@
 //! module picks this path when an operand is a `String` (or a
 //! `Nullable<String>`).
 
+use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
+use axle_hir::{CmpOp, HirExpr, HirType};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Cond, Value};
+use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
-use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{CmpOp, HirExpr, HirType};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::BasicValueEnum;
-use inkwell::AddressSpace;
 
 /// Content equality for `string == string` / `string != string`.
 /// Calls the pure-Axle `__stringEquals(a, b) : bool` and negates the
@@ -34,13 +36,13 @@ use inkwell::AddressSpace;
 pub(super) fn cmp_strings<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: CmpOp,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let eq = string_equals(cg, l_raw, r_raw)?;
     match op {
         CmpOp::Eq => Ok(eq.into()),
-        CmpOp::NotEq => Ok(cg.ir().not(eq, labels::LL_LNOT)?.into()),
+        CmpOp::NotEq => Ok(cg.ir().cond_not(eq, labels::LL_LNOT)?.into()),
         // Ordering on strings is rejected by sema (`is_ordered`).
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             Err(internal_err(msg::CMP_STRINGS_ORDERED_UNSUPPORTED))
@@ -56,25 +58,19 @@ pub(super) fn cmp_strings<'ctx, 'hir>(
 /// the call behind a present check before reaching here.
 pub(in crate::hir_codegen) fn string_equals<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Cond<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_EQUALS);
-    let bool_ty = cg.context.bool_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let fn_ty = bool_ty.fn_type(
-        &[
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-        ],
-        false,
-    );
-    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
-    Ok(expect_int(
-        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE.to_string())?,
+    let bool_ty = cg.ir().bool_type();
+    let args = CallArgs::new().and(a).and(b);
+    let signature = args.fn_type(bool_ty)?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    Ok(Cond::assume(downcast::expect_int(
+        cg.call_basic_value(site, msg::STRING_EQ_NATIVE_NO_VALUE)?,
         "__stringEquals returns bool",
-    )?)
+    )?))
 }
 
 /// Whether the value handed to [`string_equals_maybe_null`] can be a null
@@ -116,46 +112,35 @@ impl StringNullability {
 /// guarded shape lives once, beside the unguarded call it protects.
 pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
-    other: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
+    other: Value<'ctx>,
     nullability: StringNullability,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<Cond<'ctx>, CodegenError> {
     if nullability == StringNullability::NonNull {
         return string_equals(cg, value, other);
     }
-    let nptr = expect_ptr(value, "nullable string value is a pointer")?;
-    let function = cg
-        .ir()
-        .insert_block()
-        .and_then(|b| b.get_parent())
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
+    let nptr = downcast::expect_ptr(value, "nullable string value is a pointer")?;
     let present = cg.ir().is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
-    let entry = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    let cmp_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ);
-    let merge_bb = cg.ir().append_in(function, labels::LL_NULLABLE_STREQ_MERGE);
-    cg.ir().cond_br(present, cmp_bb, merge_bb)?;
-    cg.ir().position(cmp_bb);
-    let eq = string_equals(cg, nptr.into(), other)?;
-    let cmp_exit = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::NO_ENCLOSING_FUNCTION))?;
-    cg.ir().br(merge_bb)?;
-    cg.ir().position(merge_bb);
-    let bool_ty = cg.context.bool_type();
-    let joined = Diamond::seal(
+    // A null operand is unequal to any string, and the comparison is skipped
+    // rather than run against a null buffer. The region owns both φ
+    // predecessors: the comparison's exit — `string_equals` may branch, so it
+    // is not the block the arm entered — and the block the skip edge leaves,
+    // which has no name at this site.
+    let guard = CondGuard::open(
         &cg.ir(),
-        bool_ty.into(),
-        (Some(bool_ty.const_zero().into()), Some(entry)),
-        (Some(eq.into()), Some(cmp_exit)),
-        labels::LL_NULLABLE_STREQ,
+        present,
+        GuardedEdge::WhenTrue,
+        CondGuardLabels {
+            work: labels::LL_NULLABLE_STREQ,
+            join: labels::LL_NULLABLE_STREQ_MERGE,
+        },
     )?;
-    Ok(expect_int(
-        joined,
-        "guarded string-eq phi joins two i1 values",
+    let eq = string_equals(cg, nptr.into(), other)?;
+    Ok(guard.seal_cond(
+        &cg.ir(),
+        eq,
+        cg.const_bool(false),
+        labels::LL_NULLABLE_STREQ,
     )?)
 }
 
@@ -172,9 +157,9 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     op: CmpOp,
     lhs: &HirExpr,
     rhs: &HirExpr,
-    l_raw: BasicValueEnum<'ctx>,
-    r_raw: BasicValueEnum<'ctx>,
-) -> Result<Option<BasicValueEnum<'ctx>>, CodegenError> {
+    l_raw: Value<'ctx>,
+    r_raw: Value<'ctx>,
+) -> Result<Option<Value<'ctx>>, CodegenError> {
     let is_nullable_string =
         |t: &HirType| matches!(t, HirType::Nullable(inner) if matches!(**inner, HirType::String));
     let (nptr, other) = if is_nullable_string(&lhs.ty) && matches!(rhs.ty, HirType::String) {
@@ -195,7 +180,7 @@ pub(super) fn cmp_string_nullable<'ctx, 'hir>(
     let equal = string_equals_maybe_null(cg, nptr, other, StringNullability::MaybeNull)?;
     let res = match op {
         CmpOp::Eq => equal,
-        _ => cg.ir().not(equal, labels::LL_LNOT)?,
+        _ => cg.ir().cond_not(equal, labels::LL_LNOT)?,
     };
     Ok(Some(res.into()))
 }

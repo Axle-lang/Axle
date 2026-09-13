@@ -1,11 +1,13 @@
 //! Infix operator parsers: binary, assignment, compound assignment,
 //! ternary, cast (`as`), type-check (`is` / `!is`).
 
+use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::operator::compound_to_binary_op;
 use crate::parser::Parser;
-use axle_ast::{Expression, ExpressionKind, Span, UnaryOp};
-use axle_lexer::Token;
 
 impl Parser {
     /// Dispatch infix operator: routes to specific handler based on token kind.

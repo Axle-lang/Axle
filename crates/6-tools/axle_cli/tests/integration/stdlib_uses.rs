@@ -4,9 +4,14 @@
 //! chain (workspace graph → per-crate sema → crate-symbol mangling →
 //! link → run) end to end.
 
-use crate::support::workspace_root;
+use std::{fs, process};
+
+use axle_common::target::TargetFacts;
+
 use axle_cli::pipeline::{run_check_pipeline, EmitKind, PipelineOptions};
-use std::fs;
+use axle_cli::{pipeline, project};
+
+use crate::support::workspace_root;
 
 #[test]
 fn stdlib_use_file() {
@@ -66,7 +71,7 @@ fn workspace_bin_calls_lib_pub_fn_and_runs() {
 
     let base = workspace_root()
         .join("target")
-        .join(format!("it_ws_{}", std::process::id()));
+        .join(format!("it_ws_{}", process::id()));
     let _ = fs::remove_dir_all(&base);
     let lib_src = base.join("mathx").join("src");
     fs::create_dir_all(&lib_src).unwrap();
@@ -94,11 +99,9 @@ fn workspace_bin_calls_lib_pub_fn_and_runs() {
     )
     .unwrap();
 
-    let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
+    let ws = project::load_workspace(&app).expect("load workspace");
     assert_eq!(ws.crates.len(), 2, "lib + bin");
-    let sources =
-        axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
-            .expect("resolve workspace");
+    let sources = project::resolve_workspace(&ws, &TargetFacts::host()).expect("resolve workspace");
     // The output binary must not collide with the `app` crate directory,
     // or the linker cannot open it for writing.
     let exe = base.join(if cfg!(windows) {
@@ -111,7 +114,7 @@ fn workspace_bin_calls_lib_pub_fn_and_runs() {
     // linker, per-thread scratch dirs) and the output path is unique to
     // this test's PID-keyed dir, so no cross-test serialisation is
     // needed even while the sample harnesses fan out concurrently.
-    axle_cli::pipeline::compile_workspace_emit(
+    pipeline::compile_workspace_emit(
         &sources,
         ws.root,
         &exe.to_string_lossy(),
@@ -153,7 +156,7 @@ fn workspace_reads_a_dependency_class_static_field() {
 
     let base = workspace_root()
         .join("target")
-        .join(format!("it_statics_{}", std::process::id()));
+        .join(format!("it_statics_{}", process::id()));
     let _ = fs::remove_dir_all(&base);
     let lib_src = base.join("liba").join("src");
     fs::create_dir_all(&lib_src).unwrap();
@@ -185,12 +188,10 @@ fn workspace_reads_a_dependency_class_static_field() {
         )
         .unwrap();
         fs::write(app_src.join("main.axle"), main).unwrap();
-        let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
-        let sources =
-            axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
-                .ok()?;
+        let ws = project::load_workspace(&app).expect("load workspace");
+        let sources = project::resolve_workspace(&ws, &TargetFacts::host()).ok()?;
         let exe = base.join(format!("{name}_bin"));
-        axle_cli::pipeline::compile_workspace_emit(
+        pipeline::compile_workspace_emit(
             &sources,
             ws.root,
             &exe.to_string_lossy(),
@@ -253,7 +254,7 @@ fn workspace_pub_use_reexports_a_dependency_item() {
 
     let base = workspace_root()
         .join("target")
-        .join(format!("it_reexport_{}", std::process::id()));
+        .join(format!("it_reexport_{}", process::id()));
     let _ = fs::remove_dir_all(&base);
 
     let core_src = base.join("corex").join("src");
@@ -316,17 +317,15 @@ fn main() : i32 { return quadruple(6); }
     )
     .unwrap();
 
-    let ws = axle_cli::project::load_workspace(&app).expect("load workspace");
-    let sources =
-        axle_cli::project::resolve_workspace(&ws, &axle_common::target::TargetFacts::host())
-            .expect("resolve workspace");
+    let ws = project::load_workspace(&app).expect("load workspace");
+    let sources = project::resolve_workspace(&ws, &TargetFacts::host()).expect("resolve workspace");
     let exe = base.join(if cfg!(windows) {
         "reexport_bin.exe"
     } else {
         "reexport_bin"
     });
 
-    axle_cli::pipeline::compile_workspace_emit(
+    pipeline::compile_workspace_emit(
         &sources,
         ws.root,
         &exe.to_string_lossy(),

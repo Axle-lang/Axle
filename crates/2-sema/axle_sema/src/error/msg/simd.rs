@@ -5,9 +5,10 @@
 //! (`hir_builder/expr/dispatch/calls/vector_builtins.rs`) stays a
 //! thin caller — no inline `format!` strings.
 
+use axle_ast::Span;
+
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
-use axle_ast::Span;
 
 impl SemanticError {
     def_error!(

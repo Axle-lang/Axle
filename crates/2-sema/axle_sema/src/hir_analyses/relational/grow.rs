@@ -34,6 +34,7 @@ use axle_hir::{
     ArithOp, BitOp, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
     HirTypeDef, MethodId, TypeId,
 };
+
 use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::cfg::Cfg;

@@ -25,8 +25,9 @@
 //! forwards the entry seed into the loop and reaches the same IR. The slots plus
 //! their refill are the mechanism; the read site alone is a spelling.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/memory/arena_loop_reads_no_thread_local.axle";
 

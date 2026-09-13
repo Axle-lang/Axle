@@ -4,8 +4,9 @@
 //! for LSP JSON-RPC) and hands the stdio pair to
 //! tower-lsp.
 
-use axle_lsp::{logging, AxleLanguageServer};
 use tower_lsp::{LspService, Server};
+
+use axle_lsp::{logging, AxleLanguageServer};
 
 #[tokio::main]
 async fn main() {

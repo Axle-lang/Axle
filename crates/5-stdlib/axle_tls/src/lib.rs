@@ -24,11 +24,11 @@ mod error;
 mod handles;
 mod stream;
 
-pub use error::last_error_into;
-
 use std::ffi::CStr;
 use std::os::raw::c_char;
+use std::slice;
 
+pub use error::last_error_into;
 use error::{clear_error, set_error};
 
 /// Answered by every entry point that cannot do its work. Distinct from a
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn __axle_tls_read(handle: i64, buf: *mut u8, max: i32) ->
         return 0;
     }
     // SAFETY: the caller guarantees `max` writable bytes at `buf`.
-    let out = unsafe { std::slice::from_raw_parts_mut(buf, max as usize) };
+    let out = unsafe { slice::from_raw_parts_mut(buf, max as usize) };
     match handles::with(handle, |s| s.read(out)) {
         Some(Ok(n)) => n as i32,
         Some(Err(e)) => {
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn __axle_tls_write(handle: i64, buf: *const u8, len: i32)
         return 0;
     }
     // SAFETY: the caller guarantees `len` readable bytes at `buf`.
-    let data = unsafe { std::slice::from_raw_parts(buf, len as usize) };
+    let data = unsafe { slice::from_raw_parts(buf, len as usize) };
     match handles::with(handle, |s| s.write(data)) {
         Some(Ok(n)) => n as i32,
         Some(Err(e)) => {
@@ -143,6 +143,6 @@ pub unsafe extern "C" fn __axle_tls_last_error(buf: *mut u8, max: i32) -> i32 {
         return 0;
     }
     // SAFETY: the caller guarantees `max` writable bytes at `buf`.
-    let out = unsafe { std::slice::from_raw_parts_mut(buf, max as usize) };
+    let out = unsafe { slice::from_raw_parts_mut(buf, max as usize) };
     last_error_into(out) as i32
 }

@@ -26,14 +26,18 @@
 //! abort path is laid out off the hot path and every guard site here reads the
 //! same way.
 
+use axle_common::abi;
+
+use axle_codegen_kernel::bounds::{GuardAbort, SplitLabels};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::heap::{self, AllocLabels, AllocRequest};
+use axle_codegen_kernel::ir::{Function, Int, Pointer};
+
 use crate::error::CodegenError;
 use crate::hir_codegen::runtime_call::emit_runtime_guard;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::alloc::{emit_checked_alloc, AllocLabels, AllocRequest, NullAbort};
-use axle_common::abi;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// Abort when the requested element count is negative.
 ///
@@ -42,12 +46,15 @@ use inkwell::IntPredicate;
 /// it underflows the unsigned byte-size product to a huge value.
 pub(super) fn emit_count_guard<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    let zero = count_v.get_type().const_zero();
-    let bad = cg
-        .ir()
-        .int_compare(IntPredicate::SLT, count_v, zero, labels::LL_ARR_SIZE_CMP)?;
+    let zero = count_v.repr().const_zero();
+    let bad = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        count_v,
+        zero,
+        labels::LL_ARR_SIZE_CMP,
+    )?;
     emit_runtime_guard(
         cg,
         bad,
@@ -73,20 +80,15 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// request the machine could not honour.
     pub(in crate::hir_codegen) fn emit_checked_alloc(
         &mut self,
-        allocator: FunctionValue<'ctx>,
-        args: &[BasicMetadataValueEnum<'ctx>],
+        allocator: Function<'ctx>,
+        args: &CallArgs<'ctx>,
         align: u32,
         dereferenceable: Option<u64>,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         let msg_ptr = self.panic_message_ptr(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG)?;
-        let panic_ty = self
-            .context
-            .void_type()
-            .fn_type(&[self.opaque_ptr_type().into()], false);
-        let panic_fn = self.declare_runtime_fn(abi::symbol::PANIC_MSG, panic_ty)?;
-        Ok(emit_checked_alloc(
+        let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
+        Ok(heap::emit_checked_alloc(
             &self.ir(),
-            self.context,
             AllocRequest {
                 allocator,
                 args,
@@ -95,14 +97,16 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             },
             AllocLabels {
                 call: labels::LL_MALLOC_ARR,
-                is_null: labels::LL_ARR_ALLOC_NULL,
-                panic_block: labels::LL_ARR_ALLOC_NULL_PANIC,
-                ok_block: labels::LL_ARR_ALLOC_NULL_OK,
+                compare: labels::LL_ARR_ALLOC_NULL,
+                split: SplitLabels {
+                    abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
+                    ok_block: labels::LL_ARR_ALLOC_NULL_OK,
+                },
                 abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
             },
-            NullAbort {
+            GuardAbort {
                 panic_fn,
-                args: &[msg_ptr.into()],
+                args: &CallArgs::new().and(msg_ptr),
             },
         )?)
     }

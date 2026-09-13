@@ -11,9 +11,10 @@
 //! Codegen lowers via `icmp slt v, 0` + bitcast to `i<lanes>` + zext
 //! to `i32` — see `axle_codegen::hir_codegen::vector_builtins::mask`.
 
-use super::{LowerCtx, SemanticError};
 use axle_diagnostics::Span;
 use axle_hir::{VectorOp, VectorShape};
+
+use super::{LowerCtx, SemanticError};
 
 /// Widest lane count `movemask` can represent: one bit per lane packed
 /// into the result `i32`. A vector with more lanes has no valid mask.
@@ -53,10 +54,11 @@ pub(super) fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span:
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
-    use crate::{analyze_with_opts, AnalyzeOptions};
     use axle_lexer::tokenize;
     use axle_parser::parse;
+
+    use crate::error::ErrorCode;
+    use crate::{analyze_with_opts, AnalyzeOptions};
 
     /// `v.movemask()` on a float-lane vector must be rejected: codegen
     /// has no float-lane MSB pack, so sema stops it with the

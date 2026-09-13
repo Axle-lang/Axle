@@ -82,13 +82,13 @@ mod tests;
 use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::Reason;
 use axle_hir::{
-    ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
-    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirIndexExpr, HirLenSource,
-    HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
-    NodeIdAllocator, ScalarSignedness,
+    visitor, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
+    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr,
+    HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
+    NodeIdAllocator, Reason, ScalarSignedness,
 };
+
 use recognise::Gather;
 
 /// Insert a lookahead prefetch ahead of every recognised gather.
@@ -121,17 +121,17 @@ impl HirVisitMut for Prefetcher<'_> {
         if let HirStmtKind::ForOf(fo) = &mut stmt.kind {
             let anchor = fo.iterable.id;
             match fo.pattern {
-                axle_hir::HirForPattern::Identifier(induction) => {
+                HirForPattern::Identifier(induction) => {
                     self.hint_loop(&mut fo.body, induction, anchor);
                 }
                 // Every question below is asked *of* an induction variable, so
                 // a destructuring loop is refused before any of them.
-                axle_hir::HirForPattern::Destructure(_) => {
+                HirForPattern::Destructure(_) => {
                     verdict(anchor, Outcome::Declined(Blocker::LoopNamesNoInduction));
                 }
             }
         }
-        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        visitor::walk_hir_stmt_mut(self, stmt);
     }
 }
 

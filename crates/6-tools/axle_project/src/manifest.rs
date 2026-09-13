@@ -31,9 +31,12 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+
+use crate::layout;
 
 /// The manifest file name expected at a project's root.
 pub const MANIFEST_FILE: &str = "axle.toml";
@@ -269,7 +272,7 @@ impl Manifest {
     /// Read and parse `<project_dir>/axle.toml`.
     pub fn load(project_dir: &Path) -> Result<Manifest, String> {
         let path = project_dir.join(MANIFEST_FILE);
-        let text = std::fs::read_to_string(&path)
+        let text = fs::read_to_string(&path)
             .map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
         toml::from_str(&text).map_err(|e| format!("{}: {}", path.display(), e))
     }
@@ -281,9 +284,9 @@ impl Manifest {
         if let Some(kind) = self.package.kind {
             return kind;
         }
-        let src = project_dir.join(crate::layout::SRC_DIR);
-        let has_main = src.join(crate::layout::ENTRY_FILE).is_file();
-        let has_lib = src.join(crate::layout::LIB_ENTRY_FILE).is_file();
+        let src = project_dir.join(layout::SRC_DIR);
+        let has_main = src.join(layout::ENTRY_FILE).is_file();
+        let has_lib = src.join(layout::LIB_ENTRY_FILE).is_file();
         if has_lib && !has_main {
             CrateKind::Lib
         } else {
@@ -299,10 +302,10 @@ impl Manifest {
             return project_dir.join(rel);
         }
         let default = match self.crate_kind(project_dir) {
-            CrateKind::Lib => crate::layout::LIB_ENTRY_FILE,
-            CrateKind::Bin => crate::layout::ENTRY_FILE,
+            CrateKind::Lib => layout::LIB_ENTRY_FILE,
+            CrateKind::Bin => layout::ENTRY_FILE,
         };
-        project_dir.join(crate::layout::SRC_DIR).join(default)
+        project_dir.join(layout::SRC_DIR).join(default)
     }
 
     /// Each dependency as `(name, src-root)`, where the source root is
@@ -313,10 +316,7 @@ impl Manifest {
         for (name, dep) in &self.dependencies {
             match dep {
                 Dependency::Path { path, .. } => {
-                    out.push((
-                        name.clone(),
-                        project_dir.join(path).join(crate::layout::SRC_DIR),
-                    ));
+                    out.push((name.clone(), project_dir.join(path).join(layout::SRC_DIR)));
                 }
             }
         }

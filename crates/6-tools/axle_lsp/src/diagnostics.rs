@@ -6,15 +6,20 @@
 //! the buffer end) fall back to a zero-length range at the document
 //! origin — better than dropping the diagnostic.
 
-use crate::analysis::AnalysisReport;
-use axle_diagnostics::source::LspRange;
-use axle_diagnostics::{SourceId, Span};
-use axle_parser::ParseError;
-use axle_sema::{SemanticError, SemanticErrorData};
 use tower_lsp::lsp_types::{
     CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, DiagnosticTag,
     Location, NumberOrString, Position, Range, Url,
 };
+
+use axle_diagnostics::source::LspRange;
+use axle_diagnostics::{SourceId, Span};
+
+use axle_parser::ParseError;
+use axle_sema::{SemanticError, SemanticErrorData};
+
+use crate::analysis::AnalysisReport;
+use crate::conversions;
+use crate::lints::{self, Lint};
 
 const AXLE_SOURCE: &str = "axle";
 
@@ -50,7 +55,7 @@ fn related_from_labels(
     let items: Vec<_> = labels
         .iter()
         .filter_map(|(span, message)| {
-            let uri = crate::conversions::uri_for_source(&report.source_map, span.source())?;
+            let uri = conversions::uri_for_source(&report.source_map, span.source())?;
             Some(DiagnosticRelatedInformation {
                 location: Location {
                     uri,
@@ -103,14 +108,14 @@ pub fn collect_for_source(report: &AnalysisReport, source: SourceId) -> Vec<Diag
     // Editor lints (unused / prefer-const) — only when sema succeeded, so
     // the usage walk runs on a well-formed HIR.
     if let Some(analysis) = &report.analysis {
-        for lint in crate::lints::collect(&analysis.hir, source) {
+        for lint in lints::collect(&analysis.hir, source) {
             out.push(lint_to_diagnostic(&lint, report));
         }
     }
     out
 }
 
-fn lint_to_diagnostic(lint: &crate::lints::Lint, report: &AnalysisReport) -> Diagnostic {
+fn lint_to_diagnostic(lint: &Lint, report: &AnalysisReport) -> Diagnostic {
     Diagnostic {
         range: range_of(&lint.span, report),
         severity: Some(lint.severity),

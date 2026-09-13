@@ -4,23 +4,29 @@
 
 mod finish;
 
+use std::iter;
+
 pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    primitive_methods, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType, TypeId,
+    primitive_methods, HirArraySegment, HirCallTarget, HirExpr, HirExprKind, HirFieldExpr, HirType,
+    HirTypeDef, TypeId,
 };
 
+use super::{named_args, trait_dispatch, trait_fallback};
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, resolve_overload};
 use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
 use crate::hir_builder::expr::dispatch::calls::{
     lambda_args, primitives, task_methods, vector_builtins,
 };
+use crate::hir_builder::expr::mem::array_concat;
+use crate::hir_builder::expr::{access, convert_expression};
+use crate::hir_builder::null_scope;
 
 /// Lower `obj.method(args)` (or static-style `ClassName.method(args)`)
 /// into a `HirExprKind::Call`, resolving the overload and stamping the
@@ -77,7 +83,7 @@ pub(crate) fn method_call(
     // type — inside the else-branch the value is proven non-null — so the
     // safe form passes here without an exemption to carry.
     if matches!(receiver.ty, HirType::Nullable(_))
-        && !crate::hir_builder::null_scope::receiver_is_proven_non_null(&receiver, ctx)
+        && !null_scope::receiver_is_proven_non_null(&receiver, ctx)
     {
         let pretty = ctx.pretty_type(&receiver.ty);
         ctx.err(SemanticError::method_on_nullable_receiver(
@@ -93,15 +99,15 @@ pub(crate) fn method_call(
     // concat lowering. Sits before the primitive / class paths so an
     // array's `.concat` never falls through to `method_not_found`.
     if method == "concat"
-        && crate::hir_builder::expr::mem::array_concat::array_source_elem(&receiver.ty).is_some()
+        && array_concat::array_source_elem(&receiver.ty).is_some()
         && args.len() == 1
     {
         let other = convert_expression(ctx, &args[0]);
-        return crate::hir_builder::expr::mem::array_concat::build_array_concat(
+        return array_concat::build_array_concat(
             ctx,
             vec![
-                axle_hir::HirArraySegment::Spread(receiver),
-                axle_hir::HirArraySegment::Spread(other),
+                HirArraySegment::Spread(receiver),
+                HirArraySegment::Spread(other),
             ],
             span,
         );
@@ -152,7 +158,7 @@ pub(crate) fn method_call(
         // call to the lowered impl-Self function. Checked before the
         // built-in primitive table so a user-declared trait method wins.
         if let Some(call) =
-            super::trait_fallback::try_impl_self_method(ctx, &prim_recv, method, &extra, span)
+            trait_fallback::try_impl_self_method(ctx, &prim_recv, method, &extra, span)
         {
             return call;
         }
@@ -179,7 +185,7 @@ pub(crate) fn method_call(
     // contract so the template type-checks (a concrete instantiation later
     // dispatches to the type argument's method).
     if let HirType::TypeParam(idx) = receiver.ty {
-        if let Some(call) = super::trait_fallback::try_bound_param_method(
+        if let Some(call) = trait_fallback::try_bound_param_method(
             ctx,
             idx as usize,
             &receiver,
@@ -204,9 +210,9 @@ pub(crate) fn method_call(
         // would panic).
         if matches!(
             ctx.program.types.get(iface_id.0 as usize).map(|(_, d)| d),
-            Some(axle_hir::HirTypeDef::Trait { .. })
+            Some(HirTypeDef::Trait { .. })
         ) {
-            return super::trait_dispatch::trait_method_call(
+            return trait_dispatch::trait_method_call(
                 ctx,
                 receiver,
                 iface_id,
@@ -231,7 +237,7 @@ pub(crate) fn method_call(
     // resolution has named the callee. Every earlier branch of this function
     // returns without splitting, so a label written on one of those forms
     // keeps its wrapper and is refused (E0745) rather than ignored.
-    let named = super::named_args::split(args);
+    let named = named_args::split(args);
     let (args, labels) = match &named {
         Some((values, labels)) => (values.as_slice(), labels.as_slice()),
         None => (args, &[][..]),
@@ -285,9 +291,8 @@ pub(crate) fn method_call(
             // grafted onto the class (the class omitted a defaulted method).
             // The grafted free function expects `[receiver, ...user args]`.
             let recv_ty_for_err = receiver.ty.clone();
-            let prelim_args: Vec<HirExpr> =
-                std::iter::once(receiver).chain(user_hir_args).collect();
-            if let Some(call) = super::trait_fallback::try_trait_default_method(
+            let prelim_args: Vec<HirExpr> = iter::once(receiver).chain(user_hir_args).collect();
+            if let Some(call) = trait_fallback::try_trait_default_method(
                 ctx,
                 receiver_class_id,
                 method,
@@ -323,7 +328,7 @@ fn fn_field_call(
     span: Span,
 ) -> Option<HirExpr> {
     let id = class_id?;
-    let (index, field_ty) = crate::hir_builder::expr::access::lookup_field(ctx, id, field, span)?;
+    let (index, field_ty) = access::lookup_field(ctx, id, field, span)?;
     let HirType::Function(sig) = field_ty.clone() else {
         return None;
     };

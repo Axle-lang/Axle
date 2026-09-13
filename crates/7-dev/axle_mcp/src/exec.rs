@@ -8,16 +8,21 @@
 //!
 //! Entry: `run(unit, opt, args)`.
 
-use crate::compile::{codegen_fail, make_compiler, Unit};
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use crate::sandbox;
-use axle_codegen::OptLevel;
-use serde_json::{json, Value};
+use std::env::consts;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use std::{fs, path, process, thread};
+
+use serde_json::{json, Value};
+
+use axle_codegen::OptLevel;
+
+use crate::compile::{codegen_fail, make_compiler, Unit};
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
+use crate::sandbox;
 
 /// Captured stream cap (bytes) — output beyond this is dropped + flagged.
 const MAX_OUTPUT: usize = 256 * 1024;
@@ -60,16 +65,16 @@ fn drain_capped<R: Read>(mut reader: R) -> (String, bool) {
 /// `stdin`.
 pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
     let dir = sandbox::base_dir().join("run");
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+    if let Err(e) = fs::create_dir_all(&dir) {
         return Envelope::new(Verdict::Broken, format!("sandbox unavailable: {e}"))
             .with_error(ErrorInfo::toolchain("E_SANDBOX_IO", format!("{e}")));
     }
     let nonce = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
     let exe = dir.join(format!(
         "axle_run_{}_{}{}",
-        std::process::id(),
+        process::id(),
         nonce,
-        std::env::consts::EXE_SUFFIX
+        consts::EXE_SUFFIX
     ));
 
     if let Err(errors) = make_compiler("mcp_run", opt)
@@ -81,13 +86,13 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
 
     let outcome = spawn_and_capture(&exe, args);
     // Best-effort cleanup: the sandbox is disposable anyway.
-    let _ = std::fs::remove_file(&exe);
+    let _ = fs::remove_file(&exe);
     outcome
 }
 
 /// Spawn the built binary, drain its output on threads, and enforce the
 /// timeout by killing a child that outlives the deadline.
-fn spawn_and_capture(exe: &std::path::Path, args: &Value) -> Envelope {
+fn spawn_and_capture(exe: &path::Path, args: &Value) -> Envelope {
     let timeout_ms = args
         .get("timeout_ms")
         .and_then(Value::as_u64)
@@ -131,11 +136,11 @@ fn spawn_and_capture(exe: &std::path::Path, args: &Value) -> Envelope {
     let out_handle = child
         .stdout
         .take()
-        .map(|s| std::thread::spawn(move || drain_capped(s)));
+        .map(|s| thread::spawn(move || drain_capped(s)));
     let err_handle = child
         .stderr
         .take()
-        .map(|s| std::thread::spawn(move || drain_capped(s)));
+        .map(|s| thread::spawn(move || drain_capped(s)));
 
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let mut timed_out = false;
@@ -153,7 +158,7 @@ fn spawn_and_capture(exe: &std::path::Path, args: &Value) -> Envelope {
                     timed_out = true;
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(POLL_MS));
+                thread::sleep(Duration::from_millis(POLL_MS));
             }
             Err(_) => break,
         }

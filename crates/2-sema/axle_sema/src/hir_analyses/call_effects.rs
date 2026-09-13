@@ -18,10 +18,11 @@
 //! `Call` carries its final `effect`.
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition,
+    builtins, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, TailPosition,
 };
 
 /// Stamp `effect.tail_position` and `effect.preserves_caller_locals` on
@@ -29,8 +30,8 @@ use axle_hir::{
 pub(crate) fn run(program: &mut HirProgram) {
     // Detach both read-only sets so the visitor can hold them as context
     // while mutating `program.functions` through `&mut self`.
-    let sites = std::mem::take(&mut program.tail_call_sites);
-    let may_throw = std::mem::take(&mut program.may_throw);
+    let sites = mem::take(&mut program.tail_call_sites);
+    let may_throw = mem::take(&mut program.may_throw);
     let mut pass = CallEffectPass {
         tail_sites: &sites,
         may_throw: &may_throw,
@@ -96,7 +97,7 @@ fn preserves_caller_locals(
         // the `Builtin` spelling: the `BUILTINS` table is append-only, so a
         // future builtin that writes caller memory must not be silently
         // classed as preserving it (a stale-cache miscompile).
-        HirCallTarget::Builtin(id) => !axle_hir::builtins::builtin_writes_caller_memory(*id),
+        HirCallTarget::Builtin(id) => !builtins::builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => !op.has_side_effect(),
         _ => false,
     }
@@ -104,12 +105,13 @@ fn preserves_caller_locals(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         CallEffect, HirCallExpr, HirType, LocalId, MethodId, TypeId, VectorElem, VectorOp,
         VectorShape,
     };
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

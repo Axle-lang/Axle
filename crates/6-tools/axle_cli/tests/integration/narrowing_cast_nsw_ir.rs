@@ -17,8 +17,9 @@
 //! behaviour, since LLVM takes it as a promise and poisons the value when the
 //! promise is false.
 
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/narrowing_cast_keeps_its_value.axle";
 

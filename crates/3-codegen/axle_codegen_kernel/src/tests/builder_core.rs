@@ -2,17 +2,18 @@
 //! path, in every build profile (none of these guards is a
 //! `debug_assert!`, so each is testable as a returned error).
 
+use axle_common::IntBits;
+
 use super::i64_fn_fixture;
 use crate::builder::{expect_float, expect_int, expect_ptr, expect_struct, expect_vector};
-use crate::{FnBuilder, IrError};
-use inkwell::context::Context;
-use inkwell::AddressSpace;
+use crate::ir::{Context, Instruction, IrError, Value};
+use crate::types::{array_type_of, FloatBits, Packing};
 
 #[test]
 fn append_without_a_positioned_function_is_a_shape_error() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let builder = ctx.open_builder();
+    let fb = builder.ir();
     // No insert block → no enclosing function → Shape error, not a panic.
     assert!(matches!(fb.append("x"), Err(IrError::Shape { .. })));
     assert!(matches!(fb.current_function(), Err(IrError::Shape { .. })));
@@ -20,62 +21,59 @@ fn append_without_a_positioned_function_is_a_shape_error() {
 
 #[test]
 fn append_in_reaches_an_explicit_function_without_positioning() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let fresh = ctx.create_builder();
+    let fresh = ctx.open_builder();
     // `fresh` has no insert block, but the explicit-function form needs
     // none.
-    let fb = FnBuilder::new(&ctx, &fresh);
+    let fb = fresh.ir();
     let bb = fb.append_in(f, "extra");
-    assert_eq!(bb.get_parent(), Some(f));
+    assert_eq!(bb.parent(), Some(f));
     // Terminate both blocks so the module stays valid.
-    let positioned = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+    let positioned = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
     positioned.br(bb).unwrap();
     positioned.position(bb);
-    positioned.ret(Some(&i64t.const_zero())).unwrap();
+    positioned.ret(Some(i64t.const_zero().into())).unwrap();
     assert_valid!(module);
 }
 
 #[test]
 fn phi_with_zero_incomings_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     // A zero-incoming φ is invalid IR. The guard must be a typed Shape error
     // in EVERY build profile — a debug_assert! would compile out in release
     // and ship the invalid φ. (This test is only writable because the guard
     // returns instead of panicking.)
-    assert!(matches!(
-        fb.phi(i64t.into(), &[], "p"),
-        Err(IrError::Shape { .. })
-    ));
+    assert!(matches!(fb.phi(i64t, &[], "p"), Err(IrError::Shape { .. })));
 }
 
 #[test]
 fn phi_with_mismatched_incoming_type_is_a_shape_error() {
-    let ctx = Context::create();
-    let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let f64t = ctx.f64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let entry = f.get_first_basic_block().unwrap();
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let f64t = ctx.types().float(FloatBits::B64);
+    let fb = builder.ir();
+    let entry = fb.insert_block().unwrap();
     // An f64 incoming on an i64 φ is invalid IR only verify() would catch.
     assert!(matches!(
-        fb.phi(i64t.into(), &[(f64t.const_zero().into(), entry)], "p"),
+        fb.phi(i64t, &[(f64t.const_zero().into(), entry)], "p"),
         Err(IrError::Shape { .. })
     ));
 }
 
 #[test]
 fn terminator_ops_on_a_terminated_block_are_shape_errors() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
     let other = fb.append("other").unwrap();
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     // The block now has a terminator: a second one would be invalid IR,
     // refused as a typed error in every build profile.
     assert!(matches!(fb.br(other), Err(IrError::Shape { .. })));
@@ -85,7 +83,7 @@ fn terminator_ops_on_a_terminated_block_are_shape_errors() {
         Err(IrError::Shape { .. })
     ));
     assert!(matches!(
-        fb.ret(Some(&i64t.const_zero())),
+        fb.ret(Some(i64t.const_zero().into())),
         Err(IrError::Shape { .. })
     ));
     assert!(matches!(fb.unreachable(), Err(IrError::Shape { .. })));
@@ -98,44 +96,44 @@ fn terminator_ops_on_a_terminated_block_are_shape_errors() {
 
 #[test]
 fn is_terminated_flips_after_a_terminator() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     assert!(!fb.is_terminated(), "fresh block has no terminator");
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     assert!(fb.is_terminated(), "block is terminated after ret");
 }
 
 #[test]
 fn is_terminated_is_false_without_a_positioned_block() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let builder = ctx.open_builder();
+    let fb = builder.ir();
     assert!(!fb.is_terminated());
 }
 
 #[test]
-fn struct_gep_out_of_range_is_a_shape_error() {
-    let ctx = Context::create();
+fn struct_gep_out_of_range_is_refused() {
+    let ctx = Context::new();
     let (_module, builder, _f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
-    let st = ctx.struct_type(&[i64t.into()], false);
+    let st = ctx.types().struct_of(&[i64t.into()], Packing::Padded);
     let ptr = fb.alloca(st, "s").unwrap();
-    // Field 5 on a 1-field struct → out of range → Shape error, not a panic.
+    // Field 5 on a 1-field struct → out of range → refused, not a panic.
     assert!(matches!(
         fb.struct_gep(st, ptr, 5, "oob"),
-        Err(IrError::Shape { .. })
+        Err(IrError::IllegalArgument { .. })
     ));
-    // A non-struct pointee is the other structural misuse, and must not be
-    // mislabelled as an out-of-range index.
+    // A non-struct pointee is the other misuse, and must not be mislabelled
+    // as an out-of-range index.
     assert!(matches!(
         fb.struct_gep(i64t, ptr, 0, "notstruct"),
-        Err(IrError::Shape {
-            invariant: "struct_gep pointee is not a struct",
+        Err(IrError::IllegalArgument {
+            what: "struct_gep: the pointee is not a struct",
             ..
         })
     ));
@@ -144,33 +142,38 @@ fn struct_gep_out_of_range_is_a_shape_error() {
 }
 
 #[test]
-fn zero_of_covers_every_basic_type_variant() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64t = ctx.i64_type();
+fn zero_of_answers_the_kind_of_every_type_a_caller_can_name() {
+    let ctx = Context::new();
+    let builder = ctx.open_builder();
+    let fb = builder.ir();
+    let i64t = ctx.types().int(IntBits::B64);
 
-    assert!(fb.zero_of(i64t.into()).is_int_value());
-    assert!(fb.zero_of(ctx.f64_type().into()).is_float_value());
+    assert!(fb.zero_of(i64t).as_int().is_some());
     assert!(fb
-        .zero_of(ctx.ptr_type(AddressSpace::default()).into())
-        .is_pointer_value());
-    assert!(fb.zero_of(i64t.array_type(3).into()).is_array_value());
+        .zero_of(ctx.types().float(FloatBits::B64))
+        .as_float()
+        .is_some());
+    assert!(fb.zero_of(ctx.types().pointer()).as_pointer().is_some());
     assert!(fb
-        .zero_of(ctx.struct_type(&[i64t.into()], false).into())
-        .is_struct_value());
-    assert!(fb.zero_of(i64t.vec_type(4).into()).is_vector_value());
+        .zero_of(array_type_of(i64t, 3).unwrap())
+        .as_array()
+        .is_some());
     assert!(fb
-        .zero_of(i64t.scalable_vec_type(4).into())
-        .is_scalable_vector_value());
+        .zero_of(ctx.types().struct_of(&[i64t.into()], Packing::Padded))
+        .as_struct()
+        .is_some());
+    assert!(fb
+        .zero_of(ctx.types().vector(i64t, 4).unwrap())
+        .as_vector()
+        .is_some());
 }
 
 #[test]
 fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     let body = fb.append("body").unwrap();
     fb.br(body).unwrap();
@@ -182,9 +185,9 @@ fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
     // the caller stands would re-allocate once per loop iteration and overflow
     // the stack, and only an entry alloca is promoted by mem2reg. Nothing about
     // that shows up as invalid IR, so the placement needs its own assertion.
-    let entry = f.get_first_basic_block().unwrap();
+    let entry = fb.entry_block(f).unwrap();
     assert_eq!(
-        slot.as_instruction().and_then(|i| i.get_parent()),
+        slot.instruction().and_then(Instruction::block),
         Some(entry),
         "the alloca must land in the entry block, not where the caller stood"
     );
@@ -195,52 +198,48 @@ fn test_alloca_in_entry_from_a_later_block_still_lands_in_entry() {
     );
 
     fb.store(slot, i64t.const_zero()).unwrap();
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     assert_valid!(module);
 }
 
 #[test]
 fn test_alloca_in_entry_inserts_before_the_existing_entry_code() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, f) = i64_fn_fixture(&ctx);
-    let i64t = ctx.i64_type();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
 
     // Entry already carries an instruction, so this takes the
     // `position_before(first)` arm rather than the empty-entry arm.
-    let p = f.get_nth_param(0).unwrap().into_int_value();
+    let p = f.param(0).and_then(Value::as_int).unwrap();
     let sum = fb.int_add(p, p, "sum").unwrap();
     let slot = fb.alloca_in_entry(i64t, "slot").unwrap();
 
-    let first = f
-        .get_first_basic_block()
-        .unwrap()
-        .get_first_instruction()
-        .unwrap();
+    let first = fb.entry_block(f).unwrap().first_instruction().unwrap();
     assert_eq!(
         Some(first),
-        slot.as_instruction(),
+        slot.instruction(),
         "the alloca must be hoisted above the entry's existing code: an alloca \
          sitting after a branch would not be in the entry block at all"
     );
 
     fb.store(slot, sum).unwrap();
-    fb.ret(Some(&i64t.const_zero())).unwrap();
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
     assert_valid!(module);
 }
 
 #[test]
 fn test_alloca_in_entry_without_a_positioned_block_refuses_the_call() {
-    let ctx = Context::create();
-    let builder = ctx.create_builder();
-    let fb = FnBuilder::new(&ctx, &builder);
+    let ctx = Context::new();
+    let builder = ctx.open_builder();
+    let fb = builder.ir();
 
     // No insert block means no function to find an entry in. It is refused as
     // an *illegal argument* rather than a shape violation: nothing was
     // assembled, the call itself was wrong, and the distinction is what tells a
     // reader to look at the caller instead of at the emitted module.
     assert!(matches!(
-        fb.alloca_in_entry(ctx.i64_type(), "s"),
+        fb.alloca_in_entry(ctx.types().int(IntBits::B64), "s"),
         Err(IrError::IllegalArgument {
             what: "alloca_in_entry: no block is positioned",
             ..
@@ -250,25 +249,29 @@ fn test_alloca_in_entry_without_a_positioned_block_refuses_the_call() {
 
 #[test]
 fn downcasts_return_the_typed_value_on_a_kind_match() {
-    let ctx = Context::create();
-    let i64t = ctx.i64_type();
-    let f64t = ctx.f64_type();
-    let ptr = ctx.ptr_type(AddressSpace::default());
-    let st = ctx.struct_type(&[i64t.into()], false);
+    let ctx = Context::new();
+    let i64t = ctx.types().int(IntBits::B64);
+    let f64t = ctx.types().float(FloatBits::B64);
+    let ptr = ctx.types().pointer();
+    let st = ctx.types().struct_of(&[i64t.into()], Packing::Padded);
 
     assert!(expect_int(i64t.const_zero().into(), "int").is_ok());
     assert!(expect_float(f64t.const_zero().into(), "float").is_ok());
     assert!(expect_ptr(ptr.const_null().into(), "ptr").is_ok());
     assert!(expect_struct(st.const_zero().into(), "struct").is_ok());
-    assert!(expect_vector(i64t.vec_type(4).const_zero().into(), "vec").is_ok());
+    assert!(expect_vector(
+        ctx.types().vector(i64t, 4).unwrap().const_zero().into(),
+        "vec"
+    )
+    .is_ok());
 }
 
 #[test]
 fn downcasts_surface_a_kind_mismatch_as_the_named_invariant() {
-    let ctx = Context::create();
-    let i64t = ctx.i64_type();
+    let ctx = Context::new();
+    let i64t = ctx.types().int(IntBits::B64);
     let int = i64t.const_zero().into();
-    let float = ctx.f64_type().const_zero().into();
+    let float = ctx.types().float(FloatBits::B64).const_zero().into();
 
     // The Shape payload is the caller's invariant, so the diagnostic
     // names the violated expectation instead of aborting the process.

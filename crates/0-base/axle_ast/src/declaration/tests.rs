@@ -1,7 +1,8 @@
+use axle_diagnostics::Span;
+
 use super::*;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 #[test]
 fn test_declaration_creation() {
@@ -11,6 +12,7 @@ fn test_declaration_creation() {
         name: "foo".to_string(),
         params: vec![],
         return_type: AxleType::Void,
+        return_clause_written: true,
         body: Block::empty(Span::new(0, 0)),
         throws: vec![],
         is_synchronized: false,
@@ -82,6 +84,7 @@ fn test_function_decl() {
             },
         ],
         return_type: AxleType::I32,
+        return_clause_written: true,
         body: Block::empty(Span::new(0, 0)),
         throws: vec![],
         is_synchronized: false,

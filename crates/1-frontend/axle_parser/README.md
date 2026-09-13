@@ -1,49 +1,35 @@
 # axle_parser
 
-**Layer L2** — `Vec<SpannedToken>` → `axle_ast::Program`.
+`Vec<SpannedToken>` → [`axle_ast::Program`](../../0-base/axle_ast/). Recursive
+descent, with a Pratt table for expression precedence.
 
-Recursive-descent parser with Pratt-style precedence for expressions. Pure, no I/O.
+## What is here
 
-## Public surface
+`parser/` holds the cursor: lookahead, and the recovery primitives every other
+module leans on. Around it, one directory per syntactic family — `declarations/`
+(functions, classes, traits, enums, structs, imports), `statements/`,
+`expressions/` (the Pratt parser), plus `patterns.rs` for match arms and
+`types/` for the surface type syntax, ownership qualifiers included.
 
-```rust
-pub fn parse(tokens: Vec<SpannedToken>) -> Result<Program, Vec<ParseError>>;
+`operator.rs` is the precedence and associativity table, in one place because
+precedence written per call site is precedence that disagrees with itself.
+`error.rs` and `messages.rs` split the error's *shape* from its *wording*, so a
+message is edited once (CONV-008).
 
-pub struct Parser { /* cursor + recovery state — instantiable for streaming use */ }
-impl Parser {
-    pub fn parse_program(&mut self) -> Result<Program, ParseError>;
-}
+## What it refuses to do
 
-pub enum ParseError { /* UnexpectedToken / UnterminatedBlock / InvalidPattern / ... — each with a span */ }
-```
-
-## Module map
-
-| Dir / file              | Role                                                                                 |
-|-------------------------|--------------------------------------------------------------------------------------|
-| `parser/`               | Cursor + lookahead + recovery primitives                                             |
-| `declarations/`         | `fn`, `class`, `trait`, `enum`, `struct`, `import`, top-level decls              |
-| `declarations/structs/` | Struct / class field & method parsing                                                |
-| `statements/`           | `let`, `if`, `while`, `for`, `return`, `throw`, `try/catch`, `synchronized`          |
-| `expressions/`          | Pratt parser (binary, unary, call, index, member, lambda, ternary)                   |
-| `patterns.rs`           | Match patterns (literal, identifier, wildcard, destructuring)                        |
-| `types.rs`              | Type expressions (`own<T>`, `shared<T>`, `mut<T>`, generics, arrays, function types) |
-| `operator.rs`           | Operator precedence + associativity table                                            |
-| `error.rs`              | `ParseError` variants + builders                                                     |
-| `messages.rs`           | Centralized error message strings                                                    |
+**No semantic validation.** Name resolution, type checking and ownership are
+[`axle_sema`](../../2-sema/axle_sema/)'s, and a parser that starts answering
+them is a parser that has to be re-run when an answer changes. What comes out
+here is the shape that was written, right or wrong.
 
 ## Invariants
 
-- Every AST node carries a `Span` (from the spanning tokens)
-- Error recovery: on a syntax error, sync to next `;` / `}` / decl keyword and continue parsing — accumulate up to N
-  errors before bailing
-- No semantic validation — type / name / ownership checks belong to `axle_sema`
-- No panics on malformed input
-
-## Dependencies
-
-L1: `axle_ast` (which re-exports `axle_common::NodeId` + `axle_diagnostics::Span`). L2: `axle_lexer`. No direct external
-deps.
+- Every AST node carries a span, taken from the tokens it spans.
+- **Recovery, not surrender.** On a syntax error the cursor syncs to the next
+  `;`, `}` or declaration keyword and keeps going, accumulating errors — one
+  typo should not hide the twenty real problems below it.
+- No panic on malformed input.
 
 ## Tests
 
@@ -51,10 +37,12 @@ deps.
 cargo test -p axle_parser
 ```
 
-Integration tests under `tests/` (`parser_integration.rs`, `samples.rs`, `use_decl.rs`) assert AST shape over fixtures; `fuzz_smoke.rs` runs a deterministic random-bytes loop through `tokenize` + `parse_program` on every run (the stable-side complement to the `axle_fuzz` libfuzzer targets).
+The integration tests assert AST shape over fixtures. `fuzz_smoke.rs` is the
+one to know about: it runs a deterministic random-bytes loop through `tokenize`
+and `parse_program` on *every* run, which is the stable-toolchain complement to
+the libfuzzer targets in [`axle_fuzz`](../../axle_fuzz/) — a panic on garbage
+input fails an ordinary PR instead of waiting for a nightly fuzz job.
 
 ## See also
 
-- `.claude/docs/overview/pipeline.md`
-- `crates/0-base/axle_ast/` — output node definitions
-- `crates/2-sema/axle_sema/` — consumer of the AST
+- [`.claude/docs/overview/pipeline.md`](../../../.claude/docs/overview/pipeline.md) — where the parser sits

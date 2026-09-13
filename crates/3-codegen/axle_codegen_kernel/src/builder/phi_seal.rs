@@ -8,7 +8,7 @@
 //! violated and only LLVM's `verify()` catches it today.
 //!
 //! `PhiSeal` makes it structural: [`PhiSeal::seal`] consumes the state and
-//! refuses a zero-incoming φ with [`IrError::Shape`], so a caller cannot
+//! refuses a zero-incoming φ with [`IrError::Shape`](crate::ir::IrError::Shape), so a caller cannot
 //! extract the joined value without sealing it. Names only inkwell types (R-09).
 //!
 //! "Cannot" is load-bearing and needs the `#[must_use]` below to be true. The
@@ -19,11 +19,11 @@
 //! is what closes it, and `unused_must_use` is denied workspace-wide so the
 //! hole is a build failure rather than a warning in a wall of output.
 
-use inkwell::basic_block::BasicBlock;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValue, BasicValueEnum, PhiValue};
 
-use super::{IrError, IrResult, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
+use super::sealed::Wraps;
+use super::{Block, IrError, IrResult, Value, PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH};
 
 /// A φ node under construction: [`add_incoming`](Self::add_incoming) the
 /// predecessor edges, then [`seal`](Self::seal) to read the joined value
@@ -40,7 +40,7 @@ pub struct PhiSeal<'ctx> {
     /// edge from an already-seen predecessor can be compared against the
     /// first: same value is legal, a different one is not. A handful of
     /// entries per φ, so the linear scan costs less than a set would.
-    edges: Vec<(BasicBlock<'ctx>, BasicValueEnum<'ctx>)>,
+    edges: Vec<(Block<'ctx>, BasicValueEnum<'ctx>)>,
     /// The type of the first `add_incoming` value that differed from the φ
     /// type. Surfaced at [`seal`](Self::seal) rather than at `add_incoming`
     /// so the call stays chainable (`add_incoming` returns `&mut Self`, not a
@@ -51,7 +51,7 @@ pub struct PhiSeal<'ctx> {
     /// The first predecessor block that carried two different values.
     /// Latched and surfaced at [`seal`](Self::seal) for the same
     /// chainability reason as `type_mismatch`.
-    duplicate_pred: Option<BasicBlock<'ctx>>,
+    duplicate_pred: Option<Block<'ctx>>,
 }
 
 impl<'ctx> PhiSeal<'ctx> {
@@ -76,12 +76,8 @@ impl<'ctx> PhiSeal<'ctx> {
     /// carrying a *different* value (that edge would have no defined value).
     /// Re-adding the same block with the same value is legal — LLVM wants one
     /// entry per predecessor edge — and is left alone.
-    pub fn add_incoming(
-        &mut self,
-        value: &dyn BasicValue<'ctx>,
-        block: BasicBlock<'ctx>,
-    ) -> &mut Self {
-        let v = value.as_basic_value_enum();
+    pub fn add_incoming(&mut self, value: impl Into<Value<'ctx>>, block: Block<'ctx>) -> &mut Self {
+        let v = value.into().llvm();
         if v.get_type() != self.ty && self.type_mismatch.is_none() {
             self.type_mismatch = Some(v.get_type());
         }
@@ -93,7 +89,8 @@ impl<'ctx> PhiSeal<'ctx> {
         {
             self.duplicate_pred = Some(block);
         }
-        self.phi.add_incoming(&[(value, block)]);
+        self.phi
+            .add_incoming(&[(&v as &dyn BasicValue<'ctx>, block.llvm())]);
         self.edges.push((block, v));
         self
     }
@@ -101,18 +98,18 @@ impl<'ctx> PhiSeal<'ctx> {
     /// The φ's SSA value, for a body that must read it *before* the back-edge
     /// incoming exists (a loop induction variable). The value is only
     /// well-formed once [`seal`](Self::seal) has confirmed ≥1 incoming.
-    pub fn value(&self) -> BasicValueEnum<'ctx> {
-        self.phi.as_basic_value()
+    pub fn value(&self) -> Value<'ctx> {
+        Value::wrap(self.phi.as_basic_value())
     }
 
     /// Consume the state and return the joined value.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when no incoming edge was added (empty φ), an
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when no incoming edge was added (empty φ), an
     /// incoming value's type differed from the φ type, or two edges from one
     /// predecessor carried different values — all three are invalid IR that
     /// only `module.verify()` would reject downstream.
-    pub fn seal(self) -> IrResult<BasicValueEnum<'ctx>> {
+    pub fn seal(self) -> IrResult<Value<'ctx>> {
         if self.edges.is_empty() {
             return Err(IrError::shape(PHI_EMPTY));
         }
@@ -125,9 +122,9 @@ impl<'ctx> PhiSeal<'ctx> {
         if let Some(bb) = self.duplicate_pred {
             return Err(IrError::shape_detail(
                 PHI_DUPLICATE_PRED,
-                format!("predecessor `{}`", bb.get_name().to_string_lossy()),
+                format!("predecessor `{}`", bb.name()),
             ));
         }
-        Ok(self.phi.as_basic_value())
+        Ok(Value::wrap(self.phi.as_basic_value()))
     }
 }

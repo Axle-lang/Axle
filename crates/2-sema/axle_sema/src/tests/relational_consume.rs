@@ -11,9 +11,10 @@
 //! bound, so `mask >= 0` cannot be proven and the identical access keeps its
 //! check — the soundness boundary (`x & mask` is only bounded when `mask >= 0`).
 
-use super::analyze_code;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirProgram};
+
+use super::analyze_code;
 
 /// The number of `Elided` index accesses in the first user function whose name
 /// contains `needle`.

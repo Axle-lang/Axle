@@ -8,8 +8,9 @@
 //! surviving operand, its negation, or the absorbing literal when the
 //! pattern matched; otherwise untouched.
 
-use crate::hir_passes::peephole::is_droppable_arith;
 use axle_hir::{CmpOp, HirExpr, HirExprKind, HirType, HirUnaryExpr, LogicOp, UnaryOp};
+
+use crate::hir_passes::peephole::is_droppable_arith;
 
 /// `b == true` / `b != false` → `b`; `b == false` / `b != true` → `!b`.
 /// Bool operands are exactly `{0, 1}`, so no NaN gate applies. Only the

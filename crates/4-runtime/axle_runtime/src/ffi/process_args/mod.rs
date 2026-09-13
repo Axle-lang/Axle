@@ -77,6 +77,8 @@ pub fn all() -> &'static [String] {
 
 #[cfg(test)]
 mod tests {
+    use core::ptr;
+
     use super::*;
 
     /// Under `cargo test` the harness binary is started with a real command
@@ -97,7 +99,7 @@ mod tests {
         let first = all();
         let second = all();
         assert!(
-            core::ptr::eq(first, second),
+            ptr::eq(first, second),
             "the command line was captured twice"
         );
     }

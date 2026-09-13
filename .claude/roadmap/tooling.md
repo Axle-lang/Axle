@@ -155,7 +155,7 @@ pattern never having been shown to fire. The harness prints the ratio it
 achieves on every run, so the size of the gap is read off the run rather
 than off a number written here, which would rot.
 
-The cost of that is measured, not hypothetical. `check_no_burst_builder.sh`
+The cost of that is measured, not hypothetical. The retired raw-builder gate
 reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
 chain on one line and rustfmt splits it across three.
 `check_hir_read_is_confined.sh` met the same trap on `cg.hir`: a single-line
@@ -399,7 +399,7 @@ String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
 ## §42 — Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins
 
 `--alloc-stats` redirige `malloc` / `free` via
-`axle_codegen_kernel::redirect::redirect_allocators`, qui réécrit les références
+`axle_codegen::compiler::alloc_stats::redirect_allocators`, qui réécrit les références
 **dans le module LLVM**. Or `axle_runtime` appelle `libc::free` depuis son propre
 code — 32 sites — et cette archive est *liée*, pas fusionnée. Ces libérations ne
 sont donc jamais comptées, alors que l'allocation correspondante, faite par le
@@ -424,3 +424,42 @@ staticlib compilée contre les shims), ou faire remonter au compteur les
 libérations que le runtime effectue lui-même (un appel explicite aux compteurs
 depuis `axle_runtime`, qui les rendrait visibles sans dépendre du linkage).
 La seconde ne demande pas de seconde archive et se teste seule.
+
+---
+
+## §74. Pas de `axle test` : un test utilisateur est un exemple à code de sortie 🟡
+
+Les sous-commandes de la CLI sont `New, Build, Run, Check, Ports, Fmt, Bench,
+Profile` (`crates/6-tools/axle_cli/src/cli_args.rs`) — il n'y a pas de `Test`.
+Un utilisateur qui veut tester sa bibliothèque écrit un programme qui rend un
+code de sortie et le compare à la main.
+
+À ne pas confondre avec `§16`, qui est l'infrastructure de test **du
+compilateur**. Celle-ci est verte et complète ; c'est l'utilisateur du langage
+qui n'a rien.
+
+**Ce qui le bloque** : la forme de la découverte, qui décide de tout le reste.
+(a) Attribut + runner intégré (`@test fn …`, découverte par le compilateur,
+rapport par nom) : c'est un chantier CLI **et** sema, et il ajoute une surface
+de langage. (b) Convention + bibliothèque d'assertions : `tests/*.axle` compilés
+et exécutés par la CLI, assertions en stdlib, aucun attribut nouveau — livrable
+sans toucher au front-end. (c) Rien, et on écrit que l'exemple-qui-rend-un-code
+est la méthode, ce qui est au moins une position plutôt qu'un silence.
+
+## §75. La famille de warnings est déclarée et jamais émise 🟢
+
+`W0101` / `W0102` / `W0103` existent dans
+`crates/0-base/axle_diagnostics/src/code.rs` et **aucun site ne les produit**.
+Trois avertissements muets : import inutilisé, paramètre inutilisé, convention
+de nommage.
+
+La conséquence se mesure ailleurs : un `use` que rien n'utilise ne coûte rien à
+personne et ne se voit jamais, et le silence sur un paramètre inutilisé est ce
+qui rend `§76` (deux `_` qui collident) sans échappatoire — il n'y a pas
+d'avertissement à éteindre, donc pas de raison d'avoir un nom pour l'éteindre.
+
+**Ce qui le bloque** : rien de conceptuel, mais chacun des trois a besoin d'un
+producteur à un endroit différent — l'import inutilisé se décide après la
+résolution de noms, le paramètre inutilisé après la construction du HIR, la
+convention de nommage au parsing. Les livrer ensemble n'a aucun intérêt ; le
+premier qui part fixe la mécanique d'émission que les deux autres réutilisent.

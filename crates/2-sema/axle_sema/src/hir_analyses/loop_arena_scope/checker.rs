@@ -4,10 +4,12 @@
 //! back `has_arena_alloc` / `escapes` after the walk. Sets no HIR field
 //! itself: it only computes the escape verdict the caller stamps.
 
-use super::{block_has_arena_alloc, expr_is_arena};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+
+use super::{block_has_arena_alloc, expr_is_arena};
 
 pub(super) struct Checker<'a> {
     pub(super) outer_locals: &'a HashSet<LocalId>,
@@ -138,9 +140,7 @@ impl<'a> HirVisit for Checker<'a> {
             // exactly as a `HeapArrayInit` element does.
             HirExprKind::ArrayConcat { segments, .. }
                 if segments.iter().any(|seg| match seg {
-                    axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => {
-                        self.is_arena_value(e)
-                    }
+                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => self.is_arena_value(e),
                 }) =>
             {
                 self.escapes = true;

@@ -104,9 +104,10 @@ pub fn for_each_value_out(expr: &HirExpr, mut f: impl FnMut(&HirExpr)) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirConditional, HirExprKind, HirNodeId, HirType, LocalId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

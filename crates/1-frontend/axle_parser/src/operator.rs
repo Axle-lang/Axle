@@ -1,4 +1,5 @@
 use axle_ast::BinaryOp;
+
 use axle_lexer::Token;
 
 /// Get infix operator binding power (left_bp, right_bp)

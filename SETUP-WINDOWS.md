@@ -45,45 +45,15 @@ $env:LLVM_SYS_211_PREFIX = "C:\clang+llvm-21.1.8-x86_64-pc-windows-msvc"
 & "$env:LLVM_SYS_211_PREFIX\bin\llvm-config.exe" --version   # → 21.1.8
 ```
 
-#### The `libxml2s.lib` stub
+Nothing else comes with it. That release was built with libxml2 and does not
+ship it, and the build handles both halves: the one LLVM component that needs
+libxml2 — the manifest merger LLD links — is replaced by
+`axle_codegen_kernel`'s LLD shim with LLVM's own no-libxml2 version (the
+compiler never merges manifests), and the empty `libxml2s.lib` that
+`llvm-config --system-libs` names is written by that crate's build script. No
+libxml2 to install, and no stub to create by hand.
 
-LLVM 21 (unlike 18) is built with libxml2, so `llvm-config --system-libs`
-reports `libxml2s.lib`. The Windows release archive does **not** bundle that
-file, so the link fails with `could not open 'libxml2s.lib'`. That check is on
-the file's *existence*, so a zero-member archive satisfies it:
-
-```powershell
-# 8 magic bytes = an empty ar archive the linker accepts.
-"!<arch>`n" | Out-File -NoNewline -Encoding ascii `
-  "$env:LLVM_SYS_211_PREFIX\lib\libxml2s.lib"
-```
-
-The stub defines nothing, and that was harmless only for as long as nothing
-referenced libxml2. Something now does — see the next step.
-
-### 3. A real static libxml2
-
-The compiler **links LLD** rather than spawning it, which is what lets a
-compiled program be produced with no `lld-link.exe` on the `PATH`. Linking
-`lldCOFF` pulls LLVM's manifest merger (the machinery behind `lld-link
-/manifest`), which is built against libxml2 — so the empty stub above stops
-being enough and sixteen `xml*` symbols go undefined.
-
-[vcpkg](https://vcpkg.io) builds the one that is needed:
-
-```powershell
-git clone https://github.com/microsoft/vcpkg C:\vcpkg
-C:\vcpkg\bootstrap-vcpkg.bat
-C:\vcpkg\vcpkg.exe install libxml2:x64-windows-static
-# -> C:\vcpkg\installed\x64-windows-static\lib\libxml2.lib
-```
-
-The repository's `.cargo/config.toml` points `AXLE_LIBXML2_LIB_DIR` at that
-directory. If yours is elsewhere, change it there — a build that cannot find it
-fails in `axle_codegen_kernel`'s build script, which names this step, rather
-than at the final link.
-
-### 4. Rust Toolchain
+### 3. Rust Toolchain
 
 ```powershell
 # Download from https://rustup.rs/
@@ -158,9 +128,6 @@ cargo build --release --workspace
 - Ensure Visual C++ Build Tools are installed (not just the VS installer)
 - Verify `VCToolsVersion` is set correctly
 - Run: `cargo clean && cargo build` to rebuild
-
-### Error: `could not open 'libxml2s.lib'`
-- Create the zero-member stub as shown in [The `libxml2s.lib` stub](#the-libxml2slib-stub)
 
 ### Error: LLVM not found
 - Check `LLVM_SYS_211_PREFIX` points at the extracted archive root

@@ -10,8 +10,9 @@
 //! prep (the whole feature), `O1` must not (it is gated off, where LICM cannot
 //! hoist the prep and it would be a per-iteration loss).
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::{OptLevel, TargetSpec};
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/loop_invariant_divisor.axle";
 const VARIANT_SAMPLE: &str = "tests/samples/compile_pass/optimize/loop_variant_divisor.axle";

@@ -1,11 +1,13 @@
 //! `self` lowering — read the implicit receiver param.
 
+use axle_hir::ParamId;
+
+use axle_codegen_kernel::ir::Value;
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_hir::ParamId;
-use inkwell::values::BasicValueEnum;
 
 /// `self` — loads the implicit receiver pointer.
 ///
@@ -15,7 +17,7 @@ use inkwell::values::BasicValueEnum;
 /// so this function never needs to assume a fixed index.
 pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let self_id = cg
         .state
         .bindings
@@ -23,7 +25,7 @@ pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::SELF_OUTSIDE_METHOD))?;
     // `self` is read-only in const methods (`ParamSlot::Direct`)
     // and mutated in ctors (`ParamSlot::Alloca`). Both shapes
-    // resolve to the same `BasicValueEnum` — a direct value or a
+    // resolve to the same `Value` — a direct value or a
     // load from the alloca — through the slot's `read` helper.
     // Route through `resolve_param` so the standard "param not bound"
     // diagnostic carries the contextual hint. A missing `self` slot

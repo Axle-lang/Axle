@@ -5,8 +5,9 @@
 //! the line from a stdlib metadata module path. Both the code-action
 //! quick fix and the completion auto-import path use these.
 
-use ropey::Rope;
 use std::collections::HashSet;
+
+use ropey::Rope;
 use tower_lsp::lsp_types::Position;
 
 /// Surface separator of `use` paths and qualified names (`a::b::C`).

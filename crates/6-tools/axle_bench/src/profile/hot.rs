@@ -21,8 +21,9 @@
 //! the caller's job, and the caller is the one place that already knows the
 //! spelling rules.
 
-use serde::Serialize;
 use std::collections::HashMap;
+
+use serde::Serialize;
 
 /// One function, with the share of samples that landed in it.
 #[derive(Debug, Clone, Serialize)]

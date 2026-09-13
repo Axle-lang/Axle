@@ -21,16 +21,17 @@
 //!     every `arr[i]` in the body sees `i < n`. The body has no tail
 //!     expression (which would run post-increment).
 
+use axle_hir::decision::Blocker;
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
+use axle_hir::{
+    ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirWhileStmt, IncDecOp, LocalId, NodeIdAllocator,
+};
+
 use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
 use super::scan::{commit_hoist, scan_body};
 use super::verdict::loop_declined;
-use axle_hir::decision::Blocker;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{
-    ArithOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirWhileStmt,
-    IncDecOp, LocalId, NodeIdAllocator,
-};
 
 /// Try to hoist each counted `while` in a statement sequence.
 pub(super) fn hoist_while_seq(stmts: &mut [HirStmt], ids: &mut NodeIdAllocator) {
@@ -130,7 +131,7 @@ fn is_positive_step(e: &HirExpr, i: LocalId) -> bool {
         }
         HirExprKind::Compound(c) => {
             is_lvalue_local(&c.target, i)
-                && matches!(c.op, axle_hir::CompoundOp::Arith(ArithOp::Add))
+                && matches!(c.op, CompoundOp::Arith(ArithOp::Add))
                 && matches!(nonneg_literal(&c.value), Some(v) if v >= 1)
         }
         HirExprKind::IncDec(d) => {
@@ -217,11 +218,13 @@ impl HirVisit for LocalUse {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirArithBinary, HirAssignExpr, HirIncDecExpr, HirNodeId, HirType, HirVariableDecl,
     };
+
+    use super::*;
 
     fn nid() -> HirNodeId {
         HirNodeId::new(0)
@@ -272,7 +275,7 @@ mod tests {
                 name: "i".into(),
                 ty: HirType::I32,
                 init: Some(int(0)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );

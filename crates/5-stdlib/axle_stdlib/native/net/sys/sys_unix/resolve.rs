@@ -17,8 +17,7 @@
 //! this group can use is an error rather than an empty list, so a caller
 //! cannot read "nothing to try" as "try nothing and report success".
 
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use std::ffi::CStr;
 
 use super::sockaddr;

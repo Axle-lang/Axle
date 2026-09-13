@@ -6,16 +6,21 @@
 //! here and is shared with [`super::inc_dec`], the single-step special case of
 //! the compound path.
 
+use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Value};
+
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
 use super::store_shape::{reconcile_store_shape, StoreShape};
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::ops::{self, SignedDivGuard};
+use crate::hir_codegen::read::class;
+use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{ArithOp, BitOp, CompoundOp, HirExpr, HirLValue, HirType};
-use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Lower `target = value`: resolve the lvalue pointer, coerce the RHS
 /// to the slot width (and `Bool`→`i8` array-storage shape), store, then
@@ -26,7 +31,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     target: &HirLValue,
     value: &HirExpr,
     target_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A field whose child lives inside its parent has no pointer slot to store
     // into: the write *is* the construction. Decided before the lvalue is
     // resolved, because the two paths want the same GEP for opposite reasons —
@@ -37,7 +42,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         origin,
     } = target
     {
-        if crate::hir_codegen::read::class::inlined_child(cg, *origin, *index).is_some() {
+        if class::inlined_child(cg, *origin, *index).is_some() {
             return super::assign_into_inlined_field(cg, receiver, *index, *origin, value);
         }
     }
@@ -57,7 +62,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // both sides while the slot holds an `i32`. The binding's own declared type
     // is what the slot was made from, and that is what the address reports.
     // Ledger §46.
-    let v = if matches!(value.ty, axle_hir::HirType::Unit) && v.get_type() != addr.holds() {
+    let v = if matches!(value.ty, HirType::Unit) && v.repr() != addr.holds() {
         cg.zero_of(addr.holds())
     } else {
         v
@@ -69,8 +74,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // Widen `Bool` to its array storage shape (i8) when writing to an
     // array element so LLVM sees consecutive byte-wide stores and can
     // vectorise / memset / memcpy them.
-    let stored = if crate::hir_codegen::array_storage::is_array_element_target(target) {
-        crate::hir_codegen::array_storage::widen_to_storage(cg, v, target_ty)?
+    let stored = if array_storage::is_array_element_target(target) {
+        array_storage::widen_to_storage(cg, v, target_ty)?
     } else {
         v
     };
@@ -82,7 +87,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         // in a predicate that quietly widens what the checked one accepts.
         StoreShape::PromotedArrayRebind(v) => {
             let inst = cg.ir().store(addr.ptr(), v)?;
-            cg.mcg.tbaa.attach_store(cg.context, inst, target_ty)?;
+            cg.mcg.tbaa.attach_store(inst, target_ty)?;
             inst
         }
     };
@@ -108,11 +113,11 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     target: &HirLValue,
     value: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Single `lvalue_ptr` call: any side effects in the target's
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let addr = lvalue_ptr(cg, target)?;
-    let is_array_elem = crate::hir_codegen::array_storage::is_array_element_target(target);
+    let is_array_elem = array_storage::is_array_element_target(target);
     // The read width is the address's — for an element it is the *storage*
     // shape (`Bool` → i8) the `ElemGep` was computed through, which is what
     // read↔write staying in lock-step means. Deriving it a second time here
@@ -121,7 +126,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // `result_ty`, not a width.
     let loaded = cg.typed_load(addr, result_ty, labels::LL_CPD_LOAD)?;
     attach_field_tbaa_load(cg, target, loaded)?;
-    let current = crate::hir_codegen::array_storage::narrow_to_hir(cg, loaded, result_ty)?;
+    let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
     // longer be treated as a dead pending store. Without this the
     // upcoming compound store records a new pending store and erases
@@ -141,7 +146,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // forwarding cache is seeded with the same storage-shaped value the
     // read seeder expects to `narrow_to_hir`.
     let stored = if is_array_elem {
-        crate::hir_codegen::array_storage::widen_to_storage(cg, combined, result_ty)?
+        array_storage::widen_to_storage(cg, combined, result_ty)?
     } else {
         combined
     };
@@ -166,20 +171,19 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
 fn apply_bit_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: BitOp,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
+    lhs: Value<'ctx>,
+    rhs: Value<'ctx>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     // Defence in depth for the "sema decides, codegen reads" contract:
     // sema's compound bitwise gate rejects non-integer operands (E0001),
-    // so by the time we get here both sides are integers. Extract through
-    // a typed guard rather than `into_int_value()` — the latter panics
-    // inside inkwell on a `FloatValue`, which would crash the compiler
-    // (CONV-021/023) if the gate ever regressed.
-    let l = expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
-    let r = expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+    // so by the time we get here both sides are integers. Extract through the
+    // typed guard: a narrowing that assumed the kind would abort on a float,
+    // crashing the compiler (CONV-021/023) if the gate ever regressed.
+    let l = downcast::expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
+    let r = downcast::expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     // `x >>= n` must select the same instruction `x = x >> n` does, and that
     // is the shifted value's signedness. `result_ty` is the target's type,
     // which for a compound assignment *is* the left operand — the witness
@@ -187,7 +191,7 @@ fn apply_bit_op<'ctx, 'hir>(
     // read it through `HirType::scalar_signedness`, the single producer, so
     // the two paths cannot drift onto different opcodes.
     let signed = result_ty.scalar_signedness().is_signed();
-    let out: IntValue<'ctx> = match op {
+    let out: Int<'ctx> = match op {
         BitOp::And => cg.ir().and(l, r, labels::LL_AND)?,
         BitOp::Or => cg.ir().or(l, r, labels::LL_OR)?,
         BitOp::Xor => cg.ir().xor(l, r, labels::LL_XOR)?,
@@ -198,9 +202,12 @@ fn apply_bit_op<'ctx, 'hir>(
             } else {
                 labels::LL_LSHR
             };
-            cg.ir().right_shift(l, r, signed, label)?
+            cg.ir()
+                .right_shift(l, r, Signedness::from_signed(signed), label)?
         }
-        BitOp::Ushr => cg.ir().right_shift(l, r, false, labels::LL_LSHR)?,
+        BitOp::Ushr => cg
+            .ir()
+            .right_shift(l, r, Signedness::Unsigned, labels::LL_LSHR)?,
     };
     Ok(out.into())
 }
@@ -217,25 +224,18 @@ fn apply_bit_op<'ctx, 'hir>(
 pub(super) fn apply_arith_op<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    lhs: BasicValueEnum<'ctx>,
-    rhs: BasicValueEnum<'ctx>,
+    lhs: Value<'ctx>,
+    rhs: Value<'ctx>,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // SIMD compound (`v += w`, `v /= w`): route through the shared
     // vector path so the lane-wise division guard and the lane's own
     // signedness apply exactly as for a stand-alone
-    // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar
-    // `into_int_value()` / `into_float_value()` extractions below would
-    // panic inside inkwell on a `VectorValue`, so this branch must come
+    // `v + w`. `coerce_numeric` is a no-op on `Vec`, and the scalar
+    // extractions below would refuse a lane bundle, so this branch must come
     // first.
     if let HirType::Vec { elem, .. } = result_ty {
-        return crate::hir_codegen::ops::arith_vector(
-            cg,
-            op,
-            lhs,
-            rhs,
-            elem.scalar_signedness().is_signed(),
-        );
+        return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness());
     }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
@@ -243,9 +243,9 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // Delegate to the standalone float path so the divisor-zero
         // guard (and FpMode stamping) fires on compound `x /= y` too;
         // the shared helper owns the canonical per-op label.
-        let l = expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
-        let r = expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
-        let out = crate::hir_codegen::ops::arith_float(cg, op, l, r)?;
+        let l = downcast::expect_float(lhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
+        let r = downcast::expect_float(rhs, msg::COMPOUND_ARITH_NON_FLOAT)?;
+        let out = ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
         // Delegate to the standalone arith path so the signed-div /
@@ -253,18 +253,11 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         // helper owns the canonical per-op label. A compound target
         // carries no per-node signedness stamp, and every current scalar
         // is signed, so the signed witness matches the standalone path.
-        let l = expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
-        let r = expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
+        let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the
         // signed-div / -rem guard always fires on `x /= y` / `x %= y`.
-        let out = crate::hir_codegen::ops::arith_int(
-            cg,
-            op,
-            l,
-            r,
-            axle_hir::ScalarSignedness::Signed,
-            crate::hir_codegen::ops::SignedDivGuard::Emit,
-        )?;
+        let out = ops::arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;
         Ok(out.into())
     }
 }

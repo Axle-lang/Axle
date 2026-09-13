@@ -1,8 +1,9 @@
 //! Facts governing how memory is reclaimed — the refcount discipline and the
 //! release path a shared block takes.
 
-use crate::hir_codegen::ProgramCodegen;
 use axle_hir::TypeId;
+
+use crate::hir_codegen::ProgramCodegen;
 
 /// Whether `class_id`'s `Shared<T>` handle is proven never to cross a `spawn`
 /// (`axle_sema::hir_analyses::thread_locality`).

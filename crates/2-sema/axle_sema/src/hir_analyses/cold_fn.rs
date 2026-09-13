@@ -38,11 +38,10 @@ use axle_hir::{
     ColdArm, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
     HirProgram, HirStmt, HirStmtKind,
 };
-
-use crate::hir_analyses::relational::leading_fault_guard;
-
 #[cfg(test)]
 use axle_hir::{HirThrowStmt, HirType};
+
+use crate::hir_analyses::relational::leading_fault_guard;
 
 /// Populate `program.cold_functions` (functions that always throw) and
 /// `program.cold_if_arms` (per-`if` cold-arm branch hints).
@@ -220,8 +219,10 @@ impl HirVisit for ColdArmCollector<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+    use axle_hir::{HirCallTarget, HirElse};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -271,7 +272,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(fid),
+                target: HirCallTarget::Function(fid),
                 args: vec![],
                 callee_span: sp(),
                 effect: Default::default(),
@@ -299,7 +300,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond(),
                 then_block: then,
-                else_arm: els.map(axle_hir::HirElse::Block),
+                else_arm: els.map(HirElse::Block),
             }),
             sp(),
         )

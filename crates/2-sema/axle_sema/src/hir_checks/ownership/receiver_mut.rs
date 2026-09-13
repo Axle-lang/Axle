@@ -12,12 +12,13 @@
 //! `OwnershipKind`, stamped by `hir_builder::function::builder` from the
 //! `self` / `mut self` / `own self` spelling.
 
-use crate::error::SemanticError;
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     HirCallTarget, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue, HirProgram,
 };
+
+use crate::error::SemanticError;
 
 /// Run the receiver read-only check on one user function. No-op unless the
 /// function has a read-only (`self`, `OwnershipKind::Borrowed`) receiver.

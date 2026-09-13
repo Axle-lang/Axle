@@ -71,17 +71,18 @@
 mod rewrite;
 
 use std::collections::HashMap;
+use std::mem;
 
 use axle_ast::Mutability;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, HirWhileStmt, LocalId, NodeIdAllocator, ParamId,
+    control_flow, FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirFunctionKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, HirWhileStmt,
+    LocalId, NodeIdAllocator, ParamId, Reason,
 };
 
-use crate::hir_passes::LocalMinter;
+use crate::hir_passes::{self, LocalMinter};
 use rewrite::{is_tail_self, Tre};
 
 /// Rewrite every eligible self-tail-recursive function into a loop.
@@ -139,7 +140,7 @@ fn refusal(f: &HirFunction) -> (Blocker, String) {
             format!("parameter `{}` takes ownership of its argument", p.name),
         );
     }
-    if !axle_hir::control_flow::block_terminates(&f.body, true) {
+    if !control_flow::block_terminates(&f.body, true) {
         return (
             Blocker::NotEveryPathReturns,
             "a path out of the body falls through, and a `while(true)` is left only by a `return`"
@@ -194,8 +195,8 @@ fn calls_itself(block: &axle_hir::HirBlock, self_id: FunctionId) -> bool {
     }
     impl HirVisit for Scan {
         fn visit_expr(&mut self, e: &axle_hir::HirExpr) {
-            if let axle_hir::HirExprKind::Call(c) = &e.kind {
-                if matches!(c.target, axle_hir::HirCallTarget::Function(id) if id == self.want) {
+            if let HirExprKind::Call(c) = &e.kind {
+                if matches!(c.target, HirCallTarget::Function(id) if id == self.want) {
                     self.found = true;
                 }
             }
@@ -267,7 +268,7 @@ fn is_eligible(f: &HirFunction) -> bool {
     ) && !f.is_async
         && f.body.result.is_none()
         && f.params.iter().all(is_tre_shadowable)
-        && axle_hir::control_flow::block_terminates(&f.body, true)
+        && control_flow::block_terminates(&f.body, true)
 }
 
 /// `true` when a parameter can live in a mutable shadow local that the
@@ -298,7 +299,7 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
     let span = synth(f.span);
     let (shadows, map, seeds) = prepare_shadows(f, ids, span);
 
-    let seed = crate::hir_passes::mint_seed(f);
+    let seed = hir_passes::mint_seed(f);
     let (body_stmts, minter) = {
         let mut tre = Tre {
             ids,
@@ -307,7 +308,7 @@ fn transform(f: &mut HirFunction, ids: &mut NodeIdAllocator, self_id: FunctionId
             map,
         };
         tre.swap_params(&mut f.body);
-        let original = std::mem::take(&mut f.body.stmts);
+        let original = mem::take(&mut f.body.stmts);
         let stmts = tre.expand_block(original, self_id, arity);
         (stmts, tre.minter)
     };
@@ -444,13 +445,15 @@ fn count_in_stmt(stmt: &HirStmt, self_id: FunctionId, arity: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirCallTarget,
-        HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirParameter, HirProgram, ParamId,
+        decision, ArenaId, ArithOp, CmpOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr,
+        HirCallTarget, HirCmpBinary, HirFunction, HirIfStmt, HirNodeId, HirParameter, HirProgram,
+        ParamId, ScalarSignedness, TypeId,
     };
+
+    use super::*;
 
     fn param(id: u32, name: &str) -> HirParameter {
         HirParameter {
@@ -486,7 +489,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -502,7 +505,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: CmpOp::LessEq,
                 lhs: Box::new(param_ref(0)),
                 rhs: Box::new(int(1)),
@@ -610,7 +613,7 @@ mod tests {
                 HirType::HeapOwned(Box::new(HirType::I32)),
                 HirType::Borrow(Box::new(HirType::I32)),
                 HirType::Ptr(Some(Box::new(HirType::I32))),
-                HirType::ArenaRef(Box::new(HirType::I32), axle_hir::ArenaId::new(0)),
+                HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
             ] {
                 let mut f = fact();
                 f.params[0].ty = ty.clone();
@@ -770,7 +773,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: CmpOp::Eq,
                 lhs: Box::new(param_ref(0)),
                 rhs: Box::new(param_ref(1)),
@@ -923,7 +926,7 @@ mod tests {
     #[test]
     fn test_journal_names_the_parameter_that_owns_its_argument() {
         let mut f = fact();
-        f.params[0].ty = HirType::HeapOwned(Box::new(HirType::User(axle_hir::TypeId::new(1))));
+        f.params[0].ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
         f.params[0].ownership = OwnershipKind::Owned;
         let log = journal(f);
         assert_eq!(log.len(), 1);
@@ -941,7 +944,7 @@ mod tests {
     /// Nothing is built when no one is recording.
     #[test]
     fn test_journal_costs_nothing_when_not_recording() {
-        assert!(!axle_hir::decision::recording());
+        assert!(!decision::recording());
         let mut p = HirProgram::new();
         p.push_function(fact());
         run(&mut p);

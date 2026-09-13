@@ -71,6 +71,8 @@ code.
 | 3 | `Result<T, E>` ? | Pas urgent. Le set d'erreurs `! E` couvre la majorité. |
 | 4 | Boxing wrappers ? | Attendre overload resolution FFI. |
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
+| 6 | `malloc` / `free` sont des mots-clés qui ne décrivent pas ce qu'ils font | `malloc<T>(n)` rend un tableau **borné et possédé** (`HirExprKind::MallocArray`), pas un bloc brut ; et parce que les deux noms sont réservés, la vraie liaison libc doit s'appeler `libc_malloc` / `libc_free` (`docs/src/interop/ffi.md`). Trois issues : garder (rupture nulle, le mot-clé continue de mentir) · ajouter `new T[n]` comme orthographe canonique et déprécier `malloc` · renommer sec (rupture sur tout le corpus, `tests/samples` compris). |
+| 7 | `floorToInt` / `truncToInt` / `ceilToInt` rendent `i64` | Cohérent entre eux et documenté (`crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`), mais le choix n'est justifié nulle part, et un appelant qui veut un `i32` écrit un `as i32` à chaque site. Trois issues : ajouter `floorToI32` à côté (aucune rupture) · changer le type de retour (**rupture silencieuse** : le code existant compile encore et tronque) · `floor() : f64` plus un cast explicite unique. |
 
 #### 11.4 Known gaps (cosmetic / dependent)
 
@@ -300,7 +302,7 @@ extracted from are pruned, which is what it was written for. Each line is
   this pass — refcount inc/dec as inline `atomicrmw`, the arena bump-alloc
   fast path, and the `Shared`/`Weak` free/downgrade/upgrade + string
   free/length leaves folding in as `available_externally` via
-  `axle_codegen_kernel::NativeIrRegistry`) is landed.
+  `axle_codegen_kernel::module::NativeIrRegistry`) is landed.
 - 🟠 S2 · `codegen/hir_codegen/expr/control.rs` (`null_coalesce`) + `.../expr/match_expr.rs` — mixed-width `match`-arm / branch phi coercion; blocked on the sema policy for arm/branch width unification (question for @architect/sema).
 - 🟠 S2 (architectural) · `codegen/alloc` S2-001 residual — letting `FreeArray` carry a *huge* `free_size` so element cleanup **and** huge-tier release compose on one path (today sema keeps huge owning-arrays on `DropArray`, so the matrix hole is closed by routing, not a composing emitter); needs sema-routing + `FreeArray`-variant + runtime coordination. No active bug. (The S1 array-teardown blockers this residual sits on top of are fixed: buffer-free is the single tier-aware `codegen/hir_codegen/alloc/tier_resolver.rs::emit_buffer_free(base, free_size)`, the `FreeArray` loop counter is an entry-block alloca, and the huge base/size are reconciled in `codegen/hir_codegen/alloc/{array_free,free}.rs`.)
 - 🟡 S3 (CONV-001, field-surface) · `codegen/alloc/heap.rs` `resolve_ctor` S3-002 — codegen walks the base-class chain to resolve a subclass's inherited ctor; stamping `effective_ctor: Option<FunctionId>` needs a new field on `HirTypeDef::Class` (~100+ construction sites) + a sema pass ordered after the ctor registry. Borderline (reads type-table fields, not `match &kind`), low risk today; deferred.

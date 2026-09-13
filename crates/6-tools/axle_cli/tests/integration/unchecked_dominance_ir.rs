@@ -8,9 +8,11 @@
 //! own site. Read as `LlvmRaw`, the module before the pass pipeline, so the
 //! trap's presence is sema's decision and not the optimiser's.
 
-use super::support::{emit_ir_raw, function_body, workspace_root};
-use axle_codegen::OptLevel;
 use axle_common::abi::symbol;
+
+use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, function_body, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/unsafe/unchecked_access_dominates_nothing.axle";
 

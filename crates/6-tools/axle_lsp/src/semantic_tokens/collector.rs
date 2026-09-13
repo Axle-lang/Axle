@@ -7,13 +7,17 @@
 //! semantic logic — it reads spans and kinds sema already stamped on the
 //! HIR and maps them to legend indices.
 
-use super::legend::Tok;
+use ropey::Rope;
+
 use axle_diagnostics::{SourceId, Span};
 use axle_hir::{
     walk_hir_expr, walk_hir_function, walk_hir_program, HirExpr, HirFunction, HirProgram,
     HirTypeDef, HirVisit, TypeId,
 };
-use ropey::Rope;
+
+use super::legend::Tok;
+use super::{decls, exprs};
+use crate::{imports, render};
 
 /// Raw, pre-encoding token: byte span, token type, and modifier bitset.
 /// Converted to delta-compressed LSP form by [`super::encode::encode_tokens`].
@@ -77,9 +81,7 @@ impl<'a> TokenCollector<'a> {
             .iter()
             .enumerate()
             .find_map(|(idx, (_, def))| {
-                if crate::render::type_name(self.hir, TypeId::new(idx as u32)).as_deref()
-                    != Some(name)
-                {
+                if render::type_name(self.hir, TypeId::new(idx as u32)).as_deref() != Some(name) {
                     return None;
                 }
                 Some(match def {
@@ -105,7 +107,7 @@ impl<'a> TokenCollector<'a> {
             self.push(span, leaf_ty);
             return;
         };
-        let sep = crate::imports::PATH_SEP;
+        let sep = imports::PATH_SEP;
         let Some(off) = text.rfind(sep) else {
             self.push(span, leaf_ty);
             return;
@@ -176,13 +178,13 @@ impl<'a> TokenCollector<'a> {
             return;
         };
         let text = slice.to_string();
-        let Some(sep_off) = text.find(crate::imports::PATH_SEP) else {
+        let Some(sep_off) = text.find(imports::PATH_SEP) else {
             self.push(span, ns_token);
             return;
         };
         let sid = span.source();
         let ns_span = Span::with_source(sid, start as u32, (start + sep_off) as u32);
-        let leaf_start = start + sep_off + crate::imports::PATH_SEP.len();
+        let leaf_start = start + sep_off + imports::PATH_SEP.len();
         let leaf_span = Span::with_source(sid, leaf_start as u32, end as u32);
         self.push(ns_span, ns_token);
         self.push(leaf_span, leaf_token);
@@ -193,18 +195,18 @@ impl HirVisit for TokenCollector<'_> {
     fn visit_program(&mut self, program: &HirProgram) {
         // Definition sites first — type heads, fields, variants, globals —
         // then the body walk colours every use.
-        super::decls::color_type_defs(self, program);
-        super::decls::color_globals(self, program);
+        decls::color_type_defs(self, program);
+        decls::color_globals(self, program);
         walk_hir_program(self, program);
     }
 
     fn visit_function(&mut self, function: &HirFunction) {
-        super::decls::color_function_decl(self, function);
+        decls::color_function_decl(self, function);
         walk_hir_function(self, function);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        super::exprs::color_expr(self, expr);
+        exprs::color_expr(self, expr);
         walk_hir_expr(self, expr);
     }
 }

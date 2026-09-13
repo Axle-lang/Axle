@@ -14,34 +14,39 @@
 //! shorthand). A float surface would need a bitcast to the
 //! integer-lane shape before the compare.
 
+use axle_common::IntBits;
+use axle_hir::{HirExpr, VectorShape};
+
+use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Value, Vector};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_vector};
-use axle_hir::{HirExpr, VectorShape};
-use inkwell::values::{BasicValueEnum, IntValue, VectorValue};
-use inkwell::IntPredicate;
-use std::num::NonZeroU32;
 
 pub(super) fn lower_movemask<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let v = expect_vector(
+    let v = downcast::expect_vector(
         cg.lower_expr(&args[0])?,
         "movemask: operand is an integer-lane vector",
     )?;
-    let zero = v.get_type().const_zero();
-    let cmp = cg
-        .ir()
-        .vector_int_compare(IntPredicate::SLT, v, zero, labels::LL_VEC_MOVEMASK)?;
+    let zero = v.repr().const_zero();
+    let cmp = cg.ir().vector_int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        v,
+        zero,
+        labels::LL_VEC_MOVEMASK,
+    )?;
     pack_lane_bits(cg, shape, cmp)
 }
 
@@ -60,18 +65,18 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     if shape.elem.is_float() {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
-    let a = expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
-    let b = expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
+    let a = downcast::expect_vector(cg.lower_expr(&args[0])?, "eq.movemask: lhs is a vector")?;
+    let b = downcast::expect_vector(cg.lower_expr(&args[1])?, "eq.movemask: rhs is a vector")?;
     let cmp = cg
         .ir()
-        .vector_int_compare(IntPredicate::EQ, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
+        .vector_int_compare(IntCmp::Eq, a, b, labels::LL_VEC_EQ_MOVEMASK)?;
     pack_lane_bits(cg, shape, cmp)
 }
 
@@ -84,25 +89,20 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
 fn pack_lane_bits<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     shape: VectorShape,
-    cmp: VectorValue<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    cmp: Vector<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     // `<lanes x i1>` bitcasts directly to `i<lanes>` (low bit = lane 0).
     // `lanes` is non-zero by `VectorShape` construction; the
     // `NonZeroU32::new` cannot return `None` here, but we route any
     // future zero-lane shape through the same invariant diagnostic.
     let packed_ty = cg
-        .context
-        .custom_width_int_type(
-            NonZeroU32::new(shape.lanes)
-                .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?,
-        )
-        .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
-    let packed: IntValue<'ctx> = expect_int(
-        cg.ir()
-            .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?,
-        "movemask: bitcast packs lane bits into an integer",
-    )?;
-    let i32_ty = cg.context.i32_type();
+        .types()
+        .int_of_width(shape.lanes)
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
+    let packed: Int<'ctx> = cg
+        .ir()
+        .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?;
+    let i32_ty = cg.types().int(IntBits::B32);
     let widened = cg
         .ir()
         .int_z_extend(packed, i32_ty, labels::LL_VEC_MOVEMASK)?;
@@ -111,13 +111,16 @@ fn pack_lane_bits<'ctx>(
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId,
-        HirProgram, HirStmt, HirStmtKind, HirType, VectorElem, VectorOp, VectorShape,
+        HirProgram, HirStmt, HirStmtKind, HirType, ParamId, VectorElem, VectorOp, VectorShape,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()
@@ -157,7 +160,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::I8,
-            HirExprKind::Param(axle_hir::ParamId::new(0)),
+            HirExprKind::Param(ParamId::new(0)),
         );
         let movemask = HirExpr::new(
             HirNodeId::new(0),
@@ -176,7 +179,7 @@ mod tests {
         let f = HirFunction {
             name: "f".into(),
             params: vec![axle_hir::HirParameter {
-                id: axle_hir::ParamId::new(0),
+                id: ParamId::new(0),
                 name: "p".into(),
                 ty: HirType::I8,
                 ..Default::default()
@@ -191,10 +194,10 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("movemask must compile");
         module.verify().expect("movemask IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         // The sign test of the runtime splat keeps the `icmp slt`; the
         // load-bearing pack — `bitcast <N x i1>` to an integer then
         // `zext` to i32 — is what this checks.
@@ -242,12 +245,12 @@ mod tests {
         };
         let mut hir = HirProgram::new();
         hir.push_function(f);
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t")
             .expect_err("a float-lane movemask must be rejected in codegen");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "float-lane movemask must surface a typed Internal error — got {errs:?}"
         );
     }

@@ -77,7 +77,9 @@ mod pattern;
 mod rewrite;
 
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::{HirFunction, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator};
+use axle_hir::{
+    HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, NodeIdAllocator,
+};
 
 use pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
 use rewrite::rewrite_body_with_break;
@@ -183,27 +185,30 @@ fn header_owns_its_induction(fl: &axle_hir::HirForLoopStmt) -> bool {
 /// would run fewer times under the early break.
 fn update_writes_only(update: &axle_hir::HirExpr, induction: axle_hir::LocalId) -> bool {
     let (target, value) = match &update.kind {
-        axle_hir::HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
-        axle_hir::HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
-        axle_hir::HirExprKind::IncDec(i) => (&i.target, None),
+        HirExprKind::Assign(a) => (&a.target, Some(&*a.value)),
+        HirExprKind::Compound(c) => (&c.target, Some(&*c.value)),
+        HirExprKind::IncDec(i) => (&i.target, None),
         _ => return false,
     };
     if value.is_some_and(|v| !v.is_read_only_expr()) {
         return false;
     }
-    matches!(target, axle_hir::HirLValue::Local(l) if *l == induction)
+    matches!(target, HirLValue::Local(l) if *l == induction)
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir::visitor::HirVisitMut;
+    use axle_hir::{
+        HirAssignExpr, HirBlock, HirCallTarget, HirElse, HirExpr, HirExprKind, HirForLoopStmt,
+        HirIfStmt, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirType, HirUnaryExpr,
+        HirVariableDecl, LambdaId, LocalId, NodeIdAllocator, UnaryOp,
+    };
+
     use super::pattern::{detect_monotonic_flag_pattern, ForbiddenLocals};
     use super::{header_owns_its_induction, Rewriter};
-    use axle_diagnostics::Span;
-    use axle_hir::{
-        HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirIfStmt, HirLValue,
-        HirNodeId, HirStmt, HirStmtKind, HirType, HirUnaryExpr, HirVariableDecl, LocalId,
-        NodeIdAllocator, UnaryOp,
-    };
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -281,7 +286,7 @@ mod tests {
         let if_stmt = HirIfStmt {
             condition: not_local(0),
             then_block,
-            else_arm: else_block.map(axle_hir::HirElse::Block),
+            else_arm: else_block.map(HirElse::Block),
         };
         let body = HirBlock::new(vec![HirStmt::new(HirStmtKind::If(if_stmt), sp())], sp());
         let f = ForbiddenLocals::for_tests(&[], &[]);
@@ -410,7 +415,7 @@ mod tests {
                 name: format!("i{id}"),
                 ty: HirType::I32,
                 init: Some(int_lit(0)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )
@@ -478,7 +483,7 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -498,7 +503,7 @@ mod tests {
             sp(),
             HirType::Bool,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: sp(),
                 effect: Default::default(),
@@ -538,7 +543,7 @@ mod tests {
             forbidden: &forbidden,
             ids: &mut ids,
         };
-        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+        HirVisitMut::visit_stmt(&mut rw, &mut stmt);
 
         let HirStmtKind::ForLoop(fl) = &stmt.kind else {
             panic!("still a for-loop");
@@ -577,7 +582,7 @@ mod tests {
             forbidden: &forbidden,
             ids: &mut ids,
         };
-        axle_hir::visitor::HirVisitMut::visit_stmt(&mut rw, &mut stmt);
+        HirVisitMut::visit_stmt(&mut rw, &mut stmt);
 
         let HirStmtKind::ForLoop(fl) = &stmt.kind else {
             panic!("still a for-loop");
@@ -592,9 +597,10 @@ mod tests {
     /// Guards LOOP_MISC F6.
     #[test]
     fn rewrite_monotonic_produces_break_then_hoisted_stmts() {
+        use axle_hir::NodeIdAllocator;
+
         use super::rewrite::rewrite_body_with_break;
         use super::Rewriter;
-        use axle_hir::NodeIdAllocator;
 
         let inner_assign = assign(0, bool_lit(true));
         let then_block = HirBlock::new(vec![inner_assign], sp());
@@ -705,7 +711,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::Unit,
-            HirExprKind::Lambda(axle_hir::LambdaId::new(0)),
+            HirExprKind::Lambda(LambdaId::new(0)),
         );
         let body = HirBlock::new(vec![expr_stmt(lambda)], sp());
         let f = ForbiddenLocals::scan(&body);

@@ -21,14 +21,15 @@
 //! ownership check rejects a non-shared owned copy), so each referent is
 //! owned exactly once.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirLValue, HirMallocArray, HirStmt, HirStmtKind, HirType, HirVariableDecl, IndexSignedness,
-    MallocRuntimeCheck,
+    HirLValue, HirLenSource, HirMallocArray, HirStmt, HirStmtKind, HirType, HirVariableDecl,
+    IndexSignedness, MallocRuntimeCheck,
 };
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Debug name for the synthesised buffer temp the block binds and yields.
 /// Cosmetic — the `LocalId` is the table key — so one shared name is fine.
@@ -164,7 +165,7 @@ fn slot_store(
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Elided,
-                len_source: axle_hir::HirLenSource::Const(buf.count),
+                len_source: HirLenSource::Const(buf.count),
             },
             value: Box::new(elem),
         }),

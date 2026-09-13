@@ -31,18 +31,24 @@
 //! slower, never wrong. Gated to `-O1`+ by the caller: at `-O0` LLVM runs no
 //! LICM, so the prep would be a per-iteration division-bearing call.
 
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::calls::ShapedReturn;
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::Int;
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
+use axle_codegen_kernel::widths::SignFill;
+
 use super::arith::arith_int;
 use super::const_div::{magic_remainder, shift_and_signbit};
 use super::div_guard::{self, SignedDivGuard};
 use crate::error::CodegenError;
-use crate::hir_codegen::runtime::call_builder::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_struct;
-use axle_common::abi::symbol;
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
-use inkwell::values::IntValue;
-use inkwell::IntPredicate;
 
 /// Decide whether the `b.lhs op b.rhs` division should lower to the
 /// loop-invariant magic-multiply (`Some(result)`) or keep the hardware `idiv`
@@ -64,9 +70,9 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     b: &HirArithBinary,
     result_ty: &HirType,
-    li: IntValue<'ctx>,
-    ri: IntValue<'ctx>,
-) -> Result<Option<IntValue<'ctx>>, CodegenError> {
+    li: Int<'ctx>,
+    ri: Int<'ctx>,
+) -> Result<Option<Int<'ctx>>, CodegenError> {
     let facts = b.div_facts();
     let eligible = matches!(b.op, ArithOp::Div | ArithOp::Mod)
         && matches!(result_ty, HirType::I64)
@@ -75,7 +81,7 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
         && !div_guard::proven_nonneg(*facts.lhs_range)
         && cg.opts.opt_level.wants_runtime_div_magic()
         && (*facts.guard).uses_magic_multiply()
-        && ri.get_sign_extended_constant().is_none();
+        && ri.sign_extended().is_none();
     if !eligible {
         return Ok(None);
     }
@@ -88,51 +94,55 @@ pub(in crate::hir_codegen) fn try_lower<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+    l: Int<'ctx>,
+    r: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     // `|r| ≥ 2` ⇔ `r < −1 ∨ r > 1` — the magic-eligible range (rules out the
     // 0 / ±1 cases the runtime helper returns no magic for).
     let neg_one = i64_ty.const_all_ones();
-    let one = i64_ty.const_int(1, false);
-    let below = cg
-        .ir()
-        .int_compare(IntPredicate::SLT, r, neg_one, labels::LL_MAGIC_ELIGIBLE)?;
-    let above = cg
-        .ir()
-        .int_compare(IntPredicate::SGT, r, one, labels::LL_MAGIC_ELIGIBLE)?;
-    let eligible = cg.ir().or(below, above, labels::LL_MAGIC_ELIGIBLE)?;
+    let one = cg.ir().const_exact(i64_ty, 1)?;
+    let below = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        r,
+        neg_one,
+        labels::LL_MAGIC_ELIGIBLE,
+    )?;
+    let above = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Gt),
+        r,
+        one,
+        labels::LL_MAGIC_ELIGIBLE,
+    )?;
+    let eligible = cg.ir().cond_or(below, above, labels::LL_MAGIC_ELIGIBLE)?;
 
-    let magic_bb = cg.ir().append(labels::LL_MAGIC_BB)?;
-    let small_bb = cg.ir().append(labels::LL_MAGIC_SMALL_BB)?;
-    let merge_bb = cg.ir().append(labels::LL_MAGIC_MERGE_BB)?;
-    cg.ir().cond_br(eligible, magic_bb, small_bb)?;
+    let region = CondBranch::open(
+        &cg.ir(),
+        eligible,
+        CondBranchLabels {
+            then: labels::LL_MAGIC_BB,
+            els: labels::LL_MAGIC_SMALL_BB,
+            join: labels::LL_MAGIC_MERGE_BB,
+        },
+    )?;
 
-    // ── magic path (|r| ≥ 2, UB-guard-free) ──────────────────────────────────
-    cg.ir().position(magic_bb);
+    // Magic path: `|r| ≥ 2`, so no UB guard is needed.
     let magic_res = emit_magic(cg, op, l, r)?;
-    // The magic sequence emits no blocks, so the branch/φ edge is `magic_bb`.
-    cg.ir().br(merge_bb)?;
+    let region = region.otherwise(&cg.ir(), Some(magic_res.into()))?;
 
-    // ── small path (r ∈ {−1, 0, 1}) → the ordinary guarded idiv ───────────────
-    cg.ir().position(small_bb);
+    // Small path: `r ∈ {−1, 0, 1}` takes the ordinary guarded `idiv`. That
+    // guard appends blocks of its own, so the edge reaching the φ is not the
+    // arm's entry block — which is why the value is sealed from wherever the
+    // builder ends up rather than from a block captured on the way in.
     let small_res = arith_int(cg, op, l, r, ScalarSignedness::Signed, SignedDivGuard::Emit)?;
-    // `arith_int` emits the divisor guard, which appends its own blocks; the
-    // edge into the φ is therefore whatever block is current now, not `small_bb`.
-    let small_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| crate::error::internal_err(labels::LL_MAGIC_SMALL_BB))?;
-    cg.ir().br(merge_bb)?;
-
-    cg.ir().position(merge_bb);
-    let phi = cg.ir().phi(
+    let phi = region.seal(
+        &cg.ir(),
         i64_ty.into(),
-        &[(magic_res.into(), magic_bb), (small_res.into(), small_end)],
+        Some(small_res.into()),
         labels::LL_MAGIC_RESULT,
     )?;
-    axle_codegen_kernel::expect_int(phi, "magic/idiv unswitch φ merges two i64 quotients")
+
+    downcast::expect_int(phi, "magic/idiv unswitch φ merges two i64 quotients")
         .map_err(CodegenError::from)
 }
 
@@ -142,34 +152,29 @@ pub(in crate::hir_codegen) fn runtime_magic_div<'ctx, 'hir>(
 fn emit_magic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     op: ArithOp,
-    l: IntValue<'ctx>,
-    r: IntValue<'ctx>,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    // `struct SdivMagic { i64 magic; i64 aux; }` — two INTEGER eightbytes,
-    // returned in rax:rdx, matching the runtime's `#[repr(C)]` layout.
-    let ret_ty = cg
-        .context
-        .struct_type(&[i64_ty.into(), i64_ty.into()], false);
-    let call = RuntimeCall::new(cg, symbol::SDIV_MAGIC, RuntimeReturn::Basic(ret_ty.into()))
-        .arg_int(r)
+    l: Int<'ctx>,
+    r: Int<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let call = RuntimeCall::shaped(cg, symbol::SDIV_MAGIC, ShapedReturn::WordPair)
+        .arg(r)
         .build_basic(labels::LL_MAGIC_CALL)?;
-    let agg = expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;
-    let magic = cg.ir().extract_value(agg, 0, labels::LL_MAGIC_M)?;
-    let aux = cg.ir().extract_value(agg, 1, labels::LL_MAGIC_AUX)?;
-    let magic = axle_codegen_kernel::expect_int(magic, "axle_sdiv_magic field 0 is i64 magic")?;
-    let aux = axle_codegen_kernel::expect_int(aux, "axle_sdiv_magic field 1 is i64 aux")?;
+    let agg = downcast::expect_struct(call, "axle_sdiv_magic returns { i64 magic, i64 aux }")?;
+    let magic = cg.ir().extract_field(agg, 0, labels::LL_MAGIC_M)?;
+    let aux = cg.ir().extract_field(agg, 1, labels::LL_MAGIC_AUX)?;
+    let magic = downcast::expect_int(magic, "axle_sdiv_magic field 0 is i64 magic")?;
+    let aux = downcast::expect_int(aux, "axle_sdiv_magic field 1 is i64 aux")?;
 
     // `aux` packs `shift` in byte 0 and `add + 1` in byte 1 (so `add ∈ {−1,0,1}`
     // survives as an unsigned byte). Unpack both.
-    let byte_mask = i64_ty.const_int(0xff, false);
+    let byte_mask = i64_ty.const_bits(0xff, SignFill::Zeroed);
     let shift = cg.ir().and(aux, byte_mask, labels::LL_MAGIC_SHIFT)?;
-    let eight = i64_ty.const_int(8, false);
+    let eight = cg.ir().const_exact(i64_ty, 8)?;
     let add_hi = cg
         .ir()
-        .right_shift(aux, eight, false, labels::LL_MAGIC_ADD)?;
+        .right_shift(aux, eight, Signedness::Unsigned, labels::LL_MAGIC_ADD)?;
     let add_biased = cg.ir().and(add_hi, byte_mask, labels::LL_MAGIC_ADD)?;
-    let one = i64_ty.const_int(1, false);
+    let one = cg.ir().const_exact(i64_ty, 1)?;
     let add = cg.ir().int_sub(add_biased, one, labels::LL_MAGIC_ADD)?;
 
     // q = mulhiₛ(l, M) + add·l, then the shared shift + sign-bit tail.

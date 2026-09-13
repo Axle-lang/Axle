@@ -1,10 +1,9 @@
+use super::{walk_block, walk_expression, walk_type, AstVisitor};
 use crate::declaration::{
-    Annotation, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl, FunctionDecl,
-    ImplSelfBody, StructDecl, TraitDecl, TypePattern,
+    Annotation, AnnotationArg, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl,
+    FunctionDecl, ImplSelfBody, StructDecl, TraitDecl, TypePattern,
 };
 use crate::program::Program;
-
-use super::{walk_block, walk_expression, walk_type, AstVisitor};
 
 pub fn walk_program(visitor: &mut dyn AstVisitor, program: &Program) {
     visitor.visit_program(program);
@@ -185,10 +184,10 @@ pub fn walk_annotation(visitor: &mut dyn AstVisitor, annotation: &Annotation) {
     visitor.visit_annotation(annotation);
     for arg in &annotation.args {
         match arg {
-            crate::declaration::AnnotationArg::Named { name: _, value } => {
+            AnnotationArg::Named { name: _, value } => {
                 walk_expression(visitor, value);
             }
-            crate::declaration::AnnotationArg::Positional(value) => {
+            AnnotationArg::Positional(value) => {
                 walk_expression(visitor, value);
             }
         }
@@ -197,17 +196,19 @@ pub fn walk_annotation(visitor: &mut dyn AstVisitor, annotation: &Annotation) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::{NodeId, OwnershipKind};
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::declaration::{
         AnnotationArg, ClassMember, ConstructorDecl, EnumVariant, GenericParam, ImplSelfBody,
         ImplSelfBranch, Mutability, Parameter, StructField, TraitMethod, Visibility, WhenBlock,
     };
+    use crate::declaration::{TypeAliasDecl, UseDecl, UseTree, VariableDecl};
     use crate::expression::{Expression, ExpressionKind};
     use crate::pattern::Pattern;
     use crate::statement::{Block, Statement, StatementKind};
     use crate::types::AxleType;
-    use axle_common::{NodeId, OwnershipKind};
-    use axle_diagnostics::Span;
 
     /// Records one tag per `visit_*` call, in call order. `visit_type`
     /// embeds the type's own `Display` rendering; the composite-node
@@ -252,13 +253,13 @@ mod tests {
         fn visit_struct(&mut self, strct: &StructDecl) {
             self.events.push(format!("struct:{}", strct.name));
         }
-        fn visit_trait(&mut self, trait_decl: &crate::declaration::TraitDecl) {
+        fn visit_trait(&mut self, trait_decl: &TraitDecl) {
             self.events.push(format!("trait:{}", trait_decl.name));
         }
         fn visit_enum(&mut self, enum_decl: &EnumDecl) {
             self.events.push(format!("enum:{}", enum_decl.name));
         }
-        fn visit_use(&mut self, _use_decl: &crate::declaration::UseDecl) {
+        fn visit_use(&mut self, _use_decl: &UseDecl) {
             self.events.push("use".to_string());
         }
         fn visit_statement(&mut self, _: &crate::statement::Statement) {
@@ -294,6 +295,7 @@ mod tests {
             name: name.to_string(),
             params: vec![],
             return_type: AxleType::Void,
+            return_clause_written: true,
             body: Block::empty(Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
@@ -358,7 +360,7 @@ mod tests {
     #[test]
     fn test_walk_declaration_dispatches_annotations_after_the_kind() {
         let mut decl = Declaration::new(
-            DeclarationKind::Variable(crate::declaration::VariableDecl {
+            DeclarationKind::Variable(VariableDecl {
                 name: "x".to_string(),
                 var_type: Some(AxleType::I32),
                 initializer: Some(expr_int(1)),
@@ -393,7 +395,7 @@ mod tests {
     #[test]
     fn test_walk_declaration_type_alias_visits_target_type() {
         let decl = Declaration::new(
-            DeclarationKind::TypeAlias(crate::declaration::TypeAliasDecl {
+            DeclarationKind::TypeAlias(TypeAliasDecl {
                 name: "Id".to_string(),
                 target: AxleType::I64,
             }),
@@ -411,9 +413,9 @@ mod tests {
     #[test]
     fn test_walk_declaration_use_dispatches_to_visit_use_with_no_recursion() {
         let decl = Declaration::new(
-            DeclarationKind::Use(crate::declaration::UseDecl {
+            DeclarationKind::Use(UseDecl {
                 path: vec![],
-                tree: crate::declaration::UseTree::Leaf {
+                tree: UseTree::Leaf {
                     name: "io".to_string(),
                     alias: None,
                     span: Span::new(0, 1),
@@ -713,7 +715,7 @@ mod tests {
 
     #[test]
     fn test_walk_trait_visits_supertraits_methods_and_impl_self_table_in_order() {
-        let trait_decl = crate::declaration::TraitDecl {
+        let trait_decl = TraitDecl {
             name: "Speak".to_string(),
             generic_params: vec![],
             supertraits: vec![AxleType::Named {
@@ -741,7 +743,7 @@ mod tests {
                 span: Span::new(0, 1),
             }],
             impl_self: vec![ImplSelfBranch {
-                pattern: crate::declaration::TypePattern::Type(AxleType::I32),
+                pattern: TypePattern::Type(AxleType::I32),
                 body: ImplSelfBody::Expr(expr_int(11)),
                 span: Span::new(0, 1),
             }],
@@ -769,13 +771,13 @@ mod tests {
 
     #[test]
     fn test_walk_trait_impl_self_block_body_visits_the_block() {
-        let trait_decl = crate::declaration::TraitDecl {
+        let trait_decl = TraitDecl {
             name: "Zero".to_string(),
             generic_params: vec![],
             supertraits: vec![],
             methods: vec![],
             impl_self: vec![ImplSelfBranch {
-                pattern: crate::declaration::TypePattern::Wildcard,
+                pattern: TypePattern::Wildcard,
                 body: ImplSelfBody::Block(Block::new(
                     vec![Statement::new(
                         StatementKind::Expression(expr_int(1)),
@@ -806,19 +808,19 @@ mod tests {
     /// not attempt to descend into a nonexistent sub-node.
     #[test]
     fn test_walk_trait_impl_self_delegate_and_unsupported_carry_no_walkable_child() {
-        let trait_decl = crate::declaration::TraitDecl {
+        let trait_decl = TraitDecl {
             name: "Delegated".to_string(),
             generic_params: vec![],
             supertraits: vec![],
             methods: vec![],
             impl_self: vec![
                 ImplSelfBranch {
-                    pattern: crate::declaration::TypePattern::Wildcard,
+                    pattern: TypePattern::Wildcard,
                     body: ImplSelfBody::Delegate("otherFn".to_string()),
                     span: Span::new(0, 1),
                 },
                 ImplSelfBranch {
-                    pattern: crate::declaration::TypePattern::Wildcard,
+                    pattern: TypePattern::Wildcard,
                     body: ImplSelfBody::Unsupported("nope".to_string()),
                     span: Span::new(0, 1),
                 },
@@ -833,11 +835,7 @@ mod tests {
 
     #[test]
     fn test_walk_type_pattern_any_of_visits_every_alternative() {
-        let pattern = crate::declaration::TypePattern::AnyOf(vec![
-            AxleType::I8,
-            AxleType::I16,
-            AxleType::I32,
-        ]);
+        let pattern = TypePattern::AnyOf(vec![AxleType::I8, AxleType::I16, AxleType::I32]);
         let mut v = DeclRecorder::default();
         walk_type_pattern(&mut v, &pattern);
         assert_eq!(
@@ -853,14 +851,13 @@ mod tests {
     #[test]
     fn test_walk_type_pattern_wildcard_visits_nothing() {
         let mut v = DeclRecorder::default();
-        walk_type_pattern(&mut v, &crate::declaration::TypePattern::Wildcard);
+        walk_type_pattern(&mut v, &TypePattern::Wildcard);
         assert!(v.events.is_empty());
     }
 
     #[test]
     fn test_walk_type_pattern_wildcard_where_visits_every_bound() {
-        let pattern =
-            crate::declaration::TypePattern::WildcardWhere(vec![AxleType::I32, AxleType::Boolean]);
+        let pattern = TypePattern::WildcardWhere(vec![AxleType::I32, AxleType::Boolean]);
         let mut v = DeclRecorder::default();
         walk_type_pattern(&mut v, &pattern);
         assert_eq!(

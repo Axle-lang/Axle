@@ -9,17 +9,16 @@
 //! standard builtin path, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.
 
-use super::dispatch_expr as expr;
-use super::ProgramCodegen;
+use axle_hir::{HirBlock, HirStmt, HirStmtKind, NestedItemRef};
+
 use super::{
-    break_continue, cleanup, drop_enum, exceptions, free_stmt, if_stmt, loops, return_stmt,
-    super_call, synchronized, var_decl,
+    break_continue, cleanup, dispatch_expr as expr, drop_enum, exceptions, free_stmt, if_stmt,
+    loops, return_stmt, super_call, synchronized, var_decl, ProgramCodegen,
 };
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::array_free;
 use crate::hir_codegen::mem::reclaim_slot;
-use crate::hir_codegen::read;
-use axle_hir::{HirBlock, HirStmt, HirStmtKind};
+use crate::hir_codegen::{closures, read};
 
 pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -64,14 +63,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // The cold-arm hint is stamped by sema (`hir_analyses::cold_fn`),
             // keyed by the condition node; an absent key is `Neither`.
             let cold_arm = read::program::cold_if_arm(cg, i.condition.id);
-            if_stmt::lower_if(
-                cg,
-                &i.condition,
-                &i.then_block,
-                i.else_block(),
-                i.else_if(),
-                cold_arm,
-            )
+            if_stmt::lower_if(cg, &i.condition, &i.then_block, i.else_branch(), cold_arm)
         }
 
         HirStmtKind::While(w) => loops::lower_while(cg, w),
@@ -121,13 +113,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             tier,
             field_tys,
             owned_fields,
-        } => crate::hir_codegen::closures::lower_drop_closure_env(
-            cg,
-            *env_local,
-            *tier,
-            field_tys,
-            owned_fields,
-        ),
+        } => closures::lower_drop_closure_env(cg, *env_local, *tier, field_tys, owned_fields),
 
         // Statements whose runtime implementation is pending fail
         // loudly with `CodegenError::Unsupported` — silently walking
@@ -167,11 +153,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // body is emitted independently by the normal top-level
             // function walk, so the nest-point marker is a no-op
             // for codegen purposes.
-            axle_hir::NestedItemRef::Function(_) => Ok(()),
+            NestedItemRef::Function(_) => Ok(()),
             // Sema rejects with E0705.
-            axle_hir::NestedItemRef::Type(_) => {
-                Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA))
-            }
+            NestedItemRef::Type(_) => Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA)),
         },
         HirStmtKind::Error => Err(internal_err(msg::HIR_STMT_ERROR_REACHED_CODEGEN)),
     }

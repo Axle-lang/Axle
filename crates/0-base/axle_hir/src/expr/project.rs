@@ -284,12 +284,13 @@ pub enum MutationRef<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::{HirMatchArm, HirMatchTypeArm, HirMatchTypePattern};
     use crate::ids::HirNodeId;
     use crate::pattern::HirPattern;
     use crate::ty::HirType;
-    use axle_diagnostics::Span;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -366,7 +367,7 @@ mod tests {
     fn test_for_each_branch_block_collects_nothing() {
         // A block's tail is handled at the block level, not reported as a
         // value-out branch here (the escape invariant).
-        let block = crate::stmt::HirBlock::with_result(vec![], lit(7), Span::dummy());
+        let block = HirBlock::with_result(vec![], lit(7), Span::dummy());
         assert_eq!(
             count_branches(&wrap(HirExprKind::Block(Box::new(block)))),
             0

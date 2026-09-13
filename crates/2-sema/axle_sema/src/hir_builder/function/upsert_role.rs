@@ -11,11 +11,12 @@
 //! rather than inferred here: nothing in the signature distinguishes a probe
 //! that mutates from one that does not.
 
-use super::super::ctx::LowerCtx;
-use crate::error::SemanticError;
 use axle_ast::declaration::{Annotation, AnnotationArg};
 use axle_ast::ExpressionKind;
 use axle_hir::UpsertRole;
+
+use super::super::ctx::LowerCtx;
+use crate::error::SemanticError;
 
 /// The annotation's name — the surface spelling of the whole mechanism, in one
 /// place so nothing else spells it.

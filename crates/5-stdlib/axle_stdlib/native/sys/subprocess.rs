@@ -18,6 +18,7 @@
 //! which at a C-ABI boundary would be undefined behaviour (CONV-023).
 
 use axle_common::lang::exception_name as exception_class_name;
+
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
@@ -238,8 +239,9 @@ fn __axle_stdlib_process_ProcessBuilder___release(handle: i64) {
 
 #[cfg(test)]
 mod tests {
+    use std::{ptr, thread};
+
     use super::*;
-    use std::ptr;
 
     /// The shell of the host, and the flag that makes it run one command
     /// line.
@@ -312,7 +314,7 @@ mod tests {
         let mut threads = Vec::new();
         for i in 0..2 {
             let tx = tx.clone();
-            threads.push(std::thread::spawn(move || {
+            threads.push(thread::spawn(move || {
                 let builder = builder_for("exit 0");
                 let child = __axle_stdlib_process_ProcessBuilder_start(builder, ptr::null_mut());
                 let status = if child == 0 {

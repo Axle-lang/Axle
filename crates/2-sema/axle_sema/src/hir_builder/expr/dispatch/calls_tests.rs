@@ -1,10 +1,15 @@
 //! Unit tests for function and method call lowering.
 
+use std::collections::HashMap;
+
+use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirBlock, HirCallTarget, HirExprKind, MethodId, TypeId};
+
+use super::{shared_call, task_methods, weak_call};
+use crate::error::ErrorCode;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::*;
-use axle_ast::{Expression, ExpressionKind, NodeId};
-use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirCallTarget, HirExprKind, MethodId, TypeId};
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -20,7 +25,7 @@ fn function_call_with_two_args_resolves_known_function() {
     // Pre-register "f" so the callee resolves.
     ctx.naming
         .ids
-        .insert_function("f".into(), axle_hir::FunctionId::new(0));
+        .insert_function("f".into(), FunctionId::new(0));
     let callee = Expression::new(ExpressionKind::Identifier("f".into()), sp(), NodeId::new(0));
     let e = function_call(&mut ctx, &callee, &[int(1), int(2)], &[], sp());
     let HirExprKind::Call(c) = e.kind else {
@@ -121,11 +126,12 @@ fn builtin_class_method_call_uses_real_return_type() {
 /// `B` where an `A` was expected — a silent miscompile.
 #[test]
 fn method_call_picks_overload_by_unrelated_class_arg() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let recv_cls = TypeId::new(0); // C — the receiver class.
     let cls_a = TypeId::new(1);
@@ -187,7 +193,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             },
             params: vec![self_param(recv_cls), arg_param(1, param_cls)],
             return_type: HirType::I32,
-            body: axle_hir::HirBlock::empty(sp()),
+            body: HirBlock::empty(sp()),
             ..Default::default()
         }
     }
@@ -200,18 +206,18 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
     ];
     // fn 0 = m(self: C, A); fn 1 = m(self: C, B).
     ctx.program.functions = vec![method_fn(0, recv_cls, cls_a), method_fn(1, recv_cls, cls_b)];
-    let mut table = std::collections::HashMap::new();
+    let mut table = HashMap::new();
     table.insert(
         "m".to_string(),
         vec![
             MethodEntry {
-                visibility: axle_ast::Visibility::Public,
+                visibility: Visibility::Public,
                 declared_in: Default::default(),
                 method: MethodId::new(0),
                 function: FunctionId::new(0),
             },
             MethodEntry {
-                visibility: axle_ast::Visibility::Public,
+                visibility: Visibility::Public,
                 declared_in: Default::default(),
                 method: MethodId::new(1),
                 function: FunctionId::new(1),
@@ -226,7 +232,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::User(recv_cls),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     ctx.fn_ctx.scope.declare(
@@ -234,7 +240,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(1)),
             ty: HirType::User(cls_b),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
@@ -265,11 +271,12 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
 /// leaves the return type as `TypeParam(0)`.
 #[test]
 fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let base_id = TypeId::new(0); // Box<T> — declares `get`, no type_args.
     let derived_id = TypeId::new(1); // IntBox extends Box, type_args = [i32].
@@ -299,7 +306,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         },
         params: vec![self_param(base_id)],
         return_type: HirType::TypeParam(0),
-        body: axle_hir::HirBlock::empty(sp()),
+        body: HirBlock::empty(sp()),
         ..Default::default()
     };
 
@@ -339,11 +346,11 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
     let mut ctx = LowerCtx::new();
     ctx.program.types = vec![base_def, derived_def];
     ctx.program.functions = vec![get_fn];
-    let mut table = std::collections::HashMap::new();
+    let mut table = HashMap::new();
     table.insert(
         "get".to_string(),
         vec![MethodEntry {
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
             declared_in: Default::default(),
             method: MethodId::new(0),
             function: FunctionId::new(0),
@@ -359,7 +366,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::User(derived_id),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let recv = Expression::new(ExpressionKind::Identifier("b".into()), sp(), NodeId::new(0));
@@ -388,11 +395,12 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
 /// ABI / signature mismatch downstream.
 #[test]
 fn method_call_static_method_injects_no_receiver() {
-    use crate::hir_builder::ctx::MethodEntry;
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{
         HirFunction, HirFunctionKind, HirParameter, HirType, HirTypeDef, LocalId, ParamId,
     };
+
+    use crate::hir_builder::ctx::MethodEntry;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let cls = TypeId::new(0);
 
@@ -429,18 +437,18 @@ fn method_call_static_method_injects_no_receiver() {
             rc_convention: Default::default(),
         }],
         return_type: HirType::I32,
-        body: axle_hir::HirBlock::empty(sp()),
+        body: HirBlock::empty(sp()),
         ..Default::default()
     };
 
     let mut ctx = LowerCtx::new();
     ctx.program.types = vec![class_def];
     ctx.program.functions = vec![make_fn];
-    let mut table = std::collections::HashMap::new();
+    let mut table = HashMap::new();
     table.insert(
         "make".to_string(),
         vec![MethodEntry {
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
             declared_in: Default::default(),
             method: MethodId::new(0),
             function: FunctionId::new(0),
@@ -454,7 +462,7 @@ fn method_call_static_method_injects_no_receiver() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::User(cls),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
@@ -475,8 +483,9 @@ fn method_call_static_method_injects_no_receiver() {
 /// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
 #[test]
 fn shared_wrap_returns_heapshared() {
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{HirType, LocalId};
+
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let mut ctx = LowerCtx::new();
     // `x : own i32` (HeapOwned) — the payload `Shared::wrap` consumes.
@@ -485,11 +494,11 @@ fn shared_wrap_returns_heapshared() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
-    let call = super::shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
+    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
         .expect("Shared::wrap must lower to an intrinsic");
     assert!(matches!(call.kind, HirExprKind::ShareOwned(_)));
     assert_eq!(call.ty, HirType::HeapShared(Box::new(HirType::I32)));
@@ -500,7 +509,7 @@ fn shared_wrap_returns_heapshared() {
 #[test]
 fn shared_wrap_arity_error() {
     let mut ctx = LowerCtx::new();
-    let call = super::shared_call::shared_transition_call(&mut ctx, "wrap", &[], sp())
+    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[], sp())
         .expect("Shared::wrap must lower (to a recovery node) even on arity error");
     assert!(matches!(call.kind, HirExprKind::Error));
     assert!(
@@ -513,8 +522,9 @@ fn shared_wrap_arity_error() {
 /// `Nullable<Shared<T>>` — the payload may have been reclaimed.
 #[test]
 fn weak_upgrade_returns_nullable_shared() {
-    use crate::hir_builder::scope::{Symbol, SymbolKind};
     use axle_hir::{HirType, LocalId};
+
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let mut ctx = LowerCtx::new();
     // `w : Weak<i32>` (HeapWeak).
@@ -523,11 +533,11 @@ fn weak_upgrade_returns_nullable_shared() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::HeapWeak(Box::new(HirType::I32)),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let arg = Expression::new(ExpressionKind::Identifier("w".into()), sp(), NodeId::new(0));
-    let call = super::weak_call::weak_transition_call(&mut ctx, "upgrade", &[arg], sp())
+    let call = weak_call::weak_transition_call(&mut ctx, "upgrade", &[arg], sp())
         .expect("Weak::upgrade must lower to an intrinsic");
     assert!(matches!(call.kind, HirExprKind::UpgradeWeak(_)));
     assert_eq!(
@@ -550,11 +560,11 @@ fn concurrency_join_on_future_emits_e0719() {
         HirType::Future(Box::new(HirType::I32)),
         HirExprKind::Error,
     );
-    let e = super::task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
+    let e = task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
     assert!(matches!(e.kind, HirExprKind::Error));
     let codes: Vec<_> = ctx.errors.iter().map(|d| d.code).collect();
     assert!(
-        codes.contains(&crate::error::ErrorCode::E0719),
+        codes.contains(&ErrorCode::E0719),
         "join on a Future must emit the cross-world E0719 hint, got {:?}",
         codes
     );
@@ -573,7 +583,7 @@ fn concurrency_join_on_task_returns_result_type() {
         HirType::Task(Box::new(HirType::I32)),
         HirExprKind::Error,
     );
-    let e = super::task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
+    let e = task_methods::concurrency_method_call(&mut ctx, receiver, "join", &[], sp());
     assert!(matches!(e.kind, HirExprKind::Await(_)));
     assert_eq!(e.ty, HirType::I32, "Task<i32>.join() must yield i32");
     assert!(ctx.errors.is_empty(), "a clean join emits no diagnostic");
@@ -581,16 +591,18 @@ fn concurrency_join_on_task_returns_result_type() {
 
 #[test]
 fn method_call_resolves_class_and_method_from_tables() {
+    use axle_hir::{HirType, LocalId};
+
     use crate::hir_builder::ctx::MethodEntry;
     use crate::hir_builder::scope::{Symbol, SymbolKind};
-    use axle_hir::{HirType, LocalId};
+
     let mut ctx = LowerCtx::new();
     let counter_id = TypeId::new(5);
-    let mut table = std::collections::HashMap::new();
+    let mut table = HashMap::new();
     table.insert(
         "inc".to_string(),
         vec![MethodEntry {
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
             declared_in: Default::default(),
             method: MethodId::new(1),
             function: FunctionId::new(9),
@@ -603,7 +615,7 @@ fn method_call_resolves_class_and_method_from_tables() {
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
             ty: HirType::User(counter_id),
-            mutability: axle_ast::Mutability::Mutable,
+            mutability: Mutability::Mutable,
         },
     );
     let recv = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));

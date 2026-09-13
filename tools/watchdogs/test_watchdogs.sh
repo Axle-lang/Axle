@@ -2,13 +2,18 @@
 # Test the watchdogs themselves: each gate is run against a fixture that
 # violates it (must FAIL) and one that is legitimate (must PASS).
 #
-# Why this exists. `check_no_burst_builder.sh` was green for months while 68
-# raw `cg.mcg.builder` calls sat in codegen: it grepped for
+# Why this exists. A gate here was green for months while 68 raw
+# `cg.mcg.builder` calls sat in codegen: it grepped for
 # `cg.mcg.builder.build_` on a single line, and rustfmt splits a long chain
-# into `cg.mcg` / `.builder` / `.build_extract_value(…)` across three. The gate
+# into `cg.mcg` / `.builder` / `.build_extract_value(…)` across three. It
 # reported OK because its pattern matched nothing — not because the tree was
 # clean. A gate that has never been shown to fail is not a gate; it is a
 # comment that costs CI time.
+#
+# That rule is now `axle_internal_lint`'s `raw-builder-in-codegen`, asked of the
+# syntax tree, where a field access is the same access whatever the formatter
+# does to it. The lesson stayed here: it is what draws the line between a rule
+# that is a property of code and one that is a property of the text around it.
 #
 # So: a watchdog earns its place in the suite by catching a planted violation.
 # Adding a gate means adding its bad/ fixture here. Changing a gate's pattern
@@ -38,8 +43,15 @@ fail=0
 # green over a check that never ran. Gates that have no such mode ignore it.
 export AXLE_GATE_STRICT=1
 
+# A fifth argument overrides `AXLE_GATE_STRICT` for one case. Strictness says
+# "being unable to run the check is itself a failure", which is right for the
+# real tree and wrong for a fixture: a fixture's toolchain names are inventions
+# and will never be installed, so an accept-fixture asserting a rustc lookup
+# can never pass on any machine. Only the accept side needs the override — the
+# reject fixtures were each measured to reject on their own textual grounds,
+# with strictness on.
 expect_gate() {
-    local expect="$1" gate="$2" root="$3" what="$4"
+    local expect="$1" gate="$2" root="$3" what="$4" strict="${5:-${AXLE_GATE_STRICT:-0}}"
     local script="${SCRIPT_DIR}/${gate}"
 
     if [[ ! -x "$script" && ! -f "$script" ]]; then
@@ -53,7 +65,7 @@ expect_gate() {
         return
     fi
 
-    bash "$script" "$root" >/dev/null 2>&1
+    AXLE_GATE_STRICT="$strict" bash "$script" "$root" >/dev/null 2>&1
     local rc=$?
 
     if [[ "$expect" == "fail" && $rc -eq 0 ]]; then
@@ -69,17 +81,6 @@ expect_gate() {
 }
 
 echo "== watchdog self-test =="
-
-# check_no_burst_builder — the gate this harness was written for.
-expect_gate fail check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/bad_inline" \
-    "inline cg.mcg.builder.build_int_add is rejected"
-expect_gate fail check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/bad_split" \
-    "rustfmt-split chain is rejected (the blind spot that hid 68 calls)"
-expect_gate pass check_no_burst_builder.sh \
-    "${FIXTURES}/no_burst_builder/good" \
-    "the unsafe GEP exception and cg.ir() calls are accepted"
 
 # check_object_emit_is_confined — the backend call, in both formatted shapes,
 # and the two places allowed to make it. The gate exists because a split build
@@ -161,7 +162,7 @@ expect_gate pass check_release_filed_through_one_door.sh \
     "the door, the two justified sites, and a test module"
 
 
-# check_hir_read_is_confined — the same lesson as check_no_burst_builder, on a
+# check_hir_read_is_confined — the same lesson as the burst builder's, on a
 # different field: `cg.hir` is written three ways once rustfmt has had it, and
 # a gate that knows only the first is blind to two thirds of the tree. One bad
 # fixture per formatted shape. The good fixture pins what must stay accepted:
@@ -329,7 +330,7 @@ expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_s
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_manifest_comment"     "a profile comment documenting a subset recipe is rejected — rule 1 skipped the manifest, rule 2 strips comments"
 expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad"    "archives left behind by a toolchain bump are reported, though they still link"
 expect_gate pass check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/good"   "a set built entirely by the pinned toolchain is accepted"
-expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_nested"       "a --target build nests one level deeper, and that is the set that ships"
+expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_nested"       "a --target build nests one level deeper, and the walk reaches it"
 expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/staticlib_toolchain_is_pinned/bad_deps_orphan"  "an un-hashed orphan under deps/ is searched first and shadows the fresh archive"
 
 # check_toolchain_llvm_matches — the gate for a break nothing else reports. A
@@ -341,7 +342,11 @@ expect_gate fail check_staticlib_toolchain_is_pinned.sh       "${FIXTURES}/stati
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_undated_nightly"     "an undated nightly for the staticlibs is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_llvm_mismatch"     "a toolchain whose LLVM differs from the linked one is rejected"
 expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/bad_nightly_disagrees"     "an image ARG naming a different nightly than the build recipe is rejected"
-expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted"
+# Strictness off for this one only: the fixture's `tools/build-libs.sh` names a
+# dated nightly, which is a rustup name no fixture can make present. Under
+# strict, "not installed" is a failure — so this case would report red on every
+# machine and say nothing about the gate.
+expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted" 0
 
 # check_no_std_in_runtime_leaf — the ratchet on the binary floor. Both ways a
 # `std` entry point comes back: the qualified call, and the grouped
@@ -366,6 +371,7 @@ expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purit
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kind"                   "a kernel source naming HirExprKind is rejected — a word-anchored HirExpr missed it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_table"              "a [dependencies.axle_hir] table is rejected — the crate names the table, not a line in it"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep_platform"           "a [target.'cfg(windows)'.dependencies] axle_hir is rejected"
+expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_policy"                 "a kernel reading axle_common::limits is rejected — the dependency is allowed, the layout half is not"
 expect_gate pass check_l0_purity.sh                        "${FIXTURES}/l0_purity/good"                       "a comment naming the consumer crate is prose, not a dependency"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric"       "a TBAA node label factory taking a numeric id is rejected"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"
@@ -419,6 +425,13 @@ expect_gate fail check_program_tables_pushed_through_one_door.sh \
 expect_gate pass check_program_tables_pushed_through_one_door.sh \
     "${FIXTURES}/program_tables_pushed_through_one_door/good" \
     "the door in axle_hir, a caller through push_*, a test module's direct push, and a program reached through an unnamed binding (the stated limit) are accepted"
+
+expect_gate fail check_no_dead_ssot_entry.sh \
+    "${FIXTURES}/no_dead_ssot_entry/bad" \
+    "a label entry only its own self-test names is rejected — a pub item in a pub module that dead_code never sees"
+expect_gate pass check_no_dead_ssot_entry.sh \
+    "${FIXTURES}/no_dead_ssot_entry/good" \
+    "a const and a factory both named by a lowering are accepted"
 
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being

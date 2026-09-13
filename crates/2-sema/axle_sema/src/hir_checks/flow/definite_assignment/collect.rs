@@ -7,10 +7,13 @@
 //! baseline a deferred body is checked against). None of them emit a
 //! diagnostic — they only build the sets the dataflow consumes.
 
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::LocalId;
-use axle_hir::{HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind};
 use std::collections::HashSet;
+
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::{
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType,
+    LocalId,
+};
 
 /// The locals eligible for the rule: declared without an initialiser
 /// AND never address-taken in the body. An address-taken local is
@@ -62,7 +65,7 @@ fn collect_uninit_decls(block: &HirBlock, out: &mut HashSet<LocalId>) {
 /// read uninitialised, and an `Error`-typed sub-tree was already
 /// diagnosed upstream — flagging a read of it would only cascade.
 fn is_trackable_ty(ty: &axle_hir::HirType) -> bool {
-    !matches!(ty, axle_hir::HirType::Unit | axle_hir::HirType::Error) && ty.fits_in_ssa_value()
+    !matches!(ty, HirType::Unit | HirType::Error) && ty.fits_in_ssa_value()
 }
 
 struct UninitDeclScan<'a> {
@@ -76,7 +79,7 @@ impl<'a> HirVisit for UninitDeclScan<'a> {
                 self.out.insert(v.local);
             }
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 }
 
@@ -125,7 +128,7 @@ impl HirVisit for AssignedAnywhereScan {
                 self.found.insert(v.local);
             }
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -141,12 +144,14 @@ impl HirVisit for AssignedAnywhereScan {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType, HirVariableDecl,
-        LocalId,
+        ArraySize, FunctionId, HirAssignExpr, HirBlock, HirFunction, HirNodeId, HirType,
+        HirVariableDecl, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -168,7 +173,7 @@ mod tests {
                 name: format!("v{id}"),
                 ty,
                 init: None,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         )
@@ -176,7 +181,7 @@ mod tests {
 
     fn fun(stmts: Vec<HirStmt>) -> HirFunction {
         HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
             return_type: HirType::Unit,
@@ -205,7 +210,7 @@ mod tests {
                 name: "v0".into(),
                 ty: HirType::I32,
                 init: Some(int_lit(0)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );

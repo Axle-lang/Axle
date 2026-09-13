@@ -126,7 +126,7 @@ See [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md).
 ### Heap
 
 ```
-emit_struct_malloc(T)         ; the shared malloc(i64) choke point (NOT inkwell's build_malloc), unconditional for a class object
+emit_struct_malloc(T)         ; the shared choke point: malloc's abi::runtime_fn row, plus align + dereferenceable_or_null
 ```
 
 A single-object `new T(...)` is never routed to the huge-page
@@ -160,7 +160,7 @@ from. See [`block-cache.md`](block-cache.md).
 
 - All runtime calls go through `runtime/call_builder.rs::RuntimeCall`
   with idempotent declaration via
-  `ProgramCodegen::declare_runtime_fn`.
+  `ProgramCodegen::declare_runtime`.
 - ABI names come from `axle_common::abi::symbol::*` — never
   hand-typed string literals on the codegen side.
 

@@ -4,11 +4,13 @@
 //! `==`, ANDed together (`true` for a field-less class). Dispatched from
 //! [`super`]; the shared node builders live in [`super::build`].
 
-use super::build::{class_self_type, field_names, has_method, implement_trait};
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
 use axle_ast::{AxleType, BinaryOp, Expression};
+
+use super::build::{class_self_type, field_names, has_method, implement_trait};
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     /// Inject the derived `equals` method into `class`. Errors when the
@@ -19,7 +21,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "equals") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_EQ_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_EQ_COLLISION, span));
         }
         let fields = field_names(class);
         let body = self.eq_body(&fields, span);
@@ -57,9 +59,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");

@@ -24,9 +24,10 @@ pub(super) fn is_small_const_zero_to_n(iter: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirNodeId, HirType, RangeSignedness};
+
+    use super::*;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)

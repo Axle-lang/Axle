@@ -7,10 +7,13 @@
 //! Bespoke factories (multi-line text, runtime-computed type names,
 //! etc.) stay hand-written in their themed `msg/*.rs` module.
 
-use super::code::ErrorCode;
-use axle_ast::Span;
-use serde::{Deserialize, Serialize};
 use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use axle_ast::Span;
+
+use super::code::ErrorCode;
 
 /// Which name-resolution phrasing an [`SemanticErrorData::UndefinedName`]
 /// carries, so a consumer (the LSP quick-fix) can target the right
@@ -159,8 +162,9 @@ pub(crate) use def_error;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::Span;
+
+    use super::*;
 
     #[test]
     fn test_display_renders_code_message_then_hint() {

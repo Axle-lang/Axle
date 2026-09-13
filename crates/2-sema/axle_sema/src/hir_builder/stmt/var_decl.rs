@@ -10,20 +10,22 @@
 //! (propagation, default int widening, unification) is a later pass
 //! on the HIR itself.
 
-use crate::assignability::AssignContext;
+use axle_ast::declaration::VariableDecl as AstVarDecl;
+use axle_ast::types::AxleType;
+use axle_ast::Mutability;
+use axle_diagnostics::Span;
+use axle_hir::{HirExprKind, HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
+
+use crate::assignability::{self, AssignContext};
+use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::infer;
-use crate::hir_builder::bounds::IntRange;
+use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
-use crate::hir_builder::int_eval::limits;
+use crate::hir_builder::int_eval::{self, limits};
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use axle_ast::declaration::VariableDecl as AstVarDecl;
-use axle_ast::types::AxleType;
-use axle_diagnostics::Span;
-use axle_hir::{HirLocal, HirStmt, HirStmtKind, HirType, HirVariableDecl};
 
 pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
@@ -137,13 +139,14 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // iteration. Asking the AST up front for "is this binding ever written"
     // is the version of the question one forward pass can answer, and a
     // binding nothing writes has no second value for a back edge to carry.
-    let carries_range =
-        matches!(decl.mutability, axle_ast::Mutability::Const) || rebind == Rebind::Never;
+    let carries_range = matches!(decl.mutability, Mutability::Const) || rebind == Rebind::Never;
     if carries_range {
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != IntRange::unknown() {
-                ctx.fn_ctx.bounds_scope.bind_local(local, r);
+                ctx.fn_ctx
+                    .bounds_scope
+                    .bind_place(PlaceKey::local(local), r);
             }
         }
     }
@@ -151,8 +154,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // are these consts (`ConstEq`) can prove it covers both `true` and
     // `false`. `const` only: the match arms are matched by *name*, and a
     // never-written `let` is not one of them.
-    if matches!(decl.mutability, axle_ast::Mutability::Const) {
-        if let Some(axle_hir::HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
+    if matches!(decl.mutability, Mutability::Const) {
+        if let Some(HirExprKind::BoolLiteral(b)) = init.as_ref().map(|e| &e.kind) {
             ctx.fn_ctx.const_bool_locals.insert(local, *b);
         }
     }
@@ -180,6 +183,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// `HirLocal::static_buf_count`.
 fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
     use axle_hir::HirExprKind;
+
     let count_expr = match &init.kind {
         HirExprKind::ArrayRepeat { count, .. } => count,
         HirExprKind::MallocArray(m) => &m.count,
@@ -211,7 +215,7 @@ fn check_assignability(
     // unsound tier jump the return path rejects. Give it the dedicated
     // `new shared` hint rather than the generic type-mismatch, and skip
     // the generic path so a single diagnostic fires.
-    if let Some(class_id) = crate::assignability::plain_new_into_shared(init, slot_ty) {
+    if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
         let name = ctx.pretty_type(&HirType::User(class_id));
         ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
         return;
@@ -221,7 +225,7 @@ fn check_assignability(
     }
     let declared_pretty = ctx.pretty_type(slot_ty);
     let init_pretty = ctx.pretty_type(&init.ty);
-    let label = crate::error::msg::types::decl_label::declared_as(&declared_pretty);
+    let label = decl_label::declared_as(&declared_pretty);
     ctx.err(
         SemanticError::var_decl_type_mismatch(&declared_pretty, &init_pretty, init.span)
             .with_label(decl_span, label),
@@ -234,7 +238,7 @@ fn check_assignability(
 /// this check fires for arithmetic over literals — `100 + 100` on
 /// an `i8` slot, etc. — which the literal path never sees.
 fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
-    let Some(value) = crate::hir_builder::int_eval::try_eval(init) else {
+    let Some(value) = int_eval::try_eval(init) else {
         return;
     };
     if limits::fits(value, slot_ty) {
@@ -267,6 +271,7 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 ///   which is a `HeapOwned<T>` pointing at a frame slot.
 fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebind) -> HirType {
     use axle_hir::ArraySize;
+
     match (&declared, init_ty) {
         // Narrowing a declared `T[]` to the initialiser's `T[N]` turns the
         // slot into inline storage, which is only what the binding means for
@@ -327,13 +332,14 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_builder::scope::SymbolKind;
     use axle_ast::declaration::Mutability;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::types::AxleType;
     use axle_common::NodeId;
     use axle_hir::HirExprKind;
+
+    use super::*;
+    use crate::hir_builder::scope::SymbolKind;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -404,9 +410,10 @@ mod tests {
     /// costs the most when it is wrong — the shapes it must leave alone.
     /// Every case below is one `let` an author can write.
     mod promote {
+        use axle_hir::{ArraySize, HirType};
+
         use super::super::promote_array_size;
         use crate::hir_builder::rebound::Rebind;
-        use axle_hir::{ArraySize, HirType};
 
         fn dynamic(elem: HirType) -> HirType {
             HirType::Array {

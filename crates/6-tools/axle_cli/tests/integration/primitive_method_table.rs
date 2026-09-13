@@ -20,10 +20,12 @@
 //! type is the one the table declares, and its arity leaves room for the
 //! receiver the dispatcher passes as argument 0.
 
+use std::mem;
+use std::sync::OnceLock;
+
 use axle_hir::primitive_methods::{NUMERIC_METHODS, STRING_METHODS};
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef, StdlibMetadata};
-use axle_hir::HirType;
-use std::sync::OnceLock;
+use axle_hir::{naming, HirType};
 
 /// Merged stdlib + runtime metadata, decoded as the CLI pipeline does.
 fn metadata() -> &'static StdlibMetadata {
@@ -34,7 +36,7 @@ fn metadata() -> &'static StdlibMetadata {
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
                 let mut modules = runtime.modules;
-                modules.extend(std::mem::take(&mut merged.modules));
+                modules.extend(mem::take(&mut merged.modules));
                 merged.modules = modules;
             }
         }
@@ -50,7 +52,7 @@ fn free_function(symbol: &str) -> Option<&'static HirFunctionExport> {
         m.hir
             .functions
             .iter()
-            .find(|f| f.name == symbol && !axle_hir::naming::is_qualified_method_key(&f.name))
+            .find(|f| f.name == symbol && !naming::is_qualified_method_key(&f.name))
     })
 }
 
@@ -147,7 +149,7 @@ fn test_primitive_method_callees_take_the_receiver_as_argument_zero() {
 fn test_primitive_method_symbols_are_internal() {
     let public: Vec<&str> = all_entries()
         .iter()
-        .filter(|(_, symbol, _)| !axle_hir::naming::is_internal(symbol))
+        .filter(|(_, symbol, _)| !naming::is_internal(symbol))
         .map(|(_, symbol, _)| *symbol)
         .collect();
     assert!(

@@ -42,11 +42,12 @@
 //! Language-agnostic (L0, R-09): the unit, sink, gating context and
 //! invalidation domain are all the caller's types.
 
+use axle_common::{timed, Profiler};
+
 use super::contract::{Changed, ScheduledPass};
 use super::order::{check_order, OrderSpec, PassTier};
 use super::PassObserver;
 use crate::error::KernelError;
-use axle_common::{timed, Profiler};
 
 /// Profiler nesting depth of a scheduled pass — one below the phase the driver
 /// is called under, so `axle build --verbose` nests each row inside it.
@@ -327,6 +328,8 @@ impl<U, S, C, Inv> Pipeline<U, S, C, Inv> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::super::contract::FnPass;
     use super::super::no_hook;
     use super::*;
@@ -551,7 +554,7 @@ mod tests {
     /// every event in arrival order.
     #[derive(Default)]
     struct Watcher {
-        events: std::cell::RefCell<Vec<String>>,
+        events: RefCell<Vec<String>>,
     }
 
     impl PassObserver<Unit> for Watcher {

@@ -11,9 +11,11 @@
 //! Exit invariant: the parameter block as Markdown, or `None` when the
 //! cursor isn't inside a resolvable argument.
 
-use crate::doc_comments::DocComments;
 use axle_diagnostics::SourceId;
 use axle_hir::{HirExprKind, HirProgram};
+
+use crate::doc_comments::DocComments;
+use crate::{render, signature_help};
 
 /// Whether `kind` is a bare literal value — the expressions whose hover
 /// carries no information beyond the type already shown elsewhere, so they
@@ -45,15 +47,13 @@ pub(super) fn expected_param_block(
     src_text: &str,
     comments: &DocComments,
 ) -> Option<String> {
-    let (call, idx) = crate::signature_help::enclosing_argument(hir, rope, source, offset)?;
+    let (call, idx) = signature_help::enclosing_argument(hir, rope, source, offset)?;
     let arg = call.args.get(idx)?;
     if !super::span_contains(arg.span, source, offset) {
         return None;
     }
-    let callee = crate::signature_help::resolve_callee(&call, hir)?;
-    let label = crate::render::param_labels(hir, callee)
-        .into_iter()
-        .nth(idx)?;
+    let callee = signature_help::resolve_callee(&call, hir)?;
+    let label = render::param_labels(hir, callee).into_iter().nth(idx)?;
     let mut block = format!("```axle\n{label}\n```");
     if callee.span.source() == source {
         if let Some(desc) = param_description(hir, callee, idx, src_text, comments) {
@@ -74,9 +74,7 @@ fn param_description(
     src_text: &str,
     comments: &DocComments,
 ) -> Option<String> {
-    let name = crate::render::param_names(hir, callee)
-        .into_iter()
-        .nth(idx)?;
+    let name = render::param_names(hir, callee).into_iter().nth(idx)?;
     let (_, desc) = comments
         .params_for(src_text, callee.span.start())
         .into_iter()

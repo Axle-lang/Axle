@@ -12,6 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::limits;
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::dataflow::{
     back_edge_targets, forward_dataflow_widened, in_state as kernel_in_state, meet_all,
@@ -23,6 +25,7 @@ use axle_sema_kernel::relational::{
 
 use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::cfg_types::CsEffect;
+use crate::hir_analyses::relational::whole_program::Assumed;
 use crate::hir_analyses::relational::{consume, grow, invariant, trace, St, MAX_HOPS};
 
 /// Per-node kill-key sets: the keys a node's writes drop, plus **every** field
@@ -286,8 +289,8 @@ pub(super) fn run_dataflow(
     // loosening monotonically and will *never* converge exactly: measured on
     // dijkstra's 100-node `main`, an `n·2 + 32` delay spent 232 rounds reaching
     // the same answer widening reaches immediately.
-    let widen_delay = axle_common::limits::REL_WIDEN_DELAY_BASE;
-    let max_iters = widen_delay + axle_common::limits::REL_MAX_SOLVE_ROUNDS;
+    let widen_delay = limits::REL_WIDEN_DELAY_BASE;
+    let max_iters = widen_delay + limits::REL_MAX_SOLVE_ROUNDS;
     let widen_at = back_edge_targets(preds);
     let fp = forward_dataflow_widened(
         preds,
@@ -352,7 +355,7 @@ pub(super) struct SolveInputs<'a, 'b> {
     pub(super) inv: &'a [invariant::InvEdge],
     pub(super) helpers: &'a HashMap<axle_hir::FunctionId, grow::GrowHelper>,
     pub(super) table: &'a grow::MethodTable,
-    pub(super) assumed: &'a crate::hir_analyses::relational::whole_program::Assumed,
+    pub(super) assumed: &'a Assumed,
 }
 
 /// Solve one function to convergence under `assumed`, returning its entry seed

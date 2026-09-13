@@ -24,12 +24,13 @@
 
 use std::collections::HashMap;
 
-use super::alias::AliasMap;
-use super::fission;
 use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt,
     HirStmtKind, HirVariableDecl, IncDecOp, LocalId, RangeSignedness,
 };
+
+use super::alias::AliasMap;
+use super::{fission, recognise};
 
 /// Rewrite a counted C-style `for` whose body matches the fill / copy
 /// idiom into an `ArrayFill` / `ArrayCopy` (a single-statement body) or
@@ -63,7 +64,7 @@ pub(super) fn try_rewrite_for_loop(
         hi: Box::new(hi.clone()),
         signedness: RangeSignedness::default(),
     };
-    if let Some(one) = super::recognise::recognise_fill_or_copy(
+    if let Some(one) = recognise::recognise_fill_or_copy(
         induction,
         &range,
         &for_loop.body,
@@ -163,13 +164,15 @@ fn is_int_one(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary, HirForLoopStmt,
-        HirIncDecExpr, HirIndexExpr, HirNodeId, HirType, IndexSignedness,
+        BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary,
+        HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -235,8 +238,8 @@ mod tests {
                         receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I8)))),
                         idx: Box::new(local(idx, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -430,8 +433,8 @@ mod tests {
                 receiver: Box::new(local(3, HirType::HeapOwned(Box::new(HirType::I8)))),
                 idx: Box::new(local(1, HirType::I64)),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I8,
         );

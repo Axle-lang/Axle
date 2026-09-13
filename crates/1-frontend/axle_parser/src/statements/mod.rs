@@ -22,10 +22,12 @@ mod throw_try;
 #[cfg(test)]
 mod tests;
 
+use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Block, Statement, StatementKind, VectorizeHint};
-use axle_lexer::Token;
 
 impl Parser {
     /// Parse statement - dispatcher.

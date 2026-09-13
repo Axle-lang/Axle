@@ -4,19 +4,25 @@
 //! generators, and the program-wide [`NamingCache`] /
 //! per-function [`ScopeEnv`].
 
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
+use axle_common::target::TargetFacts;
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{
+    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType,
+    LocalId, NodeBuilder, NodeIdAllocator, StringId, TypeId,
+};
+
 use super::function_ctx::FunctionCtx;
+use crate::assignability::{self, AssignContext};
 use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic};
+use crate::hir_builder::expr;
 use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::tables::NamingCache;
-use crate::hir_builder::types::UnknownExceptionPolicy;
-use crate::SemanticError;
-use crate::Transform;
-use axle_hir::stdlib_metadata::StdlibMetadata;
-use axle_hir::{
-    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirProgram, HirType, LocalId,
-    NodeBuilder, NodeIdAllocator, StringId, TypeId,
-};
+use crate::hir_builder::types::{self, UnknownExceptionPolicy};
+use crate::{pretty, SemanticError, Transform};
 
 /// Context threaded through every AST→HIR conversion function.
 ///
@@ -103,7 +109,7 @@ pub(crate) struct LowerCtx {
     /// with — one fallback, applied in `build_facts`, because an
     /// annotation that kept one body and a constant that named another
     /// target would be a program with no reading at all.
-    pub target_facts: axle_common::target::TargetFacts,
+    pub target_facts: TargetFacts,
 
     /// The HIR node-id minter (the same `NodeIdAllocator` the post-lowering
     /// passes use, so both halves of sema share one fresh-id mechanism).
@@ -127,16 +133,15 @@ pub(crate) struct LowerCtx {
 
     // Generic-instantiation state (see `stdlib_class::instantiate`).
     /// Full-monomorphisation cache, keyed `(template_id, concrete-arg identity)`.
-    pub generic_instances: std::collections::HashMap<(TypeId, String), TypeId>,
+    pub generic_instances: HashMap<(TypeId, String), TypeId>,
     /// Generic free-function monomorphisation cache, keyed `(template fid,
     /// concrete-arg identity)` — one specialised function per type-arg tuple.
-    pub free_fn_instances:
-        std::collections::HashMap<(axle_hir::FunctionId, String), axle_hir::FunctionId>,
+    pub free_fn_instances: HashMap<(axle_hir::FunctionId, String), axle_hir::FunctionId>,
     /// Resolved bounds per generic-class param, enforced at instantiation (E0601).
-    pub class_param_bounds: std::collections::HashMap<TypeId, Vec<Vec<TypeId>>>,
+    pub class_param_bounds: HashMap<TypeId, Vec<Vec<TypeId>>>,
     /// Exact types a trait's `impl Self` table covers — lets a primitive
     /// satisfy a `<K: Trait>` bound with no class `implements`.
-    pub trait_impl_self: std::collections::HashMap<TypeId, Vec<HirType>>,
+    pub trait_impl_self: HashMap<TypeId, Vec<HirType>>,
     /// `try_instantiate` recursion depth (capped against runaway generics).
     pub instantiate_depth: u32,
     /// Stdlib classes whose **parent lookup** is running, by name.
@@ -149,7 +154,7 @@ pub(crate) struct LowerCtx {
     /// chain, and membership here is what stops it, with a diagnostic. The
     /// name is inserted around that single lookup and removed after it, so a
     /// descendant reached later through a field is not read as a cycle.
-    pub extends_in_progress: std::collections::HashSet<String>,
+    pub extends_in_progress: HashSet<String>,
 
     /// Stdlib classes whose `materialise` is running, by name — the classes
     /// whose `field_layouts` entry does not exist yet, since it is written on
@@ -158,7 +163,7 @@ pub(crate) struct LowerCtx {
     /// the wrong offset with nothing red. Membership is the refusal;
     /// [`Self::extends_in_progress`] is what says whether the cause was a
     /// cyclic hierarchy or a parent that named its own descendant.
-    pub layout_in_progress: std::collections::HashSet<String>,
+    pub layout_in_progress: HashSet<String>,
 
     /// The crate whose declarations are currently being lowered. Stamped
     /// onto every `HirFunction` built in this pass so the symbol-mangling
@@ -170,7 +175,7 @@ pub(crate) struct LowerCtx {
     /// names mapped to the dependency's [`CrateId`]. Consulted when a
     /// path's root segment is neither a local name nor a stdlib module
     /// alias. Empty on the single-crate path.
-    pub dep_aliases: std::collections::HashMap<String, CrateId>,
+    pub dep_aliases: HashMap<String, CrateId>,
 
     /// Per-crate export index of the whole workspace — what each
     /// dependency makes visible (its `pub` items). Filled crate-by-crate
@@ -203,19 +208,19 @@ impl LowerCtx {
             naming: NamingCache::default(),
             stdlib_meta: StdlibMetadata::empty(),
             simd_capabilities: None,
-            target_facts: axle_common::target::TargetFacts::host(),
-            node_ids: NodeIdAllocator::new(axle_hir::HirNodeId::FIRST.0),
+            target_facts: TargetFacts::host(),
+            node_ids: NodeIdAllocator::new(HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
-            generic_instances: std::collections::HashMap::new(),
-            free_fn_instances: std::collections::HashMap::new(),
-            class_param_bounds: std::collections::HashMap::new(),
-            trait_impl_self: std::collections::HashMap::new(),
+            generic_instances: HashMap::new(),
+            free_fn_instances: HashMap::new(),
+            class_param_bounds: HashMap::new(),
+            trait_impl_self: HashMap::new(),
             instantiate_depth: 0,
-            extends_in_progress: std::collections::HashSet::new(),
-            layout_in_progress: std::collections::HashSet::new(),
+            extends_in_progress: HashSet::new(),
+            layout_in_progress: HashSet::new(),
             current_crate: CrateId::ROOT,
-            dep_aliases: std::collections::HashMap::new(),
+            dep_aliases: HashMap::new(),
             exports: ExportTable::default(),
             current_module: Default::default(),
         }
@@ -323,7 +328,7 @@ impl LowerCtx {
     /// returned `idx` is the position in the scope (used to build
     /// `HirType::TypeParam(idx)`).
     pub(crate) fn lookup_type_param(&self, name: &str) -> Option<u32> {
-        crate::hir_builder::types::type_param_index(&self.type_param_scope, name)
+        types::type_param_index(&self.type_param_scope, name)
     }
 
     /// Construct a `LowerCtx` that uses the supplied
@@ -391,6 +396,7 @@ impl LowerCtx {
     ) -> R {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
+
         self.fn_ctx.bounds_scope.push();
         self.fn_ctx.null_scope.push();
         self.fn_ctx.type_scope.push();
@@ -471,7 +477,7 @@ impl LowerCtx {
 
     /// Drain the accumulated errors, leaving `self.errors` empty.
     pub(crate) fn take_errors(&mut self) -> Vec<SemanticError> {
-        std::mem::take(&mut self.errors)
+        mem::take(&mut self.errors)
     }
 
     /// Allocate a fresh [`HirNodeId`] and wrap `(kind, ty, span)` into
@@ -572,14 +578,14 @@ impl LowerCtx {
     /// though the containing expression is being discarded.
     pub(crate) fn walk_args_for_errors(&mut self, args: &[axle_ast::Expression]) {
         for a in args {
-            let _ = crate::hir_builder::expr::convert_expression(self, a);
+            let _ = expr::convert_expression(self, a);
         }
     }
 
     /// Render a [`TypeId`] for user-facing diagnostics. Thin wrapper
     /// over [`crate::pretty::pretty_type_id`].
     pub(crate) fn pretty_type_id(&self, id: TypeId) -> String {
-        crate::pretty::pretty_type_id(&self.program.types, id)
+        pretty::pretty_type_id(&self.program.types, id)
     }
 
     /// Pretty-print a [`HirType`] for user-facing diagnostics.
@@ -591,7 +597,7 @@ impl LowerCtx {
     /// (`flow`, `return_type`, …) can format diagnostics without
     /// holding a `&LowerCtx`.
     pub(crate) fn pretty_type(&self, ty: &axle_hir::HirType) -> String {
-        crate::pretty::pretty_type(&self.program.types, ty)
+        pretty::pretty_type(&self.program.types, ty)
     }
 
     /// Render a `(from, to)` type pair for a cast / coercion diagnostic —
@@ -605,7 +611,7 @@ impl LowerCtx {
     /// Drain the per-function `current_locals` buffer. Called at the
     /// end of `function::convert_*` when assembling the `HirFunction`.
     pub(crate) fn take_current_locals(&mut self) -> Vec<HirLocal> {
-        std::mem::take(&mut self.fn_ctx.current_locals)
+        mem::take(&mut self.fn_ctx.current_locals)
     }
 
     /// The *subtype* relation: `true` when `sub` is `sup`, a
@@ -615,7 +621,7 @@ impl LowerCtx {
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {
-        crate::assignability::is_subclass_of(&self.program.types, sub, sup)
+        assignability::is_subclass_of(&self.program.types, sub, sup)
     }
 
     /// Context-aware assignability check that knows about the class
@@ -627,9 +633,9 @@ impl LowerCtx {
         &self,
         from: &HirType,
         to: &HirType,
-        ctx: crate::assignability::AssignContext,
+        ctx: AssignContext,
     ) -> bool {
-        crate::assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
+        assignability::is_assignable_checked(from, to, ctx, |sub, sup| {
             self.is_subclass_or_same(sub, sup)
         })
     }
@@ -670,7 +676,14 @@ impl Default for LowerCtx {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
+    use axle_diagnostics::Span;
+    use axle_hir::stdlib_metadata::StdlibModule;
+    use axle_hir::{CmpOp, ScalarSignedness};
+
     use super::*;
+    use crate::hir_builder::bounds::PlaceKey;
 
     #[test]
     fn ids_are_monotonic() {
@@ -678,8 +691,8 @@ mod tests {
         // Node ids start above `HirNodeId::SYNTHETIC`, which is reserved for
         // nodes built outside lowering; local and param ids have no such
         // sentinel and start at zero.
-        assert_eq!(ctx.alloc_hir_node_id(), axle_hir::HirNodeId::FIRST);
-        assert_eq!(ctx.alloc_hir_node_id().0, axle_hir::HirNodeId::FIRST.0 + 1);
+        assert_eq!(ctx.alloc_hir_node_id(), HirNodeId::FIRST);
+        assert_eq!(ctx.alloc_hir_node_id().0, HirNodeId::FIRST.0 + 1);
         assert_eq!(ctx.alloc_local_id().0, 0);
         assert_eq!(ctx.alloc_param_id().0, 0);
     }
@@ -727,12 +740,10 @@ mod tests {
             "a stdlib source with no module view has no table to ask"
         );
 
-        ctx.stdlib_meta
-            .modules
-            .push(axle_hir::stdlib_metadata::StdlibModule {
-                path: "std/lang".into(),
-                hir: Default::default(),
-            });
+        ctx.stdlib_meta.modules.push(StdlibModule {
+            path: "std/lang".into(),
+            hir: Default::default(),
+        });
         assert!(
             !ctx.may_drop_unresolved_name(),
             "with the sibling view in hand, an unresolved name is wrong"
@@ -749,12 +760,10 @@ mod tests {
             ctx.unknown_exception_policy(),
             UnknownExceptionPolicy::Degrade
         ));
-        ctx.stdlib_meta
-            .modules
-            .push(axle_hir::stdlib_metadata::StdlibModule {
-                path: "std/lang".into(),
-                hir: Default::default(),
-            });
+        ctx.stdlib_meta.modules.push(StdlibModule {
+            path: "std/lang".into(),
+            hir: Default::default(),
+        });
         assert!(matches!(
             ctx.unknown_exception_policy(),
             UnknownExceptionPolicy::Reject
@@ -816,8 +825,9 @@ mod tests {
     #[test]
     fn test_lookup_type_or_err_unknown_emits_e0014_and_returns_none() {
         use crate::error::ErrorCode;
+
         let mut ctx = LowerCtx::new();
-        let got = ctx.lookup_type_or_err("Inconnu", axle_diagnostics::Span::dummy());
+        let got = ctx.lookup_type_or_err("Inconnu", Span::dummy());
         assert!(got.is_none(), "unknown type must resolve to None");
         assert!(
             ctx.errors.iter().any(|e| e.code == ErrorCode::E0014),
@@ -833,14 +843,15 @@ mod tests {
     #[test]
     fn test_walk_args_for_errors_accumulates_diagnostics() {
         use axle_ast::{Expression, ExpressionKind, NodeId};
+
         let mut ctx = LowerCtx::new();
         let bad = Expression::new(
             ExpressionKind::Identifier("ghost".to_string()),
-            axle_diagnostics::Span::dummy(),
+            Span::dummy(),
             NodeId::new(0),
         );
         assert!(ctx.errors.is_empty());
-        ctx.walk_args_for_errors(std::slice::from_ref(&bad));
+        ctx.walk_args_for_errors(slice::from_ref(&bad));
         assert!(
             !ctx.errors.is_empty(),
             "an undefined-identifier argument must accumulate a diagnostic"
@@ -881,21 +892,13 @@ mod tests {
     /// Build `local <op> literal` as a comparison `HirExpr`, using the
     /// carrier's own node-id allocator so the node is well-formed.
     fn cmp(ctx: &mut LowerCtx, id: axle_hir::LocalId, op: axle_hir::CmpOp, n: i128) -> HirExpr {
-        let lhs = ctx.make_expr(
-            axle_diagnostics::Span::dummy(),
-            HirType::I64,
-            HirExprKind::Local(id),
-        );
-        let rhs = ctx.make_expr(
-            axle_diagnostics::Span::dummy(),
-            HirType::I64,
-            HirExprKind::IntLiteral(n),
-        );
+        let lhs = ctx.make_expr(Span::dummy(), HirType::I64, HirExprKind::Local(id));
+        let rhs = ctx.make_expr(Span::dummy(), HirType::I64, HirExprKind::IntLiteral(n));
         ctx.make_expr(
-            axle_diagnostics::Span::dummy(),
+            Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(axle_hir::HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -909,20 +912,27 @@ mod tests {
     #[test]
     fn with_narrowed_guard_narrows_then_restores_bounds() {
         let mut ctx = LowerCtx::new();
-        let id = axle_hir::LocalId::new(0);
-        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+        let id = LocalId::new(0);
+        let cond = cmp(&mut ctx, id, CmpOp::Less, 10);
 
-        assert!(ctx.fn_ctx.bounds_scope.range_of(id).is_none());
+        assert!(ctx
+            .fn_ctx
+            .bounds_scope
+            .range_of(PlaceKey::local(id))
+            .is_none());
         ctx.with_narrowed_guard(&cond, false, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(id)
+                .range_of(PlaceKey::local(id))
                 .expect("guard propagated a range for the local");
             assert_eq!(r.hi, Some(10), "`i < 10` tightens the upper bound");
         });
         assert!(
-            ctx.fn_ctx.bounds_scope.range_of(id).is_none(),
+            ctx.fn_ctx
+                .bounds_scope
+                .range_of(PlaceKey::local(id))
+                .is_none(),
             "narrowing must not leak into the parent frame"
         );
     }
@@ -932,14 +942,14 @@ mod tests {
     #[test]
     fn with_narrowed_guard_negated_propagates_negation() {
         let mut ctx = LowerCtx::new();
-        let id = axle_hir::LocalId::new(0);
-        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+        let id = LocalId::new(0);
+        let cond = cmp(&mut ctx, id, CmpOp::Less, 10);
 
         ctx.with_narrowed_guard(&cond, true, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(id)
+                .range_of(PlaceKey::local(id))
                 .expect("negated guard propagated a range for the local");
             assert_eq!(r.lo, Some(10), "`!(i < 10)` tightens the lower bound");
         });
@@ -952,8 +962,8 @@ mod tests {
     #[test]
     fn with_narrowed_guard_balances_all_three_frames() {
         let mut ctx = LowerCtx::new();
-        let id = axle_hir::LocalId::new(0);
-        let cond = cmp(&mut ctx, id, axle_hir::CmpOp::Less, 10);
+        let id = LocalId::new(0);
+        let cond = cmp(&mut ctx, id, CmpOp::Less, 10);
 
         let bounds_before = ctx.fn_ctx.bounds_scope.frame_count();
         let null_before = ctx.fn_ctx.null_scope.frame_count();

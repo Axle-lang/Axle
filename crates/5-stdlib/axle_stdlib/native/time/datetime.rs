@@ -6,7 +6,9 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use axle_common::lang::exception_name as exception_class_name;
+
 use axle_runtime::marshal::{AxleException, AxleString};
+use axle_runtime::os_time;
 use axle_stdlib_macros::axle_native;
 
 const MS_PER_SEC: i64 = 1_000;
@@ -246,7 +248,7 @@ fn __axle_stdlib_datetime_LocalDateTime_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_datetime_LocalDateTime_now(_handle: i64) -> i64 {
-    handles::register::<i64>(axle_runtime::os_time::wall_clock_millis())
+    handles::register::<i64>(os_time::wall_clock_millis())
 }
 
 #[axle_native]

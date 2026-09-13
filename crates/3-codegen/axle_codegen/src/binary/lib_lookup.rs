@@ -5,11 +5,13 @@
 //! Search is **relocatable**: nothing baked into the binary at build
 //! time, so unzipping a release archive anywhere on disk Just Works.
 
-use std::path::Path;
+use std::env;
+use std::path::{Path, PathBuf};
+
+use axle_common::abi::libraries;
 
 use crate::error::CodegenError;
 use crate::target::TargetSpec;
-use axle_common::abi::libraries;
 
 /// Search for a compiled Axle library by stem name.
 ///
@@ -42,7 +44,7 @@ fn find_axle_lib(
     // (1)–(4): relocatable lookup around the running exe.
     // `current_exe()` can fail on exotic platforms (chroot, /proc
     // unreadable) — treat that as "no relocatable lookup possible".
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             let parent = exe_dir.parent();
             let candidates = [
@@ -65,7 +67,7 @@ fn find_axle_lib(
         }
     }
 
-    if let Ok(path) = std::env::var(env_var_full) {
+    if let Ok(path) = env::var(env_var_full) {
         if Path::new(&path).exists() {
             return Ok(path);
         }
@@ -74,7 +76,7 @@ fn find_axle_lib(
         tried.push(format!("{} env (unset)", env_var_full));
     }
 
-    if let Ok(lib_dir) = std::env::var(libraries::LIB_DIR_ENV) {
+    if let Ok(lib_dir) = env::var(libraries::LIB_DIR_ENV) {
         let lib_path = Path::new(&lib_dir).join(&lib_name);
         if lib_path.exists() {
             return Ok(lib_path.display().to_string());
@@ -150,10 +152,7 @@ pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; ARCHIVE_COUNT],
 /// Skipped entirely when any full-path override is set: that names one archive
 /// on purpose, and a set rule would silently ignore it.
 fn whole_set_in_one_directory(target: &TargetSpec) -> Option<[String; ARCHIVE_COUNT]> {
-    if ARCHIVES
-        .iter()
-        .any(|(_, over)| std::env::var_os(over).is_some())
-    {
+    if ARCHIVES.iter().any(|(_, over)| env::var_os(over).is_some()) {
         return None;
     }
 
@@ -179,9 +178,9 @@ fn holds_whole_set(target: &TargetSpec, dir: &Path) -> bool {
 ///
 /// One list, read by both the set rule and the per-archive search, so the two
 /// cannot disagree about where an archive may live.
-fn search_directories() -> Vec<std::path::PathBuf> {
-    let mut dirs: Vec<std::path::PathBuf> = Vec::with_capacity(5);
-    if let Ok(exe) = std::env::current_exe() {
+fn search_directories() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::with_capacity(5);
+    if let Ok(exe) = env::current_exe() {
         if let Some(exe_dir) = exe.parent() {
             dirs.push(exe_dir.to_path_buf());
             dirs.push(exe_dir.join("lib"));
@@ -191,8 +190,8 @@ fn search_directories() -> Vec<std::path::PathBuf> {
             }
         }
     }
-    if let Some(lib_dir) = std::env::var_os(libraries::LIB_DIR_ENV) {
-        dirs.push(std::path::PathBuf::from(lib_dir));
+    if let Some(lib_dir) = env::var_os(libraries::LIB_DIR_ENV) {
+        dirs.push(PathBuf::from(lib_dir));
     }
     dirs
 }
@@ -219,6 +218,8 @@ pub(crate) fn verify_runtime_libs_available(target: &TargetSpec) -> Result<(), C
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, process};
+
     /// The set rule is what keeps one build from mixing two toolchains, and the
     /// question it asks of each search directory is all-or-nothing. A partial
     /// tree is not hypothetical: it is the shape every checkout has the moment
@@ -230,17 +231,17 @@ mod tests {
     /// named the set itself would keep passing while the set grew past it.
     #[test]
     fn a_directory_holds_the_set_only_when_it_holds_every_archive() {
-        let dir = std::env::temp_dir().join(format!("axle_libset_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = env::temp_dir().join(format!("axle_libset_{}", process::id()));
+        let _ = fs::create_dir_all(&dir);
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
         for (stem, _) in ARCHIVES {
-            let _ = std::fs::remove_file(dir.join(lib_file_name(&linux, stem)));
+            let _ = fs::remove_file(dir.join(lib_file_name(&linux, stem)));
         }
 
         // Every archive but the last: a partial tree, and not the set.
         let (last, rest) = ARCHIVES.split_last().expect("the set is never empty");
         for (stem, _) in rest {
-            std::fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
+            fs::write(dir.join(lib_file_name(&linux, stem)), b"!<arch>\n").expect("write");
             assert!(
                 !holds_whole_set(&linux, &dir),
                 "a directory missing {} answered as the whole set",
@@ -248,7 +249,7 @@ mod tests {
             );
         }
 
-        std::fs::write(dir.join(lib_file_name(&linux, last.0)), b"!<arch>\n").expect("write");
+        fs::write(dir.join(lib_file_name(&linux, last.0)), b"!<arch>\n").expect("write");
         assert!(
             holds_whole_set(&linux, &dir),
             "every archive beside each other is the set"
@@ -260,7 +261,7 @@ mod tests {
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
         assert!(!holds_whole_set(&windows, &dir));
 
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A full-path override names one archive on purpose, so the set rule
@@ -269,11 +270,11 @@ mod tests {
     fn a_full_path_override_disables_the_set_rule() {
         let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
         unsafe {
-            std::env::set_var(libraries::TLS_PATH_ENV, "/nonexistent/libaxle_tls.a");
+            env::set_var(libraries::TLS_PATH_ENV, "/nonexistent/libaxle_tls.a");
         }
         let answered = whole_set_in_one_directory(&linux);
         unsafe {
-            std::env::remove_var(libraries::TLS_PATH_ENV);
+            env::remove_var(libraries::TLS_PATH_ENV);
         }
         assert!(answered.is_none(), "an override is deliberate");
     }
@@ -291,15 +292,15 @@ mod tests {
         // isolate the mutation to this test and restore afterwards.
         #[allow(unused_unsafe)]
         unsafe {
-            std::env::remove_var(libraries::STDLIB_PATH_ENV);
+            env::remove_var(libraries::STDLIB_PATH_ENV);
         }
 
         // Force AXLE_LIB_DIR to a directory that doesn't contain
         // our stub so the lookup fails and the error message names
         // the target-shaped lib_name.
-        let lib_dir = std::env::temp_dir().display().to_string();
+        let lib_dir = env::temp_dir().display().to_string();
         unsafe {
-            std::env::set_var(libraries::LIB_DIR_ENV, &lib_dir);
+            env::set_var(libraries::LIB_DIR_ENV, &lib_dir);
         }
 
         let windows = TargetSpec::new(Platform::Windows, Arch::X86_64);
@@ -330,7 +331,7 @@ mod tests {
         );
 
         unsafe {
-            std::env::remove_var(libraries::LIB_DIR_ENV);
+            env::remove_var(libraries::LIB_DIR_ENV);
         }
     }
 }

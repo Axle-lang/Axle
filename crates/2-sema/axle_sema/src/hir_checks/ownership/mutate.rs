@@ -4,11 +4,14 @@
 //! inc-dec whose target is a `HirLValue::Param(id)`. Any `mut<T>`
 //! parameter whose id never appears as such surfaces as E0281.
 
-use crate::error::SemanticError;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirFunction};
+
 use axle_hir_facts::place::root::{root_binding_of_lvalue, RootBinding};
-use std::collections::HashSet;
+
+use crate::error::SemanticError;
 
 /// Walk one function body and emit E0281 for every `mut<T>`
 /// parameter whose binding is never on the LHS of a write.
@@ -52,14 +55,15 @@ impl HirVisit for MutationTracker {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue,
         HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)

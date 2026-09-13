@@ -5,7 +5,7 @@
 //! handle ABI.
 //!
 //! **Why this bypasses `ModuleCg::declare_function`** — spawn thunks
-//! are addressed only by `FunctionValue`, never by a HIR
+//! are addressed only by `Function`, never by a HIR
 //! `FunctionId`. They live in the LLVM module under a synthesised
 //! `__axle_spawn_thunk_<n>` symbol and are captured into the spawn
 //! call site at the moment they're built. Going through
@@ -27,20 +27,24 @@
 //! before the return below) is hand-written here precisely because
 //! it can't piggy-back on the outer EmitState.
 
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::HirType;
+
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::types::{Repr, StructRepr};
+use axle_codegen_kernel::{calls, downcast};
+
+use super::abi64_map::abi64_encoding_of;
+use super::coro_create;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn::{SpawnArgsPlan, SpawnKind};
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
-use crate::hir_codegen::ctx::llvm_helpers;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, expect_ptr, Diamond};
-use axle_common::abi::symbol;
-use axle_hir::HirType;
-use inkwell::module::Linkage;
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::AddressSpace;
 
 /// Emit a fresh `internal i64 (*mut u8)` function that unpacks the
 /// args struct, executes the target (plain call or constructor
@@ -51,34 +55,34 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     kind: SpawnKind<'ctx>,
     result_ty: HirType,
     args_plan: &SpawnArgsPlan<'_, 'ctx>,
-    args_struct_size: IntValue<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
+    args_struct_size: Int<'ctx>,
+) -> Result<Function<'ctx>, CodegenError> {
     cg.mcg.thunk_counter += 1;
     let name = symbol::spawn_thunk_name(cg.mcg.thunk_counter);
 
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let thunk_ty = i64_ty.fn_type(&[ptr_ty.into()], false);
-    let thunk = cg
-        .mcg
-        .module
-        .add_function(&name, thunk_ty, Some(Linkage::Internal));
-    let entry = cg.ir().append_in(thunk, labels::LL_ENTRY_BB);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let ptr_ty = cg.pointer_type();
+    let thunk_ty = FnParams::new().and(ptr_ty).fn_type(i64_ty);
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: thunk_ty,
+            entry: labels::LL_ENTRY_BB,
+        },
+    )?;
+    let thunk = synth.function();
 
-    let saved = cg.ir().insert_block();
-    cg.ir().position(entry);
-
-    let args_ptr = expect_ptr(
-        thunk
-            .get_nth_param(0)
-            .ok_or_else(|| internal_err(msg::ARGV_PARAM_MISSING))?,
+    let args_ptr = downcast::expect_ptr(
+        calls::nth_param(thunk, 0)?,
         "spawn thunk args-struct param is a pointer",
     )?;
 
     // Unpack each argument from the heap struct.
     let unpacked = unpack_args(cg, args_ptr, &args_plan.arg_llvm_tys)?;
 
-    let widened: IntValue<'ctx> = match kind {
+    let widened: Int<'ctx> = match kind {
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
             // Build + register the coroutine frame on THIS worker thread (its
             // own thread-local task table + reactor are lazily created here),
@@ -89,28 +93,29 @@ pub(super) fn build_thunk<'ctx, 'hir>(
             // is a separate allocation `axle_coro_await` frees; the args-struct
             // shell is freed by the common tail below (its owned-string
             // contents moved into the frame).
-            let fut = super::coro_create::build_coro_frame_and_register(
-                cg, resume, frame_type, &unpacked,
+            let fut =
+                coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
+            let fut_handle =
+                downcast::expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
+            let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
+            let site = cg.ir().call(
+                await_fn,
+                &CallArgs::new().and(fut_handle),
+                labels::LL_SPAWN_ASYNC_AWAIT,
             )?;
-            let fut_handle = expect_int(fut, "axle_coro_create returns an i64 Future handle")?;
-            let await_ty = i64_ty.fn_type(&[i64_ty.into()], false);
-            let await_fn = cg.declare_runtime_fn(symbol::CORO_AWAIT, await_ty)?;
-            let site =
-                cg.ir()
-                    .call(await_fn, &[fut_handle.into()], labels::LL_SPAWN_ASYNC_AWAIT)?;
-            expect_int(
+            downcast::expect_int(
                 cg.call_basic_value(site, "axle_coro_await must return an i64")?,
                 "axle_coro_await returns an i64",
             )?
         }
         SpawnKind::Function(target) => {
-            let call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-                unpacked.iter().copied().map(|v| v.into()).collect();
+            let mut call_args = CallArgs::with_capacity(unpacked.len());
+            call_args.extend(unpacked.iter().copied());
             let site = cg
                 .ir()
                 .call(target, &call_args, labels::LL_SPAWN_BODY_CALL)?;
-            let result = llvm_helpers::call_site_basic(site);
-            widen_call_result(cg, thunk, result, &result_ty)?
+            let result = downcast::call_site_basic(site);
+            widen_call_result(cg, result, &result_ty)?
         }
         SpawnKind::Constructor {
             ctor,
@@ -119,30 +124,23 @@ pub(super) fn build_thunk<'ctx, 'hir>(
         } => {
             let result =
                 Some(emit_ctor_alloc_call(cg, ctor, struct_ty, &unpacked, class_id)?.into());
-            widen_call_result(cg, thunk, result, &result_ty)?
+            widen_call_result(cg, result, &result_ty)?
         }
     };
 
     // Free the args struct before returning so spawn-with-args
     // doesn't leak. Zero-arg case was passed null — match that with
     // `size == 0`, which `axle_spawn_args_free` treats as a no-op.
-    let free_fn_ty = cg
-        .context
-        .void_type()
-        .fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let free_fn = cg.declare_runtime_fn(symbol::SPAWN_ARGS_FREE, free_fn_ty)?;
+    let free_fn = cg.declare_runtime(symbol::SPAWN_ARGS_FREE)?;
     cg.ir().call(
         free_fn,
-        &[args_ptr.into(), args_struct_size.into()],
+        &CallArgs::new().and(args_ptr).and(args_struct_size),
         labels::LL_SPAWN_ARGS_FREE,
     )?;
 
-    cg.ir().ret(Some(&widened))?;
+    cg.ir().ret(Some(widened.into()))?;
 
-    if let Some(block) = saved {
-        cg.ir().position(block);
-    }
-    Ok(thunk)
+    Ok(synth.close(&cg.ir()))
 }
 
 /// Coerce a plain-call / ctor thunk `result` into the `i64` handle value. A
@@ -157,68 +155,53 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 /// skips this entirely — `axle_coro_await` already returns the widened i64.)
 fn widen_call_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    thunk: FunctionValue<'ctx>,
-    result: Option<BasicValueEnum<'ctx>>,
+    result: Option<Value<'ctx>>,
     result_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     if !matches!(
         result_ty,
         HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }
     ) {
         return widen_value_to_i64(cg, result, result_ty);
     }
-    let bool_ty = cg.context.bool_type();
-    let has_exc_fn_ty = bool_ty.fn_type(&[], false);
-    let has_exc_fn = cg.declare_runtime_fn(symbol::HAS_EXCEPTION, has_exc_fn_ty)?;
-    let has_exc_site = cg.ir().call(has_exc_fn, &[], labels::LL_THUNK_HAS_EXC)?;
-    let has_exc = expect_int(
+    let has_exc_fn = cg.declare_runtime(symbol::HAS_EXCEPTION)?;
+    let has_exc_site = cg
+        .ir()
+        .call(has_exc_fn, &CallArgs::new(), labels::LL_THUNK_HAS_EXC)?;
+    let has_exc = Cond::assume(downcast::expect_int(
         cg.call_basic_value(has_exc_site, "axle_has_exception must return an i1 (bool)")?,
         "axle_has_exception returns an i1",
+    )?);
+
+    // An exception already set means the composite result was never produced,
+    // so the true edge skips the boxing entirely.
+    let region = CondBranch::open(
+        &cg.ir(),
+        has_exc,
+        CondBranchLabels {
+            then: labels::LL_THUNK_COMPOSITE_THROW_BB,
+            els: labels::LL_THUNK_COMPOSITE_BOX_BB,
+            join: labels::LL_THUNK_COMPOSITE_MERGE_BB,
+        },
     )?;
 
-    let box_bb = cg.ir().append_in(thunk, labels::LL_THUNK_COMPOSITE_BOX_BB);
-    let throw_bb = cg
-        .ir()
-        .append_in(thunk, labels::LL_THUNK_COMPOSITE_THROW_BB);
-    let merge_bb = cg
-        .ir()
-        .append_in(thunk, labels::LL_THUNK_COMPOSITE_MERGE_BB);
+    // Throw path: hand back `0` without allocating a box.
+    let zero = i64_ty.const_zero();
+    let region = region.otherwise(&cg.ir(), Some(zero.into()))?;
 
-    // exception set → skip boxing, go to throw path
-    cg.ir().cond_br(has_exc, throw_bb, box_bb)?;
-
-    // box path: box the composite value, branch to merge
-    cg.ir().position(box_bb);
+    // Box path: the boxing may append blocks of its own, so the edge reaching
+    // the φ is wherever the builder ends up rather than this arm's entry.
     let composite_val = result.ok_or_else(|| internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE))?;
     let boxed = box_composite_result(cg, composite_val, result_ty)?;
-    let box_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
 
-    // throw path: return i64 0 without allocating the box.
-    cg.ir().position(throw_bb);
-    let zero = i64_ty.const_zero();
-    let throw_end = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::THUNK_COMPOSITE_NO_INSERT_BLOCK))?;
-    cg.ir().br(merge_bb)?;
-
-    // merge: pick boxed pointer or 0 via phi
-    cg.ir().position(merge_bb);
-    // Both arms end in an unconditional `br merge_bb`, so the diamond is the
-    // two-live shape: the boxed pointer against the throw path's `0`.
-    let joined = Diamond::seal(
+    let joined = region.seal(
         &cg.ir(),
         i64_ty.into(),
-        (Some(boxed.into()), Some(box_end)),
-        (Some(zero.into()), Some(throw_end)),
+        Some(boxed.into()),
         labels::LL_THUNK_COMPOSITE_PHI,
     )?;
-    Ok(expect_int(
+    Ok(downcast::expect_int(
         joined,
         "spawn thunk composite-return phi is i64",
     )?)
@@ -228,23 +211,20 @@ fn widen_call_result<'ctx, 'hir>(
 /// the struct dance entirely and return an empty vec.
 fn unpack_args<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    args_ptr: PointerValue<'ctx>,
-    arg_llvm_tys: &[inkwell::types::BasicTypeEnum<'ctx>],
-) -> Result<Vec<BasicValueEnum<'ctx>>, CodegenError> {
-    let layout = SpawnArgsLayout::from_arg_types(cg.context, arg_llvm_tys);
+    args_ptr: Pointer<'ctx>,
+    arg_llvm_tys: &[Repr<'ctx>],
+) -> Result<Vec<Value<'ctx>>, CodegenError> {
+    let layout = SpawnArgsLayout::from_arg_types(cg.types(), arg_llvm_tys);
     if layout.is_empty() {
         return Ok(Vec::new());
     }
     let struct_ty = layout.struct_ty;
     let mut out = Vec::with_capacity(layout.field_tys.len());
-    for (i, field_ty) in layout.field_tys.iter().enumerate() {
+    for i in 0..layout.field_tys.len() {
         let field_ptr =
             cg.ir()
                 .struct_gep(struct_ty, args_ptr, i as u32, &labels::ll_thunk_arg_ptr(i))?;
-        let loaded = cg
-            .ir()
-            .load(*field_ty, field_ptr, &labels::ll_thunk_arg(i))?;
-        out.push(loaded);
+        out.push(cg.ir().load_at(field_ptr, &labels::ll_thunk_arg(i))?);
     }
     Ok(out)
 }
@@ -254,22 +234,18 @@ fn unpack_args<'ctx, 'hir>(
 /// it to i64 for the task handle.
 fn emit_ctor_alloc_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    ctor: FunctionValue<'ctx>,
-    struct_ty: StructType<'ctx>,
-    unpacked_args: &[BasicValueEnum<'ctx>],
+    ctor: Function<'ctx>,
+    struct_ty: StructRepr<'ctx>,
+    unpacked_args: &[Value<'ctx>],
     class_id: axle_hir::TypeId,
-) -> Result<PointerValue<'ctx>, CodegenError> {
-    // Through the shared `malloc(i64)` choke point so the spawn thunk's
-    // allocation shares the module-wide `malloc` signature rather than
-    // inkwell's divergent (32-bit) `build_malloc` form.
+) -> Result<Pointer<'ctx>, CodegenError> {
+    // Through the shared choke point, so the thunk's allocation carries the
+    // alignment and the byte count every other heap struct does.
     let self_ptr = cg.emit_struct_malloc(struct_ty)?;
     cg.ir().store(self_ptr, struct_ty.const_zero())?;
-    let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-        Vec::with_capacity(unpacked_args.len() + 1);
-    call_args.push(self_ptr.into());
-    for v in unpacked_args {
-        call_args.push((*v).into());
-    }
+    let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
+    call_args.push(self_ptr);
+    call_args.extend(unpacked_args.iter().copied());
     cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
     // Stamp the most-derived id into the leading RTTI slot via
     // `cg.stamp_tag`. Unlike the guarded `new` path (which silently skips
@@ -290,78 +266,31 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
 /// `Task<T>` / `Future<T>` at the call site in `spawn_expr`).
 /// `value == None` represents a `void`-returning target.
 ///
-/// Composite returns (`Tuple` / `User` struct / `Array<Static>`) don't fit
-/// in an `i64`, so they get **boxed**: allocate a heap struct via
-/// `axle_spawn_args_alloc(size_of(T))`, store the SSA value into it, and return
-/// the pointer widened to `i64`. The matching
-/// [`super::await_op::narrow_i64_to_hir_type`] does the inverse — inttoptr,
-/// load, free — so the user-visible memory model is "the box exists exactly
-/// long enough for the await to copy out". This must stay symmetric with
-/// `narrow_i64_to_hir_type`: every type one handles, the other must too.
+/// The conversion itself is the kernel's: `abi64_map` decides the encoding
+/// and [`FnBuilder::widen_to_abi64`] performs it, so this side and
+/// `await_op::narrow_i64_to_hir_type` cannot disagree about a type — they read
+/// the same value. What stays here is the half the kernel does not own: a
+/// composite too large for the slot is boxed on the heap through
+/// `axle_spawn_args_alloc`, and the await side unboxes and frees it.
 pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: Option<BasicValueEnum<'ctx>>,
+    value: Option<Value<'ctx>>,
     result_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-
-    match (value, result_ty) {
-        (None, _) | (_, HirType::Unit) => Ok(i64_ty.const_zero()),
-        // `bool` (`i1`) and `char` (`i32` Unicode codepoint, always
-        // ≥ 0) widen by zero-extension — both are unsigned values, so
-        // a sign-extend would be wrong. The narrow side truncates back.
-        (Some(BasicValueEnum::IntValue(v)), HirType::Bool | HirType::Char) => Ok(cg
-            .ir()
-            .int_z_extend(v, i64_ty, labels::LL_SPAWN_RET_ZEXT_I64)?),
-        (Some(BasicValueEnum::IntValue(v)), HirType::I8 | HirType::I16 | HirType::I32) => Ok(cg
-            .ir()
-            .int_s_extend(v, i64_ty, labels::LL_SPAWN_RET_SEXT_I64)?),
-        (Some(BasicValueEnum::IntValue(v)), HirType::I64) => Ok(v),
-        (Some(BasicValueEnum::FloatValue(v)), HirType::F32) => {
-            let as_f64 =
-                cg.ir()
-                    .float_ext(v, cg.context.f64_type(), labels::LL_SPAWN_RET_F32_TO_F64)?;
-            Ok(expect_int(
-                cg.ir()
-                    .bit_cast(as_f64, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
-                "spawn F32 return f64-bit pattern is i64",
-            )?)
-        }
-        (Some(BasicValueEnum::FloatValue(v)), HirType::F64) => Ok(expect_int(
-            cg.ir().bit_cast(v, i64_ty, labels::LL_SPAWN_RET_F64_BITS)?,
-            "spawn F64 return f64-bit pattern is i64",
-        )?),
-        (Some(BasicValueEnum::PointerValue(v)), HirType::HeapOwned(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapShared(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::HeapWeak(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::ArenaRef(..))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::Borrow(_))
-        | (Some(BasicValueEnum::PointerValue(v)), HirType::String) => {
-            Ok(cg
-                .ir()
-                .ptr_to_int(v, i64_ty, labels::LL_SPAWN_RET_PTR_TO_I64)?)
-        }
-        // A stdlib handle class value is already the i64 registry
-        // handle.
-        (Some(BasicValueEnum::IntValue(v)), HirType::User(id)) if cg.is_stdlib_handle(*id) => Ok(v),
-        // Composite returns (Tuple / User-struct / Array) — box on
-        // the heap, return the pointer widened to i64. The await
-        // side unboxes + frees.
-        (Some(v), HirType::Tuple(_) | HirType::User(_) | HirType::Array { .. }) => {
-            box_composite_result(cg, v, result_ty)
-        }
-        // Catch-all for any `(value kind, HirType)` pair the arms above
-        // don't handle. The pair space is open, so this is a wildcard
-        // that surfaces a typed internal error rather than a
-        // compile-forced enumeration. Sema's async return-type gate
-        // (E0729) rejects any non-portable handle type upstream, so a
-        // mismatch reaching here is a sema ↔ thunk drift, not a
-        // user-facing feature gap.
-        (Some(_v), _other) => Err(internal_err(msg::spawn_widen_value_unmatched(
-            std::any::type_name_of_val(&value),
-            result_ty,
-        ))),
+) -> Result<Int<'ctx>, CodegenError> {
+    // A `void` target produces nothing to encode, whatever its declared type
+    // says; the slot carries the conventional zero.
+    let Some(value) = value else {
+        return Ok(cg.types().int(IntBits::B64).const_zero());
+    };
+    let Some(encoding) = abi64_encoding_of(cg, result_ty) else {
+        return Err(internal_err(msg::spawn_widen_value_unmatched(result_ty)));
+    };
+    if encoding.needs_box() {
+        return box_composite_result(cg, value, result_ty);
     }
+    Ok(cg
+        .ir()
+        .widen_to_abi64(value, encoding, labels::LL_SPAWN_RET_ABI64)?)
 }
 
 /// Allocate a result box of `size_of(target_ty)` via
@@ -371,14 +300,15 @@ pub(in crate::hir_codegen) fn widen_value_to_i64<'ctx, 'hir>(
 /// using the same size so the freelist stays balanced.
 fn box_composite_result<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    value: BasicValueEnum<'ctx>,
+    value: Value<'ctx>,
     target_ty: &HirType,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
+) -> Result<Int<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
     let llvm_ty = cg.mcg.type_mapper.map(target_ty)?;
-    let size_const = llvm_ty
-        .size_of()
-        .ok_or_else(|| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
+    let size_const = cg
+        .ir()
+        .type_size_i64(llvm_ty, labels::LL_SPAWN_RET_BOX_SIZE)
+        .map_err(|_| internal_err(msg::SPAWN_RETURN_NO_SIZEOF))?;
     let box_ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_RET_BOX_ALLOC)?;
     cg.ir().store(box_ptr, value)?;
     Ok(cg

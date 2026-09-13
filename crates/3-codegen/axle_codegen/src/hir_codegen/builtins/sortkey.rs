@@ -44,23 +44,27 @@
 //! radix body it lives in is never called for such a `T`), so its value is
 //! immaterial — it only has to type-check.
 
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::compare::{FloatCmp, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Value};
+use axle_codegen_kernel::widths::SignFill;
+
 use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int};
-use axle_hir::{HirExpr, HirType, ScalarSignedness};
-use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::FloatPredicate;
 
 /// Lower `sortKey(x) : i64` to an order-preserving unsigned key.
 ///
 /// # Errors
 /// Returns a typed [`CodegenError`] on a non-radix-eligible operand type
-/// or an inkwell IR failure.
+/// or an IR-assembly failure.
 pub(super) fn lower_sort_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (one operand) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(1)` check before this lowering runs. `peel_hash_key`
     // is the shared ownership-peel predicate (identical ABI to the bare
@@ -101,11 +105,11 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
 /// for signed values.
 fn int_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
+    v: Value<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let a = expect_int(v, "sortKey integer operand lowers to an int")?;
+) -> Result<Value<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let a = downcast::expect_int(v, "sortKey integer operand lowers to an int")?;
     let wide = cg.match_int_width(a, i64_ty, signedness)?;
     if !signedness.is_signed() {
         return Ok(wide.into());
@@ -117,46 +121,44 @@ fn int_key<'ctx, 'hir>(
 /// `f64` → order-preserving `i64` key, NaN last.
 fn float64_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i64_ty = cg.context.i64_type();
-    let f = expect_float(v, "sortKey float operand lowers to a float")?;
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i64_ty = cg.types().int(IntBits::B64);
+    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i64_ty, labels::LL_NOOP)?;
-    let bits = expect_int(bits, "bitcast f64 yields i64")?;
     let transformed = order_preserving(cg, bits, 63)?;
     // Any NaN → maximum key, so every NaN sorts after every non-NaN
     // (matching `compare`'s NaN-last order). `fcmp uno x, x` is true iff x
     // is NaN.
     let is_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
-    let all_ones = cg.ir().const_all_ones(i64_ty);
+        .float_compare(FloatCmp::IsNan, f, f, labels::LL_NOOP)?;
+    let all_ones = i64_ty.const_all_ones();
     let key = cg
         .ir()
         .select(is_nan, all_ones, transformed, labels::LL_NOOP)?;
-    Ok(key)
+    Ok(key.into())
 }
 
 /// `f32` → order-preserving 32-bit key zero-extended into `i64`, NaN last.
 fn float32_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let i64_ty = cg.context.i64_type();
-    let f = expect_float(v, "sortKey float operand lowers to a float")?;
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i32_ty = cg.types().int(IntBits::B32);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let f = downcast::expect_float(v, "sortKey float operand lowers to a float")?;
     let bits = cg.ir().bit_cast(f, i32_ty, labels::LL_NOOP)?;
-    let bits = expect_int(bits, "bitcast f32 yields i32")?;
     let transformed = order_preserving(cg, bits, 31)?;
     let wide = cg.ir().int_z_extend(transformed, i64_ty, labels::LL_NOOP)?;
     let is_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, f, f, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, f, f, labels::LL_NOOP)?;
     // f32 keys live in the low 32 bits, so a NaN maps to `0xFFFF_FFFF` to
     // stay the largest among them.
     let nan_key = cg.ir().const_u64(0xFFFF_FFFF);
     let key = cg.ir().select(is_nan, nan_key, wide, labels::LL_NOOP)?;
-    Ok(key)
+    Ok(key.into())
 }
 
 /// The order-preserving float bit transform on an `N`-bit integer bit
@@ -164,37 +166,42 @@ fn float32_key<'ctx, 'hir>(
 /// only the sign bit. `mask = (bits >>a sign_pos) | signbit`, key = bits ^ mask.
 fn order_preserving<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bits: IntValue<'ctx>,
+    bits: Int<'ctx>,
     sign_pos: u64,
-) -> Result<IntValue<'ctx>, CodegenError> {
-    let ty = bits.get_type();
-    let shift = cg.ir().const_int_of(ty, sign_pos, false);
+) -> Result<Int<'ctx>, CodegenError> {
+    let ty = bits.repr();
+    let shift = cg.ir().const_bits(ty, sign_pos, SignFill::Zeroed);
     // Arithmetic shift: all-ones when the sign bit is set (negative), all
     // zeros otherwise.
-    let spread = cg.ir().right_shift(bits, shift, true, labels::LL_NOOP)?;
-    let sign_bit = cg.ir().const_int_of(ty, 1u64 << sign_pos, false);
+    let spread = cg
+        .ir()
+        .right_shift(bits, shift, Signedness::Signed, labels::LL_NOOP)?;
+    let sign_bit = cg.ir().const_bits(ty, 1u64 << sign_pos, SignFill::Zeroed);
     let mask = cg.ir().or(spread, sign_bit, labels::LL_NOOP)?;
     Ok(cg.ir().xor(bits, mask, labels::LL_NOOP)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
-    use crate::hir_codegen::test_support::fn_from_stmts;
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
-        HirStmtKind, HirType,
+        builtins, BuiltinId, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt,
+        HirStmtKind, HirType, StringId,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
+    use crate::hir_codegen::test_support::fn_from_stmts;
 
     fn sp() -> Span {
         Span::dummy()
     }
 
     fn builtin_id(name: &str) -> u32 {
-        axle_hir::builtins::id_for(name)
+        builtins::id_for(name)
             .expect("builtin name must resolve to an id")
             .0
     }
@@ -227,10 +234,10 @@ mod tests {
         )];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("sortKey must compile");
         module.verify().expect("emitted IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
@@ -358,7 +365,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::String,
-            HirExprKind::StringLiteral(axle_hir::StringId::new(0)),
+            HirExprKind::StringLiteral(StringId::new(0)),
         );
         let stmts = vec![HirStmt::new(
             HirStmtKind::Return(Some(call_sort_key(arg))),
@@ -367,10 +374,10 @@ mod tests {
         let mut hir = HirProgram::new();
         hir.strings.push("x".into());
         hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("sortKey(string) must compile");
         module.verify().expect("emitted IR must verify");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("ret i64 0"),
             "sortKey on a non-radix type must fold to the neutral key 0 — IR:\n{ir}"
@@ -395,12 +402,12 @@ mod tests {
         let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
         let mut hir = HirProgram::new();
         hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs =
             compile_hir_to_module(&hir, &ctx, "t").expect_err("sortKey() with no args must error");
         assert!(
             errs.iter()
-                .any(|e| matches!(e, crate::error::CodegenError::Internal { .. })),
+                .any(|e| matches!(e, CodegenError::Internal { .. })),
             "sortKey arity mismatch must be a typed Internal error — got {errs:?}"
         );
     }

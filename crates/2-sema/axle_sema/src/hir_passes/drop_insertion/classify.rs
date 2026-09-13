@@ -15,8 +15,11 @@
 //! answer is a shape the emitters can lower, and a `None` means *no* cleanup is
 //! owed here — never "one is owed but unclassified".
 
+use axle_hir::{
+    ArrayElementCleanup, ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId,
+};
+
 use super::Walker;
-use axle_hir::{ElementOwnership, HirExprKind, HirType, LocalId, SlotOwnership, TypeId};
 
 impl Walker<'_> {
     /// Returns the class `TypeId` if `decl.init` is a `StackAlloc`
@@ -119,7 +122,7 @@ impl Walker<'_> {
         } else {
             SlotOwnership::Borrowed
         };
-        axle_hir::ArrayElementCleanup::classify(
+        ArrayElementCleanup::classify(
             elem,
             |class| self.destructors.contains(&class),
             ElementOwnership {

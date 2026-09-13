@@ -5,11 +5,15 @@
 //! reuses the scheduler's [`advance_io_round`] and [`capture_pending`]
 //! settle helpers so the two halves cannot diverge.
 
+use std::panic::{self, AssertUnwindSafe};
+
 use axle_common::abi::ASYNC_STATE_DONE;
+use axle_common::lang::exception_name;
 
 use crate::coro::types::ResultDrop;
-use crate::coro::StashedException;
+use crate::coro::{self, StashedException};
 use crate::coro_scheduler::{advance_io_round, capture_pending};
+use crate::marshal;
 use crate::spawn_args::teardown_coro_frame;
 use crate::task_table::RunnableCoro;
 use crate::thread::{file_into_tasks, with_tasks, TaskEntry};
@@ -96,27 +100,26 @@ pub(crate) fn run_one_round() -> bool {
             // machine's `RESUMING`/`PARK_DEP` intact once the nested drive
             // returns. Zeroing them stranded the outer coroutine as a plain
             // runnable instead of a precise waiter → busy-poll.
-            let prev_resuming = crate::coro::RESUMING.with(|r| r.get());
-            let prev_park_dep = crate::coro::PARK_DEP.with(|d| d.get());
-            crate::coro::RESUMING.with(|r| r.set(id));
-            crate::coro::PARK_DEP.with(|d| d.set(0));
+            let prev_resuming = coro::RESUMING.with(|r| r.get());
+            let prev_park_dep = coro::PARK_DEP.with(|d| d.get());
+            coro::RESUMING.with(|r| r.set(id));
+            coro::PARK_DEP.with(|d| d.set(0));
             // A resume function is codegen'd to `raise`, never to unwind; a
             // panic escaping one would cross the `extern "C"` await boundary
             // (UB). Arm the exception slot instead, so the `capture_pending`
             // below turns it into the machine's terminal throw — the awaiter
             // gets a diagnosable exception and the loop keeps running, exactly
             // as the offload worker funnels a job panic.
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| resume(frame)))
-                .unwrap_or_else(|_| {
-                    crate::marshal::raise(
-                        axle_common::lang::exception_name::ILLEGAL_STATE,
-                        "async coroutine resume panicked",
-                    );
-                    0
-                });
-            let park_dep = crate::coro::PARK_DEP.with(|d| d.get());
-            crate::coro::RESUMING.with(|r| r.set(prev_resuming));
-            crate::coro::PARK_DEP.with(|d| d.set(prev_park_dep));
+            let r = panic::catch_unwind(AssertUnwindSafe(|| resume(frame))).unwrap_or_else(|_| {
+                marshal::raise(
+                    exception_name::ILLEGAL_STATE,
+                    "async coroutine resume panicked",
+                );
+                0
+            });
+            let park_dep = coro::PARK_DEP.with(|d| d.get());
+            coro::RESUMING.with(|r| r.set(prev_resuming));
+            coro::PARK_DEP.with(|d| d.set(prev_park_dep));
             // A raise left in the slot becomes the machine's terminal
             // outcome — captured as an owned exception (native messages
             // snapshotted) so a later throw can't corrupt it.

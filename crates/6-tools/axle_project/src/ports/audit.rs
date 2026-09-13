@@ -9,9 +9,11 @@
 //! surface as [`PortError`] data, never printed here.
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::table::{Port, PortError, PortTable};
+use crate::layout;
 
 impl PortTable {
     /// R7 — every declared directory must exist somewhere under `root`.
@@ -89,7 +91,7 @@ impl PortTable {
                                 .map(|dir| {
                                     parent
                                         .join(dir)
-                                        .join(format!("{stem}.{}", crate::layout::AXLE_EXT))
+                                        .join(format!("{stem}.{}", layout::AXLE_EXT))
                                 })
                                 .collect(),
                         }),
@@ -139,7 +141,7 @@ pub(super) fn port_file(port: &Port, parent: &Path, stem: &str) -> Option<PathBu
         .map(|dir| {
             parent
                 .join(dir)
-                .join(format!("{stem}.{}", crate::layout::AXLE_EXT))
+                .join(format!("{stem}.{}", layout::AXLE_EXT))
         })
         .find(|p| p.is_file())
 }
@@ -160,7 +162,7 @@ fn directory_names(root: &Path) -> BTreeSet<String> {
 }
 
 fn walk_dirs(dir: &Path, out: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -177,22 +179,24 @@ fn walk_dirs(dir: &Path, out: &mut BTreeSet<String>) {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, process};
+
     use super::*;
     use crate::ports::testing::{section, table};
 
     /// A scratch tree, so the two disk-reading checks have a disk.
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("axle_ports_{}_{}", std::process::id(), tag));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create scratch");
+        let dir = env::temp_dir().join(format!("axle_ports_{}_{}", process::id(), tag));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create scratch");
         dir
     }
 
     fn touch(path: &Path) {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("create parent");
+            fs::create_dir_all(parent).expect("create parent");
         }
-        std::fs::write(
+        fs::write(
             path,
             "// module
 ",
@@ -203,7 +207,7 @@ mod tests {
     #[test]
     fn test_unused_directories_names_a_dir_that_exists_nowhere() {
         let root = scratch("r7");
-        std::fs::create_dir_all(root.join("platform/x11")).expect("create x11");
+        fs::create_dir_all(root.join("platform/x11")).expect("create x11");
         let m = table(vec![("x11", section("linux", &["x11", "alsa"]))]);
         let t = PortTable::from_manifest(&m).expect("valid");
 
@@ -213,26 +217,26 @@ mod tests {
             }
             other => panic!("expected one UnusedDirectory, got {other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn test_unused_directories_is_silent_when_every_dir_exists() {
         let root = scratch("r7_ok");
-        std::fs::create_dir_all(root.join("platform/x11")).expect("create x11");
-        std::fs::create_dir_all(root.join("audio/alsa")).expect("create alsa");
+        fs::create_dir_all(root.join("platform/x11")).expect("create x11");
+        fs::create_dir_all(root.join("audio/alsa")).expect("create alsa");
         let m = table(vec![("x11", section("linux", &["x11", "alsa"]))]);
         let t = PortTable::from_manifest(&m).expect("valid");
 
         assert!(t.unused_directories(&root).is_empty());
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn test_missing_seam_files_reports_the_port_without_the_file() {
         let root = scratch("r8");
         touch(&root.join("platform/win32/sys_audio.axle"));
-        std::fs::create_dir_all(root.join("platform/x11")).expect("create x11");
+        fs::create_dir_all(root.join("platform/x11")).expect("create x11");
         let m = table(vec![
             ("win32", section("windows", &["win32"])),
             ("x11", section("linux", &["x11"])),
@@ -260,7 +264,7 @@ mod tests {
             }
             other => panic!("expected one IncompletePort, got {other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -278,14 +282,14 @@ mod tests {
             .collect();
 
         assert!(t.missing_seam_files(&seams).is_empty());
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn test_missing_seam_files_ignores_a_path_no_port_has() {
         let root = scratch("r8_none");
-        std::fs::create_dir_all(root.join("platform/win32")).expect("create win32");
-        std::fs::create_dir_all(root.join("platform/x11")).expect("create x11");
+        fs::create_dir_all(root.join("platform/win32")).expect("create win32");
+        fs::create_dir_all(root.join("platform/x11")).expect("create x11");
         let m = table(vec![
             ("win32", section("windows", &["win32"])),
             ("x11", section("linux", &["x11"])),
@@ -296,7 +300,7 @@ mod tests {
             .collect();
 
         assert!(t.missing_seam_files(&seams).is_empty());
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// The reading `axle ports` prints and the one R8 refuses on come
@@ -307,7 +311,7 @@ mod tests {
     fn test_seam_coverage_names_the_answering_ports_and_the_gaps() {
         let root = scratch("coverage");
         touch(&root.join("platform/win32/sys_audio.axle"));
-        std::fs::create_dir_all(root.join("platform/x11")).expect("create x11");
+        fs::create_dir_all(root.join("platform/x11")).expect("create x11");
         let m = table(vec![
             ("win32", section("windows", &["win32"])),
             ("x11", section("linux", &["x11", "alsa"])),
@@ -332,6 +336,6 @@ mod tests {
         // And the refusal is derived from exactly this.
         assert_eq!(t.missing_seam_files(&seams).len(), 1);
 
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 }

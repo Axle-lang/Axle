@@ -21,8 +21,9 @@
 //! that branch is intentionally skipped (matches the choice made by
 //! [`crate::hir_builder::bounds::propagate`]).
 
-use super::null_scope::{NullKey, NullScope};
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+
+use super::null_scope::{NullKey, NullScope};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless — `mark_non_null` is a
@@ -107,9 +108,12 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId};
+    use axle_hir::{
+        HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness,
+    };
+
+    use super::*;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -156,7 +160,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

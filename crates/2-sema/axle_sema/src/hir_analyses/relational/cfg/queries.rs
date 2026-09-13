@@ -5,11 +5,13 @@
 //! build walk — where the control-flow modelling and its soundness argument
 //! live — is not read alongside plain field projections.
 
-use super::Cfg;
-use crate::hir_analyses::relational::cfg_types::Payload;
-use crate::hir_analyses::relational::record::Rec;
-use axle_sema_kernel::dataflow::propagate;
 use std::collections::HashMap;
+
+use axle_sema_kernel::dataflow::propagate;
+
+use super::Cfg;
+use crate::hir_analyses::relational::cfg_types::{CallSiteRec, Payload};
+use crate::hir_analyses::relational::record::Rec;
 
 impl Cfg<'_> {
     /// The exit nodes (returns / throws + fallthrough tail).
@@ -22,18 +24,14 @@ impl Cfg<'_> {
 
     /// The resolved call sites recorded during the build (empty without a
     /// [`SizeCtx`]) — the interprocedural entry-fact query sites.
-    pub(in crate::hir_analyses::relational) fn call_sites(
-        &self,
-    ) -> &[crate::hir_analyses::relational::cfg_types::CallSiteRec] {
+    pub(in crate::hir_analyses::relational) fn call_sites(&self) -> &[CallSiteRec] {
         &self.call_sites
     }
 
     /// `(container_size_key, ceiling)` for every container whose `.size()`
     /// accessor's return width caps it — the type-level upper bound the flow
     /// re-injects at every node beside the `cs ≥ 0` floor.
-    pub(in crate::hir_analyses::relational) fn cs_caps(
-        &self,
-    ) -> &std::collections::HashMap<u32, i128> {
+    pub(in crate::hir_analyses::relational) fn cs_caps(&self) -> &HashMap<u32, i128> {
         &self.cs_caps
     }
 

@@ -12,17 +12,17 @@
 //! Every method mints fresh `HirNodeId`s off the shared allocator and is
 //! `pub(super)` so the classifier in [`super`] can drive it.
 
-use crate::hir_passes::auto_vectorize::legality;
-use crate::hir_passes::auto_vectorize::{
-    is_local, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
-};
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, CmpOp, FpMode, HirArithBinary, HirBlock, HirCmpBinary, HirExpr, HirExprKind,
     HirForLoopStmt, HirForOfStmt, HirForPattern, HirIndexExpr, HirLocal, HirRangeBinary, HirStmt,
-    HirStmtKind, HirType, HirVariableDecl, LocalId, UnaryOp, VectorOp,
+    HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ScalarSignedness, UnaryOp,
+    VectorOp,
+};
+
+use crate::hir_passes::auto_vectorize::{
+    is_local, legality, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
 
 /// Source name given to a synthesised vector-loop local (induction or
@@ -119,7 +119,7 @@ impl Vectorizer<'_> {
                     vec_ty.clone(),
                     HirExprKind::ArithBinary(HirArithBinary {
                         div: Default::default(),
-                        signedness: axle_hir::ScalarSignedness::default(),
+                        signedness: ScalarSignedness::default(),
                         op: ArithOp::Sub,
                         lhs: Box::new(zero_vec),
                         rhs: Box::new(operand),
@@ -159,7 +159,7 @@ impl Vectorizer<'_> {
                     vec_ty.clone(),
                     HirExprKind::ArithBinary(HirArithBinary {
                         div: Default::default(),
-                        signedness: axle_hir::ScalarSignedness::default(),
+                        signedness: ScalarSignedness::default(),
                         op: ab.op,
                         lhs: Box::new(lhs),
                         rhs: Box::new(rhs),
@@ -286,7 +286,7 @@ impl Vectorizer<'_> {
             span,
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: CmpOp::Less,
                 lhs: Box::new(iv_ref),
                 rhs: Box::new(n_vec),
@@ -429,11 +429,13 @@ impl Vectorizer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_common::SimdCapabilities;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirCallTarget, HirNodeId, IndexSignedness, NodeIdAllocator,
-        VectorElem, VectorShape,
+        ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId, IndexSignedness,
+        NodeIdAllocator, VectorElem, VectorShape,
     };
+
+    use super::*;
 
     fn span() -> Span {
         Span::dummy()
@@ -476,7 +478,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         )
     }
@@ -516,7 +518,7 @@ mod tests {
             // baseline keeps them pinned to the 128-bit `f32x4` context,
             // and its `has_fma: false` keeps multiply-add unfused unless a
             // test opts in.
-            caps: axle_common::SimdCapabilities::baseline(),
+            caps: SimdCapabilities::baseline(),
             fp_mode: FpMode::default(),
         }
     }
@@ -526,7 +528,7 @@ mod tests {
         locals: &'a mut Vec<HirLocal>,
         fp_mode: FpMode,
     ) -> Vectorizer<'a> {
-        let mut caps = axle_common::SimdCapabilities::baseline();
+        let mut caps = SimdCapabilities::baseline();
         caps.has_fma = true;
         Vectorizer {
             ids,
@@ -599,7 +601,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(ind_ref),
                 rhs: Box::new(i32_lit(1)),
@@ -676,7 +678,7 @@ mod tests {
             HirType::F32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -770,7 +772,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Mul,
                 lhs: Box::new(load),
                 rhs: Box::new(i32_lit(3)),
@@ -783,7 +785,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(product),
                 rhs: Box::new(i32_lit(1)),
@@ -803,7 +805,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -920,7 +922,7 @@ mod tests {
                 HirType::I32,
                 HirExprKind::ArithBinary(HirArithBinary {
                     div: Default::default(),
-                    signedness: axle_hir::ScalarSignedness::default(),
+                    signedness: ScalarSignedness::default(),
                     op,
                     lhs: Box::new(load),
                     rhs: Box::new(rhs_load),

@@ -67,6 +67,30 @@ pub fn if_break(broken: Doc, flat: Doc) -> Doc {
     Doc::IfBreak(Box::new(broken), Box::new(flat))
 }
 
+/// `d` with every break resolved flat, so the renderer can never put a
+/// newline inside it.
+///
+/// A [`Doc::Group`] only *prefers* one line; the width decides. That is the
+/// wrong contract for a document that is part of a token rather than part of
+/// the layout — the `${…}` hole of a string literal, where a break the
+/// renderer chose lands between the quotes and rewrites the literal. Resolving
+/// the breaks here rather than at render time means the flattened document
+/// carries none: nothing downstream has a decision left to take, and the
+/// fitting scan measures it as the text it is.
+pub fn flat(d: Doc) -> Doc {
+    match d {
+        Doc::Nil | Doc::Text(_) => d,
+        // A hard line is forced against the *layout*; inside a token there is
+        // no layout to force. A space keeps the two sides apart, which is all
+        // the break was carrying.
+        Doc::Line | Doc::HardLine => Doc::Text(" ".to_string()),
+        Doc::SoftLine => Doc::Nil,
+        Doc::Concat(parts) => Doc::Concat(parts.into_iter().map(flat).collect()),
+        Doc::Group(inner) | Doc::Indent(inner) => flat(*inner),
+        Doc::IfBreak(_, when_flat) => flat(*when_flat),
+    }
+}
+
 /// Join `parts` with `sep` between each pair.
 pub fn join(parts: Vec<Doc>, sep: Doc) -> Doc {
     let mut out = Vec::with_capacity(parts.len().saturating_mul(2));

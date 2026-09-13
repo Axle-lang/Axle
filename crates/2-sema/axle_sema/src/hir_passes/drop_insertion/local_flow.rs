@@ -27,13 +27,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::local_cfg::{build_cfg, NodeEffect};
 use axle_hir::{HirFunction, HirNodeId};
+
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::lattice::{Lattice, MapLattice};
 use axle_sema_kernel::dataflow::{arriving_at, solve_forward, FixpointSpec, ForwardPlan};
 use axle_sema_kernel::error::defaults;
 use axle_sema_kernel::graph::build::BuiltCfg;
+
+use super::local_cfg::{build_cfg, NodeEffect};
 
 /// Per-slot ownership state at a program point, **ordered by how much it
 /// forbids**: `Unique ⊑ Bottom ⊑ Aliased`.
@@ -245,13 +247,14 @@ fn transfer(effect: &NodeEffect, in_state: &State) -> State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
         HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
         LocalId, TypeId,
     };
+
+    use super::*;
 
     fn arr() -> HirType {
         HirType::Array {
@@ -260,7 +263,7 @@ mod tests {
         }
     }
     fn ex(id: u32, kind: HirExprKind) -> HirExpr {
-        HirExpr::new(axle_hir::HirNodeId::new(id), Span::dummy(), arr(), kind)
+        HirExpr::new(HirNodeId::new(id), Span::dummy(), arr(), kind)
     }
     fn fresh(id: u32) -> HirExpr {
         ex(id, HirExprKind::ArrayInit(vec![]))

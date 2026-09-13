@@ -3,10 +3,13 @@
 //! The type form takes a bare type after `type` (no angle brackets):
 //! `match type T { i32 => …, _ => unsupported "msg" }`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{Expression, ExpressionKind, MatchTypeArm, MatchTypeBody, Span};
+
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     pub(super) fn parse_match_expr(&mut self) -> Result<Expression, ParseError> {
@@ -58,7 +61,7 @@ impl Parser {
                 self.advance();
                 return Ok(MatchTypeBody::Unsupported(msg));
             }
-            return Err(self.error(crate::messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
         }
         Ok(MatchTypeBody::Expr(Box::new(self.parse_expression()?)))
     }
@@ -66,9 +69,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{Expression, ExpressionKind, MatchTypeBody, TypePattern};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_expr(src: &str) -> Result<Expression, ()> {
         let tokens = tokenize(src).expect("lex");

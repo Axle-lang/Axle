@@ -39,7 +39,7 @@
 # function in `read/class.rs`, and this rule is what keeps them that way.
 #
 # THE PATTERN COVERS THE FORMATTED SHAPE, NOT JUST THE WRITTEN ONE.
-# `check_no_burst_builder.sh` reported OK over 68 real violations because it
+# The retired raw-builder gate reported OK over 68 real violations because it
 # grepped `cg.mcg.builder.build_*` on one line and rustfmt splits a long chain
 # across three. The same trap is live here: a single-line `cg.hir.` grep sees 4
 # of the 14 accesses this tree carried and misses 10, written as

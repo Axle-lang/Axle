@@ -1,9 +1,11 @@
 //! Parse `match` statements.
 
+use axle_ast::{ExpressionKind, Statement, StatementKind};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::parser::Parser;
-use axle_ast::{Statement, StatementKind};
-use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_match(&mut self) -> Result<Statement, ParseError> {
@@ -33,7 +35,7 @@ impl Parser {
 
         let span = start.merge(self.previous_span());
         let match_expr = self.make_expr(
-            axle_ast::ExpressionKind::Match {
+            ExpressionKind::Match {
                 value: Box::new(value),
                 arms,
             },

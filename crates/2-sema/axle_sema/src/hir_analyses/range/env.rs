@@ -14,8 +14,11 @@
 //! termination guarantee).
 
 use axle_hir::LocalId;
+
 use axle_sema_kernel::interval::{Interval, POS_INF};
 use axle_sema_kernel::MapLattice;
+
+use crate::hir_analyses::range::RangeCtx;
 
 /// Per-program-point abstract state: each tracked local's proven interval,
 /// over the kernel's canonical map lattice. An absent key is ⊤ (see the module
@@ -27,11 +30,7 @@ pub(crate) type Env = MapLattice<LocalId, Interval>;
 /// (aliased) local is ⊤ because a store through the alias is invisible to
 /// this value-blind pass. Off the poison path this is [`MapLattice::get`],
 /// whose absent-key default is `Interval::top()`.
-pub(crate) fn env_get(
-    env: &Env,
-    ctx: &crate::hir_analyses::range::RangeCtx,
-    id: LocalId,
-) -> Interval {
+pub(crate) fn env_get(env: &Env, ctx: &RangeCtx, id: LocalId) -> Interval {
     if ctx.is_poisoned(id) {
         return Interval::top();
     }
@@ -51,12 +50,7 @@ pub(crate) fn env_get(
 /// arithmetic-transfer clamp in `eval`, and it is what makes a later `x % C` /
 /// `x & mask` on a stored local sound. A non-integer local (no range) is left
 /// unclamped.
-pub(crate) fn env_set(
-    env: &mut Env,
-    ctx: &crate::hir_analyses::range::RangeCtx,
-    id: LocalId,
-    iv: Interval,
-) {
+pub(crate) fn env_set(env: &mut Env, ctx: &RangeCtx, id: LocalId, iv: Interval) {
     let iv = match ctx.local_range(id) {
         Some(t) if iv.le(t) => iv,
         Some(_) => Interval::top(),
@@ -125,11 +119,15 @@ pub(crate) fn widen_interval(old: Interval, new: Interval, thresholds: &[i128]) 
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use axle_hir::HirType;
+
+    use axle_hir_facts::int::ty_range;
+    use axle_sema_kernel::interval::{Interval, NEG_INF};
+
     use super::*;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_hir::HirType;
-    use axle_sema_kernel::interval::{Interval, NEG_INF};
-    use std::collections::HashMap;
 
     fn empty_ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
@@ -187,7 +185,7 @@ mod tests {
 
     #[test]
     fn test_env_get_poisoned_local_is_top() {
-        let mut poisoned = std::collections::HashSet::new();
+        let mut poisoned = HashSet::new();
         poisoned.insert(LocalId::new(7));
         let ctx = RangeCtx::for_test(poisoned);
         let mut e = Env::new();
@@ -200,7 +198,7 @@ mod tests {
     /// input `env_set`'s store clamp reads.
     fn ctx_with_local_ty(id: u32, ty: HirType) -> RangeCtx {
         let mut ranges = HashMap::new();
-        if let Some(iv) = axle_hir_facts::int::ty_range::int_type_range(&ty) {
+        if let Some(iv) = ty_range::int_type_range(&ty) {
             ranges.insert(LocalId::new(id), iv);
         }
         RangeCtx::for_test_with_ranges(ranges)
@@ -283,7 +281,7 @@ mod tests {
     /// alias channel makes any stored bound unsound.
     #[test]
     fn test_env_set_poisoned_local_is_never_stored() {
-        let mut poisoned = std::collections::HashSet::new();
+        let mut poisoned = HashSet::new();
         poisoned.insert(LocalId::new(0));
         let ctx = RangeCtx::for_test(poisoned);
         let mut e = Env::new();

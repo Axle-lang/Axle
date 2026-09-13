@@ -41,9 +41,9 @@
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 use axle_hir::{
-    ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirExpr,
-    HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    LocalId, NodeIdAllocator, OperatorRef, UnaryOp,
+    builtins, ArithOp, BuiltinId, CmpOp, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+    HirExpr, HirExprKind, HirIfStmt, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, LocalId, NodeIdAllocator, OperatorRef, UnaryOp,
 };
 
 pub(super) fn run(program: &mut HirProgram) {
@@ -69,7 +69,7 @@ pub(super) fn run(program: &mut HirProgram) {
 
 /// Resolve `BuiltinId` for `fn_name::ABS` once per pipeline run.
 fn abs_builtin_id() -> Option<BuiltinId> {
-    axle_hir::builtins::id_for(fn_name::ABS)
+    builtins::id_for(fn_name::ABS)
 }
 
 struct AbsIdiom<'a> {

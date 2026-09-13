@@ -6,14 +6,16 @@
 //! stamped variant and emits the corresponding LLVM IR sequence.
 
 use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
-use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::ir::Value;
 
 use super::alloc::{malloc_array_buffer, try_calloc_buffer, try_stack_alloc_buffer};
 use super::fill::fill_heap_buffer_with;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
+use crate::hir_codegen::mem::ObjectHeaders;
+use crate::hir_codegen::{array_storage, mem, read, ProgramCodegen};
+use crate::labels;
 
 /// `T[count]` / `T[count](value)` lowering. Reads the
 /// sema-finalised `strategy` and routes to the matching emitter.
@@ -34,7 +36,7 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     fill_byte: Option<u8>,
     headered: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // A `headered` store into a dynamic `T[]` slot lays out the
     // `[capacity|length]` header exactly like `malloc<T>(n)` and returns
     // the user pointer past it — so the slot's bounds-check (`ptr - 8`)
@@ -65,12 +67,11 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     // Fill value: lowered + widened to storage only on the paths that
     // actually consume it (every non-`uninit_ok` arm does).
     let v_raw = cg.lower_expr(value)?;
-    let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
-    // Materialise the sema-stamped fill byte (if any) as an `i8`
-    // constant. `StackAlloca` and the memset arm of the malloc path
-    // consume it; the loop arm consumes `v` when it is `None`.
-    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+    // `StackAlloca` and the memset arm of the malloc path consume the
+    // sema-stamped fill byte; the loop arm consumes `v` when it is `None`.
+    let fill_byte_v = fill_byte.map(|b| cg.ir().const_byte(b));
 
     match strategy {
         HirAllocStrategy::StackAlloca => {
@@ -127,7 +128,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     uninit_ok: bool,
     strategy: HirAllocStrategy,
     fill_byte: Option<u8>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let zero_fill = fill_byte == Some(0);
     // `malloc_array` guards a negative count itself; the guard goes when sema
     // proved the count non-negative. Read off the recorded interval, not off the
@@ -143,7 +144,7 @@ fn array_repeat_headered<'ctx, 'hir>(
     // `uninit_ok` buffer is fully overwritten by a following loop, so
     // zeroing would be dead work.
     let zero_data = zero_fill && !uninit_ok;
-    let buffer = crate::hir_codegen::mem::malloc_array(
+    let buffer = mem::malloc_array(
         cg,
         &value.ty,
         count,
@@ -164,21 +165,13 @@ fn array_repeat_headered<'ctx, 'hir>(
     // a second evaluation could observe a larger value than the allocation
     // sized the buffer for and overrun it. The header length is the i64
     // element count `malloc_array_core` stored at `ARRAY_LEN_OFFSET`.
-    let len_slot = crate::hir_codegen::mem::header_slot(
-        cg,
-        buffer_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        axle_common::limits::ARRAY_LEN_OFFSET,
-        crate::labels::LL_ARR_HDR_LEN_GEP,
-    )?;
-    let count_v = axle_codegen_kernel::expect_int(
-        cg.ir()
-            .load_at(len_slot, crate::labels::LL_ARR_HDR_LEN_LOAD)?,
-        "dynamic-array length header is i64",
-    )?;
+    let len_slot = cg
+        .ir()
+        .array_len_field(buffer_ptr, labels::LL_ARR_HDR_LEN_GEP)?;
+    let count_v = cg.ir().load_int_at(len_slot, labels::LL_ARR_HDR_LEN_LOAD)?;
     let v_raw = cg.lower_expr(value)?;
-    let v = crate::hir_codegen::array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
-    let fill_byte_v = fill_byte.map(|b| cg.context.i8_type().const_int(b as u64, false));
+    let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
+    let fill_byte_v = fill_byte.map(|b| cg.ir().const_byte(b));
     fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)
 }

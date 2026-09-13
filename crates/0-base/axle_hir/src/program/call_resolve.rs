@@ -2,11 +2,12 @@
 //! resolver, kept in its own file so the `impl HirProgram` query surface
 //! in `queries.rs` stays within the file-length cap.
 
+use std::collections::HashMap;
+
 use super::HirProgram;
 use crate::expr::HirCallTarget;
 use crate::ids::{FunctionId, TypeId};
-use crate::HirTypeDef;
-use std::collections::HashMap;
+use crate::{naming, program, HirTypeDef};
 
 impl HirProgram {
     /// Resolve a call target to its top-level [`FunctionId`] by its
@@ -53,7 +54,7 @@ impl HirProgram {
         else {
             return None;
         };
-        let qualified = crate::naming::ctor_of(name);
+        let qualified = naming::ctor_of(name);
         self.functions
             .iter()
             .find(|f| f.name == qualified)
@@ -77,7 +78,7 @@ impl HirProgram {
             .iter()
             .filter_map(|(class, def)| match def {
                 HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => by_name
-                    .get(crate::naming::ctor_of(name).as_str())
+                    .get(naming::ctor_of(name).as_str())
                     .map(|fid| (*class, *fid)),
                 HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
@@ -121,7 +122,7 @@ impl HirProgram {
         };
         let mut out: Vec<TypeId> = Vec::new();
         for &i in implements {
-            crate::program::collect_trait_closure(self, i, &mut out);
+            program::collect_trait_closure(self, i, &mut out);
         }
         out
     }
@@ -141,7 +142,7 @@ impl HirProgram {
         methods.iter().copied().find(|&fid| {
             let name = &self.function(fid).name;
             let simple = name
-                .rsplit_once(crate::naming::LLVM_SEP)
+                .rsplit_once(naming::LLVM_SEP)
                 .map_or(name.as_str(), |(_, m)| m);
             simple == method
         })

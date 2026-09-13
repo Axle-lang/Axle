@@ -1,7 +1,10 @@
+use std::cell::Cell;
+use std::collections::HashSet;
+
 use super::*;
+use crate::dataflow;
 use crate::dataflow::{forward_dataflow_widened, grow_fixpoint};
 use crate::graph::build::{Frontier, LoopPlan, Shape, StructuredBuilder};
-use std::cell::Cell;
 
 /// A bounded counter lattice: ⊥ = 0, ⊤ = [`CAP`], join = max, height = `CAP`.
 /// Small enough that a whole solve can be reasoned about by hand.
@@ -389,7 +392,7 @@ fn test_grow_worklist_closes_a_transitive_chain_like_the_rescanning_loop() {
     // Declared in reverse so nothing is admitted on first sight and the
     // dependency edges are what drives the closure.
     let candidates = [3u32, 2, 1, 0];
-    let admits = |c: u32, set: &std::collections::HashSet<u32>| c == 0 || set.contains(&(c - 1));
+    let admits = |c: u32, set: &HashSet<u32>| c == 0 || set.contains(&(c - 1));
     let deps = |c: u32| if c == 0 { vec![] } else { vec![c - 1] };
     let by_worklist = grow_worklist(&candidates, deps, admits);
     let by_rescan = grow_fixpoint(&candidates, admits);
@@ -424,7 +427,7 @@ fn test_an_under_declared_dependency_drops_an_element_the_rescanning_loop_finds(
     // nothing, so it is never re-tested after `1` enters — and a taint that
     // exists to reject has just lost a member.
     let candidates = [2u32, 1, 0];
-    let admits = |c: u32, set: &std::collections::HashSet<u32>| c == 0 || set.contains(&(c - 1));
+    let admits = |c: u32, set: &HashSet<u32>| c == 0 || set.contains(&(c - 1));
     let deps = |c: u32| if c == 0 { vec![] } else { vec![c - 1] };
     let honest = grow_worklist(&candidates, deps, admits);
     let silent = grow_worklist(&candidates, |_| Vec::<u32>::new(), admits);
@@ -455,9 +458,7 @@ fn prop_grow_worklist_matches_the_rescanning_loop_over_declared_dependency_graph
             }
             on
         };
-        let admits = |c: u32, set: &std::collections::HashSet<u32>| {
-            c == 0 || deps(c).iter().all(|d| set.contains(d))
-        };
+        let admits = |c: u32, set: &HashSet<u32>| c == 0 || deps(c).iter().all(|d| set.contains(d));
         let by_worklist = grow_worklist(&candidates, deps, admits);
         let by_rescan = grow_fixpoint(&candidates, admits);
         assert_eq!(by_worklist, by_rescan, "mask={mask}");
@@ -539,7 +540,7 @@ fn test_arriving_at_reads_the_entry_seed_the_adjacency_does_not_carry() {
         "the entry facts must reach the header the latch gave a predecessor"
     );
     assert_eq!(
-        crate::dataflow::in_state(g.preds(), &out, &plan.entry, header),
+        dataflow::in_state(g.preds(), &out, &plan.entry, header),
         Count(0),
         "the adjacency-only reading is the one that loses them — the reason \
          a consumer must not re-derive this merge"
@@ -564,7 +565,7 @@ fn test_arriving_at_agrees_with_the_adjacency_reading_where_both_are_defined() {
     for node in 0..g.node_count() {
         assert_eq!(
             arriving_at(&g, &plan, &out, node),
-            crate::dataflow::in_state(g.preds(), &out, &plan.entry, node),
+            dataflow::in_state(g.preds(), &out, &plan.entry, node),
             "node {node}"
         );
     }

@@ -26,12 +26,15 @@
 //! [`axle_hir::DivGuard`], folded into whatever the divisor-positivity passes
 //! proved (`hir_analyses::div_facts`).
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     ArithOp, CastKind, HirBlock, HirExpr, HirExprKind, HirForPattern, HirLValue, HirProgram,
     HirStmt, HirStmtKind, HirType, LocalId, ParamId,
 };
-use std::collections::HashSet;
+
+use super::div_facts::{self, GuardHalf};
 
 /// Entry point — rebuild `program.loop_invariant_divisors` from scratch.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -57,11 +60,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // plan. Folded into the positivity half `div_guard` / `positive_range` may
     // already have proved: invariance says nothing about the divisor's sign, so
     // assigning here would re-arm a guard a positivity proof had discharged.
-    super::div_facts::refine(
-        program,
-        &stamped,
-        super::div_facts::GuardHalf::LoopInvariant,
-    );
+    div_facts::refine(program, &stamped, GuardHalf::LoopInvariant);
     program.loop_invariant_divisors = stamped;
 }
 
@@ -249,12 +248,13 @@ impl Ctx<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt, PassId,
-        Reason, ScalarSignedness, Stamped,
+        visitor, DivGuard, HirArithBinary, HirFunction, HirLoopMeta, HirNodeId, HirWhileStmt,
+        PassId, Reason, ScalarSignedness, Stamped,
     };
+
+    use super::*;
 
     fn node(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
@@ -400,7 +400,7 @@ mod tests {
                     );
                 }
             }
-            axle_hir::visitor::walk_hir_expr_mut(self, e);
+            visitor::walk_hir_expr_mut(self, e);
         }
     }
 }

@@ -10,25 +10,25 @@
 //! alignment, and that an unsized type is refused instead of silently
 //! producing nothing.
 
-use inkwell::context::Context;
-use inkwell::types::BasicType;
+use axle_common::IntBits;
 
-use crate::builder::FnBuilder;
-use crate::IrError;
+use crate::calls::{CallArgs, FnParams};
+use crate::ir::{Context, IrError};
+use crate::types::{FloatBits, Packing};
 
 /// The measure is `i64` whatever the target's index width, because that is
 /// the width the allocator signatures declare.
 #[test]
 fn test_type_size_i64_yields_an_i64_operand() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
+    let fb = builder.ir();
 
     let size = fb
-        .type_size_i64(ctx.i32_type(), "size")
+        .type_size_i64(ctx.types().int(IntBits::B32), "size")
         .expect("a sized type has a size");
     assert_eq!(
-        size.get_type().get_bit_width(),
+        size.bits(),
         64,
         "an allocator argument must be i64 on every target"
     );
@@ -40,13 +40,15 @@ fn test_type_size_i64_yields_an_i64_operand() {
 /// be wired to the wrong LLVM query.
 #[test]
 fn test_type_size_i64_and_type_align_i64_are_distinct_measures() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i32_ty = ctx.i32_type();
+    let fb = builder.ir();
+    let i32_ty = ctx.types().int(IntBits::B32);
 
     let size_i32 = fb.type_size_i64(i32_ty, "s32").expect("sized");
-    let size_i64 = fb.type_size_i64(ctx.i64_type(), "s64").expect("sized");
+    let size_i64 = fb
+        .type_size_i64(ctx.types().int(IntBits::B64), "s64")
+        .expect("sized");
     let align_i32 = fb.type_align_i64(i32_ty, "a32").expect("aligned");
 
     assert_ne!(
@@ -58,7 +60,7 @@ fn test_type_size_i64_and_type_align_i64_are_distinct_measures() {
         "the size query must not be wired to the alignment query"
     );
     assert_eq!(
-        align_i32.get_type().get_bit_width(),
+        align_i32.bits(),
         64,
         "an alignment operand is normalised like a size"
     );
@@ -70,20 +72,27 @@ fn test_type_size_i64_and_type_align_i64_are_distinct_measures() {
 /// still verifies.
 #[test]
 fn test_type_size_i64_passes_as_an_i64_call_argument() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (module, builder, _f) = super::i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64_ty = ctx.i64_type();
-    let st = ctx.struct_type(&[ctx.i32_type().into(), ctx.f64_type().into()], false);
+    let fb = builder.ir();
+    let i64_ty = ctx.types().int(IntBits::B64);
+    let st = ctx.types().struct_of(
+        &[
+            ctx.types().int(IntBits::B32).into(),
+            ctx.types().float(FloatBits::B64).into(),
+        ],
+        Packing::Padded,
+    );
 
     let size = fb.type_size_i64(st, "size").expect("a sized struct");
-    let callee = module.add_function(
+    let callee = module.declare_function(
         "take_size",
-        ctx.void_type().fn_type(&[i64_ty.into()], false),
+        FnParams::new().and(i64_ty).fn_type_void(ctx.types()),
         None,
     );
-    fb.call(callee, &[size.into()], "").expect("call");
-    fb.ret(Some(&i64_ty.const_zero())).expect("ret");
+    fb.call(callee, &CallArgs::new().and(size), "")
+        .expect("call");
+    fb.ret(Some(i64_ty.const_zero().into())).expect("ret");
     assert_valid!(module);
 }
 
@@ -92,10 +101,10 @@ fn test_type_size_i64_passes_as_an_i64_call_argument() {
 /// missing argument far downstream.
 #[test]
 fn test_type_size_i64_of_an_opaque_struct_is_a_shape_error() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let opaque = ctx.opaque_struct_type("never.defined");
+    let fb = builder.ir();
+    let opaque = ctx.types().named_struct("never.defined");
     assert!(!opaque.is_sized(), "test setup: the struct must be opaque");
 
     match fb.type_size_i64(opaque, "size") {

@@ -11,11 +11,11 @@ module emits — function/parameter **attribute**, instruction
 ```
 optimization/
 ├── attrs/
-│   ├── fn_attrs.rs          # inlinehint on fn decls
-│   ├── inline_hint.rs       # alwaysinline
+│   ├── inline_hint.rs       # alwaysinline / inlinehint, from the stamped InlineHint
 │   ├── call_conv.rs         # fastcc on internal non-address-taken fns (decl + call site)
 │   ├── return_attrs.rs      # return-slot nonnull / noundef / noalias
-│   ├── runtime_attrs.rs     # pre-computed attr bundles for runtime fns
+│   ├── pointee.rs           # the dereferenceable(n) / align(n) both positions read
+│   ├── runtime_attrs/       # per-symbol attr bundles: catalog.rs (the table) + plan.rs (projection + doors)
 │   └── param_attrs/
 │       ├── annotated.rs     # noalias
 │       ├── nullness.rs      # nonnull / noundef
@@ -28,7 +28,6 @@ optimization/
 │   ├── align_md.rs          # align N on loads / stores
 │   ├── branch_weights.rs    # !prof !{!"branch_weights", N1, N2}
 │   ├── dereferenceable_md.rs # !dereferenceable on field-pointer loads
-│   ├── distinct_md.rs       # patch_self_reference — `distinct !{!N, …}` shape
 │   ├── invariant_md.rs      # !invariant.load
 │   ├── nonnull_md.rs        # !nonnull
 │   ├── noundef_md.rs        # !noundef on every typed_load
@@ -57,7 +56,7 @@ never spell the `@llvm.*` name inline — each forwards to a
 `labels.rs` is the one file answering "what LLVM intrinsics does codegen
 declare". `memcpy_inline` stamps the pointee alignment on its two
 pointer call-args through the kernel helper
-`axle_codegen_kernel::apply_call_param_align` rather than a local literal.
+`axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.
 The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
 `align`) are the kernel's to spell; `ctx::attr::names` holds only the
 free-form *string* key/value attributes (`allockind`, `alloc-family`).
@@ -89,33 +88,33 @@ Driven by `compiler/pipeline.rs` (LLVM 21 New Pass Manager via
 `Module::run_passes`; the per-pass legacy `PassManager` accessors are
 gone):
 
-| Level | IR passes | Codegen scheduler (`to_inkwell`) |
+| Level | IR passes | Codegen scheduler (`to_machine`) |
 |---|---|---|
-| `-O0` | none (`pass_target_machine` returns `None`; `run_passes` no-ops) | `None` — generic CPU, reproducible output |
-| `-O1` | `default<O1>` | `Less` |
+| `-O0` | the canonicalisation spec `always-inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine (`pass_target_machine` returns `None`) | `Less` — generic CPU, reproducible output |
+| `-O1` | the same spec as `-O0`: the two levels differ in the HIR transforms sema runs, not in the IR pipeline | `Less` |
 | `-O2` | `default<O2>` | `Default` |
 | `-O3` | `default<O3>` | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
 The `default<O…>` string covers mem2reg / instcombine / inlining /
 LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one
-shot. At `-O ≥ 1` the pass target machine is host-CPU-tuned
+shot. At `-O ≥ 2` the pass target machine is host-CPU-tuned
 (`host_cpu_attrs()`, cached per process) and shared between the pass
 run and object emission; per-fn `"target-cpu"` / `"target-features"`
-attrs are stamped only at `-O ≥ 1` too — `-O0` keeps both empty for
+attrs are stamped only at `-O ≥ 2` too — `-O0` keeps both empty for
 host-reproducible unoptimised builds. An explicit `--target-cpu` /
 `--target-features` (`Compiler::effective_cpu_attrs`) overrides that
 default on every emit path (including `-O0`), while the no-flag branch
 stays host-tuned-or-generic so cross-compile and bitcode
 reproducibility hold. Every machine is built through the one kernel
-constructor `axle_codegen_kernel::build_machine` (reloc / code-model
+constructor `axle_codegen_kernel::machine::build_machine` (reloc / code-model
 SSOT).
 
 One exception at `-O0`: when stdlib bitcode was merged,
 `prepare_user_module` runs a **standalone `globaldce`**
 (`strip_dead_globals`, generic machine) after `internalize_post_link`,
 so the entire folded stdlib (~400 KB of bodies) isn't codegen'd and
-linked into every unoptimised compile. At `-O ≥ 1` the `default<O…>`
+linked into every unoptimised compile. At `-O ≥ 2` the `default<O…>`
 pipeline's own globaldce covers it.
 
 ## Inlining native runtime hot leaves (`available_externally`)
@@ -153,14 +152,14 @@ half — against ~114 ns for the same copy as an opaque call. On
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared_obj.rs`,
 `src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
-to **textual** LLVM IR (textual because inkwell's `parseIR` rejects rustc's
+to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
 to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
-`include_bytes!`. At `-O ≥ 1` on a host target,
+`include_bytes!`. At `-O ≥ 2` on a host target,
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
-the whole batch on `axle_codegen_kernel::NativeIrRegistry`, and
+the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one
 `NativeIrRegistry::fold_into` call through the kernel's
 `import_ir_as_available_externally`, which re-links every definition as
@@ -196,9 +195,9 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 
 ## See also
 
-- [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/fn_attrs.rs`, `attrs/inline_hint.rs`)
+- [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/inline_hint.rs`, `functions/declare.rs`)
 - [`attrs-param.md`](attrs-param.md) — parameter attributes (`attrs/param_attrs/`)
 - [`metadata.md`](metadata.md) — `!node` metadata catalog (`metadata/*.rs`)
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
-- [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs.rs`)
+- [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs/`)
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)

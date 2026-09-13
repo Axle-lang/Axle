@@ -2,12 +2,14 @@
 //! the routing decision for each shape so a refactor that changes
 //! the mapping is caught.
 
-use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
 use axle_common::limits::STACK_ALLOC_BYTES_MAX;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, MallocRuntimeCheck,
+    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirNodeId, HirType, LocalId,
+    MallocRuntimeCheck,
 };
+
+use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
 
 fn lit_int(v: i128, ty: HirType) -> HirExpr {
     HirExpr::new(
@@ -149,7 +151,7 @@ fn dynamic_count_routes_libc_malloc() {
         HirNodeId::new(0),
         Span::dummy(),
         HirType::I64,
-        HirExprKind::Local(axle_hir::LocalId::new(0)),
+        HirExprKind::Local(LocalId::new(0)),
     );
     assert_eq!(
         decide_array_repeat(&value, &count, false, false),
@@ -190,7 +192,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         )),
         strategy: HirAllocStrategy::default(),
         runtime_check: MallocRuntimeCheck::default(),
@@ -222,13 +224,16 @@ fn malloc_array_huge_total_routes_huge_alloc() {
 // variant and materialise the exhaustiveness invariant of the router.
 
 mod router {
-    use super::super::AllocRouter;
+    use std::collections::HashSet;
+
     use axle_diagnostics::Span;
     use axle_hir::visitor::HirVisitMut;
     use axle_hir::{
         ArenaId, HirAllocStrategy, HirAllocation, HirArenaAllocation, HirExpr, HirExprKind,
         HirNodeId, HirType, TypeId,
     };
+
+    use super::super::AllocRouter;
 
     fn alloc_payload() -> HirAllocation {
         HirAllocation {
@@ -244,7 +249,7 @@ mod router {
     fn route(kind: HirExprKind) -> HirExpr {
         let mut e = HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
         let mut router = AllocRouter {
-            has_dtor: std::collections::HashSet::new(),
+            has_dtor: HashSet::new(),
         };
         router.visit_expr(&mut e);
         e

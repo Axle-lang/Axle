@@ -4,9 +4,12 @@
 //! where a caller's text becomes a typed configuration, and where a request the
 //! compiler cannot answer is refused before anything is compiled.
 
+use std::fs;
+
+use serde_json::Value;
+
 use axle_codegen::OptLevel;
 use axle_sema::Transform;
-use serde_json::Value;
 
 /// One configuration: an optimisation level and the transforms to run without.
 #[derive(Debug)]
@@ -95,7 +98,7 @@ pub(super) fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
         ) {
             (Some(t), _) => t.to_string(),
             (None, Some(f)) => {
-                std::fs::read_to_string(f).map_err(|e| format!("cannot read `{f}`: {e}"))?
+                fs::read_to_string(f).map_err(|e| format!("cannot read `{f}`: {e}"))?
             }
             _ => return Err(format!("source `{label}` has neither `inline` nor `file`")),
         };
@@ -109,8 +112,9 @@ pub(super) fn sources(args: &Value) -> Result<Vec<(String, String)>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
+
+    use super::*;
 
     /// A mandatory transform is refused at the input boundary, so the caller reads
     /// a sentence instead of an internal diagnostic on a cell.

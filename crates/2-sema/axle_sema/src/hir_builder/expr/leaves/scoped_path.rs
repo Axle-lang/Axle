@@ -5,11 +5,14 @@
 //! Only bare-identifier namespaces are resolvable today — richer
 //! paths emit a diagnostic.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
+use axle_common::target::{Arch, Platform};
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirExpr, HirExprKind, HirType, HirTypeDef, TypeId};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::stdlib_class;
 
 /// The reserved namespace a target axis is read through.
 const TARGET_NAMESPACE: &str = "target";
@@ -153,7 +156,7 @@ fn axis_enum(ctx: &mut LowerCtx, enum_name: &str, span: Span) -> Option<TypeId> 
         return Some(id);
     }
     if ctx.stdlib_meta.find_enum_any_module(enum_name).is_some() {
-        return crate::hir_builder::stdlib_class::synthesize_enum(ctx, enum_name, span);
+        return stdlib_class::synthesize_enum(ctx, enum_name, span);
     }
     // Only reachable with no stdlib metadata at all — a bare-bones test
     // harness. Reported rather than silently typed as something else.
@@ -163,7 +166,7 @@ fn axis_enum(ctx: &mut LowerCtx, enum_name: &str, span: Span) -> Option<TypeId> 
 
 /// `TargetOs`'s variant for a platform. Exhaustive on purpose: a fourth
 /// platform must not compile until it has a name here.
-fn platform_variant(platform: axle_common::target::Platform) -> &'static str {
+fn platform_variant(platform: Platform) -> &'static str {
     use axle_common::target::Platform;
     match platform {
         Platform::Windows => "WINDOWS",
@@ -173,7 +176,7 @@ fn platform_variant(platform: axle_common::target::Platform) -> &'static str {
 }
 
 /// `TargetArch`'s variant, for the same reason.
-fn arch_variant(arch: axle_common::target::Arch) -> &'static str {
+fn arch_variant(arch: Arch) -> &'static str {
     use axle_common::target::Arch;
     match arch {
         Arch::X86_64 => "X86_64",
@@ -224,9 +227,7 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
             ));
             return None;
         }
-        if let Some(id) =
-            crate::hir_builder::stdlib_class::synthesize_enum(ctx, ns_name, namespace.span)
-        {
+        if let Some(id) = stdlib_class::synthesize_enum(ctx, ns_name, namespace.span) {
             return Some(id);
         }
     }
@@ -299,8 +300,9 @@ fn payload_enum_variant(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::{Expression, ExpressionKind, NodeId};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -328,7 +330,7 @@ mod tests {
     #[test]
     fn resolves_known_namespace() {
         let mut ctx = LowerCtx::new();
-        let color_id = axle_hir::TypeId::new(7);
+        let color_id = TypeId::new(7);
         ctx.naming.ids.insert_type("Color".into(), color_id);
         let ns = Expression::new(
             ExpressionKind::Identifier("Color".into()),
@@ -522,7 +524,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         // `types` is empty, so any positive id is out of range. The
         // naming table still resolves the namespace to that id.
-        let dangling = axle_hir::TypeId::new(9);
+        let dangling = TypeId::new(9);
         assert!(ctx.program.types.get(dangling.0 as usize).is_none());
         ctx.naming.ids.insert_type("Color".into(), dangling);
 

@@ -8,10 +8,10 @@
 //! name-only lookup (constructor / super-call resolution), and
 //! [`resolve_overload`] is the type-aware variant call sites use.
 
-use crate::assignability::AssignContext;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::ctx::Sight;
 use axle_hir::{FunctionId, HirExpr, HirType, MethodId, TypeId};
+
+use crate::assignability::AssignContext;
+use crate::hir_builder::ctx::{LowerCtx, Sight};
 
 /// One resolved method: what to call, and how far it reaches.
 ///

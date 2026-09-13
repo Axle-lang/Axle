@@ -42,6 +42,7 @@ mod platform;
 mod queue;
 mod slot;
 
+use std::slice;
 use std::time::Duration;
 
 use queue::Watch;
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn axle_reactor_wait(timeout_nanos: u64, out: *mut i64, ca
     }
     // SAFETY: the caller's obligation above — `cap` writable, aligned `i64`s,
     // live for the call, and this borrow ends with it.
-    let buffer = unsafe { std::slice::from_raw_parts_mut(out, cap) };
+    let buffer = unsafe { slice::from_raw_parts_mut(out, cap) };
     queue::wait(Duration::from_nanos(timeout_nanos), buffer) as i64
 }
 
@@ -152,6 +153,8 @@ pub extern "C" fn axle_reactor_teardown() {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     /// The two verdicts are distinct and neither is a value the caller could
@@ -168,7 +171,7 @@ mod tests {
     #[test]
     fn test_wait_with_a_null_buffer_answers_zero() {
         // SAFETY: null is the documented "ask for nothing" form.
-        assert_eq!(unsafe { axle_reactor_wait(0, std::ptr::null_mut(), 8) }, 0);
+        assert_eq!(unsafe { axle_reactor_wait(0, ptr::null_mut(), 8) }, 0);
     }
 
     /// And so is a non-positive capacity, from either direction — a negative

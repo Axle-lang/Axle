@@ -41,6 +41,14 @@
 # and a toolchain that is not installed skips that half loudly rather than
 # inventing a verdict.
 #
+# **The archive is named by the platform, not by the stem.** Cargo writes
+# `lib<stem>.a` on Linux and macOS and `<stem>.lib` on Windows MSVC, so a gate
+# that looks for `<stem>.a` finds nothing on the two platforms most of this
+# work happens on — and answers "no archive built" over a directory holding
+# all four. That is the shape the retired raw-builder gate was green in for
+# months: a pattern that matches nothing reads exactly like a tree that is
+# clean. Every spelling is tried, and the fixtures carry the Unix one.
+#
 # Skips when a directory holds no archive: a tree that has not built them is
 # not a tree with a stale one. `check_staticlib_set_is_complete.sh` is the
 # sibling that holds every build *line* to the whole set; this holds what the
@@ -112,10 +120,10 @@ for dir in "$ROOT"/target/*/ "$ROOT"/target/*/*/; do
 
     found=(); versions=()
     for stem in "${STEMS[@]}"; do
-        for ext in lib a; do
-            if [ -f "${dir}${stem}.${ext}" ]; then
-                found+=("${stem}.${ext}")
-                versions+=("$(archive_rustc "${dir}${stem}.${ext}")")
+        for name in "lib${stem}.a" "${stem}.lib" "${stem}.a"; do
+            if [ -f "${dir}${name}" ]; then
+                found+=("${name}")
+                versions+=("$(archive_rustc "${dir}${name}")")
                 break
             fi
         done

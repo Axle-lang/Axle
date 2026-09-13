@@ -23,29 +23,30 @@ mod scoped;
 mod snippets;
 mod type_ref;
 
-use crate::analysis::Analysis;
-use crate::conversions::position_to_offset;
-use crate::document::Document;
-use crate::stdlib::stdlib;
-use std::collections::HashSet;
-use tower_lsp::lsp_types::{
-    Command, CompletionItem, CompletionItemLabelDetails, Documentation, InsertTextFormat,
-    MarkupContent, MarkupKind, Position,
-};
-
-use context::CompletionContext;
-
 /// Receiver-type resolution by name, shared with signature help's lexical
 /// method path (`receiver.method(`). Re-exported so it reads as one
 /// resolution rule, not two copies.
 pub(crate) use members::resolve_receiver_type_by_name;
-
 /// The stdlib static-method export lookup and the `HirTypeRef` renderer,
 /// shared with signature help so a stdlib static's popup is rendered from
 /// the same export surface completion proposes — one resolution, one
 /// spelling, no drift.
 pub(crate) use scoped::stdlib_static_export;
 pub(crate) use type_ref::format_type_ref;
+
+use std::collections::HashSet;
+
+use tower_lsp::lsp_types::{
+    Command, CompletionItem, CompletionItemLabelDetails, Documentation, InsertTextFormat,
+    MarkupContent, MarkupKind, Position,
+};
+
+use crate::analysis::Analysis;
+use crate::conversions::position_to_offset;
+use crate::document::Document;
+use crate::stdlib::stdlib;
+use crate::{doc_comments, render};
+use context::CompletionContext;
 
 /// Compute the completion items for the cursor at `pos` in `doc`.
 ///
@@ -114,7 +115,7 @@ pub(super) fn apply_call_snippet(
     placeholders: &[String],
 ) -> CompletionItem {
     if enabled {
-        item.insert_text = Some(crate::render::call_snippet(name, placeholders));
+        item.insert_text = Some(render::call_snippet(name, placeholders));
         item.insert_text_format = Some(InsertTextFormat::SNIPPET);
     }
     item.command = Some(Command {
@@ -143,7 +144,7 @@ pub(super) fn doc_markup(raw: &Option<String>) -> Option<Documentation> {
     raw.as_ref().map(|text| {
         Documentation::MarkupContent(MarkupContent {
             kind: MarkupKind::Markdown,
-            value: crate::doc_comments::render_doc_text(text),
+            value: doc_comments::render_doc_text(text),
         })
     })
 }

@@ -6,12 +6,13 @@
 //! (field types + `TargetData` offsets), never an HIR expression shape,
 //! so the offsets it stamps are the same ones the field GEPs use.
 
+use axle_hir::{AliasClass, HirTypeDef, TypeId};
+
+use axle_codegen_kernel::types::StructRepr;
+
 use super::class::FieldDesc;
 use super::tree::FieldTbaaPlan;
 use crate::hir_codegen::{read, ProgramCodegen};
-use axle_hir::AliasClass;
-use axle_hir::{HirTypeDef, TypeId};
-use inkwell::types::StructType;
 
 /// Physical field descriptors for `origin`'s struct layout, or `None`
 /// when the type cannot be described as a flat list of single-slot
@@ -19,14 +20,14 @@ use inkwell::types::StructType;
 /// that does not match the expected `header + fields (+ trailing tag)`
 /// layout — a mismatch means a layout surprise we refuse to guess at).
 ///
-/// Offsets come from the same [`AbiLayout`](axle_codegen_kernel::AbiLayout)
+/// Offsets come from the same [`AbiLayout`](axle_codegen_kernel::machine::AbiLayout)
 /// oracle the field GEPs use, so a descriptor can never claim a wrong
 /// offset. The RTTI `__type_id` tag slot (leading for a normal class,
 /// trailing for a throwable) is described as its real `i32`.
 fn physical_field_descs(
     cg: &ProgramCodegen<'_, '_>,
     origin: TypeId,
-    st: &StructType<'_>,
+    st: StructRepr<'_>,
 ) -> Option<Vec<FieldDesc>> {
     let def = cg.type_def(origin)?;
     let user_fields = match def {
@@ -62,7 +63,7 @@ fn physical_field_descs(
     // a throwable: its `__type_id` tag trails the user fields.
     let is_class_def = matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. });
     let trailing_tag = is_class_def && header_slots == 0;
-    let n = st.count_fields();
+    let n = st.field_count();
     // Guard: the LLVM slot count must match the layout we reconstruct.
     // A divergence (inheritance flattening, a hidden slot) would make
     // the physical→logical mapping below wrong, so skip rather than
@@ -119,7 +120,7 @@ pub(in crate::hir_codegen) fn field_tbaa_plan(
     // (`TbaaTree` refuses it rather than declaring them equal).
     let type_name = read::class::qualified_name(cg, origin)?;
     let st = cg.resolve_struct_type(origin).ok()?;
-    let fields = physical_field_descs(cg, origin, &st)?;
+    let fields = physical_field_descs(cg, origin, st)?;
     let phys = cg.phys_field_index(origin, logical_index) as usize;
     let &FieldDesc {
         leaf: access,

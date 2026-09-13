@@ -54,6 +54,7 @@ use gate::{pool, started_pool};
 pub use outcome::OffloadOutcome;
 pub(crate) use outcome::OffloadSlot;
 
+use crate::os_time;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, next_handle};
 
@@ -97,24 +98,26 @@ pub(crate) fn wait_for_completion(timeout: Duration) {
         // No pool is no outstanding job, so nothing will notify. The caller
         // asked for a park of this length; serve it as a plain sleep rather
         // than return at once, which would turn its idle round into a spin.
-        None => crate::os_time::sleep_at_least(timeout),
+        None => os_time::sleep_at_least(timeout),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::thread;
+    use std::time::Instant;
+
     // `sleep` / `yield_now` only. A thread is created through
     // `crate::os_thread`, never `std::thread::spawn` — see that module
     // for why naming it anywhere in this crate is not free.
     use axle_common::lang::exception_name as exception_class_name;
 
     use super::pool::OFFLOAD_POOL_SIZE;
+    use super::*;
     use crate::thread::with_tasks;
-    use std::thread;
 
     fn await_slot(handle: i64) -> OffloadOutcome {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         loop {
             let done = with_tasks(
                 |t| matches!(t.get(&handle), Some(TaskEntry::Offload(slot)) if slot.is_finished()),
@@ -193,7 +196,7 @@ mod tests {
 
     #[test]
     fn wait_for_completion_wakes_before_timeout_on_publish() {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         let h = register_offload(|| {
             thread::sleep(Duration::from_millis(20));
             OffloadOutcome::ok(1)

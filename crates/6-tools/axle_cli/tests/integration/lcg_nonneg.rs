@@ -13,8 +13,9 @@
 //! `O1` proves codegen emits the `assume` (and keeps the nullable, no inlining
 //! yet); `O3` proves the guard, nullable, and `srem` are gone.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/lcg_nonneg_read.axle";
 

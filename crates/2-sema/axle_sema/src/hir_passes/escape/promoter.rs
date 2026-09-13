@@ -6,10 +6,12 @@
 //! **Optional.** Skipping it costs an allocation left on the heap and nothing
 //! else, because the fact it acts on is written down whether it runs or not.
 
+use std::collections::HashSet;
+use std::mem;
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisitMut, Reason, TypeId};
-use std::collections::HashSet;
+use axle_hir::{EnvTier, HirExpr, HirExprKind, HirNodeId, HirType, HirVisitMut, Reason, TypeId};
 
 /// File this pass's verdict for one allocation or one closure environment.
 ///
@@ -52,7 +54,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         if let HirExprKind::Closure(closure) = &mut expr.kind {
             let confined = closure.escape.is_confined();
             if confined {
-                closure.env_tier = axle_hir::EnvTier::Stack;
+                closure.env_tier = EnvTier::Stack;
             }
             note(
                 expr.id,
@@ -76,12 +78,9 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
             // with the frame and merely borrows the source binding's
             // reference (whose own scope-exit drop covers it) — no inc, no
             // dec. Scalars are refcount-neutral and stay `false`.
-            let co_owns = matches!(
-                closure.env_tier,
-                axle_hir::EnvTier::Heap | axle_hir::EnvTier::Shared
-            );
+            let co_owns = matches!(closure.env_tier, EnvTier::Heap | EnvTier::Shared);
             for capture in &mut closure.captures {
-                if matches!(capture.ty, axle_hir::HirType::HeapShared(_)) {
+                if matches!(capture.ty, HirType::HeapShared(_)) {
                     capture.refcount_on_capture = co_owns;
                 }
             }
@@ -125,7 +124,7 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
 
         if is_promotable {
             // Swap out the kind in-place, carrying the shared alloc payload.
-            let old = std::mem::replace(&mut expr.kind, HirExprKind::Error);
+            let old = mem::replace(&mut expr.kind, HirExprKind::Error);
             if let HirExprKind::HeapAlloc(alloc) = old {
                 expr.kind = HirExprKind::StackAlloc(alloc);
                 // Type annotation is intentionally kept as HeapOwned: codegen

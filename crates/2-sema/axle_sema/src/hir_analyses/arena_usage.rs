@@ -43,12 +43,13 @@ fn body_uses_arena(body: &HirBlock) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType,
-        TypeId,
+        ArenaId, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt,
+        HirStmtKind, HirType, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -80,8 +81,8 @@ mod tests {
             HirExprKind::ArenaAlloc(axle_hir::HirArenaAllocation {
                 ty: TypeId::new(0),
                 args: vec![],
-                arena: axle_hir::ArenaId::new(0),
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),

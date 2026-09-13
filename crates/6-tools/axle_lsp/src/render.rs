@@ -8,18 +8,20 @@
 //! onto it, so the two can never drift (`Point*`, `Array<T>`, `null` are
 //! spelled once).
 
-use axle_hir::{HirFunction, HirProgram, HirType, TypeId};
+use axle_hir::{naming, HirFunction, HirFunctionKind, HirProgram, HirType, TypeId};
+
+use axle_sema::pretty;
 
 /// Render a resolved [`HirType`] to its Axle surface spelling.
 pub fn render_type(hir: &HirProgram, ty: &HirType) -> String {
-    axle_sema::pretty::pretty_type(&hir.types, ty)
+    pretty::pretty_type(&hir.types, ty)
 }
 
 /// Like [`render_type`] but resolves [`HirType::TypeParam`] indices against
 /// `type_params` — the declared generic parameter names of the enclosing
 /// function — so `fn id<T>(x: T) : T` renders with `T` rather than `T0`.
 fn render_type_named(hir: &HirProgram, ty: &HirType, type_params: &[String]) -> String {
-    axle_sema::pretty::pretty_type_named(&hir.types, ty, type_params)
+    pretty::pretty_type_named(&hir.types, ty, type_params)
 }
 
 /// One `name: Type` label per *user-facing* parameter — the synthetic
@@ -27,7 +29,7 @@ fn render_type_named(hir: &HirProgram, ty: &HirType, type_params: &[String]) -> 
 /// skipped, so labels line up with the arguments the user types.
 pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
     let params = match f.params.split_first() {
-        Some((first, rest)) if first.name == axle_hir::naming::SELF_PARAM_NAME => rest,
+        Some((first, rest)) if first.name == naming::SELF_PARAM_NAME => rest,
         _ => &f.params[..],
     };
     params
@@ -49,7 +51,7 @@ pub fn param_labels(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
 pub fn param_names(hir: &HirProgram, f: &HirFunction) -> Vec<String> {
     let _ = hir; // signature kept uniform with `param_labels`; names need no type table
     let params = match f.params.split_first() {
-        Some((first, rest)) if first.name == axle_hir::naming::SELF_PARAM_NAME => rest,
+        Some((first, rest)) if first.name == naming::SELF_PARAM_NAME => rest,
         _ => &f.params[..],
     };
     params.iter().map(|p| p.name.clone()).collect()
@@ -117,7 +119,7 @@ pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
 /// part of the surface a caller reasons about.
 fn fn_qualifiers(f: &HirFunction) -> String {
     let mut out = String::new();
-    if matches!(f.kind, axle_hir::HirFunctionKind::StaticMethod { .. }) {
+    if matches!(f.kind, HirFunctionKind::StaticMethod { .. }) {
         out.push_str("static ");
     }
     if f.is_async {
@@ -159,13 +161,13 @@ pub fn function_signature(hir: &HirProgram, f: &HirFunction) -> String {
 /// Render a [`TypeId`] to its declared name (`TypeId(N)` if the id hasn't
 /// been registered).
 pub fn render_type_id(hir: &HirProgram, id: TypeId) -> String {
-    axle_sema::pretty::pretty_type_id(&hir.types, id)
+    pretty::pretty_type_id(&hir.types, id)
 }
 
 /// The declared name of a user type, or `None` when it isn't registered —
 /// for callers that must distinguish a real type from a fallback.
 pub fn type_name(hir: &HirProgram, id: TypeId) -> Option<String> {
-    axle_sema::pretty::type_name(&hir.types, id).map(str::to_owned)
+    pretty::type_name(&hir.types, id).map(str::to_owned)
 }
 
 #[cfg(test)]

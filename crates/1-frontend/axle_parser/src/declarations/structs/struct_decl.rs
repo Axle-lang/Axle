@@ -1,11 +1,13 @@
 //! `struct Name { … }` declarations.
 
+use axle_ast::{DeclarationKind, FunctionDecl, StructDecl, StructField};
+
+use axle_lexer::Token;
+
 use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
-use axle_ast::{DeclarationKind, FunctionDecl, StructDecl, StructField};
-use axle_lexer::Token;
 
 /// One parsed struct-body member — a field or a method — routed into the
 /// matching collection by `parse_struct_decl`.
@@ -100,6 +102,7 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use axle_ast::DeclarationKind;
+
     use axle_lexer::tokenize;
 
     fn parse_struct(src: &str) -> DeclarationKind {

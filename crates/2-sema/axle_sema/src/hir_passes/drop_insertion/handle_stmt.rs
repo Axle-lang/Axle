@@ -7,12 +7,13 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
+use axle_hir::visitor::{self, walk_stmt_rewrite};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+
 use super::collectors::lvalue_field_key;
 use super::release::{Backed, ReleasePlan};
 use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
-use axle_hir::visitor::walk_stmt_rewrite;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
@@ -74,9 +75,7 @@ impl Walker<'_> {
             Some(scope) => scope.entries.push(CleanupEntry::Release(local)),
             None => self
                 .errors
-                .push(crate::error::SemanticError::drop_insertion_scope_imbalance(
-                    self.fn_span,
-                )),
+                .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
         }
     }
 
@@ -200,7 +199,7 @@ impl Walker<'_> {
                     // pushed scope frame, so cleanup fires exactly on the path
                     // the binding is allocated on — no free is emitted in
                     // excess, no double-free.
-                    axle_hir::visitor::rewrite_value_blocks_in_stmt(self, &mut init);
+                    visitor::rewrite_value_blocks_in_stmt(self, &mut init);
                     let mut scratch = Vec::with_capacity(1);
                     self.handle_stmt(init, &mut scratch);
                     s.init = scratch.into_iter().next().map(Box::new);
@@ -305,9 +304,11 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::super::test_support::{local_operand, with_walker};
     use super::*;
-    use axle_diagnostics::Span;
+    use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 
     /// A hand-written `free(a)` on a `malloc<T>(n)` binding becomes the same
     /// `DropArray` the scope-exit drop would have emitted — header offset and
@@ -321,12 +322,10 @@ mod tests {
             // plan lives on the backing, so there is no second table to seed.
             w.releases.claim(
                 crate::hir_passes::drop_insertion::release::Backed::Local(LocalId::new(0)),
-                crate::hir_passes::drop_insertion::release::ReleasePlan::Buffer(
-                    crate::hir_analyses::alloc_routing::ArrayBufferDrop {
-                        has_header: true,
-                        huge_size: Some(4096),
-                    },
-                ),
+                crate::hir_passes::drop_insertion::release::ReleasePlan::Buffer(ArrayBufferDrop {
+                    has_header: true,
+                    huge_size: Some(4096),
+                }),
             );
             let mut out = Vec::new();
             w.free_stmt(local_operand(0), Span::new(0, 1), &mut out);

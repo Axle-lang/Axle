@@ -6,12 +6,13 @@
 //! for it. Exit: the parts that definition is assembled from — none of them
 //! decides a circuit or wires a table, which is [`super::synthesize`]'s work.
 
-use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
-use crate::hir_builder::module_key::ModuleKey;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::HirClassExport;
 use axle_hir::{ClassOrigin, HirField, HirTypeDef, TypeId};
+
+use super::type_ref::{lower_type_ref, stdlib_visibility_to_ast};
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::module_key::ModuleKey;
 
 /// The definition a class holds while its parent and its fields are being
 /// lowered: the name and the generic parameters, nothing a reader could lay a

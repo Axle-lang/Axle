@@ -13,10 +13,13 @@
 //! consumers: two answers to trait reachability is a declaration that conforms
 //! while its default body comes from somewhere else.
 
-use super::as_named;
-use axle_ast::declaration::{ClassDecl, TraitDecl};
-use axle_sema_kernel::dataflow::{walk_ordered, Order};
 use std::collections::HashMap;
+
+use axle_ast::declaration::{ClassDecl, TraitDecl};
+
+use axle_sema_kernel::dataflow::{walk_ordered, Order};
+
+use super::as_named;
 
 /// The traits class `c` implements: the supertype names it lists — base class
 /// included, since the parser leaves both in one list — closed under

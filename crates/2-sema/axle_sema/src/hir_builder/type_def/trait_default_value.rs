@@ -24,13 +24,15 @@
 //! `lower_decls`) lowers each reserved body once the value type's own members
 //! exist.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function;
-use crate::hir_builder::type_def::supertypes::value_traits;
+use std::collections::{HashMap, HashSet};
+
 use axle_ast::declaration::{EnumDecl, FunctionDecl, StructDecl, TraitDecl, TraitMethod};
 use axle_diagnostics::Span;
 use axle_hir::{naming, FunctionId, HirFunction, TraitDefaultImpl, TypeId};
-use std::collections::{HashMap, HashSet};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function;
+use crate::hir_builder::type_def::supertypes::value_traits;
 
 /// The value-type members the graft reads: its name, the traits it names, and
 /// the inherent methods that win over a default. A cohesive view over the

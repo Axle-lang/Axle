@@ -12,12 +12,18 @@
 
 #![cfg(target_os = "windows")]
 
-use axle_cli::pipeline::compile_to_binary;
-use scratch::ScratchExe;
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{self, Duration, Instant, SystemTime};
+use std::{env, thread};
+
+use axle_cli::pipeline::compile_to_binary;
+
+use scratch::ScratchExe;
 
 #[path = "integration/scratch.rs"]
 mod scratch;
@@ -58,16 +64,13 @@ fn problems_dir() -> PathBuf {
 /// Falls back to plain `eprintln!` when the console device is
 /// unavailable (CI runners without a controlling terminal).
 fn live_log(line: &str) {
-    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+    if env::var_os("AXLE_TEST_QUIET").is_some() {
         return;
     }
     use std::io::Write;
-    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
-        std::sync::OnceLock::new();
+    static CON: OnceLock<Mutex<Option<File>>> = OnceLock::new();
     let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
-    let cell = CON.get_or_init(|| {
-        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
-    });
+    let cell = CON.get_or_init(|| Mutex::new(OpenOptions::new().write(true).open(path).ok()));
     if let Ok(mut guard) = cell.lock() {
         if let Some(f) = guard.as_mut() {
             let _ = writeln!(f, "{}", line);
@@ -140,7 +143,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
 /// regardless of its value — so a high bound costs nothing on a real
 /// bug (the test still fails, just later) while removing the false
 /// positive on a merely contended host.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Compile + run a single problem. Returns `(stdout_trimmed, build_ms,
 /// run_ms)`; on compile error the Result is Err(error_summary).
@@ -150,7 +153,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
         fs::read_to_string(&src_path).map_err(|e| format!("read {}: {}", src_path.display(), e))?;
 
     let stem = key.replace('/', "_");
-    let out_dir = std::env::temp_dir().join("axle_problems").join(&stem);
+    let out_dir = env::temp_dir().join("axle_problems").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
     // Best-effort sweep of any stale `<stem>_*.exe` left over from
     // previous runs that crashed mid-execution (Ctrl-C, IDE stop).
@@ -171,14 +174,13 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     // fail the next build with "permission denied". Embedding a
     // PID + timestamp suffix means each test run writes a fresh
     // file and never races against a stale handle.
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let exe =
-        ScratchExe::new(out_dir.join(format!("{}_{}_{}.exe", stem, std::process::id(), nonce)));
+    let exe = ScratchExe::new(out_dir.join(format!("{}_{}_{}.exe", stem, process::id(), nonce)));
 
-    let build_started = std::time::Instant::now();
+    let build_started = Instant::now();
     compile_to_binary(
         &source,
         &src_path.to_string_lossy(),
@@ -187,10 +189,10 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     .map_err(|()| format!("compile_to_binary failed for {}", key))?;
     let build_ms = build_started.elapsed().as_millis();
 
-    let run_started = std::time::Instant::now();
+    let run_started = Instant::now();
     let mut child = Command::new(exe.path())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("spawn {}: {}", exe.path().display(), e))?;
 
@@ -202,7 +204,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
-                if std::time::Instant::now() >= deadline {
+                if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!(
@@ -210,7 +212,7 @@ fn build_and_run(key: &str) -> ProblemOutcome {
                         RUN_TIMEOUT.as_secs()
                     ));
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             Err(e) => {
                 return Err(format!("wait {}: {}", exe.path().display(), e));
@@ -265,7 +267,7 @@ fn problems_match_expected_output() {
         stale_expected
     );
 
-    let total_start = std::time::Instant::now();
+    let total_start = Instant::now();
     live_log(&format!("[problems] {} sample(s)", expectations.len()));
 
     // Worker count: each problem compile spawns `lld-link.exe` plus
@@ -274,10 +276,10 @@ fn problems_match_expected_output() {
     // what cargo-test would have used had it been allowed to fan
     // out at the test-fn granularity. `AXLE_PROBLEMS_THREADS=1`
     // forces sequential mode for debugging.
-    let worker_count = std::env::var("AXLE_PROBLEMS_THREADS")
+    let worker_count = env::var("AXLE_PROBLEMS_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
-        .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+        .or_else(|| thread::available_parallelism().ok().map(|n| n.get()))
         .unwrap_or(4)
         .max(1);
 
@@ -288,17 +290,17 @@ fn problems_match_expected_output() {
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    let next = AtomicUsize::new(0);
     let work_ref = &work;
     let next_ref = &next;
 
-    let results: Vec<ProblemOutcome> = std::thread::scope(|scope| {
+    let results: Vec<ProblemOutcome> = thread::scope(|scope| {
         let mut handles = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             handles.push(scope.spawn(move || {
                 let mut local: Vec<(usize, ProblemOutcome)> = Vec::new();
                 loop {
-                    let i = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let i = next_ref.fetch_add(1, Ordering::Relaxed);
                     if i >= work_ref.len() {
                         break;
                     }
@@ -370,7 +372,7 @@ fn problems_match_expected_output() {
     // Strict mode: fail on *any* unexpected failure. Opt-in for the
     // hardening pass once the language ships every feature this suite
     // exercises.
-    let strict = std::env::var_os("AXLE_PROBLEMS_STRICT").is_some();
+    let strict = env::var_os("AXLE_PROBLEMS_STRICT").is_some();
 
     if strict && !failures.is_empty() {
         let summary: Vec<String> = failures

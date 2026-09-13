@@ -1,14 +1,16 @@
 //! `class Name { … }` declarations and their constructor/field members.
 
-use crate::declarations::structs::MemberProbe;
-use crate::error::ParseError;
-use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
-use crate::parser::Parser;
 use axle_ast::{
     Annotation, Block, ClassDecl, ClassMember, ConstructorDecl, DeclarationKind, StructField,
     Visibility, WhenBlock,
 };
+
 use axle_lexer::Token;
+
+use crate::declarations::structs::MemberProbe;
+use crate::error::ParseError;
+use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
+use crate::parser::Parser;
 
 /// One parsed class/exception body item: a regular member, or a
 /// `when T: Bound { … }` conditional-method group. Routed into the
@@ -263,9 +265,11 @@ impl Parser {
 
 #[cfg(test)]
 mod destructor_tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_class(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");
@@ -350,9 +354,11 @@ mod destructor_tests {
 
 #[cfg(test)]
 mod visibility_tests {
-    use crate::Parser;
     use axle_ast::{ClassDecl, ClassMember, DeclarationKind, Visibility};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_class(src: &str) -> Result<ClassDecl, ()> {
         let tokens = tokenize(src).expect("lex");

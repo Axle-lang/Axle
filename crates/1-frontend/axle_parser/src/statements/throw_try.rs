@@ -1,10 +1,12 @@
 //! Parse `throw` and `try-catch` / `try-with-resources` statements.
 
+use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages::ERR_TRY_MUST_HAVE_CATCH;
 use crate::parser::Parser;
-use axle_ast::{CatchClause, ResourceDecl, Statement, StatementKind};
-use axle_lexer::Token;
 
 impl Parser {
     pub(super) fn parse_throw(&mut self) -> Result<Statement, ParseError> {

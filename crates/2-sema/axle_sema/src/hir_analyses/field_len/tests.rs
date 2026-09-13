@@ -5,14 +5,15 @@
 //! `tests/samples/compile_pass/bounds/field_len_*.axle` (which must still trap)
 //! and `optimize/field_len_*.axle` (the IR-text pair).
 
-use super::run;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArraySize, BoundsCheckPolicy, ClassFacts, FunctionId, HirAllocStrategy, HirAssignExpr,
     HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
     HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, MallocRuntimeCheck, TypeId, Visibility,
+    HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
 };
+
+use super::run;
 
 const CLASS: TypeId = TypeId::new(0);
 
@@ -173,10 +174,7 @@ fn test_field_len_disagreeing_writes_keep_the_header() {
 fn test_field_len_unreadable_write_keeps_the_header() {
     let mut p = program_with(vec![
         store_field(0, malloc(64)),
-        store_field(
-            0,
-            expr(dyn_arr(), HirExprKind::Local(axle_hir::LocalId::new(0))),
-        ),
+        store_field(0, expr(dyn_arr(), HirExprKind::Local(LocalId::new(0)))),
         read_element(0),
     ]);
     run(&mut p);

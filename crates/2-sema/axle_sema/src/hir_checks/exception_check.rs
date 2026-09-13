@@ -39,13 +39,16 @@
 //! `HirStmtKind::SuperCall`, `HirExprKind::Call` and the allocation
 //! variants for coverage checking) are overridden.
 
-use crate::error::SemanticError;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
     HirTypeDef, TypeId, TypeIndices,
 };
-use std::collections::HashSet;
+
+use super::harness;
+use crate::error::SemanticError;
 
 // The identity questions this walk asks live beside it; re-exported so a
 // consumer names one module rather than two halves of one subject.
@@ -56,7 +59,7 @@ pub(super) use super::exception_taxonomy::{
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let indices = TypeIndices::compute(program);
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         // The function's own `!` set, as the `TypeId` of each declared
         // exception class — coverage is decided by id, not simple name,
         // so a same-named class from another crate cannot alias it.
@@ -379,9 +382,11 @@ impl<'a> ExceptionVisitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_covered_chain;
-    use axle_hir::TypeId;
     use std::collections::HashSet;
+
+    use axle_hir::TypeId;
+
+    use super::is_covered_chain;
 
     /// Build an id-chain from raw `TypeId` numbers (most-derived first),
     /// the shape `thrown_chains` produces for its id projection.

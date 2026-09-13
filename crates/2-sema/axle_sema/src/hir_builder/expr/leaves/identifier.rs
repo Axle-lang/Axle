@@ -12,15 +12,19 @@
 //! name reaching this lookup that is neither a local nor a parameter
 //! is, by construction, an undefined variable.
 
+use axle_diagnostics::Span;
+use axle_hir::naming::INTERNAL_PREFIX;
+use axle_hir::{
+    CastKind, FnAbi, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType,
+    HirTypeDef, ScalarSignedness,
+};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access::self_field_ref;
 use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::scope::SymbolKind;
 use crate::hir_builder::type_scope::TypeKey;
-use axle_diagnostics::Span;
-use axle_hir::naming::INTERNAL_PREFIX;
-use axle_hir::{CastKind, FunctionSig, HirCastExpr, HirExpr, HirExprKind, HirFieldExpr, HirType};
 
 pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
@@ -129,7 +133,7 @@ fn nullable_smart_cast(
         span,
         peeled.clone(),
         HirExprKind::Cast(HirCastExpr {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(base),
             to: peeled,
             kind: CastKind::NullableUnwrap,
@@ -179,7 +183,7 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
 fn is_trait_type(ctx: &LowerCtx, id: axle_hir::TypeId) -> bool {
     matches!(
         ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
-        Some(axle_hir::HirTypeDef::Trait { .. })
+        Some(HirTypeDef::Trait { .. })
     )
 }
 
@@ -201,7 +205,7 @@ fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option
         return_type: Box::new(func.return_type.clone()),
         is_async: false,
         is_variadic: false,
-        abi: axle_hir::FnAbi::Axle,
+        abi: FnAbi::Axle,
     };
     Some(ctx.make_expr(span, HirType::Function(sig), HirExprKind::FnValue(fid)))
 }
@@ -217,9 +221,11 @@ fn try_resolve_as_self_field(ctx: &mut LowerCtx, name: &str, span: Span) -> Opti
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::Mutability;
+    use axle_hir::{LocalId, ParamId};
+
     use super::*;
     use crate::hir_builder::scope::Symbol;
-    use axle_hir::{LocalId, ParamId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -233,7 +239,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(3)),
                 ty: HirType::I32,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "x", sp());
@@ -252,7 +258,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Param(ParamId::new(7)),
                 ty: HirType::Bool,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let e = check(&mut ctx, "p", sp());

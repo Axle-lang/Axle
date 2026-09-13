@@ -90,12 +90,14 @@ pub(super) fn started_pool() -> Option<&'static Arc<Pool>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     // `sleep` only — threads come from `crate::os_thread` in production; a
     // test module is not in the shipped archive.
     use std::thread;
+
+    use super::*;
 
     /// The first-use gate builds exactly one value however many callers race
     /// for it, and every one of them gets that value.
@@ -120,7 +122,7 @@ mod tests {
                         thread::sleep(Duration::from_millis(20));
                         7u32
                     });
-                    std::ptr::from_ref(built) as usize
+                    ptr::from_ref(built) as usize
                 })
             })
             .collect::<Vec<_>>()
@@ -145,7 +147,7 @@ mod tests {
     #[test]
     fn pool_hands_every_caller_the_same_instance() {
         let addresses: Vec<usize> = (0..4)
-            .map(|_| thread::spawn(|| std::ptr::from_ref(pool()) as usize))
+            .map(|_| thread::spawn(|| ptr::from_ref(pool()) as usize))
             .collect::<Vec<_>>()
             .into_iter()
             .map(|h| h.join().expect("racing caller completes"))

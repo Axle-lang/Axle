@@ -10,8 +10,7 @@
 //!   not be mistaken for the `hir` field;
 //! * an identifier ending in `hir`, which is not a field access at all.
 
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 
 /// Whether the entry point must resolve the CPU's SIMD level first.
 ///

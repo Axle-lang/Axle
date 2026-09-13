@@ -8,10 +8,12 @@
 //! diagnostics only through the `SemanticError::*` factories — no shape
 //! decision is taken here, and no IR-shaping fact is derived.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::return_ty;
 
 /// Arity guard for an instance op's trailing (non-receiver) args.
 pub(super) fn expect_arity(
@@ -65,10 +67,7 @@ pub(super) fn check_vec_operands(
 /// Recovery node typed by the op's return shape (used on an arity miss
 /// for the receiver-only / `Eq` ops).
 pub(super) fn rec_err(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: Span) -> HirExpr {
-    ctx.make_error(
-        span,
-        crate::hir_builder::expr::dispatch::calls::return_ty::vector_builtin_return_type(shape, op),
-    )
+    ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
 }
 
 /// Move the single trailing arg out of `v`.

@@ -11,8 +11,9 @@
 //! asserts an invariant is *absent* is therefore an anti-OOB tripwire, not a
 //! missed-optimisation check.
 
+use axle_hir::{HirClassInvariant, HirFieldTerm, HirTypeDef};
+
 use super::analyze_code;
-use axle_hir::{HirClassInvariant, HirFieldTerm};
 
 /// The canonical container shape: a buffer, a length and a capacity, with the
 /// length never passing the capacity and the capacity never passing the buffer.
@@ -76,7 +77,7 @@ fn invariants_of(source: &str, class_name: &str) -> Vec<HirClassInvariant> {
         .types
         .iter()
         .find_map(|(id, def)| match def {
-            axle_hir::HirTypeDef::Class { name, .. } if name == class_name => Some(id),
+            HirTypeDef::Class { name, .. } if name == class_name => Some(id),
             _ => None,
         })
         .and_then(|id| program.class_invariants.get(id).cloned())

@@ -52,6 +52,7 @@ use std::path::{Path, PathBuf};
 use axle_ast::{ClassMember, DeclarationKind, Program, ReceiverKind};
 use axle_diagnostics::SourceId;
 
+use super::audit;
 use super::table::{Port, PortError, PortTable, SurfaceGap};
 
 impl PortTable {
@@ -85,7 +86,7 @@ impl PortTable {
             .ports()
             .iter()
             .filter_map(|port| {
-                let file = super::audit::port_file(port, parent, stem)?;
+                let file = audit::port_file(port, parent, stem)?;
                 let source = read(&file)?;
                 Some((port, file, surface_of(&source)))
             })
@@ -130,7 +131,7 @@ impl PortTable {
             return Vec::new();
         }
         vec![PortError::SeamSurfaceGap {
-            module: super::audit::module_label(parent, stem),
+            module: audit::module_label(parent, stem),
             gaps,
         }]
     }
@@ -235,12 +236,14 @@ fn names_of(program: &Program) -> BTreeSet<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::*;
+    use crate::manifest::Manifest;
     use crate::ports::testing::{section, table};
-    use std::fs;
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("axle_surface_{}_{}", std::process::id(), tag));
+        let dir = env::temp_dir().join(format!("axle_surface_{}_{}", process::id(), tag));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create scratch");
         dir
@@ -257,7 +260,7 @@ mod tests {
         fs::read_to_string(path).ok()
     }
 
-    fn two_ports() -> crate::manifest::Manifest {
+    fn two_ports() -> Manifest {
         table(vec![
             ("win32", section("windows", &["win32"])),
             ("x11", section("linux", &["x11"])),

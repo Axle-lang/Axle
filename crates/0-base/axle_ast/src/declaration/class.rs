@@ -1,5 +1,7 @@
 //! Class declarations, their members, and constructors.
 
+use axle_diagnostics::Span;
+
 use super::annotation::Annotation;
 use super::extern_abi::ExternAbi;
 use super::function::{FunctionDecl, GenericParam, Parameter};
@@ -7,7 +9,6 @@ use super::struct_decl::StructField;
 use crate::statement::Block;
 use crate::types::AxleType;
 use crate::Visibility;
-use axle_diagnostics::Span;
 
 #[derive(Debug, Clone)]
 pub struct ClassDecl {

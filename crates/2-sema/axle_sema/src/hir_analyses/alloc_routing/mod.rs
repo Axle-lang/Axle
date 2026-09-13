@@ -15,16 +15,17 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 pub(crate) use strategy::{
     array_repeat_freed_when_uninit, classify_array_buffer_init, ArrayBufferDrop,
 };
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    ArrayElementCleanup, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind, HirProgram,
-    TypeId,
+    ArrayElementCleanup, ElementOwnership, HirAllocStrategy, HirExpr, HirExprKind, HirFunctionKind,
+    HirProgram, HirType, TypeId,
 };
-use std::collections::HashSet;
 
 /// Top-level entry point: visit every function body, stamping each
 /// allocation site with its finalised strategy.
@@ -69,7 +70,7 @@ impl AllocRouter {
         // particular `malloc<string>` feeds a collection, but zeroing a
         // non-owned string buffer is harmless (a defined null), so it zeroes
         // regardless — the ownership gate lives in `synth_dtor`.
-        if matches!(elem, axle_hir::HirType::String) {
+        if matches!(elem, HirType::String) {
             return true;
         }
         !matches!(
@@ -84,7 +85,7 @@ impl AllocRouter {
                 // would leave the slots uninitialised for the one caller
                 // that does prove ownership, and its walk would free
                 // whatever the allocator left behind.
-                axle_hir::ElementOwnership::owns_objects()
+                ElementOwnership::owns_objects()
             ),
             ArrayElementCleanup::None
         )

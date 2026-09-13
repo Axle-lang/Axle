@@ -5,10 +5,12 @@
 //! symbols, completion) query the cached report; `didChange` is the
 //! only place that mutates the rope and re-runs the pipeline.
 
+use std::path::PathBuf;
+
+use ropey::Rope;
+
 use crate::analysis::{Analysis, AnalysisReport};
 use crate::doc_comments::DocComments;
-use ropey::Rope;
-use std::path::PathBuf;
 
 /// Materialised source + its doc-comment scan, refreshed on every rope
 /// change. `replace_all` (FULL document sync — see `server.rs`) is the

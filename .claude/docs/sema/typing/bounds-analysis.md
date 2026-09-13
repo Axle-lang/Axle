@@ -55,12 +55,26 @@ runs towards *emitting* a check, never towards dropping one.
 | Literal `v` | `[v, v+1)` |
 | `0..N` loop induction variable | `[0, N)` |
 | `if (i < 10)` then-branch | narrows `i` to `[lo, 10)` |
+| the right operand of `a && b` / `a \|\| b` | narrowed by `a`'s truth / falsity |
 | `x & C`, `C` a non-negative constant | `[0, C]` for **any** `x` — masking clears the high bits |
 | a `const` binding's initialiser | the initialiser's range, at every later read |
 | a `let` binding's initialiser, when no write in the body can reach the name | the same |
 
-The last two rows are the only ones that survive past the statement that
-created them, and the condition on the second is what makes that sound. The
+The subject of a narrowing is a **binding**, a `PlaceKey` that is a `Local`
+or a `Param` — the same sum the null and type scopes key on. A parameter
+carries a range exactly as a local does, and dies on a write exactly as one
+does; the write side is what makes it sound, since `while (n > 0) { … n = n /
+10; }` proves `n > 0` at the top of each iteration and nothing after the
+assignment.
+
+A short-circuiting operator narrows the same way an `if` does, and for the
+same reason: `a && b` reaches `b` only where `a` held, `a || b` only where it
+did not. `d == 0 || d > 7 || seen[d] == 1` therefore reads `seen[d]` under
+`d != 0 && d <= 7`.
+
+The last two rows of the table are the only ones that survive past the
+statement that created them, and the condition on the second is what makes
+that sound. The
 walk runs **once, forwards**: a write invalidates the binding's range where
 the walk meets it, which is after every read it has already lowered, and a
 loop back edge puts a read before a write that has already run. A `const`

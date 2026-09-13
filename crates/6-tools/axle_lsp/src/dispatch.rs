@@ -2,13 +2,16 @@
 //! re-analysis pipeline and the panic-trapping document accessor. Kept
 //! out of [`crate::server`] so the dispatcher stays pure trait routing.
 
+use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tower_lsp::lsp_types::Url;
+
 use crate::analysis::analyze_project;
 use crate::diagnostics;
 use crate::document::Document;
 use crate::server::AxleLanguageServer;
-use std::panic::AssertUnwindSafe;
-use std::path::PathBuf;
-use tower_lsp::lsp_types::Url;
 
 /// Settle window before a `didChange` triggers analysis. 150 ms is long
 /// enough to coalesce a keystroke burst into one re-analysis, short
@@ -36,7 +39,7 @@ impl AxleLanguageServer {
             *g
         };
         if settle == Settle::Debounced {
-            tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
+            tokio::time::sleep(Duration::from_millis(DEBOUNCE_MS)).await;
         }
         if self.analysis_gen.get(&uri).map(|g| *g) != Some(generation) {
             return; // a newer edit arrived during the settle window
@@ -125,7 +128,7 @@ impl AxleLanguageServer {
         // `AssertUnwindSafe` is sound here: DashMap shards use
         // non-poisonable `RwLock`s, so the read guard held across `f`
         // drops cleanly on unwind without leaving the map inconsistent.
-        match std::panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
+        match panic::catch_unwind(AssertUnwindSafe(|| f(&doc))) {
             Ok(v) => v,
             Err(panic) => {
                 tracing::error!(?uri, ?panic, "handler panicked");

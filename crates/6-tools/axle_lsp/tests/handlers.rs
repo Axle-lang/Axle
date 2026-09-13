@@ -7,12 +7,14 @@
 //! hard work lives below the `async fn` boundary anyway — the
 //! outer dispatcher is only a 10-line router per method.
 
+use tower_lsp::lsp_types::{Position, SemanticTokenType, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{
-    code_actions, completion, document_symbols, goto, hover, semantic_tokens, signature_help,
+    code_actions, completion, diagnostics, document_symbols, goto, hover, semantic_tokens,
+    signature_help, stdlib,
 };
-use tower_lsp::lsp_types::{Position, SemanticTokenType, Url};
 
 /// The legend index a semantic-token type occupies, looked up from the
 /// server's own legend rather than hard-coded — so a legend reorder can
@@ -282,7 +284,7 @@ fn stdlib_metadata_carries_recovered_docs() {
     // Guards the whole Phase-3 pipeline: build-time `/** */` scan →
     // metadata fields → embedded blob → decode. If the build scan
     // breaks, stdlib hover/completion silently lose all prose.
-    let meta = axle_lsp::stdlib::stdlib();
+    let meta = stdlib::stdlib();
     let fn_docs = meta
         .modules
         .iter()
@@ -527,7 +529,7 @@ fn document_with_sema_error_still_publishes_the_report() {
 fn diagnostics_carry_a_source_range() {
     let src = "fn main() : void { let x = undefined_var; }";
     let doc = doc_with(src);
-    let diags = axle_lsp::diagnostics::collect(doc.report.as_ref().unwrap());
+    let diags = diagnostics::collect(doc.report.as_ref().unwrap());
     assert!(!diags.is_empty());
     // Range must lie inside line 0 (the single-line source).
     assert_eq!(diags[0].range.start.line, 0);

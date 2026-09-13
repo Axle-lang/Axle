@@ -39,6 +39,7 @@
 //! single-assignment binding.
 
 use axle_hir::HirProgram;
+
 use axle_hir_facts::place::writes::written_locals;
 
 /// Drop `static_buf_count` on every local its function re-binds.

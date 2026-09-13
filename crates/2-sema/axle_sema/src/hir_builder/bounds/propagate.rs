@@ -17,9 +17,11 @@
 //! skipped because tracking disjunctive ranges would require the
 //! frame to model unions.
 
-use super::{len_key_of, BoundsScope};
 use axle_hir::{CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+
 use axle_sema_kernel::interval::Interval;
+
+use super::{place_key_of, BoundsScope, PlaceKey};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: calling
 /// twice with the same condition is harmless.
@@ -35,8 +37,8 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) 
             propagate_from_negated_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => {
-            if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
-                apply_cmp(id, op, n, scope);
+            if let Some((key, op, n)) = place_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
+                apply_cmp(key, op, n, scope);
             }
             apply_len_bound(&cb.lhs, &cb.rhs, cb.op, scope);
         }
@@ -47,34 +49,38 @@ pub(crate) fn propagate_from_condition(cond: &HirExpr, scope: &mut BoundsScope) 
 /// Record a symbolic length bound from `i < arr.length` (or its mirror
 /// `arr.length > i`). Only the **strict** `<` / `>` form is sound: `i <=
 /// arr.length` would admit `i == length`, one past the last valid index.
-/// The index must be a bare `Local` and the length's receiver a place
-/// with a [`len_key_of`] identity; anything else records no bound.
+/// Both the index and the length's receiver must be bare bindings with a
+/// [`place_key_of`] identity; anything else records no bound.
 fn apply_len_bound(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp, scope: &mut BoundsScope) {
     let (idx, len_recv) = match op {
         CmpOp::Less => (lhs, rhs),
         CmpOp::Greater => (rhs, lhs),
         _ => return,
     };
-    let (HirExprKind::Local(i), HirExprKind::ArrayLen(recv)) = (&idx.kind, &len_recv.kind) else {
+    let HirExprKind::ArrayLen(recv) = &len_recv.kind else {
         return;
     };
-    if let Some(key) = len_key_of(&recv.receiver) {
-        scope.bind_len_bound(*i, key);
+    if let (Some(i), Some(key)) = (place_key_of(idx), place_key_of(&recv.receiver)) {
+        scope.bind_len_bound(i, key);
     }
 }
 
-/// Normalise a `local <op> literal` *or* `literal <op> local` pair to
-/// the canonical `(local, op, literal)` shape, mirroring the comparison
+/// Normalise a `binding <op> literal` *or* `literal <op> binding` pair to
+/// the canonical `(binding, op, literal)` shape, mirroring the comparison
 /// op when the literal sits on the left (`5 < i` ≡ `i > 5`). Returns
 /// `None` for anything else.
-fn local_literal_pair(
-    lhs: &HirExpr,
-    rhs: &HirExpr,
-    op: CmpOp,
-) -> Option<(axle_hir::LocalId, CmpOp, i128)> {
-    match (&lhs.kind, &rhs.kind) {
-        (HirExprKind::Local(id), HirExprKind::IntLiteral(n)) => Some((*id, op, *n)),
-        (HirExprKind::IntLiteral(n), HirExprKind::Local(id)) => Some((*id, mirror_cmp(op), *n)),
+fn place_literal_pair(lhs: &HirExpr, rhs: &HirExpr, op: CmpOp) -> Option<(PlaceKey, CmpOp, i128)> {
+    match (place_key_of(lhs), place_key_of(rhs)) {
+        (Some(key), None) => int_literal(rhs).map(|n| (key, op, n)),
+        (None, Some(key)) => int_literal(lhs).map(|n| (key, mirror_cmp(op), n)),
+        _ => None,
+    }
+}
+
+/// The value of an integer literal, or `None` for anything else.
+fn int_literal(expr: &HirExpr) -> Option<i128> {
+    match &expr.kind {
+        HirExprKind::IntLiteral(n) => Some(*n),
         _ => None,
     }
 }
@@ -111,8 +117,8 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
             propagate_from_condition(&u.operand, scope);
         }
         HirExprKind::CmpBinary(cb) => {
-            if let Some((id, op, n)) = local_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
-                apply_cmp(id, negate_cmp(op), n, scope);
+            if let Some((key, op, n)) = place_literal_pair(&cb.lhs, &cb.rhs, cb.op) {
+                apply_cmp(key, negate_cmp(op), n, scope);
             }
             // The negated form of a length compare: `!(i >= arr.length)` is
             // `i < arr.length`, the guard-clause shape
@@ -124,7 +130,7 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
     }
 }
 
-/// Apply a single `local <op> literal` constraint to `scope`. The op enum is
+/// Apply a single `binding <op> literal` constraint to `scope`. The op enum is
 /// taken as-is; callers (e.g. the negation path) flip the predicate via
 /// [`negate_cmp`] before this point.
 ///
@@ -134,15 +140,15 @@ pub(crate) fn propagate_from_negated_condition(cond: &HirExpr, scope: &mut Bound
 /// over `checked_add` puts an over-narrowed bound one edit away, and an
 /// over-narrowed bound elides a check the value needs. `i != n` is not a no-op
 /// either — the kernel peels the point when it sits on an endpoint.
-fn apply_cmp(id: axle_hir::LocalId, op: CmpOp, n: i128, scope: &mut BoundsScope) {
+fn apply_cmp(key: PlaceKey, op: CmpOp, n: i128, scope: &mut BoundsScope) {
     let bound = Interval::constant(n);
     match op {
-        CmpOp::Less => scope.narrow_local(id, |iv| iv.narrow_lt(bound)),
-        CmpOp::LessEq => scope.narrow_local(id, |iv| iv.narrow_le(bound)),
-        CmpOp::Greater => scope.narrow_local(id, |iv| iv.narrow_gt(bound)),
-        CmpOp::GreaterEq => scope.narrow_local(id, |iv| iv.narrow_ge(bound)),
-        CmpOp::Eq => scope.narrow_local(id, |iv| iv.narrow_eq(bound)),
-        CmpOp::NotEq => scope.narrow_local(id, |iv| iv.narrow_ne(bound)),
+        CmpOp::Less => scope.narrow_place(key, |iv| iv.narrow_lt(bound)),
+        CmpOp::LessEq => scope.narrow_place(key, |iv| iv.narrow_le(bound)),
+        CmpOp::Greater => scope.narrow_place(key, |iv| iv.narrow_gt(bound)),
+        CmpOp::GreaterEq => scope.narrow_place(key, |iv| iv.narrow_ge(bound)),
+        CmpOp::Eq => scope.narrow_place(key, |iv| iv.narrow_eq(bound)),
+        CmpOp::NotEq => scope.narrow_place(key, |iv| iv.narrow_ne(bound)),
     }
 }
 
@@ -160,10 +166,14 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        HirCmpBinary, HirLenSource, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
+    };
+
     use super::*;
     use crate::hir_builder::bounds::IntRange;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId};
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -171,6 +181,15 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn param(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Param(ParamId::new(id)),
         )
     }
 
@@ -201,7 +220,7 @@ mod tests {
             Span::dummy(),
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -214,14 +233,14 @@ mod tests {
     fn less_than_constrains_hi() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Less, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().hi, Some(10));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().hi, Some(10));
     }
 
     #[test]
     fn ge_constrains_lo_inclusive() {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::GreaterEq, local(0), lit(0)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(0));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(0));
     }
 
     /// `i <= i64::MAX` records the exclusive `hi = MAX + 1` exactly.
@@ -239,7 +258,7 @@ mod tests {
             &mut s,
         );
         let r = s
-            .range_of(LocalId::new(0))
+            .range_of(PlaceKey::Local(0))
             .expect("the bound is representable");
         assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
     }
@@ -250,7 +269,7 @@ mod tests {
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(i128::from(i64::MAX))), &mut s);
         let r = s
-            .range_of(LocalId::new(0))
+            .range_of(PlaceKey::Local(0))
             .expect("an equality pins a range");
         assert_eq!(r.lo, Some(i128::from(i64::MAX)));
         assert_eq!(r.hi, Some(i128::from(i64::MAX) + 1));
@@ -261,7 +280,7 @@ mod tests {
         // `if (!(i < 10))` ≡ `i >= 10` → lower bound 10 in the then-branch.
         let mut s = BoundsScope::new();
         propagate_from_condition(&not(cmp(CmpOp::Less, local(0), lit(10))), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(10));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(10));
     }
 
     #[test]
@@ -269,7 +288,7 @@ mod tests {
         // `if (!(!(i < 10)))` ≡ `i < 10` → upper bound 10 in the then-branch.
         let mut s = BoundsScope::new();
         propagate_from_condition(&not(not(cmp(CmpOp::Less, local(0), lit(10)))), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().hi, Some(10));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().hi, Some(10));
     }
 
     #[test]
@@ -277,7 +296,7 @@ mod tests {
         // `!(i < 10)` ≡ `i >= 10` → lower bound 10.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Less, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(10));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(10));
     }
 
     #[test]
@@ -285,7 +304,7 @@ mod tests {
         // `!(i <= 10)` ≡ `i > 10` → lower bound 11.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::LessEq, local(0), lit(10)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(11));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(11));
     }
 
     #[test]
@@ -303,7 +322,7 @@ mod tests {
             }),
         );
         propagate_from_negated_condition(&cond, &mut s);
-        let r = s.range_of(LocalId::new(0)).unwrap();
+        let r = s.range_of(PlaceKey::Local(0)).unwrap();
         assert_eq!(r.lo, Some(0));
         assert_eq!(r.hi, Some(10));
     }
@@ -313,7 +332,7 @@ mod tests {
         // `5 < i` ≡ `i > 5` → lower bound 6.
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Less, lit(5), local(0)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(6));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(6));
     }
 
     #[test]
@@ -321,7 +340,7 @@ mod tests {
         // `0 <= i` ≡ `i >= 0` → lower bound 0.
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::LessEq, lit(0), local(0)), &mut s);
-        assert_eq!(s.range_of(LocalId::new(0)).unwrap().lo, Some(0));
+        assert_eq!(s.range_of(PlaceKey::Local(0)).unwrap().lo, Some(0));
     }
 
     #[test]
@@ -329,7 +348,7 @@ mod tests {
         // `i == 7` → lo = 7, hi = 8 (half-open).
         let mut s = BoundsScope::new();
         propagate_from_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
-        let r = s.range_of(LocalId::new(0)).unwrap();
+        let r = s.range_of(PlaceKey::Local(0)).unwrap();
         assert_eq!(r.lo, Some(7));
         assert_eq!(r.hi, Some(8));
     }
@@ -339,7 +358,7 @@ mod tests {
         // `!(i == 7)` ≡ `i != 7` — no range tightening possible.
         let mut s = BoundsScope::new();
         propagate_from_negated_condition(&cmp(CmpOp::Eq, local(0), lit(7)), &mut s);
-        assert!(s.range_of(LocalId::new(0)).is_none());
+        assert!(s.range_of(PlaceKey::Local(0)).is_none());
     }
 
     #[test]
@@ -362,7 +381,7 @@ mod tests {
             }),
         );
         propagate_from_condition(&cond, &mut s);
-        let r = s.range_of(LocalId::new(0)).unwrap();
+        let r = s.range_of(PlaceKey::Local(0)).unwrap();
         assert_eq!(
             r,
             IntRange::unknown(),
@@ -385,8 +404,45 @@ mod tests {
             }),
         );
         propagate_from_condition(&cond, &mut s);
-        let r = s.range_of(LocalId::new(0)).unwrap();
+        let r = s.range_of(PlaceKey::Local(0)).unwrap();
         assert_eq!(r.lo, Some(0));
         assert_eq!(r.hi, Some(10));
+    }
+
+    /// A parameter narrows like a local. `while (n > 0)` over a parameter is
+    /// the same proof it is over a local, and the scope's key says so.
+    #[test]
+    fn test_a_parameter_takes_the_comparison() {
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Greater, param(0), lit(0)), &mut s);
+        assert_eq!(s.range_of(PlaceKey::Param(0)).unwrap().lo, Some(1));
+    }
+
+    /// A local and a parameter numbered alike are two bindings, so a proof
+    /// about one says nothing about the other.
+    #[test]
+    fn test_a_parameter_proof_does_not_reach_the_local_of_the_same_number() {
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Greater, param(0), lit(0)), &mut s);
+        assert!(s.range_of(PlaceKey::Local(0)).is_none());
+    }
+
+    /// `i < arr.length` binds the symbolic bound when the index is a
+    /// parameter, for the same reason.
+    #[test]
+    fn test_a_parameter_index_takes_a_length_bound() {
+        let arr = local(0);
+        let len = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::ArrayLen(axle_hir::HirArrayLen {
+                receiver: Box::new(arr),
+                len_source: HirLenSource::default(),
+            }),
+        );
+        let mut s = BoundsScope::new();
+        propagate_from_condition(&cmp(CmpOp::Less, param(2), len), &mut s);
+        assert_eq!(s.len_bound_of(PlaceKey::Param(2)), Some(PlaceKey::Local(0)));
     }
 }

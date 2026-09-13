@@ -11,11 +11,14 @@
 //! - [`rewrite_body_captures`] maps every captured read in the hoisted body
 //!   to an [`HirExprKind::EnvCapture`] leaf.
 
-use crate::hir_builder::ctx::LowerCtx;
+use std::collections::{HashMap, HashSet};
+
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, HirVisit, HirVisitMut};
 use axle_hir::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, HirType};
-use std::collections::{HashMap, HashSet};
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// One captured enclosing binding: its source and the type of the value
 /// read (which becomes the environment field type).
@@ -68,11 +71,11 @@ pub(super) fn reject_capture(
     span: Span,
 ) -> Option<HirExpr> {
     if scan.captures_self || is_nested {
-        ctx.err(crate::error::SemanticError::lambda_not_implemented(span));
+        ctx.err(SemanticError::lambda_not_implemented(span));
         return Some(ctx.make_error(span, HirType::Unit));
     }
     if scan.writes_capture {
-        ctx.err(crate::error::SemanticError::closure_capture_written(span));
+        ctx.err(SemanticError::closure_capture_written(span));
         return Some(ctx.make_error(span, HirType::Unit));
     }
     for c in &scan.captures {
@@ -83,9 +86,7 @@ pub(super) fn reject_capture(
             continue;
         }
         if !c.ty.is_by_value_scalar() {
-            ctx.err(crate::error::SemanticError::closure_capture_owning_value(
-                span,
-            ));
+            ctx.err(SemanticError::closure_capture_owning_value(span));
             return Some(ctx.make_error(span, HirType::Unit));
         }
     }

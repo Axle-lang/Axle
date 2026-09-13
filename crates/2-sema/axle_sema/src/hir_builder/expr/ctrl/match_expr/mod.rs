@@ -6,7 +6,8 @@
 //! field index are stamped here and read as-is by codegen (CONV-001).
 //! Each arm's guard and body are lowered into HIR. The result type is
 //! taken from the first non-`Error` arm's body (so an upstream error in
-//! the first arm doesn't poison the whole match).
+//! the first arm doesn't poison the whole match) — unless some arm yields
+//! nothing, in which case the whole match does.
 //!
 //! Pattern-lowering helpers live in [`pattern_lower`], the exhaustiveness
 //! proof in [`exhaustive`]; the orchestrator, the diagnostic choice and the
@@ -16,16 +17,17 @@ mod exhaustive;
 mod pattern_lower;
 mod pattern_variant;
 
+use std::collections::HashSet;
+
+use axle_ast::statement::MatchArm;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{control_flow, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
+
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use axle_ast::statement::MatchArm;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirMatch, HirMatchArm, HirPattern, HirType};
-use std::collections::HashSet;
-
 use exhaustive::{
     is_match_exhaustive, missing_enum_variants, pattern_covers_null, pattern_is_catch_all,
 };
@@ -58,9 +60,7 @@ pub(crate) fn check(
             if let Some(g) = &guard {
                 if !matches!(g.ty, HirType::Bool | HirType::Error) {
                     let found = ctx.pretty_type(&g.ty);
-                    ctx.err(crate::error::SemanticError::match_guard_not_bool(
-                        &found, g.span,
-                    ));
+                    ctx.err(SemanticError::match_guard_not_bool(&found, g.span));
                 }
             }
             HirMatchArm {
@@ -90,8 +90,8 @@ pub(crate) fn check(
     // yield nothing and the first non-`Error` type (its `Unit`) is right; then
     // the first arm's type (all-`Error`); then `Unit` (no arms). A full LUB
     // across the yielding arms is open work.
-    let yields = |a: &HirMatchArm| !axle_hir::control_flow::expr_diverges(&a.body);
-    let ty = hir_arms
+    let yields = |a: &HirMatchArm| !control_flow::expr_diverges(&a.body);
+    let first_ty = hir_arms
         .iter()
         .filter(|a| yields(a))
         .map(|a| &a.body.ty)
@@ -105,15 +105,39 @@ pub(crate) fn check(
         .or_else(|| hir_arms.first().map(|a| &a.body.ty))
         .cloned()
         .unwrap_or(HirType::Unit);
-    // All arm bodies that yield must share a compatible type — the whole match
-    // expression collapses to one slot, so mixing `42` and `"text"` across arms
-    // is a hard error. A diverging arm is exempt for the same reason it does not
-    // decide the type: it reaches the slot on no path.
-    for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
-        if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
-            let first = ctx.pretty_type(&ty);
-            let this = ctx.pretty_type(&arm.body.ty);
-            ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
+    // One arm that yields nothing makes the whole match yield nothing.
+    //
+    // `match k { Quit => { running = false; } _ => {} }` is the shape every
+    // statement-position match has: an arm whose body happens to end in an
+    // expression, beside an arm that is empty. Typed off the first arm alone
+    // the match claims `bool`, and the empty arm then reaches the same slot
+    // with the unit value — a `bool` slot receiving an `i8`, which is
+    // well-formed IR that reads back as whatever the byte held. Answering
+    // `Unit` is what the arms actually agree on: the value an arm computes on
+    // the way out is discarded, and a *use* of the match is then a typed
+    // error at the use, which is where it can be explained.
+    let yields_nothing = hir_arms
+        .iter()
+        .filter(|a| yields(a))
+        .any(|a| matches!(a.body.ty, HirType::Unit));
+    let ty = if yields_nothing {
+        HirType::Unit
+    } else {
+        first_ty
+    };
+    // All arm bodies that yield a value must share a compatible type — the
+    // whole match expression collapses to one slot, so mixing `42` and
+    // `"text"` across arms is a hard error. A diverging arm is exempt for the
+    // same reason it does not decide the type: it reaches the slot on no path.
+    // A match that yields nothing is exempt as a whole: there is no slot for
+    // the arms to disagree about.
+    if !yields_nothing {
+        for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
+            if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
+                let first = ctx.pretty_type(&ty);
+                let this = ctx.pretty_type(&arm.body.ty);
+                ctx.err(SemanticError::match_arm_mismatch(&first, &this, arm.span));
+            }
         }
     }
     check_exhaustiveness(ctx, &hir_arms, &scrutinee_ty, span);
@@ -269,12 +293,14 @@ fn literal_keys(pat: &HirPattern) -> Option<Vec<LiteralKey>> {
 
 #[cfg(test)]
 mod tests {
-    use super::exhaustive::pattern_is_irrefutable;
-    use super::*;
+    use std::collections::HashMap;
+
     use axle_ast::pattern::Pattern as AstPattern;
     use axle_ast::{Expression, ExpressionKind, NodeId};
-    use axle_hir::{HirConstValue, HirGlobal, HirTypeDef, LocalId};
-    use std::collections::HashMap;
+    use axle_hir::{GlobalId, HirConstValue, HirGlobal, HirNodeId, HirTypeDef, LocalId, TypeId};
+
+    use super::exhaustive::pattern_is_irrefutable;
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -300,6 +326,47 @@ mod tests {
             panic!();
         };
         assert_eq!(m.arms.len(), 1);
+    }
+
+    /// `{}` — an empty arm body. It yields, and what it yields is unit.
+    fn empty_arm(on: i128) -> MatchArm {
+        use axle_ast::statement::Block;
+        MatchArm {
+            pattern: AstPattern::Literal(int(on)),
+            guard: None,
+            body: Expression::new(
+                ExpressionKind::Block(Block {
+                    statements: vec![],
+                    span: sp(),
+                }),
+                sp(),
+                NodeId::new(0),
+            ),
+            span: sp(),
+        }
+    }
+
+    #[test]
+    fn match_with_a_value_less_arm_yields_nothing() {
+        // The shape every statement-position match has: one arm whose body
+        // ends in an expression, beside one that is empty. Typed off the
+        // first arm the match claims that arm's type, and the empty arm then
+        // reaches the same result slot with the unit value — a slot receiving
+        // a value of another width.
+        let mut ctx = LowerCtx::new();
+        let scrut = int(1);
+        let valued = MatchArm {
+            pattern: AstPattern::Literal(int(1)),
+            guard: None,
+            body: int(42),
+            span: sp(),
+        };
+        let e = check(&mut ctx, &scrut, &[valued, empty_arm(2)], sp());
+        assert_eq!(
+            e.ty,
+            HirType::Unit,
+            "a match with an empty arm yields nothing"
+        );
     }
 
     /// `{ return 42; }` — an arm that exits. Its body reads `Unit` because a
@@ -494,7 +561,7 @@ mod tests {
             pattern: total,
             guard: None,
             body: HirExpr::new(
-                axle_hir::HirNodeId::new(0),
+                HirNodeId::new(0),
                 sp(),
                 HirType::I32,
                 HirExprKind::IntLiteral(0),
@@ -579,9 +646,11 @@ mod tests {
     /// not fall back to the generic "not exhaustive" wording.
     #[test]
     fn test_match_enum_missing_variant_named() {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_ast::Mutability;
         use axle_hir::HirEnumVariant;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         let mut ctx = LowerCtx::new();
         let variant = |name: &str, d: i64| HirEnumVariant {
             name: name.into(),
@@ -640,9 +709,11 @@ mod tests {
     /// typed `Color | null`, returning the arm-building context. The
     /// scrutinee is a local `c : Color?` referenced by name.
     fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_ast::Mutability;
         use axle_hir::HirEnumVariant;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         let variant = |name: &str, d: i64| HirEnumVariant {
             name: name.into(),
             fields: vec![],
@@ -745,7 +816,7 @@ mod tests {
         // `Point` scrutinee. On `Point | null` the same pattern never matches
         // `null`, so it stays refutable; and a literal sub-pattern makes it
         // refutable on any scrutinee.
-        let class = axle_hir::TypeId::new(1);
+        let class = TypeId::new(1);
         let all_bind = HirPattern::Struct {
             class_id: class,
             fields: vec![
@@ -775,14 +846,14 @@ mod tests {
         // answer a pair of function-local consts gets through `const_bools`.
         let globals = [
             HirGlobal {
-                id: axle_hir::GlobalId::new(0),
+                id: GlobalId::new(0),
                 name: "YES".into(),
                 ty: HirType::Bool,
                 init: HirConstValue::Bool(true),
                 span: sp(),
             },
             HirGlobal {
-                id: axle_hir::GlobalId::new(1),
+                id: GlobalId::new(1),
                 name: "NO".into(),
                 ty: HirType::Bool,
                 init: HirConstValue::Bool(false),
@@ -792,16 +863,16 @@ mod tests {
         let const_arm = |gid: u32| HirMatchArm {
             pattern: HirPattern::ConstEq {
                 value: Box::new(HirExpr::new(
-                    axle_hir::HirNodeId::new(0),
+                    HirNodeId::new(0),
                     sp(),
                     HirType::Bool,
-                    HirExprKind::Global(axle_hir::GlobalId::new(gid)),
+                    HirExprKind::Global(GlobalId::new(gid)),
                 )),
                 scrutinee_nullable: false,
             },
             guard: None,
             body: HirExpr::new(
-                axle_hir::HirNodeId::new(0),
+                HirNodeId::new(0),
                 sp(),
                 HirType::I32,
                 HirExprKind::IntLiteral(0),

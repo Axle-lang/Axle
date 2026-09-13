@@ -25,15 +25,17 @@ mod small_unroll;
 mod strided;
 mod vector_main;
 
+use std::num::NonZeroU32;
+
 use axle_common::limits::{
     AUTOVEC_INTERLEAVE_FACTOR, AUTOVEC_MIN_TRIP_COUNT, RANDOM_ACCESS_UNROLL_FACTOR,
 };
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::Reason;
-use axle_hir::{HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind};
-use axle_hir::{HirTripCount, LoopUnrollDirective};
-use std::num::NonZeroU32;
+use axle_hir::{
+    HirBlock, HirExpr, HirForPattern, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTripCount,
+    LoopUnrollDirective, Reason,
+};
 
 /// Walk every function body and stamp `meta.unroll_directive` on
 /// each loop statement.
@@ -231,20 +233,21 @@ fn decide_for_with_induction(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::VectorizeHint;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirRangeBinary, HirType, IndexSignedness,
-        LocalId, RangeSignedness,
+        BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary,
+        HirType, IndexSignedness, LocalId, RangeSignedness,
     };
+
+    use super::*;
 
     fn expr(kind: axle_hir::HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
     }
 
     fn local(id: u32) -> HirExpr {
-        expr(axle_hir::HirExprKind::Local(LocalId::new(id)))
+        expr(HirExprKind::Local(LocalId::new(id)))
     }
 
     fn empty_body() -> HirBlock {
@@ -254,12 +257,12 @@ mod tests {
     /// A body holding `arr[v]` with `v != induction` — drives the
     /// random-access boost when no source hint is present.
     fn random_access_body() -> HirBlock {
-        let read = expr(axle_hir::HirExprKind::Index(HirIndexExpr {
+        let read = expr(HirExprKind::Index(HirIndexExpr {
             receiver: Box::new(local(2)),
             idx: Box::new(local(1)),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }));
         HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(read), Span::dummy())],
@@ -268,10 +271,10 @@ mod tests {
     }
 
     fn range_0_to(n: i128) -> HirExpr {
-        expr(axle_hir::HirExprKind::RangeBinary(HirRangeBinary {
+        expr(HirExprKind::RangeBinary(HirRangeBinary {
             inclusive: false,
-            lo: Box::new(expr(axle_hir::HirExprKind::IntLiteral(0))),
-            hi: Box::new(expr(axle_hir::HirExprKind::IntLiteral(n))),
+            lo: Box::new(expr(HirExprKind::IntLiteral(0))),
+            hi: Box::new(expr(HirExprKind::IntLiteral(n))),
             signedness: RangeSignedness::MixedSigned,
         }))
     }
@@ -337,7 +340,7 @@ mod tests {
     #[test]
     fn test_decide_no_induction_boosts_the_vector_main_loop() {
         use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, VectorElem, VectorOp, VectorShape};
-        let store = expr(axle_hir::HirExprKind::Call(HirCallExpr {
+        let store = expr(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::VectorBuiltin {
                 shape: VectorShape::new(VectorElem::F32, 4),
                 op: VectorOp::Store,
@@ -362,7 +365,7 @@ mod tests {
     #[test]
     fn test_decide_no_induction_source_hint_wins_over_vector_main_boost() {
         use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, VectorElem, VectorOp, VectorShape};
-        let store = expr(axle_hir::HirExprKind::Call(HirCallExpr {
+        let store = expr(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::VectorBuiltin {
                 shape: VectorShape::new(VectorElem::F32, 4),
                 op: VectorOp::Store,

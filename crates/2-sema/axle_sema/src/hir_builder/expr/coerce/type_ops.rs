@@ -14,18 +14,25 @@
 //! distinct node shape, and the lowered `HirTypeCheck` carries no
 //! negation flag.
 
+use axle_ast::types::AxleType;
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::{
+    CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck, ScalarSignedness,
+};
+
+use axle_sema_kernel::interval::Interval;
+
 use super::cast_classify::{
     classify_cast, classify_user_cast, is_enum_type, UserCastReject, UserCastVerdict,
 };
+use super::fn_ptr_cast;
+use crate::error::msg::types;
+use crate::error::SemanticError;
 use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
-use axle_ast::types::AxleType;
-use axle_ast::Expression as AstExpression;
-use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, HirTypeCheck};
-use axle_sema_kernel::interval::Interval;
 
 pub(crate) fn cast(
     ctx: &mut LowerCtx,
@@ -56,11 +63,9 @@ pub(crate) fn cast(
         // file whose own return-mismatch diagnostic the editor doesn't show.
         match callee_name(inner) {
             Some(name) => {
-                ctx.err(crate::error::SemanticError::cast_void_call_operand(
-                    name, &to_p, span,
-                ));
+                ctx.err(SemanticError::cast_void_call_operand(name, &to_p, span));
             }
-            None => ctx.err(crate::error::SemanticError::cast_void_operand(&to_p, span)),
+            None => ctx.err(SemanticError::cast_void_operand(&to_p, span)),
         }
         return ctx.make_error(span, to);
     }
@@ -90,7 +95,7 @@ pub(crate) fn cast(
                 span,
                 to.clone(),
                 HirExprKind::Cast(HirCastExpr {
-                    signedness: axle_hir::ScalarSignedness::default(),
+                    signedness: ScalarSignedness::default(),
                     expr: Box::new(source),
                     to,
                     kind: CastKind::EnumToInt,
@@ -111,7 +116,7 @@ pub(crate) fn cast(
     // `ptr` ↔ a thin C function pointer, in both directions. Split out
     // because the pair is one subject with one gate, and it reads as such
     // beside a classifier that has nothing to say about either.
-    if let Some(e) = super::fn_ptr_cast::try_cast(ctx, &source, &to, span) {
+    if let Some(e) = fn_ptr_cast::try_cast(ctx, &source, &to, span) {
         return e;
     }
     // User↔User goes through a hierarchy-aware classifier first so
@@ -126,12 +131,12 @@ pub(crate) fn cast(
         Some(UserCastVerdict::Reject(reason)) => {
             let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
             match reason {
-                UserCastReject::Downcast => ctx.err(
-                    crate::error::SemanticError::downcast_without_is_proof(&from_p, &to_p, span),
-                ),
-                UserCastReject::Unrelated => ctx.err(
-                    crate::error::SemanticError::cast_unrelated_classes(&from_p, &to_p, span),
-                ),
+                UserCastReject::Downcast => ctx.err(SemanticError::downcast_without_is_proof(
+                    &from_p, &to_p, span,
+                )),
+                UserCastReject::Unrelated => {
+                    ctx.err(SemanticError::cast_unrelated_classes(&from_p, &to_p, span))
+                }
             }
             return ctx.make_error(span, to);
         }
@@ -143,9 +148,7 @@ pub(crate) fn cast(
     // error-typed node so downstream passes don't cascade.
     let Some(kind) = kind else {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
-        ctx.err(crate::error::SemanticError::invalid_cast(
-            &from_p, &to_p, span,
-        ));
+        ctx.err(SemanticError::invalid_cast(&from_p, &to_p, span));
         return ctx.make_error(span, to);
     };
     // Float→int via surface `as` is rejected: the conversion is lossy
@@ -166,7 +169,7 @@ pub(crate) fn cast(
     // (lossless widenings still accepted).
     if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
-        ctx.err(crate::error::SemanticError::float_to_int_cast_forbidden(
+        ctx.err(SemanticError::float_to_int_cast_forbidden(
             &from_p, &to_p, span,
         ));
         return ctx.make_error(span, to);
@@ -177,7 +180,7 @@ pub(crate) fn cast(
     // `HirType::Ptr` specifically — managed `T*` (HeapOwned / Shared)
     // and class up/downcasts carry no `Ptr` and stay safe.
     if !ctx.in_unsafe() && (matches!(source.ty, HirType::Ptr(_)) || matches!(to, HirType::Ptr(_))) {
-        ctx.err(crate::error::SemanticError::raw_ptr_op_outside_unsafe(
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
             "a `ptr` cast",
             span,
         ));
@@ -190,7 +193,7 @@ pub(crate) fn cast(
         span,
         to.clone(),
         HirExprKind::Cast(HirCastExpr {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(source),
             to,
             kind,
@@ -239,8 +242,8 @@ fn report_provable_truncation(ctx: &mut LowerCtx, source: &HirExpr, to: &HirType
     if !Interval::range(lo, hi).meet(window).is_empty() {
         return;
     }
-    ctx.err(crate::error::SemanticError::narrowing_cast_out_of_range(
-        &crate::error::msg::types::proven_range(lo, hi),
+    ctx.err(SemanticError::narrowing_cast_out_of_range(
+        &types::proven_range(lo, hi),
         to,
         kind.bits(),
         (wlo, whi),
@@ -291,9 +294,7 @@ pub(crate) fn type_check(
         Some(id) => id,
         None => {
             let found = ctx.pretty_type(&resolved);
-            ctx.err(crate::error::SemanticError::is_op_non_user_type(
-                &found, span,
-            ));
+            ctx.err(SemanticError::is_op_non_user_type(&found, span));
             return ctx.make_error(span, HirType::Bool);
         }
     };
@@ -309,8 +310,10 @@ pub(crate) fn type_check(
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
+    use axle_hir::{HirTypeDef, TypeId};
+
     use super::*;
-    use axle_ast::{Expression, ExpressionKind, NodeId};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -465,9 +468,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         // `type_check` requires a registered user type as the
         // target; primitive / unresolved targets produce `HirExpr::Error`.
-        ctx.naming
-            .ids
-            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
+        ctx.naming.ids.insert_type("Animal".into(), TypeId::new(0));
         let ty = AxleType::Named {
             name: "Animal".into(),
             generic_args: vec![],
@@ -491,7 +492,7 @@ mod tests {
     #[test]
     fn test_is_enum_type_recognises_enum_def() {
         let mut ctx = LowerCtx::new();
-        let id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
+        let id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
             implements: Vec::new(),
@@ -501,7 +502,7 @@ mod tests {
         });
         assert!(is_enum_type(&ctx, id));
         // An id past the end degrades to `false`, never panics.
-        assert!(!is_enum_type(&ctx, axle_hir::TypeId::new(9999)));
+        assert!(!is_enum_type(&ctx, TypeId::new(9999)));
     }
 
     /// Casting an already-errored source must NOT cascade a second
@@ -534,7 +535,7 @@ mod tests {
         name: &str,
         base: Option<axle_hir::TypeId>,
     ) -> axle_hir::TypeId {
-        ctx.program.push_type(axle_hir::HirTypeDef::Class {
+        ctx.program.push_type(HirTypeDef::Class {
             name: name.into(),
             base,
             traits: Vec::new(),
@@ -554,11 +555,12 @@ mod tests {
     /// `EnumToInt` arm (not the structural classifier) is exercised.
     #[test]
     fn cast_enum_to_int_is_enum_to_int() {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
 
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         let mut ctx = LowerCtx::new();
-        let enum_id = ctx.program.push_type(axle_hir::HirTypeDef::Enum {
+        let enum_id = ctx.program.push_type(HirTypeDef::Enum {
             name: "Color".into(),
             backing: HirType::I32,
             implements: Vec::new(),
@@ -572,7 +574,7 @@ mod tests {
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::User(enum_id),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         let src = Expression::new(ExpressionKind::Identifier("c".into()), sp(), NodeId::new(0));
@@ -638,14 +640,16 @@ mod tests {
     /// Bind `p : i64` so a `p as ptr<i32>` source classifies as the
     /// `i64 → ptr` reinterpret (only `i64` is the accepted int side).
     fn declare_i64(ctx: &mut LowerCtx, name: &str) -> Expression {
-        use crate::hir_builder::scope::{Symbol, SymbolKind};
         use axle_hir::LocalId;
+
+        use crate::hir_builder::scope::{Symbol, SymbolKind};
+
         ctx.fn_ctx.scope.declare(
             name.into(),
             Symbol {
                 kind: SymbolKind::Local(LocalId::new(0)),
                 ty: HirType::I64,
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             },
         );
         Expression::new(
@@ -726,9 +730,7 @@ mod tests {
     #[test]
     fn test_type_check_errored_source_does_not_cascade() {
         let mut ctx = LowerCtx::new();
-        ctx.naming
-            .ids
-            .insert_type("Animal".into(), axle_hir::TypeId::new(0));
+        ctx.naming.ids.insert_type("Animal".into(), TypeId::new(0));
         let bad = Expression::new(
             ExpressionKind::Identifier("undefinedVar".into()),
             sp(),

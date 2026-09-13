@@ -38,10 +38,16 @@ pub(super) use emit_body::emit_body;
 
 #[cfg(test)]
 mod tests {
-    use crate::hir_codegen::compile_hir_to_module;
+    use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFunction, HirProgram, HirType, Visibility};
-    use inkwell::context::Context;
+    use axle_hir::{
+        ArenaId, HirAllocStrategy, HirBlock, HirFunction, HirProgram, HirType, HirTypeDef, LocalId,
+        ParamAbiAttrs, ParamId, SelfAbiKind, SlotClass, Visibility,
+    };
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn bare_fn(name: &str, ret: HirType) -> HirFunction {
         HirFunction {
@@ -55,24 +61,24 @@ mod tests {
 
     #[test]
     fn empty_main_compiles_and_verifies() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("main", HirType::Unit));
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        let main = module.get_function("main").expect("main defined");
+        let main = module.function("main").expect("main defined");
         // main was promoted to i32 at the LLVM type level.
-        assert!(main.get_type().get_return_type().is_some());
+        assert!(main.repr().returns().is_some());
     }
 
     #[test]
     fn i32_returning_function_emits_ret_zero() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("answer", HirType::I32));
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        assert!(module.get_function("answer").is_some());
+        assert!(module.function("answer").is_some());
     }
 
     /// A function that uses `ArenaAlloc` must snapshot the inherited
@@ -86,10 +92,10 @@ mod tests {
     #[test]
     fn test_emit_body_arena_using_function_marks_then_rewinds() {
         use axle_hir::HirArenaAllocation;
-        let ctx = Context::create();
+        let ctx = Context::new();
         // Use a Struct so codegen has fields to work with for the alloc.
         let mut hir = HirProgram::new();
-        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+        let ty = hir.push_type(HirTypeDef::Struct {
             name: "Point".into(),
             fields: vec![axle_hir::HirField {
                 name: "x".into(),
@@ -104,7 +110,7 @@ mod tests {
             type_args: Vec::new(),
             template_id: None,
         });
-        let arena_id = axle_hir::ArenaId::new(0);
+        let arena_id = ArenaId::new(0);
         let arena_alloc = HirExpr::new(
             HirNodeId::new(1),
             Span::dummy(),
@@ -113,7 +119,7 @@ mod tests {
                 ty,
                 arena: arena_id,
                 args: vec![],
-                strategy: axle_hir::HirAllocStrategy::ArenaBump,
+                strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
                 finalizer: None,
             }),
@@ -133,7 +139,7 @@ mod tests {
         hir.push_function(f);
 
         let module = compile_hir_to_module(&hir, &ctx, "arena_test").expect("must compile");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         // The inlined mark reads the count globals and packs them — no
         // `axle_arena_mark` FFI call is emitted.
         assert!(
@@ -168,11 +174,11 @@ mod tests {
     /// would pay two unnecessary runtime calls per invocation).
     #[test]
     fn test_emit_body_arena_free_function_emits_no_arena_call() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("plain", HirType::Unit));
         let module = compile_hir_to_module(&hir, &ctx, "no_arena").expect("must compile");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             !ir.contains("@axle_arena_mark"),
             "arena-free function must not emit a mark; IR was:\n{}",
@@ -187,14 +193,14 @@ mod tests {
 
     #[test]
     fn void_function_returns_void() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("noop", HirType::Unit));
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        let noop = module.get_function("noop").expect("noop defined");
+        let noop = module.function("noop").expect("noop defined");
         // Non-main + Unit return stays void.
-        assert!(noop.get_type().get_return_type().is_none());
+        assert!(noop.repr().returns().is_none());
     }
 
     // Expression + statement lowering coverage.
@@ -222,7 +228,7 @@ mod tests {
 
     #[test]
     fn main_returning_42_produces_valid_ir() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let body = HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Return(Some(int_literal(42))),
@@ -239,8 +245,8 @@ mod tests {
     #[test]
     fn let_and_load_roundtrip_compiles() {
         // fn f() : i32 { let x : i32 = 7; return x; }
-        let ctx = Context::create();
-        let local = axle_hir::LocalId::new(0);
+        let ctx = Context::new();
+        let local = LocalId::new(0);
         let stmts = vec![
             HirStmt::new(
                 HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
@@ -248,7 +254,7 @@ mod tests {
                     name: "x".into(),
                     ty: HirType::I32,
                     init: Some(int_literal(7)),
-                    mutability: axle_common::Mutability::Mutable,
+                    mutability: Mutability::Mutable,
                 }),
                 Span::dummy(),
             ),
@@ -276,13 +282,13 @@ mod tests {
     /// verifier scream rather than emitting a malformed `ret`.
     #[test]
     fn test_non_unit_fall_off_emits_unreachable() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         // i32 return, empty body: no explicit return, so
         // `emit_default_return` takes the non-Unit/non-main branch.
         let mut hir = HirProgram::new();
         hir.push_function(bare_fn("falls_off", HirType::I32));
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             ir.contains("unreachable"),
             "a non-Unit fall-off must emit the `unreachable` fallback; IR was:\n{ir}"
@@ -296,7 +302,7 @@ mod tests {
     #[test]
     fn test_tail_returns_without_result_is_internal_err() {
         use crate::error::CodegenError;
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut f = fn_with_body("bad_tail", HirType::I32, HirBlock::empty(Span::dummy()));
         // Stamp the contradictory facts directly: claims a tail-expr
         // return but the body has no `result`.
@@ -314,13 +320,13 @@ mod tests {
 
     fn param(idx: u32, name: &str, ty: HirType) -> axle_hir::HirParameter {
         axle_hir::HirParameter {
-            id: axle_hir::ParamId::new(idx),
+            id: ParamId::new(idx),
             name: name.into(),
             ty,
-            ownership: axle_common::OwnershipKind::default(),
+            ownership: OwnershipKind::default(),
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         }
@@ -328,7 +334,7 @@ mod tests {
 
     /// Build the handle class `File` and register it as a stdlib handle.
     fn handle_class(hir: &mut HirProgram) -> axle_hir::TypeId {
-        let ty = hir.push_type(axle_hir::HirTypeDef::Struct {
+        let ty = hir.push_type(HirTypeDef::Struct {
             name: "File".into(),
             fields: vec![axle_hir::HirField {
                 name: "handle".into(),
@@ -357,13 +363,13 @@ mod tests {
     /// only) mismatches the declaration.
     #[test]
     fn test_synthesized_self_abi_strips_the_receiver_slot() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         let handle_ty = handle_class(&mut hir);
         let name = "__axle_stdlib_fs_File_new";
         let mut f = bare_fn(name, HirType::User(handle_ty));
         f.is_native = true;
-        f.self_abi = axle_hir::SelfAbiKind::SynthesizedNotPassed;
+        f.self_abi = SelfAbiKind::SynthesizedNotPassed;
         f.params = vec![
             param(0, "self", HirType::User(handle_ty)),
             param(1, "path", HirType::String),
@@ -371,9 +377,9 @@ mod tests {
         hir.push_function(f);
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        let ctor = module.get_function(name).expect("ctor declared");
+        let ctor = module.function(name).expect("ctor declared");
         assert_eq!(
-            ctor.count_params(),
+            ctor.param_count(),
             1,
             "the synthetic self slot must be stripped from a native handle-ctor signature"
         );
@@ -388,7 +394,7 @@ mod tests {
     /// user argument as `self`.
     #[test]
     fn test_ctor_spelling_without_the_stamp_keeps_every_param() {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let mut hir = HirProgram::new();
         let handle_ty = handle_class(&mut hir);
         let name = "__axle_stdlib_fs_File_new";
@@ -401,9 +407,9 @@ mod tests {
         hir.push_function(f);
         let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
         module.verify().expect("valid IR");
-        let f = module.get_function(name).expect("fn declared");
+        let f = module.function(name).expect("fn declared");
         assert_eq!(
-            f.count_params(),
+            f.param_count(),
             2,
             "without a SynthesizedNotPassed receiver the signature keeps every param"
         );
@@ -415,11 +421,8 @@ mod tests {
     /// `self`.
     #[test]
     fn test_passed_receiver_abis_keep_the_receiver_slot() {
-        for abi in [
-            axle_hir::SelfAbiKind::Pointer,
-            axle_hir::SelfAbiKind::HandleIndex,
-        ] {
-            let ctx = Context::create();
+        for abi in [SelfAbiKind::Pointer, SelfAbiKind::HandleIndex] {
+            let ctx = Context::new();
             let mut hir = HirProgram::new();
             let handle_ty = handle_class(&mut hir);
             let name = "__axle_stdlib_fs_File_read";
@@ -433,9 +436,9 @@ mod tests {
             hir.push_function(f);
             let module = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
             module.verify().expect("valid IR");
-            let f = module.get_function(name).expect("fn declared");
+            let f = module.function(name).expect("fn declared");
             assert_eq!(
-                f.count_params(),
+                f.param_count(),
                 2,
                 "a passed receiver ({abi:?}) keeps its LLVM slot"
             );
@@ -445,16 +448,16 @@ mod tests {
     #[test]
     fn param_passthrough_compiles() {
         // fn id(x: i32) : i32 { return x; }
-        let ctx = Context::create();
-        let param_id = axle_hir::ParamId::new(0);
+        let ctx = Context::new();
+        let param_id = ParamId::new(0);
         let param = axle_hir::HirParameter {
             id: param_id,
             name: "x".into(),
             ty: HirType::I32,
-            ownership: axle_common::OwnershipKind::default(),
+            ownership: OwnershipKind::default(),
             span: Span::dummy(),
-            slot_class: axle_hir::SlotClass::default(),
-            abi_attrs: axle_hir::ParamAbiAttrs::default(),
+            slot_class: SlotClass::default(),
+            abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
         };

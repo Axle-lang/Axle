@@ -10,14 +10,14 @@
 use std::collections::HashMap;
 
 use axle_hir::FunctionId;
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval::POS_INF;
 use axle_sema_kernel::relational::{query_diff, DiffKey, MaxBound};
 
-use crate::hir_analyses::relational::interface;
 use crate::hir_analyses::relational::whole_program::keys::{interface_basis, site_key};
 use crate::hir_analyses::relational::whole_program::{in_state_of, Assumed, Round, Unit};
-use crate::hir_analyses::relational::MAX_HOPS;
+use crate::hir_analyses::relational::{interface, MAX_HOPS};
 
 /// Every recorded call site of `callee` across the program, with the
 /// canonical→local key mapping each one provides.

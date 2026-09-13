@@ -1,13 +1,14 @@
 # axle_doc
 
-**Layer L4** — auto-generates the public stdlib API reference from the canonical `.axle` source files. Stand-alone
-binary; not pulled in by any other compiler crate.
+Generates the public stdlib API reference from the canonical `.axle` sources. A
+stand-alone binary, pulled in by no other compiler crate.
 
 ## What it does
 
 Walks a root directory recursively (default: `crates/5-stdlib/axle_stdlib/axle/`), tokenises every `*.axle` file via
-`axle_lexer`, and writes one structured `{slug}.json` per source file under an output directory (default:
-`web/apps/docs/src/content/reference/`) plus an `index.json` listing every module. Each declaration carries the
+`axle_lexer`, and writes one structured `{slug}.json` per source file under an output directory (default: the
+docs site's content reference directory, `apps/docs/src/content/reference/` inside `web/` — generated output, excluded
+by `web/.gitignore`) plus an `index.json` listing every module. Each declaration carries the
 doc-comment block that preceded it, so prose written next to a class / function ships straight into the reference.
 
 The JSON model carries: the module description, each member's plain-text signature, the parsed
@@ -64,8 +65,10 @@ run, so module renames and removals converge.
 - `class` / `trait` / `fn` / `native fn` / `constructor` declaration headers,
 - field declarations inside a class body.
 
-Going through the parser, sema or codegen would force `axle_doc` to drag in the full LLVM toolchain. Keeping it on the
-lexer means it builds in seconds on a clean checkout and runs inside the docs CI job without LLVM installed.
+Going through the parser, sema or codegen would drag in the full LLVM
+toolchain. Staying on the lexer is what lets the docs CI job build and run this
+tool on a clean checkout with no LLVM installed — its whole dependency list is
+`axle_lexer`, `axle_diagnostics` and three crates from outside the workspace.
 
 ## Module-label collapse
 
@@ -96,10 +99,5 @@ tool is invoked by `web/tools/gen-reference.mjs`.
 | Flag               | Default                                  | Meaning                                                           |
 |--------------------|------------------------------------------|------------------------------------------------------------------|
 | `--root`           | `crates/5-stdlib/axle_stdlib/axle`                | Directory scanned recursively for `*.axle` files.                |
-| `--out`            | `web/apps/docs/src/content/reference`    | Where per-module `{slug}.json` and the `index.json` are written. |
+| `--out`            | the site's reference directory (above)   | Where per-module `{slug}.json` and the `index.json` are written. |
 | `-v` / `--verbose` | _off_                                    | Prints one summary line per processed file.                      |
-
-## Dependencies
-
-`axle_lexer`, `axle_diagnostics`, `clap`, `serde`, `serde_json`. Nothing else from the compiler workspace — no parser,
-no sema, no codegen, no LLVM.

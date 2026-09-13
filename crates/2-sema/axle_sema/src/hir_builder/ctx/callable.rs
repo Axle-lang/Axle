@@ -2,8 +2,9 @@
 //! [`CallableResolution`] by cascading through builtins, top-level
 //! user functions, and `use`-aliased imports.
 
+use axle_hir::{builtins, BuiltinId, FunctionId};
+
 use super::lower_ctx::LowerCtx;
-use axle_hir::{BuiltinId, FunctionId};
 
 /// Result of [`LowerCtx::resolve_callable`]. Spelt as a typed enum so the
 /// call-site `match` exhaustiveness check catches a regression that forgets a
@@ -30,7 +31,7 @@ impl LowerCtx {
         // The internal `__`-prefixed spelling first, and only that one: it is
         // reserved (`resolve_identifier_target` rejects a user call naming it),
         // so nothing of the author's can compete for it.
-        if let Some(bid) = axle_hir::builtins::id_for(name) {
+        if let Some(bid) = builtins::id_for(name) {
             return CallableResolution::Builtin(bid);
         }
         // A user's own function outranks a **bare prelude** builtin of the same
@@ -43,7 +44,7 @@ impl LowerCtx {
         if let Some(fid) = self.naming.ids.lookup_function(name) {
             return CallableResolution::Function(fid);
         }
-        if let Some(bid) = axle_hir::builtins::bare_prelude_id_for(name) {
+        if let Some(bid) = builtins::bare_prelude_id_for(name) {
             return CallableResolution::Builtin(bid);
         }
         if let Some(orig) = self.naming.ids.lookup_import(name) {
@@ -57,7 +58,7 @@ impl LowerCtx {
             // (`Console::println` / `print` → the `__print*` family):
             // resolve the bare-imported alias to that builtin so
             // `use std::io::println; println(…)` actually dispatches.
-            if let Some(bid) = axle_hir::builtins::id_for_method(orig) {
+            if let Some(bid) = builtins::id_for_method(orig) {
                 return CallableResolution::Builtin(bid);
             }
             // The alias resolves to nothing free-callable. A stdlib *method*
@@ -112,6 +113,6 @@ impl LowerCtx {
     /// `use std::io::println as p;` names the library's one, so the alias
     /// resolves to it whatever the author also declared.
     fn bare_callable_builtin(&self, name: &str) -> Option<BuiltinId> {
-        axle_hir::builtins::id_for(name).or_else(|| axle_hir::builtins::bare_prelude_id_for(name))
+        builtins::id_for(name).or_else(|| builtins::bare_prelude_id_for(name))
     }
 }

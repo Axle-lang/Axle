@@ -3,13 +3,16 @@
 //! compare that decides whether the loop body runs this iteration. Called
 //! by [`super::for_of_range`]; emits IR only through the guarded builder.
 
+use axle_hir::HirExpr;
+
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Block, Value};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{numeric, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::expect_int;
-use axle_hir::HirExpr;
-use inkwell::values::BasicValueEnum;
 
 /// Step 1 — destructure for-of pattern + RangeBinary iterable.
 /// Sema must only route a RangeBinary to this lowering, so a
@@ -19,6 +22,7 @@ pub(super) fn unpack_range_pattern<'a>(
     iterable: &'a HirExpr,
 ) -> Result<(axle_hir::LocalId, &'a axle_hir::HirRangeBinary), CodegenError> {
     use axle_hir::{HirExprKind, HirForPattern};
+
     let local_id = match pattern {
         HirForPattern::Identifier(id) => *id,
         HirForPattern::Destructure(_) => {
@@ -42,13 +46,15 @@ pub(super) fn unpack_range_pattern<'a>(
 /// flags (inclusivity + signedness) that pick the LLVM predicate.
 /// Grouped so the seven shape parameters travel as one named unit.
 pub(super) struct RangeCompare<'ctx, 'a> {
-    pub(super) i_value: BasicValueEnum<'ctx>,
+    pub(super) i_value: Value<'ctx>,
     pub(super) elem_ty: &'a axle_hir::HirType,
     pub(super) hi_expr: &'a HirExpr,
     pub(super) inclusive: bool,
-    pub(super) body_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    pub(super) exit_bb: inkwell::basic_block::BasicBlock<'ctx>,
-    pub(super) both_bounds_nonneg: bool,
+    pub(super) body_bb: Block<'ctx>,
+    pub(super) exit_bb: Block<'ctx>,
+    /// How the induction and the bound are compared: unsigned only when sema
+    /// proved both bounds non-negative.
+    pub(super) signedness: Signedness,
     /// The sema-stamped bound on this loop's iteration count — the
     /// back-edge `!prof` weight reads it rather than deriving a count
     /// from `hi_expr`.
@@ -60,24 +66,20 @@ pub(super) fn emit_range_compare<'ctx, 'hir, 'a>(
     cmp: RangeCompare<'ctx, 'a>,
 ) -> Result<(), CodegenError> {
     let hi_val = cg.lower_expr(cmp.hi_expr)?;
-    let hi_val = crate::hir_codegen::numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
-    let pred = match (cmp.inclusive, cmp.both_bounds_nonneg) {
-        (true, true) => inkwell::IntPredicate::ULE,
-        (true, false) => inkwell::IntPredicate::SLE,
-        (false, true) => inkwell::IntPredicate::ULT,
-        (false, false) => inkwell::IntPredicate::SLT,
+    let hi_val = numeric::coerce_numeric(cg, hi_val, cmp.elem_ty)?;
+    // The bound's inclusivity is the relation; the signedness is the reading.
+    let rel = if cmp.inclusive {
+        OrderRel::Le
+    } else {
+        OrderRel::Lt
     };
     let cond = cg.ir().int_compare(
-        pred,
-        expect_int(cmp.i_value, "range induction value is an integer")?,
-        expect_int(hi_val, "range upper bound is an integer")?,
+        IntCmp::ordered(rel, cmp.signedness),
+        downcast::expect_int(cmp.i_value, "range induction value is an integer")?,
+        downcast::expect_int(hi_val, "range upper bound is an integer")?,
         labels::LL_LOOP_IND_CMP,
     )?;
     let br = cg.ir().cond_br(cond, cmp.body_bb, cmp.exit_bb)?;
-    branch_weights::attach(
-        cg.context,
-        br,
-        BranchProfile::LoopContinuation(cmp.trip_count),
-    )?;
+    branch_weights::attach(cg.md(), br, BranchProfile::LoopContinuation(cmp.trip_count))?;
     Ok(())
 }

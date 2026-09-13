@@ -16,14 +16,18 @@
 //! n)`), `None` the libc tier (`libc::free(base)`) — the free-side
 //! mirror of `resolve_tier`'s deallocator column.
 
-use super::runtime_call::{RuntimeCall, RuntimeReturn};
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use crate::labels;
 use axle_common::abi::{fn_name, symbol};
 use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_common::IntBits;
 use axle_hir::HirAllocStrategy;
-use inkwell::values::PointerValue;
+
+use axle_codegen_kernel::ir::Pointer;
+
+use super::runtime_call::RuntimeCall;
+use super::ProgramCodegen;
+use crate::abi_resolver::runtime_symbol;
+use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 
 /// The runtime allocator / deallocator symbol pair and header prefix for
 /// one allocation tier. `allocator` / `deallocator` are
@@ -109,22 +113,24 @@ pub(in crate::hir_codegen) fn resolve_tier(
 /// the paired site emitted (CONV-001).
 pub(in crate::hir_codegen) fn emit_buffer_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    base: PointerValue<'ctx>,
+    base: Pointer<'ctx>,
     free_size: Option<u64>,
 ) -> Result<(), CodegenError> {
     match free_size {
         Some(n) => {
-            let sym = cg.abi().resolve_runtime(fn_name::HUGE_FREE)?;
-            let size = cg.context.i64_type().const_int(n, false);
-            RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-                .arg_ptr(base)
-                .arg_int(size)
+            let sym = runtime_symbol(fn_name::HUGE_FREE)?;
+            let size = cg
+                .ir()
+                .const_exact(cg.types().int(IntBits::B64), i128::from(n))?;
+            RuntimeCall::new(cg, sym)
+                .arg(base)
+                .arg(size)
                 .build(labels::LL_HUGE_FREE_CALL)?;
         }
         None => {
-            let sym = cg.abi().resolve_runtime(fn_name::FREE)?;
-            RuntimeCall::new(cg, &sym, RuntimeReturn::Void)
-                .arg_ptr(base)
+            let sym = runtime_symbol(fn_name::FREE)?;
+            RuntimeCall::new(cg, sym)
+                .arg(base)
                 .build(labels::LL_FREE_CALL)?;
         }
     }

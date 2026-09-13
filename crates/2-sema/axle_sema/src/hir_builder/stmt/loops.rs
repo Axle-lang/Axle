@@ -13,20 +13,22 @@
 
 mod for_of_array;
 
-use super::{block, convert_statement, convert_statement_seq};
-use crate::hir_builder::bounds::IntRange;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
 use axle_ast::pattern::ForPattern;
 use axle_ast::statement::Block as AstBlock;
-use axle_ast::{Expression as AstExpression, Statement as AstStatement};
+use axle_ast::{Expression as AstExpression, Mutability, Statement as AstStatement};
 use axle_common::{SimdCapabilities, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirDoWhileStmt, HirExpr, HirForLoopStmt, HirForPattern, HirStmt, HirStmtKind,
-    HirType, HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirExpr, HirExprKind, HirForLoopStmt, HirForPattern, HirLoopMeta,
+    HirStmt, HirStmtKind, HirType, HirWhileStmt,
 };
+
+use super::{block, convert_statement, convert_statement_seq};
+use crate::error::SemanticError;
+use crate::hir_builder::bounds::{place_key_of, IntRange, PlaceKey};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// Reject `@vectorize(width: N)` requests the compilation target
 /// can't satisfy. Falls back to `SimdCapabilities::baseline()` (SSE2
@@ -43,7 +45,7 @@ fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, spa
         .unwrap_or_else(SimdCapabilities::baseline);
     let max = caps.max_f32_lanes();
     if *width > max {
-        ctx.err(crate::error::SemanticError::vectorize_width_unsupported(
+        ctx.err(SemanticError::vectorize_width_unsupported(
             *width, max, span,
         ));
     }
@@ -70,7 +72,7 @@ pub(crate) fn while_stmt(
             condition: cond,
             body: body_hir,
             bounds_prechecks: Vec::new(),
-            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
+            meta: HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -96,7 +98,7 @@ pub(crate) fn do_while(
         HirStmtKind::DoWhile(HirDoWhileStmt {
             body: body_hir,
             condition: cond,
-            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
+            meta: HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -141,7 +143,7 @@ pub(crate) fn for_loop(
             condition: cond_hir,
             update: update_hir,
             body: body_hir,
-            meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
+            meta: HirLoopMeta::from_source_hint(vectorize_hint),
         }),
         span,
     )
@@ -183,7 +185,7 @@ pub(crate) fn for_of(
                 // Default false; populated by
                 // `analysis::loop_shape::run` after the body is final.
                 has_outer_continue: false,
-                meta: axle_hir::HirLoopMeta::from_source_hint(vectorize_hint),
+                meta: HirLoopMeta::from_source_hint(vectorize_hint),
             })
         },
     )
@@ -199,10 +201,10 @@ fn bind_induction_range(
     pat: &axle_hir::HirForPattern,
     iter: &axle_hir::HirExpr,
 ) {
-    let axle_hir::HirForPattern::Identifier(id) = pat else {
+    let HirForPattern::Identifier(id) = pat else {
         return;
     };
-    let axle_hir::HirExprKind::RangeBinary(rb) = &iter.kind else {
+    let HirExprKind::RangeBinary(rb) = &iter.kind else {
         return;
     };
     // `for i in L..arr.length` — a literal, non-negative lower bound and a
@@ -210,25 +212,25 @@ fn bind_induction_range(
     // the symbolic `i < length(arr)`, together the proof that elides the
     // per-iteration bounds guard on `arr[i]`. Only the **exclusive** range
     // is sound: `L..=arr.length` would let `i == length`, one past the end.
-    if let axle_hir::HirExprKind::IntLiteral(lo) = &rb.lo.kind {
-        if let axle_hir::HirExprKind::ArrayLen(recv) = &rb.hi.kind {
+    if let HirExprKind::IntLiteral(lo) = &rb.lo.kind {
+        if let HirExprKind::ArrayLen(recv) = &rb.hi.kind {
             if !rb.inclusive && *lo >= 0 {
-                if let Some(key) = crate::hir_builder::bounds::len_key_of(&recv.receiver) {
-                    ctx.fn_ctx.bounds_scope.bind_local(
-                        *id,
+                if let Some(key) = place_key_of(&recv.receiver) {
+                    let induction = PlaceKey::local(*id);
+                    ctx.fn_ctx.bounds_scope.bind_place(
+                        induction,
                         IntRange {
                             lo: Some(*lo),
                             hi: None,
                         },
                     );
-                    ctx.fn_ctx.bounds_scope.bind_len_bound(*id, key);
+                    ctx.fn_ctx.bounds_scope.bind_len_bound(induction, key);
                 }
             }
             return;
         }
     }
-    let (axle_hir::HirExprKind::IntLiteral(lo), axle_hir::HirExprKind::IntLiteral(hi)) =
-        (&rb.lo.kind, &rb.hi.kind)
+    let (HirExprKind::IntLiteral(lo), HirExprKind::IntLiteral(hi)) = (&rb.lo.kind, &rb.hi.kind)
     else {
         return;
     };
@@ -245,7 +247,7 @@ fn bind_induction_range(
     };
     ctx.fn_ctx
         .bounds_scope
-        .bind_local(*id, IntRange::from_range(*lo, hi_excl));
+        .bind_place(PlaceKey::local(*id), IntRange::from_range(*lo, hi_excl));
 }
 
 /// Shared lowering for `for-of`: build the iterable, peel its
@@ -333,7 +335,7 @@ fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> ax
         Symbol {
             kind: SymbolKind::Local(id),
             ty: elem_ty.clone(),
-            mutability: axle_ast::Mutability::Const,
+            mutability: Mutability::Const,
         },
     );
     id
@@ -341,9 +343,10 @@ fn declare_iter_binding(ctx: &mut LowerCtx, name: &str, elem_ty: &HirType) -> ax
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -375,6 +378,7 @@ mod tests {
     #[test]
     fn for_loop_lowers_update_before_guard_propagation() {
         use axle_ast::expression::BinaryOp;
+
         let mut ctx = LowerCtx::new();
         let depth_before = ctx.fn_ctx.bounds_scope.frame_count();
         // `i < 10` guard, `i + 1` update — the update references the

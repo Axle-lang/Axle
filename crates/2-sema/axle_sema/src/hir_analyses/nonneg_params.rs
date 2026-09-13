@@ -62,17 +62,19 @@
 //! walk stopped one hop short of a further optimisation, never that a seed
 //! already applied is in doubt.
 
-use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::range;
-use crate::hir_analyses::return_summary;
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram,
     HirReturnBound, ParamId,
 };
+
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 use axle_sema_kernel::interval::Interval;
-use std::collections::HashMap;
+
+use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
+use crate::hir_analyses::{range, return_summary};
 
 /// Seed the integer parameters of every fully-visible free function and merge
 /// the resulting internal non-negativity marks into
@@ -383,13 +385,15 @@ fn arg_nonneg_interval(program: &HirProgram, arg: &HirExpr) -> Option<Interval> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
+        ArithOp, HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter,
         HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -595,7 +599,7 @@ fn main() : void {
     Console::println(concoct(50));
 }
 "#;
-        let program = crate::tests::analyze_code(SRC).expect("the chain must lower cleanly");
+        let program = analyze_code(SRC).expect("the chain must lower cleanly");
         // `stir` is trivial, so `inline_trivial` folds it into `brew`: the `%`
         // that reaches codegen is the one in `brew`'s body, two hops from the
         // literal `main` passes. Its dividend is `brew`'s parameter, which no
@@ -620,7 +624,7 @@ fn main() : void {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if self.0.is_none() {
                     if let HirExprKind::ArithBinary(b) = &e.kind {
-                        if matches!(b.op, axle_hir::ArithOp::Mod) {
+                        if matches!(b.op, ArithOp::Mod) {
                             self.0 = Some(b.lhs.id);
                         }
                     }

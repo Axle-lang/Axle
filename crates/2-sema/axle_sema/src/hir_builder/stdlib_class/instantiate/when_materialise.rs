@@ -16,10 +16,12 @@
 //! Codegen is unchanged: the materialised method is an instance method of a
 //! fully-substituted class, indistinguishable from a declared one (CONV-001).
 
-use super::method_clone::{clone_method_for_instance, Instantiation};
-use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use axle_ast::Visibility;
 use axle_hir::{HirTypeDef, MethodId, TypeId};
+
+use super::bounds;
+use super::method_clone::{clone_method_for_instance, Instantiation};
+use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 
 /// One gated method satisfied by this instantiation: its template
 /// `FunctionId` and the source name the materialised clone is keyed under.
@@ -88,7 +90,7 @@ fn collect_satisfied(ctx: &LowerCtx, inst: &Instantiation<'_>) -> Vec<Satisfied>
             let arg = inst.resolved_args.get(param_idx)?;
             bounds
                 .iter()
-                .all(|&b| super::bounds::satisfies(ctx, arg, b))
+                .all(|&b| bounds::satisfies(ctx, arg, b))
                 .then_some(Satisfied {
                     template_fid,
                     short_name,

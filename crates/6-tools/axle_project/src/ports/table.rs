@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use axle_common::target::{Arch, Platform, TargetPredicate};
 
+use crate::layout;
 use crate::manifest::{Manifest, OneOrMany, PortSection, WhenSection};
 
 /// A declared backend: when it applies, and where its code lives.
@@ -150,7 +151,7 @@ impl Port {
         for dir in &self.dirs {
             let candidate = parent
                 .join(dir)
-                .join(format!("{stem}.{}", crate::layout::AXLE_EXT));
+                .join(format!("{stem}.{}", layout::AXLE_EXT));
             if !candidate.is_file() {
                 continue;
             }
@@ -212,7 +213,7 @@ fn predicate_from_section(
 fn parse_axis<T>(
     port: &str,
     axis: &'static str,
-    written: &Option<crate::manifest::OneOrMany>,
+    written: &Option<OneOrMany>,
     parse: fn(&str) -> Option<T>,
     valid: fn() -> Vec<&'static str>,
 ) -> Result<Option<Vec<T>>, PortError> {

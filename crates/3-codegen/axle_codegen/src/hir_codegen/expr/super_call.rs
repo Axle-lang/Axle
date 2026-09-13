@@ -2,13 +2,13 @@
 //! Resolves the base class via the codegen `class_bases` index, then
 //! calls `Base::__ctor(self, args…)`.
 
-use super::args;
-use super::ProgramCodegen;
+use axle_hir::{HirSuperCall, ParamId, TypeId};
+
+use super::{args, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_hir::{HirSuperCall, ParamId};
 
 /// `super(args)` inside a derived-class constructor.
 ///
@@ -31,7 +31,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
             let Some(class_id_raw) = cg.state.bindings.current_class else {
                 return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
             };
-            let class_id = axle_hir::TypeId::new(class_id_raw);
+            let class_id = TypeId::new(class_id_raw);
             let Some(base_id) = read::class::base(cg, class_id) else {
                 return Err(unsupported(msg::SUPER_BASE_MISSING));
             };

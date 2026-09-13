@@ -8,7 +8,8 @@
 //! seed edges the CFG walk ([`crate::hir_analyses::relational::cfg`]) attaches to nodes. Every shape it
 //! cannot turn into a sound `≤` bound contributes nothing — never a wrong edge.
 
-use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind};
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, LogicOp, UnaryOp};
+
 use axle_sema_kernel::relational::{DiffKey, MaxBound};
 
 use crate::hir_analyses::relational::terms::{KeyMap, Place, Rel, Term};
@@ -206,7 +207,7 @@ fn scaled_term(e: &HirExpr) -> Option<(Term, i128)> {
         // `base << s` is `base * 2^s`. A shift at or past the i64 width has no
         // multiplier this domain can name (and is UB-adjacent), so it is refused
         // rather than saturated.
-        HirExprKind::BitBinary(b) if matches!(b.op, axle_hir::BitOp::Shl) => {
+        HirExprKind::BitBinary(b) if matches!(b.op, BitOp::Shl) => {
             let (t, s) = (bare_term(&b.lhs)?, int_lit(&b.rhs)?);
             (0..63).contains(&s).then(|| (t, 1i128 << s))
         }
@@ -288,7 +289,7 @@ pub(super) fn mask_operands(e: &HirExpr) -> Vec<Term> {
     let HirExprKind::BitBinary(b) = &e.kind else {
         return Vec::new();
     };
-    if !matches!(b.op, axle_hir::BitOp::And) {
+    if !matches!(b.op, BitOp::And) {
         return Vec::new();
     }
     [bare_term(&b.lhs), bare_term(&b.rhs)]
@@ -359,18 +360,18 @@ pub(super) fn decompose(cond: &HirExpr, truth: bool, out: &mut Vec<Rel>) {
         }
         HirExprKind::LogicBinary(b) => match (b.op, truth) {
             // `x && y` is true ⟹ both hold; false ⟹ nothing (either may fail).
-            (axle_hir::LogicOp::And, true) => {
+            (LogicOp::And, true) => {
                 decompose(&b.lhs, true, out);
                 decompose(&b.rhs, true, out);
             }
             // `x || y` is false ⟹ both fail; true ⟹ nothing.
-            (axle_hir::LogicOp::Or, false) => {
+            (LogicOp::Or, false) => {
                 decompose(&b.lhs, false, out);
                 decompose(&b.rhs, false, out);
             }
             _ => {}
         },
-        HirExprKind::Unary(u) if matches!(u.op, axle_hir::UnaryOp::LogicalNot) => {
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::LogicalNot) => {
             decompose(&u.operand, !truth, out);
         }
         _ => {}
@@ -442,9 +443,10 @@ pub(super) fn to_edge(keys: &mut KeyMap, r: Rel) -> Option<(DiffKey, MaxBound)> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirCmpBinary, HirNodeId, HirType, LocalId};
+    use axle_hir::{HirCmpBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+
+    use super::*;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -461,11 +463,11 @@ mod tests {
     fn sub(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         node(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            op: axle_hir::ArithOp::Sub,
+            op: ArithOp::Sub,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty: HirType::I64,
-            signedness: axle_hir::ScalarSignedness::Signed,
+            signedness: ScalarSignedness::Signed,
         }))
     }
 
@@ -475,7 +477,7 @@ mod tests {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty: HirType::I64,
-            signedness: axle_hir::ScalarSignedness::Signed,
+            signedness: ScalarSignedness::Signed,
         }))
     }
 
@@ -558,7 +560,7 @@ mod tests {
         let left = cmp(CmpOp::GreaterEq, local(1), node(HirExprKind::IntLiteral(0)));
         let right = cmp(CmpOp::Less, local(1), local(2));
         let and = node(HirExprKind::LogicBinary(axle_hir::HirLogicBinary {
-            op: axle_hir::LogicOp::And,
+            op: LogicOp::And,
             lhs: Box::new(left),
             rhs: Box::new(right),
         }));

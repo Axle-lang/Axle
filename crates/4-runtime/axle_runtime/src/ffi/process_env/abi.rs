@@ -21,6 +21,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use core::ffi::{c_char, CStr};
+use core::{ptr, str};
 
 use super::WriteRefused;
 
@@ -58,7 +59,7 @@ unsafe fn borrow<'a>(text: *const c_char) -> Option<&'a str> {
     }
     // SAFETY: the caller's contract — non-null and NUL-terminated.
     let bytes = unsafe { CStr::from_ptr(text) }.to_bytes();
-    core::str::from_utf8(bytes).ok()
+    str::from_utf8(bytes).ok()
 }
 
 /// Copy `value` into the caller's buffer, answering the byte count written.
@@ -85,7 +86,7 @@ unsafe fn fill(buf: *mut c_char, cap: i64, value: &str) -> i64 {
     // contract, and `bytes.len()` is inside it by the check above. The two
     // regions cannot overlap: `bytes` belongs to a value this crate just
     // allocated.
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), bytes.len()) };
+    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), bytes.len()) };
     i64::try_from(bytes.len()).unwrap_or(ENV_DOES_NOT_FIT)
 }
 
@@ -151,11 +152,12 @@ pub extern "C" fn axle_rt_env_unset(name: *const c_char) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spawn_latch::test_override;
 
     /// Round-trip through the C surface, exactly as the `.axle` side drives it.
     #[test]
     fn test_entry_points_round_trip_a_value_through_the_out_buffer() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         let name = c"AXLE_RT_ENV_ABI_TEST";
         let value = c"traversed";
         assert_eq!(axle_rt_env_set(name.as_ptr(), value.as_ptr()), WRITE_OK);
@@ -179,7 +181,7 @@ mod tests {
     /// as a different, shorter one and would be acted on.
     #[test]
     fn test_get_refuses_a_value_that_does_not_fit_rather_than_cutting_it() {
-        let _single = crate::spawn_latch::test_override::force(false);
+        let _single = test_override::force(false);
         let name = c"AXLE_RT_ENV_ABI_TEST_LONG";
         let value = c"0123456789";
         assert_eq!(axle_rt_env_set(name.as_ptr(), value.as_ptr()), WRITE_OK);
@@ -198,7 +200,7 @@ mod tests {
     #[test]
     fn test_null_arguments_are_refused_rather_than_dereferenced() {
         let mut buf = [0i8; 8];
-        let null = core::ptr::null();
+        let null = ptr::null();
         assert_eq!(
             axle_rt_env_get(null, buf.as_mut_ptr(), buf.len() as i64),
             ENV_UNSET
@@ -212,7 +214,7 @@ mod tests {
     /// side can raise the exception that names it.
     #[test]
     fn test_write_after_a_thread_exists_reports_its_own_code() {
-        let _forced = crate::spawn_latch::test_override::force(true);
+        let _forced = test_override::force(true);
         let name = c"AXLE_RT_ENV_ABI_TEST_LATCHED";
         assert_eq!(
             axle_rt_env_set(name.as_ptr(), c"x".as_ptr()),

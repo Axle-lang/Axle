@@ -9,8 +9,8 @@
 //! enumeration is a stale entry served into a dominator-disjoint block, which
 //! is a miscompile with no diagnostic.
 //!
-//! Keeping the struct in a third file made that pairing a thing to remember.
-//! Here the field and the line that clears it are one `Read` apart.
+//! The struct sits beside those lists so a field and the line that clears it
+//! are one `Read` apart, rather than a pairing kept from memory.
 //!
 //! # Entry / exit invariants
 //!
@@ -22,37 +22,37 @@
 
 use std::collections::HashMap;
 
-use inkwell::basic_block::BasicBlock;
-use inkwell::values::{BasicValueEnum, PointerValue};
+use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
+use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
-/// what mem2reg / GVN do at -O1+. Reset between functions via
+/// what mem2reg / GVN do at -O2+. Reset between functions via
 /// [`Self::reset`]; the per-block sub-caches additionally rotate
 /// when the builder moves to a fresh basic block.
 pub(crate) struct BlockCaches<'ctx> {
     /// Per-basic-block load cache for `Local` reads.
-    pub(crate) local_load_cache: HashMap<u32, BasicValueEnum<'ctx>>,
+    pub(crate) local_load_cache: BlockScoped<HashMap<u32, Value<'ctx>>>,
     /// Per-basic-block heap-pointer cache for indexed reads of
     /// `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` / `ArenaRef<T>`.
-    pub(crate) heap_ptr_cache: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
-    /// `BasicBlock` the block-scoped caches are valid for; a builder move to
+    pub(crate) heap_ptr_cache: BlockScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>,
+    /// The block the block-scoped caches are valid for; a builder move to
     /// another block invalidates them.
-    pub(crate) load_cache_block: Option<BasicBlock<'ctx>>,
+    pub(crate) load_cache_block: Option<Block<'ctx>>,
     /// Function-scoped heap-pointer cache for entries defined in
     /// the function's entry BB (so they dominate every use site).
-    pub(crate) heap_ptr_cache_fn: HashMap<HeapPtrSlot, PointerValue<'ctx>>,
+    pub(crate) heap_ptr_cache_fn: FnScoped<HashMap<HeapPtrSlot, Pointer<'ctx>>>,
     /// Host cache size, emitted once in the entry block — `mem::prefetch`.
-    pub(crate) llc_bytes: Option<inkwell::values::IntValue<'ctx>>,
+    pub(crate) llc_bytes: FnScoped<Option<Int<'ctx>>>,
     /// Per-basic-block GEP CSE cache.
-    pub(crate) gep_cache: HashMap<GepCacheKey, PointerValue<'ctx>>,
+    pub(crate) gep_cache: BlockScoped<HashMap<GepCacheKey, Pointer<'ctx>>>,
     /// Per-basic-block GEP store-forwarding cache.
     ///
-    /// The key is the SSA identity of the GEP pointer
-    /// (`gep.as_value_ref() as u64`). This is sound because no cached
-    /// instruction is erased before the cache is invalidated: the only
+    /// The key is the SSA identity of the GEP pointer (`gep.ssa_id()`).
+    /// This is sound because no cached instruction is erased before the
+    /// cache is invalidated: the only
     /// `erase_from_basic_block` on this path concerns pending `store`s
     /// (`record_pending_local_store`), never the GEP pointers keyed
     /// here, so a key's backing address is never freed-then-recycled
@@ -60,32 +60,32 @@ pub(crate) struct BlockCaches<'ctx> {
     /// invalidated (block rotation, aliasing calls,
     /// `invalidate_all_gep_values`), so a stale identity cannot survive
     /// into a later block.
-    pub(crate) gep_value_cache: HashMap<u64, BasicValueEnum<'ctx>>,
+    pub(crate) gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>,
     /// Per-basic-block **field**-load CSE (`obj.field` read forwarding),
     /// keyed by the field GEP's SSA identity. Distinct from
     /// `gep_value_cache` on purpose: it holds the value at its **HIR
     /// type** (the field path loads at `map(result_ty)` with no
     /// storage/narrow round-trip), so sharing that storage-typed cache
     /// would read a field back at the wrong width. Read-only (seeded from
-    /// a load, never a store); invalidation régime documented on the
+    /// a load, never a store); invalidation regime documented on the
     /// `cached_field_load` / `seed_field_load` / `invalidate_all_gep_values`
     /// methods (block rotation, aliasing call, `Field`/`Deref` store).
-    pub(crate) field_load_cache: HashMap<u64, BasicValueEnum<'ctx>>,
+    pub(crate) field_load_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>,
     /// Per-basic-block arithmetic CSE.
-    pub(crate) arith_cache: HashMap<ArithCacheKey, BasicValueEnum<'ctx>>,
+    pub(crate) arith_cache: BlockScoped<HashMap<ArithCacheKey, Value<'ctx>>>,
     /// Per-basic-block CSE for *single-operand* casts
     /// (`sext` / `zext` / `trunc`). A pure cast of the same SSA
     /// source to the same destination width always produces the
     /// same SSA result; without this cache the GEP-index widening
     /// emits two `sext i32 %i to i64` for `arr[i] + brr[i]` because
     /// the two GEPs lower independently.
-    pub(crate) cast_cache: HashMap<CastCacheKey, BasicValueEnum<'ctx>>,
+    pub(crate) cast_cache: BlockScoped<HashMap<CastCacheKey, Value<'ctx>>>,
     /// `LocalId.0` → its most recent `store` instruction. A new
     /// store to the same slot erases this one when no intercalated
     /// real load / alias-leaking call / block transition has
     /// invalidated the entry — the prior store was consumed only by
     /// the `local_load_cache` store-forward, not by any LLVM load.
-    pub(crate) pending_local_stores: HashMap<u32, inkwell::values::InstructionValue<'ctx>>,
+    pub(crate) pending_local_stores: BlockScoped<HashMap<u32, Instruction<'ctx>>>,
     /// Per-basic-block cache for `expr::args::array_arg_pointer`'s
     /// non-lvalue spill: the entry alloca backing a computed (not
     /// `Local` / `Param`) static-array argument, keyed by the
@@ -101,7 +101,7 @@ pub(crate) struct BlockCaches<'ctx> {
     /// as long as the cache entry itself does; block rotation and an
     /// alias-leaking call still flush it defensively, same as
     /// `gep_value_cache`.
-    pub(crate) array_arg_spill_cache: HashMap<axle_hir::HirNodeId, PointerValue<'ctx>>,
+    pub(crate) array_arg_spill_cache: BlockScoped<HashMap<axle_hir::HirNodeId, Pointer<'ctx>>>,
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {
@@ -117,18 +117,47 @@ impl<'ctx> Default for BlockCaches<'ctx> {
         /// `HashMap` grow + rehash (see the doc above).
         const CACHE_PRESIZE_BUCKETS: usize = 64;
         Self {
-            local_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            heap_ptr_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            heap_ptr_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             load_cache_block: None,
-            heap_ptr_cache_fn: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            llc_bytes: None,
-            gep_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            gep_value_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            field_load_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            arith_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            cast_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            pending_local_stores: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
-            array_arg_spill_cache: HashMap::with_capacity(CACHE_PRESIZE_BUCKETS),
+            heap_ptr_cache_fn: FnScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            llc_bytes: FnScoped(None),
+            gep_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            gep_value_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            field_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            arith_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            cast_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            pending_local_stores: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            array_arg_spill_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
         }
+    }
+}
+
+impl<'ctx> BlockCaches<'ctx> {
+    /// Every cache, registered with the scope its field declares.
+    ///
+    /// The one list of caches, next to the declarations rather than at the
+    /// invalidation points: a field wrapped `BlockScoped` says where its
+    /// entries die, and this hands the set the wrapper rather than re-deciding.
+    /// It is **testable** — `ScopedCacheSet::live_entries` counts what is held,
+    /// so a cache missing below is a cache still full after an invalidation.
+    ///
+    /// `load_cache_block` is not here on purpose: it is not a cache but the
+    /// block the block-scoped ones are valid *for*, and rotation sets it
+    /// rather than clearing it.
+    pub(crate) fn scoped(&mut self) -> ScopedCacheSet<'_> {
+        let mut set = ScopedCacheSet::new();
+        set.add(&mut self.local_load_cache)
+            .add(&mut self.heap_ptr_cache)
+            .add(&mut self.gep_cache)
+            .add(&mut self.gep_value_cache)
+            .add(&mut self.field_load_cache)
+            .add(&mut self.arith_cache)
+            .add(&mut self.cast_cache)
+            .add(&mut self.pending_local_stores)
+            .add(&mut self.array_arg_spill_cache)
+            .add(&mut self.heap_ptr_cache_fn)
+            .add(&mut self.llc_bytes);
+        set
     }
 }

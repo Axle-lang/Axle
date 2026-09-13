@@ -71,11 +71,12 @@ impl Default for Condvar {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Mutex;
-    use super::*;
     use std::sync::Arc;
     use std::thread::{self, JoinHandle};
     use std::time::Instant;
+
+    use super::super::Mutex;
+    use super::*;
 
     /// How long a released waiter is given before the test calls it stranded.
     /// Generous: the assertion is that the notify arrives at all, not when.

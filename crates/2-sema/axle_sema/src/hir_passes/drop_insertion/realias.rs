@@ -20,12 +20,13 @@
 //! which block a release is owed at, and which of the two mechanisms that can
 //! free a superseded buffer stands down.
 
-use super::collectors::AssignPairs;
-use super::release::{Backed, Withheld};
-use super::{ScopeSerial, Walker};
 use axle_diagnostics::Span;
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirStmt, LocalId};
+
+use super::collectors::AssignPairs;
+use super::release::{Backed, Withheld};
+use super::{ScopeSerial, Walker};
 
 impl Walker<'_> {
     /// Move the name a reassignment rebinds onto the backing it now reaches,
@@ -240,20 +241,22 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirExpr, HirExprKind, HirLValue, HirNodeId, HirType, LocalId};
+
+    use axle_sema_kernel::ownership::Origin;
+
     use super::super::release::{Backed, ReleasePlan};
     use super::super::test_support::{local_operand, with_walker};
     use super::super::{CleanupScope, Walker};
     use super::ScopeSerial;
-    use axle_diagnostics::Span;
-    use axle_hir::{HirExpr, HirExprKind, HirLValue, LocalId};
-    use axle_sema_kernel::ownership::Origin;
 
     /// A reassignment `a = c`, the shape `defuse_realiased_assigns` is handed.
     fn assign(target: u32, src: u32) -> HirExpr {
         HirExpr::new(
-            axle_hir::HirNodeId::new(200 + target),
+            HirNodeId::new(200 + target),
             Span::new(0, 1),
-            axle_hir::HirType::Unit,
+            HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
                 target: HirLValue::Local(LocalId::new(target)),
                 value: Box::new(local_operand(src)),

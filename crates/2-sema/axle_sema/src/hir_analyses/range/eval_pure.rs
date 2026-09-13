@@ -16,12 +16,14 @@
 //! the *math* value is not over-approximating the *concrete* one, because Axle
 //! integers wrap.
 
-use crate::hir_analyses::range::env::{env_get, Env};
-use crate::hir_analyses::range::RangeCtx;
 use axle_hir::{CastKind, HirExpr, HirExprKind};
+
 use axle_hir_facts::int::transfers;
 use axle_hir_facts::int::ty_range::int_type_range;
 use axle_sema_kernel::interval::Interval;
+
+use crate::hir_analyses::range::env::{env_get, Env};
+use crate::hir_analyses::range::RangeCtx;
 
 /// The abstract interval of `expr` under `env`, without applying any embedded
 /// write. Unmodelled shapes and a non-widening cast fall to ⊤.
@@ -43,15 +45,17 @@ pub(crate) fn eval_pure(ctx: &RangeCtx, env: &Env, expr: &HirExpr) -> Interval {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        ArithOp, HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
+    };
+
     use super::*;
     use crate::hir_analyses::range::env::Env;
     use crate::hir_analyses::range::RangeCtx;
-    use axle_diagnostics::Span;
-    use axle_hir::ArithOp;
-    use axle_hir::{
-        HirArithBinary, HirCastExpr, HirExprKind, HirNodeId, HirType, LocalId, ScalarSignedness,
-    };
-    use std::collections::HashSet;
 
     fn ctx() -> RangeCtx {
         RangeCtx::for_test(Default::default())
@@ -322,7 +326,7 @@ mod tests {
     /// than a wrong bound.
     #[test]
     fn test_eval_pure_param_is_top() {
-        let p = node(HirExprKind::Param(axle_hir::ParamId::new(0)));
+        let p = node(HirExprKind::Param(ParamId::new(0)));
         assert_eq!(eval_pure(&ctx(), &Env::new(), &p), Interval::top());
     }
 

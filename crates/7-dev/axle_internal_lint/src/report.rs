@@ -49,6 +49,18 @@ pub enum Rule {
     PanickingDowncast,
     /// A production item written below the inline test module.
     TestModuleIsLast,
+    /// A two-way branch emitted by hand instead of through a kernel region.
+    RawCondBrOutsideRegion,
+    /// An address space named in codegen instead of asked of the kernel.
+    AddressSpaceOutsideKernel,
+    /// A raw LLVM handle or `llvm_sys` call reached from codegen.
+    RawLlvmHandleInCodegen,
+    /// A synthesised helper function declared outside the kernel region.
+    SynthFnOutsideRegion,
+    /// A codegen folder names inkwell more times than its ceiling allows.
+    InkwellDoesNotGrow,
+    /// An IR op emitted on inkwell's builder instead of the kernel's.
+    RawBuilderInCodegen,
 }
 
 impl Rule {
@@ -70,11 +82,21 @@ impl Rule {
             Rule::EmitStateMirror => "emit-state-mirror",
             Rule::PanickingDowncast => "panicking-downcast",
             Rule::TestModuleIsLast => "test-module-is-last",
+            Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
+            Rule::AddressSpaceOutsideKernel => "address-space-outside-kernel",
+            Rule::RawLlvmHandleInCodegen => "raw-llvm-handle-in-codegen",
+            Rule::SynthFnOutsideRegion => "synth-fn-outside-region",
+            Rule::InkwellDoesNotGrow => "inkwell-does-not-grow",
+            Rule::RawBuilderInCodegen => "raw-builder-in-codegen",
         }
     }
 
     /// The convention the rule enforces, printed beside every finding so the
     /// reader can go read the rule rather than guess it from the message.
+    ///
+    /// A rule that holds no single CONV names its discipline instead — the
+    /// reader still needs somewhere to go, and a `CONV-XXX` chosen for the
+    /// shape of the field would send them to a rule that does not say this.
     pub fn conv(self) -> &'static str {
         match self {
             Rule::NoUnwrap => "CONV-021",
@@ -92,6 +114,12 @@ impl Rule {
             Rule::EmitStateMirror => "CONV-004",
             Rule::PanickingDowncast => "CONV-023",
             Rule::TestModuleIsLast => "CONV-017",
+            Rule::RawCondBrOutsideRegion => "kernel regions",
+            Rule::AddressSpaceOutsideKernel => "kernel doors",
+            Rule::RawLlvmHandleInCodegen => "kernel doors",
+            Rule::SynthFnOutsideRegion => "kernel regions",
+            Rule::InkwellDoesNotGrow => "kernel doors",
+            Rule::RawBuilderInCodegen => "kernel doors",
         }
     }
 
@@ -113,6 +141,12 @@ impl Rule {
         Rule::EmitStateMirror,
         Rule::PanickingDowncast,
         Rule::TestModuleIsLast,
+        Rule::RawCondBrOutsideRegion,
+        Rule::AddressSpaceOutsideKernel,
+        Rule::RawLlvmHandleInCodegen,
+        Rule::SynthFnOutsideRegion,
+        Rule::InkwellDoesNotGrow,
+        Rule::RawBuilderInCodegen,
     ];
 }
 

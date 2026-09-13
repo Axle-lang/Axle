@@ -102,12 +102,13 @@
 
 mod sig;
 
-use crate::hir_analyses::bounds_dom::sig::{
-    clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
-};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
     HirBlock, HirElse, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+};
+
+use crate::hir_analyses::bounds_dom::sig::{
+    clear_all, drop_proofs_reading, note_index, target_invalidates, Domset,
 };
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every dominated
@@ -367,14 +368,15 @@ impl DomElision {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr, HirCmpBinary,
-        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl,
-        HirWhileStmt, LocalId, ScalarSignedness, TypeId,
+        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId, HirType,
+        HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ScalarSignedness, TypeId,
     };
+
+    use super::*;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -451,7 +453,7 @@ mod tests {
             HirExprKind::Index(HirIndexExpr {
                 receiver: Box::new(recv),
                 idx: Box::new(idx),
-                idx_signedness: axle_hir::IndexSignedness::default(),
+                idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source,
             }),
@@ -468,7 +470,7 @@ mod tests {
                 target: HirLValue::Index {
                     receiver: Box::new(recv),
                     idx: Box::new(idx),
-                    idx_signedness: axle_hir::IndexSignedness::default(),
+                    idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
                     len_source,
                 },
@@ -957,7 +959,7 @@ mod tests {
                 condition: node(HirType::Bool, HirExprKind::BoolLiteral(true)),
                 body: block(vec![expr_stmt(index(a(), i()))]),
                 bounds_prechecks: Vec::new(),
-                meta: axle_hir::HirLoopMeta::default(),
+                meta: HirLoopMeta::default(),
             })),
         ]);
         run_on_block(&mut b);

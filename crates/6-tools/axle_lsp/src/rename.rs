@@ -15,13 +15,19 @@
 //! analysis with no edit of its own. Stdlib symbols and imports are refused —
 //! they live outside the user's source, which this pass can't rewrite safely.
 
+use std::collections::HashMap;
+
+use tower_lsp::jsonrpc::{Error, ErrorCode};
+use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
+
+use axle_diagnostics::Span;
+use axle_hir::{naming, HirProgram};
+
+use crate::analysis::Analysis;
 use crate::conversions::{position_to_offset, to_tower_range};
 use crate::document::Document;
 use crate::references::{classify_cursor, collect_reference_spans, RefTarget};
-use axle_hir::HirProgram;
-use std::collections::HashMap;
-use tower_lsp::jsonrpc::{Error, ErrorCode};
-use tower_lsp::lsp_types::{Position, PrepareRenameResponse, TextEdit, Url, WorkspaceEdit};
+use crate::{conversions, type_refs};
 
 /// `textDocument/prepareRename` — return the current identifier's
 /// range iff it's renameable.
@@ -35,7 +41,7 @@ pub fn prepare(doc: &Document, position: Position) -> Option<PrepareRenameRespon
     // A type identifier is recognised by name when it carries no HIR node of
     // its own (a `: T` annotation, a `class T` head, the `T` in `new T()`).
     resolve_target(analysis, report.source_id, offset, &placeholder)?;
-    let span = axle_diagnostics::Span::with_source(report.source_id, start, end);
+    let span = Span::with_source(report.source_id, start, end);
     let range = to_tower_range(report.source_map.span_to_lsp_range(span)?);
     Some(PrepareRenameResponse::RangeWithPlaceholder { range, placeholder })
 }
@@ -45,7 +51,7 @@ pub fn prepare(doc: &Document, position: Position) -> Option<PrepareRenameRespon
 /// `word`. Shared by [`prepare`] and [`rename`] so both agree on what's
 /// renameable.
 fn resolve_target(
-    analysis: &crate::analysis::Analysis,
+    analysis: &Analysis,
     source_id: axle_diagnostics::SourceId,
     offset: u32,
     word: &str,
@@ -54,7 +60,7 @@ fn resolve_target(
         .span_index
         .smallest_enclosing(source_id, offset)
         .and_then(|node| classify_cursor(&analysis.hir, node))
-        .or_else(|| crate::type_refs::type_by_name(&analysis.hir, word).map(RefTarget::Type))
+        .or_else(|| type_refs::type_by_name(&analysis.hir, word).map(RefTarget::Type))
 }
 
 /// `textDocument/rename`. Returns either the workspace edit or a
@@ -111,7 +117,7 @@ pub fn rename(
         else {
             continue;
         };
-        let edit_uri = crate::conversions::uri_for_source(&report.source_map, span.source())
+        let edit_uri = conversions::uri_for_source(&report.source_map, span.source())
             .unwrap_or_else(|| uri.clone());
         changes.entry(edit_uri).or_default().push(TextEdit {
             range,
@@ -190,7 +196,7 @@ fn refuse_if_synthetic(hir: &HirProgram, target: RefTarget) -> Result<(), Error>
     let Some(f) = f else {
         return Err(invalid_params("Symbol declaration not found"));
     };
-    if axle_hir::naming::is_synthetic_function(&f.name) {
+    if naming::is_synthetic_function(&f.name) {
         return Err(invalid_params(
             "Cannot rename compiler-synthesised functions (constructors / destructors).",
         ));

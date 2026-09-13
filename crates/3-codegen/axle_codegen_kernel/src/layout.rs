@@ -11,7 +11,9 @@
 //! stays reusable and testable apart from Axle's semantics.
 
 use inkwell::targets::TargetData;
-use inkwell::types::{AnyType, StructType};
+
+use crate::builder::sealed::Wraps;
+use crate::builder::{Repr, StructRepr};
 
 /// ABI layout oracle for one target datalayout. Construct it from a
 /// module's datalayout string (`module.get_data_layout()`), then query
@@ -32,21 +34,21 @@ impl AbiLayout {
     /// gives an allocation of this type. Always a lower bound on the
     /// real alignment of a pointer the allocators hand back, so it is a
     /// sound operand for an `align N` on a load/store/memcpy.
-    pub fn abi_alignment<'ctx, T: AnyType<'ctx>>(&self, ty: &T) -> u32 {
-        self.target_data.get_abi_alignment(ty)
+    pub fn abi_alignment<'ctx>(&self, ty: impl Into<Repr<'ctx>>) -> u32 {
+        self.target_data.get_abi_alignment(&ty.into().llvm())
     }
 
     /// ABI-padded byte size of `ty` — the number of bytes an allocation
     /// of this type occupies (matching what the allocators reserve), so
     /// it is a sound operand for a `dereferenceable(N)` on a pointer to
     /// a fully-allocated value of this type.
-    pub fn abi_size<'ctx, T: AnyType<'ctx>>(&self, ty: &T) -> u64 {
-        self.target_data.get_abi_size(ty)
+    pub fn abi_size<'ctx>(&self, ty: impl Into<Repr<'ctx>>) -> u64 {
+        self.target_data.get_abi_size(&ty.into().llvm())
     }
 
     /// Byte offset of struct element `idx` within `st`, or `None` when
     /// `idx` is out of range for the struct.
-    pub fn offset_of_element(&self, st: &StructType<'_>, idx: u32) -> Option<u64> {
-        self.target_data.offset_of_element(st, idx)
+    pub fn offset_of_element(&self, st: StructRepr<'_>, idx: u32) -> Option<u64> {
+        self.target_data.offset_of_element(&st.llvm(), idx)
     }
 }

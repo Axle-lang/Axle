@@ -6,17 +6,19 @@
 //! type (tag width, default `i32`) and each variant's **discriminant** (the
 //! runtime tag) — explicit (`Red = 5`) or auto-incremented (`prev + 1`).
 
+use std::collections::{HashMap, HashSet};
+
+use axle_ast::declaration::{EnumDecl, EnumVariant};
+use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
+use axle_common::lang::next_enum_discriminant;
+use axle_diagnostics::Span;
+use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{LowerCtx, MethodEntry};
 use crate::hir_builder::int_eval::limits;
 use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
-use axle_ast::declaration::EnumDecl;
-use axle_ast::expression::{BinaryOp, Expression, ExpressionKind, UnaryOp};
-use axle_common::lang::next_enum_discriminant;
-use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirEnumVariant, HirType, HirTypeDef, MethodId, TypeId};
-use std::collections::{HashMap, HashSet};
 
 /// Backing type when no `: T` annotation is present.
 const DEFAULT_BACKING: HirType = HirType::I32;
@@ -185,7 +187,7 @@ fn resolve_backing(ctx: &mut LowerCtx, decl: &EnumDecl, span: Span) -> HirType {
 fn resolve_discriminant(
     ctx: &mut LowerCtx,
     decl: &EnumDecl,
-    variant: &axle_ast::declaration::EnumVariant,
+    variant: &EnumVariant,
     auto: i128,
 ) -> i128 {
     match &variant.discriminant {
@@ -260,8 +262,10 @@ fn apply_bin(op: &BinaryOp, l: i128, r: i128) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use crate::error::ErrorCode;
     use axle_hir::{HirType, HirTypeDef};
+
+    use crate::error::{ErrorCode, SemanticError};
+    use crate::tests::analyze_code;
 
     /// Find the lowered `HirTypeDef::Enum` named `name`.
     fn enum_def<'a>(hir: &'a axle_hir::HirProgram, name: &str) -> &'a HirTypeDef {
@@ -281,7 +285,7 @@ mod tests {
         }
     }
 
-    fn codes(errs: &[crate::error::SemanticError]) -> Vec<ErrorCode> {
+    fn codes(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()
     }
 
@@ -289,7 +293,7 @@ mod tests {
     #[test]
     fn test_enum_no_backing_annotation_defaults_to_i32() {
         let src = "enum Color { Red, Green, Blue }\n";
-        let hir = crate::tests::analyze_code(src).expect("plain enum compiles");
+        let hir = analyze_code(src).expect("plain enum compiles");
         let def = enum_def(&hir, "Color");
         match def {
             HirTypeDef::Enum { backing, .. } => assert_eq!(*backing, HirType::I32),
@@ -301,7 +305,7 @@ mod tests {
     #[test]
     fn test_enum_explicit_backing_type_is_stamped() {
         let src = "enum Color : i8 { Red, Green, Blue }\n";
-        let hir = crate::tests::analyze_code(src).expect("i8-backed enum compiles");
+        let hir = analyze_code(src).expect("i8-backed enum compiles");
         let def = enum_def(&hir, "Color");
         match def {
             HirTypeDef::Enum { backing, .. } => assert_eq!(*backing, HirType::I8),
@@ -316,7 +320,7 @@ mod tests {
     #[test]
     fn test_enum_auto_increment_follows_explicit_seed() {
         let src = "enum Level : i32 { Lo = 5, Mid, Hi }\n";
-        let hir = crate::tests::analyze_code(src).expect("seeded auto-increment enum compiles");
+        let hir = analyze_code(src).expect("seeded auto-increment enum compiles");
         let vs = variants(enum_def(&hir, "Level"));
         let discs: Vec<(String, i64)> = vs
             .iter()
@@ -337,7 +341,7 @@ mod tests {
     #[test]
     fn test_enum_const_folded_discriminant_expression() {
         let src = "enum Flags : i32 { A = 1 << 4, B }\n";
-        let hir = crate::tests::analyze_code(src).expect("const-folded discriminant compiles");
+        let hir = analyze_code(src).expect("const-folded discriminant compiles");
         let vs = variants(enum_def(&hir, "Flags"));
         assert_eq!(vs[0].discriminant, 16);
         // `B` auto-increments off the folded value.
@@ -349,7 +353,7 @@ mod tests {
     #[test]
     fn test_enum_duplicate_variant_name_reports_e0003() {
         let src = "enum Color { Red, Red }\n";
-        let errs = crate::tests::analyze_code(src).expect_err("duplicate variant must be rejected");
+        let errs = analyze_code(src).expect_err("duplicate variant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0003),
             "expected E0003 in {errs:?}"
@@ -362,8 +366,7 @@ mod tests {
     #[test]
     fn test_enum_duplicate_discriminant_reports_e0001() {
         let src = "enum Color { Red = 1, Green = 1 }\n";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("duplicate discriminant must be rejected");
+        let errs = analyze_code(src).expect_err("duplicate discriminant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
             "expected E0001 in {errs:?}"
@@ -375,8 +378,7 @@ mod tests {
     #[test]
     fn test_enum_discriminant_out_of_range_for_backing_reports_e0001() {
         let src = "enum Small : i8 { Over = 200 }\n";
-        let errs = crate::tests::analyze_code(src)
-            .expect_err("out-of-range discriminant must be rejected");
+        let errs = analyze_code(src).expect_err("out-of-range discriminant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
             "expected E0001 in {errs:?}"
@@ -389,8 +391,7 @@ mod tests {
     #[test]
     fn test_enum_non_integer_backing_reports_e0001_and_falls_back_to_i32() {
         let src = "enum Color : string { Red, Green }\n";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("non-integer backing must be rejected");
+        let errs = analyze_code(src).expect_err("non-integer backing must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
             "expected E0001 in {errs:?}"
@@ -406,8 +407,7 @@ mod tests {
 fn compute() : i32 { return 7; }\n\
 enum Color { Red = compute(), Green }\n\
 ";
-        let errs =
-            crate::tests::analyze_code(src).expect_err("non-const discriminant must be rejected");
+        let errs = analyze_code(src).expect_err("non-const discriminant must be rejected");
         assert!(
             codes(&errs).contains(&ErrorCode::E0001),
             "expected E0001 in {errs:?}"
@@ -420,7 +420,7 @@ enum Color { Red = compute(), Green }\n\
     #[test]
     fn test_enum_scalar_payload_variant_is_silent() {
         let src = "enum Shape { Circle(i32), Square(i32) }\n";
-        let hir = crate::tests::analyze_code(src);
+        let hir = analyze_code(src);
         assert!(
             hir.is_ok(),
             "scalar payload enum must compile, got {:?}",

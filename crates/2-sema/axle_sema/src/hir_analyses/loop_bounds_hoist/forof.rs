@@ -1,12 +1,13 @@
 //! The `for (i of L..n)` hoister — recognises the range shape, then hands
 //! off to the shared body scan / commit.
 
+use axle_hir::decision::Blocker;
+use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
+
 use super::bound_invariance::bound_is_invariant;
 use super::keys::nonneg_literal;
 use super::scan::{commit_hoist, scan_body};
 use super::verdict::loop_declined;
-use axle_hir::decision::Blocker;
-use axle_hir::{HirExprKind, HirForOfStmt, HirForPattern, LocalId, NodeIdAllocator};
 
 /// Try to hoist the per-iteration `arr[i]` guards of a `for (i of L..n)`
 /// loop into a single preheader precheck. A no-op unless the range shape,
@@ -71,11 +72,13 @@ fn hoistable_shape(fo: &HirForOfStmt) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirNodeId, HirRangeBinary, HirType,
+        CastKind, HirBlock, HirBoundsPrecheck, HirExpr, HirLoopMeta, HirNodeId, HirRangeBinary,
+        HirType,
     };
+
+    use super::*;
 
     fn int(v: i128) -> HirExpr {
         HirExpr::new(
@@ -103,7 +106,7 @@ mod tests {
             HirExprKind::Cast(axle_hir::HirCastExpr {
                 expr: Box::new(inner),
                 to: HirType::I64,
-                kind: axle_hir::CastKind::IntWidening,
+                kind: CastKind::IntWidening,
                 signedness: Default::default(),
                 narrowing_fit: Default::default(),
             }),

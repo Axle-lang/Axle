@@ -27,13 +27,22 @@
 // `malloc`'d rather than handed back as a `std::string` because a `std::string`
 // freed on the Rust side is a heap mismatch, and the two heaps are already the
 // subject of enough of this project's link line.
+//
+// The manifest merger at the bottom of this file is LLVM's own
+// built-without-libxml2 configuration, supplied here so the compiler links no
+// libxml2 at all — see the comment above it.
 
 #include "lld/Common/Driver.h"
+#include "llvm/Support/Error.h"
+#include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/WindowsManifest/WindowsManifestMerger.h"
 
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 LLD_HAS_DRIVER(coff)
@@ -95,3 +104,45 @@ int axle_lld_link_coff(int argc, const char *const *argv, char **report_out,
 void axle_lld_free_report(char *report) { std::free(report); }
 
 } // extern "C"
+
+// The Windows manifest merger, as LLVM defines it when built without libxml2.
+//
+// `lldCOFF` names five symbols of `llvm::windows_manifest` — the machinery
+// behind `lld-link /manifestinput`, which merges `.manifest` XML documents. The
+// LLVM Windows release implements them against libxml2 and ships no libxml2, so
+// linking that implementation would make every build of the compiler find and
+// install one. The compiler never asks for a manifest: the `lld-link` command
+// line in `axle_codegen::binary::linker::argv` passes no `/manifest` or
+// `/manifestinput`. So the merger is defined here the way LLVM's own
+// `WindowsManifestMerger.cpp` defines it when libxml2 is off: `isAvailable()`
+// answers `false`, which is what LLD reads before it would merge anything, and
+// `merge` refuses.
+//
+// These definitions resolve LLD's references before the linker reaches
+// `LLVMWindowsManifest.lib`, so that archive's member — the one naming sixteen
+// `xml*` symbols — is never pulled. `merge` answers a plain string error
+// rather than a `WindowsManifestError`: that type is defined in the same
+// member, and naming it would pull the member back in.
+namespace llvm {
+namespace windows_manifest {
+
+bool isAvailable() { return false; }
+
+class WindowsManifestMerger::WindowsManifestMergerImpl {};
+
+WindowsManifestMerger::WindowsManifestMerger() = default;
+
+WindowsManifestMerger::~WindowsManifestMerger() = default;
+
+Error WindowsManifestMerger::merge(MemoryBufferRef) {
+  return createStringError(
+      std::make_error_code(std::errc::not_supported),
+      "manifest merging is not linked into the Axle compiler");
+}
+
+std::unique_ptr<MemoryBuffer> WindowsManifestMerger::getMergedManifest() {
+  return nullptr;
+}
+
+} // namespace windows_manifest
+} // namespace llvm

@@ -46,6 +46,7 @@ use axle_hir::{
 };
 
 use super::alias::{peel_local, AliasMap};
+use super::recognise;
 
 /// Peel the single fill/copy idiom statement out of a multi-statement
 /// loop body, returning `(bulk_op, residual_body)` when every other
@@ -75,9 +76,9 @@ pub(super) fn try_peel(
         let HirExprKind::Assign(assign) = &e.kind else {
             continue;
         };
-        let Some(bulk) = super::recognise::recognise_assign(
-            induction, range, assign, stmt.span, aliases, buf_counts,
-        ) else {
+        let Some(bulk) =
+            recognise::recognise_assign(induction, range, assign, stmt.span, aliases, buf_counts)
+        else {
             continue;
         };
         if found.is_some() {
@@ -168,13 +169,14 @@ fn is_fission_safe_expr(expr: &HirExpr, touched: &HashSet<LocalId>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirArithBinary, HirAssignExpr, HirIndexExpr, HirNodeId, HirType, HirVariableDecl,
-        IndexSignedness, ScalarSignedness,
+        ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirIndexExpr,
+        HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -224,8 +226,8 @@ mod tests {
                         )),
                         idx: Box::new(local(idx_id, HirType::I64)),
                         idx_signedness: IndexSignedness::default(),
-                        check: axle_hir::BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        check: BoundsCheckPolicy::default(),
+                        len_source: HirLenSource::Unknown,
                     },
                     value: Box::new(value),
                 }),
@@ -333,8 +335,8 @@ mod tests {
                             )),
                             idx: Box::new(local(1, HirType::I64)),
                             idx_signedness: IndexSignedness::default(),
-                            check: axle_hir::BoundsCheckPolicy::default(),
-                            len_source: axle_hir::HirLenSource::Unknown,
+                            check: BoundsCheckPolicy::default(),
+                            len_source: HirLenSource::Unknown,
                         }),
                     )),
                 }),
@@ -399,8 +401,8 @@ mod tests {
                 receiver: Box::new(local(0, HirType::HeapOwned(Box::new(HirType::I32)))),
                 idx: Box::new(idx_plus_one),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
         );
         let shift = fill_stmt(0, 1, src_load);
@@ -464,7 +466,7 @@ mod tests {
                         value: Box::new(int_lit(0)),
                         count: Box::new(int_lit(4)),
                         uninit_ok: false,
-                        strategy: axle_hir::HirAllocStrategy::default(),
+                        strategy: HirAllocStrategy::default(),
                         fill_byte: None,
                         headered: false,
                     },

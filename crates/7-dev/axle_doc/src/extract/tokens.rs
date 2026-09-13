@@ -3,6 +3,8 @@
 //! through `parse_*` methods; they only consume tokens directly to
 //! return a string slice (or skip silently).
 
+use std::mem;
+
 use axle_lexer::Token;
 
 use super::{Field, Visibility, Walker};
@@ -145,7 +147,7 @@ impl<'a> Walker<'a> {
         // (no-op when `///` lines are already pending).
         self.seed_block_doc(field_start);
         Some(Field {
-            doc: std::mem::take(&mut self.pending_doc),
+            doc: mem::take(&mut self.pending_doc),
             visibility,
             name,
             ty,

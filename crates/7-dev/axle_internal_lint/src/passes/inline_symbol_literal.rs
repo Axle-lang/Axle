@@ -33,7 +33,10 @@
 //! literal sits in argument position, which is the structural form of the
 //! `[(,]` prefix the text pattern used to carry.
 
-use syn::visit::Visit;
+use syn::punctuated::Punctuated;
+use syn::token::Comma;
+use syn::visit::{self, Visit};
+use syn::{Expr, Lit};
 
 use super::scope::{ABI_WRITERS, CODEGEN_AND_KERNEL};
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
@@ -123,18 +126,18 @@ struct Walk {
 impl Walk {
     /// The label half: a literal handed straight to a call is a spelling the
     /// vocabulary never saw. One bound to a `const` is the fix, not the fault.
-    fn note_arguments(&mut self, args: &syn::punctuated::Punctuated<syn::Expr, syn::token::Comma>) {
+    fn note_arguments(&mut self, args: &Punctuated<syn::Expr, Comma>) {
         if !self.labels {
             return;
         }
         for arg in args {
             // Through a borrow, because a label is routinely passed as `&name`.
             let inner = match arg {
-                syn::Expr::Reference(r) => &*r.expr,
+                Expr::Reference(r) => &*r.expr,
                 other => other,
             };
-            let syn::Expr::Lit(l) = inner else { continue };
-            let syn::Lit::Str(s) = &l.lit else { continue };
+            let Expr::Lit(l) = inner else { continue };
+            let Lit::Str(s) = &l.lit else { continue };
             let v = s.value();
             if is_ll_label(&v) {
                 self.out.push((
@@ -153,14 +156,14 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     /// The ABI half: a symbol name is a second copy wherever it is written,
@@ -170,7 +173,7 @@ impl<'ast> Visit<'ast> for Walk {
         if !self.abi {
             return;
         }
-        let syn::Lit::Str(s) = &lit.lit else {
+        let Lit::Str(s) = &lit.lit else {
             return;
         };
         let v = s.value();
@@ -186,11 +189,11 @@ impl<'ast> Visit<'ast> for Walk {
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
         self.note_arguments(&call.args);
-        syn::visit::visit_expr_call(self, call);
+        visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.note_arguments(&call.args);
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 }

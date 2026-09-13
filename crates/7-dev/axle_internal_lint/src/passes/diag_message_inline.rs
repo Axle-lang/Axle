@@ -21,7 +21,9 @@
 //! the region file it read to know where production stopped, have nothing left
 //! to do.
 
-use syn::visit::Visit;
+use proc_macro2::TokenTree;
+use syn::visit::{self, Visit};
+use syn::Expr;
 
 use super::scope::{Scope, SEMA_AND_CODEGEN};
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
@@ -80,7 +82,7 @@ struct Walk {
 /// The format string of a `format!` invocation, if its first token is one.
 fn format_literal(mac: &syn::Macro) -> Option<syn::LitStr> {
     let first = mac.tokens.clone().into_iter().next()?;
-    let proc_macro2::TokenTree::Literal(l) = first else {
+    let TokenTree::Literal(l) = first else {
         return None;
     };
     syn::parse_str::<syn::LitStr>(&l.to_string()).ok()
@@ -106,7 +108,7 @@ fn formats_within(expr: &syn::Expr) -> Vec<(usize, syn::Macro)> {
                 self.out
                     .push((line_of(mac.path.segments[0].ident.span()), mac.clone()));
             }
-            syn::visit::visit_macro(self, mac);
+            visit::visit_macro(self, mac);
         }
     }
     let mut f = F { out: Vec::new() };
@@ -119,8 +121,8 @@ fn formats_within(expr: &syn::Expr) -> Vec<(usize, syn::Macro)> {
 fn mentions_a_type_field(mac: &syn::Macro) -> bool {
     let toks: Vec<proc_macro2::TokenTree> = mac.tokens.clone().into_iter().collect();
     toks.windows(2).any(|w| {
-        matches!(&w[0], proc_macro2::TokenTree::Punct(p) if p.as_char() == '.')
-            && matches!(&w[1], proc_macro2::TokenTree::Ident(i)
+        matches!(&w[0], TokenTree::Punct(p) if p.as_char() == '.')
+            && matches!(&w[1], TokenTree::Ident(i)
                 if TYPE_FIELDS.contains(&i.to_string().as_str()))
     })
 }
@@ -153,18 +155,18 @@ impl<'ast> Visit<'ast> for Walk {
         if item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_item(self, item);
+        visit::visit_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         if impl_item_is_test_gated(item) {
             return;
         }
-        syn::visit::visit_impl_item(self, item);
+        visit::visit_impl_item(self, item);
     }
 
     fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
-        if let syn::Expr::Path(p) = &*call.func {
+        if let Expr::Path(p) = &*call.func {
             if p.path
                 .segments
                 .last()
@@ -173,14 +175,14 @@ impl<'ast> Visit<'ast> for Walk {
                 self.note_diag_args(call.args.iter());
             }
         }
-        syn::visit::visit_expr_call(self, call);
+        visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         if DIAG_METHODS.contains(&call.method.to_string().as_str()) {
             self.note_diag_args(call.args.iter());
         }
-        syn::visit::visit_expr_method_call(self, call);
+        visit::visit_expr_method_call(self, call);
     }
 
     /// CONV-009: `{:?}` over a type field, wherever it is formatted. The
@@ -200,6 +202,6 @@ impl<'ast> Visit<'ast> for Walk {
                 }
             }
         }
-        syn::visit::visit_macro(self, mac);
+        visit::visit_macro(self, mac);
     }
 }

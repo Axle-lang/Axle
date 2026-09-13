@@ -1,9 +1,10 @@
 //! Hover surfaces the memory behaviour of a local / parameter.
 
+use tower_lsp::lsp_types::{HoverContents, Position};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::hover;
-use tower_lsp::lsp_types::{HoverContents, Position};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

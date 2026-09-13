@@ -16,15 +16,21 @@
 //! when its position and text are recovered in full, so an action never
 //! corrupts the source.
 
-use crate::analysis::Analysis;
-use crate::document::Document;
-use crate::render;
-use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::{HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::iter;
+
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, TextEdit, Url, WorkspaceEdit,
 };
+
+use axle_diagnostics::{SourceId, SourceMap, Span};
+use axle_hir::{naming, HirCallTarget, HirExprKind, HirField, HirProgram, HirTypeDef, TypeId};
+
+use axle_lexer::Token;
+
+use crate::analysis::Analysis;
+use crate::document::Document;
+use crate::{conversions, goto, render, type_refs};
 
 /// Quick fixes derived from the cursor's HIR context (no diagnostic needed).
 pub fn context_actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
@@ -34,7 +40,7 @@ pub fn context_actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeAct
     let Some(analysis) = report.analysis.as_ref().or(doc.last_good_analysis.as_ref()) else {
         return Vec::new();
     };
-    let Some(offset) = crate::conversions::position_to_offset(&doc.rope, params.range.start) else {
+    let Some(offset) = conversions::position_to_offset(&doc.rope, params.range.start) else {
         return Vec::new();
     };
     let uri = &params.text_document.uri;
@@ -78,7 +84,7 @@ fn type_member_actions(
     let Some(word) = word_at(doc_text, offset) else {
         return;
     };
-    let Some(tid) = crate::type_refs::type_by_name(&analysis.hir, &word) else {
+    let Some(tid) = type_refs::type_by_name(&analysis.hir, &word) else {
         return;
     };
     let Some(decl) = analysis.hir.type_def_span(tid) else {
@@ -113,14 +119,14 @@ fn fill_arguments(
     let Some(node) = analysis.span_index.smallest_enclosing(source_id, offset) else {
         return;
     };
-    let Some((expr, _)) = crate::goto::find_expr_with_fn(&analysis.hir, node) else {
+    let Some((expr, _)) = goto::find_expr_with_fn(&analysis.hir, node) else {
         return;
     };
     let HirExprKind::Call(call) = &expr.kind else {
         return;
     };
     let Some(fid) = (match call.target {
-        axle_hir::HirCallTarget::Function(fid) => Some(fid),
+        HirCallTarget::Function(fid) => Some(fid),
         _ => None,
     }) else {
         return;
@@ -215,11 +221,11 @@ fn implement_methods(
             // receiver; the generated stub leads with `self` (read-only — an
             // empty body mutates nothing) followed by the contract's user
             // params (the receiver was already stripped from `m.params`).
-            let params = std::iter::once("self".to_string())
+            let params = iter::once("self".to_string())
                 .chain(
                     m.params
                         .iter()
-                        .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+                        .filter(|p| p.name != naming::SELF_PARAM_NAME)
                         .map(|p| format!("{} : {}", p.name, render::render_type(hir, &p.ty))),
                 )
                 .collect::<Vec<_>>()
@@ -271,19 +277,19 @@ fn class_body(source_map: &SourceMap, decl: Span) -> Option<ClassBody> {
     let mut has_ctor = false;
     for t in &toks {
         match &t.token {
-            axle_lexer::Token::LBrace => {
+            Token::LBrace => {
                 if brace.is_none() {
                     brace = Some((start as u32 + t.span.start(), start as u32 + t.span.end()));
                 }
                 depth += 1;
             }
-            axle_lexer::Token::RBrace => {
+            Token::RBrace => {
                 depth -= 1;
                 if depth == 0 {
                     break;
                 }
             }
-            axle_lexer::Token::Constructor if brace.is_some() => has_ctor = true,
+            Token::Constructor if brace.is_some() => has_ctor = true,
             _ => {}
         }
     }
@@ -305,7 +311,7 @@ fn close_paren_offset(source_map: &SourceMap, call: Span) -> Option<u32> {
     let toks = axle_lexer::tokenize(slice).ok()?;
     toks.iter()
         .rev()
-        .find(|t| matches!(t.token, axle_lexer::Token::RParen))
+        .find(|t| matches!(t.token, Token::RParen))
         .map(|t| s as u32 + t.span.start())
 }
 
@@ -349,10 +355,10 @@ fn insert_edit(
     fallback_uri: &Url,
 ) -> Option<WorkspaceEdit> {
     let span = Span::with_source(source, at, at);
-    let range = crate::conversions::to_tower_range(source_map.span_to_lsp_range(span)?);
-    let uri = crate::conversions::uri_for_source(source_map, source)
-        .unwrap_or_else(|| fallback_uri.clone());
-    let mut changes = std::collections::HashMap::new();
+    let range = conversions::to_tower_range(source_map.span_to_lsp_range(span)?);
+    let uri =
+        conversions::uri_for_source(source_map, source).unwrap_or_else(|| fallback_uri.clone());
+    let mut changes = HashMap::new();
     changes.insert(
         uri,
         vec![TextEdit {

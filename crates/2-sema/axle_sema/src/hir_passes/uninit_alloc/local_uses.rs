@@ -2,7 +2,7 @@
 //! gates. Rides `HirVisit` so every HIR variant is covered without
 //! re-implementing walker logic here.
 
-use axle_hir::visitor::HirVisit;
+use axle_hir::visitor::{self, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 /// Visitor that flips `found = true` the first time it sees a
@@ -23,7 +23,7 @@ impl HirVisit for LocalUseFinder {
                 return;
             }
         }
-        axle_hir::visitor::walk_hir_expr(self, expr);
+        visitor::walk_hir_expr(self, expr);
     }
 
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
@@ -36,7 +36,7 @@ impl HirVisit for LocalUseFinder {
                 return;
             }
         }
-        axle_hir::visitor::walk_hir_lvalue(self, lvalue);
+        visitor::walk_hir_lvalue(self, lvalue);
     }
 }
 
@@ -83,7 +83,7 @@ impl HirVisit for DivertFinder {
             self.found = true;
             return;
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 }
 
@@ -159,7 +159,7 @@ impl HirVisit for LocalMutationFinder {
             }
             _ => {}
         }
-        axle_hir::visitor::walk_hir_expr(self, expr);
+        visitor::walk_hir_expr(self, expr);
     }
 }
 

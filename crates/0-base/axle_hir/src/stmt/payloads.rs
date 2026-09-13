@@ -2,13 +2,13 @@
 //! Kept together so adding a new statement shape touches one file
 //! for the data and one file (mod.rs) for the discriminant.
 
-use super::LoopUnrollDirective;
-use super::{HirBlock, HirStmt};
-use crate::expr::{HirExpr, HirRangeBinary};
-use crate::ids::{LocalId, TypeId};
-use crate::ty::HirType;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
+
+use super::{HirBlock, HirStmt, LoopUnrollDirective};
+use crate::expr::{HirExpr, HirRangeBinary};
+use crate::ids::{FunctionId, LocalId, TypeId};
+use crate::ty::HirType;
 
 /// `throw expr;` payload. `thrown_class` is the resolved class id
 /// after sema peels pointer/nullable wrappers off `value.ty` — the
@@ -320,7 +320,7 @@ pub struct HirSuperCall {
     /// Resolved base-class constructor. `None` when the surrounding
     /// context has no base or the base has no `__ctor` registered;
     /// codegen falls back to the `constructors` index on that path.
-    pub base_ctor: Option<crate::ids::FunctionId>,
+    pub base_ctor: Option<FunctionId>,
 }
 
 /// `for i of lo..hi { dst[i] = fill; }` payload — a memset idiom. The
@@ -497,6 +497,6 @@ pub struct HirResourceDecl {
 /// via the respective id — only one of the optional ids is set.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NestedItemRef {
-    Function(crate::ids::FunctionId),
-    Type(crate::ids::TypeId),
+    Function(FunctionId),
+    Type(TypeId),
 }

@@ -30,15 +30,41 @@ fixing something it lists **deletes** the entry.
 ## The gate — `axle_doccheck`
 
 [`crates/7-dev/axle_doccheck/`](../../../crates/7-dev/axle_doccheck/README.md)
-checks both trees on every `cargo test --workspace`.
+checks five roots on every `cargo test --workspace`: the two documentation
+trees `.claude/docs` and `docs`, plus `.claude/rules`, the markdown under
+`crates/`, and the four top-level pages `README.md`, `CLAUDE.md`,
+`ARCHITECTURE.md` and `CONTRIBUTING.md`. Rust comments join the same corpus.
+
+The last three are there for a reason the documentation trees do not need:
+**nothing has to agree with them.** A page inside `.claude/docs` is
+cross-referenced by its siblings, so a claim that drifts tends to contradict
+one of them. [`CONVENTIONS.md`](../../rules/CONVENTIONS.md) is contradicted by
+nobody; a crate README is the only page about its crate; and the top-level
+pages are what a reader consults *before* anything else, so a wrong path there
+is followed rather than checked. Each is a place where a name that names
+nothing survives indefinitely, and a reader who trusts it goes looking for a
+script that was never written.
 
 | Check | The claim it decides | The closed set that decides it |
 |---|---|---|
-| `dead-link` | the link lands | the filesystem |
+| `dead-link` | the link lands | the files a checkout has |
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
-| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, `check_*.sh`, `Hir*Kind::Variant` |
+| `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
+
+**"Exists" means in a checkout, not on this disk.** A path git ignores counts
+as absent even when the file is there, and a page in an ignored file is not
+scanned (`crates/7-dev/axle_doccheck/src/ignored.rs`). Generated output —
+`axle_doc`'s reference JSON under `web/`, a build's `target/` — is present after
+a local build and missing from a CI checkout, so a reference to it resolved here
+and failed there, and the run a contributor saw green was a statement about
+their machine. Asking git makes the two runs the same run. A file created and
+not yet committed still resolves: git ignores it only if a `.gitignore` says so.
+A run where `git` cannot be started is not clean: it would have fallen back to
+this disk without saying so. A reference to generated output is not
+allowlisted either — the page names what is in the repository (the generator,
+the ignore rule) and describes the output rather than citing it as a path.
 
 **Every check decides against a closed set, and nothing else is checked.** A
 backticked Rust function name belongs to an open set, and 87% of the tree's
@@ -63,6 +89,11 @@ fixtures:
   nothing word-like touches either edge — and this very paragraph is why the
   rule is worded that way rather than carved out per family: written as its own
   code span, a fragment *is* a claim, and the gate is right to say so.
+  A hyphen is word-like for the same reason a letter is: `tools/build-libs.sh`
+  ends in a tail that spells a watchdog exactly, and that tail names nothing.
+  A `/` before such a tail means a path the page is citing, which `dead-path`
+  verifies; a `-` means the token is half of a word, and half of a word claims
+  nothing.
 
 Exceptions live in [`tools/doccheck.toml`](../../../tools/doccheck.toml), one
 entry per silenced finding, each carrying its `why`. **An entry that silences

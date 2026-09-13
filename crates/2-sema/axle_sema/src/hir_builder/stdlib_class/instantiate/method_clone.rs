@@ -18,11 +18,16 @@
 //!   `TypeParam(i) → args[i]` and `User(template) → User(instance)`
 //!   throughout.
 
-use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{HirFunction, HirType, TypeId};
+use std::collections::HashSet;
+use std::mem;
+
+use axle_common::abi::stdlib_symbol;
+use axle_hir::{HirFunction, HirType, HirTypeDef, TypeId};
 
 use super::body_subst::BodySubstituter;
 use super::subst::{rebind_kind_class, remap_user_id, substitute};
+use super::{element_ownership, element_reclaim, match_type_fold, respecialise};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Per-instantiation context shared by every method clone within
 /// the same `ClassName<T1, T2, ...>` site. Bundles the five
@@ -46,13 +51,13 @@ pub(super) struct Instantiation<'a> {
     /// a moved element, not a fresh co-owner. Computed once per site by
     /// [`super::element_ownership::internal_helper_fids`]; empty for a
     /// non-collection generic class.
-    pub(super) internal_helpers: &'a std::collections::HashSet<axle_hir::FunctionId>,
+    pub(super) internal_helpers: &'a HashSet<axle_hir::FunctionId>,
     /// Layout indices of this instantiation's backing `string[]` fields (a
     /// template `T[]` monomorphised to `string[]`). Drives the reclaim +
     /// consume of an owned `string` element store; empty when no argument is
     /// `string`. Computed once per site by
     /// [`super::element_ownership::owned_string_array_fields`].
-    pub(super) owned_string_fields: &'a std::collections::HashSet<u32>,
+    pub(super) owned_string_fields: &'a HashSet<u32>,
 }
 
 /// Clone a template method per-instantiation: signature substituted,
@@ -83,20 +88,16 @@ pub(super) fn clone_method_for_instance(
     // — which keys on `ctor_of(class.name) = "Box<i32>::__ctor"` —
     // finds the cloned ctor.
     let instance_pretty_name = match ctx.program.types.get(instance_id.0 as usize) {
-        Some((_, axle_hir::HirTypeDef::Class { name, .. }))
-        | Some((_, axle_hir::HirTypeDef::Struct { name, .. })) => name.clone(),
+        Some((_, HirTypeDef::Class { name, .. })) | Some((_, HirTypeDef::Struct { name, .. })) => {
+            name.clone()
+        }
         _ => format!("{}<{}>", template_class_name, mono_dims.join(",")),
     };
     let new_symbol = if let Some((stem, short_method)) =
         parse_stdlib_method_symbol(&template_fn.name, template_class_name)
     {
-        axle_common::abi::stdlib_symbol::mangle_generic_method(
-            &stem,
-            template_class_name,
-            mono_dims,
-            &short_method,
-        )
-        .ok()?
+        stdlib_symbol::mangle_generic_method(&stem, template_class_name, mono_dims, &short_method)
+            .ok()?
     } else {
         rebrand_user_class_symbol(
             &template_fn.name,
@@ -112,7 +113,7 @@ pub(super) fn clone_method_for_instance(
     let new_link_name =
         template_fn.link_name.as_deref().map(|ln| {
             match parse_stdlib_method_symbol(ln, template_class_name) {
-                Some((stem, method)) => axle_common::abi::stdlib_symbol::mangle_generic_method(
+                Some((stem, method)) => stdlib_symbol::mangle_generic_method(
                     &stem,
                     template_class_name,
                     mono_dims,
@@ -210,7 +211,7 @@ fn substitute_body_types(
     template_id: TypeId,
     instance_id: TypeId,
     store_inc_allowed: bool,
-    owned_string_fields: &std::collections::HashSet<u32>,
+    owned_string_fields: &HashSet<u32>,
 ) {
     let failures = ctx.with_node_ids(|ids| {
         // Give the clone its own node-id range before anything reads it.
@@ -244,7 +245,7 @@ fn substitute_body_types(
         // every arm at this instantiation is a sema error, not a codegen leak.
         // Draining here also releases `subst`'s `&mut ids` borrow before the
         // element-ownership passes below mint their own ids.
-        let failures = std::mem::take(&mut subst.failures);
+        let failures = mem::take(&mut subst.failures);
         // A carried collection body skipped `refcount_balance` at the stdlib
         // build (element was an abstract `TypeParam`); now that the element
         // type is concrete, insert the `RefcountInc` on each `Shared<U>`
@@ -261,23 +262,23 @@ fn substitute_body_types(
         // the source with its disposition undecided, every later one is born
         // resolved.
         if new_fn.carried_body {
-            super::element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
+            element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
         }
         if new_fn.carried_body && store_inc_allowed {
-            super::element_ownership::insert_element_incs(&mut new_fn.body, ids);
+            element_ownership::insert_element_incs(&mut new_fn.body, ids);
             // Sibling of the store-inc: drop the displaced element before each
             // move-in / co-own store (closing the put-overwrite / slot-reuse
             // leak) and mark a moved-in `string` source parameter consumed so
             // a later user read fires E0501. Same gate — never a rehash helper.
-            super::element_reclaim::insert_reclaim_and_mark_moves(new_fn, ids, owned_string_fields);
+            element_reclaim::insert_reclaim_and_mark_moves(new_fn, ids, owned_string_fields);
         }
         failures
     });
     // A call to a generic free function made with a `TypeParam` of this
     // class targets an abstract copy codegen skips; the argument types are
     // concrete now, so the call is cut to a concrete copy.
-    super::respecialise::run(ctx, &mut new_fn.body, resolved_args);
-    super::match_type_fold::emit_match_type_failures(ctx, failures);
+    respecialise::run(ctx, &mut new_fn.body, resolved_args);
+    match_type_fold::emit_match_type_failures(ctx, failures);
 }
 
 /// Swap a template class name for an instance pretty-name inside a
@@ -311,7 +312,7 @@ fn rebrand_user_class_symbol(template_name: &str, from: &str, to: &str) -> Strin
 /// stem) return `None` — the caller falls back to the user-defined
 /// path (HIR-name suffix).
 fn parse_stdlib_method_symbol(symbol: &str, class_name: &str) -> Option<(String, String)> {
-    let after_prefix = symbol.strip_prefix(axle_common::abi::stdlib_symbol::PREFIX)?;
+    let after_prefix = symbol.strip_prefix(stdlib_symbol::PREFIX)?;
     let class_marker = format!("_{}_", class_name);
     let idx = after_prefix.find(&class_marker)?;
     let stem = after_prefix[..idx].to_string();

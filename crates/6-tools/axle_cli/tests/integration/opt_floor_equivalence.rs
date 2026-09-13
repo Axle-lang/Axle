@@ -38,19 +38,22 @@
 //! missing the case both levels get identically wrong — which the differential
 //! is not the right instrument for anyway.
 
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
+use axle_codegen::OptLevel;
+
 use crate::parallel::{parallel_map, worker_count};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_at, expected_exit_code, live_log,
     normalize_exit_code, workspace_root,
 };
-use axle_codegen::OptLevel;
-use std::fs;
 
 /// Per-run watchdog. Matches the run-only corpus's ceiling and for the same
 /// reason: a deadlocking `spawn` / `await` sample would otherwise freeze its
 /// worker forever, while a merely contended host can legitimately take far
 /// longer than a sample's own runtime.
-const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const RUN_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The levels held against the floor. `-O1` is the default and covers the HIR
 /// transforms; `-O2` is the first level that runs LLVM's own pipeline, and
@@ -91,12 +94,12 @@ fn observe(t: &Target, opt: OptLevel) -> Observed {
         Ok(c) => c,
         Err(e) => panic!("failed to spawn {} at {:?}: {}", t.name, opt, e),
     };
-    let deadline = std::time::Instant::now() + RUN_TIMEOUT;
+    let deadline = Instant::now() + RUN_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
-                if std::time::Instant::now() >= deadline {
+                if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Observed {
@@ -104,7 +107,7 @@ fn observe(t: &Target, opt: OptLevel) -> Observed {
                         stdout: Vec::new(),
                     };
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             Err(e) => panic!("wait {} at {:?}: {}", t.name, opt, e),
         }

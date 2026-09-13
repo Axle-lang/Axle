@@ -11,16 +11,22 @@
 //! reads whatever precedes the buffer. `emit_bounds_trap` produces the
 //! evidence the `inbounds` claim rests on.
 
+use axle_common::abi::symbol;
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirLenSource};
+
+use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, InBounds, SplitLabels};
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Pointer, Value};
+
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, GuardAbort, GuardLabels, InBounds};
-use axle_common::limits::ARRAY_LEN_OFFSET;
-use axle_hir::HirExpr;
-use inkwell::values::PointerValue;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
 /// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`). The
@@ -29,18 +35,12 @@ use inkwell::values::PointerValue;
 /// and CSE it across accesses.
 pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    base_ptr: PointerValue<'ctx>,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
-    let len_gep = crate::hir_codegen::mem::header_slot(
-        cg,
-        base_ptr,
-        axle_common::limits::ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_IDX_LEN_GEP,
-    )?;
+    base_ptr: Pointer<'ctx>,
+) -> Result<Int<'ctx>, CodegenError> {
+    let len_gep = cg.ir().array_len_field(base_ptr, labels::LL_IDX_LEN_GEP)?;
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
-    invariant_md::attach_to_load_value(cg.context, len_loaded)?;
-    Ok(expect_int(
+    invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
+    Ok(downcast::expect_int(
         len_loaded,
         "dynamic array length loads as an i64",
     )?)
@@ -59,9 +59,12 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
 pub(in crate::hir_codegen) fn array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     len: &axle_hir::HirArrayLen,
-) -> Result<inkwell::values::BasicValueEnum<'ctx>, CodegenError> {
-    if let axle_hir::HirLenSource::Const(n) = len.len_source {
-        return Ok(cg.context.i64_type().const_int(n, false).into());
+) -> Result<Value<'ctx>, CodegenError> {
+    if let HirLenSource::Const(n) = len.len_source {
+        return Ok(cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), i128::from(n))?
+            .into());
     }
     let base_ptr = receiver::receiver_base_ptr(cg, &len.receiver, labels::LL_IDX_LEN_GEP)?;
     let loaded = load_dynamic_array_len(cg, base_ptr)?;
@@ -81,16 +84,16 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
     len_source: axle_hir::HirLenSource,
-) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+) -> Result<Int<'ctx>, CodegenError> {
     match len_source {
-        axle_hir::HirLenSource::Const(n) => Ok(cg.context.i64_type().const_int(n, false)),
-        axle_hir::HirLenSource::Header => {
+        HirLenSource::Const(n) => Ok(cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), i128::from(n))?),
+        HirLenSource::Header => {
             let base_ptr = receiver::receiver_base_ptr(cg, receiver, labels::LL_IDX_LEN_GEP)?;
             load_dynamic_array_len(cg, base_ptr)
         }
-        axle_hir::HirLenSource::Unknown => {
-            Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED))
-        }
+        HirLenSource::Unknown => Err(internal_err(msg::HOISTED_PRECHECK_LENGTH_UNSTAMPED)),
     }
 }
 
@@ -104,33 +107,31 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
 /// runtime-length dynamic one.
 pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_i64: inkwell::values::IntValue<'ctx>,
-    len_v: inkwell::values::IntValue<'ctx>,
+    idx_i64: Int<'ctx>,
+    len_v: Int<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
-    let panic_ty = cg.context.void_type().fn_type(
-        &[cg.context.i64_type().into(), cg.context.i64_type().into()],
-        false,
-    );
-    let panic_fn = cg.declare_runtime_fn(axle_common::abi::symbol::PANIC_OOB, panic_ty)?;
-    let (proof, br) = cg.ir().guard_index(
+    let panic_fn = cg.declare_runtime(symbol::PANIC_OOB)?;
+    let emitted = cg.ir().guard_index(
         idx_i64,
         len_v,
         GuardLabels {
             compare: labels::LL_IDX_BOUNDS_CMP,
-            abort_block: labels::LL_IDX_BOUNDS_PANIC,
-            ok_block: labels::LL_IDX_BOUNDS_OK,
+            split: SplitLabels {
+                abort_block: labels::LL_IDX_BOUNDS_PANIC,
+                ok_block: labels::LL_IDX_BOUNDS_OK,
+            },
             abort_call: labels::LL_IDX_BOUNDS_CALL,
         },
         GuardAbort {
             panic_fn,
-            args: &[idx_i64.into(), len_v.into()],
+            args: &CallArgs::new().and(idx_i64).and(len_v),
         },
     )?;
     // The abort path is cold — which is a judgement about this program, not
     // about the geometry, so the kernel hands the branch back rather than
     // deciding it.
-    if let Some(br) = br {
-        branch_weights::attach(cg.context, br, BranchProfile::RuntimeErrorGuard)?;
+    if let Some(br) = emitted.branch {
+        branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     }
-    Ok(proof)
+    Ok(emitted.proof)
 }

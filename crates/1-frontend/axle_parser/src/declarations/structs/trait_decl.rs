@@ -4,10 +4,13 @@
 //! closed by `;`, a required obligation — or carries a default body
 //! `{ … }` offered to every implementer. Supertraits are listed after `:`.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDecl, TraitMethod};
+
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 /// One parsed trait body item: a `fn` method obligation/default, or an
 /// `impl Self { … }` table (which expands to several primitive branches).
@@ -95,7 +98,7 @@ impl Parser {
         debug_assert_eq!(kw, "impl");
         let self_kw = self.expect_identifier()?;
         if self_kw != "Self" {
-            return Err(self.error(crate::messages::ERR_EXPECTED_SELF_AFTER_IMPL));
+            return Err(self.error(messages::ERR_EXPECTED_SELF_AFTER_IMPL));
         }
         self.expect(Token::LBrace)?;
         let mut branches = vec![];
@@ -136,7 +139,7 @@ impl Parser {
                 self.advance();
                 return Ok(ImplSelfBody::Unsupported(msg));
             }
-            return Err(self.error(crate::messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
         }
         if let Token::Identifier(name) = self.peek().clone() {
             if matches!(self.peek_ahead(1), Token::Comma | Token::RBrace) {
@@ -193,9 +196,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{DeclarationKind, TraitDecl};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_trait(src: &str) -> TraitDecl {
         let tokens = tokenize(src).expect("lex");

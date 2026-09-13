@@ -10,11 +10,12 @@
 //! Each set is derived from the file that *defines* it, never from a list kept
 //! here. A hand-kept list is the same drift one level up.
 
-use regex::Regex;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
+
+use regex::Regex;
 
 /// Everything a page may legitimately name, keyed by namespace.
 #[derive(Debug, Default)]
@@ -23,8 +24,13 @@ pub struct Universe {
     pub error_codes: BTreeSet<String>,
     /// `CONV-001` … from the conventions file.
     pub conv_ids: BTreeSet<String>,
-    /// `check_file_lengths.sh` … from `tools/watchdogs/`.
-    pub watchdogs: BTreeSet<String>,
+    /// `check_file_lengths.sh`, `before_done.sh`, `seed_corpus.sh`, … from
+    /// `tools/` and `crates/`.
+    ///
+    /// Both trees, and the whole of each: a hook, a shared helper and a fuzz
+    /// driver are cited by name exactly as a gate is, and a namespace narrower
+    /// than the names it judges reports a real script as a phantom.
+    pub scripts: BTreeSet<String>,
     /// `axle_sema`, `axle_codegen`, … from every crate manifest.
     pub crates: BTreeSet<String>,
     /// Sema analysis labels, from the `analysis!("…")` rows.
@@ -43,7 +49,7 @@ impl Universe {
         Self {
             error_codes: from_pattern(repo, "crates/2-sema/axle_sema/src/error/code.rs", code_re()),
             conv_ids: from_pattern(repo, ".claude/rules/CONVENTIONS.md", conv_re()),
-            watchdogs: shell_scripts(&repo.join("tools/watchdogs")),
+            scripts: shell_scripts(repo, &["tools", "crates"]),
             crates: crate_names(repo),
             analyses: tree_captures(&repo.join("crates/2-sema/axle_sema/src"), analysis_re()),
             transforms: toggle_fields(repo),
@@ -61,7 +67,7 @@ impl Universe {
         let set = match namespace {
             Namespace::ErrorCode => &self.error_codes,
             Namespace::ConvId => &self.conv_ids,
-            Namespace::Watchdog => &self.watchdogs,
+            Namespace::Script => &self.scripts,
             Namespace::HirVariant => &self.hir_variants,
         };
         Some(Known {
@@ -75,7 +81,7 @@ impl Universe {
     pub fn is_populated(&self) -> bool {
         !self.error_codes.is_empty()
             && !self.conv_ids.is_empty()
-            && !self.watchdogs.is_empty()
+            && !self.scripts.is_empty()
             && !self.crates.is_empty()
     }
 }
@@ -85,7 +91,7 @@ impl Universe {
 pub enum Namespace {
     ErrorCode,
     ConvId,
-    Watchdog,
+    Script,
     HirVariant,
 }
 
@@ -115,7 +121,7 @@ impl Namespace {
         let by_shape = [
             (code_exact(), Namespace::ErrorCode),
             (conv_exact(), Namespace::ConvId),
-            (watchdog_exact(), Namespace::Watchdog),
+            (script_exact(), Namespace::Script),
             (variant_exact(), Namespace::HirVariant),
         ];
         by_shape
@@ -129,7 +135,7 @@ impl Namespace {
         match self {
             Namespace::ErrorCode => "crates/2-sema/axle_sema/src/error/code.rs",
             Namespace::ConvId => ".claude/rules/CONVENTIONS.md",
-            Namespace::Watchdog => "tools/watchdogs/",
+            Namespace::Script => "tools/ or crates/",
             Namespace::HirVariant => "crates/0-base/axle_hir/src/",
         }
     }
@@ -154,24 +160,31 @@ fn from_pattern(repo: &Path, rel: &str, re: &Regex) -> BTreeSet<String> {
         .collect()
 }
 
-/// Every `.sh` under `dir`, recursively — `lib/test_boundary.sh` is a shared
-/// helper the pages cite by name exactly as they cite a top-level gate.
-fn shell_scripts(dir: &Path) -> BTreeSet<String> {
+/// Every `.sh` under each of `trees`, recursively — `lib/test_boundary.sh`,
+/// `hooks/before_done.sh` and `axle_fuzz/seed_corpus.sh` are cited by name
+/// exactly as a top-level gate is.
+fn shell_scripts(repo: &Path, trees: &[&str]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
+    for tree in trees {
+        collect_sh(&repo.join(tree), &mut out);
+    }
+    out
+}
+
+fn collect_sh(dir: &Path, out: &mut BTreeSet<String>) {
     let Ok(entries) = fs::read_dir(dir) else {
-        return out;
+        return;
     };
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            out.extend(shell_scripts(&p));
+            collect_sh(&p, out);
         } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
             if name.ends_with(".sh") {
                 out.insert(name.to_string());
             }
         }
     }
-    out
 }
 
 fn axle_stems(dir: &Path) -> BTreeSet<String> {
@@ -301,5 +314,5 @@ lazy_re!(field_re, r"(?m)^\s{4}pub\s+([a-z0-9_]+)\s*:\s*bool");
 lazy_re!(variant_re, r"(?m)^\s{4}([A-Z][A-Za-z0-9]*)\s*[,({]");
 lazy_re!(code_exact, r"^E0\d{3}$");
 lazy_re!(conv_exact, r"^CONV-\d{3}$");
-lazy_re!(watchdog_exact, r"^[a-z0-9_]+\.sh$");
+lazy_re!(script_exact, r"^[a-z0-9_]+\.sh$");
 lazy_re!(variant_exact, r"^Hir(Expr|Stmt)Kind::[A-Za-z0-9]+$");

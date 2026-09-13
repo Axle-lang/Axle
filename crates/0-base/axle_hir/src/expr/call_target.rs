@@ -5,9 +5,8 @@
 //! lvalue-write walker — splitting them out from the payload structs
 //! makes the call-site / lvalue surface obvious at a glance.
 
-use super::signedness;
 use super::vector_op::{VectorOp, VectorShape};
-use super::HirExpr;
+use super::{signedness, HirExpr};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
 /// Which callable a `Call` resolves to.
@@ -149,8 +148,12 @@ impl HirLValue {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+
     use super::*;
     use crate::expr::vector_op::{VectorElem, VectorOp, VectorShape};
+    use crate::ids::HirNodeId;
+    use crate::ty::HirType;
 
     #[test]
     fn referenceable_function_id_only_for_function_target() {
@@ -179,9 +182,9 @@ mod tests {
                 op: VectorOp::Splat,
             },
             HirCallTarget::Indirect(Box::new(HirExpr::error(
-                crate::ids::HirNodeId::new(0),
-                axle_diagnostics::Span::dummy(),
-                crate::ty::HirType::Unit,
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::Unit,
             ))),
             HirCallTarget::Import(ImportId::new(0)),
         ];

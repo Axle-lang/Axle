@@ -8,11 +8,13 @@
 //! integer-interval index bounds of `hir_builder::bounds` (which drive
 //! bounds-check elision). Same word, unrelated concept.
 
+use axle_diagnostics::Span;
+use axle_hir::program::{self, collect_trait_closure};
+use axle_hir::{ArraySize, HirFunctionKind, HirType, HirTypeDef, TypeId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use axle_diagnostics::Span;
-use axle_hir::program::collect_trait_closure;
-use axle_hir::{ArraySize, HirFunctionKind, HirType, HirTypeDef, TypeId};
+use crate::hir_checks::trait_conformance;
 
 /// Underlying class `TypeId` of a concrete type argument, unwrapping every
 /// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
@@ -101,14 +103,11 @@ fn graft_structural_impl(ctx: &mut LowerCtx, arg: &HirType, bound: TypeId) {
     };
     // Already a declared implementor (directly or through a base) — the row
     // builds from the declared `traits` list; nothing to add.
-    if axle_hir::program::class_implements(&ctx.program.types, class_id, bound) {
+    if program::class_implements(&ctx.program.types, class_id, bound) {
         return;
     }
-    let provides_all = crate::hir_checks::trait_conformance::class_provides_all_trait_methods(
-        &ctx.program,
-        class_id,
-        bound,
-    );
+    let provides_all =
+        trait_conformance::class_provides_all_trait_methods(&ctx.program, class_id, bound);
     if !provides_all {
         return;
     }
@@ -141,16 +140,12 @@ fn structural_default_reliance(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> 
     let class_id = arg_class_id(arg)?;
     // A declared implementor inherits the default through the declared-graft
     // path; only the implicit structural class is the hole.
-    if axle_hir::program::class_implements(&ctx.program.types, class_id, bound) {
+    if program::class_implements(&ctx.program.types, class_id, bound) {
         return None;
     }
-    let conforms =
-        crate::hir_checks::trait_conformance::class_satisfies_trait(&ctx.program, class_id, bound);
-    let provides_all = crate::hir_checks::trait_conformance::class_provides_all_trait_methods(
-        &ctx.program,
-        class_id,
-        bound,
-    );
+    let conforms = trait_conformance::class_satisfies_trait(&ctx.program, class_id, bound);
+    let provides_all =
+        trait_conformance::class_provides_all_trait_methods(&ctx.program, class_id, bound);
     if !conforms || provides_all {
         return None;
     }
@@ -172,12 +167,8 @@ fn first_defaulted_omitted_method(
             continue;
         };
         for m in methods {
-            let omitted = crate::hir_checks::trait_conformance::resolve_class_method(
-                &ctx.program,
-                class_id,
-                &m.name,
-            )
-            .is_none();
+            let omitted =
+                trait_conformance::resolve_class_method(&ctx.program, class_id, &m.name).is_none();
             if m.has_default && omitted {
                 return Some(m.name.clone());
             }
@@ -284,14 +275,13 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
     let arg_class = arg_class_id(arg);
     let by_impl = arg_class
-        .map(|c| axle_hir::program::class_implements(&ctx.program.types, c, bound))
+        .map(|c| program::class_implements(&ctx.program.types, c, bound))
         .unwrap_or(false);
     let by_impl_self = ctx
         .trait_impl_self
         .get(&bound)
         .is_some_and(|tys| tys.iter().any(|t| t == arg));
-    let by_struct = arg_class.is_some_and(|c| {
-        crate::hir_checks::trait_conformance::class_satisfies_trait(&ctx.program, c, bound)
-    });
+    let by_struct =
+        arg_class.is_some_and(|c| trait_conformance::class_satisfies_trait(&ctx.program, c, bound));
     by_impl || by_impl_self || by_struct
 }

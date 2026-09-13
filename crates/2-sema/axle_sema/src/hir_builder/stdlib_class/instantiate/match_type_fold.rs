@@ -16,13 +16,13 @@
 //! the instantiation that makes it concrete. The node is left in place for
 //! that later fold rather than reported non-exhaustive.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{HirExpr, HirExprKind, HirMatchTypePattern, HirType};
 
 use super::contains_type_param;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// A `match type` resolution that fails at a generic instantiation. The
 /// fold has no access to the diagnostic sink, so it records the failure;

@@ -3,9 +3,10 @@
 //! Carried by [`crate::HirArithBinary`]; written by `axle_sema`'s divisor
 //! analyses, read by codegen's arithmetic lowering.
 
+use serde::{Deserialize, Serialize};
+
 use super::ProvenRange;
 use crate::stamp::Stamped;
-use serde::{Deserialize, Serialize};
 
 /// Everything the division lowering needs about one `Div` / `Mod` beyond its
 /// operands: the guard plan, and what an interval proof established about each
@@ -111,7 +112,10 @@ impl DivGuard {
 
 #[cfg(test)]
 mod tests {
+    use axle_sema_kernel::interval::Interval;
+
     use super::*;
+    use crate::stamp::{PassId, Reason};
 
     #[test]
     fn test_div_guard_default_keeps_both_guards_and_the_hardware_instruction() {
@@ -149,15 +153,15 @@ mod tests {
         // monomorphised copy lands in.
         let cfg = bincode::config::standard();
         let f = DivFacts {
-            guard: crate::stamp::Stamped::new(
+            guard: Stamped::new(
                 DivGuard::ProvenPositiveDivisor,
-                crate::stamp::PassId::DivGuard,
-                crate::stamp::Reason::ProvenPositiveDivisorRange,
+                PassId::DivGuard,
+                Reason::ProvenPositiveDivisorRange,
             ),
-            rhs_range: crate::stamp::Stamped::new(
-                ProvenRange::Proven(axle_sema_kernel::interval::Interval::range(1, 8)),
-                crate::stamp::PassId::Range,
-                crate::stamp::Reason::ProvenPositiveDivisorRange,
+            rhs_range: Stamped::new(
+                ProvenRange::Proven(Interval::range(1, 8)),
+                PassId::Range,
+                Reason::ProvenPositiveDivisorRange,
             ),
             ..Default::default()
         };

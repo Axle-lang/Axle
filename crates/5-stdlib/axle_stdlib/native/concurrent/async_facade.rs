@@ -6,6 +6,7 @@
 //! `Async` is a facade class, so the method is dispatched with a
 //! (stateless) receiver — `_self` is the leading argument, unused.
 
+use axle_runtime::coro;
 use axle_stdlib_macros::axle_native;
 
 /// `Async.sleep(ms) : Future<void>` — register a timer future resolving
@@ -15,5 +16,5 @@ fn __axle_stdlib_concurrent_Async_sleep(_self: i64, ms: i64) -> i64 {
     // SAFETY: `axle_timer_create` reads no memory and has no
     // preconditions (`ms <= 0` resolves immediately); it only inserts a
     // timer entry into the thread-shared task table.
-    unsafe { axle_runtime::coro::axle_timer_create(ms) }
+    unsafe { coro::axle_timer_create(ms) }
 }

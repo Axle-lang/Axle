@@ -12,14 +12,17 @@
 //! variant — and which one it is is decided by walking the segments. That
 //! walk, and the four refusals it can end in, are this file.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
 
+use super::enum_ctor;
 use super::free_function::build_function_call;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::dispatch::calls::static_call;
+use crate::hir_builder::stdlib_class;
 
 /// Lower `path::name(args)`. A module-qualified or cross-crate function
 /// call is resolved first; otherwise the path is an enum-variant
@@ -43,15 +46,11 @@ pub(super) fn scoped_path_call(
         if let ExpressionKind::Identifier(class_name) = &namespace.kind {
             // Peeled: a class type is `HeapOwned<User(id)>`, and the id is
             // what a static dispatch is keyed on.
-            if let Some(instance) = crate::hir_builder::stdlib_class::try_instantiate(
-                ctx,
-                class_name,
-                generic_args,
-                span,
-            )
-            .and_then(|ty| ty.peel_class_id())
+            if let Some(instance) =
+                stdlib_class::try_instantiate(ctx, class_name, generic_args, span)
+                    .and_then(|ty| ty.peel_class_id())
             {
-                return crate::hir_builder::expr::dispatch::calls::static_call::static_method_call(
+                return static_call::static_method_call(
                     ctx,
                     instance,
                     name,
@@ -80,7 +79,7 @@ pub(super) fn scoped_path_call(
             return cross_crate_call(ctx, dep_id, root, &segments, callee, args, span);
         }
     }
-    if let Some(call) = super::enum_ctor::try_path(ctx, namespace, name, args, span) {
+    if let Some(call) = enum_ctor::try_path(ctx, namespace, name, args, span) {
         return call;
     }
     // Class static method via `::` — `ClassName::staticMethod(args)`,
@@ -91,14 +90,7 @@ pub(super) fn scoped_path_call(
     // not mistaken for a (missing) static method.
     if let ExpressionKind::Identifier(class_name) = &namespace.kind {
         if let Some(call) =
-            crate::hir_builder::expr::dispatch::calls::static_call::static_identifier_call(
-                ctx,
-                class_name,
-                name,
-                callee.span,
-                args,
-                span,
-            )
+            static_call::static_identifier_call(ctx, class_name, name, callee.span, args, span)
         {
             return call;
         }

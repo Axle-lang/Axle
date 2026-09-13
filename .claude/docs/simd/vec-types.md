@@ -119,8 +119,9 @@ the host lacks AVX).
 ## Codegen — `<lanes x elem>` materialisation
 
 Codegen never builds vector LLVM types ad-hoc. Every site goes
-through `HirTypeMapper::map(&HirType::Vec)`, which calls
-`inkwell::types::VectorType::vec_type(elem_ty, lanes)`. The
+through `HirTypeMapper::map(&HirType::Vec)`, which asks the kernel's
+`Types::vector(element, lanes)` — a door that answers `None` for an
+aggregate element, because LLVM has no vector of one. The
 `vector_builtins::vec_llvm_ty` helper is the single entry point used
 by every per-op lowering — it routes through the mapper and panics
 the build (`internal_err(VECTOR_BUILTIN_BAD_LANE_TYPE)`) if the

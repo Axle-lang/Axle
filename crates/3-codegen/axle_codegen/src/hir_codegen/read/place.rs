@@ -12,9 +12,10 @@
 //! dispatcher stays a routing table and the lowerer that acts on the answer is
 //! the one that asks the question.
 
+use axle_hir::{HirExpr, HirExprKind, TypeId};
+
 use super::class;
 use crate::hir_codegen::ProgramCodegen;
-use axle_hir::{HirExpr, HirExprKind, TypeId};
 
 /// The class stored **inside** its parent that `expr` names, or `None` when
 /// `expr` names something else — a field left behind a pointer, an array

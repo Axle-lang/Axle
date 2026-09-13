@@ -70,6 +70,7 @@ mod slot_preserving;
 #[cfg(test)]
 mod tests;
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
@@ -77,6 +78,8 @@ use axle_hir::{
     HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, MethodId, NodeBuilder,
     NodeIdAllocator, ScalarSignedness, TypeId,
 };
+
+use super::LocalMinter;
 use recognise::Upsert;
 use roles::UpsertOps;
 
@@ -98,7 +101,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
     let mut ids = program.take_node_id_allocator();
     for f in program.functions.iter_mut() {
-        let mut minter = super::LocalMinter::for_function(f);
+        let mut minter = LocalMinter::for_function(f);
         let mut fuser = Fuser {
             ops: &ops,
             ids: &mut ids,
@@ -321,7 +324,7 @@ impl Fuser<'_> {
                 name: name.to_string(),
                 ty,
                 init: Some(init),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             span,
         )

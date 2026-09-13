@@ -1,12 +1,14 @@
 //! Function declarations and their parameter / generic shapes.
 
+use axle_common::abi::fn_name;
+use axle_diagnostics::Span;
+
 use super::annotation::Annotation;
 use super::extern_abi::ExternLink;
 use super::variable::OwnershipKind;
 use super::Visibility;
 use crate::statement::Block;
 use crate::types::AxleType;
-use axle_diagnostics::Span;
 
 /// The receiver-parameter name a method declares (`self`). The parser
 /// emits exactly this string for a `self` / `mut self` / `own self`
@@ -15,7 +17,7 @@ use axle_diagnostics::Span;
 /// The spelling itself is anchored once in
 /// [`axle_common::abi::fn_name::SELF_RECEIVER`], shared with the HIR and
 /// codegen sides so the three can never disagree on it.
-pub const SELF_RECEIVER_NAME: &str = axle_common::abi::fn_name::SELF_RECEIVER;
+pub const SELF_RECEIVER_NAME: &str = fn_name::SELF_RECEIVER;
 
 /// The receiver a method declares in its first parameter position.
 ///
@@ -42,6 +44,9 @@ pub struct FunctionDecl {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
+    /// The source wrote the `: T` clause. `return_type` is `Void` for both
+    /// `fn f()` and `fn f() : void`, so only this tells them apart.
+    pub return_clause_written: bool,
     pub body: Block,
     /// Exception types that can be thrown (must be classes extending Exception).
     pub throws: Vec<AxleType>,

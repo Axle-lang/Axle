@@ -58,8 +58,9 @@
 //! neither entry point re-enters the cache (a cache miss / overflow calls the
 //! global allocator, never back through these functions).
 
-use crate::block_cache::BlockCache;
 use std::cell::UnsafeCell;
+
+use crate::block_cache::BlockCache;
 
 /// Payload alignment, in lock-step with `shared_obj::ALIGN`. Every cached
 /// block is `class_bytes`-sized at this alignment; `class_bytes` is always a
@@ -138,10 +139,11 @@ pub(crate) fn teardown() {
 
 #[cfg(test)]
 mod tests {
+    use std::alloc::{dealloc, Layout};
+    use std::{ptr, thread};
+
     use super::*;
     use crate::block_cache::DEPTH_CAP;
-    use std::alloc::{dealloc, Layout};
-    use std::ptr;
 
     /// The three helpers the bodies below call by name. Thin wrappers over the
     /// generic mechanism, kept so this module's assertions read as statements
@@ -184,7 +186,7 @@ mod tests {
     /// a sibling test sharing the main thread's TLS.
     #[test]
     fn test_free_then_alloc_same_class_recycles_block() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             // SAFETY: 24 rounds to class 32; the block is ours for the round-trip.
             let a = unsafe { axle_shared_cache_alloc(24) };
             assert!(!a.is_null());
@@ -203,7 +205,7 @@ mod tests {
     /// first, and the pair are distinct live allocations.
     #[test]
     fn test_cache_is_lifo_and_distinct() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let a = unsafe { axle_shared_cache_alloc(48) };
             let b = unsafe { axle_shared_cache_alloc(48) };
             assert_ne!(a, b, "two live allocations must be distinct");
@@ -224,7 +226,7 @@ mod tests {
     /// request.
     #[test]
     fn test_alloc_does_not_cross_size_classes() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let small = unsafe { axle_shared_cache_alloc(16) }; // class 16
             unsafe { axle_shared_cache_free(small, 16) };
             // A class-32 request must NOT reuse the class-16 block.
@@ -240,7 +242,7 @@ mod tests {
     /// back to the allocator, so the retained head chain never exceeds the cap.
     #[test]
     fn test_depth_cap_bounds_retained_blocks() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             // Allocate cap+8 distinct blocks, then free them all: only `cap`
             // can be retained; the rest are returned to the allocator.
             let n = DEPTH_CAP as usize + 8;
@@ -277,7 +279,7 @@ mod tests {
     /// through the direct allocator path.
     #[test]
     fn test_null_free_and_large_bypass() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             unsafe { axle_shared_cache_free(ptr::null_mut(), 32) };
             let big_total = MAX_CACHED_BYTES + CLASS_STEP; // bypasses the cache
             let p = unsafe { axle_shared_cache_alloc(big_total) };
@@ -293,7 +295,7 @@ mod tests {
     /// pattern the refcount bench hits, and the whole reason the cache exists.
     #[test]
     fn test_churn_steady_state_reuses_one_block() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let first = unsafe { axle_shared_cache_alloc(24) };
             unsafe { axle_shared_cache_free(first, 24) };
             // Every subsequent alloc/free turn must hand back the same block:
@@ -313,7 +315,7 @@ mod tests {
     /// pools stay independent under interleaving.
     #[test]
     fn test_three_classes_reuse_independently() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             // Totals 24/40/64 → classes 32/48/64, three separate buckets.
             let a0 = unsafe { axle_shared_cache_alloc(24) };
             let b0 = unsafe { axle_shared_cache_alloc(40) };
@@ -346,7 +348,7 @@ mod tests {
     /// (so the retained head chain is precisely `cap` deep).
     #[test]
     fn test_exactly_cap_blocks_pooled() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let cap = DEPTH_CAP as usize;
             let extra = 5;
             let mut blocks: Vec<*mut u8> = (0..cap + extra)
@@ -375,7 +377,7 @@ mod tests {
     /// stay `ALIGN`-aligned, and free without crashing.
     #[test]
     fn test_min_max_and_first_unpooled_round_trip() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             for total in [CLASS_STEP, MAX_CACHED_BYTES, MAX_CACHED_BYTES + 1] {
                 let p = unsafe { axle_shared_cache_alloc(total) };
                 assert!(!p.is_null());
@@ -393,7 +395,7 @@ mod tests {
     /// living in the first word (the reuse invariant at the raw-memory level).
     #[test]
     fn test_recycled_block_writable_over_full_class() {
-        std::thread::spawn(|| {
+        thread::spawn(|| {
             let total = 40; // class 48
             let span = class_bytes(total);
             let p = unsafe { axle_shared_cache_alloc(total) };

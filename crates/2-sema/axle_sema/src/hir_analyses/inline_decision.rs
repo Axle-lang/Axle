@@ -34,13 +34,14 @@
 //! that is the difference between a fold and a call, with nothing to weigh it
 //! against.
 
-use crate::hir_analyses::call_graph;
-use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
+use std::collections::HashSet;
+
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::Reason;
-use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint};
-use std::collections::HashSet;
+use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint, Reason};
+
+use crate::hir_analyses::call_graph;
+use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
 
 /// Build the direct-call cycle set once, then stamp `inline_hint` for
 /// every function against it.
@@ -145,10 +146,10 @@ pub(super) fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirStmt};
-    use axle_hir::{HirCallTarget, HirStmtKind};
+    use axle_hir::{HirBlock, HirCallTarget, HirStmt, HirStmtKind};
+
+    use super::*;
 
     /// A body past **every** budget, so neither tier can fire on size and the
     /// `is_inline` escalation and the `None` fallback are isolated. Sized off
@@ -270,7 +271,7 @@ mod tests {
     fn test_decide_direct_self_recursive_wrapper_is_not_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
 
-        let self_id = axle_hir::FunctionId::new(7);
+        let self_id = FunctionId::new(7);
         let arg = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -317,8 +318,8 @@ mod tests {
     fn test_decide_thin_wrapper_to_other_fn_stays_always() {
         use axle_hir::{HirCallExpr, HirExpr, HirExprKind, HirNodeId, HirType};
 
-        let self_id = axle_hir::FunctionId::new(7);
-        let other = axle_hir::FunctionId::new(8);
+        let self_id = FunctionId::new(7);
+        let other = FunctionId::new(8);
         let arg = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),

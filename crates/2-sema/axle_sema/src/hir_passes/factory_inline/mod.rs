@@ -78,10 +78,9 @@ use std::collections::HashMap;
 use axle_common::lang::OwnershipKind;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
-use axle_hir::Reason;
 use axle_hir::{
     splice_expr, FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
-    HirStmtKind, HirType, NodeIdAllocator, PositionalArgs,
+    HirStmtKind, HirType, NodeIdAllocator, PositionalArgs, Reason,
 };
 
 /// Splice every eligible factory call bound by a `let` into the allocation it

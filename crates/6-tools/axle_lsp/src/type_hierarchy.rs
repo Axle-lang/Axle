@@ -13,11 +13,17 @@
 //! Stdlib / synthesised types (no source span) are skipped, so the
 //! hierarchy shows only navigable, user-meaningful nodes.
 
+use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
+
+use axle_diagnostics::{SourceMap, Span};
+use axle_hir::span_index::SpanIndex;
+use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
+use axle_lexer::Token;
+
 use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
 use crate::document::Document;
-use axle_diagnostics::SourceMap;
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
-use tower_lsp::lsp_types::{Position, SymbolKind, TypeHierarchyItem, Url};
+use crate::{goto, render, type_nav};
 
 /// Resolve the cursor to the single type-hierarchy root.
 pub fn prepare(doc: &Document, uri: &Url, position: Position) -> Option<Vec<TypeHierarchyItem>> {
@@ -51,7 +57,7 @@ pub fn supertypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchy
 /// The direct subtypes of the item's type — every class/trait that
 /// extends or implements it.
 pub fn subtypes(doc: &Document, item: &TypeHierarchyItem) -> Vec<TypeHierarchyItem> {
-    relatives(doc, item, crate::type_nav::implementors)
+    relatives(doc, item, type_nav::implementors)
 }
 
 /// Shared driver: decode the item's `TypeId`, compute related ids via
@@ -80,15 +86,15 @@ fn relatives(
 /// name refers to, or the declaration head the cursor sits in.
 fn type_at(
     hir: &HirProgram,
-    span_index: &axle_hir::span_index::SpanIndex,
+    span_index: &SpanIndex,
     source_map: &SourceMap,
     source: axle_diagnostics::SourceId,
     offset: u32,
 ) -> Option<TypeId> {
     if let Some(node) = span_index.smallest_enclosing(source, offset) {
-        if let Some((expr, _)) = crate::goto::find_expr_with_fn(hir, node) {
-            if let Some(id) = crate::type_nav::named_type_id(&expr)
-                .or_else(|| crate::type_nav::user_type_id(&expr.ty))
+        if let Some((expr, _)) = goto::find_expr_with_fn(hir, node) {
+            if let Some(id) =
+                type_nav::named_type_id(&expr).or_else(|| type_nav::user_type_id(&expr.ty))
             {
                 return Some(id);
             }
@@ -103,7 +109,7 @@ fn type_at(
         if span.source() != source {
             return None;
         }
-        let name = crate::render::type_name(hir, id)?;
+        let name = render::type_name(hir, id)?;
         let name_span = name_token_span(source_map, span, &name)?;
         (name_span.start() <= offset && offset <= name_span.end()).then_some(id)
     })
@@ -125,8 +131,8 @@ fn name_token_span(
     let toks = axle_lexer::tokenize(slice).ok()?;
     let t = toks
         .iter()
-        .find(|t| matches!(&t.token, axle_lexer::Token::Identifier(n) if n == name))?;
-    Some(axle_diagnostics::Span::with_source(
+        .find(|t| matches!(&t.token, Token::Identifier(n) if n == name))?;
+    Some(Span::with_source(
         head.source(),
         start as u32 + t.span.start(),
         start as u32 + t.span.end(),
@@ -148,7 +154,7 @@ fn item_for(
     let range = to_tower_range(source_map.span_to_lsp_range(span)?);
     let uri = uri_for_source(source_map, span.source()).unwrap_or_else(|| fallback.clone());
     Some(TypeHierarchyItem {
-        name: crate::render::type_name(hir, tid).unwrap_or_else(|| "?".into()),
+        name: render::type_name(hir, tid).unwrap_or_else(|| "?".into()),
         kind: kind_of(hir, tid),
         tags: None,
         detail: None,

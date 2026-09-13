@@ -7,13 +7,14 @@
 
 use std::collections::HashMap;
 
-use super::alias::peel_local;
-use super::recognise::{clone_range, is_local_with_id, proven_buffer_count, same_element_type};
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, HirArrayMoveStmt, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, LocalId,
     PlaceRef,
 };
+
+use super::alias::peel_local;
+use super::recognise::{clone_range, is_local_with_id, proven_buffer_count, same_element_type};
 
 /// Recognise `a[i + dst_off] = a[i + src_off]` — a same-array shift by
 /// a compile-time constant offset — and settle it into an
@@ -174,11 +175,13 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirArithBinary, HirIndexExpr, HirNodeId, HirType, IndexSignedness, RangeSignedness,
+        BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, RangeSignedness,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -234,8 +237,8 @@ mod tests {
                 receiver: Box::new(local(array_local, arr_ty())),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
-                check: axle_hir::BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                check: BoundsCheckPolicy::default(),
+                len_source: HirLenSource::Unknown,
             }),
             HirType::I32,
         )

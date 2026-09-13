@@ -4,10 +4,11 @@
 //! — the test asserts *semantics* (a CLASS token carrying the declaration
 //! modifier), so it stays correct if the legend order ever changes.
 
+use tower_lsp::lsp_types::{SemanticTokenModifier, SemanticTokenType, SemanticTokens};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::semantic_tokens::{self, legend};
-use tower_lsp::lsp_types::{SemanticTokenModifier, SemanticTokenType, SemanticTokens};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

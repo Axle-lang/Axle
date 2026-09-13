@@ -13,8 +13,12 @@
 //!   has a matching Rust `#[axle_native]` export with the right
 //!   mangled name, and fails the build otherwise.
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use axle_common::abi::symbol;
+use axle_hir::naming;
 
 const MIN_EXPECTED: usize = 50;
 
@@ -29,7 +33,7 @@ fn collect_axle_native_exports() -> Vec<(PathBuf, String)> {
     out
 }
 
-fn walk(dir: &std::path::Path, out: &mut Vec<(PathBuf, String)>) {
+fn walk(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     for entry in fs::read_dir(dir).expect("native/ readdir") {
         let entry = entry.expect("readdir");
         let path = entry.path();
@@ -290,7 +294,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // name is minted by `axle_common::abi::symbol::
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
-                && !n.starts_with(axle_common::abi::symbol::SPAWN_THUNK_PREFIX)
+                && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
                 // `axle_tls`'s surface, bound with `@link_name` in
                 // `axle/net/tls.axle`. It carries no stdlib mangling
                 // because it is not a stdlib symbol: it lives in its own
@@ -467,11 +471,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
 #[test]
 fn stdlib_exports_are_unique() {
     let exports = collect_axle_native_exports();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut duplicates = Vec::new();
     for (path, name) in &exports {
         let stem = path.file_stem().unwrap().to_string_lossy();
-        let key = axle_hir::naming::qualify(&stem, name);
+        let key = naming::qualify(&stem, name);
         if !seen.insert(key.clone()) {
             duplicates.push(key);
         }

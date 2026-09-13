@@ -41,15 +41,18 @@
 //! - **A resource stored in a struct field or a global.** Only locals are
 //!   tracked, so a resource that escapes into one is not this check's business.
 
-use crate::error::SemanticError;
+use std::collections::{HashMap, HashSet};
+
 use axle_common::abi;
 use axle_hir::naming::{CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, LocalId,
-    TypeId,
+    naming, visitor, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind, HirTypeDef, LocalId, TypeId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::harness;
+use crate::error::SemanticError;
 
 /// Diagnostic span paired with the binding name — kept in declaration
 /// order so the final emission produces stable output.
@@ -81,7 +84,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         // class brought it in transitively — there is nothing to check.
         return;
     };
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         check_function(program, closeable_id, f, errors);
     });
 }
@@ -89,7 +92,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// The reserved [`CLOSEABLE_TRAIT_NAME`] trait, if this program carries it.
 fn lookup_closeable_trait(program: &HirProgram) -> Option<TypeId> {
     program.types.iter().find_map(|(id, def)| match def {
-        axle_hir::HirTypeDef::Trait { name, .. } if name == CLOSEABLE_TRAIT_NAME => Some(*id),
+        HirTypeDef::Trait { name, .. } if name == CLOSEABLE_TRAIT_NAME => Some(*id),
         _ => None,
     })
 }
@@ -117,7 +120,7 @@ fn check_function(
         // longer reported, because the only binding holding it is the
         // temp. That is this check's standing trade — it under-reports
         // rather than name something the author cannot act on.
-        if axle_hir::naming::is_internal(&l.name) {
+        if naming::is_internal(&l.name) {
             continue;
         }
         if let Some(class) = l.ty.peel_class_id() {
@@ -246,7 +249,7 @@ impl<'a> CloseableVisitor<'a> {
 /// admitted only for a name carrying the [`abi`] mangling prefix, which is what
 /// the legacy form is and what no author writes.
 fn method_name_is(qualified: &str, member: &str) -> bool {
-    match qualified.rsplit_once(axle_hir::naming::LLVM_SEP) {
+    match qualified.rsplit_once(naming::LLVM_SEP) {
         // Dotted user form `Class.method`: the segment after the separator is
         // the exact method name — no re-split on '_'.
         Some((_, m)) => m == member,
@@ -288,7 +291,7 @@ impl<'a> HirVisit for CloseableVisitor<'a> {
                 }
             }
         }
-        axle_hir::visitor::walk_hir_stmt(self, stmt);
+        visitor::walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -301,14 +304,16 @@ impl<'a> HirVisit for CloseableVisitor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::error::ErrorCode;
+    use axle_common::abi::stdlib_symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirField, HirFunction, HirFunctionKind, HirLocal,
         HirNodeId, HirParameter, HirStmt, HirStmtKind, HirTraitMethod, HirType, HirTypeDef,
-        MethodId, ParamId, TypeId, Visibility,
+        MethodId, ParamId, SlotClass, TypeId, Visibility,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -346,7 +351,7 @@ mod tests {
         // Method body for File.close — index 0 in functions, name
         // uses LLVM_SEP so `method_name_is(name, "close")` matches.
         let close_fn = HirFunction {
-            name: format!("File{}close", axle_hir::naming::LLVM_SEP),
+            name: format!("File{}close", naming::LLVM_SEP),
             kind: HirFunctionKind::Method {
                 class: TypeId::new(1),
                 self_param: ParamId::new(0),
@@ -396,11 +401,11 @@ mod tests {
 
     fn file_local(id: u32, name: &str) -> HirLocal {
         HirLocal {
-            id: axle_hir::LocalId::new(id),
+            id: LocalId::new(id),
             name: name.to_string(),
             ty: HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
+            slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
@@ -413,7 +418,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             ty,
-            HirExprKind::Local(axle_hir::LocalId::new(id)),
+            HirExprKind::Local(LocalId::new(id)),
         )
     }
 
@@ -507,11 +512,11 @@ mod tests {
     fn non_closeable_local_is_clean() {
         // A plain `i32` local — no Closeable in sight.
         let plain = HirLocal {
-            id: axle_hir::LocalId::new(0),
+            id: LocalId::new(0),
             name: "n".into(),
             ty: HirType::I32,
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
+            slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
@@ -550,7 +555,7 @@ mod tests {
         });
 
         let method_fn = HirFunction {
-            name: axle_hir::naming::llvm_name("File", method_name),
+            name: naming::llvm_name("File", method_name),
             kind: HirFunctionKind::Method {
                 class: TypeId::new(1),
                 self_param: ParamId::new(0),
@@ -701,7 +706,7 @@ mod tests {
             HirStmtKind::Expression(close_call_on(0)),
             sp(),
         )];
-        let mangled = format!("{}io_File_close", axle_common::abi::stdlib_symbol::PREFIX);
+        let mangled = format!("{}io_File_close", stdlib_symbol::PREFIX);
         let prog = program_with_bare_named_method(&mangled, stmts, vec![file_local(0, "f")]);
         assert!(run(&prog).is_empty(), "the mangled release still clears");
     }

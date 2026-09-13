@@ -4,17 +4,17 @@
 //! rewrite (the deletion without the stamp) is the silent miscompile this pass
 //! exists to avoid and is invisible from the stamp alone.
 
-use super::*;
-
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId,
     HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLoopMeta,
-    HirMallocArray, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt,
-    IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, TypeId,
+    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource,
+    HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl,
+    HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -30,7 +30,7 @@ fn arr_ty() -> HirType {
 }
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
-    HirExpr::new(axle_hir::HirNodeId::new(0), sp(), ty, kind)
+    HirExpr::new(HirNodeId::new(0), sp(), ty, kind)
 }
 
 fn local(id: u32) -> HirExpr {
@@ -157,7 +157,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                     idx: Box::new(counter()),
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::default(),
-                    len_source: axle_hir::HirLenSource::Unknown,
+                    len_source: HirLenSource::Unknown,
                 },
                 value: Box::new(expr(
                     HirType::I64,
@@ -166,7 +166,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                         idx: Box::new(counter()),
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
-                        len_source: axle_hir::HirLenSource::Unknown,
+                        len_source: HirLenSource::Unknown,
                     }),
                 )),
             }),
@@ -413,7 +413,7 @@ fn test_realloc_idiom_element_cleanup_free_is_refused() {
             bulk_copy(),
             free_old(ArrayElementCleanup::RefcountDec(
                 None,
-                axle_hir::RefcountAtomicity::Atomic,
+                RefcountAtomicity::Atomic,
             )),
         ],
         sp(),
@@ -467,7 +467,7 @@ fn test_realloc_idiom_old_buffer_read_elsewhere_is_refused() {
                 idx: Box::new(int(0)),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         )),
         sp(),
@@ -493,7 +493,7 @@ fn test_realloc_idiom_old_buffer_read_by_the_block_tail_is_refused() {
             idx: Box::new(int(0)),
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }),
     )));
     rewrite_block(&mut block);

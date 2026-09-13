@@ -12,11 +12,12 @@
 //! body-local property) and is purely conservative : anything it
 //! cannot prove fresh-and-distinct is assumed to alias.
 
-use axle_hir_facts::place::addr_taken;
 use std::collections::HashMap;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
+
+use axle_hir_facts::place::addr_taken;
 
 /// Per-array-local buffer-provenance map used to prove two
 /// `ArrayCopy` receivers cannot overlap.
@@ -159,13 +160,14 @@ pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, HirAllocStrategy, HirAssignExpr, HirExpr, HirNodeId, HirStmt, HirType,
         HirVariableDecl,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

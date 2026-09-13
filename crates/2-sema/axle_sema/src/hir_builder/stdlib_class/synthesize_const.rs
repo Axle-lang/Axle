@@ -23,11 +23,12 @@
 //! a literal fails the build where it is declared, so nothing arrives here
 //! half-formed.
 
-use super::type_ref::lower_type_ref;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_diagnostics::Span;
 use axle_hir::stdlib_metadata::ConstDefault;
-use axle_hir::{HirConstValue, HirGlobal};
+use axle_hir::{GlobalId, HirConstValue, HirGlobal};
+
+use super::type_ref::lower_type_ref;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Register the stdlib constant named `name` as a global of this program.
 ///
@@ -45,7 +46,7 @@ pub(in crate::hir_builder) fn synthesize_const(ctx: &mut LowerCtx, name: &str, s
     let ty = lower_type_ref(ctx, &ty_ref, span);
     let init = const_value(ctx, &value);
     let id = ctx.program.push_global(HirGlobal {
-        id: axle_hir::GlobalId::default(),
+        id: GlobalId::default(),
         name: name.to_string(),
         ty: ty.clone(),
         init,

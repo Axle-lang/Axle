@@ -141,9 +141,10 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, TypeId};
+    use axle_hir::{FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, TypeId};
+
+    use super::*;
 
     fn shared_ty() -> HirType {
         HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))))
@@ -168,7 +169,7 @@ mod tests {
     fn shared_call() -> HirExpr {
         expr(
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(axle_hir::FunctionId::new(0)),
+                target: HirCallTarget::Function(FunctionId::new(0)),
                 args: Vec::new(),
                 callee_span: Span::dummy(),
                 effect: Default::default(),

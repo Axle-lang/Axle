@@ -36,10 +36,11 @@ mod defaults;
 mod queries;
 mod types;
 
-pub use types::*;
-
 use std::collections::HashMap;
+use std::fmt::{self, Display, Formatter};
 use std::sync::OnceLock;
+
+pub use types::*;
 
 /// Failure modes of [`StdlibMetadata::decode_checked`].
 ///
@@ -58,8 +59,8 @@ pub enum MetaDecodeError {
     SchemaMismatch { found: u32, expected: u32 },
 }
 
-impl std::fmt::Display for MetaDecodeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for MetaDecodeError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Bincode(e) => write!(f, "stdlib metadata failed to decode: {e}"),
             Self::SchemaMismatch { found, expected } => write!(

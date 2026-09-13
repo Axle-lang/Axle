@@ -138,7 +138,7 @@ allocates, throws, or branches falls back to `Unknown`:
 deeper write-through / escape walker. `InaccessibleMemRead` and
 `ArgAndInaccessibleMem` are not produced by this classifier: they are the
 runtime-registrar shapes stamped codegen-side on runtime FFI declarations
-(`optimization/attrs/runtime_attrs.rs`), carried on the same `MemoryEffect`
+(`optimization/attrs/runtime_attrs/catalog.rs`), carried on the same `MemoryEffect`
 enum.
 
 ## `hir_analyses/termination/`
@@ -237,8 +237,8 @@ scans statements for the first guaranteed exit: a `throw` (cold), a
 `return` / any non-throw divergence (not cold), or fall-through (not cold);
 an `if`/`else` is cold only when both arms are. Computed with an **empty**
 cold set (purely syntactic `throw`), so this half needs no fixpoint.
-Codegen attaches the LLVM `cold` attribute
-(`functions/declare.rs::apply_cold_attr`).
+Codegen files the LLVM `cold` attribute into the declaration's attribute
+plan (`functions/declare.rs`, `DeclaredAttrs::with_cold`).
 
 **Per-`if` cold-arm hints** — for every user `if`, which single arm is
 provably always-cold: it leaves via `throw`, **or** unconditionally calls
@@ -255,14 +255,14 @@ affects correctness.
 
 ## Codegen projection
 
-`functions/declare.rs::apply_purity_attrs` hands the sema-stamped
+`functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
 `MemoryEffect` to `attr::api::memory_effect_spec`, which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
-variants equal to LLVM's implicit default). `MemoryEffectSpec::pack` then
-encodes the per-location access bits exactly like LLVM's
-`MemoryEffects::toIntValue` (`argmem | (inaccessible << 2) | (other << 4)`)
-and `axle_codegen_kernel::apply_fn_memory_effect` attaches a single typed
-`memory(...)` attribute:
+variants equal to LLVM's implicit default) and files it as a field of the
+declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` then encodes the
+per-location access bits exactly like LLVM's `MemoryEffects::toIntValue`
+(`argmem | (inaccessible << 2) | (other << 4)`), and
+`annotate::apply_fn_plan` attaches a single typed `memory(...)` attribute:
 
 | Variant | LLVM attribute |
 |---|---|
@@ -326,6 +326,9 @@ so every unproven case — a native shim declared `own`, an async callee, an
 unresolvable target — stays retaining and leaks instead.
 
 ### What counts as escaping
+
+`disqualify.rs` holds the withdrawal half: `mod.rs` proposes a candidate per
+owning initialiser, and every rule that takes one back lives there.
 
 A candidate is also dropped when its pointer reaches a longer-lived location: a
 non-local lvalue, an aggregate initialiser, **or an allocation's constructor

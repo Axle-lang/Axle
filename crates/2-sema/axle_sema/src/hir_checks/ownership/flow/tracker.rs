@@ -14,10 +14,12 @@
 //!   used for the E0508 imbalance check at function exit.
 //! - `errors` — append-only diagnostic sink.
 
+use std::collections::{BTreeSet, HashMap};
+
+use axle_hir::{naming, HirFunction, HirParameter, HirProgram, HirStmt};
+
 use super::state::BindingKey;
 use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirParameter, HirProgram, HirStmt};
-use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Tracker<'a> {
     pub(super) program: &'a HirProgram,
@@ -47,12 +49,12 @@ impl<'a> Tracker<'a> {
                 .local_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::fallback_local_label(id)),
+                .unwrap_or_else(|| naming::fallback_local_label(id)),
             BindingKey::Param(id) => self
                 .param_names
                 .get(&id)
                 .cloned()
-                .unwrap_or_else(|| axle_hir::naming::fallback_param_label(id)),
+                .unwrap_or_else(|| naming::fallback_param_label(id)),
         }
     }
 

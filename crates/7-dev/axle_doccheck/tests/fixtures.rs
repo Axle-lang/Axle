@@ -11,11 +11,13 @@
 //! repository would be scanned by the repository's own watchdogs, and a file
 //! written to be wrong would fail gates it was never addressed to.
 
-use axle_doccheck::report::Rule;
-use axle_doccheck::{run, Config};
 use std::fs;
 use std::path::{Path, PathBuf};
+
 use tempfile::TempDir;
+
+use axle_doccheck::report::Rule;
+use axle_doccheck::{run, Config};
 
 /// A synthetic repository: enough compiler surface for the closed namespaces
 /// to be populated, plus one documentation page under test.
@@ -244,6 +246,41 @@ fn test_dead_path_accepts_a_path_with_a_symbol_suffix() {
     assert!(
         !f.rejects(Rule::DeadPath),
         "the file half is checkable and real; the item half is an open set"
+    );
+}
+
+/// Turn the fixture into a git checkout ignoring `pattern`. A path that exists
+/// on disk and matches it is one a fresh checkout does not have.
+fn ignore_in_git(root: &Path, pattern: &str) {
+    write(root, ".gitignore", &format!("{pattern}\n"));
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["init", "-q"])
+        .status()
+        .expect("git is on the PATH of the test runner");
+    assert!(status.success(), "git init must succeed in the fixture");
+}
+
+#[test]
+fn test_dead_path_rejects_a_path_git_ignores_even_when_it_exists() {
+    let f = Fixture::with_page("Generated into `docs/generated/index.json`.\n");
+    write(f.dir.path(), "docs/generated/index.json", "{}\n");
+    ignore_in_git(f.dir.path(), "docs/generated/");
+    assert!(
+        f.rejects(Rule::DeadPath),
+        "an ignored file exists only on the machine that generated it, so a reference to it must fail here as it fails in CI"
+    );
+}
+
+#[test]
+fn test_dead_path_accepts_an_untracked_path_git_does_not_ignore() {
+    let f = Fixture::with_page("Written to `docs/generated/index.json`.\n");
+    write(f.dir.path(), "docs/generated/index.json", "{}\n");
+    ignore_in_git(f.dir.path(), "target/");
+    assert!(
+        !f.rejects(Rule::DeadPath),
+        "a file not yet committed but not ignored is one the author is about to commit, and must resolve"
     );
 }
 
@@ -650,4 +687,46 @@ fn test_the_rust_pass_examines_references() {
         report.references_checked
     );
     assert!(report.findings.is_empty(), "and both of them resolve");
+}
+
+// ── a root that names one file ──────────────────────────────────────
+
+/// A root that scans, told from a root that is silently skipped — walking a
+/// file as a directory yields nothing and reads as a page with no finding.
+///
+/// Both halves go red without the fix: `is_clean` requires `proved_something`,
+/// so the accept half catches the same skip from the other side.
+#[test]
+fn test_a_file_root_rejects_a_broken_reference_in_a_top_level_page() {
+    let f = Fixture::with_page("# Docs\n");
+    write(
+        f.dir.path(),
+        "CLAUDE.md",
+        "See [the gone page](nowhere.md).\n",
+    );
+    let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
+    cfg.roots = vec!["CLAUDE.md".to_string()];
+    let report = run(&cfg);
+    assert!(
+        report.findings.iter().any(|x| x.rule == Rule::DeadLink),
+        "a root naming one file must be read, not walked as a directory"
+    );
+}
+
+#[test]
+fn test_a_file_root_accepts_a_reference_that_resolves() {
+    let f = Fixture::with_page("# Docs\n");
+    write(
+        f.dir.path(),
+        "CLAUDE.md",
+        "See [the other page](.claude/docs/other.md).\n",
+    );
+    let mut cfg = Config::for_repo(f.dir.path().to_path_buf());
+    cfg.roots = vec!["CLAUDE.md".to_string()];
+    let report = run(&cfg);
+    assert!(
+        report.is_clean(),
+        "the target exists in the fixture:\n{}",
+        report.render()
+    );
 }

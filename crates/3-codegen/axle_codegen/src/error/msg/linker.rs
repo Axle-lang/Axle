@@ -2,10 +2,12 @@
 //! diagnostics — every site that wraps an LLVM-side or filesystem
 //! IO error into a user-facing string.
 
+use std::fmt::Display;
+
 /// PassManager error messages live here so the diagnostic-site
 /// grep stays clean and the user sees a stable phrasing across
 /// LLVM versions.
-pub fn pass_manager_target_resolution_failed(detail: impl std::fmt::Display) -> String {
+pub fn pass_manager_target_resolution_failed(detail: impl Display) -> String {
     format!("PassManager: failed to resolve target: {}", detail)
 }
 
@@ -21,24 +23,20 @@ pub fn target_machine_create_failed() -> &'static str {
     "Failed to create target machine"
 }
 
-pub fn pass_manager_pipeline_failed(detail: impl std::fmt::Display) -> String {
-    format!("LLVM pass pipeline failed: {}", detail)
-}
-
 /// `Failed to emit binary: <detail>` — user-facing wrapper for when
 /// `module_to_binary_with_cpu` returns an error that does not already
 /// carry its own wrapper.
-pub fn failed_to_emit_binary(detail: impl std::fmt::Display) -> String {
+pub fn failed_to_emit_binary(detail: impl Display) -> String {
     format!("Failed to emit binary: {}", detail)
 }
 
 /// `failed to create <path>: <err>` — directory creation IO error.
-pub fn failed_to_create_dir(path: impl std::fmt::Display, err: impl std::fmt::Display) -> String {
+pub fn failed_to_create_dir(path: impl Display, err: impl Display) -> String {
     format!("failed to create {}: {}", path, err)
 }
 
 /// `failed to write <path>: <err>` — file write IO error.
-pub fn failed_to_write_file(path: impl std::fmt::Display, err: impl std::fmt::Display) -> String {
+pub fn failed_to_write_file(path: impl Display, err: impl Display) -> String {
     format!("failed to write {}: {}", path, err)
 }
 
@@ -47,27 +45,24 @@ pub fn failed_to_write_file(path: impl std::fmt::Display, err: impl std::fmt::Di
 /// `ret` operand). Caught at its source module instead of as an opaque
 /// downstream failure at object emit / lld, on every user-facing emit
 /// path (binary / ir / object / asm / bitcode).
-pub fn module_verify_failed(errors: impl std::fmt::Display) -> String {
+pub fn module_verify_failed(errors: impl Display) -> String {
     format!("module failed LLVM verification:\n{}", errors)
 }
 
 /// `failed to parse <name>: <err>` — invalid bitcode buffer
 /// (other than the dedicated stdlib path).
-pub fn failed_to_parse_bitcode(
-    name: impl std::fmt::Display,
-    err: impl std::fmt::Display,
-) -> String {
+pub fn failed_to_parse_bitcode(name: impl Display, err: impl Display) -> String {
     format!("failed to parse {}: {}", name, err)
 }
 
 /// `llvm-link of <name> failed: <err>` — the linker rejected a named
 /// bitcode input (`merge_bitcodes`, stdlib fold).
-pub fn llvm_link_of_failed(name: impl std::fmt::Display, err: impl std::fmt::Display) -> String {
+pub fn llvm_link_of_failed(name: impl Display, err: impl Display) -> String {
     format!("llvm-link of {} failed: {}", name, err)
 }
 
 /// `Failed to run LLVM linker: <err>` — `Command::spawn` IO error.
-pub fn linker_spawn_failed(err: impl std::fmt::Display) -> String {
+pub fn linker_spawn_failed(err: impl Display) -> String {
     format!("Failed to run LLVM linker: {}", err)
 }
 
@@ -77,7 +72,7 @@ pub fn linker_spawn_failed(err: impl std::fmt::Display) -> String {
 /// that dies without writing to stderr still yields an actionable
 /// diagnostic rather than a bare `Linker failed: `. The stable
 /// `Linker failed` prefix is preserved.
-pub fn linker_exit_failed(stderr: impl std::fmt::Display, code: Option<i32>) -> String {
+pub fn linker_exit_failed(stderr: impl Display, code: Option<i32>) -> String {
     match code {
         Some(c) => format!("Linker failed (exit {}): {}", c, stderr),
         None => format!("Linker failed (terminated by signal): {}", stderr),
@@ -86,28 +81,24 @@ pub fn linker_exit_failed(stderr: impl std::fmt::Display, code: Option<i32>) -> 
 
 /// `Failed to alias <link> → <target>: <err>` — symlink/copy of
 /// the unversioned `ld.lld` driver alias.
-pub fn linker_alias_failed(
-    link: impl std::fmt::Display,
-    target: impl std::fmt::Display,
-    err: impl std::fmt::Display,
-) -> String {
+pub fn linker_alias_failed(link: impl Display, target: impl Display, err: impl Display) -> String {
     format!("Failed to alias {} → {}: {}", link, target, err)
 }
 
 /// `Failed to parse LLVM IR: <err>` — `Context::create_module_from_ir`
 /// rejected the IR string in `ir_to_binary`.
-pub fn parse_llvm_ir_failed(err: impl std::fmt::Display) -> String {
+pub fn parse_llvm_ir_failed(err: impl Display) -> String {
     format!("Failed to parse LLVM IR: {}", err)
 }
 
 /// `Failed to get target: <err>` — `Target::from_triple` for the
 /// triple stamped on the module.
-pub fn target_lookup_failed(err: impl std::fmt::Display) -> String {
+pub fn target_lookup_failed(err: impl Display) -> String {
     format!("Failed to get target: {}", err)
 }
 
 /// `Failed to emit object file: <err>` — `TargetMachine::write_to_file`.
-pub fn emit_object_failed(err: impl std::fmt::Display) -> String {
+pub fn emit_object_failed(err: impl Display) -> String {
     format!("Failed to emit object file: {}", err)
 }
 
@@ -152,13 +143,13 @@ pub fn ld_lld_not_found() -> &'static str {
 
 /// `Failed to create temp directory: <err>` — base `temp_dir`
 /// creation in `binary::object::create_temp_dir`.
-pub fn temp_dir_create_failed(err: impl std::fmt::Display) -> String {
+pub fn temp_dir_create_failed(err: impl Display) -> String {
     format!("Failed to create temp directory: {}", err)
 }
 
 /// `Failed to create unique temp directory: <err>` — per-process
 /// scratch subdir creation under the base temp dir.
-pub fn unique_temp_dir_create_failed(err: impl std::fmt::Display) -> String {
+pub fn unique_temp_dir_create_failed(err: impl Display) -> String {
     format!("Failed to create unique temp directory: {}", err)
 }
 
@@ -217,14 +208,6 @@ mod tests {
         assert_eq!(
             target_machine_create_failed(),
             "Failed to create target machine"
-        );
-    }
-
-    #[test]
-    fn test_pass_manager_pipeline_failed_embeds_detail() {
-        assert_eq!(
-            pass_manager_pipeline_failed("bad pass name"),
-            "LLVM pass pipeline failed: bad pass name"
         );
     }
 

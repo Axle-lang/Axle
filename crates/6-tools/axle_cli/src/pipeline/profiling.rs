@@ -6,6 +6,8 @@
 //! OS-agnostic) and the stderr rendering ([`render`]). Sema and codegen
 //! only record samples into the profiler this module builds.
 
+use std::time::Duration;
+
 use axle_common::{PassSample, Profiler};
 
 use super::PipelineOptions;
@@ -102,7 +104,7 @@ pub(crate) fn render(prof: &Profiler) {
 
     // Wall-clock total of the top-level phases (depth 0) so the sum
     // isn't double-counted with the nested sub-passes.
-    let total: std::time::Duration = samples.iter().filter(|s| s.depth == 0).map(|s| s.dur).sum();
+    let total: Duration = samples.iter().filter(|s| s.depth == 0).map(|s| s.dur).sum();
     eprintln!("{:<LABEL_COL$}{:>10}", "total", fmt_dur(total));
 }
 
@@ -169,7 +171,7 @@ fn ancestor_at(samples: &[PassSample], i: usize, level: u8) -> Option<usize> {
 }
 
 /// `1.23ms` / `12.5µs` / `2.1s` — a compact fixed-ish duration.
-fn fmt_dur(d: std::time::Duration) -> String {
+fn fmt_dur(d: Duration) -> String {
     let ns = d.as_nanos();
     if ns >= 1_000_000_000 {
         format!("{:.2}s", d.as_secs_f64())

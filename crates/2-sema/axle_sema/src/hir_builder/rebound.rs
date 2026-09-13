@@ -38,12 +38,14 @@
 //! its own `a = …` cannot reach the enclosing binding, so counting it is a
 //! false yes, and a false yes only costs speed.
 
+use std::collections::HashSet;
+
+use axle_ast::declaration::FunctionDecl;
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::statement::{Block, Statement};
 use axle_ast::types::AxleType;
 use axle_ast::visitor::{walk_block, AstVisitor};
 use axle_ast::{declaration::Declaration, program::Program};
-use std::collections::HashSet;
 
 /// Whether a binding is ever re-bound as a whole in the body being lowered.
 ///
@@ -78,7 +80,7 @@ struct ReboundNames {
 impl AstVisitor for ReboundNames {
     fn visit_program(&mut self, _: &Program) {}
     fn visit_declaration(&mut self, _: &Declaration) {}
-    fn visit_function(&mut self, _: &axle_ast::declaration::FunctionDecl) {}
+    fn visit_function(&mut self, _: &FunctionDecl) {}
     fn visit_statement(&mut self, _: &Statement) {}
 
     fn visit_expression(&mut self, expr: &Expression) {
@@ -114,11 +116,12 @@ impl AstVisitor for ReboundNames {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use axle_ast::expression::Expression;
+    use axle_ast::expression::{BinaryOp, Expression};
     use axle_ast::statement::{Statement, StatementKind};
     use axle_ast::NodeId;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -214,7 +217,7 @@ mod tests {
         let body = block(vec![stmt(StatementKind::Expression(expr(
             ExpressionKind::CompoundAssignment {
                 target: Box::new(ident("n")),
-                op: axle_ast::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 value: Box::new(ident("k")),
             },
         )))]);
@@ -254,7 +257,7 @@ mod tests {
                     object: Box::new(ident("a")),
                     index: Box::new(ident("i")),
                 })),
-                op: axle_ast::expression::BinaryOp::Add,
+                op: BinaryOp::Add,
                 value: Box::new(ident("v")),
             },
         )))]);

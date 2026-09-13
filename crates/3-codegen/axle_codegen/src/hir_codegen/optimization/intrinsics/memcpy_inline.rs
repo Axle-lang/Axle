@@ -12,14 +12,17 @@
 //! sizes stay on the regular `build_memcpy` path so LLVM keeps the
 //! choice between inline and libc call based on its own heuristic.
 
+use axle_common::IntBits;
+
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::{Context, Function, Pointer};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::Module;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn};
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{FunctionValue, PointerValue};
-use inkwell::AddressSpace;
 
 /// LLVM symbol for the `i64`-length `@llvm.memcpy.inline` intrinsic —
 /// the single source of the spelling is [`labels::LL_INTR_MEMCPY_INLINE_I64`].
@@ -29,22 +32,27 @@ const INTR_MEMCPY_INLINE: &str = labels::LL_INTR_MEMCPY_INLINE_I64;
 /// the module.
 ///
 /// # Errors
-/// Surfaces the kernel's [`get_or_declare_fn`] drift error when the
+/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when the
 /// intrinsic is already declared with a signature other than
 /// `void(ptr, ptr, i64, i1)`.
 fn intr_memcpy_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ptr_ty = context.ptr_type(AddressSpace::default());
-    let i64_ty = context.i64_type();
-    let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(
-        &[ptr_ty.into(), ptr_ty.into(), i64_ty.into(), i1_ty.into()],
-        false,
-    );
-    Ok(get_or_declare_fn(module, INTR_MEMCPY_INLINE, fn_ty)?)
+) -> Result<Function<'ctx>, CodegenError> {
+    let ptr_ty = context.types().pointer();
+    let i64_ty = context.types().int(IntBits::B64);
+    let i1_ty = context.types().bool();
+    let signature = FnParams::new()
+        .and(ptr_ty)
+        .and(ptr_ty)
+        .and(i64_ty)
+        .and(i1_ty)
+        .fn_type_void(context.types());
+    Ok(module::get_or_declare_fn(
+        module,
+        INTR_MEMCPY_INLINE,
+        signature,
+    )?)
 }
 
 /// Emit `call void @llvm.memcpy.inline(ptr align A %dst, ptr align A
@@ -53,17 +61,23 @@ fn intr_memcpy_inline<'ctx>(
 /// that the dst / src buffers do not overlap.
 pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    dst: PointerValue<'ctx>,
-    src: PointerValue<'ctx>,
+    dst: Pointer<'ctx>,
+    src: Pointer<'ctx>,
     len: u64,
     align: u32,
 ) -> Result<(), CodegenError> {
     let memcpy_fn = intr_memcpy_inline(cg.context, &cg.mcg.module)?;
-    let len_v = cg.context.i64_type().const_int(len, false);
-    let is_volatile = cg.context.bool_type().const_int(0, false);
+    let len_v = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B64), i128::from(len))?;
+    let is_volatile = cg.const_bool(false);
     let site = cg.ir().call(
         memcpy_fn,
-        &[dst.into(), src.into(), len_v.into(), is_volatile.into()],
+        &CallArgs::new()
+            .and(dst)
+            .and(src)
+            .and(len_v)
+            .and(is_volatile),
         labels::LL_NOOP,
     )?;
     // Stamp `align(N)` on the two pointer args so LLVM's lowering
@@ -71,8 +85,8 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     // attribute is rejected for `align <= 1`, where the default ABI
     // alignment already applies.
     if align > 1 {
-        apply_call_param_align(cg.context, site, align as u64, 0)?;
-        apply_call_param_align(cg.context, site, align as u64, 1)?;
+        annotate::apply_call_param_align(cg.types(), site, align as u64, 0)?;
+        annotate::apply_call_param_align(cg.types(), site, align as u64, 1)?;
     }
     // An inlined `memcpy` writes memory like any other, so it invalidates what
     // was cached through it — the same duty `memset_buffer` carries for the
@@ -83,11 +97,13 @@ pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
 
     /// Build a bare `ProgramCodegen` with the builder positioned in a
     /// fresh `void()` function entry block, plus two alloca'd
@@ -95,11 +111,7 @@ mod tests {
     fn cg_with_two_ptrs<'ctx, 'hir>(
         context: &'ctx Context,
         hir: &'hir HirProgram,
-    ) -> (
-        ProgramCodegen<'ctx, 'hir>,
-        PointerValue<'ctx>,
-        PointerValue<'ctx>,
-    ) {
+    ) -> (ProgramCodegen<'ctx, 'hir>, Pointer<'ctx>, Pointer<'ctx>) {
         let cg = ProgramCodegen::new_with_opts(
             context,
             "memcpy_inline_emit_test",
@@ -108,14 +120,14 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let dst = cg.ir().alloca_in_entry(i64_ty, "dst").expect("alloca dst");
         let src = cg.ir().alloca_in_entry(i64_ty, "src").expect("alloca src");
         (cg, dst, src)
@@ -125,12 +137,12 @@ mod tests {
     /// must still verify.
     #[test]
     fn align_above_one_is_attached_on_both_params() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 8, 8).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         let align_hits = ir.matches("align 8").count();
         assert!(
             align_hits >= 2,
@@ -143,12 +155,12 @@ mod tests {
     /// attached (the default ABI alignment already applies).
     #[test]
     fn align_of_one_attaches_no_attribute() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst, src) = cg_with_two_ptrs(&context, &hir);
         emit_memcpy_inline(&mut cg, dst, src, 4, 1).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         // The memcpy.inline call must be present but carry no `align`
         // param attribute.
         assert!(
@@ -164,23 +176,16 @@ mod tests {
 
     #[test]
     fn declaration_is_idempotent() {
-        let context = Context::create();
-        let module = context.create_module("memcpy_inline_test");
+        let context = Context::new();
+        let module = context.open_module("memcpy_inline_test");
         let f1 = intr_memcpy_inline(&context, &module).expect("declare memcpy.inline");
         let f2 = intr_memcpy_inline(&context, &module).expect("declare memcpy.inline");
-        assert_eq!(
-            f1.as_global_value().get_name(),
-            f2.as_global_value().get_name()
-        );
+        assert_eq!(f1.name(), f2.name());
         // Module carries exactly one declaration.
-        let mut count = 0;
-        let mut it = module.get_first_function();
-        while let Some(f) = it {
-            if f.get_name().to_string_lossy() == INTR_MEMCPY_INLINE {
-                count += 1;
-            }
-            it = f.get_next_function();
-        }
+        let count = module
+            .functions()
+            .filter(|f| f.name() == INTR_MEMCPY_INLINE)
+            .count();
         assert_eq!(count, 1);
     }
 }

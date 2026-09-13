@@ -57,9 +57,11 @@ mod state;
 mod tracker;
 mod walk;
 
-use crate::error::SemanticError;
-use axle_hir::{HirFunction, HirProgram};
 use std::collections::HashMap;
+
+use axle_hir::{HirFunction, HirProgram};
+
+use crate::error::SemanticError;
 
 /// Run the flow-sensitive ownership tracker on a single function.
 pub(super) fn check_function(
@@ -94,14 +96,17 @@ pub(super) fn check_function(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_checks::test_support::fn_with_locals as fn_with;
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLocal,
         HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        SlotClass,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_checks::test_support::fn_with_locals as fn_with;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -122,7 +127,7 @@ mod tests {
             name: "x".into(),
             ty: HirType::I32,
             span: sp(),
-            slot_class: axle_hir::SlotClass::default(),
+            slot_class: SlotClass::default(),
             owns_ffi_string: false,
             static_buf_count: None,
             load_nonnull: false,
@@ -140,7 +145,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0506);
+        assert_eq!(errors[0].code, ErrorCode::E0506);
     }
 
     /// `walk_loop_body_fixpoint` runs the body up to 8 times. Without
@@ -179,10 +184,7 @@ mod tests {
         let f = fn_with(stmts, one_local(0));
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
-        let e0506_count = errors
-            .iter()
-            .filter(|e| e.code == crate::error::ErrorCode::E0506)
-            .count();
+        let e0506_count = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(
             e0506_count, 1,
             "fixpoint must emit each (code, span) once; got {} copies of E0506: {:?}",
@@ -253,7 +255,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0508);
+        assert_eq!(errors[0].code, ErrorCode::E0508);
     }
 
     /// Loop-rebind tracking. A local declared *outside* the loop,
@@ -315,10 +317,7 @@ mod tests {
         let f = fn_with(stmts, one_local(0));
         let mut errors = Vec::new();
         check_function(&HirProgram::new(), &f, &mut errors);
-        let e0506 = errors
-            .iter()
-            .filter(|e| e.code == crate::error::ErrorCode::E0506)
-            .count();
+        let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(
             e0506, 0,
             "rebind at top of loop body must clear the `Dropped` state \
@@ -424,7 +423,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&program_with_own_callee(), &f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0504);
+        assert_eq!(errors[0].code, ErrorCode::E0504);
     }
 
     /// Boundary of E0504 — the identical call is legal when the caller
@@ -454,7 +453,7 @@ mod tests {
         let mut errors = Vec::new();
         check_function(&program_with_own_callee(), &f, &mut errors);
         assert_eq!(errors.len(), 1, "{:?}", errors);
-        assert_eq!(errors[0].code, crate::error::ErrorCode::E0505);
+        assert_eq!(errors[0].code, ErrorCode::E0505);
     }
 
     /// Boundary of E0505 — the conditional consume itself is legal:

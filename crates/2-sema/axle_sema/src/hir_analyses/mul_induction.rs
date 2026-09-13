@@ -56,12 +56,13 @@
 //! (verified on `--emit=hir`). Matching only [`ArithOp::Mul`] would be a
 //! prover that never meets its own motivating case.
 
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+
 use axle_hir::{
     ArithOp, BitOp, CmpOp, HirBlock, HirExpr, HirExprKind, HirIfStmt, HirLValue, HirStmt,
     HirStmtKind, HirTripCount, HirType, HirWhileStmt, LocalId,
 };
-use std::collections::HashMap;
-use std::num::NonZeroU32;
 
 /// The trip bound of `w`, given the statement immediately preceding it
 /// (where the positivity proof lives) and the enclosing function's local
@@ -263,12 +264,14 @@ fn int_type_max(ty: Option<&HirType>) -> Option<i128> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirNodeId,
-        HirVariableDecl,
+        ArithOp, BitOp, HirArithBinary, HirAssignExpr, HirBitBinary, HirCmpBinary, HirElse,
+        HirNodeId, HirVariableDecl,
     };
+
+    use super::*;
 
     /// The induction variable under test.
     const VAR: LocalId = LocalId(0);
@@ -413,7 +416,7 @@ mod tests {
                 name: "cap".into(),
                 ty: HirType::I64,
                 init: Some(lit(1)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         );
@@ -477,7 +480,7 @@ mod tests {
         let HirStmtKind::If(mut i) = floor_stmt(16).kind else {
             panic!("floor_stmt builds an If");
         };
-        i.else_arm = Some(axle_hir::HirElse::Block(tail_block(assign(VAR, lit(0)))));
+        i.else_arm = Some(HirElse::Block(tail_block(assign(VAR, lit(0)))));
         let preceding = HirStmt::new(HirStmtKind::If(i), Span::dummy());
         let w = while_loop(tail_block(assign(VAR, mul(local(VAR), lit(2)))));
         assert_eq!(bound(&w, Some(&preceding)), HirTripCount::Unknown);

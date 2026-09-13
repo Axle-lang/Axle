@@ -8,11 +8,11 @@
 
 use std::collections::HashSet;
 
+use axle_diagnostics::Span;
+use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeBuilder};
+
 use super::collectors::{collect_exit_escaping_locals, collect_locals};
 use super::Walker;
-use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
 
 impl Walker<'_> {
     /// Flush the cleanup chain at a `return`. The returned value is

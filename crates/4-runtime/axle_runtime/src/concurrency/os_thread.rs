@@ -25,6 +25,7 @@
 //! that is neither Windows nor unix has no thread API here and says so at
 //! compile time rather than losing its threads silently.
 
+use std::ffi;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -129,7 +130,7 @@ where
     });
     // Erased to one concrete entry point, so the platform side has a
     // single `extern` signature to name whatever `T` and `F` are.
-    let raw = Box::into_raw(Box::new(payload)).cast::<std::ffi::c_void>();
+    let raw = Box::into_raw(Box::new(payload)).cast::<ffi::c_void>();
     match sys::create(raw) {
         Some(thread) => Some(JoinHandle {
             thread: Some(thread),
@@ -183,7 +184,7 @@ where
 /// # Safety
 /// `raw` is the `Box<Box<dyn Runnable>>` [`spawn`] leaked, handed over
 /// exactly once.
-unsafe fn run_erased(raw: *mut std::ffi::c_void) {
+unsafe fn run_erased(raw: *mut ffi::c_void) {
     // SAFETY: the caller passes back the pointer `spawn` leaked, and the
     // platform calls this once per thread.
     let boxed = unsafe { Box::from_raw(raw.cast::<Box<dyn Runnable>>()) };
@@ -416,6 +417,9 @@ compile_error!(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::{hint, panic};
+
     use super::*;
 
     #[test]
@@ -436,7 +440,7 @@ mod tests {
 
     #[test]
     fn test_a_running_body_does_not_report_finished() {
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel::<()>();
         let h = spawn("", move || {
             // Held open until the assertion below has run.
             let _ = rx.recv();
@@ -452,25 +456,25 @@ mod tests {
     fn test_a_panicking_body_is_a_failure_and_not_a_value() {
         // The distinction the runtime needs: a panic must not be
         // indistinguishable from a returned `0`.
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
         let h = spawn("", || -> i64 { panic!("the body gives up") })
             .expect("the platform creates a thread");
         let outcome = h.join();
-        std::panic::set_hook(previous);
+        panic::set_hook(previous);
         assert!(outcome.is_err(), "a panicked body publishes no value");
     }
 
     #[test]
     fn test_a_panicking_body_still_reports_finished() {
         // The liveness peek must not hang on a body that gave up.
-        let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(|_| {}));
         let h = spawn("", || -> i64 { panic!("the body gives up") })
             .expect("the platform creates a thread");
         let shared = h.shared.clone();
         let _ = h.join();
-        std::panic::set_hook(previous);
+        panic::set_hook(previous);
         assert!(shared.done.load(Ordering::Acquire));
     }
 
@@ -490,7 +494,7 @@ mod tests {
     fn test_dropping_a_handle_without_joining_leaves_the_body_running() {
         let done = Arc::new(AtomicBool::new(false));
         let flag = done.clone();
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel::<()>();
         let h = spawn("", move || {
             flag.store(true, Ordering::Release);
             tx.send(()).ok();
@@ -510,7 +514,7 @@ mod tests {
         let shared = h.shared.clone();
         drop(h);
         while !shared.done.load(Ordering::Acquire) {
-            std::hint::spin_loop();
+            hint::spin_loop();
         }
         assert_eq!(*shared.outcome.lock(), Some(3));
     }

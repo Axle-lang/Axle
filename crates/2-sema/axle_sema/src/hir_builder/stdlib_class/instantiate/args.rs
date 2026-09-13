@@ -7,14 +7,14 @@
 //!
 //! Extracted so `mod.rs`'s `try_instantiate_inner` reads as the sequence it is.
 
-use super::bounds;
+use axle_diagnostics::Span;
+use axle_hir::{ty, HirType, TypeId};
+
 use super::mint::TemplateShape;
 use super::subst::contains_type_param;
-use super::SemanticError;
+use super::{bounds, SemanticError};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
-use axle_diagnostics::Span;
-use axle_hir::{HirType, TypeId};
 
 /// What the caller hands over — one named group rather than five positionals,
 /// two of which are `&str`/`TypeId` shaped alike (CONV-014).
@@ -120,7 +120,7 @@ pub(super) fn resolve(ctx: &mut LowerCtx, req: Request<'_>) -> Resolution {
 /// `ArrayList<File>` / `HashMap<…, Socket>` store at the call boundary.
 pub(super) fn mono_dimension_in(ty: &HirType) -> Option<&'static str> {
     if ty.peel_class_id().is_some() {
-        return Some(axle_hir::ty::MONO_DIM_I64);
+        return Some(ty::MONO_DIM_I64);
     }
     ty.mono_dimension()
 }

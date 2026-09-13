@@ -7,9 +7,8 @@
 //! Entry/exit: pure over `Doc`; reads the source only to answer whether
 //! a break was the author's.
 
-use crate::doc::{concat, group, if_break, indent, join, text, Doc};
-
 use super::LowerCtx;
+use crate::doc::{concat, group, if_break, indent, join, text, Doc};
 
 /// A comma-separated list inside `open`/`close` delimiters that lays out
 /// flat (`(a, b)`) or one-per-line when it overflows. No trailing comma:

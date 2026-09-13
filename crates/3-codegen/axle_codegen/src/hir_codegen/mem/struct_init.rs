@@ -1,13 +1,13 @@
 //! `StructName { field: value, ... }` lowering — alloca-and-populate.
 
+use axle_hir::{HirFieldInit, TypeId};
+
+use axle_codegen_kernel::ir::Value;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::expr::numeric::coerce_numeric;
-use crate::hir_codegen::read;
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
-use axle_hir::{HirFieldInit, TypeId};
-use inkwell::types::BasicType;
-use inkwell::values::BasicValueEnum;
 
 /// `StructName { field: value, ... }` — allocate, populate in
 /// declared order, load the resulting struct value.
@@ -15,13 +15,13 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ty: TypeId,
     fields: &[HirFieldInit],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(ty)?;
-    let alloca = cg.build_entry_alloca(st.as_basic_type_enum(), labels::LL_STRUCT_INIT)?;
+    let alloca = cg.entry_slot(st.into(), labels::LL_STRUCT_INIT)?;
     // Zero-init the alloca so fields not explicitly set in the literal
     // (e.g. `Foo { a: 1 }` where `Foo` also has `b`) read as zero
     // instead of indeterminate stack memory.
-    cg.emit_memset_zero(alloca, st)?;
+    cg.emit_memset_zero(alloca.ptr(), st)?;
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
         let v = widen_to_field(cg, ty, f.index, v)?;
@@ -32,14 +32,14 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
         // field holds and refuses a value of another shape. Only the width is
         // adapted above: a value widening into a `T | null` field arrives
         // already wrapped, because `coerce::into_slot` stamps that cast in
-        // sema. This is the guard that says so — a bare `T` reaching a tagged
-        // `{ i1, T }` field used to be stored raw, landing on the present flag
-        // and leaving the value at 0, with nothing red.
+        // sema. This is the guard that says so: a bare `T` reaching a tagged
+        // `{ i1, T }` field would land on the present flag and leave the value
+        // at 0 — a wrong read with nothing red.
         cg.ir()
-            .store_field(st, alloca, idx, v, &labels::ll_struct_init_gep(idx))?;
+            .store_field(st, alloca.ptr(), idx, v, &labels::ll_struct_init_gep(idx))?;
     }
     cg.ir()
-        .load(st.as_basic_type_enum(), alloca, labels::LL_STRUCT_LOAD)
+        .load_at(alloca, labels::LL_STRUCT_LOAD)
         .map_err(Into::into)
 }
 
@@ -63,8 +63,8 @@ fn widen_to_field<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     host: TypeId,
     logical: u32,
-    v: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    v: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     match read::class::field_type(cg, host, logical) {
         Some(field_ty) => coerce_numeric(cg, v, field_ty),
         None => Ok(v),

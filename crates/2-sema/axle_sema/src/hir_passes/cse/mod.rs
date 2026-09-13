@@ -51,8 +51,8 @@
 mod key;
 mod writes;
 
-use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use axle_ast::Mutability;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
@@ -61,6 +61,8 @@ use axle_hir::{
     HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl,
     LocalId, MutationRef, NodeIdAllocator,
 };
+
+use axle_hir_facts::place::addr_taken::{self, AddressTaken};
 
 use key::{build_key, Key, KeyCache};
 use writes::{BlockWrites, WriteWindow};
@@ -134,7 +136,7 @@ impl Cse<'_> {
         }
         let mut emitted: HashMap<Key, LocalId> = HashMap::new();
         let mut out = Vec::with_capacity(block.stmts.len());
-        for (i, mut stmt) in std::mem::take(&mut block.stmts).into_iter().enumerate() {
+        for (i, mut stmt) in mem::take(&mut block.stmts).into_iter().enumerate() {
             // `into_iter` moves each statement to a *reused* stack slot, so
             // node addresses from the count pass (and prior iterations) are
             // stale/recycled: drop them so a hit only ever resolves to a
@@ -384,12 +386,15 @@ fn count_keys(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirCmpBinary, HirIfStmt,
-        HirIndexExpr, HirLocal, HirNodeId, IndexSignedness, ScalarSignedness,
+        ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirCmpBinary, HirIfStmt,
+        HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness,
+        ScalarSignedness,
     };
+
+    use super::*;
+    use crate::hir_passes;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -459,7 +464,7 @@ mod tests {
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
-                len_source: axle_hir::HirLenSource::Unknown,
+                len_source: HirLenSource::Unknown,
             }),
         )
     }
@@ -483,7 +488,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(LocalId::new(target)),
+                target: HirLValue::Local(LocalId::new(target)),
                 value: Box::new(value),
             }),
         );
@@ -552,9 +557,7 @@ mod tests {
         let mut block = HirBlock::new(stmts, Span::new(0, 1));
         let mut cse = Cse {
             ids: &mut ids,
-            minter: crate::hir_passes::LocalMinter::from_seed(crate::hir_passes::next_local_id(
-                &locals,
-            )),
+            minter: crate::hir_passes::LocalMinter::from_seed(hir_passes::next_local_id(&locals)),
             addr_taken,
         };
         cse.visit_block(&mut block);
@@ -711,7 +714,7 @@ mod tests {
             HirType::Bool,
             HirExprKind::CmpBinary(HirCmpBinary {
                 signedness: ScalarSignedness::default(),
-                op: axle_hir::CmpOp::Less,
+                op: CmpOp::Less,
                 lhs: Box::new(mul(local(0), int(3))),
                 rhs: Box::new(int(10)),
                 unified_ty: HirType::I32,
@@ -779,7 +782,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Deref(Box::new(local(ptr_local))),
+                target: HirLValue::Deref(Box::new(local(ptr_local))),
                 value: Box::new(value),
             }),
         );

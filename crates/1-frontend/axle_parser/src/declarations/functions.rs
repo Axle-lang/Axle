@@ -1,13 +1,15 @@
 //! Function, parameter, and exception parsing.
 
-use crate::error::ParseError;
-use crate::messages::ERR_WHERE_CLAUSES_UNIMPLEMENTED;
-use crate::messages::HINT_WHERE_CLAUSES;
-use crate::parser::Parser;
 use axle_ast::{
-    AxleType, DeclarationKind, ExternAbi, FunctionDecl, OwnershipKind, Parameter, Visibility,
+    AxleType, Block, DeclarationKind, ExternAbi, ExternLink, FunctionDecl, OwnershipKind,
+    Parameter, Visibility,
 };
+
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::messages::{ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES};
+use crate::parser::Parser;
 
 /// Leading method modifiers consumed by the caller (the top-level
 /// dispatcher for `async`, the class-member loop for `static`) and
@@ -30,6 +32,8 @@ pub(crate) struct FunctionHeader {
     pub name: String,
     pub params: Vec<Parameter>,
     pub return_type: AxleType,
+    /// The source wrote the `: T` clause.
+    pub return_clause_written: bool,
     pub generic_params: Vec<axle_ast::GenericParam>,
     pub is_async: bool,
     pub extern_abi: Option<ExternAbi>,
@@ -75,14 +79,14 @@ impl Parser {
         let importing = header.extern_abi.is_some() && self.check(&Token::Semicolon);
         let extern_link = header.extern_abi.map(|abi| {
             if importing {
-                axle_ast::ExternLink::Import(abi)
+                ExternLink::Import(abi)
             } else {
-                axle_ast::ExternLink::Export(abi)
+                ExternLink::Export(abi)
             }
         });
         let body = if importing {
             self.expect(Token::Semicolon)?;
-            axle_ast::Block::empty(self.current_span())
+            Block::empty(self.current_span())
         } else {
             self.parse_block()?
         };
@@ -92,6 +96,7 @@ impl Parser {
             name: header.name,
             params: header.params,
             return_type: header.return_type,
+            return_clause_written: header.return_clause_written,
             body,
             throws,
             is_synchronized: false,
@@ -138,7 +143,8 @@ impl Parser {
         self.expect(Token::RParen)?;
 
         // Return type is optional; defaults to void when no `:` clause follows.
-        let return_type = if self.match_token(&Token::Colon) {
+        let return_clause_written = self.match_token(&Token::Colon);
+        let return_type = if return_clause_written {
             self.parse_type()?
         } else {
             AxleType::Void
@@ -149,6 +155,7 @@ impl Parser {
                 name,
                 params,
                 return_type,
+                return_clause_written,
                 generic_params,
                 is_async: mods.is_async,
                 extern_abi,

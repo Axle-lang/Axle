@@ -24,14 +24,17 @@
 //! buffer for the active file); failures surface as [`ResolveError`] data,
 //! never printed here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use axle_diagnostics::SourceId;
+
 use axle_lexer::tokenize_recovering;
 
+use crate::layout;
 use crate::ports::resolve::PortResolveError;
-use crate::ports::ActivePorts;
+use crate::ports::{ActivePorts, PortError};
 use crate::use_paths::{scan_uses, UseScan};
 
 // Path utilities live in `pathutil`; re-exported so `graph::canon` keeps
@@ -78,14 +81,14 @@ pub enum ResolveError {
     PortTable {
         dir: PathBuf,
         /// Boxed for the same reason as [`ResolveError::PortResolve`]'s.
-        error: Box<crate::ports::PortError>,
+        error: Box<PortError>,
     },
 }
 
 /// Reads a file's text. Defaults to disk; the LSP overrides it so the
 /// active document is served from its in-memory rope rather than stale
 /// disk content.
-pub type ReadFn<'a> = dyn Fn(&Path) -> std::io::Result<String> + 'a;
+pub type ReadFn<'a> = dyn Fn(&Path) -> io::Result<String> + 'a;
 
 /// How a top-level `use …;` is treated when forming a translation unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +129,7 @@ pub(crate) struct FileInfo {
     /// file's source at merge time, since the unit is one flat namespace.
     pub aliases: Vec<String>,
     /// Seams this file reached through a port — see [`UseScan::seams`].
-    pub seams: std::collections::BTreeSet<(PathBuf, String)>,
+    pub seams: BTreeSet<(PathBuf, String)>,
 }
 
 /// Byte ranges of the `use` declarations to suppress when forming a
@@ -305,7 +308,7 @@ pub(crate) fn collect_axle_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = match std::fs::read_dir(dir) {
+    let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(_) => return,
     };
@@ -315,7 +318,7 @@ fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
             walk_axle(&p, out);
         } else if p
             .extension()
-            .map(|x| x == crate::layout::AXLE_EXT)
+            .map(|x| x == layout::AXLE_EXT)
             .unwrap_or(false)
         {
             out.push(p);
@@ -325,20 +328,20 @@ fn walk_axle(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Read a file from disk — the default [`ReadFn`] when no override is
 /// needed (the CLI path).
-pub fn disk_read(path: &Path) -> std::io::Result<String> {
-    std::fs::read_to_string(path)
+pub fn disk_read(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process};
+
     use super::*;
-    use std::fs;
-    use std::process;
 
     /// Throwaway `src/` tree under the OS temp dir; the caller removes it.
     /// The name carries the pid + tag so parallel tests don't collide.
     fn scratch_src(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
+        let dir = env::temp_dir()
             .join(format!("axle_graph_{}_{}", process::id(), tag))
             .join("src");
         fs::create_dir_all(&dir).expect("create scratch src");

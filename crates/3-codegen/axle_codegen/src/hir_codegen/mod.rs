@@ -21,13 +21,12 @@
 //! Function prefixes follow a strict rule that's enforced socially
 //! (no CI watchdog — grep is the regression guard):
 //!
-//! - **`lower_*`** — HIR → LLVM value. Returns `BasicValueEnum`,
-//!   `FunctionValue`, or another concrete LLVM type the caller
-//!   threads into subsequent IR. Examples: `lower_expr`,
-//!   `lower_call`, `lower_abs`, `lower_print`.
+//! - **`lower_*`** — HIR → LLVM value. Returns `Value`, `Function`, or
+//!   another kernel handle the caller threads into subsequent IR.
+//!   Examples: `lower_expr`, `lower_call`, `lower_abs`, `lower_print`.
 //!   **Dispatcher exception**: per-`HirStmtKind` handlers
-//!   (`lower_break`, `lower_continue`, `lower_if`, `lower_return`,
-//!   `lower_switch`) are also named `lower_<stmt>` even though
+//!   (`lower_break`, `lower_continue`, `lower_if`, `lower_return`)
+//!   are also named `lower_<stmt>` even though
 //!   they return `()` — dispatcher consistency trumps the strict
 //!   rule because every entry in [`stmt::dispatcher::lower`] maps
 //!   `HirStmtKind::Return => lower_return(…)`.
@@ -38,8 +37,8 @@
 //!   threaded value. Examples: `emit_print_arg`, `emit_cleanup`,
 //!   `emit_arena_rewind_if_used`, `emit_function_exit`.
 //!
-//! If grep ever shows `fn emit_* … -> BasicValueEnum` (or any
-//! non-unit return), rename it to `lower_*`.
+//! If grep ever shows `fn emit_* … -> Value` (or any non-unit return),
+//! rename it to `lower_*`.
 
 // Every sub-module is crate-internal: the public surface of
 // `axle_codegen::hir_codegen` is the `compile_hir_to_module*`
@@ -83,6 +82,7 @@ pub(crate) mod vector_builtins;
 // canonical nested path (`super::expr::numeric`, …).
 #[allow(unused_imports)]
 pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
+
 #[allow(unused_imports)]
 pub(crate) use expr::{
     calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
@@ -102,11 +102,15 @@ pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
 
-use crate::error::CodegenError;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
-use inkwell::context::Context;
-use inkwell::module::Module;
+
+use axle_codegen_kernel::ir::Context;
+use axle_codegen_kernel::module::Module;
+
+use crate::config::OptLevel;
+use crate::error::CodegenError;
+use crate::units::UnitPlan;
 
 /// Codegen tunables threaded into [`ProgramCodegen`]. Defaults
 /// reproduce the pre-knob behaviour byte-for-byte.
@@ -124,7 +128,7 @@ pub struct CodegenOptions {
     /// once LICM hoists its prep — see `OptLevel::wants_runtime_div_magic`).
     /// Defaults to `O0`, so those transforms stay off unless explicitly
     /// enabled.
-    pub opt_level: crate::config::OptLevel,
+    pub opt_level: OptLevel,
     /// True when it is safe to emit a call to the `axle_sdiv_magic` linkonce
     /// native-IR leaf (the loop-invariant divisor magic-multiply). Two
     /// conditions, both required:
@@ -155,7 +159,7 @@ pub struct CodegenOptions {
     /// state the whole binary shares lives. Defaults to the whole program in
     /// one module with private state — the shape every emit path but a split
     /// binary build uses, and the shape that predates codegen units.
-    pub unit: crate::units::UnitPlan,
+    pub unit: UnitPlan,
     /// Emit the profiler's entry / exit hooks into every function this module
     /// lowers.
     ///
@@ -232,12 +236,13 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::HirProgram;
+
+    use super::*;
 
     #[test]
     fn compile_empty_program_produces_empty_module() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::new();
         let module = compile_hir_to_module(&hir, &context, "empty").expect("must compile");
         // Module verifies as valid LLVM IR.
@@ -245,6 +250,6 @@ mod tests {
             .verify()
             .expect("empty module must verify as valid LLVM IR");
         // No functions emitted.
-        assert!(module.get_first_function().is_none());
+        assert!(module.first_function().is_none());
     }
 }

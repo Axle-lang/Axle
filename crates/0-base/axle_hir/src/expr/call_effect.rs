@@ -14,6 +14,10 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
+use crate::stamp::Stamped;
+use crate::stmt::HirStmt;
+use crate::verdict::{CallFaultDisposition, ProvenRange};
+
 /// Whether sema proved this call is the syntactic tail of its function.
 ///
 /// Stamped by `axle_sema::hir_analyses::call_effects` from the
@@ -102,7 +106,7 @@ pub struct CallEffect {
 pub struct CallSiteFacts {
     /// What this call site knows about the callee's conditional fault — see
     /// [`crate::CallFaultDisposition`].
-    pub fault: crate::stamp::Stamped<crate::verdict::CallFaultDisposition>,
+    pub fault: Stamped<CallFaultDisposition>,
     /// The owned-local scope-exit cleanups live at this call, in the order they
     /// must run when the callee throws and the exception leaves the frame with
     /// no enclosing try-scope.
@@ -110,11 +114,11 @@ pub struct CallSiteFacts {
     /// The normal-exit edge runs these as ordinary statements; the unwind edge
     /// bypasses the statement list, so without them every owned local in the
     /// frame leaks.
-    pub unwind_cleanups: Vec<crate::stmt::HirStmt>,
+    pub unwind_cleanups: Vec<HirStmt>,
     /// What the interval analysis proved about each argument, positionally —
     /// entry `i` describes `args[i]`. Either empty or exactly as long as the
     /// argument list; read through [`CallEffect::arg_range`].
-    pub arg_ranges: Vec<crate::stamp::Stamped<crate::verdict::ProvenRange>>,
+    pub arg_ranges: Vec<Stamped<ProvenRange>>,
 }
 
 impl CallEffect {
@@ -126,7 +130,7 @@ impl CallEffect {
     /// a list that is empty because no analysis ran and a list that is short
     /// because the argument count changed both answer "nothing proved" instead
     /// of panicking or claiming a neighbour's bound.
-    pub fn arg_range(&self, index: usize) -> crate::verdict::ProvenRange {
+    pub fn arg_range(&self, index: usize) -> ProvenRange {
         self.site
             .as_ref()
             .and_then(|f| f.arg_ranges.get(index))
@@ -136,12 +140,12 @@ impl CallEffect {
 
     /// What this site knows about the callee's conditional fault, or the
     /// fail-closed default when nothing was stamped here.
-    pub fn fault(&self) -> crate::verdict::CallFaultDisposition {
+    pub fn fault(&self) -> CallFaultDisposition {
         self.site.as_ref().map(|f| *f.fault).unwrap_or_default()
     }
 
     /// The cleanups the unwind edge must replay; empty when none were stamped.
-    pub fn unwind_cleanups(&self) -> &[crate::stmt::HirStmt] {
+    pub fn unwind_cleanups(&self) -> &[HirStmt] {
         self.site.as_ref().map_or(&[], |f| &f.unwind_cleanups)
     }
 
@@ -154,6 +158,8 @@ impl CallEffect {
 
 #[cfg(test)]
 mod tests {
+    use axle_sema_kernel::interval::Interval;
+
     use super::*;
     use crate::verdict::ProvenRange;
 
@@ -163,7 +169,7 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
-        assert_eq!(e.fault(), crate::verdict::CallFaultDisposition::MayFault);
+        assert_eq!(e.fault(), CallFaultDisposition::MayFault);
         assert!(e.unwind_cleanups().is_empty());
     }
 
@@ -173,13 +179,10 @@ mod tests {
         // ranges reading a neighbour's bound, or panicking on the index.
         assert_eq!(CallEffect::default().arg_range(0), ProvenRange::Unknown);
         let mut e = CallEffect::default();
-        e.site_mut().arg_ranges = vec![crate::stamp::Stamped::conservative(ProvenRange::Proven(
-            axle_sema_kernel::interval::Interval::range(0, 4),
+        e.site_mut().arg_ranges = vec![Stamped::conservative(ProvenRange::Proven(
+            Interval::range(0, 4),
         ))];
-        assert_eq!(
-            e.arg_range(0),
-            ProvenRange::Proven(axle_sema_kernel::interval::Interval::range(0, 4))
-        );
+        assert_eq!(e.arg_range(0), ProvenRange::Proven(Interval::range(0, 4)));
         assert_eq!(e.arg_range(1), ProvenRange::Unknown);
     }
 }

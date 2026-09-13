@@ -1,16 +1,17 @@
 //! `free(expr)` statement — manual heap deallocation via the libc
 //! `free` FFI symbol.
 
-use super::array_free;
+use axle_hir::{HirExpr, TypeId};
+
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+
 use super::tier_resolver::emit_buffer_free;
-use super::ProgramCodegen;
+use super::{array_free, ProgramCodegen};
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::hir_codegen::mem::dynamic_array_alloc_base;
 use crate::hir_codegen::read;
 use crate::labels;
-use axle_codegen_kernel::{NullGuard, NullGuardLabels};
-use axle_hir::{HirExpr, TypeId};
 
 /// `free(expr)` — emit the libc `free(ptr)` FFI call. Sema is
 /// responsible for rejecting non-pointer operands.
@@ -103,7 +104,7 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
         &cg.ir(),
         ptr,
         NullGuardLabels {
-            test: labels::LL_DROP_OWNED_IS_NULL,
+            compare: labels::LL_DROP_OWNED_IS_NULL,
             work: labels::LL_DROP_OWNED_DO_BB,
             join: labels::LL_DROP_OWNED_END_BB,
         },

@@ -1,28 +1,28 @@
-# Type mapping — `HirType` → `BasicTypeEnum`
+# Type mapping — `HirType` → `Repr`
 
-`hir_codegen/types.rs::HirTypeMapper` — the only place that turns `HirType` into a `BasicTypeEnum<'ctx>`.
+`hir_codegen/types.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
-| HirType | LLVM BasicTypeEnum |
+| HirType | `Repr` |
 |---|---|
-| `I8` / `I16` / `I32` / `I64` | `IntType` (8/16/32/64) |
-| `F32` / `F64` | `FloatType` |
-| `Bool` | `IntType(i1)` |
-| `Char` | `IntType(i32)` (codepoint) |
-| `String` | opaque `PointerType` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
+| `I8` / `I16` / `I32` / `I64` | `IntRepr` (8/16/32/64) |
+| `F32` / `F64` | `FloatRepr` |
+| `Bool` | `IntRepr(i1)` |
+| `Char` | `IntRepr(i32)` (codepoint) |
+| `String` | opaque `PointerRepr` (ptr to a length-prefixed UTF-8 payload — see §"String representation") |
 | `Unit` | `i8` in a value position (local / field / element); LLVM `void` only in the **return** slot (`function_type` special-case) |
-| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerType` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
+| `HeapOwned<T>` / `HeapShared<T>` / `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>` | opaque `PointerRepr` — **but** `i64` when `T` is an stdlib **handle** class (the `i64`-handle exception, `types.rs`) |
 | `Nullable<T>` | shares `T`'s pointer representation when `T` is pointer-shaped; a **tagged `{ i1 present, T value }` struct** when `T` is not — every value primitive, and every value type (`struct` / `enum`). The rule is `axle_hir::nullable::is_tagged`, answered against the id set `HirProgram::tagged_nullable_user_ids` builds — the mapper carries the set because `map` runs with no program in reach, and sema's `param_abi_attrs` asks the same rule so an ABI attribute can never describe a slot the emitter did not emit. A resource-owning value type is refused by sema (`hir_checks::nullable_repr`) — the tagged form has no teardown |
-| `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerType` |
+| `Ptr(_)` (raw `ptr` / `ptr<T>` — libc/libm) | opaque `PointerRepr` |
 | `Array { elem, size: Static(N) }` | `[N x T]` |
-| `Array { elem, size: Dynamic }` | opaque `PointerType` (ptr to header + data) |
-| `Tuple([T1, T2, ...])` | anonymous `StructType` |
-| `User(TypeId)` | registered `StructType` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
-| `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructType` |
-| `Task<T>` | `IntType(i64)` (OS-thread handle ID — `t.join()` consumes it) |
-| `Future<T>` | `IntType(i64)` (coroutine handle ID — `await f` consumes it) |
-| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
+| `Array { elem, size: Dynamic }` | opaque `PointerRepr` (ptr to header + data) |
+| `Tuple([T1, T2, ...])` | anonymous `StructRepr` |
+| `User(TypeId)` | registered `StructRepr` (Pass 1) — class / struct / enum (see §"Enum representation"); a bare stdlib **handle** class maps to `i64` |
+| `Range<T>` | anonymous `{ T start, T end, i1 inclusive }` `StructRepr` |
+| `Task<T>` | `IntRepr(i64)` (OS-thread handle ID — `t.join()` consumes it) |
+| `Future<T>` | `IntRepr(i64)` (coroutine handle ID — `await f` consumes it) |
+| `Function(sig)` | **fat pointer** `{ ptr code, ptr env }` (`axle_codegen_kernel::types::fat_pointer_type` via `closure_fat_type`) — a closure carrier, not a bare fn pointer |
 | `Error` | raises `CodegenError::Internal` — sema must replace `Error` placeholders before codegen runs |
 | `Vec { elem, lanes }` | `<lanes x elem>` (SIMD) |
 | `TypeParam(_)` | placeholder `i8` (template body) |
@@ -63,7 +63,7 @@ always free.
 Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::ffi::marshal::string_len`, folded `available_externally`
-so it inlines at `-O ≥ 1`, see `hir_codegen::optimization::attrs`) for
+so it inlines at `-O ≥ 2`, see `hir_codegen::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
 `hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
 `__string_byte_len`
@@ -115,7 +115,7 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 Both shapes are the kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_kernel::tag_first_constant` owns that layout for the
+between. `axle_codegen_kernel::downcast::tag_first_constant` owns that layout for the
 constant case and refuses a tag that does not fit field 0, so a producer cannot
 assemble a shape the readers do not expect.
 
@@ -152,11 +152,27 @@ that answers true for the wrong class.
 
 ## The `__type_id` tag is keyed by name, not by `TypeId`
 
-A polymorphic class carries a hidden `__type_id : i32` header at slot 0; a
-throwable one carries it trailing, and a class sema proved monomorphic
+A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
+one carries it trailing, and a class sema proved monomorphic
 (`tagless_classes`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
-placement **and** its value, so the allocation that stamps it and every reader
-(`x is T`, trait dispatch) cannot drift.
+placement, its **width** and its value, so the allocation that stamps it and
+every reader (`x is T`, trait dispatch) cannot drift.
+
+Three doors carry that ownership, and between them no lowering site names a
+width or an offset of its own:
+
+| door | answers |
+|---|---|
+| `tag_slot_ptr` | the slot of a receiver whose concrete class is known — index 0, or the trailing slot for a throwable class |
+| `header_tag_ptr` | the slot of a receiver known only through a trait or a base — the object's own address, since every such receiver is a header class (E0609) |
+| `rtti_tag_const` | the number, as a constant of the declared width |
+
+The width is `abi::rtti::TAG_KIND`, named beside `tag_for_name` and asserted to
+be that function's own. A throwable class's trailing slot answers to a different
+contract and takes `abi::EXCEPTION_CLASS_ID_KIND`: it holds the id the runtime's
+registry hands back, not a name-derived tag. The two are the same width today,
+which is exactly why each placement reads its own constant — one spelling for
+both would be the reader's word for it rather than either contract's.
 
 The value is `axle_common::abi::rtti::tag_for_name` — FNV-1a over the class's
 qualified name (`"std/io.FileInputStream"`), with `0` reserved so zeroed memory
@@ -183,6 +199,14 @@ The seam is guarded end to end by
 `tests/samples/compile_pass/stdlib/io/stdlib_object_dispatches_in_user_code.axle`,
 which hands a stream the stdlib's blob allocated to a user function typed by the
 trait and asserts its exit code.
+
+The width is guarded separately, by
+`crates/3-codegen/axle_codegen/tests/rtti_tag_width.rs`: it reads the raw module
+and refuses any stamp, load, `switch` or compare that reaches the slot at a
+width `TAG_KIND` does not declare. LLVM's own verifier already rejects a
+*one-sided* change — `switch i64` over `i32` labels does not verify. What it
+accepts is a reader re-spelled consistently, which reads eight bytes where four
+were stamped and makes every case miss; that is the gate's subject.
 
 ## Field order is a stamped decision, not the declaration
 
@@ -251,7 +275,7 @@ Two consequences for this file specifically:
 
 ## Caching
 
-`HashMap<HirType, BasicTypeEnum>` cache to avoid re-walking complex types.
+`HashMap<HirType, Repr>` cache to avoid re-walking complex types.
 
 ## See also
 

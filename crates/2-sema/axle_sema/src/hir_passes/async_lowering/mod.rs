@@ -26,8 +26,8 @@ mod rewrite;
 mod segments;
 
 use std::collections::HashMap;
+use std::mem;
 
-use crate::error::SemanticError;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
@@ -35,6 +35,9 @@ use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirParameter,
     HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, TypeId,
 };
+
+use crate::error::SemanticError;
+use crate::hir_passes::drop_insertion;
 
 /// The rewritten resume function's sole parameter — the frame
 /// pointer. Original parameter references are all rewritten to frame
@@ -104,14 +107,14 @@ fn lower_one(
 
     // 3. Local/Param → frame field; `let` → field store; `return e`
     //    → DONE store + return.
-    let mut body = std::mem::take(&mut program.functions[idx].body);
+    let mut body = mem::take(&mut program.functions[idx].body);
     // Collected BEFORE the ref-rewrite below (though the ids it names —
     // `Call` / `HeapAlloc` / `Await` / … expression nodes — are untouched by
     // it either way): the exact set of this function's own throwing sites
     // `drop_insertion::stamp_throwing_calls` could have keyed in
     // `call_site_unwind_cleanups`, scoping the next step to this frame's
     // entries alone (see `rewrite::rewrite_unwind_cleanups`).
-    let call_site_ids = crate::hir_passes::drop_insertion::collect_throwing_site_ids(&body);
+    let call_site_ids = drop_insertion::collect_throwing_site_ids(&body);
     rewrite::RefRewriter {
         layout: &layout,
         ids,
@@ -214,7 +217,7 @@ impl HirVisitMut for CallSites<'_> {
             }
             _ => return,
         };
-        let args = std::mem::take(&mut call.args);
+        let args = mem::take(&mut call.args);
         expr.kind = HirExprKind::CoroCreate(HirCoroCreate {
             resume,
             frame_type,
@@ -234,19 +237,23 @@ fn synth(from: Span) -> Span {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_hir::visitor::{walk_hir_block, HirVisit};
     use axle_hir::{
-        HirAwait, HirBlock, HirCallExpr, HirFunction, HirStmt, HirStmtKind, HirVariableDecl,
-        LocalId,
+        visitor, ArithOp, HirAwait, HirBlock, HirCallExpr, HirElse, HirFunction, HirNodeId,
+        HirStmt, HirStmtKind, HirVariableDecl, LocalId, ScalarSignedness,
     };
+
+    use super::*;
+    use crate::pretty;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
     fn node() -> axle_hir::HirNodeId {
-        axle_hir::HirNodeId::new(0)
+        HirNodeId::new(0)
     }
 
     /// `async fn f(x: i32): i32 { let r = await g(); return r + x; }`
@@ -280,7 +287,7 @@ mod tests {
                 name: "r".to_string(),
                 ty: HirType::I32,
                 init: Some(awaited),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -290,8 +297,8 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
-                op: axle_hir::ArithOp::Add,
+                signedness: ScalarSignedness::default(),
+                op: ArithOp::Add,
                 lhs: Box::new(HirExpr::new(
                     node(),
                     sp(),
@@ -368,7 +375,7 @@ mod tests {
                 HirExprKind::CoroCreate(_) => self.coro_creates += 1,
                 _ => {}
             }
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
 
@@ -419,7 +426,7 @@ mod tests {
         let mut p = two_fn_program();
         run(&mut p, &mut Vec::new());
         let tid = p.functions[0].async_frame.expect("frame");
-        let axle_hir::HirTypeDef::Struct { name, fields, .. } = p.type_def(tid) else {
+        let HirTypeDef::Struct { name, fields, .. } = p.type_def(tid) else {
             panic!("frame must be a struct");
         };
         assert!(name.starts_with("__AsyncFrame$"));
@@ -496,7 +503,7 @@ mod tests {
                     HirType::I32,
                     HirExprKind::IntLiteral(0),
                 )),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -504,10 +511,7 @@ mod tests {
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
                 then_block: HirBlock::new(vec![assign_await], sp()),
-                else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
-                    vec![assign_99],
-                    sp(),
-                ))),
+                else_arm: Some(HirElse::Block(HirBlock::new(vec![assign_99], sp()))),
             }),
             sp(),
         );
@@ -522,7 +526,7 @@ mod tests {
         );
         p.functions[0].body = HirBlock::new(vec![decl, if_stmt, ret], sp());
         run(&mut p, &mut Vec::new());
-        let dump = crate::pretty::pretty_hir(&p);
+        let dump = pretty::pretty_hir(&p);
         // The pend slot must exist and the branches must keep their stores.
         assert!(dump.contains("__pend"), "pend slot missing:\n{}", dump);
         assert!(dump.contains("99"), "else-branch store lost:\n{}", dump);
@@ -557,8 +561,8 @@ fn main() : i32 {
     return a;
 }
 "#;
-        let p = crate::tests::analyze_code(src).expect("must analyze");
-        let dump = crate::pretty::pretty_hir(&p);
+        let p = analyze_code(src).expect("must analyze");
+        let dump = pretty::pretty_hir(&p);
         assert!(dump.contains("__pend"), "pend slot missing:\n{}", dump);
         assert!(dump.contains("99"), "else-branch store lost:\n{}", dump);
     }
@@ -598,7 +602,7 @@ fn main() : i32 {
         let tid = p.functions[0]
             .async_frame
             .expect("async frame must be stamped");
-        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+        let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct")
         };
         // __state + param + local + one pend slot = 4.
@@ -632,7 +636,7 @@ fn main() : i32 {
         // Replace f's body with: let r0 = await g(); let r1 = await g(); return r0 + r1;
         let make_await = |id_offset: u32| {
             let g_call = HirExpr::new(
-                axle_hir::HirNodeId::new(id_offset),
+                HirNodeId::new(id_offset),
                 sp(),
                 HirType::Future(Box::new(HirType::I32)),
                 HirExprKind::Call(HirCallExpr {
@@ -643,7 +647,7 @@ fn main() : i32 {
                 }),
             );
             HirExpr::new(
-                axle_hir::HirNodeId::new(id_offset + 1),
+                HirNodeId::new(id_offset + 1),
                 sp(),
                 HirType::I32,
                 HirExprKind::Await(axle_hir::HirAwait {
@@ -659,7 +663,7 @@ fn main() : i32 {
                 name: "r0".to_string(),
                 ty: HirType::I32,
                 init: Some(make_await(10)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -669,13 +673,13 @@ fn main() : i32 {
                 name: "r1".to_string(),
                 ty: HirType::I32,
                 init: Some(make_await(20)),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
         let ret = HirStmt::new(
             HirStmtKind::Return(Some(HirExpr::new(
-                axle_hir::HirNodeId::new(30),
+                HirNodeId::new(30),
                 sp(),
                 HirType::I32,
                 HirExprKind::IntLiteral(0),
@@ -695,7 +699,7 @@ fn main() : i32 {
         let tid = p.functions[0]
             .async_frame
             .expect("async frame must be stamped");
-        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+        let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct")
         };
         // __state + x (param) + r0 + r1 (locals) + __pend_0 + __pend_1 = 6.
@@ -762,7 +766,7 @@ fn main() : i32 {
                 name: "r".to_string(),
                 ty: HirType::I32,
                 init: Some(awaited),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -788,7 +792,7 @@ fn main() : i32 {
                 if let HirExprKind::Await(aw) = &e.kind {
                     self.0.push(aw.runtime);
                 }
-                axle_hir::visitor::walk_hir_expr(self, e);
+                visitor::walk_hir_expr(self, e);
             }
         }
         let mut collector = AwaitRuntimeCollector(Vec::new());
@@ -826,8 +830,8 @@ fn main() : i32 {
     return await pick(true);
 }
 "#;
-        let p = crate::tests::analyze_code(src).expect("must analyze");
-        let dump = crate::pretty::pretty_hir(&p);
+        let p = analyze_code(src).expect("must analyze");
+        let dump = pretty::pretty_hir(&p);
         // The inline await survives in `pick`.
         assert!(dump.contains("await"), "inline await lost:\n{}", dump);
         // No async frame in the program carries a __pend slot — the only
@@ -840,7 +844,7 @@ fn main() : i32 {
             .find(|f| f.name == "pick")
             .expect("pick fn");
         let tid = pick.async_frame.expect("pick is async");
-        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+        let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct");
         };
         let pend_in_pick = fields
@@ -1014,7 +1018,7 @@ fn main() : i32 {
                 name: "s".to_string(),
                 ty: HirType::String,
                 init: Some(owned_init),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -1045,7 +1049,7 @@ fn main() : i32 {
                 name: "r".to_string(),
                 ty: HirType::I32,
                 init: Some(awaited),
-                mutability: axle_ast::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             sp(),
         );
@@ -1118,7 +1122,7 @@ fn main() : i32 {
             f.async_owned_string_fields
         );
         let tid = f.async_frame.expect("f is async");
-        let axle_hir::HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
+        let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct");
         };
         let idx = f.async_owned_string_fields[0];

@@ -6,16 +6,18 @@
 //! owns everything else, including the leading annotations and the `pub`
 //! visibility marker shared by every declaration kind.
 
+use axle_ast::declaration::{UseDecl, UseItem, UseTree};
+use axle_ast::{
+    Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
+    FunctionDecl, GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
+    SELF_RECEIVER_NAME,
+};
+
 use crate::doc::{concat, text, Doc};
+use crate::lower;
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
-use axle_ast::declaration::{UseDecl, UseItem, UseTree};
-use axle_ast::{
-    Annotation, AnnotationArg, Declaration, DeclarationKind, DestructureDecl, FunctionDecl,
-    GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
-    SELF_RECEIVER_NAME,
-};
 
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.
@@ -57,8 +59,8 @@ fn is_verbatim_decl(decl: &Declaration) -> bool {
 /// following declaration — which would break idempotency.
 fn verbatim_decl(cx: &mut LowerCtx, span: axle_ast::Span) -> Doc {
     let start = span.start();
-    let end = crate::lower::brace_balanced_end(cx.src, start).unwrap_or(span.end());
-    let doc = crate::lower::verbatim_lines(cx, start, end);
+    let end = lower::brace_balanced_end(cx.src, start).unwrap_or(span.end());
+    let doc = lower::verbatim_lines(cx, start, end);
     let _ = cx.trivia.take_before(end);
     doc
 }
@@ -82,6 +84,16 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
     }
 }
 
+/// The ` : Ret` clause, or nothing when the source left it out — `Void` is
+/// the return type either way, so only the parser's flag tells them apart.
+fn return_clause(f: &FunctionDecl) -> Doc {
+    if f.return_clause_written {
+        text(format!(" : {}", type_str(&f.return_type)))
+    } else {
+        Doc::Nil
+    }
+}
+
 /// A `[modifiers] fn name<gens>(params) : Ret [! throws]` signature
 /// followed by its body (or a `;` for a no-body `extern "C"` / `abstract`
 /// form).
@@ -91,12 +103,12 @@ pub fn function_decl_doc(cx: &mut LowerCtx, f: &FunctionDecl) -> Doc {
         text(format!("fn {}", f.name)),
         text(generic_params(&f.generic_params)),
         params_doc(cx, &f.params),
-        text(format!(" : {}", type_str(&f.return_type))),
+        return_clause(f),
         throws_doc(&f.throws),
     ]);
     // Only an import has no body to render — an export has one, and it is
     // an ordinary function body.
-    if matches!(f.extern_link, Some(axle_ast::ExternLink::Import(_))) {
+    if matches!(f.extern_link, Some(ExternLink::Import(_))) {
         return concat(vec![head, text(";")]);
     }
     let body = lower_block(cx, &f.body);
@@ -141,7 +153,7 @@ pub fn params_doc(cx: &LowerCtx, params: &[Parameter]) -> Doc {
 fn param_doc(p: &Parameter) -> Doc {
     let noalias = if p.noalias { "@noalias " } else { "" };
     let own = ownership_prefix(&p.ownership);
-    if p.name == SELF_RECEIVER_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred) {
+    if p.name == SELF_RECEIVER_NAME && matches!(p.param_type, AxleType::Inferred) {
         return text(format!("{}{}{}", noalias, own, p.name));
     }
     text(format!(

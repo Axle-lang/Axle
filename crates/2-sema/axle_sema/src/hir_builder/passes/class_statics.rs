@@ -24,12 +24,12 @@
 //! that name; the duplicate check below is against a *second* static field of
 //! the same class and the same name.
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::declaration::StructField;
-use axle_hir::naming;
+use axle_hir::{naming, GlobalId};
 
 use super::global_const_eval::eval_static_field_const;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Register `field` — a `static` member of class `class_name` — as the global
 /// its qualified name keys.
@@ -47,7 +47,7 @@ pub(super) fn register(ctx: &mut LowerCtx, class_name: &str, field: &StructField
         field.span,
     );
     let id = ctx.program.push_global(axle_hir::HirGlobal {
-        id: axle_hir::GlobalId::default(),
+        id: GlobalId::default(),
         name: key.clone(),
         ty: ty.clone(),
         init,

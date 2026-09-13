@@ -47,11 +47,13 @@
 //! the param-rooted co-ownership inc for a `Borrows` slot) and the codegen
 //! refcount emitter (skips the inc/dec of a bare `Borrows`-param operand).
 
+use std::collections::HashMap;
+
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirProgram, ParamRcConvention};
+
 use axle_hir_facts::ownership::param::capture::captured_params;
-use std::collections::HashMap;
 
 /// Stamp `rc_convention` on every strong-refcounted parameter of every
 /// user function that provably borrows it and is dominated at every call
@@ -183,12 +185,13 @@ fn arg_dominates(arg: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction, HirLValue,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, LocalId, ParamId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -315,7 +318,7 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             HirType::HeapOwned(Box::new(HirType::Unit)),
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         let store = HirExpr::new(
             HirNodeId::new(0),

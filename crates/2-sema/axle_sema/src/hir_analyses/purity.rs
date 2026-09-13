@@ -290,12 +290,14 @@ impl PurityWalker {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirNodeId, HirStmt, HirStmtKind, HirType, ParamId, TypeId,
+        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId, ScalarSignedness,
+        TypeId,
     };
+
+    use super::*;
 
     fn make_block(stmts: Vec<HirStmt>) -> HirBlock {
         HirBlock::new(stmts, Span::dummy())
@@ -346,7 +348,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -389,7 +391,7 @@ mod tests {
             idx: Box::new(i32_expr(HirExprKind::Param(ParamId::new(1)))),
             idx_signedness: Default::default(),
             check: Default::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }));
         assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
     }
@@ -399,7 +401,7 @@ mod tests {
         // `return local.field;` — a local pointer may alias a global /
         // capture, so the read stays the coarse `memory(read)`.
         let local_field = i32_expr(HirExprKind::Field(HirFieldExpr::new(
-            Box::new(i32_expr(HirExprKind::Local(axle_hir::LocalId::new(0)))),
+            Box::new(i32_expr(HirExprKind::Local(LocalId::new(0)))),
             0,
             TypeId::new(1),
         )));

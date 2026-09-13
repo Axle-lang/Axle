@@ -24,15 +24,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::error::SemanticError;
-use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
-use crate::hir_builder::type_def::{as_named, layout};
-use crate::hir_builder::types::resolve_type_silent;
 use axle_ast::declaration::{ClassDecl, ClassMember, DeclarationKind};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
 use axle_hir::TypeId;
+
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
+use crate::hir_builder::type_def::{as_named, layout};
+use crate::hir_builder::types::resolve_type_silent;
 
 /// One user class declaration reachable by `TypeId`, with the span the
 /// diagnostic points at.
@@ -140,9 +141,11 @@ fn ensure_layout(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::declaration::StructField;
-    use axle_ast::AxleType;
+    use axle_ast::{AxleType, Visibility};
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -154,7 +157,7 @@ mod tests {
             name: name.to_string(),
             field_type: AxleType::I32,
             annotations: Vec::new(),
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
             is_shared: false,
             mutability: Default::default(),
             is_volatile: false,
@@ -208,9 +211,7 @@ mod tests {
             0,
         );
         assert!(
-            ctx.errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0742),
+            ctx.errors.iter().any(|e| e.code == ErrorCode::E0742),
             "a base with no recorded layout must be reported, not defaulted"
         );
         assert!(

@@ -127,12 +127,13 @@ fn loaded(addr: IndexClass) -> IndexClass {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, BoundsCheckPolicy, HirArithBinary, HirBitBinary, HirIndexExpr, HirNodeId,
-        HirType, IndexSignedness, ScalarSignedness,
+        ArithOp, BitOp, BoundsCheckPolicy, CastKind, HirArithBinary, HirBitBinary, HirIndexExpr,
+        HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
     };
+
+    use super::*;
 
     const IND: LocalId = LocalId(7);
 
@@ -176,7 +177,7 @@ mod tests {
             idx: Box::new(idx),
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }))
     }
 
@@ -238,7 +239,7 @@ mod tests {
         let widened = expr(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(local(7)),
             to: HirType::I64,
-            kind: axle_hir::CastKind::IntWidening,
+            kind: CastKind::IntWidening,
             signedness: ScalarSignedness::Signed,
             narrowing_fit: Default::default(),
         }));

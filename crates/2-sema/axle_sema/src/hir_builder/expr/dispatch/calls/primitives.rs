@@ -21,12 +21,12 @@
 //! scope through the same `stdlib_class::synthesize` path that
 //! `string_concat` uses.
 
+use axle_diagnostics::Span;
+use axle_hir::{primitive_methods, HirCallTarget, HirExpr, HirType};
+
 use super::signature;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::stdlib_class;
-use axle_diagnostics::Span;
-use axle_hir::primitive_methods;
-use axle_hir::{HirCallTarget, HirExpr, HirType};
 
 /// Try to lower `receiver.method(args)` as a stdlib free-function
 /// call when `receiver.ty == HirType::String`. Returns `None` if

@@ -10,11 +10,14 @@
 //! shape decision. Sibling of [`super::dimension`] (ABI / size / layout
 //! classification).
 
+use std::iter;
+
 use axle_common::IntKind;
 
 use super::HirType;
 use crate::expr::ScalarSignedness;
 use crate::ids::TypeId;
+use crate::ty::ArraySize;
 
 /// How one payload field of a payload-bearing enum is released at scope exit.
 ///
@@ -334,8 +337,8 @@ impl HirType {
             // via `lower_free_array_ptr`. A static `T[N]` is inline (no
             // allocation) and owns nothing here.
             HirType::Array { size, .. } => match size {
-                crate::ty::ArraySize::Dynamic => EnumPayloadDrop::DynArray,
-                crate::ty::ArraySize::Static(_) => EnumPayloadDrop::None,
+                ArraySize::Dynamic => EnumPayloadDrop::DynArray,
+                ArraySize::Static(_) => EnumPayloadDrop::None,
             },
             HirType::I8
             | HirType::I16
@@ -736,7 +739,7 @@ impl HirType {
     pub fn is_dynamic_array(&self) -> bool {
         match self {
             HirType::Array { size, .. } => {
-                matches!(size, crate::ty::ArraySize::Dynamic)
+                matches!(size, ArraySize::Dynamic)
             }
             HirType::I8
             | HirType::I16
@@ -800,7 +803,7 @@ impl HirType {
     pub fn is_static_array(&self) -> bool {
         match self {
             HirType::Array { size, .. } => {
-                matches!(size, crate::ty::ArraySize::Static(_))
+                matches!(size, ArraySize::Static(_))
             }
             HirType::I8
             | HirType::I16
@@ -844,7 +847,7 @@ impl HirType {
         // over `HirType` fails the lint. The single-pattern `if let`
         // extracts the `Static(n)` payload without a wildcard.
         if let HirType::Array {
-            size: crate::ty::ArraySize::Static(n),
+            size: ArraySize::Static(n),
             ..
         } = self
         {
@@ -953,7 +956,7 @@ impl HirType {
             HirType::Function(sig) => sig
                 .params
                 .iter()
-                .chain(std::iter::once(sig.return_type.as_ref()))
+                .chain(iter::once(sig.return_type.as_ref()))
                 .collect(),
             HirType::I8
             | HirType::I16
@@ -1102,7 +1105,7 @@ mod tests {
             HirType::HeapShared(Box::new(HirType::I32)),
             HirType::Borrow(Box::new(HirType::I32)),
             HirType::Nullable(Box::new(HirType::I32)),
-            HirType::User(crate::ids::TypeId::new(1)),
+            HirType::User(TypeId::new(1)),
         ] {
             assert!(!t.is_tagged_nullable_inner(), "{t:?} must NOT be tagged");
         }
@@ -1165,7 +1168,7 @@ mod tests {
         // not re-derive: *which* teardown each owning payload gets. A wrong shape
         // here is a wrong free — a leak, a double-free, or a dtor that never
         // runs — so each is pinned rather than only "owns something".
-        let class = crate::ids::TypeId::new(3);
+        let class = TypeId::new(3);
         assert_eq!(
             HirType::String.enum_payload_drop(),
             EnumPayloadDrop::StringFree
@@ -1211,7 +1214,7 @@ mod tests {
 
     #[test]
     fn enum_payload_owns_resource_string_object_shared_weak_and_dynamic_array() {
-        let owned_obj = HirType::HeapOwned(Box::new(HirType::User(crate::ids::TypeId::new(3))));
+        let owned_obj = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(3))));
         assert!(HirType::String.enum_payload_owns_resource());
         assert!(owned_obj.enum_payload_owns_resource());
         // Scalars own nothing.
@@ -1220,13 +1223,10 @@ mod tests {
         // A boxed non-class `HeapOwned` is not a representable object payload.
         assert!(!HirType::HeapOwned(Box::new(HirType::I32)).enum_payload_owns_resource());
         // Refcounted references own a strong / weak edge the drop path releases.
+        assert!(HirType::HeapShared(Box::new(HirType::User(TypeId::new(3))))
+            .enum_payload_owns_resource());
         assert!(
-            HirType::HeapShared(Box::new(HirType::User(crate::ids::TypeId::new(3))))
-                .enum_payload_owns_resource()
-        );
-        assert!(
-            HirType::HeapWeak(Box::new(HirType::User(crate::ids::TypeId::new(3))))
-                .enum_payload_owns_resource()
+            HirType::HeapWeak(Box::new(HirType::User(TypeId::new(3)))).enum_payload_owns_resource()
         );
         // A dynamic `T[]` owns its heap buffer.
         assert!(HirType::Array {

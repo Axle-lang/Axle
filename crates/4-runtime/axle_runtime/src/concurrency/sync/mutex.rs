@@ -107,10 +107,11 @@ impl<T: ?Sized> Drop for MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::thread;
+    use std::{hint, thread};
+
+    use super::*;
 
     /// The property the whole type exists for: increments under the lock are
     /// not lost. A broken lock loses some, and the count says so.
@@ -130,7 +131,7 @@ mod tests {
                         // finishing before a sibling can interleave.
                         let mut held = c.lock();
                         let seen = *held;
-                        std::hint::spin_loop();
+                        hint::spin_loop();
                         *held = seen + 1;
                     }
                 })

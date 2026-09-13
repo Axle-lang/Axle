@@ -6,10 +6,13 @@
 //! the [`HirTraitMethod`] contract, so the popup is built from there rather
 //! than from a resolved `HirFunction`.
 
-use axle_hir::{HirProgram, HirTypeDef, TypeId};
 use tower_lsp::lsp_types::{
     ParameterInformation, ParameterLabel, SignatureHelp, SignatureInformation,
 };
+
+use axle_hir::{naming, HirProgram, HirTypeDef, TypeId};
+
+use crate::render;
 
 /// Build a [`SignatureHelp`] popup from the `method_index`-th contract of the
 /// trait at `trait_id`.
@@ -39,11 +42,11 @@ pub(super) fn trait_method_signature_help(
     let user_params: Vec<_> = m
         .params
         .iter()
-        .filter(|p| p.name != axle_hir::naming::SELF_PARAM_NAME)
+        .filter(|p| p.name != naming::SELF_PARAM_NAME)
         .collect();
     let labels: Vec<String> = user_params
         .iter()
-        .map(|p| format!("{}: {}", p.name, crate::render::render_type(hir, &p.ty)))
+        .map(|p| format!("{}: {}", p.name, render::render_type(hir, &p.ty)))
         .collect();
     let max_param = labels.len().saturating_sub(1) as u32;
     let active_clamped = active.min(max_param);
@@ -54,7 +57,7 @@ pub(super) fn trait_method_signature_help(
         let set = m
             .throws
             .iter()
-            .map(|t| crate::render::render_type(hir, t))
+            .map(|t| render::render_type(hir, t))
             .collect::<Vec<_>>()
             .join(", ");
         format!(" ! {set}")
@@ -63,7 +66,7 @@ pub(super) fn trait_method_signature_help(
         "fn {}({}) : {}{}",
         m.name,
         labels.join(", "),
-        crate::render::render_type(hir, &m.return_type),
+        render::render_type(hir, &m.return_type),
         throws_suffix,
     );
     let parameters: Vec<ParameterInformation> = labels

@@ -15,9 +15,8 @@
 //! | `inc_dec.rs` | the increment / decrement single-step special case |
 //! | `after_store.rs` | what the write then owes the caches and the metadata |
 //!
-//! `addr_of` and `deref` stay here in `mod.rs` — they're sibling memory ops
-//! that don't really belong in their own files (`addr_of` is ~40 L, `deref` is
-//! ~10 L).
+//! `addr_of` and `deref` stay in `mod.rs`: two sibling memory ops too small
+//! to carry a file each.
 
 mod after_store;
 mod assign;
@@ -28,13 +27,15 @@ mod store_shape;
 pub(super) use assign::{assign, compound};
 pub(super) use inc_dec::inc_dec;
 
+use axle_hir::{HirExpr, HirExprKind, HirType};
+
+use axle_codegen_kernel::ir::Value;
+
+use super::mem::IndexAccess;
 use super::{allocation, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_hir::{HirExpr, HirType};
-use inkwell::values::BasicValueEnum;
 
 /// Write to a field whose child sema folded **into** its parent
 /// (`inline_fields`): construct the child in the sub-object's storage instead
@@ -62,8 +63,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
     index: u32,
     origin: axle_hir::TypeId,
     value: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    use axle_hir::HirExprKind;
+) -> Result<Value<'ctx>, CodegenError> {
     let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
     let site = match &value.kind {
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
@@ -82,7 +82,7 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
 pub(super) fn addr_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Anyone holding the resulting pointer can subsequently write
     // through it, invalidating any value the load cache had recorded
     // for the same local. Drop the whole cache rather than guess
@@ -96,7 +96,6 @@ pub(super) fn addr_of<'ctx, 'hir>(
     // `as_alloca` fails loudly on `Direct` slots — taking the address of
     // a binding sema marked immutable is a bug that should surface here
     // rather than silently materialise an alloca.
-    use axle_hir::HirExprKind;
     match &operand.kind {
         HirExprKind::Local(id) => cg
             .resolve_local(*id, ctx_hint::ADDR_OF)?
@@ -112,7 +111,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
         // node sema stamped; none of it is recomputed here (CONV-001).
         HirExprKind::Index(i) => lvalue::index_place_ptr(
             cg,
-            super::mem::IndexAccess {
+            IndexAccess {
                 receiver: &i.receiver,
                 idx: &i.idx,
                 idx_signedness: i.idx_signedness,
@@ -128,7 +127,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
         // re-loading through it would hand back the pointee.
         HirExprKind::Deref(inner) => {
             let v = cg.lower_expr(inner)?;
-            if !v.is_pointer_value() {
+            if v.as_pointer().is_none() {
                 return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
             }
             Ok(v)
@@ -143,7 +142,7 @@ pub(super) fn addr_of<'ctx, 'hir>(
             let v = cg.lower_expr(operand)?;
             let ty = cg.mcg.type_mapper.map(&operand.ty)?;
             let tmp = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;
-            Ok(tmp.into())
+            Ok(tmp.ptr().into())
         }
     }
 }
@@ -152,15 +151,13 @@ pub(super) fn deref<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     operand: &HirExpr,
     result_ty: &HirType,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let v = cg.lower_expr(operand)?;
+) -> Result<Value<'ctx>, CodegenError> {
     // sema's `pointer_ops::dereference` gate guarantees a `*p` operand is
-    // a pointer; a non-pointer value here is sema↔codegen drift, surfaced
-    // as a typed error rather than inkwell's `into_pointer_value()` panic.
-    if !v.is_pointer_value() {
-        return Err(internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER));
-    }
-    let ptr = expect_ptr(v, "deref operand is a pointer")?;
+    // a pointer; a non-pointer value here is sema↔codegen drift.
+    let ptr = cg
+        .lower_expr(operand)?
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
     cg.ir().load(ty, ptr, labels::LL_DEREF).map_err(Into::into)
 }

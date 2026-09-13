@@ -21,6 +21,8 @@
 //! Asked of the parsed signature it is one question: does a parameter's type
 //! reference an HIR node, and is the return type one of the fact shapes.
 
+use syn::{FnArg, ImplItem, Item, ReturnType, TraitItem, Type};
+
 use super::{item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
@@ -64,6 +66,19 @@ const ALLOWLIST: &[(&str, &str)] = &[
     (
         "inlined_field",
         "read::class::inline_fields — CONV-002's declared addressing unpacker",
+    ),
+    (
+        "decl_conv",
+        "is_fastcc_eligible — the allowlisted predicate above, and nothing else",
+    ),
+    (
+        "attr",
+        "inline_hint — sema's stamp, read through an exhaustive match",
+    ),
+    (
+        "promised_layout",
+        "abi_attrs.nonnull, plus `ty` — the type a slot's LLVM layout comes \
+         from, which CONV-001 draws outside the ban",
     ),
 ];
 
@@ -114,19 +129,19 @@ fn collect_items(items: &[syn::Item], out: &mut Vec<(String, syn::Signature, usi
             continue;
         }
         match item {
-            syn::Item::Fn(f) => out.push((
+            Item::Fn(f) => out.push((
                 f.sig.ident.to_string(),
                 f.sig.clone(),
                 line_of(f.sig.ident.span()),
             )),
-            syn::Item::Mod(m) => {
+            Item::Mod(m) => {
                 if let Some((_, inner)) = &m.content {
                     collect_items(inner, out);
                 }
             }
-            syn::Item::Impl(i) => {
+            Item::Impl(i) => {
                 for it in &i.items {
-                    if let syn::ImplItem::Fn(f) = it {
+                    if let ImplItem::Fn(f) = it {
                         if !super::impl_item_is_test_gated(it) {
                             out.push((
                                 f.sig.ident.to_string(),
@@ -137,9 +152,9 @@ fn collect_items(items: &[syn::Item], out: &mut Vec<(String, syn::Signature, usi
                     }
                 }
             }
-            syn::Item::Trait(t) => {
+            Item::Trait(t) => {
                 for it in &t.items {
-                    if let syn::TraitItem::Fn(f) = it {
+                    if let TraitItem::Fn(f) = it {
                         out.push((
                             f.sig.ident.to_string(),
                             f.sig.clone(),
@@ -159,16 +174,16 @@ fn fact_from_hir_node(sig: &syn::Signature) -> Option<String> {
         return None;
     }
     sig.inputs.iter().find_map(|arg| match arg {
-        syn::FnArg::Typed(t) => hir_node_behind_a_reference(&t.ty),
-        syn::FnArg::Receiver(_) => None,
+        FnArg::Typed(t) => hir_node_behind_a_reference(&t.ty),
+        FnArg::Receiver(_) => None,
     })
 }
 
 fn returns_a_fact(ret: &syn::ReturnType) -> bool {
-    let syn::ReturnType::Type(_, ty) = ret else {
+    let ReturnType::Type(_, ty) = ret else {
         return false;
     };
-    let syn::Type::Path(p) = &**ty else {
+    let Type::Path(p) = &**ty else {
         return false;
     };
     p.path
@@ -182,8 +197,8 @@ fn returns_a_fact(ret: &syn::ReturnType) -> bool {
 /// not two more alternatives to remember.
 fn hir_node_behind_a_reference(ty: &syn::Type) -> Option<String> {
     match ty {
-        syn::Type::Reference(r) => hir_node_behind_a_reference(&r.elem).or_else(|| {
-            let syn::Type::Path(p) = &*r.elem else {
+        Type::Reference(r) => hir_node_behind_a_reference(&r.elem).or_else(|| {
+            let Type::Path(p) = &*r.elem else {
                 return None;
             };
             let last = p.path.segments.last()?.ident.to_string();

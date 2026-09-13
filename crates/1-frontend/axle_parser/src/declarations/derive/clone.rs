@@ -6,11 +6,13 @@
 //! common shape); a divergent constructor surfaces as an arity/type error
 //! downstream.
 
-use super::build::{class_self_type, field_names, has_method, implement_trait};
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
 use axle_ast::Expression;
+
+use super::build::{class_self_type, field_names, has_method, implement_trait};
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     /// Inject the derived `clone` method. Errors on a collision with a
@@ -21,7 +23,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "clone") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_CLONE_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_CLONE_COLLISION, span));
         }
         let class_name = class.name.clone();
         let fields = field_names(class);
@@ -52,9 +54,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");

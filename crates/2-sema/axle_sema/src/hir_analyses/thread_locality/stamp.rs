@@ -14,8 +14,9 @@ use axle_hir::{
     RefcountAtomicity, TypeId,
 };
 
-use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
 use axle_hir_facts::cfg::unwind;
+
+use crate::hir_analyses::thread_locality::{collect_shared_weak_class_ids, type_field_types};
 
 /// The universe of classes a codegen refcount site could ever look up:
 /// every `RefcountInc` / `RefcountDec` / `SharedAlloc` / `ArrayConcat`
@@ -231,9 +232,13 @@ impl HirVisitMut for AtomicityStamper<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirNodeId, HirType, Visibility};
+    use axle_hir::{
+        ArraySize, FunctionId, HirAllocStrategy, HirArraySegment, HirBlock, HirNodeId, HirType,
+        HirTypeDef, Visibility,
+    };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -250,16 +255,16 @@ mod tests {
             sp(),
             HirType::Array {
                 elem: Box::new(elem.clone()),
-                size: axle_hir::ArraySize::Dynamic,
+                size: ArraySize::Dynamic,
             },
             HirExprKind::ArrayConcat {
-                segments: vec![axle_hir::HirArraySegment::One(HirExpr::new(
+                segments: vec![HirArraySegment::One(HirExpr::new(
                     HirNodeId::new(id + 1),
                     sp(),
                     elem,
                     HirExprKind::NullLiteral,
                 ))],
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 copy_inc: Some(node),
                 atomicity: seed,
             },
@@ -269,7 +274,7 @@ mod tests {
     /// A one-class program whose `main` body is a single `ArrayConcat`.
     fn program_with_concat(seed: RefcountAtomicity) -> (HirProgram, TypeId) {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -282,7 +287,7 @@ mod tests {
             facts: Default::default(),
         });
         p.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
                 vec![HirStmt::new(
@@ -336,7 +341,7 @@ mod tests {
     #[test]
     fn test_stamp_atomicity_reaches_call_site_unwind_cleanups() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -357,7 +362,7 @@ mod tests {
             )],
         );
         p.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![], sp()),
             span: sp(),
@@ -428,7 +433,7 @@ mod tests {
     #[test]
     fn test_stamp_atomicity_unresolved_refcount_node_is_forced_atomic() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -452,7 +457,7 @@ mod tests {
         *class_id = None;
         *atomicity = RefcountAtomicity::Plain;
         p.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
             span: sp(),
@@ -476,7 +481,7 @@ mod tests {
     #[test]
     fn test_stamp_atomicity_refcount_dec_thread_local_class_is_plain() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -494,7 +499,7 @@ mod tests {
         };
         *atomicity = RefcountAtomicity::Atomic;
         p.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(vec![HirStmt::new(HirStmtKind::Expression(dec), sp())], sp()),
             span: sp(),
@@ -518,7 +523,7 @@ mod tests {
     #[test]
     fn test_collect_universe_includes_shared_alloc_class() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -539,12 +544,12 @@ mod tests {
                 ctor: Default::default(),
                 ty: node,
                 args: Vec::new(),
-                strategy: axle_hir::HirAllocStrategy::default(),
+                strategy: HirAllocStrategy::default(),
                 unwind: Default::default(),
             }),
         );
         p.push_function(axle_hir::HirFunction {
-            id: axle_hir::FunctionId::new(0),
+            id: FunctionId::new(0),
             name: "main".into(),
             body: HirBlock::new(
                 vec![HirStmt::new(HirStmtKind::Expression(alloc), sp())],
@@ -564,7 +569,7 @@ mod tests {
     #[test]
     fn test_collect_universe_includes_shared_field_class() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -576,7 +581,7 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.push_type(axle_hir::HirTypeDef::Class {
+        p.push_type(HirTypeDef::Class {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),
@@ -604,7 +609,7 @@ mod tests {
     #[test]
     fn test_collect_universe_excludes_plain_field_class() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -616,7 +621,7 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.push_type(axle_hir::HirTypeDef::Class {
+        p.push_type(HirTypeDef::Class {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),
@@ -644,7 +649,7 @@ mod tests {
     #[test]
     fn test_collect_universe_includes_weak_field_class() {
         let mut p = HirProgram::new();
-        let node = p.push_type(axle_hir::HirTypeDef::Class {
+        let node = p.push_type(HirTypeDef::Class {
             name: "Node".into(),
             base: None,
             traits: Vec::new(),
@@ -656,7 +661,7 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.push_type(axle_hir::HirTypeDef::Class {
+        p.push_type(HirTypeDef::Class {
             name: "Holder".into(),
             base: None,
             traits: Vec::new(),

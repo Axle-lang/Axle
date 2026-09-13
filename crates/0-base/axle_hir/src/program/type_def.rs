@@ -3,12 +3,13 @@
 //! `HirTraitMethod`, `HirEnumVariant`) and the top-level
 //! `HirGlobal` binding type.
 
+use axle_diagnostics::Span;
+
 use super::binding::HirParameter;
 use super::class_facts::ClassFacts;
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::ty::HirType;
-use axle_diagnostics::Span;
 
 /// One field of a struct / class layout.
 #[derive(Debug, Clone)]

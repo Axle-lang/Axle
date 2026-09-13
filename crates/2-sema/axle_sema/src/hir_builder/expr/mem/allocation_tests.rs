@@ -1,12 +1,13 @@
 //! Unit tests for new/arena/malloc/struct_init lowering.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::mem::allocation::*;
-
 use axle_ast::types::AxleType;
 use axle_ast::{Expression, ExpressionKind, NodeId};
 use axle_diagnostics::Span;
 use axle_hir::{HirExprKind, HirType, TypeId};
+
+use crate::error::ErrorCode;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::mem::allocation::*;
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -53,7 +54,7 @@ fn test_new_generic_unknown_type_emits_undefined_type() {
         ctx.errors
     );
     assert!(
-        ctx.errors[0].code == crate::error::ErrorCode::E0014,
+        ctx.errors[0].code == ErrorCode::E0014,
         "expected E0014 (undefined type), got {:?}",
         ctx.errors
     );

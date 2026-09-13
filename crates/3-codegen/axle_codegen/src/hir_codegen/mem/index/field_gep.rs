@@ -3,11 +3,13 @@
 //! matched read+write field accesses collapse to a single
 //! `getelementptr`.
 
+use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::ir::{Addr, Pointer};
+use axle_codegen_kernel::types::StructRepr;
+
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ctx::{GepCacheKey, GepIndex};
 use crate::hir_codegen::ProgramCodegen;
-use axle_codegen_kernel::Addr;
-use inkwell::types::StructType;
-use inkwell::values::PointerValue;
 
 /// Build (or reuse) the struct-field GEP for `(recv_ptr, struct_ty, index)`.
 /// Routes through the per-block GEP CSE cache so repeated
@@ -21,26 +23,23 @@ use inkwell::values::PointerValue;
 /// preserve it across SSA reuse anyway).
 pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    struct_ty: StructType<'ctx>,
-    recv_ptr: PointerValue<'ctx>,
+    struct_ty: StructRepr<'ctx>,
+    recv_ptr: Pointer<'ctx>,
     index: u32,
     label: &str,
 ) -> Result<Addr<'ctx>, CodegenError> {
-    use inkwell::types::AsTypeRef;
-    use inkwell::values::AsValueRef;
     // What the field holds, asked of the struct once. The identity shortcut
     // below returns the receiver's own pointer, and *that* is where the answer
     // earns its keep: the address then reports the field's type rather than the
     // struct's, so a store through it is measured against the right one.
     let holds = struct_ty
-        .get_field_type_at_index(index)
-        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.get_name(), index)))?;
-    let key = crate::hir_codegen::ctx::GepCacheKey {
-        base: recv_ptr.as_value_ref() as u64,
-        index: index as u64,
-        elem_ty: struct_ty.as_type_ref() as u64,
+        .field(index)
+        .ok_or_else(|| internal_err(msg::safe_field_unknown_field(struct_ty.name(), index)))?;
+    let key = GepCacheKey {
+        base: recv_ptr.ssa_id(),
+        index: GepIndex::Field(index),
+        elem_ty: struct_ty.llvm_type_id(),
         two_index: false,
-        struct_field: true,
         // A field GEP is never a prefetch address.
         hint: false,
     };
@@ -56,7 +55,7 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
         cg.record_gep(key, recv_ptr);
         return Ok(Addr::assume(recv_ptr, holds));
     }
-    let addr = cg.ir().field_addr(struct_ty, recv_ptr, index, label)?;
+    let addr = cg.ir().struct_gep(struct_ty, recv_ptr, index, label)?;
     cg.record_gep(key, addr.ptr());
     Ok(addr)
 }

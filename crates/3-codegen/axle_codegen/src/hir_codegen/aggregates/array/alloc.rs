@@ -16,18 +16,22 @@
 //! — the scope-exit free is selected on the same stamped tier, so a
 //! divergent local decision would risk a deallocator mismatch (CONV-001).
 
-use inkwell::types::{BasicType, StructType};
-use inkwell::values::{IntValue, PointerValue};
+use axle_common::abi::symbol;
+use axle_common::limits::STACK_ALLOC_BYTES_MAX;
+use axle_common::IntBits;
+use axle_hir::{HirAllocStrategy, HirType};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{Int, Pointer};
+use axle_codegen_kernel::types;
+use axle_codegen_kernel::types::StructRepr;
 
 use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::tier_resolver::resolve_tier;
+use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::emit_checked_total_bytes;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-
-use axle_common::limits::STACK_ALLOC_BYTES_MAX;
-use axle_hir::{HirAllocStrategy, HirType};
 
 /// Stack-allocation fast path: when `count` and `sizeof(elem)` are
 /// statically known and their product is ≤ `STACK_ALLOC_BYTES_MAX`,
@@ -43,10 +47,10 @@ use axle_hir::{HirAllocStrategy, HirType};
 pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
-    fill: IntValue<'ctx>,
-) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
-    let count_const = match count_v.get_zero_extended_constant() {
+    count_v: Int<'ctx>,
+    fill: Int<'ctx>,
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let count_const = match count_v.zero_extended() {
         Some(c) => c,
         None => return Ok(None),
     };
@@ -62,25 +66,23 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // sharing the alloca placement convention used by every other
     // entry-block alloca in codegen. Promoting later allocas to the
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
-    // `total <= STACK_ALLOC_BYTES_MAX` (32 KiB) with `elem_size >= 1`
-    // bounds `count_const` far below `u32::MAX`; the cast can only
-    // truncate if that guard is ever loosened.
-    debug_assert!(
-        count_const <= u32::MAX as u64,
-        "stack array count exceeds u32"
-    );
     let align = align_for_size(Some(elem_size));
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    let arr_ty = elem_ty.array_type(count_const as u32);
-    let alloca = cg.build_entry_alloca(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
+    // The 32 KiB stack bound puts `count_const` far below `u32::MAX`, so this
+    // refusal is unreachable while that bound holds. It is the door and not a
+    // `debug_assert` because a release build asserts nothing, and the failure
+    // it would let through is an `[N x T]` shorter than the program asked for
+    // — every address computed through it landing inside the shorter one.
+    let arr_ty = types::array_type_of(elem_ty, count_const)?;
+    let alloca = cg.entry_slot(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
     // memset the buffer in one shot. A zero fill folds the `0` immediate
     // into the intrinsic; a non-zero byte-replicable value (e.g.
     // `i32[4](-1)` widened to byte 0xFF) takes the same path.
-    let i64_ty = cg.context.i64_type();
-    let len_const = i64_ty.const_int(total, false);
-    cg.memset_buffer(alloca, align, fill, len_const)?;
-    Ok(Some(alloca))
+    let i64_ty = cg.types().int(IntBits::B64);
+    let len_const = cg.ir().const_exact(i64_ty, i128::from(total))?;
+    cg.memset_buffer(alloca.ptr(), align, fill, len_const)?;
+    Ok(Some(alloca.ptr()))
 }
 
 /// Try the `calloc` fast path: when `count_v` is constant and `elem`
@@ -99,10 +101,10 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
 pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
     strategy: HirAllocStrategy,
-) -> Result<Option<PointerValue<'ctx>>, CodegenError> {
-    let count_const = match count_v.get_zero_extended_constant() {
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let count_const = match count_v.zero_extended() {
         Some(c) => c,
         None => return Ok(None),
     };
@@ -112,22 +114,17 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
     };
     let align = align_for_size(Some(elem_size));
     let ops = resolve_tier(strategy)?;
-    // `calloc` on x86_64-pc-windows-msvc takes two `size_t` (i64)
-    // arguments; `__axle_runtime_huge_calloc` shares that signature.
-    let i64_ty = cg.context.i64_type();
-    let nmemb = i64_ty.const_int(count_const, false);
-    let size = i64_ty.const_int(elem_size, false);
-    let calloc_ty = cg
-        .opaque_ptr_type()
-        .fn_type(&[i64_ty.into(), i64_ty.into()], false);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
+    let size = cg.ir().const_exact(i64_ty, i128::from(elem_size))?;
     let total_bytes = count_const.saturating_mul(elem_size);
-    let callee_fn = cg.declare_runtime_fn(ops.allocator, calloc_ty)?;
+    let callee_fn = cg.declare_runtime(ops.allocator)?;
     // The payload byte count is known statically here, so the pointer carries
     // `dereferenceable_or_null(total_bytes)` and loads through it can be
     // hoisted — parity with the malloc path.
     let ptr = cg.emit_checked_alloc(
         callee_fn,
-        &[nmemb.into(), size.into()],
+        &CallArgs::new().and(nmemb).and(size),
         align,
         Some(total_bytes),
     )?;
@@ -147,8 +144,8 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 /// in the binary. When `count_v` is constant and `elem` carries a
 /// storage size (the common case — `i32[1024]`,
 /// `bool[2500]`, …), compute the byte count on the Rust side and
-/// call `malloc(i32 N)` directly. Falls back to inkwell's helper for
-/// dynamic counts.
+/// call the allocator with that literal directly. A dynamic count falls
+/// through to the checked `count * sizeof(elem)` product.
 ///
 /// `strategy` is the sema-stamped allocator tier (`HugeAlloc` ⇒
 /// `__axle_runtime_huge_alloc`, `LibcMalloc` ⇒ `malloc`); its symbol
@@ -159,97 +156,126 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
 pub(super) fn malloc_array_buffer<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count_v: IntValue<'ctx>,
+    count_v: Int<'ctx>,
     strategy: HirAllocStrategy,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     let ops = resolve_tier(strategy)?;
     let static_elem_size = elem_size_bytes(cg, elem);
     let align = align_for_size(static_elem_size);
-    if let (Some(count_const), Some(elem_size_const)) =
-        (count_v.get_zero_extended_constant(), static_elem_size)
-    {
-        // `u64::checked_mul` guards against `count * sizeof` exceeding
-        // `u64::MAX`. Sema rejects negative / non-literal counts; on
-        // overflow fall through to the dynamic emission path and let
-        // LLVM materialise the size expression.
-        if let Some(total) = elem_size_const.checked_mul(count_const) {
-            // Route through `__axle_runtime_huge_alloc(size: i64)` when
-            // sema stamped the huge tier: the runtime calls
-            // `mmap(MAP_ANONYMOUS) + madvise(MADV_HUGEPAGE)`, returning a
-            // 2 MiB-aligned region the kernel promotes to huge pages, and
-            // the buffer is freed by the matching `__axle_runtime_huge_free`
-            // (munmap). The signature uses i64 for size since the runtime
-            // takes `usize` — matches every target Axle currently emits.
-            if ops.is_huge() {
-                let i64_ty = cg.context.i64_type();
-                let size_const = i64_ty.const_int(total, false);
-                let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-                let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
-                return cg.emit_checked_alloc(huge, &[size_const.into()], align, Some(total));
-            }
-            if total <= u32::MAX as u64 {
-                // Small-allocation fast path. The runtime `malloc`
-                // takes an `i64` size (see `abi::runtime_fn::MALLOC`);
-                // an `i32` argument would leave the register's high
-                // bits undefined at the call boundary.
-                let i64_ty = cg.context.i64_type();
-                let size_const = i64_ty.const_int(total, false);
-                let malloc_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-                let malloc = cg.declare_runtime_fn(ops.allocator, malloc_ty)?;
-                return cg.emit_checked_alloc(malloc, &[size_const.into()], align, Some(total));
-            }
-        }
+
+    if let Some(ptr) = try_const_total_alloc(cg, &ops, count_v, static_elem_size, align)? {
+        return Ok(ptr);
     }
-    // Dynamic-count fallback. Compute `count * sizeof(elem)` as an
-    // `i64` byte count and route through `emit_libc_malloc` so the
-    // call shares the module-wide `malloc(i64)` signature.
-    //
-    // Sema stamps `HugeAlloc` only for a positive-constant count whose
-    // static product clears the huge threshold (same `checked_mul` guard
-    // as above), so the const-folded branch always handles the huge tier
-    // and only a libc tier reaches here. A huge tier at the dynamic site
-    // would otherwise silently allocate with libc `malloc` yet free with
-    // `munmap` — heap corruption — so it is refused, not collapsed.
+
+    // Dynamic count: sema stamps `HugeAlloc` only for a positive-constant
+    // count whose static product clears the huge threshold — the same
+    // `checked_mul` guard the folded path applies — so the huge tier is
+    // always handled above and only a libc tier reaches here. A huge tier at
+    // a dynamic site would allocate through libc `malloc` and free through
+    // `munmap`: heap corruption, so it is refused rather than collapsed.
     if ops.is_huge() {
         return Err(internal_err(msg::MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC));
     }
-    // The element size is taken as a plain `i64` literal from the HIR
-    // element type's storage size rather than `BasicType::size_of()`.
-    // The latter is a symbolic `ptrtoint getelementptr` *constant
-    // expression*; folded against a constant count it yields a
-    // const-expr `mul`, which LLVM rejects when the module is
-    // emitted as bitcode (the stdlib build path). A real runtime
-    // `count` keeps the `mul` a genuine instruction either way.
-    let i64_ty = cg.context.i64_type();
-    // Sign-extend (matching `malloc_array`'s widening) so the count's
-    // i64 value is its true signed value; the shared checked-size helper
-    // then traps on an overflowing `count * sizeof(elem)` product rather
-    // than under-allocating a header-less buffer.
-    let count_i64 = if count_v.get_type().get_bit_width() == 64 {
+
+    let i64_ty = cg.types().int(IntBits::B64);
+    // Sign-extended, matching `malloc_array`'s widening, so the count's i64
+    // value is its true signed value and the shared checked-size helper traps
+    // on an overflowing `count * sizeof(elem)` rather than under-allocating a
+    // header-less buffer.
+    let count_i64 = if count_v.bits() == 64 {
         count_v
     } else {
         cg.ir()
             .int_s_extend(count_v, i64_ty, labels::LL_MALLOC_ARR)?
     };
-    let size_v = match static_elem_size {
-        Some(sz) => i64_ty.const_int(sz, false),
-        // Composite / user element type: no static byte size in the HIR view,
-        // so the width comes from the LLVM storage type — as a literal, read
-        // off the layout oracle. The `mul` below is a genuine instruction
-        // either way (the count is a runtime value here), but a
-        // constant-*expression* factor makes the product unreadable to
-        // `get_zero_extended_constant`, so the overflow check and the
-        // `dereferenceable_or_null` both decline for a composite element and
-        // attach for a scalar one — a difference in the element type, not in
-        // what is known about the allocation.
+    let size_v = elem_size_operand(cg, elem, static_elem_size)?;
+
+    let total_bytes = emit_checked_total_bytes(cg, count_i64, size_v, None)?;
+    cg.emit_libc_malloc(total_bytes, align)
+}
+
+/// The allocation when both the count and the element width are known, or
+/// `None` when either is not — or when their product overflows `u64`, where
+/// falling through lets LLVM materialise the size expression instead.
+fn try_const_total_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    ops: &TierOps,
+    count_v: Int<'ctx>,
+    static_elem_size: Option<u64>,
+    align: u32,
+) -> Result<Option<Pointer<'ctx>>, CodegenError> {
+    let (Some(count), Some(elem_size)) = (count_v.zero_extended(), static_elem_size) else {
+        return Ok(None);
+    };
+    // Sema rejects a negative or non-literal count, so the only way past this
+    // is a product genuinely beyond `u64`.
+    let Some(total) = elem_size.checked_mul(count) else {
+        return Ok(None);
+    };
+
+    // Two tiers reach the same one-argument call, so the question is only
+    // whether this one may:
+    //
+    // * the huge tier always may — `__axle_runtime_huge_alloc`
+    //   `mmap(MAP_ANONYMOUS)`s and `madvise(MADV_HUGEPAGE)`s a 2 MiB-aligned
+    //   region the kernel promotes to huge pages, freed by the matching
+    //   `__axle_runtime_huge_free` (munmap);
+    // * the libc tier only for a request the small-allocation path is for.
+    //   Above it the folded total is left behind and the dynamic path sizes
+    //   the request instead.
+    if ops.is_huge() || total <= u64::from(u32::MAX) {
+        return emit_const_sized_alloc(cg, ops.allocator, total, align).map(Some);
+    }
+    Ok(None)
+}
+
+/// Call `allocator(i64 total)` and hand back the checked pointer.
+///
+/// Both tiers take a single `i64` byte count — the runtime's `usize` on every
+/// target Axle emits — so an `i32` argument would leave the register's high
+/// bits undefined at the call boundary.
+fn emit_const_sized_alloc<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    allocator: &str,
+    total: u64,
+    align: u32,
+) -> Result<Pointer<'ctx>, CodegenError> {
+    let size = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B64), i128::from(total))?;
+    let allocator = cg.declare_runtime(allocator)?;
+    cg.emit_checked_alloc(allocator, &CallArgs::new().and(size), align, Some(total))
+}
+
+/// One element's width as an `i64` *literal*.
+///
+/// A literal and not `BasicType::size_of()`: the latter is a symbolic
+/// `ptrtoint getelementptr` constant expression, and folded against a
+/// constant count it yields a const-expr `mul` LLVM rejects when the module
+/// is emitted as bitcode — the stdlib build path.
+///
+/// A composite or user element carries no static size in the HIR view, so its
+/// width is read off the layout oracle instead. The product below is a real
+/// instruction either way, the count being a runtime value here. The overflow
+/// check and the `dereferenceable_or_null` attach only for a scalar element,
+/// whose width `Int::zero_extended` can read as a literal; a composite one
+/// declines them — a difference in the element type, not in what is known
+/// about the allocation.
+fn elem_size_operand<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    elem: &HirType,
+    static_elem_size: Option<u64>,
+) -> Result<Int<'ctx>, CodegenError> {
+    match static_elem_size {
+        Some(sz) => Ok(cg
+            .ir()
+            .const_exact(cg.types().int(IntBits::B64), i128::from(sz))?),
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
-                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))?
+                .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_UNSIZED_ELEMENT))
         }
-    };
-    let total_bytes = emit_checked_total_bytes(cg, count_i64, size_v, None)?;
-    cg.emit_libc_malloc(total_bytes, align)
+    }
 }
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
@@ -257,30 +283,25 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// byte count, attaching `align` (the element alignment from
     /// `layout::elem_align_bytes`) to the result — plus
     /// `dereferenceable_or_null(N)` when the byte count is a compile-time
-    /// constant. The one choke point for the dynamic-size heap path:
-    /// inkwell's
-    /// `build_array_malloc` / `build_malloc` auto-declare `malloc` with
-    /// their own (32-bit) size type, which then collides with the
-    /// `malloc(i64)` the static paths emit — two disagreeing signatures
-    /// for one symbol, rejected by `module.verify()`. Routing every
-    /// site here keeps the module's `malloc` signature single-valued.
+    /// constant. The one choke point for the dynamic-size heap path: the
+    /// signature comes from `malloc`'s `abi::runtime_fn` row, and the two
+    /// attributes are what a site would otherwise have to remember — a
+    /// pointer with neither is a pointer LLVM will not hoist a load through.
     pub(in crate::hir_codegen) fn emit_libc_malloc(
         &mut self,
-        size_bytes: IntValue<'ctx>,
+        size_bytes: Int<'ctx>,
         align: u32,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
-        let i64_ty = self.context.i64_type();
-        let malloc_ty = self.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-        let malloc = self.declare_runtime_fn(axle_common::abi::symbol::MALLOC, malloc_ty)?;
+    ) -> Result<Pointer<'ctx>, CodegenError> {
+        let malloc = self.declare_runtime(symbol::MALLOC)?;
         // Through the checked allocator: it yields a pointer already branched
         // on, with `align` and — for a constant request — the
         // `dereferenceable_or_null(N)` byte count LLVM needs to hoist and
         // vectorise loads through it.
         self.emit_checked_alloc(
             malloc,
-            &[size_bytes.into()],
+            &CallArgs::new().and(size_bytes),
             align,
-            size_bytes.get_zero_extended_constant(),
+            size_bytes.zero_extended(),
         )
     }
 
@@ -295,8 +316,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// already earns from its folded byte total.
     pub(in crate::hir_codegen) fn emit_struct_malloc(
         &mut self,
-        st: StructType<'ctx>,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+        st: StructRepr<'ctx>,
+    ) -> Result<Pointer<'ctx>, CodegenError> {
         let size_i64 = self.struct_alloc_size_i64(st)?;
         // A whole struct, not an array element: no element width applies,
         // so the allocation claims only the alignment every allocator

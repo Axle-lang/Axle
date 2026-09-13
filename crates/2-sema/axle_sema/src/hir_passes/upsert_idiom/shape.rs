@@ -163,12 +163,13 @@ impl HirVisit for Params {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        LocalId, ParamId, TypeId,
+        ArithOp, HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, LocalId, ParamId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -440,7 +441,7 @@ mod tests {
         let sum = ex(
             HirType::I64,
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-                op: axle_hir::ArithOp::Add,
+                op: ArithOp::Add,
                 lhs: Box::new(param_read(1)),
                 rhs: Box::new(ex(HirType::I64, HirExprKind::IntLiteral(1))),
                 unified_ty: HirType::I64,
@@ -458,7 +459,7 @@ mod tests {
         let sum = ex(
             HirType::I64,
             HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-                op: axle_hir::ArithOp::Add,
+                op: ArithOp::Add,
                 lhs: Box::new(param_read(1)),
                 rhs: Box::new(param_read(2)),
                 unified_ty: HirType::I64,
@@ -503,7 +504,7 @@ mod tests {
             let store = ex(
                 HirType::Unit,
                 HirExprKind::Assign(axle_hir::HirAssignExpr {
-                    target: axle_hir::HirLValue::Index {
+                    target: HirLValue::Index {
                         receiver: Box::new(arr),
                         idx: Box::new(param_read(1)),
                         idx_signedness: Default::default(),

@@ -1,10 +1,13 @@
 //! Rust-style `use` declaration parsing.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::{PathSegment, UseDecl, UseItem, UseTree};
 use axle_ast::DeclarationKind;
+
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     /// Parse a `use ...;` directive.
@@ -69,9 +72,7 @@ impl Parser {
             match self.peek() {
                 Token::Identifier(_) => path.push(self.parse_path_segment()?),
                 _ => {
-                    return Err(
-                        self.error(&crate::messages::expected_use_path_segment(&self.peek()))
-                    );
+                    return Err(self.error(&messages::expected_use_path_segment(&self.peek())));
                 }
             }
         }

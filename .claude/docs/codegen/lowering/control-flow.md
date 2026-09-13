@@ -1,6 +1,6 @@
 # Control flow lowering
 
-`stmt/` + `expr/control.rs` + `expr/diamond.rs` + `expr/match_expr.rs`
+`stmt/` + `expr/control.rs` + `expr/match_expr.rs` + `expr/match_pattern.rs`
 — lowering of if/while/do-while/for/match/break/continue/return.
 
 ## `if` / `else`
@@ -20,6 +20,22 @@ if.else:                                       ; optional
 if.merge:
   <continuation>
 ```
+
+`stmt/if_stmt.rs` assembles neither shape itself. Which one is emitted is the
+`else` arm's presence:
+
+- a bare `if` is a one-armed kernel `CondGuard` (`GuardedEdge::WhenTrue`): the
+  false edge branches straight to the merge, so no empty `if.else` block is
+  appended;
+- an `if` with an arm (`HirElseRef::Block` or `HirElseRef::ElseIf`) is a
+  two-way `CondBranch`, the arm lowered after `otherwise`.
+
+What stays in codegen is what the kernel has no view on: the branch-weight
+profile when sema stamped an arm cold (`ColdArm` → `branch_weights::attach` /
+`attach_flipped` on the region's branch), and `seal_merge`, which terminates
+the merge with `unreachable` when every arm returned. The merge is the site's
+own block, never shared with a sibling `if`, so that `unreachable` cannot cut
+a live edge.
 
 Labels via `LL_IF_THEN` / `LL_IF_ELSE` / `LL_IF_MERGE` (see [`../types/labels.md`](../types/labels.md)).
 
@@ -45,20 +61,19 @@ while.exit:
 
 ## `for-of-range`
 
-Lowering of `for (i of 0..N)` via `HirLoopBuilder` (`loops/`). Shared infra with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
+Lowering of `for (i of 0..N)` in `loops/range/`, which builds its own blocks around a header φ rather than riding `HirLoopBuilder`, and shares the loop-context and precheck infrastructure with `while`; the loop payload carries a sema-stamped `LoopUnrollDirective` ([`../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll`](../../sema/analyses/lowering-stamps/loops-and-calls.md#loop_unroll)) that codegen reads at the latch to attach `!llvm.loop.vectorize.enable` / `!llvm.loop.unroll.count` metadata.
 
 ## Value-position `if` / ternary / `??`
 
 `expr/control.rs` lowers `cond ? a : b`, `if (cond) a else b` and
-`lhs ?? rhs` as 2-way diamonds joined by a phi at the merge block.
-Common machinery — branch lowering, single-incoming phi for branches
-that terminated early via `return` / `throw` / `break`, and the
-"both arms terminated" fall-through — lives in `expr/diamond.rs`
-(`seal_branches_with_phi`, `lower_branch_expr`) so other 2-way
-value-producing diamond sites can reach the same helpers. The φ
-assembly itself (all four live/dead-branch shapes) is the pure
-`axle_codegen_kernel::Diamond::seal`; the wrapper keeps only the
-HIR-informed then/else type-agreement diagnostic.
+`lhs ?? rhs` through the kernel's `CondBranch` region: open it on the
+condition, lower the `then` arm, `otherwise` into the `else` arm, then `seal`
+with the result type. The region appends the blocks, emits the branch, reads
+each arm's exit block off the builder rather than from the caller, and covers
+all four live/dead shapes — including the branch that terminated early via
+`return` / `throw` / `break`, and the "both arms terminated" fall-through.
+What stays in `control.rs` is the HIR-informed then/else type-agreement
+diagnostic.
 
 **Branchless `??`.** `null_coalesce` (`expr/control.rs`) dispatches on
 the sema-stamped `HirNullCoalesce.branchless` bit (set by
@@ -70,7 +85,15 @@ speculate.
 
 ## `match`
 
-`expr/match_expr.rs` (+ `expr/match_enum.rs` for variant patterns).
+Two files, because a match is two questions. `expr/match_expr.rs` owns the
+**site**: the arm chain, the result slot, the merge. `expr/match_pattern.rs`
+owns the **test**: one function per pattern family behind a dispatcher that
+stays a single arm per `HirPattern` variant, emitting no control flow at all —
+it answers a `Cond` and records the bindings the pattern brought into scope,
+which the arm's exit unwinds. (`expr/match_enum.rs` is the variant half of the
+second.) A new pattern family lands as one arm and one helper, never as growth
+in the dispatcher.
+
 Supported patterns:
 - Literals (int, char, bool, null)
 - Enum variants (`E::A` tag dispatch) and payload destructuring
@@ -88,10 +111,40 @@ Enum `match` is checked for exhaustiveness in sema, so a fully-covered
 patterns are unsupported (open work tracked in
 [`../../../roadmap/README.md`](../../../roadmap/README.md)).
 
+**The tail no arm matched** routes to `axle_panic_msg`, which prints and
+aborts. The two alternatives both lose the program: falling through to the
+merge loads whatever the uninitialised result slot held, and a bare
+`unreachable` lowers to `ud2` at `-O0` and `undef` above it — neither tells the
+user what went wrong.
+
+## `narrowChecked<T>(x)` — a cast that is control flow
+
+`expr/narrow_guard.rs`, split out of `expr/casts.rs` because it is the one
+"cast" that is a *shape*: up to two compares, a cold block that calls and never
+returns, and the narrowed value on the path that resumes.
+
+Which of the two bounds can be missed is a question about the two **types** — a
+`u32` source cannot fall below a `u8`'s zero, an `i64` source can miss both ends
+of an `i8` — and the kernel's `guard_int_window` answers it from the two
+`IntWindow`s. Each bound gets its own guard rather than one `or` of two
+compares: the abort block is cold and `unreachable`-terminated, so two of them
+cost two branches on a path no correct execution takes, and each names in the IR
+which bound was missed.
+
+The compares run in the **source's** width, against the target's bounds widened
+into it, under the source's signedness: a negative `i32` must read as below a
+`u8`'s zero, which an unsigned compare would read as a very large value instead.
+That case is the whole reason the intrinsic exists.
+
+What stays on the codegen side is the trap's four words —
+the refused value, the window it missed, and the reading word
+`axle_common::abi::narrow_trap` defines — because the runtime takes them apart
+with those same constants.
+
 ## `break` / `continue` / `return`
 
-- `break`: jump to `LL_LOOP_EXIT` of the top of `EmitState::loop_stack`
-- `continue`: jump to the loop header
+- `break`: jump to the `break_block` of the top `LoopContext` on `EmitState::loop_stack`
+- `continue`: jump to its `continue_block` — the header, or the dedicated update block when the loop has one
 - `return`: the full function-exit chain below
 
 Both `break` and `continue` first emit everything registered *inside*
@@ -139,9 +192,8 @@ pushed them (`lower_synchronized` for cleanups).
 
 ## `termination` / `exit`
 
-- `termination.rs` — the block-termination probes (`branch_if_live` —
-  a guarded fall-through `br` — and `current_function()`). It owns
-  `current_block_is_terminated()` — the kernel `FnBuilder`'s
+- `termination.rs` — the block-termination probes: `current_function()`
+  and `current_block_is_terminated()` — the kernel `FnBuilder`'s
   insert-block terminator probe, read through `cg.ir()` — the guard
   every exit / cleanup site checks before emitting more IR.
   An abrupt transfer inside a `finally` body leaves the current block

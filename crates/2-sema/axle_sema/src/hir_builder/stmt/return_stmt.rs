@@ -6,12 +6,15 @@
 //! signature is checked in a later pass (the caller does not yet
 //! track enclosing-function state).
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirStmt, HirStmtKind, HirType};
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls;
+use crate::hir_builder::expr::thin_fn::{self, Adoption};
 
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let ret_ty = ctx.fn_ctx.current_return_type.clone();
@@ -31,13 +34,13 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
         // type; marking it `Error` is what stops the late check from stacking
         // a second, vaguer diagnostic on the same span. Nothing reads the
         // marker but that check — the program is not emitted.
-        match crate::hir_builder::expr::thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
-            crate::hir_builder::expr::thin_fn::Adoption::Adopted => {}
-            crate::hir_builder::expr::thin_fn::Adoption::Refused => {
+        match thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
+            Adoption::Adopted => {}
+            Adoption::Refused => {
                 ret_expr.ty = HirType::Error;
             }
-            crate::hir_builder::expr::thin_fn::Adoption::NotApplicable => {
-                crate::hir_builder::expr::dispatch::calls::try_box_coercion(ctx, ret_expr, &ret_ty);
+            Adoption::NotApplicable => {
+                calls::try_box_coercion(ctx, ret_expr, &ret_ty);
             }
         }
     }
@@ -70,10 +73,11 @@ fn convert_return_expr(ctx: &mut LowerCtx, e: &AstExpression, ret_ty: Option<&Hi
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
     use axle_hir::HirExprKind;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

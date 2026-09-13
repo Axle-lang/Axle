@@ -11,11 +11,13 @@
 //! Sites without that knowledge stay unattributed — better silent
 //! than wrong.
 
-use crate::error::CodegenError;
-use axle_codegen_kernel::{kind_id, md_node, set_metadata};
 use axle_common::abi::llvm_md;
-use inkwell::context::Context;
-use inkwell::values::InstructionValue;
+use axle_common::IntKind;
+
+use axle_codegen_kernel::annotate::MdBuilder;
+use axle_codegen_kernel::ir::Instruction;
+
+use crate::error::CodegenError;
 
 /// Stamp `!align !{ i64 N }` on the load / store instruction.
 /// `alignment_bytes` MUST be a power of two; passing 0 or a
@@ -29,27 +31,29 @@ use inkwell::values::InstructionValue;
 /// (the kernel maps that refusal to a typed error instead of dropping
 /// it on the floor).
 pub(in crate::hir_codegen) fn attach<'ctx>(
-    context: &'ctx Context,
-    inst: InstructionValue<'ctx>,
+    md: MdBuilder<'ctx>,
+    inst: Instruction<'ctx>,
     alignment_bytes: u32,
 ) -> Result<(), CodegenError> {
     if alignment_bytes == 0 || !alignment_bytes.is_power_of_two() {
         return Ok(());
     }
-    let i64_ty = context.i64_type();
-    let node = md_node(
-        context,
-        &[i64_ty.const_int(alignment_bytes as u64, false).into()],
-    );
-    set_metadata(inst, kind_id(context, llvm_md::KIND_ALIGN), node)?;
+    md.stamp(
+        inst,
+        llvm_md::KIND_ALIGN,
+        &[md.int_operand(IntKind::I64, u64::from(alignment_bytes))],
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
+
+    use axle_codegen_kernel::calls::FnParams;
+    use axle_codegen_kernel::ir::{Context, Value};
+
     use super::*;
-    use inkwell::values::BasicValue;
-    use inkwell::AddressSpace;
 
     /// Stamp `!align 4` on a real `i32` load and confirm both that
     /// the metadata lands in the IR *and* that the resulting module
@@ -57,33 +61,33 @@ mod tests {
     /// reject the module.
     #[test]
     fn align_stamped_on_load_keeps_module_valid() {
-        let context = Context::create();
-        let module = context.create_module("align_md_test");
-        let builder = context.create_builder();
+        let context = Context::new();
+        let module = context.open_module("align_md_test");
+        let builder = context.open_builder();
 
         // `!align` is only valid on a load whose result is a pointer
         // (LLVM rejects it on a scalar load), mirroring the production
         // gate in `llvm_helpers::loaded_pointer_alignment`. Load a
         // pointer value from a pointer-to-pointer.
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = ptr_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_aligned", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(ptr_ty);
+        let f = module.declare_function("load_aligned", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
 
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("param 0");
         let loaded = builder
-            .build_load(ptr_ty, ptr, "v")
+            .ir()
+            .load(ptr_ty, ptr, "v")
             .expect("build_load must succeed");
-        let inst = loaded
-            .as_instruction_value()
-            .expect("load lowers to an instruction");
-        attach(&context, inst, 8).expect("attach align");
+        let inst = loaded.instruction().expect("load lowers to an instruction");
+        attach(MdBuilder::new(&context), inst, 8).expect("attach align");
         builder
-            .build_return(Some(&loaded))
+            .ir()
+            .ret(Some(loaded.into()))
             .expect("build_return must succeed");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(ir.contains("!align"), "load must carry !align; got:\n{ir}");
         module
             .verify()
@@ -94,31 +98,31 @@ mod tests {
     /// the load stays unannotated and the module still verifies.
     #[test]
     fn non_power_of_two_alignment_is_dropped() {
-        let context = Context::create();
-        let module = context.create_module("align_md_drop_test");
-        let builder = context.create_builder();
+        let context = Context::new();
+        let module = context.open_module("align_md_drop_test");
+        let builder = context.open_builder();
 
-        let i32_ty = context.i32_type();
-        let ptr_ty = context.ptr_type(AddressSpace::default());
-        let fn_ty = i32_ty.fn_type(&[ptr_ty.into()], false);
-        let f = module.add_function("load_unaligned", fn_ty, None);
-        let entry = context.append_basic_block(f, "entry");
-        builder.position_at_end(entry);
+        let i32_ty = context.types().int(IntBits::B32);
+        let ptr_ty = context.types().pointer();
+        let fn_ty = FnParams::new().and(ptr_ty).fn_type(i32_ty);
+        let f = module.declare_function("load_unaligned", fn_ty, None);
+        let entry = builder.ir().append_in(f, "entry");
+        builder.ir().position(entry);
 
-        let ptr = f.get_nth_param(0).expect("param 0").into_pointer_value();
+        let ptr = f.param(0).and_then(Value::as_pointer).expect("param 0");
         let loaded = builder
-            .build_load(i32_ty, ptr, "v")
+            .ir()
+            .load(i32_ty, ptr, "v")
             .expect("build_load must succeed");
-        let inst = loaded
-            .as_instruction_value()
-            .expect("load lowers to an instruction");
-        attach(&context, inst, 3).expect("no-op attach");
-        attach(&context, inst, 0).expect("no-op attach");
+        let inst = loaded.instruction().expect("load lowers to an instruction");
+        attach(MdBuilder::new(&context), inst, 3).expect("no-op attach");
+        attach(MdBuilder::new(&context), inst, 0).expect("no-op attach");
         builder
-            .build_return(Some(&loaded))
+            .ir()
+            .ret(Some(loaded.into()))
             .expect("build_return must succeed");
 
-        let ir = module.print_to_string().to_string();
+        let ir = module.ir_text();
         assert!(
             !ir.contains("!align"),
             "non-power-of-two / zero alignment must be dropped; got:\n{ir}"

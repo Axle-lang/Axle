@@ -42,15 +42,10 @@ The macro:
   the `axle_common::abi::*` constants — the convention is to type the name explicitly in both places, then let the build
   script reject mismatches.
 
-The macro therefore stays small (~25 LOC of expansion) and fails loud at cargo-check time when misused.
-
-## Layer
-
-L3. Pure proc-macro crate (`proc-macro = true`); produces token-stream transforms only, no runtime code.
-
-## Dependencies
-
-`syn`, `quote`. Nothing else from the compiler workspace.
+Both refusals point the same way: the macro adds an attribute and stops, so
+the canonical symbol name stays greppable in the source that declares it and in
+the `axle_common::abi::*` constant that names it. Misuse fails at
+`cargo check`, not at link time.
 
 ## Where the symbols ship
 

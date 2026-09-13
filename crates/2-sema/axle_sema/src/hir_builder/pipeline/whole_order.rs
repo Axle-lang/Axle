@@ -28,9 +28,12 @@
 //! are outside this check too; `tools/watchdogs/check_pass_is_scheduled.sh` is
 //! what keeps an eleventh from joining them.
 
+use std::sync::OnceLock;
+
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{check_order, OrderSpec};
 
+use super::checks_schedule;
 use crate::hir_analyses::schedule as analyses;
 use crate::hir_passes::transforms_schedule as transforms;
 use crate::pass::report::report_schedule_error;
@@ -42,7 +45,7 @@ use crate::pass::report::report_schedule_error;
 fn specs_in_execution_order() -> Result<Vec<OrderSpec>, KernelError> {
     let mut specs = Vec::new();
     specs.extend(transforms::pre_check_order_specs()?);
-    specs.extend(super::checks_schedule::order_specs()?);
+    specs.extend(checks_schedule::order_specs()?);
     specs.extend(transforms::post_check_order_specs()?);
     specs.extend(analyses::order_specs()?);
     Ok(specs)
@@ -67,7 +70,7 @@ fn validate() -> Result<(), KernelError> {
 /// tables, which allocates one boxed pass per row, and paying that on every
 /// compilation to re-derive a constant would be a tax with no reader.
 fn verdict() -> &'static Result<(), KernelError> {
-    static VERDICT: std::sync::OnceLock<Result<(), KernelError>> = std::sync::OnceLock::new();
+    static VERDICT: OnceLock<Result<(), KernelError>> = OnceLock::new();
     VERDICT.get_or_init(validate)
 }
 
@@ -86,8 +89,14 @@ pub(crate) fn report_if_invalid(errors: &mut Vec<crate::SemanticError>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::HashSet;
+
+    use axle_ast::Span;
+
     use axle_sema_kernel::pass::PassTier;
+
+    use super::*;
+    use crate::SemanticError;
 
     /// The whole pipeline is well-ordered, tier rules included.
     #[test]
@@ -138,9 +147,9 @@ mod tests {
     /// passes either way: only a non-empty vector tells the two apart.
     #[test]
     fn test_report_appends_and_keeps_what_the_caller_already_had() {
-        let mut errors = vec![crate::SemanticError::pass_schedule_invalid(
+        let mut errors = vec![SemanticError::pass_schedule_invalid(
             "a diagnostic reported before the order check",
-            axle_ast::Span::dummy(),
+            Span::dummy(),
         )];
         report_if_invalid(&mut errors);
         assert_eq!(
@@ -161,7 +170,7 @@ mod tests {
     #[test]
     fn test_no_label_is_declared_by_two_tables() {
         let specs = specs_in_execution_order().expect("the four tables are well-ordered");
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         for spec in &specs {
             assert!(
                 seen.insert(spec.label),

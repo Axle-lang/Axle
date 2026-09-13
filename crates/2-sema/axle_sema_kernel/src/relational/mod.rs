@@ -30,10 +30,11 @@
 //! the split into the one obligation that makes them wrap-safe. A split
 //! computed against this store alone answers only half a question.
 
+use std::collections::BTreeMap;
+
 use crate::dataflow::lattice::Lattice;
 use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
-use std::collections::BTreeMap;
 
 mod keys;
 mod summary;

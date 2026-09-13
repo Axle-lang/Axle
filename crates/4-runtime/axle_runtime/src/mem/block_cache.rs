@@ -61,7 +61,7 @@
 //! `DEPTH_CAP` is the opposite: a retention policy, the same for everyone.
 
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
-use std::ptr;
+use std::{mem, ptr};
 
 /// Maximum blocks retained per class per thread. Bounds a free-heavy phase; past
 /// the cap a freed block is returned to the allocator, mirroring the arena
@@ -114,11 +114,11 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
             "BlockCache: STEP must be a power of two - class_bytes rounds with a mask"
         );
         assert!(
-            STEP >= std::mem::size_of::<*mut u8>(),
+            STEP >= mem::size_of::<*mut u8>(),
             "BlockCache: STEP must hold a pointer - the free-list link lives in the block"
         );
         assert!(
-            ALIGN >= std::mem::align_of::<*mut u8>(),
+            ALIGN >= mem::align_of::<*mut u8>(),
             "BlockCache: ALIGN must align a pointer - the free-list link is stored at the base"
         );
     };
@@ -150,7 +150,7 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
             let Some(layout) = Self::class_layout((idx + 1) * STEP) else {
                 continue;
             };
-            let mut cur = std::mem::replace(&mut self.heads[idx], ptr::null_mut());
+            let mut cur = mem::replace(&mut self.heads[idx], ptr::null_mut());
             self.depth[idx] = 0;
             while !cur.is_null() {
                 // SAFETY: `cur` is a cached block of this class — pushed by
@@ -356,6 +356,8 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
 
 #[cfg(test)]
 mod tests {
+    use std::cell::UnsafeCell;
+
     use super::*;
 
     /// The two shapes in use: `Shared<T>`'s 16-byte grain and a string buffer's
@@ -455,8 +457,8 @@ mod tests {
     /// a `thread_local!` holding one emits no TLS teardown callback.
     #[test]
     fn test_the_cache_has_no_drop_glue() {
-        assert!(!std::mem::needs_drop::<Coarse>());
-        assert!(!std::mem::needs_drop::<std::cell::UnsafeCell<Fine>>());
+        assert!(!mem::needs_drop::<Coarse>());
+        assert!(!mem::needs_drop::<UnsafeCell<Fine>>());
     }
 
     /// What a thread still holds when it ends goes back to the allocator.
@@ -545,7 +547,7 @@ mod tests {
             cache.free(b, 9);
             let reused = cache.alloc(16);
             assert_eq!(reused, b);
-            std::ptr::write_bytes(reused, 0xAB, Fine::class_bytes(16));
+            ptr::write_bytes(reused, 0xAB, Fine::class_bytes(16));
             cache.free(reused, 16);
         }
     }

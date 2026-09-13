@@ -12,15 +12,19 @@
 //! node (`Some(b)` ⇒ memset, `None` ⇒ loop): codegen reads the byte
 //! rather than re-classifying the lowered value (CONV-001).
 
-use inkwell::types::BasicType;
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
+use axle_common::{limits, IntBits};
+use axle_hir::HirType;
 
+use axle_codegen_kernel::bounds::{InBounds, IndexProof};
+use axle_codegen_kernel::compare::Signedness;
+use axle_codegen_kernel::ir::{ElemGep, Int, Pointer, Value};
+use axle_codegen_kernel::regions::{CountedLoop, CountedLoopLabels};
+
+use super::layout;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::intrinsics::memset_inline;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{expect_int, ElemGep};
-use axle_hir::HirType;
 
 /// Walk a freshly-malloc'd `count`-element heap buffer and store
 /// `value` into every slot. The fast path emits a single
@@ -41,11 +45,11 @@ use axle_hir::HirType;
 /// any) so we don't classify twice.
 pub(super) fn fill_heap_buffer_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    buffer: PointerValue<'ctx>,
+    buffer: Pointer<'ctx>,
     elem: &HirType,
-    count: IntValue<'ctx>,
-    v: BasicValueEnum<'ctx>,
-    fill_byte: Option<IntValue<'ctx>>,
+    count: Int<'ctx>,
+    v: Value<'ctx>,
+    fill_byte: Option<Int<'ctx>>,
 ) -> Result<(), CodegenError> {
     if let Some(byte) = fill_byte {
         return emit_memset_fill(cg, buffer, elem, count, byte);
@@ -58,10 +62,10 @@ pub(super) fn fill_heap_buffer_with<'ctx, 'hir>(
 /// `buffer`.
 fn emit_memset_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    buffer: PointerValue<'ctx>,
+    buffer: Pointer<'ctx>,
     elem: &HirType,
-    count: IntValue<'ctx>,
-    byte: IntValue<'ctx>,
+    count: Int<'ctx>,
+    byte: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     // Buffer is a typed array of `elem`'s storage type (heap from
     // `malloc_array_buffer` or stack alloca). Its alignment is at
@@ -71,32 +75,31 @@ fn emit_memset_fill<'ctx, 'hir>(
     // memset lowering can widen to vector stores ; aggregates fall
     // back to align 1 — LLVM can still widen when it proves the
     // buffer's provenance, but it has nothing to start from.
-    let align = super::layout::elem_align_bytes(cg, elem);
+    let align = layout::elem_align_bytes(cg, elem);
 
     // Constant-fold `count * sizeof(elem)` at emission time when
-    // both operands are compile-time constants. inkwell's
-    // `size_of()` returns a `ptrtoint sizeof` constexpr, so naive
-    // emission produces
+    // both operands are compile-time constants. A type's own `size_of` is a
+    // `ptrtoint sizeof` constexpr, so naive emission produces
     //   `mul (i64 ptrtoint (ptr getelementptr (i8, null, i32 1) to i64),
     //        i64 N)`
     // which LLVM eventually folds — but pollutes the IR at every
     // opt level below -O1 and bloats compile time. Emit `i64 N`
     // directly when count is a literal and `elem` carries a storage
     // size (the byte width sema itself routed the allocation with).
-    let static_elem_size = super::layout::elem_size_bytes(cg, elem);
-    if let (Some(c), Some(s)) = (count.get_zero_extended_constant(), static_elem_size) {
+    let static_elem_size = layout::elem_size_bytes(cg, elem);
+    if let (Some(c), Some(s)) = (count.zero_extended(), static_elem_size) {
         let total = c.saturating_mul(s);
         // A small constant-size fill is forced inline as a fixed store
         // sequence (`@llvm.memset.inline`) so it never becomes a libc
         // `memset` call; larger sizes keep LLVM's inline-vs-call choice.
         // The inline-vs-regular pick is emission policy, not semantics —
         // both fill the same bytes.
-        if total <= axle_common::limits::MEMCPY_INLINE_MAX_BYTES {
-            crate::hir_codegen::optimization::intrinsics::memset_inline::emit_memset_inline(
-                cg, buffer, byte, total, align,
-            )?;
+        if total <= limits::MEMCPY_INLINE_MAX_BYTES {
+            memset_inline::emit_memset_inline(cg, buffer, byte, total, align)?;
         } else {
-            let total_v = cg.context.i64_type().const_int(total, false);
+            let total_v = cg
+                .ir()
+                .const_exact(cg.types().int(IntBits::B64), i128::from(total))?;
             cg.memset_buffer(buffer, align, byte, total_v)?;
         }
         return Ok(());
@@ -106,20 +109,20 @@ fn emit_memset_fill<'ctx, 'hir>(
     // extent becomes a real `mul` against the LLVM storage type's
     // symbolic size, which is a genuine instruction here because one
     // operand is never a constant.
+    let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     let elem_size = cg
-        .mcg
-        .type_mapper
-        .array_elem_storage_type(elem)?
-        .size_of()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
-    let i64_ty = elem_size.get_type();
-    // `size_of()` returns an `i64` constant. Bring `count`
-    // up to that width so `build_int_mul` doesn't trip on
-    // mismatched widths. `build_int_z_extend_or_bit_cast` is the
-    // no-op when the widths already match.
-    let count_i64 =
-        cg.ir()
-            .int_z_extend_or_bit_cast(count, i64_ty, labels::LL_ARR_FILL_COUNT_I64)?;
+        .ir()
+        .type_size_i64(storage, labels::LL_ELEM_SIZE)
+        .map_err(|_| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
+    let i64_ty = elem_size.repr();
+    // The element size is an `i64`; `count` is widened to it so the multiply
+    // sees one width (a no-op when it already is one).
+    let count_i64 = cg.ir().int_widen(
+        count,
+        i64_ty,
+        Signedness::Unsigned,
+        labels::LL_ARR_FILL_COUNT_I64,
+    )?;
     let total_bytes = cg
         .ir()
         .int_mul(count_i64, elem_size, labels::LL_ARR_FILL_BYTES)?;
@@ -134,66 +137,62 @@ fn emit_memset_fill<'ctx, 'hir>(
 /// its low byte).
 fn emit_loop_fill<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    buffer: PointerValue<'ctx>,
+    buffer: Pointer<'ctx>,
     elem: &HirType,
-    count: IntValue<'ctx>,
-    v: BasicValueEnum<'ctx>,
+    count: Int<'ctx>,
+    v: Value<'ctx>,
 ) -> Result<(), CodegenError> {
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    let counter_ty = count.get_type();
-    let zero = counter_ty.const_int(0, false);
-    let one = counter_ty.const_int(1, false);
 
-    let function = cg
-        .ir()
-        .insert_block()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_NO_INSERT_BLOCK))?
-        .get_parent()
-        .ok_or_else(|| internal_err(msg::FILL_HEAP_BUFFER_DETACHED_BLOCK))?;
-    let cond_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_COND);
-    let body_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_BODY);
-    let exit_bb = cg.ir().append_in(function, labels::LL_ARR_FILL_EXIT);
-
-    let counter = cg.build_entry_alloca(counter_ty.into(), labels::LL_ARR_FILL_I)?;
-    cg.ir().store(counter, zero)?;
-    cg.ir().br(cond_bb)?;
-
-    cg.ir().position(cond_bb);
-    let cur = expect_int(
-        cg.ir().load(counter_ty, counter, labels::LL_ARR_FILL_CUR)?,
-        "array-fill loop counter loads as an integer",
+    // Where a slot lives is codegen's rule, so it is allocated here and the
+    // kernel loop is handed it; the loop zeroes it on entry.
+    let counter = cg.entry_slot(count.repr().into(), labels::LL_ARR_FILL_I)?;
+    let walk = CountedLoop::open(
+        &cg.ir(),
+        counter,
+        count,
+        // The count is an element count, never negative — the same reading
+        // every other buffer walk applies to a length.
+        Signedness::Unsigned,
+        CountedLoopLabels {
+            header: labels::LL_ARR_FILL_COND,
+            body: labels::LL_ARR_FILL_BODY,
+            latch: labels::LL_ARR_FILL_LATCH,
+            exit: labels::LL_ARR_FILL_EXIT,
+            iv: labels::LL_ARR_FILL_CUR,
+            compare: labels::LL_ARR_FILL_CMP,
+            next: labels::LL_ARR_FILL_NEXT,
+        },
     )?;
-    let cmp = cg
-        .ir()
-        .int_compare(IntPredicate::ULT, cur, count, labels::LL_ARR_FILL_CMP)?;
-    cg.ir().cond_br(cmp, body_bb, exit_bb)?;
 
-    cg.ir().position(body_bb);
-    // SAFETY: `cur` is the loop counter, kept in `0..count` by the
-    // `ULT cur, count` guard above, and `buffer` is the `count`-element
-    // allocation being filled — so the in-bounds GEP never steps past
-    // the backing storage.
-    let gep = unsafe {
-        cg.ir()
-            .element_gep(ElemGep::Flat(elem_ty), buffer, cur, labels::LL_ARR_FILL_GEP)?
-    };
-    cg.ir().store(gep, v)?;
-    let next = cg.ir().int_add(cur, one, labels::LL_ARR_FILL_NEXT)?;
-    cg.ir().store(counter, next)?;
-    cg.ir().br(cond_bb)?;
+    let iv = walk.iv();
+    let inside = InBounds::assume_static(
+        iv,
+        "the counted loop's own header keeps the induction variable in 0..count, the element count the buffer was allocated for",
+    );
+    let gep = cg.ir().element_addr(
+        ElemGep::Flat(elem_ty),
+        buffer,
+        iv,
+        IndexProof::Bounded(inside),
+        labels::LL_ARR_FILL_GEP,
+    )?;
+    cg.ir().store_at(gep, v)?;
 
-    cg.ir().position(exit_bb);
+    walk.close(&cg.ir())?;
     Ok(())
 }
 
 #[cfg(test)]
 mod size_inclusion_tests {
-    use super::super::layout::align_for_size;
-    use crate::hir_codegen::types::HirTypeMapper;
+    use axle_common::IntBits;
     use axle_hir::HirType;
-    use inkwell::context::Context;
-    use inkwell::types::BasicTypeEnum;
-    use inkwell::AddressSpace;
+
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::types::{FloatBits, Repr};
+
+    use crate::hir_codegen::aggregates::array::layout::align_for_size;
+    use crate::hir_codegen::types::HirTypeMapper;
 
     /// The byte extent every array path emits — the alloc request, the
     /// memset length, the folded GEP offset — is `HirType::storage_size_bytes`,
@@ -211,20 +210,20 @@ mod size_inclusion_tests {
     ///    to end.
     #[test]
     fn test_element_layout_matches_sema_storage_size_bytes() {
-        let ctx = Context::create();
-        let mapper = HirTypeMapper::new(&ctx);
-        let ptr = ctx.ptr_type(AddressSpace::default());
+        let ctx = Context::new();
+        let mapper = HirTypeMapper::new(ctx.types());
+        let ptr = ctx.types().pointer();
         // Each row pairs a primitive `HirType` sema can size with the
-        // LLVM `BasicTypeEnum` codegen lowers it to.
-        let cases: [(HirType, BasicTypeEnum); 9] = [
-            (HirType::I8, ctx.i8_type().into()),
-            (HirType::Bool, ctx.i8_type().into()),
-            (HirType::I16, ctx.i16_type().into()),
-            (HirType::I32, ctx.i32_type().into()),
-            (HirType::Char, ctx.i32_type().into()),
-            (HirType::F32, ctx.f32_type().into()),
-            (HirType::I64, ctx.i64_type().into()),
-            (HirType::F64, ctx.f64_type().into()),
+        // representation codegen lowers it to.
+        let cases: [(HirType, Repr<'_>); 9] = [
+            (HirType::I8, ctx.types().int(IntBits::B8).into()),
+            (HirType::Bool, ctx.types().int(IntBits::B8).into()),
+            (HirType::I16, ctx.types().int(IntBits::B16).into()),
+            (HirType::I32, ctx.types().int(IntBits::B32).into()),
+            (HirType::Char, ctx.types().int(IntBits::B32).into()),
+            (HirType::F32, ctx.types().float(FloatBits::B32).into()),
+            (HirType::I64, ctx.types().int(IntBits::B64).into()),
+            (HirType::F64, ctx.types().float(FloatBits::B64).into()),
             (HirType::Ptr(None), ptr.into()),
         ];
         for (hir_ty, ll_ty) in &cases {
@@ -245,9 +244,9 @@ mod size_inclusion_tests {
             // Integer widths are machine-checkable, so cross-check them
             // rather than trusting the row: the sized LLVM type must hold
             // exactly the bits sema counted.
-            if let BasicTypeEnum::IntType(t) = ll_ty {
+            if let Some(t) = ll_ty.as_int() {
                 assert_eq!(
-                    Some(u64::from(t.get_bit_width().div_ceil(8))),
+                    Some(u64::from(t.bits().div_ceil(8))),
                     sema,
                     "the LLVM integer width contradicts storage_size_bytes for {hir_ty:?}"
                 );

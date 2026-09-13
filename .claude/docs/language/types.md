@@ -70,6 +70,18 @@ println(`the answer is ${n}`);   // same result
 The only difference: a backtick literal additionally **spans newlines**, so a
 multi-line template keeps its line breaks verbatim.
 
+**A hole is a second program, read in the enclosing file's coordinates.** The
+parser opens a fresh lexer and parser on the text between `${` and the first
+`}`, and both of them count from zero. Before that sub-parser runs, its tokens
+are moved to where the hole was written and its node ids are minted from the
+enclosing parser's counter — so a diagnostic about `${user.nmae}` underlines
+that name, and no two nodes in one program answer to the same id. Where an
+escape earlier in the literal makes the two coordinate spaces impossible to
+line up — `
+` is two bytes written and one byte decoded, and the parser holds
+only the decoded content — the hole takes the span of the whole literal, which
+is coarse and true rather than precise and wrong.
+
 ### Methods on primitive values
 
 A primitive answers about itself. `x.sqrt()`, `n.abs()`, `a.min(b)`,

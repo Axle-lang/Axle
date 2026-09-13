@@ -160,7 +160,6 @@ pub use axle_sema_kernel::interval::{Interval, POS_INF};
 // the same path every other shared L0 type takes. The *result* type comes with
 // it, but nothing stores one: the arrangement is a decision (`field_slots`),
 // and the bytes are the target's answer, read at the codegen boundary.
-pub use axle_common::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
 pub use visitor::{
     walk_block_rewrite, walk_hir_block, walk_hir_block_mut, walk_hir_catch_clause,
     walk_hir_catch_clause_mut, walk_hir_expr, walk_hir_expr_mut, walk_hir_field_init,
@@ -171,10 +170,13 @@ pub use visitor::{
     HirStmtRewrite, HirVisit, HirVisitMut,
 };
 
+pub use axle_common::layout::{solve as layout_solve, FieldShape, LayoutPolicy, RecordLayout};
+
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     /// End-to-end construction of a minimal `HirProgram`:
     /// `fn main() { 42 }` as pure HIR.

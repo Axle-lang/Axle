@@ -10,12 +10,14 @@
 //! resolved ctor's LLVM signature, so the emitted call passes module
 //! verification.
 
+use axle_common::abi::stdlib_naming;
+use axle_diagnostics::Span;
+use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
+
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::leaves::literals;
-use axle_diagnostics::Span;
-use axle_hir::{naming, FunctionId, HirExpr, HirType, TypeId};
 
 /// Validate `new Class(args)` against the class's constructor signature.
 ///
@@ -130,8 +132,8 @@ pub(super) fn ctor_function_id(
     // of which path produced the original ctor.
     let table = ctx.naming.sigs.method_tables.get(&class_id);
     let entry = table
-        .and_then(|m| m.get(axle_hir::naming::CTOR_NAME))
-        .or_else(|| table.and_then(|m| m.get(axle_common::abi::stdlib_naming::CTOR_METHOD_KEY)))
+        .and_then(|m| m.get(naming::CTOR_NAME))
+        .or_else(|| table.and_then(|m| m.get(stdlib_naming::CTOR_METHOD_KEY)))
         .and_then(|entries| entries.first());
     if let Some(entry) = entry {
         if ctx

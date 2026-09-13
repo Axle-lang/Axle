@@ -7,10 +7,11 @@
 //! type alias contributes no outline entry at all (transparent, matches
 //! `workspace/symbol`).
 
+use tower_lsp::lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::document_symbols::symbols;
-use tower_lsp::lsp_types::{DocumentSymbol, Position, Range, SymbolKind};
 
 const PATH: &str = "/tmp/scratch.axle";
 

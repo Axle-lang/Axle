@@ -13,12 +13,16 @@
 //! is a no-op on the optimiser's behalf — it just keeps the
 //! `--emit=hir` output readable.
 
-use crate::hir_builder::int_eval;
+use std::collections::{HashMap, HashSet};
+
+use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+
 use axle_hir_facts::place::writes::written_locals;
 use axle_sema_kernel::pass::Changed;
-use std::collections::{HashMap, HashSet};
+
+use crate::hir_builder::int_eval;
 
 /// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
 ///
@@ -179,7 +183,7 @@ impl HirVisitMut for ConstFolder {
         } else {
             HashSet::new()
         };
-        axle_hir::visitor::walk_hir_lambda_mut(self, lambda);
+        visitor::walk_hir_lambda_mut(self, lambda);
     }
 
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {
@@ -187,7 +191,7 @@ impl HirVisitMut for ConstFolder {
         // `const x = …` is folded before we record it. Without the
         // ordering, `const a = 2 + 3; const b = a;` couldn't fold
         // `b` to `5` on the same pass.
-        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        visitor::walk_hir_stmt_mut(self, stmt);
         let written = self.propagate_let.then_some(&self.written);
         record_const_local_binding(stmt, written, &mut self.constants);
     }
@@ -249,7 +253,7 @@ fn record_const_local_binding(
     // (E0004), so nothing has to be proved. A `let` qualifies only when the
     // body is shown never to write it, which is the same guarantee arrived at
     // by proof instead of by declaration.
-    let declared_const = matches!(d.mutability, axle_common::Mutability::Const);
+    let declared_const = matches!(d.mutability, Mutability::Const);
     let proven_unwritten = never_written.is_some_and(|w| !w.contains(&d.local.0));
     if !declared_const && !proven_unwritten {
         return;
@@ -312,9 +316,13 @@ fn try_fold_in_place(expr: &mut HirExpr) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
-    use axle_hir::{ArithOp, HirArithBinary, HirNodeId, HirType};
+    use axle_hir::{
+        ArithOp, CompoundOp, FunctionId, HirArithBinary, HirFunctionKind, HirLValue, HirNodeId,
+        HirType, IncDecOp, ScalarSignedness, SlotClass,
+    };
+
+    use super::*;
 
     fn lit(v: i128) -> HirExpr {
         HirExpr::new(
@@ -332,7 +340,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -365,7 +373,7 @@ mod tests {
             HirType::I8,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(HirExpr::new(
                     HirNodeId::new(0),
@@ -393,7 +401,7 @@ mod tests {
             HirType::I32,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -433,7 +441,7 @@ mod tests {
                 name: "K".into(),
                 ty: HirType::I32,
                 init: Some(binop(ArithOp::Mul, lit(2), lit(8))),
-                mutability: axle_common::Mutability::Const,
+                mutability: Mutability::Const,
             }),
             Span::dummy(),
         );
@@ -462,7 +470,7 @@ mod tests {
             HirType::I8,
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op: ArithOp::Add,
                 lhs: Box::new(i8_lit(100)),
                 rhs: Box::new(i8_lit(100)),
@@ -475,7 +483,7 @@ mod tests {
                 name: "K".into(),
                 ty: HirType::I8,
                 init: Some(init),
-                mutability: axle_common::Mutability::Const,
+                mutability: Mutability::Const,
             }),
             Span::dummy(),
         );
@@ -498,7 +506,7 @@ mod tests {
                     name: "N".into(),
                     ty: HirType::I32,
                     init: Some(lit(21)),
-                    mutability: axle_common::Mutability::Const,
+                    mutability: Mutability::Const,
                 }),
                 Span::dummy(),
             ),
@@ -517,8 +525,8 @@ mod tests {
         ];
         let body = axle_hir::HirBlock::new(stmts, Span::dummy());
         let mut f = axle_hir::HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
-            id: axle_hir::FunctionId::new(0),
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
             name: "f".into(),
             return_type: HirType::I32,
             body,
@@ -527,7 +535,7 @@ mod tests {
                 name: "N".into(),
                 ty: HirType::I32,
                 span: Span::dummy(),
-                slot_class: axle_hir::SlotClass::default(),
+                slot_class: SlotClass::default(),
                 owns_ffi_string: false,
                 static_buf_count: None,
                 load_nonnull: false,
@@ -555,7 +563,7 @@ mod tests {
                 name: "w".into(),
                 ty: HirType::I64,
                 init: Some(lit(16)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         )];
@@ -582,7 +590,7 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Assign(axle_hir::HirAssignExpr {
-                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(id)),
+                target: HirLValue::Local(axle_hir::LocalId::new(id)),
                 value: Box::new(lit(8)),
             }),
         ))
@@ -624,8 +632,8 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::IncDec(axle_hir::HirIncDecExpr {
-                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(0)),
-                op: axle_hir::IncDecOp::PostInc,
+                target: HirLValue::Local(axle_hir::LocalId::new(0)),
+                op: IncDecOp::PostInc,
             }),
         ));
         assert!(written_locals(&block(vec![inc])).contains(&0));
@@ -635,8 +643,8 @@ mod tests {
             Span::dummy(),
             HirType::I64,
             HirExprKind::Compound(axle_hir::HirCompoundExpr {
-                target: axle_hir::HirLValue::Local(axle_hir::LocalId::new(0)),
-                op: axle_hir::CompoundOp::Arith(ArithOp::Add),
+                target: HirLValue::Local(axle_hir::LocalId::new(0)),
+                op: CompoundOp::Arith(ArithOp::Add),
                 value: Box::new(lit(1)),
             }),
         ));

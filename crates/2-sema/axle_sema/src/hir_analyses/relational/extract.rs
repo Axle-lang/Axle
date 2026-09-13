@@ -6,12 +6,15 @@
 //! (which invalidate every relation naming them). No CFG state — just structural
 //! recognition, so it stays testable in isolation.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    ArithOp, ExprWrite, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt,
+    HirStmtKind,
 };
+
 use axle_sema_kernel::dataflow::propagate;
-use std::collections::{HashMap, HashSet};
 
 use crate::hir_analyses::relational::decompose::{
     is_self, operand_term, peel_widening_int_cast, place_of, term_binding,
@@ -381,8 +384,8 @@ pub(super) fn collect_writes(expr: &HirExpr, out: &mut Vec<Term>, aliases: &Hash
     impl HirVisit for WriteWalk<'_> {
         fn visit_expr(&mut self, expr: &HirExpr) {
             match expr.kind.write() {
-                Some(axle_hir::ExprWrite::Place(lv)) => lvalue_binding(lv, self.0, self.1),
-                Some(axle_hir::ExprWrite::AddrOf(inner)) => {
+                Some(ExprWrite::Place(lv)) => lvalue_binding(lv, self.0, self.1),
+                Some(ExprWrite::AddrOf(inner)) => {
                     if let Some(t) = operand_term(inner).and_then(term_binding) {
                         self.0.push(t);
                     }
@@ -421,9 +424,11 @@ fn lvalue_binding(lv: &HirLValue, out: &mut Vec<Term>, aliases: &HashSet<u32>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{HirArithBinary, HirNodeId, HirType, LocalId, ScalarSignedness};
+
+    use super::*;
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -506,7 +511,7 @@ mod tests {
                 name: "r".into(),
                 ty: HirType::I64,
                 init: Some(node(HirExprKind::SelfExpr)),
-                mutability: axle_ast::Mutability::Const,
+                mutability: Mutability::Const,
             }),
             Span::dummy(),
         );
@@ -541,7 +546,7 @@ mod tests {
                     name: format!("v{dst}"),
                     ty: HirType::I64,
                     init: Some(init),
-                    mutability: axle_ast::Mutability::Const,
+                    mutability: Mutability::Const,
                 }),
                 Span::dummy(),
             )

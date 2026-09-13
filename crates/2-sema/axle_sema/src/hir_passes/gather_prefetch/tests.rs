@@ -5,9 +5,14 @@
 //! The recognition half asserts the emitted shape, because the pass has no stamp
 //! to check: the rewritten HIR is the only witness there is.
 
-use super::*;
 use axle_diagnostics::Span;
-use axle_hir::{ArraySize, HirForOfStmt, HirForPattern, HirFunction, HirNodeId, HirRangeBinary};
+use axle_hir::{
+    visitor, ArraySize, CastKind, FunctionId, HirCallTarget, HirForOfStmt, HirForPattern,
+    HirFunction, HirNodeId, HirRangeBinary, ScalarSignedness,
+};
+
+use super::*;
+use crate::hir_analyses::scalar_signedness;
 
 /// The loop's induction variable.
 const IND: u32 = 0;
@@ -104,7 +109,7 @@ fn loop_over(body_expr: HirExpr) -> HirStmt {
 fn rewritten(stmts: Vec<HirStmt>) -> Vec<HirStmt> {
     let mut program = HirProgram::default();
     program.functions.push(HirFunction {
-        id: axle_hir::FunctionId::new(0),
+        id: FunctionId::new(0),
         name: "main".into(),
         body: HirBlock::new(stmts, sp()),
         ..Default::default()
@@ -236,7 +241,7 @@ fn test_gather_prefetch_clamps_with_one_unsigned_comparison() {
         HirType::U64,
         "the comparison must be unsigned, or a negative lookahead passes it"
     );
-    assert_eq!(c.signedness, axle_hir::ScalarSignedness::Unsigned);
+    assert_eq!(c.signedness, ScalarSignedness::Unsigned);
 
     let HirExprKind::Cast(lhs) = &c.lhs.kind else {
         panic!(
@@ -247,7 +252,7 @@ fn test_gather_prefetch_clamps_with_one_unsigned_comparison() {
     assert_eq!(lhs.to, HirType::U64);
     assert_eq!(
         lhs.kind,
-        axle_hir::CastKind::Reinterpret,
+        CastKind::Reinterpret,
         "same 64 bits, other reading — not a widening"
     );
 
@@ -271,7 +276,7 @@ fn test_gather_prefetch_emits_distinct_node_ids() {
     impl HirVisit for Ids {
         fn visit_expr(&mut self, e: &HirExpr) {
             self.0.push(e.id.0);
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
     let out = rewritten(vec![loop_over(gather(HirType::I64, HirType::I64))]);
@@ -374,7 +379,7 @@ fn test_gather_prefetch_refuses_a_non_integer_index_array() {
 fn test_gather_prefetch_leaves_a_bare_gather_alone() {
     let mut program = HirProgram::default();
     program.functions.push(HirFunction {
-        id: axle_hir::FunctionId::new(0),
+        id: FunctionId::new(0),
         name: "main".into(),
         body: HirBlock::new(
             vec![HirStmt::new(
@@ -588,7 +593,7 @@ fn headered_gather() -> HirExpr {
 /// `i64[]` — what `malloc<i64>(n)` is typed.
 fn dyn_array() -> HirType {
     HirType::Array {
-        size: axle_hir::ArraySize::Dynamic,
+        size: ArraySize::Dynamic,
         elem: Box::new(HirType::I64),
     }
 }
@@ -651,7 +656,7 @@ use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
 fn journal(stmts: Vec<HirStmt>) -> Vec<Decision> {
     let mut program = HirProgram::default();
     program.functions.push(HirFunction {
-        id: axle_hir::FunctionId::new(0),
+        id: FunctionId::new(0),
         name: "main".into(),
         body: HirBlock::new(stmts, sp()),
         ..Default::default()
@@ -807,7 +812,7 @@ fn call_index(args: Vec<HirExpr>) -> HirExpr {
     ex(
         HirType::I64,
         HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::HirCallTarget::Function(axle_hir::FunctionId::new(3)),
+            target: HirCallTarget::Function(FunctionId::new(3)),
             args,
             callee_span: sp(),
             effect: Default::default(),
@@ -979,13 +984,13 @@ fn loop_over_stmt(body: HirStmt) -> HirStmt {
 fn test_gather_prefetch_clamp_survives_the_scalar_signedness_stamp() {
     let mut program = HirProgram::default();
     program.functions.push(HirFunction {
-        id: axle_hir::FunctionId::new(0),
+        id: FunctionId::new(0),
         name: "main".into(),
         body: HirBlock::new(vec![loop_over(gather(HirType::I64, HirType::I64))], sp()),
         ..Default::default()
     });
     run(&mut program);
-    crate::hir_analyses::scalar_signedness::run(&mut program);
+    scalar_signedness::run(&mut program);
 
     let body = program.functions[0]
         .body
@@ -1005,7 +1010,7 @@ fn test_gather_prefetch_clamp_survives_the_scalar_signedness_stamp() {
     };
     assert_eq!(
         c.signedness,
-        axle_hir::ScalarSignedness::Unsigned,
+        ScalarSignedness::Unsigned,
         "the analyses phase re-derives `signedness` from `unified_ty`, so a \
          clamp typed anything but `u64` comes back signed — and a signed `<` \
          accepts a negative lookahead, handing it to an elided read below the \

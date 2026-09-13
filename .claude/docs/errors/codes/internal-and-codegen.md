@@ -23,13 +23,13 @@ Codegen does not allocate `Exxxx` slots. It emits typed `CodegenError` variants:
 
 | Variant | Trigger |
 |---|---|
-| `LlvmError { message }` | `inkwell::BuilderError` or any LLVM-side failure wrapped at the call site |
-| `EmitError { message }` | Module emission failure (`TargetMachine::write_to_file`, bitcode serialisation, …) |
+| `LlvmError { message }` | LLVM's own refusal, carried across the kernel boundary as `IrError::Builder(message)` |
+| `EmitError { message }` | Module emission failure — the kernel's `machine::verify_and_write` door, bitcode serialisation, the link |
 | `Unsupported { feature }` | HIR variant accepted by sema but not yet lowered (the corresponding sema rejection is the `E07xx` family above) |
 | `Internal { message }` | Invariant violation — sema bug that slipped through, or a contract breach between codegen helpers |
 | `RuntimeLibNotFound { lib_name, searched }` | `libaxle_runtime.a` / `libaxle_stdlib.a` missing from the search path |
 
-Message templates live in `axle_codegen::error::msg::*` (one submodule per topic: `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`, `gate_violations`). The `*_LEAKED_PAST_SEMA` markers in `invariants.rs` cover the codegen-side counterpart of each `E07xx` sema rejection — if a sema-clean compilation triggers one, sema regressed. `invariants.rs` also carries `ir_shape_violation`, the wrapper for an `axle_codegen_kernel` IR-assembly refusal (`IrError::Shape`) surfaced as `Internal`.
+Message templates live in `axle_codegen::error::msg::*` (one submodule per topic: `layout`, `runtime`, `cast`, `builtin`, `exception`, `linker`, `invariants`, `gate_violations`). The `*_LEAKED_PAST_SEMA` markers in `invariants.rs` cover the codegen-side counterpart of each `E07xx` sema rejection — if a sema-clean compilation triggers one, sema regressed. `invariants.rs` also carries `ir_shape_violation`, the wrapper for an `axle_codegen_kernel` IR-assembly refusal (`IrError::Shape`) surfaced as `Internal`; `IrError::IllegalArgument` reaches the same wrapper, because both are a compiler fault the user can do nothing about and the message carries the argument so the report names the call site's mistake rather than the IR it would have produced.
 
 ## See also
 

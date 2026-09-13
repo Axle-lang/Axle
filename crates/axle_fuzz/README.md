@@ -75,6 +75,13 @@ a reproducer.
 — run `cargo build --workspace` once before the seed script to have
 real metadata blobs to mutate.
 
+## Adding a target
+
+1. `fuzz_targets/<name>.rs` with a `fuzz_target!(…)` body.
+2. A `[[bin]]` entry in `Cargo.toml`.
+3. A row in the table above saying what it **gates on** and what its oracle is —
+   a target whose only assertion is "it did not panic" finds only panics.
+
 ## Stable-side smoke test
 
 `crates/1-frontend/axle_parser/tests/fuzz_smoke.rs` runs a 1k-iteration
@@ -103,11 +110,6 @@ pipeline** and add `RUN_FUZZ=true` as a variable (with optional
 
 Artifacts (the failing input under `artifacts/<target>/`) are
 uploaded on failure with a 30-day retention.
-
-Add a new target by:
-
-1. Creating `fuzz_targets/<name>.rs` with a `fuzz_target!(...)` body.
-2. Appending a `[[bin]]` entry to `Cargo.toml`.
 
 ## Reproducing a crash
 

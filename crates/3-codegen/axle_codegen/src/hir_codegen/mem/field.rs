@@ -11,15 +11,17 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
+use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
+
+use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
+
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
-use axle_codegen_kernel::{Addr, NullGuard, NullGuardLabels};
-use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
-use inkwell::values::BasicValueEnum;
 
 /// Attach `!dereferenceable(N)` to a freshly-loaded field pointer when
 /// sema stamped an eligible pointee class on `load_attrs`. The class id
@@ -30,7 +32,7 @@ use inkwell::values::BasicValueEnum;
 /// optimisation hint is never worth aborting emission.
 fn attach_dereferenceable<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
-    loaded: BasicValueEnum<'ctx>,
+    loaded: Value<'ctx>,
     load_attrs: LoadAbiAttrs,
 ) -> Result<(), CodegenError> {
     let Some(pointee) = load_attrs.dereferenceable else {
@@ -39,8 +41,8 @@ fn attach_dereferenceable<'ctx, 'hir>(
     let Ok(st) = cg.resolve_struct_type(pointee) else {
         return Ok(());
     };
-    let n = cg.abi_layout().abi_size(&st);
-    dereferenceable_md::attach(cg.context, loaded, n)?;
+    let n = cg.abi_layout().abi_size(st);
+    dereferenceable_md::attach(cg.md(), loaded, n)?;
     Ok(())
 }
 
@@ -56,7 +58,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     origin: TypeId,
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
@@ -80,7 +82,7 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     //
     // No `!nonnull` / `!dereferenceable` stamp goes with it, and none is
     // needed: an interior pointer into a live parent is trivially both, and
-    // `load_attrs` describes a *load* that no longer happens. No load cache
+    // `load_attrs` describes a *load* this path does not emit. No load cache
     // entry either, for the same reason — the GEP itself is already CSE'd by
     // `cached_struct_field_gep`.
     if read::class::inlined_child(cg, origin, index).is_some() {
@@ -99,13 +101,13 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // not `map(result_ty)` beside it. The two answered the same thing and
     // nothing held them to it.
     let loaded = cg.typed_load(addr, result_ty, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
     // path-aware field tag (distinct fields prove non-aliasing) when the
     // parent struct is fully describable; otherwise the flat tag stands.
     if let Some(plan) = field_tbaa {
-        cg.mcg.tbaa.attach_field_load(cg.context, loaded, &plan)?;
+        cg.mcg.tbaa.attach_field_load(loaded, &plan)?;
     }
     cg.seed_field_load(addr.ptr(), loaded);
     Ok(loaded)
@@ -137,7 +139,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     origin: TypeId,
     result_ty: &HirType,
     load_attrs: LoadAbiAttrs,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // What the load reads is the field's **declared** type, asked of the
     // declaration rather than guessed by peeling `result_ty`. The two are not
     // the same question and the peel cannot tell them apart: `x?.f` is
@@ -153,20 +155,12 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
 
     let st = cg.resolve_struct_type(origin)?;
     let recv_val = cg.lower_expr(receiver)?;
-    let recv_ptr = match recv_val {
-        BasicValueEnum::PointerValue(p) => p,
-        _ => {
-            return Err(internal_err(msg::safe_field_receiver_not_pointer(
-                recv_val.get_type(),
-            )));
-        }
-    };
+    let recv_ptr = recv_val
+        .as_pointer()
+        .ok_or_else(|| internal_err(msg::safe_field_receiver_not_pointer(recv_val.repr())))?;
 
     let result_llvm = cg.mcg.type_mapper.map(result_ty)?;
-    let slot = Addr::assume(
-        cg.build_entry_alloca(result_llvm, labels::LL_SAFE_SLOT)?,
-        result_llvm,
-    );
+    let slot = cg.entry_slot(result_llvm, labels::LL_SAFE_SLOT)?;
     // Null-initialise the slot so the null branch is a no-op.
     let zero = cg.zero_of(result_llvm);
     cg.typed_store(slot, zero, result_ty)?;
@@ -178,12 +172,12 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         &cg.ir(),
         recv_ptr,
         NullGuardLabels {
-            test: labels::LL_SAFE_ISNULL,
+            compare: labels::LL_SAFE_ISNULL,
             work: labels::LL_SAFE_LOAD,
             join: labels::LL_SAFE_MERGE,
         },
     )?;
-    branch_weights::attach_flipped(cg.context, guard.branch(), BranchProfile::NullCheck)?;
+    branch_weights::attach_flipped(cg.md(), guard.branch(), BranchProfile::NullCheck)?;
 
     // Load branch — GEP into the struct layout, load the field at its declared
     // LLVM type, and store it into the slot.
@@ -201,7 +195,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     let index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.typed_load(addr, inner_hir, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.context, loaded, load_attrs)?;
+    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
     attach_dereferenceable(cg, loaded, load_attrs)?;
     let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
     cg.typed_store(slot, present, result_ty)?;

@@ -5,11 +5,14 @@
 //! (with a per-element cleanup discriminator), `RefcountDec` for
 //! `Shared<T>` bindings.
 
+use axle_diagnostics::Span;
+use axle_hir::{
+    ArrayElementCleanup, ArraySize, EnvTier, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId,
+    NodeBuilder, PointerNullability,
+};
+
 use super::Walker;
 use crate::error::SemanticError;
-use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
-use axle_hir::{ArraySize, HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 impl Walker<'_> {
     pub(super) fn mk_dec_stmt(&mut self, local: LocalId, span: Span) -> HirStmt {
@@ -50,7 +53,7 @@ impl Walker<'_> {
             return HirStmt::new(
                 HirStmtKind::DropClosureEnv {
                     env_local: local,
-                    tier: axle_hir::EnvTier::Heap,
+                    tier: EnvTier::Heap,
                     field_tys,
                     owned_fields,
                 },
@@ -95,10 +98,10 @@ impl Walker<'_> {
             let elem_cleanup = local_ty
                 .peel_pointer()
                 .map(|e| self.classify_array_element(e, local))
-                .unwrap_or(axle_hir::ArrayElementCleanup::None);
+                .unwrap_or(ArrayElementCleanup::None);
             if plan.has_header
                 && plan.huge_size.is_none()
-                && !matches!(elem_cleanup, axle_hir::ArrayElementCleanup::None)
+                && !matches!(elem_cleanup, ArrayElementCleanup::None)
             {
                 return HirStmt::new(
                     HirStmtKind::FreeArray {
@@ -205,7 +208,7 @@ impl Walker<'_> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
-                nullability: axle_hir::PointerNullability::of_operand(&inner),
+                nullability: PointerNullability::of_operand(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -217,16 +220,23 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ScopeSerial;
-    use super::*;
-    use crate::hir_passes::LocalMinter;
+    use std::collections::{HashMap, HashSet};
+
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
         HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
     };
+
     use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use std::collections::{HashMap, HashSet};
+    use axle_sema_kernel::ownership::ReleaseLedger;
+
+    use super::super::ScopeSerial;
+    use super::*;
+    use crate::hir_passes::drop_insertion;
+    use crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage;
+    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
+    use crate::hir_passes::LocalMinter;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -246,8 +256,8 @@ mod tests {
         owning_enums: HashSet<TypeId>,
         struct_values: HashSet<TypeId>,
         facts: OwnershipFacts,
-        returns_owned_fresh: Vec<crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage>,
-        returns_owned_closure: Vec<Option<crate::hir_passes::drop_insertion::ClosureEnvDrop>>,
+        returns_owned_fresh: Vec<ReturnedStorage>,
+        returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
         unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
         handle_teardowns: HashMap<TypeId, axle_hir::FunctionId>,
         native_fns: HashSet<u32>,
@@ -291,7 +301,7 @@ mod tests {
                 rebound_locals: HashSet::new(),
                 dtor_elided_containers: HashSet::new(),
                 minter: LocalMinter::from_seed(0),
-                releases: axle_sema_kernel::ownership::ReleaseLedger::new(),
+                releases: ReleaseLedger::new(),
                 owning_enums: &self.owning_enums,
                 struct_values: &self.struct_values,
                 sole_use_temps: Default::default(),
@@ -379,7 +389,7 @@ mod tests {
                 element_cleanup,
             } => {
                 assert!(
-                    matches!(element_cleanup, axle_hir::ArrayElementCleanup::None),
+                    matches!(element_cleanup, ArrayElementCleanup::None),
                     "a POD element type needs no per-slot cleanup"
                 );
                 assert!(matches!(ptr.kind, HirExprKind::Local(_)));
@@ -472,7 +482,7 @@ mod tests {
         // `escape_promote` is mandatory, so a real program carries the bit; a
         // hand-built one must say so or the pass refuses it.
         prog.analyses_run.escape_analysis = true;
-        crate::hir_passes::drop_insertion::run(&mut prog, &mut errors);
+        drop_insertion::run(&mut prog, &mut errors);
         assert!(errors.is_empty(), "unexpected errors: {errors:?}");
         let dec_count = prog.functions[0]
             .body

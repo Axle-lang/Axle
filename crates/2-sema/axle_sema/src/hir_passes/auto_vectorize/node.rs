@@ -7,13 +7,13 @@
 //! for the same builders so a `Vec`-typed `ArithBinary` or a
 //! `VectorBuiltin` call has exactly one spelling in the pass.
 
-use crate::hir_passes::auto_vectorize::Vectorizer;
 use axle_diagnostics::Span;
-use axle_hir::NodeBuilder;
 use axle_hir::{
     ArithOp, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind,
-    HirLValue, HirType, LocalId, VectorOp, VectorShape,
+    HirLValue, HirType, LocalId, NodeBuilder, ScalarSignedness, VectorOp, VectorShape,
 };
+
+use crate::hir_passes::auto_vectorize::Vectorizer;
 
 impl Vectorizer<'_> {
     /// `splat(scalar)` — the loop-invariant scalar broadcast to every lane.
@@ -64,7 +64,7 @@ impl Vectorizer<'_> {
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: axle_hir::ScalarSignedness::default(),
+                signedness: ScalarSignedness::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),

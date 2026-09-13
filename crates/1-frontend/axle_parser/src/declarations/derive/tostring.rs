@@ -5,11 +5,13 @@
 //! usual `*ToString` coercion, so any field whose type renders to a string
 //! works (`"Class()"` for a field-less class).
 
-use super::build::{field_names, has_method, implement_trait};
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::declaration::ClassDecl;
 use axle_ast::{AxleType, Expression, StringPart};
+
+use super::build::{field_names, has_method, implement_trait};
+use crate::error::ParseError;
+use crate::messages;
+use crate::parser::Parser;
 
 impl Parser {
     /// Inject the derived `toString` method. Errors on a collision with a
@@ -20,7 +22,7 @@ impl Parser {
         span: axle_ast::Span,
     ) -> Result<(), ParseError> {
         if has_method(class, "toString") {
-            return Err(self.error_at(crate::messages::ERR_DERIVE_TOSTRING_COLLISION, span));
+            return Err(self.error_at(messages::ERR_DERIVE_TOSTRING_COLLISION, span));
         }
         let class_name = class.name.clone();
         let fields = field_names(class);
@@ -53,9 +55,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse(src: &str) -> Result<DeclarationKind, ()> {
         let tokens = tokenize(src).expect("lex");

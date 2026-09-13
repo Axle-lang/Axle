@@ -17,19 +17,21 @@
 //! results via [`axle_hir::naming::is_synthetic_function`] so the
 //! hierarchy shows only user-meaningful edges.
 
-use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
-use crate::document::Document;
-use crate::references::{classify_cursor, RefTarget};
+use tower_lsp::lsp_types::{
+    CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, Position, Range,
+    SymbolKind, Url,
+};
+
 use axle_diagnostics::{SourceId, SourceMap, Span};
 use axle_hir::span_index::SpanIndex;
 use axle_hir::{
     naming, walk_hir_expr, walk_hir_function, FunctionId, HirExpr, HirExprKind, HirFunction,
     HirProgram, HirVisit,
 };
-use tower_lsp::lsp_types::{
-    CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, Position, Range,
-    SymbolKind, Url,
-};
+
+use crate::conversions::{position_to_offset, to_tower_range, uri_for_source};
+use crate::document::Document;
+use crate::references::{classify_cursor, RefTarget};
 
 /// Resolve the cursor to a single call-hierarchy root. `uri` is the
 /// active document, used as the item URI when the function's own source

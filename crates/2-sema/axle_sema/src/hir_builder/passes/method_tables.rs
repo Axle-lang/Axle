@@ -19,10 +19,11 @@
 //! The walk runs [`Diagnostics::Silent`] here: it covers the same members on
 //! the same spans as pass 3, which owns those diagnostics.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::type_def::{class_methods, Diagnostics};
 use axle_ast::declaration::DeclarationKind;
 use axle_ast::Program;
+
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::type_def::{class_methods, Diagnostics};
 
 /// Install the method table of every user class declared in `ast`.
 pub(in crate::hir_builder) fn preregister_method_tables(ctx: &mut LowerCtx, ast: &Program) {

@@ -201,10 +201,13 @@ fn peel_cast(e: &HirExpr) -> &HirExpr {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::{analyze_with_opts, AnalyzeOptions};
+    use axle_hir::stdlib_metadata::StdlibMetadata;
+
     use axle_lexer::tokenize;
     use axle_parser::parse;
+
+    use super::*;
+    use crate::{analyze_with_opts, AnalyzeOptions};
 
     /// A `MiniVec` whose size field is `len` (returned by `size()`), plus the
     /// four canonical mutators (`add` appends 1, `set` is read/write-in-place,
@@ -243,8 +246,7 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
     fn hir() -> HirProgram {
         let toks = tokenize(SRC).expect("lex");
         let prog = parse(toks).expect("parse");
-        let meta = axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
-            .expect("stdlib meta");
+        let meta = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA).expect("stdlib meta");
         analyze_with_opts(
             &prog,
             AnalyzeOptions::with_stdlib(&meta).with_require_main(false),

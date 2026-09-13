@@ -12,9 +12,10 @@
 //! — requires an SSA name taken out of the emitted text to resolve back to a
 //! HIR node. That is the join the whole facility exists to provide.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::attribution::{node_for_value, recorder};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/relational_quotient_covered.axle";
 

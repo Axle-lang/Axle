@@ -7,23 +7,26 @@
 mod cli_args;
 mod commands;
 
-use axle_cli::pipeline::{EmitKind, PipelineOptions};
-use axle_codegen::OptLevel;
-use clap::Parser;
-use cli_args::{Cli, Commands};
-use colored::*;
 use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+
+use clap::Parser;
+use colored::*;
+
+use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_codegen::{OptLevel, TargetSpec};
+
+use cli_args::{Cli, Commands};
+use commands::{
+    bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
+    new_workspace_command, ports_command, profile_command, run_command,
+};
 
 /// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
 /// pipeline — where a default build has always sat. Named rather than spelled
 /// `1` at three sites, because it is also what decides whether the level tag is
 /// printed, and the two must agree.
 const DEFAULT_OPT_LEVEL: u8 = 1;
-
-use commands::{
-    bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
-    new_workspace_command, ports_command, profile_command, run_command,
-};
 
 fn default_output_for(input: &Path, emit: EmitKind) -> String {
     let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("a");
@@ -79,7 +82,7 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
 /// triple must not be addable and leavable out of the message.
 fn target_spec_or_exit(triple: Option<&str>) -> Option<axle_codegen::TargetSpec> {
     let triple = triple?;
-    match axle_codegen::TargetSpec::from_triple_str(triple) {
+    match TargetSpec::from_triple_str(triple) {
         Some(spec) => Some(spec),
         None => {
             eprintln!(
@@ -91,7 +94,7 @@ fn target_spec_or_exit(triple: Option<&str>) -> Option<axle_codegen::TargetSpec>
                 )
                 .red()
             );
-            std::process::exit(1);
+            process::exit(1);
         }
     }
 }
@@ -106,7 +109,7 @@ fn main() {
     if cli.command.as_ref().is_some_and(reads_stdlib_contracts) {
         if let Err(e) = axle_cli::stdlib_guard::ensure_fresh_stdlib() {
             eprintln!("{}", format!("error: {}", e).red());
-            std::process::exit(1);
+            process::exit(1);
         }
     }
 
@@ -123,7 +126,7 @@ fn main() {
             };
             if let Err(e) = result {
                 eprintln!("{}", format!("error: {}", e).red());
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         Some(Commands::Build {
@@ -192,7 +195,7 @@ fn main() {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
-                    std::process::exit(1);
+                    process::exit(1);
                 }
             } else if let Some(input) = input {
                 let output_name = output.unwrap_or_else(|| default_output_for(&input, emit));
@@ -225,7 +228,7 @@ fn main() {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
-                    std::process::exit(1);
+                    process::exit(1);
                 }
             }
         }
@@ -281,14 +284,14 @@ fn main() {
                     Ok(bin) => {
                         println!("{}", format!("Running {}", bin).cyan());
                         // argv forwarded verbatim; env + stdio inherited.
-                        match std::process::Command::new(&bin).args(&args).status() {
-                            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+                        match Command::new(&bin).args(&args).status() {
+                            Ok(status) => process::exit(status.code().unwrap_or(1)),
                             Err(e) => {
                                 eprintln!(
                                     "{}",
                                     format!("error: failed to run {}: {}", bin, e).red()
                                 );
-                                std::process::exit(1);
+                                process::exit(1);
                             }
                         }
                     }
@@ -296,7 +299,7 @@ fn main() {
                         if !e.is_empty() {
                             eprintln!("{}", format!("error: {}", e).red());
                         }
-                        std::process::exit(1);
+                        process::exit(1);
                     }
                 }
             } else if let Some(input) = input {
@@ -326,7 +329,7 @@ fn main() {
                 };
                 if let Err(e) = run_command(&input, opts, &args) {
                     eprintln!("{}", format!("error: {}", e).red());
-                    std::process::exit(1);
+                    process::exit(1);
                 }
             }
         }
@@ -352,7 +355,7 @@ fn main() {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         Some(Commands::Ports {
@@ -370,7 +373,7 @@ fn main() {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         Some(Commands::Fmt { files, check }) => {
@@ -378,7 +381,7 @@ fn main() {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         Some(Commands::Bench {
@@ -402,7 +405,7 @@ fn main() {
                 output,
             ) {
                 eprintln!("{}", format!("error: {}", e).red());
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         Some(Commands::Profile {
@@ -436,7 +439,7 @@ fn main() {
                 if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
                 }
-                std::process::exit(1);
+                process::exit(1);
             }
         }
         None => {

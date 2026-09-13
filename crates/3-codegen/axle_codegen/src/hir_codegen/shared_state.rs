@@ -11,10 +11,12 @@
 //!
 //! See `.claude/docs/codegen/binary/codegen-units.md`.
 
-use super::ProgramCodegen;
+use axle_common::abi::symbol;
+
+use super::alloc::arena_inline;
+use super::{builtins, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::labels::{LL_HASH_SEED_HI, LL_HASH_SEED_LO};
-use axle_common::abi::symbol;
 
 /// Every symbol in the set, for the post-link pass that must not internalise
 /// them: `globaldce` would delete the owner's definition, and the link fails
@@ -35,6 +37,6 @@ pub(crate) const SYMBOLS: [&str; 7] = [
 pub(in crate::hir_codegen) fn define_owned(
     cg: &mut ProgramCodegen<'_, '_>,
 ) -> Result<(), CodegenError> {
-    super::alloc::arena_inline::define_shared_state(cg)?;
-    super::builtins::define_shared_hash_seed(cg)
+    arena_inline::define_shared_state(cg)?;
+    builtins::define_shared_hash_seed(cg)
 }

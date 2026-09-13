@@ -71,15 +71,17 @@
 //! is the other one: freeing a payload a `HashMap` has taken ownership of,
 //! or that the caller's pool still points at.
 
-use super::super::facts::OwnedStringFacts;
-use super::super::produces_owned_string;
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{
     walk_hir_expr, walk_hir_function, walk_hir_lvalue, walk_hir_stmt, HirVisit,
 };
 use axle_hir::{
     HirAssignExpr, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
-use std::collections::{HashMap, HashSet};
+
+use super::super::facts::OwnedStringFacts;
+use super::super::produces_owned_string;
 
 /// Every candidate that fails condition 1, 2 or 3.
 pub(super) fn disqualified_arrays(

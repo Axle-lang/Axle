@@ -9,6 +9,8 @@
 //! (e.g. renaming `__ctor` to `__init`) is a one-line edit rather than
 //! a cross-crate grep.
 
+use axle_common::abi::fn_name;
+
 /// Separator between a class name and a member name in a qualified key.
 pub const QUALIFIED_SEP: &str = "::";
 
@@ -136,7 +138,7 @@ pub use axle_common::abi::stdlib_naming::INTERNAL_PREFIX;
 /// anchor for the receiver spelling shared by the parser, the HIR and
 /// codegen — the HIR side names the string rather than repeating the
 /// literal.
-pub const SELF_PARAM_NAME: &str = axle_common::abi::fn_name::SELF_RECEIVER;
+pub const SELF_PARAM_NAME: &str = fn_name::SELF_RECEIVER;
 
 /// Built-in single-arg generic wrapper: `Task<T>` — thread-based
 /// spawn/await return type resolved by the sema type checker and

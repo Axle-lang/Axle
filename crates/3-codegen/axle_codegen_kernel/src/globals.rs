@@ -6,12 +6,14 @@
 //! needs, and what invariants their contents obey, is the back-end's
 //! decision — this module names no Axle concept.
 
-use inkwell::module::{Linkage, Module};
-use inkwell::types::{AnyType, BasicTypeEnum};
-use inkwell::values::GlobalValue;
+use inkwell::module::Linkage;
+use inkwell::types::AnyType;
+use inkwell::values::{GlobalValue, UnnamedAddress};
 use inkwell::{AddressSpace, ThreadLocalMode};
 
-use crate::builder::{IrError, IrResult};
+use crate::builder::sealed::Wraps;
+use crate::builder::{Global, IrError, IrResult, Repr, Value};
+use crate::ir_module::Module;
 
 /// How a module-scope global relates to the rest of the binary it is linked
 /// into. The distinction only exists once a back-end emits several modules into
@@ -81,7 +83,7 @@ impl GlobalScope {
 /// leaves a global without one as an external declaration.
 ///
 /// Idempotent, exactly like the sibling
-/// [`get_or_create_global`](crate::get_or_create_global):
+/// [`get_or_create_global`](crate::module::get_or_create_global):
 /// a second call for the same `name` returns the global the first created.
 /// A plain `add_global` would instead create a *second* global and let LLVM
 /// rename it `name.1` — after which the site that reads the first and the
@@ -96,7 +98,7 @@ impl GlobalScope {
 /// in the rest.
 ///
 /// # Errors
-/// [`IrError::Shape`] when `name` already names a global of a different
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when `name` already names a global of a different
 /// value type, or one without thread-local storage — both are drifts
 /// between two sites' idea of the same symbol, and handing back the
 /// existing global would silently give the caller a slot it cannot use as
@@ -104,11 +106,13 @@ impl GlobalScope {
 pub fn get_or_define_tls_global<'ctx>(
     module: &Module<'ctx>,
     name: &str,
-    ty: BasicTypeEnum<'ctx>,
+    ty: impl Into<Repr<'ctx>>,
     scope: GlobalScope,
-) -> IrResult<GlobalValue<'ctx>> {
-    if let Some(existing) = module.get_global(name) {
-        if existing.get_value_type() != ty.as_any_type_enum() {
+) -> IrResult<Global<'ctx>> {
+    let ty = ty.into();
+    if let Some(existing) = module.global(name) {
+        let existing = existing.llvm();
+        if existing.get_value_type() != ty.llvm().as_any_type_enum() {
             return Err(IrError::shape(
                 "get_or_define_tls_global: global already created with a different type (drift)",
             ));
@@ -118,13 +122,53 @@ pub fn get_or_define_tls_global<'ctx>(
                 "get_or_define_tls_global: global already created without thread_local storage (drift)",
             ));
         }
-        return Ok(existing);
+        return Ok(Global::wrap(existing));
     }
-    let g = module.add_global(ty, Some(AddressSpace::default()), name);
+    let g = module
+        .llvm()
+        .add_global(ty.llvm(), Some(AddressSpace::default()), name);
     g.set_linkage(scope.linkage());
     g.set_thread_local(true);
     if let Some(model) = scope.tls_model() {
         g.set_thread_local_mode(Some(model));
     }
-    Ok(g)
+    Ok(Global::wrap(g))
+}
+
+/// Define a global whose identity is its **contents**, so the linker may fold
+/// every definition holding the same bytes into one.
+///
+/// Three attributes, and the fold needs all three — which is why they are set
+/// together rather than offered separately:
+///
+/// * `constant` — the contents never change, so a load can be hoisted and the
+///   global carries no aliasing question;
+/// * `Private` linkage — tighter than `internal`: the symbol-table entry goes
+///   away entirely;
+/// * `unnamed_addr` — the *address* carries no meaning, which is the one that
+///   licenses the fold. Without it, two equal globals must keep two addresses
+///   because a program could compare them.
+///
+/// The initializer is taken here rather than left to the caller, for the same
+/// reason the three attributes are set together: a global declared through this
+/// door and initialised elsewhere is one whose `constant` claim nothing has yet
+/// made true. Setting a subset is reported nowhere — the binary is simply
+/// larger, or wrong.
+pub fn define_content_addressed<'ctx>(
+    module: &Module<'ctx>,
+    name: &str,
+    init: Value<'ctx>,
+) -> Global<'ctx> {
+    let global = module.declare_global(name, init.repr());
+    global.set_initializer(init);
+    mark_content_addressed(global.llvm());
+    global
+}
+
+/// The three attributes, for a global some other door already built —
+/// `FnBuilder::global_string_ptr` builds its own and marks it here.
+pub(crate) fn mark_content_addressed(global: GlobalValue<'_>) {
+    global.set_constant(true);
+    global.set_linkage(Linkage::Private);
+    global.set_unnamed_address(UnnamedAddress::Global);
 }

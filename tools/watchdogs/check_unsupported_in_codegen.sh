@@ -45,7 +45,7 @@ BASELINE_COUNT=10
 # be `Err\(unsupported\(`, which is one spelling of four: a fully qualified
 # `Err(crate::error::unsupported(` and an `.ok_or_else(|| unsupported(` both
 # slipped past it, and four production sites were never counted — the same
-# blindness `check_no_burst_builder.sh` was written for, on a different call.
+# blindness the raw-builder rule was written for, on a different call.
 # `\b` before the name is what keeps the message factories (`*_unsupported(`)
 # out: they name a refusal, they do not raise one.
 PATTERN='\bunsupported\(|CodegenError::Unsupported[[:space:]]*\{'

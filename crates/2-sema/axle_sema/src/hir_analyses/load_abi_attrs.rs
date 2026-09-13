@@ -39,8 +39,7 @@
 //! `!nonnull` metadata attaches as it did pre-stamp.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::HirStmtKind;
-use axle_hir::{HirExpr, HirExprKind, HirProgram, HirType, TypeId};
+use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType, TypeId};
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
 /// `arenaref` of a user class — the deref-eligible set. `weak` is
@@ -116,7 +115,7 @@ impl HirVisitMut for LoadAbiAttrsPass {
         ) || refcount_statement(stmt);
         let outer = self.reads_raw_slot;
         self.reads_raw_slot = outer || raw;
-        axle_hir::visitor::walk_hir_stmt_mut(self, stmt);
+        visitor::walk_hir_stmt_mut(self, stmt);
         self.reads_raw_slot = outer;
     }
 
@@ -168,11 +167,12 @@ fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirNodeId, HirProgram, HirType, TypeId,
     };
+
+    use super::*;
 
     fn field_expr(ty: HirType, kind_ctor: fn(HirFieldExpr) -> HirExprKind) -> HirExpr {
         HirExpr::new(

@@ -4,11 +4,16 @@
 //! and the real-time `live_log` console stream. The sample harnesses in
 //! [`crate::samples`] drive these; nothing here runs a test itself.
 
-use crate::scratch::ScratchExe;
+use std::fs::{self, File, OpenOptions};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{self, SystemTime};
+use std::{env, process};
+
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
-use std::fs;
-use std::path::{Path, PathBuf};
+
+use crate::scratch::ScratchExe;
 
 pub(crate) fn workspace_root() -> PathBuf {
     // Walk up from this crate's manifest to the ancestor whose Cargo.toml
@@ -192,19 +197,19 @@ pub(crate) fn compile_sample_to_exe_with(
     name: &str,
     source: &str,
     source_path: &str,
-    opts: axle_cli::pipeline::PipelineOptions,
+    opts: PipelineOptions,
 ) -> ScratchExe {
     use axle_cli::pipeline::compile_to_binary_with_opts;
     let opt = opts.opt_level;
-    let stem = std::path::Path::new(name)
+    let stem = Path::new(name)
         .file_stem()
         .unwrap_or_default()
         .to_string_lossy()
         .replace(['/', '\\'], "_");
-    let out_dir = std::env::temp_dir().join("axle_samples_exec").join(&stem);
+    let out_dir = env::temp_dir().join("axle_samples_exec").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     // The level joins the stem so the two builds of one sample never race for
@@ -214,7 +219,7 @@ pub(crate) fn compile_sample_to_exe_with(
         stem,
         opt,
         opts.codegen_units.unwrap_or(0),
-        std::process::id(),
+        process::id(),
         nonce
     );
     // `.exe` only matters on Windows; on Unix the executable carries
@@ -267,16 +272,16 @@ pub(crate) fn emit_hir(sample: &Path) -> Result<String, String> {
 fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {
     let source =
         fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
-    let out_dir = std::env::temp_dir().join("axle_emit_ir");
+    let out_dir = env::temp_dir().join("axle_emit_ir");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nonce = SystemTime::now()
+        .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let stem = sample.file_stem().and_then(|s| s.to_str()).unwrap_or("s");
     let out = out_dir.join(format!(
         "{stem}_{opt:?}_{kind:?}_{}_{nonce}.ll",
-        std::process::id()
+        process::id()
     ));
     let opts = PipelineOptions {
         opt_level: opt,
@@ -335,16 +340,13 @@ pub(crate) fn outcome_summary(outcome: &AnalysisOutcome) -> String {
 ///
 /// Set `AXLE_TEST_QUIET=1` to suppress the stream entirely.
 pub(crate) fn live_log(line: &str) {
-    if std::env::var_os("AXLE_TEST_QUIET").is_some() {
+    if env::var_os("AXLE_TEST_QUIET").is_some() {
         return;
     }
     use std::io::Write;
-    static CON: std::sync::OnceLock<std::sync::Mutex<Option<std::fs::File>>> =
-        std::sync::OnceLock::new();
+    static CON: OnceLock<Mutex<Option<File>>> = OnceLock::new();
     let path = if cfg!(windows) { "CONOUT$" } else { "/dev/tty" };
-    let cell = CON.get_or_init(|| {
-        std::sync::Mutex::new(std::fs::OpenOptions::new().write(true).open(path).ok())
-    });
+    let cell = CON.get_or_init(|| Mutex::new(OpenOptions::new().write(true).open(path).ok()));
     if let Ok(mut guard) = cell.lock() {
         if let Some(f) = guard.as_mut() {
             let _ = writeln!(f, "{}", line);

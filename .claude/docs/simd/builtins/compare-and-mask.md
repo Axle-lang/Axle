@@ -110,7 +110,7 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
 - **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`, which returns the folded lane values instead of a bare bool. The dispatcher re-wraps those values into a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that replaces the raw source array before the call is built — the mask that reaches codegen is always a `VectorBuiltin` call, never the literal array HIR.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
-  - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector at build time (inkwell's default `ConstantFolder`); a mask that still reaches codegen as anything other than a `VectorValue` is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
+  - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector as it is built; a mask that still reaches codegen as anything `Value::as_vector` refuses is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
 
 ## See also
 

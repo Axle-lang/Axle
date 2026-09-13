@@ -24,8 +24,9 @@
 //! type and the class hierarchy are both in hand. Mirrors the structure
 //! of [`crate::hir_builder::null_propagate`].
 
-use super::type_scope::{TypeKey, TypeScope};
 use axle_hir::{HirExpr, HirExprKind, HirTypeCheck, LogicOp, UnaryOp};
+
+use super::type_scope::{TypeKey, TypeScope};
 
 /// Tighten `scope` based on the truth of `cond`. Idempotent: `mark` is
 /// a map insert, so calling twice with the same condition is harmless.
@@ -87,9 +88,10 @@ fn binding_key(expr: &HirExpr) -> Option<TypeKey> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirLogicBinary, HirNodeId, HirType, HirUnaryExpr, LocalId, TypeId};
+
+    use super::*;
 
     fn class_local(id: u32, class: u32) -> HirExpr {
         HirExpr::new(

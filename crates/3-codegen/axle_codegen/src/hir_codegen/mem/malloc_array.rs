@@ -24,22 +24,26 @@
 //! expression carries [`MallocRuntimeCheck::RequireNonNegative`], and
 //! codegen emits the guard.
 
+use axle_common::abi::symbol;
+use axle_common::limits::ARRAY_HEADER_SIZE;
+use axle_common::IntBits;
+use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::IntCmp;
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Int, Pointer, Value};
+
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
-use crate::hir_codegen::mem::array_alloc_guards;
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
-use crate::hir_codegen::mem::header::{dynamic_array_alloc_base, header_slot};
+use crate::hir_codegen::mem::{array_alloc_guards, dynamic_array_alloc_base, ObjectHeaders};
 use crate::hir_codegen::read::program::proven_count_ceiling;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::expect_ptr;
-use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
-use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
-use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
-use inkwell::IntPredicate;
 
 /// `malloc<T>(count)` — array allocation on the heap via the libc
 /// `@malloc` declaration the single-element `HeapAlloc` path uses, so
@@ -68,12 +72,12 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     runtime_check: MallocRuntimeCheck,
     zero_data: bool,
     supersedes: Option<&HirExpr>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Lowered before the count so the superseded pointer is read from the
-    // binding that still names it — the free that used to bound its life is
-    // gone, and `realloc` may move the block.
+    // binding that still names it: nothing bounds that pointer's life here,
+    // and `realloc` may move the block.
     let old = match supersedes {
-        Some(e) => Some(expect_ptr(
+        Some(e) => Some(downcast::expect_ptr(
             cg.lower_expr(e)?,
             msg::MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER,
         )?),
@@ -113,7 +117,7 @@ struct ArrayAlloc<'ctx, 'a> {
     /// Element type — the storage size the byte request is built from.
     elem: &'a HirType,
     /// The i64-widened, non-negative element count.
-    count: IntValue<'ctx>,
+    count: Int<'ctx>,
     /// The tier stamped by `alloc_routing`, which pairs allocator with
     /// deallocator.
     strategy: HirAllocStrategy,
@@ -121,7 +125,7 @@ struct ArrayAlloc<'ctx, 'a> {
     zero_data: bool,
     /// The user pointer of the buffer this allocation supersedes, when the
     /// realloc recogniser stamped one.
-    supersedes: Option<PointerValue<'ctx>>,
+    supersedes: Option<Pointer<'ctx>>,
     /// What is known about how large the count can get — the input that decides
     /// whether the byte-size arithmetic keeps its overflow trap.
     bound: CountBound,
@@ -136,10 +140,10 @@ struct ArrayAlloc<'ctx, 'a> {
 pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     elem: &HirType,
-    count: IntValue<'ctx>,
+    count: Int<'ctx>,
     strategy: HirAllocStrategy,
     zero_data: bool,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     malloc_array_core_with(
         cg,
         ArrayAlloc {
@@ -160,14 +164,14 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
 
 /// [`malloc_array_core`], plus the buffer this allocation **supersedes** when
 /// sema stamped one ([`axle_hir::HirReallocSource`]). With a superseded buffer
-/// the block is grown through `realloc`, which carries the old contents itself —
-/// the copy and the free that used to do so were deleted by the recogniser, so
-/// honouring the field is not optional. Ignore it and the new buffer holds
-/// whatever the allocator last left there.
+/// the block is grown through `realloc`, which carries the old contents itself.
+/// The recogniser deletes the explicit copy and free that would otherwise do
+/// so, which is why honouring the field is not optional: ignore it and the new
+/// buffer holds whatever the allocator last left there.
 fn malloc_array_core_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     alloc: ArrayAlloc<'ctx, '_>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     let ArrayAlloc {
         elem,
         count,
@@ -211,7 +215,7 @@ fn malloc_array_core_with<'ctx, 'hir>(
     // null — which is the point: the check exists because the optimiser is
     // right that null is reachable.
     if zero_data {
-        let zero = cg.context.i8_type().const_zero();
+        let zero = cg.types().int(IntBits::B8).const_zero();
         cg.memset_buffer(base, 8, zero, total)?;
     }
     write_array_header(cg, base, count).map(Into::into)
@@ -230,10 +234,10 @@ fn malloc_array_core_with<'ctx, 'hir>(
 /// because no other tier's deallocator pairs with `realloc`.
 fn emit_buffer_realloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    total: IntValue<'ctx>,
+    total: Int<'ctx>,
     align: u32,
-    old_user: PointerValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    old_user: Pointer<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     // The same walk-back the `Free` / `FreeArray` lowerings use — `realloc`
     // releases the old block itself, so it must be handed the exact base
     // `free` would have been, from the one helper that computes it.
@@ -249,27 +253,26 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     // whole fix is to let the null through unoffset. A `select` rather than a
     // branch: both arms are already computed and neither can fault.
     let raw_base = dynamic_array_alloc_base(cg, old_user)?;
-    let ptr_ty_null = cg.opaque_ptr_type();
+    let ptr_ty_null = cg.pointer_type();
     let is_null = cg.ir().ptr_compare(
-        IntPredicate::EQ,
+        IntCmp::Eq,
         old_user,
         ptr_ty_null.const_null(),
         labels::LL_REALLOC_OLD_IS_NULL,
     )?;
-    let old_base = expect_ptr(
-        cg.ir().select(
-            is_null,
-            ptr_ty_null.const_null(),
-            raw_base,
-            labels::LL_REALLOC_OLD_BASE,
-        )?,
-        msg::REALLOC_OLD_BASE_NOT_A_POINTER,
+    let old_base = cg.ir().select(
+        is_null,
+        ptr_ty_null.const_null(),
+        raw_base,
+        labels::LL_REALLOC_OLD_BASE,
     )?;
-    let i64_ty = cg.context.i64_type();
-    let ptr_ty = cg.opaque_ptr_type();
-    let realloc_ty = ptr_ty.fn_type(&[ptr_ty.into(), i64_ty.into()], false);
-    let realloc = cg.declare_runtime_fn(axle_common::abi::symbol::REALLOC, realloc_ty)?;
-    cg.emit_checked_alloc(realloc, &[old_base.into(), total.into()], align, None)
+    let realloc = cg.declare_runtime(symbol::REALLOC)?;
+    cg.emit_checked_alloc(
+        realloc,
+        &CallArgs::new().and(old_base).and(total),
+        align,
+        None,
+    )
 }
 
 /// Allocate the raw `[ header | data ]` buffer for the sema-stamped
@@ -289,22 +292,20 @@ fn emit_buffer_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     strategy: HirAllocStrategy,
     ops: &TierOps,
-    total: IntValue<'ctx>,
+    total: Int<'ctx>,
     align: u32,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+) -> Result<Pointer<'ctx>, CodegenError> {
     match strategy {
         HirAllocStrategy::HugeAlloc => {
-            let i64_ty = cg.context.i64_type();
-            let huge_ty = cg.opaque_ptr_type().fn_type(&[i64_ty.into()], false);
-            let huge = cg.declare_runtime_fn(ops.allocator, huge_ty)?;
+            let huge = cg.declare_runtime(ops.allocator)?;
             // The huge tier is only stamped for a constant total, so the byte
             // count is knowable and worth stating: loads through the buffer can
             // then be hoisted and vectorised.
             cg.emit_checked_alloc(
                 huge,
-                &[total.into()],
+                &CallArgs::new().and(total),
                 align,
-                total.get_zero_extended_constant(),
+                total.zero_extended(),
             )
         }
         HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
@@ -328,30 +329,18 @@ fn emit_buffer_alloc<'ctx, 'hir>(
 /// equal `count` for a fresh `malloc<T>(n)` (no spare capacity today).
 fn write_array_header<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    base: PointerValue<'ctx>,
-    count: inkwell::values::IntValue<'ctx>,
-) -> Result<PointerValue<'ctx>, CodegenError> {
+    base: Pointer<'ctx>,
+    count: Int<'ctx>,
+) -> Result<Pointer<'ctx>, CodegenError> {
     // The forward half of the same coordinate system the header slots below
     // step back through: one width, named once, and the kernel carries the
     // obligation for both directions.
     let user = cg
         .ir()
         .payload_past_header(base, ARRAY_HEADER_SIZE, labels::LL_ARR_HDR_USER_GEP)?;
-    let cap_slot = header_slot(
-        cg,
-        user,
-        ARRAY_HEADER_SIZE,
-        ARRAY_CAP_OFFSET,
-        labels::LL_ARR_HDR_CAP_GEP,
-    )?;
+    let cap_slot = cg.ir().array_cap_field(user, labels::LL_ARR_HDR_CAP_GEP)?;
     cg.ir().store_at(cap_slot, count)?;
-    let len_slot = header_slot(
-        cg,
-        user,
-        ARRAY_HEADER_SIZE,
-        ARRAY_LEN_OFFSET,
-        labels::LL_ARR_HDR_LEN_GEP,
-    )?;
+    let len_slot = cg.ir().array_len_field(user, labels::LL_ARR_HDR_LEN_GEP)?;
     cg.ir().store_at(len_slot, count)?;
     Ok(user)
 }

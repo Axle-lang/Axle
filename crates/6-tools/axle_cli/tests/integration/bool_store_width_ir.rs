@@ -10,8 +10,9 @@
 //!
 //! Neither shows as a wrong answer — the sample exits `0` either way, at `-O1`
 //! and `-O3` — so the emitted IR is the only place the difference is visible.
-use super::support::{emit_ir_raw, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir_raw, workspace_root};
 
 const SAMPLE: &str = "tests/samples/compile_pass/optimize/bool_element_store_is_a_tagged_byte.axle";
 

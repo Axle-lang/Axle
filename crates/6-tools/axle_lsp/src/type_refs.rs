@@ -21,6 +21,8 @@ use axle_hir::{
     HirExprKind, HirField, HirProgram, HirTypeDef, HirVisit, TypeId,
 };
 
+use axle_lexer::Token;
+
 /// Source window re-lexed before a function body to recover the signature's
 /// parameter / return-type annotations (no HIR span names them directly).
 const SIG_WINDOW: usize = 512;
@@ -226,7 +228,7 @@ fn ident_spans(
     };
     toks.iter()
         .filter_map(|t| match &t.token {
-            axle_lexer::Token::Identifier(n) if n == name => Some(Span::with_source(
+            Token::Identifier(n) if n == name => Some(Span::with_source(
                 source,
                 start + t.span.start(),
                 start + t.span.end(),

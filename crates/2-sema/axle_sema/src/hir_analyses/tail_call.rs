@@ -24,6 +24,8 @@
 //! requires matching ABIs and stack-frame discipline the frontend
 //! does not verify, so it is the TCE rewriter's responsibility.
 
+use std::collections::HashSet;
+
 use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStmtKind};
 
 /// Walk every function and populate `program.tail_call_sites`.
@@ -31,7 +33,7 @@ use axle_hir::{HirBlock, HirCallExpr, HirExprKind, HirNodeId, HirProgram, HirStm
 /// accumulate stale ids.
 pub(crate) fn compute(program: &mut HirProgram) {
     program.tail_call_sites.clear();
-    let mut sites: std::collections::HashSet<HirNodeId> = std::collections::HashSet::new();
+    let mut sites: HashSet<HirNodeId> = HashSet::new();
     for f in program.iter_user_functions() {
         scan_block(&f.body, &mut sites);
     }
@@ -42,7 +44,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 /// structured control flow. Doesn't differentiate "this block is at
 /// the function tail"; any return-of-call is still a tail call from
 /// LLVM's point of view because `ret <call>` is the next instruction.
-fn scan_block(block: &HirBlock, out: &mut std::collections::HashSet<HirNodeId>) {
+fn scan_block(block: &HirBlock, out: &mut HashSet<HirNodeId>) {
     for stmt in &block.stmts {
         match &stmt.kind {
             HirStmtKind::Return(Some(expr)) => {
@@ -127,12 +129,13 @@ fn args_are_by_value_scalar(call: &HirCallExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirFunction,
         HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType,
     };
+
+    use super::*;
 
     fn lit(id: u32) -> HirExpr {
         HirExpr::new(

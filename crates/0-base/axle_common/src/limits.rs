@@ -3,6 +3,8 @@
 //! Lives in L1 so sema and codegen can pin the same arbitrary bounds
 //! (e.g. inheritance-chain depth) without duplicating literals.
 
+use crate::IntKind;
+
 /// Depth limit for walking a class `base` chain before bailing on a
 /// cyclic or malformed HIR. 64 is arbitrary-but-generous: no real
 /// inheritance chain reaches it, and a poisoned HIR can't spin
@@ -231,20 +233,32 @@ pub const SHARED_ALLOC_ALIGN: usize = 16;
 // counter and silently corrupt refcounting, so neither side hand-writes an
 // offset.
 
-/// Byte offset from a `Shared<T>` user pointer to its `u32` **strong** count
-/// (the first header field, at header offset 0).
-pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
-/// Byte offset from a `Shared<T>` user pointer to its `u32` **weak** count
-/// (header offset 4).
-pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + 4;
-/// Byte offset from a `Shared<T>` user pointer to its `u64` payload-**size**
-/// field (header offset 8), read on dealloc to rebuild the free `Layout`.
-pub const SHARED_SIZE_OFFSET: i64 = SHARED_STRONG_OFFSET + 8;
+/// The type of both counts. Named here, beside the offsets, because it is the
+/// same fact: the width of the strong field *is* the distance to the weak one,
+/// and a reader that took the two from different places could disagree with
+/// itself. Codegen reads it through the kernel's header accessors, which build
+/// the LLVM type from it rather than spelling one.
+pub const SHARED_COUNT_KIND: IntKind = IntKind::U32;
+/// The type of the payload-size field. See [`SHARED_COUNT_KIND`].
+pub const SHARED_SIZE_KIND: IntKind = IntKind::U64;
 
-// The three fields tile the header exactly: strong(4) + weak(4) + size(8) = 16.
-const _: () = assert!(SHARED_WEAK_OFFSET - SHARED_STRONG_OFFSET == 4);
-const _: () = assert!(SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET == 8);
-const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its **strong** count (the
+/// first header field, at header offset 0).
+pub const SHARED_STRONG_OFFSET: i64 = -(SHARED_HEADER_SIZE as i64);
+/// Byte offset from a `Shared<T>` user pointer to its **weak** count — one
+/// count past the strong one.
+pub const SHARED_WEAK_OFFSET: i64 = SHARED_STRONG_OFFSET + SHARED_COUNT_KIND.width().bytes();
+/// Byte offset from a `Shared<T>` user pointer to its payload-**size** field,
+/// read on dealloc to rebuild the free `Layout`.
+pub const SHARED_SIZE_OFFSET: i64 = SHARED_WEAK_OFFSET + SHARED_COUNT_KIND.width().bytes();
+
+// The three fields tile the header exactly, and the assertion is now over the
+// widths themselves rather than over literals that happen to match them.
+const _: () = assert!(
+    2 * SHARED_COUNT_KIND.width().bytes() + SHARED_SIZE_KIND.width().bytes()
+        == SHARED_HEADER_SIZE as i64
+);
+const _: () = assert!(SHARED_SIZE_OFFSET + SHARED_SIZE_KIND.width().bytes() == 0);
 
 /// The **pre-decrement** strong count that means "the caller just dropped the
 /// last strong reference and now owns the teardown". The one value in the
@@ -262,15 +276,22 @@ const _: () = assert!((SHARED_SIZE_OFFSET + 8) - SHARED_STRONG_OFFSET == SHARED_
 /// cross-crate contract (CONV-007).
 pub const REFCOUNT_LAST_DROP: u32 = 1;
 
-/// Byte offset from the user-visible dynamic-array pointer to its `i64`
+/// The type of both dynamic-array header slots. Named beside the offsets for
+/// [`SHARED_COUNT_KIND`]'s reason: the width of the capacity field *is* the
+/// distance to the length one, so a reader taking the two from different places
+/// could disagree with itself. Codegen reads it through the kernel's
+/// `array_len_field` / `array_cap_field`, which build the LLVM type from it.
+pub const ARRAY_HEADER_KIND: IntKind = IntKind::I64;
+
+/// Byte offset from the user-visible dynamic-array pointer to its
 /// length slot — the count of live elements, read by the dynamic
 /// bounds guard and the `FreeArray` element-cleanup walk.
-pub const ARRAY_LEN_OFFSET: i64 = -8;
+pub const ARRAY_LEN_OFFSET: i64 = -ARRAY_HEADER_KIND.width().bytes();
 
-/// Byte offset from the user-visible dynamic-array pointer to its `i64`
+/// Byte offset from the user-visible dynamic-array pointer to its
 /// capacity slot — the allocated element count, and the start of the
 /// libc allocation that `free` must release.
-pub const ARRAY_CAP_OFFSET: i64 = -16;
+pub const ARRAY_CAP_OFFSET: i64 = ARRAY_LEN_OFFSET - ARRAY_HEADER_KIND.width().bytes();
 
 /// Size in bytes of the length header that precedes every `string`
 /// payload. A `string` value points at byte 0 of the UTF-8 data; the
@@ -281,7 +302,17 @@ pub const ARRAY_CAP_OFFSET: i64 = -16;
 /// without widening the FFI representation (a `string` is still a single
 /// pointer, so the Windows x64 by-value aggregate ABI is never triggered;
 /// see `axle_runtime::marshal`).
-pub const STRING_HEADER_SIZE: u64 = 8;
+pub const STRING_HEADER_SIZE: u64 = STRING_LEN_KIND.width().bytes() as u64;
+
+/// The type of a `string`'s length slot — the whole of its header, so the
+/// width and [`STRING_HEADER_SIZE`] are one fact rather than two that agree.
+/// The high bit is the static-literal tag ([`STRING_STATIC_LEN_TAG`]), which is
+/// why the slot is read and masked rather than taken as a count.
+pub const STRING_LEN_KIND: IntKind = IntKind::I64;
+
+/// Byte offset from a `string` payload pointer to its length slot: the header
+/// is the slot, so the offset is its width back.
+pub const STRING_LEN_OFFSET: i64 = -STRING_LEN_KIND.width().bytes();
 
 /// Bytes a `string` allocation costs beyond its payload — the length header in
 /// front of it plus the trailing NUL behind it. A buffer for a `len`-byte
@@ -487,8 +518,12 @@ const _: () = assert!(ARENA_MARK_CHUNKS_SHIFT + 16 == 64);
 // `i8x16` loads.
 const _: () = assert!(ARRAY_CAP_OFFSET < ARRAY_LEN_OFFSET);
 const _: () = assert!(ARRAY_LEN_OFFSET < 0);
+// The length slot ends exactly at the user pointer, and the two slots tile the
+// header — so a slot reached at one width and sized at another fails here
+// rather than reading across a field boundary at run time.
+const _: () = assert!(ARRAY_LEN_OFFSET + ARRAY_HEADER_KIND.width().bytes() == 0);
+const _: () = assert!(2 * ARRAY_HEADER_KIND.width().bytes() == ARRAY_HEADER_SIZE as i64);
 const _: () = assert!(ARRAY_HEADER_SIZE == (-ARRAY_CAP_OFFSET) as u64);
-const _: () = assert!(ARRAY_LEN_OFFSET - ARRAY_CAP_OFFSET == 8);
 // 16-byte aligned so the returned user pointer keeps `i8x16` alignment.
 #[allow(clippy::manual_is_multiple_of)]
 const _: () = assert!(ARRAY_HEADER_SIZE % 16 == 0);
@@ -497,6 +532,11 @@ const _: () = assert!(ARRAY_HEADER_SIZE % 16 == 0);
 // here so a change to one without the other fails the build.
 const _: () = assert!(SHARED_HEADER_SIZE as u64 == ARRAY_HEADER_SIZE);
 const _: () = assert!(SHARED_ALLOC_ALIGN == SHARED_HEADER_SIZE);
+
+// A `string`'s header is its length slot and nothing else, so the offset, the
+// width and the header size are one number written three ways.
+const _: () = assert!(STRING_LEN_OFFSET + STRING_LEN_KIND.width().bytes() == 0);
+const _: () = assert!(STRING_HEADER_SIZE == (-STRING_LEN_OFFSET) as u64);
 
 // The baseline vector width must be a power of two and at least 64 bits:
 // a power-of-two width ≥ 64 divides evenly into a lane count for every

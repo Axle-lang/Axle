@@ -41,25 +41,28 @@
 //! genuinely non-orderable operand (tuple, array, …) — which no `ArrayList<T>`
 //! element instantiation produces — is rejected with a typed internal error.
 
+use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
+use axle_common::IntBits;
+use axle_hir::{HirExpr, HirType, ScalarSignedness};
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::{FloatCmp, IntCmp, OrderRel, Signedness};
+use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::ir::{Cond, Value};
+
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_codegen_kernel::{expect_float, expect_int, expect_ptr};
-use axle_common::abi::{mod_path, stdlib_symbol, stdlib_text};
-use axle_hir::{HirExpr, HirType, ScalarSignedness};
-use inkwell::types::BasicMetadataTypeEnum;
-use inkwell::values::{BasicValueEnum, IntValue};
-use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
 /// Lower `compare(a, b) : i32` to a three-way ordering in `{-1, 0, +1}`.
 ///
 /// # Errors
 /// Returns a typed [`CodegenError`] on the wrong arity, a non-orderable
-/// operand type, or an inkwell IR failure.
+/// operand type, or an IR-assembly failure.
 pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     // Arity (two operands) is guaranteed by the builtin dispatcher's
     // `Arity::Exact(2)` check before this lowering runs.
     // Peel the ownership wrappers sema attaches to user bindings so the
@@ -106,37 +109,35 @@ pub(super) fn lower_compare<'ctx, 'hir>(
 /// run; a class that wants a meaningful order sorts by a projected key.
 fn three_way_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_ptr(a, "compare user-class operand lowers to a pointer")?;
-    let b = expect_ptr(b, "compare user-class operand lowers to a pointer")?;
-    let i64_ty = cg.context.i64_type();
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let a = downcast::expect_ptr(a, "compare user-class operand lowers to a pointer")?;
+    let b = downcast::expect_ptr(b, "compare user-class operand lowers to a pointer")?;
+    let i64_ty = cg.types().int(IntBits::B64);
     let ai = cg.ir().ptr_to_int(a, i64_ty, labels::LL_NOOP)?;
     let bi = cg.ir().ptr_to_int(b, i64_ty, labels::LL_NOOP)?;
     let a_gt_b = cg
         .ir()
-        .int_compare(IntPredicate::UGT, ai, bi, labels::LL_NOOP)?;
+        .int_compare(IntCmp::unsigned(OrderRel::Gt), ai, bi, labels::LL_NOOP)?;
     let a_lt_b = cg
         .ir()
-        .int_compare(IntPredicate::ULT, ai, bi, labels::LL_NOOP)?;
+        .int_compare(IntCmp::unsigned(OrderRel::Lt), ai, bi, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
 /// Two integer comparisons collapsed to `zext(a>b) - zext(a<b)`.
 fn three_way_int<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
+    a: Value<'ctx>,
+    b: Value<'ctx>,
     signedness: ScalarSignedness,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_int(a, "compare integer operand lowers to an int")?;
-    let b = expect_int(b, "compare integer operand lowers to an int")?;
-    let (gt, lt) = if signedness.is_signed() {
-        (IntPredicate::SGT, IntPredicate::SLT)
-    } else {
-        (IntPredicate::UGT, IntPredicate::ULT)
-    };
+) -> Result<Value<'ctx>, CodegenError> {
+    let a = downcast::expect_int(a, "compare integer operand lowers to an int")?;
+    let b = downcast::expect_int(b, "compare integer operand lowers to an int")?;
+    let of = Signedness::from_signed(signedness.is_signed());
+    let gt = IntCmp::ordered(OrderRel::Gt, of);
+    let lt = IntCmp::ordered(OrderRel::Lt, of);
     let a_gt_b = cg.ir().int_compare(gt, a, b, labels::LL_NOOP)?;
     let a_lt_b = cg.ir().int_compare(lt, a, b, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
@@ -146,31 +147,27 @@ fn three_way_int<'ctx, 'hir>(
 /// doc for the truth table).
 fn three_way_float<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let a = expect_float(a, "compare float operand lowers to a float")?;
-    let b = expect_float(b, "compare float operand lowers to a float")?;
-    let ordered_gt = cg
-        .ir()
-        .float_compare(FloatPredicate::OGT, a, b, labels::LL_NOOP)?;
-    let ordered_lt = cg
-        .ir()
-        .float_compare(FloatPredicate::OLT, a, b, labels::LL_NOOP)?;
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let a = downcast::expect_float(a, "compare float operand lowers to a float")?;
+    let b = downcast::expect_float(b, "compare float operand lowers to a float")?;
+    let ordered_gt = cg.ir().float_compare(FloatCmp::Gt, a, b, labels::LL_NOOP)?;
+    let ordered_lt = cg.ir().float_compare(FloatCmp::Lt, a, b, labels::LL_NOOP)?;
     // `fcmp uno x, x` is true iff x is NaN.
     let a_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, a, a, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, a, a, labels::LL_NOOP)?;
     let b_nan = cg
         .ir()
-        .float_compare(FloatPredicate::UNO, b, b, labels::LL_NOOP)?;
-    let not_a_nan = cg.ir().not(a_nan, labels::LL_NOOP)?;
-    let not_b_nan = cg.ir().not(b_nan, labels::LL_NOOP)?;
+        .float_compare(FloatCmp::IsNan, b, b, labels::LL_NOOP)?;
+    let not_a_nan = cg.ir().cond_not(a_nan, labels::LL_NOOP)?;
+    let not_b_nan = cg.ir().cond_not(b_nan, labels::LL_NOOP)?;
     // a is NaN, b is not → a sorts after b; symmetric for b.
-    let a_nan_only = cg.ir().and(a_nan, not_b_nan, labels::LL_NOOP)?;
-    let b_nan_only = cg.ir().and(b_nan, not_a_nan, labels::LL_NOOP)?;
-    let a_gt_b = cg.ir().or(ordered_gt, a_nan_only, labels::LL_NOOP)?;
-    let a_lt_b = cg.ir().or(ordered_lt, b_nan_only, labels::LL_NOOP)?;
+    let a_nan_only = cg.ir().cond_and(a_nan, not_b_nan, labels::LL_NOOP)?;
+    let b_nan_only = cg.ir().cond_and(b_nan, not_a_nan, labels::LL_NOOP)?;
+    let a_gt_b = cg.ir().cond_or(ordered_gt, a_nan_only, labels::LL_NOOP)?;
+    let a_lt_b = cg.ir().cond_or(ordered_lt, b_nan_only, labels::LL_NOOP)?;
     three_way_from_flags(cg, a_gt_b, a_lt_b)
 }
 
@@ -178,12 +175,19 @@ fn three_way_float<'ctx, 'hir>(
 /// result: `zext(gt) - zext(lt)` ∈ `{-1, 0, +1}`.
 fn three_way_from_flags<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a_gt_b: IntValue<'ctx>,
-    a_lt_b: IntValue<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
-    let i32_ty = cg.context.i32_type();
-    let gt = cg.ir().int_z_extend(a_gt_b, i32_ty, labels::LL_NOOP)?;
-    let lt = cg.ir().int_z_extend(a_lt_b, i32_ty, labels::LL_NOOP)?;
+    a_gt_b: Cond<'ctx>,
+    a_lt_b: Cond<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let i32_ty = cg.types().int(IntBits::B32);
+    // The two truths become numbers here and nowhere else: `(a > b) - (a < b)`
+    // is the three-way result, and widening is what turns a predicate into the
+    // `0` / `1` it contributes.
+    let gt = cg
+        .ir()
+        .int_z_extend(a_gt_b.as_int(), i32_ty, labels::LL_NOOP)?;
+    let lt = cg
+        .ir()
+        .int_z_extend(a_lt_b.as_int(), i32_ty, labels::LL_NOOP)?;
     Ok(cg.ir().int_sub(gt, lt, labels::LL_NOOP)?.into())
 }
 
@@ -195,20 +199,14 @@ fn three_way_from_flags<'ctx, 'hir>(
 /// `cmp_strings`).
 fn call_string_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    a: BasicValueEnum<'ctx>,
-    b: BasicValueEnum<'ctx>,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    a: Value<'ctx>,
+    b: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
     let symbol = stdlib_symbol::mangle(mod_path::TEXT, stdlib_text::STRING_COMPARE);
-    let i32_ty = cg.context.i32_type();
-    let ptr_ty = cg.context.ptr_type(AddressSpace::default());
-    let fn_ty = i32_ty.fn_type(
-        &[
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-            BasicMetadataTypeEnum::PointerType(ptr_ty),
-        ],
-        false,
-    );
-    let func = cg.declare_runtime_fn(&symbol, fn_ty)?;
-    let site = cg.ir().call(func, &[a.into(), b.into()], labels::LL_NOOP)?;
-    cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE.to_string())
+    let i32_ty = cg.types().int(IntBits::B32);
+    let args = CallArgs::new().and(a).and(b);
+    let signature = args.fn_type(i32_ty)?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    cg.call_basic_value(site, msg::COMPARE_STRING_NATIVE_NO_VALUE)
 }

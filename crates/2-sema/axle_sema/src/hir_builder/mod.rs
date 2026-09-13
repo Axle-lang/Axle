@@ -33,12 +33,15 @@ pub mod types;
 pub(crate) mod util;
 pub(crate) mod visibility;
 
+use std::borrow::Cow;
+
+use axle_ast::Program;
+use axle_common::target::TargetFacts;
+use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::{CrateId, HirProgram};
 pub(crate) use ctx::LowerCtx;
 
-use crate::SemanticError;
-use crate::Transform;
-use axle_ast::Program;
-use axle_hir::{CrateId, HirProgram};
+use crate::{SemanticError, Transform};
 use pipeline::{CrateFront, SemaPipeline};
 
 /// One crate of a workspace build, handed to [`build_workspace_with_opts`].
@@ -69,7 +72,7 @@ pub struct AnalyzeOptions<'a> {
     /// Real stdlib metadata emitted by `axle_stdlib`'s build
     /// pipeline, or `None` to use the empty fallback (tests /
     /// early bring-up).
-    pub stdlib_meta: Option<&'a axle_hir::stdlib_metadata::StdlibMetadata>,
+    pub stdlib_meta: Option<&'a StdlibMetadata>,
     /// `true` when compiling a stdlib `.axle` source file.
     /// Suppresses `E0014` for exception types like `IOException`
     /// that are referenced in `throws` clauses but not declared as
@@ -139,7 +142,7 @@ pub struct AnalyzeOptions<'a> {
     /// The host is what every path that never asked wants: a test, the
     /// LSP, a tool reading a file. Read through
     /// [`AnalyzeOptions::target_facts`], never directly.
-    pub target: Option<axle_common::target::TargetFacts>,
+    pub target: Option<TargetFacts>,
 
     /// Optional pass profiler. When `Some`, the orchestrator records
     /// per-pass wall-clock time + process RSS into it (`axle build
@@ -170,10 +173,8 @@ impl<'a> AnalyzeOptions<'a> {
     /// The target with the host fallback applied — the one place `None`
     /// becomes a value, so `@target(…)` and `target::os` cannot read
     /// different facts.
-    pub fn target_facts(&self) -> axle_common::target::TargetFacts {
-        self.target
-            .clone()
-            .unwrap_or_else(axle_common::target::TargetFacts::host)
+    pub fn target_facts(&self) -> TargetFacts {
+        self.target.clone().unwrap_or_else(TargetFacts::host)
     }
 
     /// Standard CLI / codegen path: no stdlib metadata, all checks
@@ -216,7 +217,7 @@ impl<'a> AnalyzeOptions<'a> {
     /// User program compiled against the deserialised
     /// `stdlib_meta.bin`. Production entry point for `axle_cli`
     /// once the real metadata is loaded.
-    pub fn with_stdlib(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+    pub fn with_stdlib(meta: &'a StdlibMetadata) -> Self {
         Self {
             stdlib_meta: Some(meta),
             ..Self::default()
@@ -230,7 +231,7 @@ impl<'a> AnalyzeOptions<'a> {
     /// resolution table so `class IOException extends Exception`
     /// finds `Exception` in `runtime/lang` without the stdlib
     /// having to redeclare it.
-    pub fn for_stdlib_with(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+    pub fn for_stdlib_with(meta: &'a StdlibMetadata) -> Self {
         Self {
             stdlib_meta: Some(meta),
             ..Self::for_stdlib()
@@ -251,7 +252,7 @@ impl<'a> AnalyzeOptions<'a> {
     /// missing-`main` check is off (an in-progress buffer naturally
     /// lacks an entry point). The single source of truth for the LSP
     /// preset — handlers call this instead of chaining the toggles.
-    pub fn for_lsp(meta: &'a axle_hir::stdlib_metadata::StdlibMetadata) -> Self {
+    pub fn for_lsp(meta: &'a StdlibMetadata) -> Self {
         Self::with_stdlib(meta)
             .with_inline_trivial(false)
             .with_require_main(false)
@@ -323,7 +324,7 @@ pub fn build_hir_with_opts(
 fn select_for_target<'a>(
     ast: &'a Program,
     opts: &AnalyzeOptions<'_>,
-) -> (std::borrow::Cow<'a, Program>, Vec<SemanticError>) {
+) -> (Cow<'a, Program>, Vec<SemanticError>) {
     passes::target_filter::apply(ast, &opts.target_facts())
 }
 
@@ -404,8 +405,9 @@ pub fn build_workspace_with_opts(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
+
+    use super::*;
 
     #[test]
     fn build_hir_returns_empty_program_for_empty_ast() {

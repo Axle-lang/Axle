@@ -14,13 +14,14 @@
 //! property's own return type when a call form's callee is not in scope
 //! (the bootstrap harness), never a node of the wrong type.
 
-use crate::hir_builder::bounds::len_source_of;
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::lower_property_call;
 use axle_diagnostics::Span;
 use axle_hir::builtin_properties::PropertyLowering;
 use axle_hir::builtins::id_for as builtin_id;
 use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+
+use crate::hir_builder::bounds::len_source_of;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::dispatch::calls::lower_property_call;
 
 /// `<receiver>.length` — the element count of an indexable, as `i64`.
 ///

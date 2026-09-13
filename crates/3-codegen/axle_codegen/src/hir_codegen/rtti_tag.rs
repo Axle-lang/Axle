@@ -1,4 +1,5 @@
-//! The hidden `__type_id : i32` RTTI slot of a class struct.
+//! The hidden `__type_id` RTTI slot of a class struct, at the width
+//! [`abi::rtti::TAG_KIND`] declares.
 //!
 //! A class's tag placement follows its **dispatch mechanism**, giving
 //! three layout families:
@@ -51,13 +52,16 @@
 //! would have to be kept in step with the first; there is one, and it is the
 //! registry's.
 
+use axle_common::abi;
+use axle_hir::{HirTypeDef, TypeId};
+
+use axle_codegen_kernel::ir::{Addr, Int, Pointer};
+use axle_codegen_kernel::types::{Repr, StructRepr};
+
+use super::read::class;
 use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
-use axle_common::abi;
-use axle_hir::{HirTypeDef, TypeId};
-use inkwell::types::StructType;
-use inkwell::values::PointerValue;
 
 /// Number of hidden header slots a normal class carries before its first
 /// user field — the leading `__type_id` tag. Throwable classes (trailing
@@ -119,7 +123,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // Two independent displacements, composed in the only order that makes
         // sense: sema's packing permutes the *user* fields among themselves,
         // and the header (when there is one) sits in front of all of them.
-        super::read::class::field_slot(self, ty, logical) + self.class_header_slots(ty)
+        class::field_slot(self, ty, logical) + self.class_header_slots(ty)
     }
 
     /// How many slots precede the user fields — one for a normal class's
@@ -143,13 +147,46 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// dispatch) route here.
     pub(in crate::hir_codegen) fn tag_slot_ptr(
         &self,
-        st: StructType<'ctx>,
-        ptr: PointerValue<'ctx>,
+        st: StructRepr<'ctx>,
+        ptr: Pointer<'ctx>,
         ty: TypeId,
-    ) -> Result<PointerValue<'ctx>, CodegenError> {
+    ) -> Result<Addr<'ctx>, CodegenError> {
         Ok(self
             .ir()
             .struct_gep(st, ptr, self.tag_slot_index(ty), labels::LL_RTTI_TAG_PTR)?)
+    }
+
+    /// The `__type_id` slot of a receiver whose concrete class is not known
+    /// statically — a trait-typed value, or one upcast to a base.
+    ///
+    /// No GEP: every such receiver is a header class, so its tag is the leading
+    /// word and its address is the object's own. That the receiver *is* one is
+    /// sema's E0609, which forbids a throwable class from implementing a trait
+    /// — a throwable one keeps its tag trailing, and reading offset 0 on it
+    /// would take the `message` pointer for a tag. The claim is stated here,
+    /// once, instead of at each site that would otherwise spell the width
+    /// beside a raw load.
+    pub(in crate::hir_codegen) fn header_tag_ptr(&self, ptr: Pointer<'ctx>) -> Addr<'ctx> {
+        let holds: Repr<'ctx> = self.ir().int_type_of(abi::rtti::TAG_KIND).into();
+        Addr::assume(ptr, holds)
+    }
+
+    /// `ty`'s runtime tag as an LLVM constant, at the width the slot holds.
+    ///
+    /// The stamp and every reader mint their number here, so a case label and
+    /// the value the allocation wrote cannot differ in either the number or the
+    /// width it is compared at.
+    ///
+    /// # Errors
+    /// Propagates [`Self::rtti_tag_value`]'s.
+    pub(in crate::hir_codegen) fn rtti_tag_const(
+        &self,
+        ty: TypeId,
+    ) -> Result<Int<'ctx>, CodegenError> {
+        let tag = self.rtti_tag_value(ty)?;
+        Ok(self
+            .ir()
+            .const_of_kind(abi::rtti::TAG_KIND, i128::from(tag)))
     }
 
     /// Stamp `ty`'s runtime tag ([`Self::rtti_tag_value`]) into the
@@ -157,8 +194,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// being the most-derived class. A class carrying no slot stamps nothing.
     pub(in crate::hir_codegen) fn stamp_tag(
         &self,
-        st: StructType<'ctx>,
-        ptr: PointerValue<'ctx>,
+        st: StructRepr<'ctx>,
+        ptr: Pointer<'ctx>,
         ty: TypeId,
     ) -> Result<(), CodegenError> {
         // A monomorphic class reserves no tag slot; stamping one would GEP
@@ -168,10 +205,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(());
         }
         let tag_ptr = self.tag_slot_ptr(st, ptr, ty)?;
-        let i32_ty = self.context.i32_type();
-        let tag = self.rtti_tag_value(ty)?;
-        self.ir()
-            .store(tag_ptr, i32_ty.const_int(u64::from(tag), false))?;
+        let tag = self.rtti_tag_const(ty)?;
+        self.ir().store_at(tag_ptr, tag)?;
         Ok(())
     }
 

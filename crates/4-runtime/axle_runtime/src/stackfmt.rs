@@ -18,7 +18,7 @@
 //! The bound is the caller's decision and belongs in a named constant beside
 //! the call, because it is what that caller is willing to put on the stack.
 
-use core::fmt;
+use core::{fmt, str};
 
 /// A `core::fmt::Write` sink over a fixed `N`-byte stack buffer.
 ///
@@ -51,7 +51,7 @@ impl<const N: usize> StackStr<N> {
     /// decode cannot fail. `""` on the impossible branch rather than a panic
     /// (CONV-021/023) — a caller on the throw path has no channel for one.
     pub(crate) fn as_str(&self) -> &str {
-        core::str::from_utf8(self.as_bytes()).unwrap_or("")
+        str::from_utf8(self.as_bytes()).unwrap_or("")
     }
 
     /// Overwrite the tail with `marker` when anything was dropped, so the loss
@@ -116,8 +116,9 @@ impl<const N: usize> fmt::Write for StackStr<N> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use core::fmt::Write as _;
+
+    use super::*;
 
     /// A line that fits is written whole, with no truncation marker.
     #[test]
@@ -195,7 +196,7 @@ mod tests {
         write!(line, "a€€xyz").expect("infallible");
         line.mark_truncated("…");
         assert!(
-            core::str::from_utf8(line.as_bytes()).is_ok(),
+            str::from_utf8(line.as_bytes()).is_ok(),
             "the marked line must still be valid UTF-8"
         );
         assert!(line.as_str().ends_with('…'));

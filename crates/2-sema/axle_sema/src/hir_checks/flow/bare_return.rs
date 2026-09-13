@@ -5,9 +5,10 @@
 //! type is non-Unit. The visitor walks every `return` statement and
 //! flags the ones with no expression.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirStmt, HirStmtKind};
+
+use crate::error::SemanticError;
 
 /// Walk one function body and emit E0009 for every `return;` whose
 /// surrounding function expects a value.
@@ -31,10 +32,13 @@ impl<'a> HirVisit for BareReturnChecker<'a> {
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirNodeId, HirStmt, HirType,
+    };
+
     use super::*;
     use crate::error::ErrorCode;
-    use axle_diagnostics::Span;
-    use axle_hir::{FunctionId, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType};
 
     fn sp() -> Span {
         Span::dummy()
@@ -44,7 +48,7 @@ mod tests {
     /// declared return type here is `i32`.
     fn fun(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],

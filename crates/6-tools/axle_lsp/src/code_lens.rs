@@ -8,11 +8,14 @@
 //! front. Clicking a lens runs VS Code's `editor.action.showReferences`
 //! with the collected locations.
 
+use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
+
+use axle_hir::{naming, FunctionId, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
+
 use crate::conversions::{to_tower_range, uri_for_source};
 use crate::document::Document;
 use crate::references::{collect_reference_spans, declaration_span, RefTarget};
-use axle_hir::{naming, HirFunctionKind, HirProgram, HirTypeDef, MethodId, TypeId};
-use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
+use crate::type_nav;
 
 const KIND_REFS: &str = "refs";
 const KIND_IMPLS: &str = "impls";
@@ -185,7 +188,7 @@ fn reference_target(hir: &HirProgram, fid: u32) -> RefTarget {
             }
         }
     }
-    RefTarget::Function(axle_hir::FunctionId::new(fid))
+    RefTarget::Function(FunctionId::new(fid))
 }
 
 fn implementor_locations(
@@ -194,7 +197,7 @@ fn implementor_locations(
     tid: TypeId,
     fallback: &Url,
 ) -> Vec<Location> {
-    let spans = crate::type_nav::implementors(hir, tid)
+    let spans = type_nav::implementors(hir, tid)
         .into_iter()
         .filter_map(|t| hir.type_def_span(t))
         .collect::<Vec<_>>();

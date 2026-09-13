@@ -24,9 +24,10 @@
 //! cheap re-querying when the caller already has a `Local` read in
 //! hand.
 
+use std::collections::HashMap;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind};
-use std::collections::HashMap;
 
 /// Which `HirExprKind::*Alloc` variants count as origin nodes for
 /// the consuming pass.

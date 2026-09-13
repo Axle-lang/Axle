@@ -5,13 +5,15 @@
 //! body is where the printer recurses. `for` additionally renders its init
 //! statement inline, which is why it reaches back for `write_stmt`.
 
-use crate::pretty::hir_dump::expr::expr_to_str;
-use crate::pretty::hir_dump::stmt::{write_block, write_indent, write_stmt};
-use crate::pretty::hir_dump::DumpDetail;
+use std::fmt::Write;
+
 use axle_hir::{
     HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirProgram, HirWhileStmt,
 };
-use std::fmt::Write;
+
+use crate::pretty::hir_dump::expr::expr_to_str;
+use crate::pretty::hir_dump::stmt::{write_block, write_indent, write_stmt};
+use crate::pretty::hir_dump::DumpDetail;
 
 pub(super) fn write_while(
     out: &mut String,
@@ -100,11 +102,12 @@ fn for_pattern_to_str(p: &HirForPattern) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn prog() -> HirProgram {
         HirProgram::new()

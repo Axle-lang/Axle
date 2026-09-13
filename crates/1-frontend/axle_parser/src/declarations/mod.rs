@@ -23,11 +23,13 @@ pub(crate) mod functions;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
+use axle_ast::{Declaration, DeclarationKind, Visibility};
+
+use axle_lexer::Token;
+
 use crate::error::ParseError;
 use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
 use crate::parser::Parser;
-use axle_ast::{Declaration, DeclarationKind, Visibility};
-use axle_lexer::Token;
 
 impl Parser {
     /// Emit a parse error if `is_async` is set. `message` is one of
@@ -227,9 +229,11 @@ impl Parser {
 
 #[cfg(test)]
 mod visibility_tests {
-    use crate::Parser;
-    use axle_ast::{DeclarationKind, Visibility};
+    use axle_ast::{ClassMember, DeclarationKind, Visibility};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_one(src: &str) -> Result<axle_ast::Declaration, ()> {
         let tokens = tokenize(src).expect("lex");
@@ -275,7 +279,7 @@ mod visibility_tests {
             .members
             .iter()
             .filter_map(|m| match m {
-                axle_ast::ClassMember::Field(f) => Some(f.visibility),
+                ClassMember::Field(f) => Some(f.visibility),
                 _ => None,
             })
             .collect();

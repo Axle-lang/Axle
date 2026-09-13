@@ -14,6 +14,8 @@
 //!   type declarations, non-Range for-of, …). Surface as
 //!   [`crate::error::CodegenError::Unsupported`].
 
+use std::fmt::{Debug, Display};
+
 /// Two `HirLocal`s of one function carry the same `LocalId` — a sema-side
 /// write-once violation, the shape a minter seeded from `locals.len()`
 /// produces over a table with holes. Refused in every build profile: the
@@ -27,29 +29,25 @@ pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> St
     )
 }
 
-/// Index lvalue whose receiver isn't a pointer / array.
-pub fn index_lvalue_non_indexable(other: impl std::fmt::Debug) -> String {
-    format!("Index lvalue over non-indexable type: {:?}", other)
-}
-
 /// Index receiver that isn't a pointer / array at all — shared
 /// by the read and write paths through
 /// [`crate::hir_codegen::mem::compute_index_gep`].
-pub fn index_receiver_not_indexable(other: impl std::fmt::Debug) -> String {
+pub fn index_receiver_not_indexable(other: impl Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
 
-/// A `static_buf_count` overflowed inkwell's `u32` array-type bound when
-/// synthesising the `[N x elem]` GEP source type. Counts above `u32::MAX`
-/// are rejected upstream by sema / limits, so this is an internal
-/// invariant break: a typed error keeps the truncating `as u32` cast (it
-/// would synthesise `[0 x elem]` and corrupt `inbounds`) out of the emitter.
-pub fn array_count_exceeds_llvm_limit(n: u64) -> String {
+/// A slot index could not be discharged against the buffer allocated for it —
+/// an array literal's elements, or a string concat's parts. The two are the
+/// same number by construction — the buffer is allocated for that many slots
+/// and the index runs below it — so a refusal here is an internal invariant
+/// break, not a program the user wrote. It is a typed error rather than an
+/// `unsafe` block with a paragraph, because a paragraph cannot be checked and
+/// this can.
+pub fn literal_slot_not_in_its_own_buffer(index: usize, count: usize) -> String {
     format!(
-        "array element count {} exceeds LLVM's u32 array-type bound — \
-         a static buffer count this large should have been rejected by \
-         sema / limits before codegen",
-        n
+        "slot {index} is not inside the {count}-slot buffer allocated for it — \
+         the index and the count are the same number by construction, so this \
+         is a break in that construction"
     )
 }
 
@@ -94,7 +92,7 @@ pub fn stdlib_class_no_new_ctor(class_name: &str) -> String {
 
 /// `HirCallTarget` variant the codegen doesn't lower yet
 /// (Lambda / Import).
-pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
+pub fn call_target_not_implemented(discrim: impl Debug) -> String {
     format!(
         "hir_codegen: call target not yet implemented: {:?}",
         discrim
@@ -103,32 +101,26 @@ pub fn call_target_not_implemented(discrim: impl std::fmt::Debug) -> String {
 
 /// `StringId` overran the program's interned-string table —
 /// HIR / codegen out-of-sync.
-pub fn string_id_out_of_range(id: impl std::fmt::Display) -> String {
+pub fn string_id_out_of_range(id: impl Display) -> String {
     format!("string id {} out of range", id)
 }
 
 /// String literal contained a NUL the LLVM `CString` wrapper
 /// can't carry.
-pub fn interior_nul_in_string(err: impl std::fmt::Display) -> String {
+pub fn interior_nul_in_string(err: impl Display) -> String {
     format!("interior NUL in string literal: {}", err)
 }
 
-/// LLVM didn't return a parameter at the index the HIR call
-/// arity claimed — codegen / inkwell out-of-sync.
-pub fn param_index_missing(i: impl std::fmt::Display) -> String {
-    format!("param index {} missing on LLVM function", i)
-}
-
 /// `IntLiteral` carries a non-integer `HirType`.
-pub fn int_literal_non_integer_type(ty: impl std::fmt::Debug) -> String {
+pub fn int_literal_non_integer_type(ty: impl Debug) -> String {
     format!("IntLiteral with non-integer HirType: {:?}", ty)
 }
 
 /// The arena finalizer-count query answered no value.
 ///
-/// `axle_arena_finalizers_len` is declared `i64()`, and `declare_runtime_fn`
-/// refuses a divergent signature for a symbol already declared — so a void
-/// answer here means the declaration and the call disagree about the ABI.
+/// `axle_arena_finalizers_len` is catalogued `i64()` and declared from that
+/// row, so a void answer here means the module holds a declaration the
+/// catalogue did not produce.
 pub const ARENA_FINALIZERS_LEN_NO_VALUE: &str =
     "internal: the arena finalizer-count query must answer an i64";
 
@@ -162,14 +154,14 @@ pub const PREFETCH_ELEMENT_IS_UNSIZED: &str =
 
 /// The host cache-size query answered no value.
 ///
-/// `__axle_llc_bytes` is declared `i64()`, and `declare_runtime_fn` refuses a
-/// divergent signature for a symbol already declared — so a void answer here
-/// means the declaration and the call disagree about the ABI.
+/// `__axle_llc_bytes` is declared `i64()` at its one site, and
+/// `declare_shaped_fn` refuses a second, divergent declaration — so a void
+/// answer here means the declaration and the call disagree about the ABI.
 pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
     "internal: the host cache-size query must answer an i64";
 
 /// `FloatLiteral` carries a non-float `HirType`.
-pub fn float_literal_non_float_type(ty: impl std::fmt::Debug) -> String {
+pub fn float_literal_non_float_type(ty: impl Debug) -> String {
     format!("FloatLiteral with non-float HirType: {:?}", ty)
 }
 
@@ -252,17 +244,18 @@ pub const EMIT_BODY_FN_INDEX_OUT_OF_RANGE: &str =
 pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no insertion block)";
 pub const SELF_PARAM_MISSING: &str =
     "super(...) called outside a method/ctor — current_self missing";
-pub const ARGV_PARAM_MISSING: &str = "thunk missing argv parameter";
 pub const EXIT_CODE_NOT_I32: &str =
     "main's exit value reached __axle_exit as a non-i32 — sema types main's \
      effective return as i32";
-pub const FFI_STRING_FREE_NON_PTR: &str =
-    "owned_ffi_strings alloca loaded a non-pointer value — sema flagged a non-String local";
-pub const FLOAT_BITS_NON_F32_F64: &str =
-    "float_bits: Axle's HIR only emits F32 / F64 — an unexpected float type \
-     (f16 / f128 / bfloat) reached codegen, which means a sema invariant broke";
 // "Leaked past sema" markers + `super` / `spawn` lowering preconditions
 // live in the sibling [`super::gate_violations`] module (re-exported).
+
+/// A string literal's bytes are constants by construction and its global is
+/// `{ i64, [N x i8] }`, so both the fold and the payload offset are decided
+/// before a single instruction exists. Either answering `None` means the
+/// literal reached codegen in a shape sema does not produce.
+pub const STRING_LITERAL_NOT_CONSTANT: &str =
+    "a string literal must fold to a constant global with its payload past the length header";
 
 pub const STRING_CONCAT_EMPTY: &str =
     "StringConcat reached codegen with no parts — sema invariant violated \
@@ -284,38 +277,35 @@ pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
     "for-of/for-in over a non-Range iterable — iterator protocol \
      lowering is pending; only `for (x of lo..hi)` is currently supported";
 
-// ── `fill_heap_buffer` invariants — `aggregates::array::fill_heap_buffer`
-//    uses these for the three internal-bug paths (no enclosing
-//    function, detached BB, and the unsized-element case the
-//    `memset` fast path can hit if a future type lands without a
-//    statically-known size). Centralised here so a future rename
-//    of either helper only edits one site.
+/// `guard_split` folds a guard whose condition is the constant `false`. The
+/// join step's status is the return of a runtime call, so its
+/// pending-comparison is never constant — a fold here means the step stopped
+/// being a call.
+pub const JOIN_STEP_GUARD_FOLDED: &str =
+    "internal: the join step's pending guard folded to a constant";
 
-pub const FILL_HEAP_BUFFER_NO_INSERT_BLOCK: &str = "fill_heap_buffer: no insert block";
-pub const FILL_HEAP_BUFFER_DETACHED_BLOCK: &str = "fill_heap_buffer: detached block";
-/// `aggregates::array::concat` — the spread copy loop needs the enclosing
-/// function to append its loop blocks; a detached builder is an invariant
-/// break upstream.
-pub const CONCAT_NO_INSERT_BLOCK: &str = "array_concat: no insert block";
+/// The same fold, for the post-call poll: its condition is a runtime call's
+/// return, so a constant there means the call stopped being one.
+pub const POST_CALL_GUARD_FOLDED: &str =
+    "internal: the post-call exception poll folded to a constant guard";
+
+/// Both `if` engines leave the builder at the merge block, so reaching the seal
+/// with the builder in no block means one of them returned without closing — a
+/// kernel contract breach, not a shape a program can produce.
+pub const IF_MERGE_NOT_POSITIONED: &str =
+    "internal: lower_if reached its merge with the builder in no block";
+
 /// `join_create`'s `{ state, children, count }` frame struct must have a
 /// compile-time size (all three fields are fixed-width scalars) — an
 /// unsized `size_of` here is a struct-layout invariant break upstream.
 pub const JOIN_FRAME_NO_SIZE: &str = "internal: join frame struct has no computable size";
-/// The synthesised join-resume function is minted with exactly one
-/// parameter (its frame pointer); a missing param 0 is a codegen
-/// signature-synthesis invariant break, never a user error.
-pub const JOIN_RESUME_FRAME_PARAM_MISSING: &str =
-    "internal: join-resume function missing its frame pointer parameter";
 pub const FILL_HEAP_BUFFER_UNSIZED_ELEMENT: &str =
     "fill_heap_buffer: unsized element type for memset";
 
 // ── Allocation / runtime-call invariants ─────────────────────────────────
 
 pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
-pub const CALLOC_RETURNED_NO_VALUE: &str = "calloc returned no value";
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
-pub const FPTOSI_SAT_UNKNOWN_FLOAT_WIDTH: &str =
-    "fptosi.sat: source float type is neither f32 nor f64";
 pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
     "malloc_array: element storage type has no static size for the header byte count";
 pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =
@@ -341,15 +331,8 @@ pub const MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC: &str =
 pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
     "malloc_array: the superseded buffer of a stamped realloc is the pointer a T[] place holds, \
      so lowering it must yield a pointer";
-pub const REALLOC_RETURNED_NO_POINTER: &str = "realloc returns the grown block pointer";
-pub const REALLOC_OLD_BASE_NOT_A_POINTER: &str =
-    "emit_buffer_realloc: the old allocation base is a select between two pointers — the null the \
-     C standard turns into a plain malloc, and the header walk-back — so it is a pointer on both \
-     arms";
 pub const ARENA_INLINE_SLOW_VOID: &str =
     "axle_arena_alloc_slow callsite produced no basic value (signature mismatch in slow-path declaration)";
-pub const ARENA_INLINE_NO_INSERT_BLOCK: &str =
-    "emit_arena_alloc called without an active insert block / parent function";
 
 // ── `self` / `super` / class hierarchy invariants ────────────────────────
 
@@ -357,15 +340,6 @@ pub const SELF_OUTSIDE_METHOD: &str =
     "`self` used outside a method (no self parameter in current function)";
 pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
     "HirLValue::Error reached codegen — sema should have stopped compilation";
-/// A binding named as an lvalue that the current function does not declare.
-///
-/// The write needs the type the binding's slot was created at, and only the
-/// declaration holds it. A missing one is a sema↔codegen drift: the id came
-/// from the HIR the same function was lowered from.
-pub const LVALUE_BINDING_HAS_NO_TYPE: &str =
-    "lvalue names a binding the current function does not declare, so the \
-     type its slot holds cannot be read";
-
 pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
     "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
      sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";
@@ -376,8 +350,8 @@ pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
 /// operand after coercion to the result type — sema's `compound`
 /// bitwise gate (mirror of `binary::bit::check`) should have rejected
 /// `f &= g` / `b ^= c` upstream with E0001. Surfacing this as a typed
-/// internal error keeps `apply_bit_op` from panicking inside inkwell's
-/// `into_int_value()` on a `FloatValue`.
+/// internal error keeps `apply_bit_op` from meeting a float where it
+/// narrows its operand to an integer.
 pub const COMPOUND_BIT_NON_INTEGER: &str =
     "compound bitwise op lowered a non-integer operand — sema's bitwise gate \
      should have rejected a float / bool compound bit";
@@ -387,7 +361,7 @@ pub const COMPOUND_BIT_NON_INTEGER: &str =
 /// coercion. The `Vec` result type is routed to `arith_vector` before
 /// this point, so a non-integer here means an unexpected LLVM shape;
 /// surfacing it as a typed internal error keeps `apply_arith_op` from
-/// panicking inside inkwell's `into_int_value()`.
+/// meeting one where it narrows its operand to an integer.
 pub const COMPOUND_ARITH_NON_INTEGER: &str =
     "compound arithmetic op lowered a non-integer operand on the integer path";
 
@@ -416,6 +390,7 @@ pub const AWAIT_HANDLE_NOT_INT: &str =
      concurrency handles are i64 by ABI contract; sema ↔ codegen type drift";
 pub const AWAIT_COMPOSITE_NO_SIZEOF: &str = "await composite result has no computable size_of";
 pub const SPAWN_ARGS_NO_SIZE: &str = "spawn args struct has no computable size";
+pub const CORO_FRAME_NO_SIZE: &str = "coroutine frame struct has no computable size";
 pub const SPAWN_RETURN_NO_SIZEOF: &str = "spawn return composite has no computable size_of";
 /// The spawn thunk's composite box path found `result == None` — the
 /// target returned void, yet the HIR result type is composite. Distinct
@@ -427,15 +402,6 @@ pub const SPAWN_COMPOSITE_RESULT_NONE: &str =
     "spawn thunk: composite result is None on the box path — target returned \
      void but the HIR type is composite; sema's async return-type gate (E0729) \
      should prevent this";
-/// Builder had no active insert block after emitting the composite-box
-/// or composite-throw basic block inside a spawn thunk. Indicates an
-/// LLVM IR builder state violation — should never occur in practice.
-pub const THUNK_COMPOSITE_NO_INSERT_BLOCK: &str =
-    "spawn thunk: builder has no active insert block after composite-result branch";
-
-pub const DROP_ENUM_NO_BLOCK: &str =
-    "internal: DropEnumPayload emitted with no current basic block — the \
-     drop-insertion pass placed the cleanup outside a function body";
 
 // ── Control-flow invariants ──────────────────────────────────────────────
 
@@ -459,10 +425,6 @@ pub const RANGE_STRUCT_LOAD_FAILED: &str = "Range struct load failed";
 pub const DO_WHILE_NO_CONDITION: &str = "do-while requires a condition expression";
 pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static size";
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
-pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
-    "memset/memcpy idiom: receiver did not lower to a pointer";
-pub const ARRAY_FILL_VALUE_NOT_REPLICABLE: &str =
-    "ArrayFill: value is not byte-replicable for elem_ty — sema's transforms::array_idioms must guarantee this";
 pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
     "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const ARRAY_MOVE_NON_POINTER_RECEIVER: &str =
@@ -510,7 +472,7 @@ pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
 /// Panic message emitted at runtime when a `match` falls through every
 /// arm — sema's exhaustiveness check is queued, so this surfaces a
 /// real diagnostic instead of LLVM `unreachable` (which is `ud2` at
-/// -O0 and `undef` at -O1+).
+/// -O0 and `undef` at -O2+).
 pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
 
 /// Runtime panic message for the trait-dispatch `switch` default arm.
@@ -532,21 +494,18 @@ pub const CMP_POINTERS_ORDERED_UNSUPPORTED: &str =
     "ordered comparison on pointers reached codegen — sema's \
      `is_ordered` should reject this";
 
-/// `RefcountInc` / `RefcountDec` lowered with a non-pointer SSA
-/// value. The HIR contract guarantees a pointer-typed operand;
-/// anything else is a sema/HIR drift.
-pub const REFCOUNT_OP_NOT_POINTER: &str = "refcount inc/dec lowered with a non-pointer operand \
-     (sema invariant violated)";
-
 /// Generic "expected a pointer value at this codegen site, got
 /// something else" diagnostic. `site` names the call site (e.g.
 /// `"refcount_dec"`, `"free"`, `"ffi_string_free"`) ; `ty` is the
 /// actual LLVM type. The HIR invariant for every site that calls
 /// `expect_pointer` is "the operand lowers to a pointer" ; reaching
 /// this branch always points at a sema/HIR drift.
-pub fn expected_pointer_at(site: &'static str, ty: impl std::fmt::Debug) -> String {
+///
+/// `ty` is rendered as the IR spells it (`i64`, `ptr`), not as the back end's
+/// own struct: the reader is about to go and look at the module.
+pub fn expected_pointer_at(site: &'static str, ty: impl Display) -> String {
     format!(
-        "{site}: expected a pointer SSA value, got {ty:?} \
+        "{site}: expected a pointer SSA value, got {ty} \
          — sema invariant violated"
     )
 }
@@ -564,35 +523,18 @@ pub fn stack_dtor_no_destructor(class: axle_hir::TypeId) -> String {
     )
 }
 
-/// `axle_refcount_decrement` returned `Void` to the RuntimeCall
-/// builder, but its ABI declares an `i32` strong-count signal.
-pub const REFCOUNT_DEC_VOID_RETURN: &str =
-    "axle_refcount_decrement returned void; expected i32 strong-count signal";
-
-/// The codegen builder lost its insert block before emitting the
-/// refcount-drop branch.
-pub const REFCOUNT_DEC_NO_INSERT_BLOCK: &str =
-    "refcount_dec emitted with no active LLVM insert block";
-
-/// `widen_value_to_i64` (spawn thunk return widening) caught a
-/// `(value, fut_ty)` pair that doesn't match any of the explicitly
-/// enumerated cases.
-pub fn spawn_widen_value_unmatched(
-    value_kind: impl std::fmt::Debug,
-    fut_ty: impl std::fmt::Debug,
-) -> String {
+/// `widen_value_to_i64` (spawn thunk return widening) was handed a result type
+/// the uniform `i64` slot carries no encoding for.
+///
+/// The type is the whole of it: the encoding is a projection of `HirType` alone
+/// (`concurrency::abi64_map`), so the lowered value's own shape plays no part in
+/// the refusal and naming it would name the same thing at every site.
+pub fn spawn_widen_value_unmatched(fut_ty: impl Debug) -> String {
     format!(
-        "spawn thunk: widen_value_to_i64 caught an unhandled \
-         (value kind, future type) pair: ({:?}, {:?})",
-        value_kind, fut_ty
+        "spawn thunk: widen_value_to_i64 has no i64 encoding for the result \
+         type {:?}",
+        fut_ty
     )
-}
-
-/// `struct pattern: field index N out of range` — the lowered
-/// pattern referenced a field index past the receiver class's
-/// declared layout. Indicates a sema/codegen drift.
-pub fn struct_pattern_field_idx_oor(idx: u32) -> String {
-    format!("struct pattern: field index {} out of range", idx)
 }
 
 // ── RTTI invariants — `hir_codegen::rtti` ────────────────────────────────
@@ -603,7 +545,7 @@ pub const IS_CHECK_NON_CLASS_TYPEDEF: &str =
 /// `is-check receiver isn't a class type: <ty>` — sema accepted a
 /// non-class scrutinee for `x is T`. Should be caught by
 /// `type_ops::type_check` before reaching codegen.
-pub fn is_check_receiver_not_class(ty: impl std::fmt::Debug) -> String {
+pub fn is_check_receiver_not_class(ty: impl Debug) -> String {
     format!("is-check receiver isn't a class type: {:?}", ty)
 }
 
@@ -640,7 +582,7 @@ pub fn direct_local_no_initialiser(name: &str) -> String {
 }
 
 /// SIMD vector type whose element type is not a numeric scalar.
-pub fn vec_non_scalar_elem(elem: impl std::fmt::Debug) -> String {
+pub fn vec_non_scalar_elem(elem: impl Debug) -> String {
     format!(
         "HirType::Vec elem must be a numeric scalar (i8..i64 / f32 / f64), got {:?}",
         elem
@@ -671,32 +613,18 @@ pub fn ir_shape_violation_detailed(what: &str, detail: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::TypeId;
 
-    /// [`index_lvalue_non_indexable`] (the write/lvalue path) and
-    /// [`index_receiver_not_indexable`] (the shared read+write receiver
-    /// resolver) diagnose two different call sites over the same
-    /// underlying shape (`Debug` of the offending type) — they must not
-    /// collapse to identical wording, or a bug report can't tell which
-    /// path actually failed.
+    use super::*;
+
+    /// The receiver refusal names the shape it was handed, so a report says
+    /// which type the read or the write path could not address.
     #[test]
-    fn test_index_lvalue_and_receiver_messages_are_distinct() {
-        let lvalue_msg = index_lvalue_non_indexable("I32");
-        let receiver_msg = index_receiver_not_indexable("I32");
-        assert_ne!(lvalue_msg, receiver_msg);
-        assert_eq!(lvalue_msg, "Index lvalue over non-indexable type: \"I32\"");
+    fn test_index_receiver_not_indexable_embeds_the_type() {
         assert_eq!(
-            receiver_msg,
+            index_receiver_not_indexable("I32"),
             "Index receiver is not a pointer or array: \"I32\""
         );
-    }
-
-    #[test]
-    fn test_array_count_exceeds_llvm_limit_embeds_count() {
-        let msg = array_count_exceeds_llvm_limit(5_000_000_000);
-        assert!(msg.contains("5000000000"));
-        assert!(msg.starts_with("array element count 5000000000 exceeds"));
     }
 
     #[test]
@@ -736,14 +664,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_param_index_missing_embeds_index() {
-        assert_eq!(
-            param_index_missing(2),
-            "param index 2 missing on LLVM function"
-        );
-    }
-
     /// [`int_literal_non_integer_type`] / [`float_literal_non_float_type`]
     /// are structurally identical factories one letter apart
     /// (`int`/`float`, `integer`/`float`) — the textbook copy-paste
@@ -760,8 +680,8 @@ mod tests {
     #[test]
     fn test_expected_pointer_at_orders_site_then_type() {
         assert_eq!(
-            expected_pointer_at("refcount_dec", "IntType"),
-            "refcount_dec: expected a pointer SSA value, got \"IntType\" \
+            expected_pointer_at("refcount_dec", "i64"),
+            "refcount_dec: expected a pointer SSA value, got i64 \
          — sema invariant violated"
         );
     }
@@ -773,8 +693,8 @@ mod tests {
     #[test]
     fn test_expected_pointer_at_distinguishes_call_sites() {
         assert_ne!(
-            expected_pointer_at("free", "IntType"),
-            expected_pointer_at("refcount_dec", "IntType")
+            expected_pointer_at("free", "i64"),
+            expected_pointer_at("refcount_dec", "i64")
         );
     }
 
@@ -786,17 +706,9 @@ mod tests {
     }
 
     #[test]
-    fn test_spawn_widen_value_unmatched_orders_value_then_future_type() {
-        let msg = spawn_widen_value_unmatched("IntValue", "Task");
-        assert!(msg.contains("(\"IntValue\", \"Task\")"));
-    }
-
-    #[test]
-    fn test_struct_pattern_field_idx_oor_embeds_index() {
-        assert_eq!(
-            struct_pattern_field_idx_oor(4),
-            "struct pattern: field index 4 out of range"
-        );
+    fn test_spawn_widen_value_unmatched_embeds_the_result_type() {
+        let msg = spawn_widen_value_unmatched("Task");
+        assert!(msg.contains("\"Task\""));
     }
 
     #[test]
@@ -844,7 +756,7 @@ mod tests {
             BREAK_OUTSIDE_LOOP,
             CONTINUE_OUTSIDE_LOOP,
             MALLOC_RETURNED_NO_VALUE,
-            CALLOC_RETURNED_NO_VALUE,
+            FPTOSI_SAT_NO_VALUE,
         ];
         for i in 0..consts.len() {
             for j in (i + 1)..consts.len() {

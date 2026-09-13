@@ -29,12 +29,13 @@
 //! evaluate one initialiser twice per construction and undo whatever the base
 //! constructor decided. [`FieldLayoutEntry::declared_by`] is the filter.
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_ast::declaration::{ClassDecl, ClassMember, ConstructorDecl};
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_common::NodeId;
 use axle_hir::TypeId;
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// `true` when `decl` needs a constructor that its author did not write: it
 /// declares a field with an initialiser and no constructor to run it.

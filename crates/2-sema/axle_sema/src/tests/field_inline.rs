@@ -11,8 +11,10 @@
 //! dangling pointer, so each refusal below is a shape that *looks* inlinable
 //! and is not, sitting next to the one that is.
 
+use axle_hir::{HirProgram, HirTypeDef, TypeId};
+
 use super::analyze_code;
-use axle_hir::{HirProgram, TypeId};
+use crate::hir_analyses::field_inline;
 
 /// The class named `name`, or a panic listing what the program does hold.
 fn class_id(program: &HirProgram, name: &str) -> TypeId {
@@ -20,7 +22,7 @@ fn class_id(program: &HirProgram, name: &str) -> TypeId {
         .types
         .iter()
         .find(|(_, def)| match def {
-            axle_hir::HirTypeDef::Class { name: n, .. } => n == name,
+            HirTypeDef::Class { name: n, .. } => n == name,
             _ => false,
         })
         .map(|(id, _)| *id)
@@ -31,7 +33,7 @@ fn class_id(program: &HirProgram, name: &str) -> TypeId {
 fn inlined(source: &str, name: &str, index: u32) -> bool {
     let program = analyze_code(source).expect("the fixture compiles");
     let id = class_id(&program, name);
-    crate::hir_analyses::field_inline::is_inlined(&program, id, index)
+    field_inline::is_inlined(&program, id, index)
 }
 
 /// A child built in the parent's own constructor and only ever reached through
@@ -342,8 +344,6 @@ fn use_it() : i64 {
     // reaches the analysis, the cycle is refused rather than inlined.
     if let Ok(program) = analyze_code(CYCLE) {
         let id = class_id(&program, "Node");
-        assert!(!crate::hir_analyses::field_inline::is_inlined(
-            &program, id, 0
-        ));
+        assert!(!field_inline::is_inlined(&program, id, 0));
     }
 }

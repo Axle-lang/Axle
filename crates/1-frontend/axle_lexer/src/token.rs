@@ -1,5 +1,7 @@
 use logos::Logos;
 
+use crate::literals;
+
 /// All token types for the Axle language.
 /// Covers 80+ keywords, operators, literals, and punctuation.
 #[derive(Logos, Debug, Clone, PartialEq)]
@@ -340,10 +342,7 @@ pub enum Token {
     #[regex(r"[0-9][0-9_]*", crate::literals::parse_int_dec)]
     IntLiteral(i128),
 
-    #[regex(
-        r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?",
-        crate::literals::parse_float
-    )]
+    #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", literals::parse_float)]
     FloatLiteral(f64),
 
     // Two delimiters lex to the same `StringLiteral`: the classic

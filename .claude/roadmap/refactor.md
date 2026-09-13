@@ -127,10 +127,51 @@ quatre endroits où la même décision est prise plusieurs fois.
   split by `materialize_temps` into nested 2-part concats, so it still pays the
   prefix recopy. Closing it is a sema-side flattening of the `+`-chain into one
   flat `StringConcat`.
-- `inkwell::types::BasicTypeEnum::ScalableVectorType` match arms
-  — silent dependency on ARM SVE LLVM types. Wait for inkwell to
-  gate behind a feature, or add an
-  `unimplemented_unreachable_branch!` macro.
+- `BasicTypeEnum::ScalableVectorType` / `BasicValueEnum::ScalableVectorValue`
+  match arms — a silent dependency on ARM SVE LLVM types. They live in
+  `axle_codegen_kernel/src/builder/{consts,downcast,call_args}.rs`, the only
+  crate that still names inkwell's enums; `axle_codegen` cannot reach them.
+  Repro: `grep -rn ScalableVector crates/3-codegen/axle_codegen_kernel/src`
+  — every arm is a `None` / `Err(shape)` the kernel must spell because the
+  enum is exhaustive. Wait for inkwell to gate the variants behind a feature,
+  or add an `unimplemented_unreachable_branch!` macro.
+- **Nineteen `error::msg::*` factories in `axle_codegen` have no caller.**
+  `ARRAY_FILL_VALUE_NOT_REPLICABLE`, `CALLOC_RETURNED_NO_VALUE`,
+  `FFI_STRING_FREE_NON_PTR`, `LVALUE_BINDING_HAS_NO_TYPE`,
+  `REALLOC_RETURNED_NO_POINTER`, `REFCOUNT_DEC_VOID_RETURN`,
+  `REFCOUNT_OP_NOT_POINTER`, `arith_coerce_non_numeric_for_float`,
+  `builtin_name_unregistered`, `free_operand_not_pointer`,
+  `index_lvalue_non_indexable`, `no_system_signature`,
+  `sort_key_unsupported_ty`, `spawn_return_type_unsupported`,
+  `struct_pattern_field_idx_oor`, `system_fn_returned_void` and their
+  siblings. `pub` items in `error::msg`, so `dead_code` never reports them.
+  Repro: for each `pub const` / `pub fn` in `src/error/msg/*.rs`, grep
+  `msg::<name>` over `src/` and `tests/` — a zero count is a message no
+  program can ever read. Several are only kept alive by the `assert_ne!`
+  tests that compare two sibling factories, which is a pair of dead
+  factories checking each other. Deleting one means deleting its test; the
+  guard against re-introduction is that same grep, run as a gate.
+- **`byte_gep` is still the raw `unsafe` door while every element GEP carries
+  a proof.** `element_addr` takes an `IndexProof`, so no spelling reaches
+  `inbounds` on an element without evidence. A byte-granular step has no such
+  door: six sites open `unsafe { cg.ir().byte_gep(...) }` —
+  `alloc/arena_alloc.rs`, `builtins/strings.rs` (×2),
+  `builtins/string_clone.rs` (×2), `loops/idiom.rs`. Each carries a concrete
+  `// SAFETY:`, so no rule is broken; what is missing is the mechanism that
+  makes the claim checkable instead of written. Repro:
+  `grep -rn "unsafe {" crates/3-codegen/axle_codegen/src` — every hit is a
+  `byte_gep` (plus the env-var sets in `binary/lib_lookup.rs`'s tests).
+  Closing it means extending the kernel's `bounds` to a byte offset, which is
+  a design change and not a cleanup. The guard once it exists: the same lint
+  shape as `raw-cond-br-outside-region`, over `byte_gep`.
+- **`LocalSlot::read` is dead behind an `#[allow(dead_code)]`.**
+  `hir_codegen/slot.rs`, with a doc that says so: "Today's only call site is
+  `expr::load_local`, which prefers to inline the match". It does not call it
+  either. Repro: `grep -rn "\.read(" crates/3-codegen/axle_codegen/src` —
+  the five hits are all `ParamSlot::read`, one of them a test. Kept "for
+  symmetry with `ParamSlot::read`", which is the shape CLAUDE.md §6 names: no
+  dead code kept in case. Either delete it, or give `expr::load_local` a
+  reason to route through it.
 - 32-bit hosts unsupported. The `u64` cache keys mitigate the
   immediate issue; full 32-bit support needs a target sweep.
 - Spawn ctor thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)
@@ -294,37 +335,6 @@ fait n'est-il pas un champ sur le nœud ? La réponse est parfois bonne (codegen
 besoin d'une recherche à l'échelle du programme, `call_site_unwind_cleanups`),
 parfois non. Les dix ne se traitent pas ensemble.
 
-## §33.1. La vérification avant émission d'objet est une convention, pas un gate 🟡
-
-`CONVENTIONS.md` §11 décrit longuement une règle — « LLVM's backend is invoked
-in exactly one place, `axle_codegen_kernel::emit::verify_and_write`, which
-verifies the module before writing it » — et nomme le gate
-`check_object_emit_is_confined.sh` qui la tiendrait.
-
-**Ni le gate ni la fonction n'existent.** `tools/watchdogs/` n'a pas ce script,
-et `verify_and_write` ne se trouve nulle part dans `crates/`.
-
-La propriété, elle, tient — mais par convention et à deux endroits :
-`compiler/pipeline.rs:404 verify_module`, appelé par `prepare_user_module` avant
-les passes LLVM, et une seconde vérification au point d'émission
-`binary/object.rs:239`. Il reste **deux** sites `write_to_file`
-(`object.rs:115` et `:247`), et seul le second vérifie lui-même ; le premier
-hérite de la vérification faite *avant* les passes.
-
-Fermer ça veut dire converger les deux sites sur un seul, puis écrire le gate
-sur l'appel (`write_to_file` n'apparaît qu'à un endroit) plutôt que sur la
-vérification — un chemin qui a atteint inkwell tout seul est exactement celui
-qui n'a pas de ligne `verify` à trouver.
-
-**Et le second fait explique le premier.** `axle_doccheck` valide `check_*.sh`
-comme un espace de noms fermé, mais ses racines sont `.claude/docs` et `docs`
-(`axle_doccheck/src/lib.rs:57`). `CONVENTIONS.md` — le fichier qui *est* la
-liste autoritative des watchdogs — n'est scanné par rien. Un nom de gate
-inventé y survit indéfiniment, et c'est le seul endroit du dépôt où ça compte.
-Étendre les racines à `.claude/rules` est un changement d'une ligne ; ce qu'il
-coûte est le bruit que les autres fichiers de ce dossier apporteraient, à
-mesurer avant de le poser.
-
 ## §35. Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois 🟢
 
 `axle_hir_facts::ownership::retention::OwnershipFacts::build` parcourt tout le
@@ -379,3 +389,55 @@ survit entre deux rangs de la table, là où chaque passe prend aujourd'hui
 
 **Risque.** Réécriture d'une passe mémoire. Branche à soi, `--alloc-stats` sur
 tout le corpus des deux côtés.
+
+---
+
+## §80. Un type LLVM est minté au site de lowering, pas demandé au mapper 🟡
+
+`hir_codegen/types.rs::HirTypeMapper` est la porte `HirType` → `BasicTypeEnum`
+— elle porte le cache des layouts nommés, les classes-handle (`i32` de
+registre), les `T | null` tagués, les traits sans layout propre. Elle n'est pas
+la seule à produire des types LLVM.
+
+Comptés sur `axle_codegen/src` :
+
+| forme | sites |
+|---|---|
+| `context.iN_type()` / `bool_type()` / `ptr_type()` | 269 |
+| `.fn_type(…)` — une signature construite sur place | 125 |
+| `.struct_type(…)` | 12 |
+
+**Ce n'est pas une violation de CONV-001**, et il faut le dire pour que
+l'entrée ne soit pas relue comme telle : CONV-001 admet explicitement qu'un
+`&HirType` est une donnée que codegen lit pour choisir ses types LLVM. Le coût
+est ailleurs — une signature assemblée à la main peut nommer une largeur et en
+construire une autre, ce qui n'est signalé qu'au `module.verify()`, loin du
+site. `builtins/bits.rs` a livré exactement cette forme.
+
+**Ce qui est désormais tenu** : les en-têtes d'objet runtime, et les 38 symboles
+que `abi::runtime_fn` catalogue. Un en-tête de tableau, de chaîne ou de
+`Shared<T>` se lit par une porte du kernel qui prend son offset *et* sa largeur
+au même bloc de `axle_common::limits`, donc aucun site ne peut plus atteindre la
+bonne fente à la mauvaise largeur. Le tag `__type_id` suit la même règle par des
+portes côté codegen (`rtti_tag`), le kernel ne pouvant pas décider quelle fente
+le porte sans nommer une famille de classes — ce que R-09 lui refuse.
+`declare_runtime` construit la signature depuis la ligne du tableau au lieu de
+la recevoir du site. Le garde entre sites qui existait déjà ne voyait pas ce
+cas-là : il compare une déclaration à ce que le *premier* site avait demandé,
+donc tous les sites d'accord entre eux et tous en désaccord avec le runtime
+passaient. Reste ouvert ce que le tableau ne couvre pas — les intrinsèques LLVM
+et les symboles SIMD par forme, qui n'ont pas de ligne et n'en veulent pas.
+
+**Ce qui le bloque** : rien de conceptuel, mais le périmètre n'est pas un seul
+geste. Les 269 `iN_type()` ne sont pas tous la même chose — certains sont la
+traduction d'un `HirType` (à faire passer par le mapper), d'autres sont la
+largeur *de l'ABI runtime* (`i64` de slot, `i32` de compteur de refcount, `i1`
+de prédicat), qui ne vient d'aucun `HirType` et n'a rien à faire dans le mapper.
+Trier les deux est le travail ; poser une porte avant de l'avoir fait
+déplacerait simplement le problème.
+
+**Et la question à ne pas confondre avec celle-là** : faire parler le kernel en
+`HirType` est refusé par R-09, et pas pour la forme. `axle_codegen_kernel` vaut
+ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
+s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
+HIR, et un bug du φ se cacherait derrière un bug de la politique sema.

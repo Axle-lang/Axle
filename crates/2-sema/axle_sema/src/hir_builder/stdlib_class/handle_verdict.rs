@@ -16,9 +16,10 @@
 
 use std::collections::HashMap;
 
-use crate::hir_builder::ctx::LowerCtx;
 use axle_hir::naming::qualified_method_key;
 use axle_hir::stdlib_metadata::HirClassExport;
+
+use crate::hir_builder::ctx::LowerCtx;
 
 /// What a stdlib class's instances are.
 ///

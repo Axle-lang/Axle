@@ -61,11 +61,14 @@
 //! program: the answer is read once, by the pass that asked, and a fact that
 //! never outlives its reader cannot go stale between the two.
 
+use std::collections::{HashMap, HashSet};
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
 };
-use std::collections::{HashMap, HashSet};
+
+use axle_sema_kernel::dataflow;
 
 /// Every function in `program` proven slot-preserving.
 pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
@@ -94,9 +97,7 @@ pub(super) fn compute(program: &HirProgram) -> HashSet<FunctionId> {
         }
     }
 
-    let disturbs = axle_sema_kernel::dataflow::propagate(seeds, |g| {
-        callers.get(&g).cloned().unwrap_or_default()
-    });
+    let disturbs = dataflow::propagate(seeds, |g| callers.get(&g).cloned().unwrap_or_default());
 
     program
         .functions
@@ -347,11 +348,13 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirAssignExpr, HirBlock, HirCallExpr, HirFunction, HirNodeId, HirType, ParamId, TypeId,
+        ArithOp, BuiltinId, CastKind, CompoundOp, HirAssignExpr, HirBlock, HirCallExpr,
+        HirFunction, HirNodeId, HirType, IncDecOp, LocalId, ParamId, StringId, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -594,7 +597,7 @@ mod tests {
     /// A whole local is not the container's storage.
     #[test]
     fn test_slot_preserving_a_write_to_a_local_preserves() {
-        assert!(write_preserves(HirLValue::Local(axle_hir::LocalId::new(0))));
+        assert!(write_preserves(HirLValue::Local(LocalId::new(0))));
     }
 
     /// Nor is a parameter.
@@ -699,7 +702,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_compound_write_to_a_field_disturbs() {
         let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
-            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(self_expr(), 0),
             value: Box::new(int(1)),
         }));
@@ -713,7 +716,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_compound_write_under_an_index_preserves() {
         let e = ex(HirExprKind::Compound(axle_hir::HirCompoundExpr {
-            op: axle_hir::CompoundOp::Arith(axle_hir::ArithOp::Add),
+            op: CompoundOp::Arith(ArithOp::Add),
             target: field_lv(index_of(arr(), int(0)), 1),
             value: Box::new(int(1)),
         }));
@@ -728,7 +731,7 @@ mod tests {
     fn test_slot_preserving_an_incdec_on_a_field_disturbs() {
         let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
             target: field_lv(self_expr(), 0),
-            op: axle_hir::IncDecOp::PostInc,
+            op: IncDecOp::PostInc,
         }));
         assert!(!stmt_preserves(HirStmt::new(
             HirStmtKind::Expression(e),
@@ -741,7 +744,7 @@ mod tests {
     fn test_slot_preserving_an_incdec_under_an_index_preserves() {
         let e = ex(HirExprKind::IncDec(axle_hir::HirIncDecExpr {
             target: field_lv(index_of(arr(), int(0)), 1),
-            op: axle_hir::IncDecOp::PreDec,
+            op: IncDecOp::PreDec,
         }));
         assert!(stmt_preserves(HirStmt::new(
             HirStmtKind::Expression(e),
@@ -866,7 +869,7 @@ mod tests {
             HirExprKind::CharLiteral('a'),
             HirExprKind::NullLiteral,
             HirExprKind::SelfExpr,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
             HirExprKind::Param(ParamId::new(0)),
         ] {
             assert!(expr_preserves(kind.clone()), "{kind:?} must preserve");
@@ -890,7 +893,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_arithmetic_preserves() {
         let a = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(int(1)),
             rhs: Box::new(int(2)),
             unified_ty: HirType::I64,
@@ -906,7 +909,7 @@ mod tests {
         let c = ex(HirExprKind::Cast(axle_hir::HirCastExpr {
             expr: Box::new(int(1)),
             to: HirType::I32,
-            kind: axle_hir::CastKind::IntTruncation,
+            kind: CastKind::IntTruncation,
             narrowing_fit: Default::default(),
             signedness: Default::default(),
         }));
@@ -922,9 +925,9 @@ mod tests {
     /// A string literal materialises a buffer.
     #[test]
     fn test_slot_preserving_a_string_literal_disturbs() {
-        assert!(!expr_preserves(HirExprKind::StringLiteral(
-            axle_hir::StringId::new(0)
-        )));
+        assert!(!expr_preserves(HirExprKind::StringLiteral(StringId::new(
+            0
+        ))));
     }
 
     /// A concat allocates, and an allocation can rehash a container reached
@@ -952,7 +955,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_an_allocation_nested_in_a_read_is_reached() {
         let nested = ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(int(1)),
             rhs: Box::new(ex(HirExprKind::StringConcat {
                 parts: vec![int(0)],
@@ -982,7 +985,7 @@ mod tests {
     #[test]
     fn test_slot_preserving_a_builtin_call_preserves() {
         assert!(stmt_preserves(call_to(HirCallTarget::Builtin(
-            axle_hir::BuiltinId::new(0)
+            BuiltinId::new(0)
         ))));
     }
 

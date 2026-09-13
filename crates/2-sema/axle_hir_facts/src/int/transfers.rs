@@ -44,6 +44,7 @@
 //!   elide a guard the value needs.
 
 use axle_hir::{ArithOp, BitOp, HirBitBinary};
+
 use axle_sema_kernel::interval::Interval;
 
 use crate::int::ty_range::fit_or_top;
@@ -105,9 +106,10 @@ pub fn bit_binary(
 
 #[cfg(test)]
 mod unsigned_tests {
+    use axle_hir::HirType;
+
     use super::*;
     use crate::int::ty_range::int_type_range;
-    use axle_hir::HirType;
 
     /// **The unsigned transfers need no unsigned functions, and this is why.**
     ///

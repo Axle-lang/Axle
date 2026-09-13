@@ -4,22 +4,26 @@
 //! produces the blobs user compiles later link against) and emits via
 //! `crate::binary`.
 
-use super::Compiler;
+use std::collections::HashSet;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::{fs, thread};
+
+use axle_common::{timed, Profiler};
+
+use axle_codegen_kernel::ir::{Context, Function};
+use axle_codegen_kernel::machine::{EmitFormat, Reloc};
+use axle_codegen_kernel::module::Module;
+
+use super::pipeline::{self, HostTuning};
+use super::{parallel, Compiler};
 use crate::binary::{
-    module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
+    self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
     BinaryEmitPlan, MachineSource, ObjectEmit, TargetCpu,
 };
-use crate::error::llvm_err_vec as codegen_err_vec;
-use crate::error::CodegenError;
-use crate::target::TargetSpec;
+use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
 use crate::timings::{EMIT_LINK, IR_BUILD, LLVM_OPT, REACH_PROBE, STAGE_DEPTH};
 use crate::units::{self, EmittedSet, UnitPlan};
-use axle_common::{timed, Profiler};
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::targets::{FileType, RelocMode};
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
 
 impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text.
@@ -30,10 +34,10 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) to LLVM IR text
@@ -59,15 +63,15 @@ impl Compiler {
         &self,
         hir: &axle_hir::HirProgram,
     ) -> Result<String, Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
-        Ok(module.print_to_string().to_string())
+        Ok(module.ir_text())
     }
 
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
     /// native binary.
     ///
-    /// At `-O ≥ 1` the host-tuned target machine is built once and
+    /// At `-O ≥ 2` the host-tuned target machine is built once and
     /// shared between the pipeline and the object emit, so the
     /// `create_target_machine` scrape of the host CPU name and feature
     /// string runs once per compile rather than twice.
@@ -85,7 +89,7 @@ impl Compiler {
         let target = self.effective_target();
         // Surface a typed `RuntimeLibNotFound` before burning a full
         // codegen pass that would only blow up at lld anyway.
-        crate::binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
+        binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
         // Create the output's parent directory up-front, like the
         // object / asm / bitcode paths do. Without this, `axle build -o
         // dist/app` with a missing `dist/` would surface a low-level lld
@@ -113,7 +117,7 @@ impl Compiler {
         // the HIR alone (`may_split`), so the stage carries the same memory
         // reading every other stage does — a duration filed after the fact
         // cannot.
-        let context = Context::create();
+        let context = Context::new();
         let row = if self.may_split(hir) {
             REACH_PROBE
         } else {
@@ -150,11 +154,11 @@ impl Compiler {
             None => module_to_binary_with_cpu(
                 module,
                 TargetCpu::Generic,
-                self.opt_level.to_inkwell(),
+                self.opt_level.to_machine(),
                 plan,
             ),
         });
-        result.map_err(|e| codegen_err_vec(crate::error::msg::failed_to_emit_binary(e)))
+        result.map_err(|e| codegen_err_vec(msg::failed_to_emit_binary(e)))
     }
 
     /// The split binary path: one object per unit, built concurrently, then a
@@ -175,7 +179,7 @@ impl Compiler {
                 let objects: Vec<PathBuf> = (0..units.len())
                     .map(|index| object_path(scratch, plan.target, index))
                     .collect();
-                super::parallel::emit_units(self, hir, units, &objects, prof)?;
+                parallel::emit_units(self, hir, units, &objects, prof)?;
                 Ok(objects)
             })
         })
@@ -231,20 +235,19 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
     ) -> Result<Vec<u8>, Vec<CodegenError>> {
         let blob = self.blob_compiler();
-        let context = Context::create();
+        let context = Context::new();
         let module = blob.compile_module(hir, &context, &UnitPlan::whole_program())?;
         // `compile_hir_to_bitcode` bypasses `prepare_user_module` (it
         // builds the very blobs user compiles later link against), so it
         // verifies through the same shared helper directly.
-        super::pipeline::verify_module(&module)?;
+        pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
-        // `as_slice()` includes inkwell's trailing nul terminator — that is
-        // the byte layout `MemoryBuffer::create_from_memory_range` expects
-        // back (it strips the nul via `len - 1`). Keep it: these bytes are
-        // fed straight back into inkwell (stdlib fold, `merge_bitcodes`).
+        // `Module::bitcode` includes the trailing nul terminator — the byte
+        // layout the kernel's bitcode reader expects back. Keep it: these bytes
+        // are fed straight into that reader (stdlib fold, `merge_bitcodes`).
         // The strict-reader trim (for a `--emit=bitcode` file) happens at the
-        // CLI write boundary, not here.
-        Ok(module.write_bitcode_to_memory().as_slice().to_vec())
+        // CLI write boundary, through `bitcode_bytes_for_file`.
+        Ok(module.bitcode())
     }
 
     /// A configuration clone pinned to the invariants a relocatable
@@ -258,7 +261,7 @@ impl Compiler {
     /// `Compiler`.
     fn blob_compiler(&self) -> Self {
         self.clone()
-            .with_reloc_mode(RelocMode::PIC)
+            .with_reloc_mode(Reloc::Pic)
             .with_internal_linkage_default(false)
     }
 
@@ -270,9 +273,8 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         let bytes = self.compile_hir_to_bitcode(hir)?;
         ensure_parent_dir(output)?;
-        std::fs::write(output, &bytes).map_err(|e| {
-            codegen_err_vec(crate::error::msg::failed_to_write_file(output.display(), e))
-        })
+        fs::write(output, &bytes)
+            .map_err(|e| codegen_err_vec(msg::failed_to_write_file(output.display(), e)))
     }
 
     /// Compile HIR to a native assembly file (`.s`).
@@ -281,7 +283,7 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        self.compile_hir_to_target_file(hir, output, FileType::Assembly)
+        self.compile_hir_to_target_file(hir, output, EmitFormat::Assembly)
     }
 
     /// Compile HIR to a native object file (`.o` / `.obj`) — no
@@ -291,41 +293,35 @@ impl Compiler {
         hir: &axle_hir::HirProgram,
         output: &Path,
     ) -> Result<(), Vec<CodegenError>> {
-        self.compile_hir_to_target_file(hir, output, FileType::Object)
+        self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
     }
 
     fn compile_hir_to_target_file(
         &self,
         hir: &axle_hir::HirProgram,
         output: &Path,
-        file_type: FileType,
+        file_type: EmitFormat,
     ) -> Result<(), Vec<CodegenError>> {
-        let context = Context::create();
+        let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
         self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
         ensure_parent_dir(output)?;
-        // `TargetCpu::Native` resolves to the *host* CPU name +
-        // features, so it is only correct when the effective target is
-        // the host. A cross-compile (`--target …`) must keep the
-        // generic CPU — emitting host instructions for a foreign target
-        // CPU would `SIGILL` there. Mirrors `host_tuned_cpu_attrs` on
-        // the per-fn / pass-machine path.
-        let host_target = self.effective_target() == TargetSpec::host();
-        let cpu = if self.opt_level.enables_passes() && host_target {
-            TargetCpu::Native
-        } else {
-            TargetCpu::Generic
+        // `TargetCpu::Native` resolves to the host CPU name and features, so
+        // the question is the one `host_tuning` answers for every path.
+        let cpu = match self.host_tuning() {
+            HostTuning::Allowed => TargetCpu::Native,
+            HostTuning::Refused => TargetCpu::Generic,
         };
         let emit = ObjectEmit {
             file_type,
             machine: MachineSource::Build {
                 cpu,
-                opt: self.opt_level.to_inkwell(),
+                opt: self.opt_level.to_machine(),
                 reloc: self.reloc_mode(),
             },
             prof: None,
         };
-        crate::binary::write_module(&module, output, &emit).map_err(|e| vec![e])
+        binary::write_module(&module, output, &emit).map_err(|e| vec![e])
     }
 }
 
@@ -333,8 +329,8 @@ impl Compiler {
 /// not say, which keeps a build that cannot ask from splitting into work it
 /// has no threads for.
 fn host_parallelism() -> usize {
-    std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
+    thread::available_parallelism()
+        .map(NonZeroUsize::get)
         .unwrap_or(1)
 }
 
@@ -348,8 +344,8 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
     if parent.as_os_str().is_empty() {
         return Ok(());
     }
-    std::fs::create_dir_all(parent)
-        .map_err(|e| codegen_err_vec(crate::error::msg::failed_to_create_dir(parent.display(), e)))
+    fs::create_dir_all(parent)
+        .map_err(|e| codegen_err_vec(msg::failed_to_create_dir(parent.display(), e)))
 }
 
 /// The LLVM symbol of every function `module` **defines**.
@@ -361,19 +357,22 @@ fn ensure_parent_dir(output: &Path) -> Result<(), Vec<CodegenError>> {
 /// dropped rather than lossily converted.
 fn defined_symbols(module: &Module<'_>) -> HashSet<String> {
     module
-        .get_functions()
-        .filter(|f| f.count_basic_blocks() > 0)
-        .filter_map(|f| f.get_name().to_str().ok().map(str::to_string))
+        .functions()
+        .filter(|f| f.block_count() > 0)
+        .map(Function::name)
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::{env, fs, process, thread};
+
+    use axle_codegen_kernel::machine::Reloc;
+
     use super::ensure_parent_dir;
     use crate::compiler::Compiler;
     use crate::target::{Arch, Platform, TargetSpec};
-    use inkwell::targets::RelocMode;
-    use std::path::Path;
 
     /// The bitcode blob path must stay `PIC` even when the source
     /// `Compiler` was configured for a final ELF/Linux executable
@@ -386,7 +385,7 @@ mod tests {
             .with_final_exe(true)
             .with_internal_linkage_default(true);
         let blob = compiler.blob_compiler();
-        assert_eq!(blob.reloc_mode(), RelocMode::PIC);
+        assert_eq!(blob.reloc_mode(), Reloc::Pic);
         assert!(
             !blob.internal_linkage_default,
             "a bitcode blob must keep every body external"
@@ -415,19 +414,19 @@ mod tests {
     /// low-level "cannot open output file" from lld.
     #[test]
     fn test_ensure_parent_dir_creates_missing_nested_parent() {
-        let tid = format!("{:?}", std::thread::current().id());
+        let tid = format!("{:?}", thread::current().id());
         let tid_num: String = tid.chars().filter(|c| c.is_ascii_digit()).collect();
-        let base = std::env::temp_dir().join(format!(
+        let base = env::temp_dir().join(format!(
             "axle_ensure_parent_dir_{}_{}",
-            std::process::id(),
+            process::id(),
             tid_num
         ));
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base);
         let output = base.join("a").join("b").join("app.exe");
 
         let result = ensure_parent_dir(&output);
         let parent_exists = output.parent().map(|p| p.is_dir()).unwrap_or(false);
-        let _ = std::fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base);
 
         assert!(result.is_ok(), "ensure_parent_dir must create the chain");
         assert!(parent_exists, "the nested parent chain must exist on disk");

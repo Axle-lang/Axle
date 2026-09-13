@@ -10,6 +10,7 @@
 //! workspace isn't a repository (sources extracted from a tarball,
 //! docker build context, …) the SHA falls back to `unknown`.
 
+use std::env;
 use std::process::Command;
 
 fn main() {
@@ -21,7 +22,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../../.git/refs");
 
     let pkg_version = env!("CARGO_PKG_VERSION");
-    let is_release = std::env::var("AXLE_RELEASE_BUILD")
+    let is_release = env::var("AXLE_RELEASE_BUILD")
         .map(|v| v == "1" || v == "true")
         .unwrap_or(false);
 

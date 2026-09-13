@@ -22,8 +22,13 @@
 //! exited 0. It is now one line, checked before anything is compiled, and the
 //! run still produces its timings.
 
-use super::supervise;
-use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+use super::{flamegraph, hot, supervise, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
     AXLE_SUBCMD_BUILD, BIN_PERF, ENV_AXLE_DEBUG_INFO, ENV_PROFILE_OUT, ENV_TRUTHY, FLAG_OPT_SHORT,
     FLAG_OUTPUT_SHORT, FLAG_PROFILE_HOOKS, FLAG_VERSION, LANG_AXLE, PERF_ARGV_SEP,
@@ -31,11 +36,7 @@ use crate::consts::{
     PERF_FLAG_FREQUENCY, PERF_FLAG_INPUT, PERF_SUBCMD_RECORD, PERF_SUBCMD_SCRIPT,
     PROFILED_BIN_NAME, SCHEMA_VERSION,
 };
-use crate::error::msg;
-use crate::error::BenchError;
-use std::path::Path;
-use std::process::Command;
-use tempfile::TempDir;
+use crate::error::{msg, BenchError};
 
 /// Where the kernel publishes how much unprivileged sampling it allows.
 const PARANOID_PATH: &str = "/proc/sys/kernel/perf_event_paranoid";
@@ -86,7 +87,7 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
     if spec.instrument {
         let from = bin_path.with_extension(MAP_EXTENSION);
         let to = spec.dump_path.with_extension(MAP_EXTENSION);
-        let _ = std::fs::copy(&from, &to);
+        let _ = fs::copy(&from, &to);
     }
 
     // A run that collected nothing still has a report: the timings and the
@@ -250,11 +251,7 @@ fn sampler_status() -> Sampler {
 }
 
 fn paranoid_level() -> Option<i32> {
-    std::fs::read_to_string(PARANOID_PATH)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
+    fs::read_to_string(PARANOID_PATH).ok()?.trim().parse().ok()
 }
 
 fn is_in_path(name: &str) -> bool {

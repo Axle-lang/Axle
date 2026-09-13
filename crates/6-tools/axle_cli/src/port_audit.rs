@@ -26,9 +26,12 @@
 //! caller only has to print it.
 
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::PathBuf;
 
 use axle_project::{CrateNode, PortTable, Workspace};
+
+use crate::project;
 
 /// R7 — a declared directory that exists nowhere is a typo or dead
 /// configuration, and both make a port silently smaller than it reads.
@@ -38,7 +41,7 @@ pub fn declared_directories(ws: &Workspace) -> Result<(), String> {
             continue;
         }
         if let Some(first) = node.ports.unused_directories(&node.root).first() {
-            return Err(crate::project::describe_ports(&node.manifest_dir, first));
+            return Err(project::describe_ports(&node.manifest_dir, first));
         }
     }
     Ok(())
@@ -55,7 +58,7 @@ pub fn declared_directories(ws: &Workspace) -> Result<(), String> {
 pub fn promised_coverage(ws: &Workspace) -> Result<(), String> {
     for node in &ws.crates {
         if let Some(first) = node.ports.coverage(&node.targets).first() {
-            return Err(crate::project::describe_ports(&node.manifest_dir, first));
+            return Err(project::describe_ports(&node.manifest_dir, first));
         }
     }
     Ok(())
@@ -80,17 +83,17 @@ pub fn completeness(
         return Ok(());
     }
     if let Some(first) = ports.missing_seam_files(seams).first() {
-        return Err(crate::project::describe_ports(&node.manifest_dir, first));
+        return Err(project::describe_ports(&node.manifest_dir, first));
     }
     // R9 — the file being there is not the same question as the file
     // having what its callers use. Checked after R8 because a port with
     // no file at all has already been named, and saying the same absence
     // twice in two vocabularies helps nobody.
     if let Some(first) = ports
-        .seam_surface_gaps(seams, &|path| std::fs::read_to_string(path).ok())
+        .seam_surface_gaps(seams, &|path| fs::read_to_string(path).ok())
         .first()
     {
-        return Err(crate::project::describe_ports(&node.manifest_dir, first));
+        return Err(project::describe_ports(&node.manifest_dir, first));
     }
     Ok(())
 }

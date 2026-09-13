@@ -7,12 +7,15 @@
 //! a block dominate more than it should, which is precisely a guard elided
 //! under something that does not run first.
 
-use super::*;
+use std::sync::OnceLock;
+
 use axle_diagnostics::Span;
 use axle_hir::{
     HirExpr, HirExprKind, HirIfStmt, HirLoopMeta, HirNodeId, HirStmt, HirThrowStmt, HirType,
     HirWhileStmt,
 };
+
+use super::*;
 
 fn sp() -> Span {
     Span::new(0, 1)
@@ -60,8 +63,8 @@ fn expr_stmt() -> HirStmt {
 fn build(body: Vec<HirStmt>) -> (Scan<'static>, Vec<Vec<usize>>) {
     // Leaked so the walker's borrowed stability sets outlive the call — the
     // sets are empty in every case here, since none of these bodies rebinds.
-    static EMPTY_LOCALS: std::sync::OnceLock<HashSet<LocalId>> = std::sync::OnceLock::new();
-    static EMPTY_PARAMS: std::sync::OnceLock<HashSet<ParamId>> = std::sync::OnceLock::new();
+    static EMPTY_LOCALS: OnceLock<HashSet<LocalId>> = OnceLock::new();
+    static EMPTY_PARAMS: OnceLock<HashSet<ParamId>> = OnceLock::new();
     let wl = EMPTY_LOCALS.get_or_init(HashSet::new);
     let wp = EMPTY_PARAMS.get_or_init(HashSet::new);
     let mut scan = Scan::new_build(wl, wp);

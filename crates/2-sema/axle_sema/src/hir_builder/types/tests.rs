@@ -1,7 +1,8 @@
 //! Unit tests for `AxleType` → `HirType` resolution.
 
-use super::*;
 use axle_hir::ArraySize;
+
+use super::*;
 
 fn ctx() -> LowerCtx {
     LowerCtx::new()

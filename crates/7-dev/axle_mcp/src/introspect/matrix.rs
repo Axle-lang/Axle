@@ -23,16 +23,19 @@
 //! through `Transform::from_label` and rejected if unknown, so a typo cannot
 //! masquerade as "that pass changes nothing".
 
-use super::matrix_args::{configs, sources};
-use crate::compile::make_compiler;
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use axle_codegen::OptLevel;
+use serde_json::{json, Value};
+
 use axle_common::abi;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_hir::{BoundsCheckPolicy, HirExpr, HirExprKind, HirLValue, HirProgram};
+
+use axle_codegen::OptLevel;
 use axle_sema::Transform;
-use serde_json::{json, Value};
+
+use super::matrix_args::{configs, sources};
+use crate::compile::{self, make_compiler};
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
 
 /// The instruction lines of a module: indented, and not a comment.
 ///
@@ -381,8 +384,8 @@ fn compile_cell(
     without: &[Transform],
     stage: Stage,
 ) -> Result<Counts, String> {
-    let unit = crate::compile::compile_once_without(source, label, without)
-        .map_err(|f| f.summary_line())?;
+    let unit =
+        compile::compile_once_without(source, label, without).map_err(|f| f.summary_line())?;
     if stage == Stage::Hir {
         return Ok(Counts::of_hir(&unit.hir));
     }

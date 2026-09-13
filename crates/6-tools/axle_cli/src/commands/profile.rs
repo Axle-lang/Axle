@@ -16,8 +16,20 @@
 //! reports wall clock, CPU split and peak resident set, with one line saying
 //! what to do about the missing half.
 
-use colored::*;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use std::{env, fs, process};
+
+use colored::*;
+
+use axle_common::abi::{crate_symbol, runtime_symbol, stdlib_symbol};
+
+use axle_bench::profile::flamegraph;
+use axle_bench::{Ended, Sampler};
+use axle_cli::profile_dump::{self, Measure, Profile};
+use axle_cli::profile_map::{self, MappedFn};
+use axle_cli::project;
+use axle_project::Manifest;
 
 /// Everything the dispatch resolved for one profiling run.
 ///
@@ -41,8 +53,8 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
     if !req.input.exists() {
         return Err(format!("input not found: {}", req.input.display()));
     }
-    let axle_bin = std::env::current_exe()
-        .map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
+    let axle_bin =
+        env::current_exe().map_err(|e| format!("cannot resolve current axle binary: {}", e))?;
     let svg_path = req
         .output
         .clone()
@@ -69,14 +81,14 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
         "press Ctrl-C to stop early and keep the samples".dimmed()
     );
 
-    let dump = std::env::temp_dir().join(format!("axle-profile-{}.txt", std::process::id()));
+    let dump = env::temp_dir().join(format!("axle-profile-{}.txt", process::id()));
     let spec = axle_bench::ProfileSpec {
         input: req.input.as_path(),
         axle_bin: axle_bin.as_path(),
         opt_level: req.opt_level,
         frequency: req.frequency,
         output_svg: svg_path.as_path(),
-        timeout: std::time::Duration::from_secs(req.timeout),
+        timeout: Duration::from_secs(req.timeout),
         program_args: &req.args,
         top: req.top,
         instrument: !req.sample,
@@ -87,7 +99,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
     if !req.sample {
         print_call_tree(&report, &svg_path, req.top);
     }
-    let _ = std::fs::remove_file(&dump);
+    let _ = fs::remove_file(&dump);
     Ok(())
 }
 
@@ -98,7 +110,7 @@ pub(crate) fn profile_command(req: ProfileRequest) -> Result<(), String> {
 /// read `Profiling  (-O1, …)`. A directory falls back to its own name, which
 /// is what the user calls the project.
 fn describe(input: &Path) -> String {
-    let readable = axle_cli::project::readable(input);
+    let readable = project::readable(input);
     if !readable.is_empty() {
         return readable;
     }
@@ -113,7 +125,7 @@ fn describe(input: &Path) -> String {
 /// names the artefact after — a report that called it something else would be
 /// naming a third thing.
 fn project_name(dir: &Path) -> Option<String> {
-    if let Ok(manifest) = axle_project::Manifest::load(dir) {
+    if let Ok(manifest) = Manifest::load(dir) {
         return Some(manifest.package.name);
     }
     dir.canonicalize()
@@ -158,11 +170,11 @@ fn print_report(report: &axle_bench::ProfileReport) {
         // the whole answer, and a line about samples would describe a
         // mechanism that did not run.
         _ if report.dump_path.is_some() => {}
-        axle_bench::Sampler::Unavailable(why) => {
+        Sampler::Unavailable(why) => {
             println!();
             println!("  {} {}", "no samples:".yellow().bold(), why);
         }
-        axle_bench::Sampler::Used(_) if report.hot.is_empty() => {
+        Sampler::Used(_) if report.hot.is_empty() => {
             println!();
             println!(
                 "  {} the run was too short to sample — raise --timeout, or give the \
@@ -170,7 +182,7 @@ fn print_report(report: &axle_bench::ProfileReport) {
                 "no samples:".yellow().bold()
             );
         }
-        axle_bench::Sampler::Used(backend) => {
+        Sampler::Used(backend) => {
             println!();
             println!(
                 "{}",
@@ -217,12 +229,12 @@ fn print_report(report: &axle_bench::ProfileReport) {
 
 fn ended_text(report: &axle_bench::ProfileReport) -> String {
     match report.ended {
-        axle_bench::Ended::Exited => match report.exit_code {
+        Ended::Exited => match report.exit_code {
             Some(0) | None => "the program exited".to_string(),
             Some(code) => format!("the program exited with code {code}"),
         },
-        axle_bench::Ended::TimedOut => "stopped at the --timeout cap".to_string(),
-        axle_bench::Ended::Interrupted => "stopped by Ctrl-C".to_string(),
+        Ended::TimedOut => "stopped at the --timeout cap".to_string(),
+        Ended::Interrupted => "stopped by Ctrl-C".to_string(),
     }
 }
 
@@ -253,9 +265,9 @@ fn fmt_kb(kb: Option<u64>) -> String {
 /// already knows them.
 fn pretty_symbol(sym: &str) -> String {
     for prefix in [
-        axle_common::abi::stdlib_symbol::PREFIX,
-        axle_common::abi::crate_symbol::PREFIX,
-        axle_common::abi::runtime_symbol::PREFIX,
+        stdlib_symbol::PREFIX,
+        crate_symbol::PREFIX,
+        runtime_symbol::PREFIX,
     ] {
         if let Some(rest) = sym.strip_prefix(prefix) {
             return rest.to_string();
@@ -368,19 +380,19 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
 }
 
 /// Read the function table written beside `binary`.
-fn profile_dump_table(binary: &Path) -> Option<Vec<Option<axle_cli::profile_map::MappedFn>>> {
-    axle_cli::profile_map::read(&binary.with_extension(axle_cli::profile_map::MAP_EXTENSION))
+fn profile_dump_table(binary: &Path) -> Option<Vec<Option<MappedFn>>> {
+    profile_map::read(&binary.with_extension(profile_map::MAP_EXTENSION))
 }
 
 /// Fold one reading of the tree and write it as `<stem>.<kind>.svg`.
 fn render_graph(
-    profile: &axle_cli::profile_dump::Profile,
-    table: &[Option<axle_cli::profile_map::MappedFn>],
-    measure: axle_cli::profile_dump::Measure,
+    profile: &Profile,
+    table: &[Option<MappedFn>],
+    measure: Measure,
     svg: &Path,
     kind: &str,
 ) {
-    let folded = axle_cli::profile_dump::fold(profile, table, measure);
+    let folded = profile_dump::fold(profile, table, measure);
     if folded.is_empty() {
         return;
     }
@@ -389,7 +401,7 @@ fn render_graph(
         "{}.{kind}.svg",
         stem.unwrap_or_else(|| "profile".into())
     ));
-    match axle_bench::profile::flamegraph::render_svg(&folded, &out) {
+    match flamegraph::render_svg(&folded, &out) {
         Ok(()) => println!(
             "{}",
             format!("  ✓ {kind} flamegraph → {}", out.display()).green()

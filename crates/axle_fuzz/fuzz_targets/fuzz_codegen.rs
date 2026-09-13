@@ -12,7 +12,15 @@
 
 #![no_main]
 
+use std::str;
+use std::sync::Once;
+
 use libfuzzer_sys::fuzz_target;
+
+use axle_codegen::{hir_codegen, TargetSpec};
+use axle_codegen_kernel::ir::Context;
+use axle_parser::Parser;
+use axle_sema::AnalyzeOptions;
 
 #[path = "common.rs"]
 mod common;
@@ -20,33 +28,32 @@ mod common;
 /// LLVM target backends register once per process; subsequent
 /// fuzz iterations reuse the registration.
 fn ensure_llvm_ready() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
+    static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        axle_codegen::ensure_llvm_targets_initialized();
+        axle_codegen::ensure_backends_for(TargetSpec::host().triple());
     });
 }
 
-// `inkwell::context::Context` is `!Sync` so a thread-local cell is
-// the right shape (fuzz_target! runs single-threaded). Reusing
-// one Context across iterations avoids monotonic RSS growth from
-// LLVM's internal type-interning arenas — a fresh Context per
-// iter leaks ~tens of MB/min over a long fuzz session.
+// An LLVM `Context` is `!Sync`, so a thread-local cell is the right shape
+// (`fuzz_target!` runs single-threaded). Reusing one across iterations avoids
+// monotonic RSS growth from LLVM's type-interning arenas — a fresh context
+// per iteration leaks over a long fuzz session.
 thread_local! {
-    static LLVM_CONTEXT: inkwell::context::Context = inkwell::context::Context::create();
+    static LLVM_CONTEXT: Context = Context::new();
 }
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(src) = std::str::from_utf8(data) else {
+    let Ok(src) = str::from_utf8(data) else {
         return;
     };
     let Ok(tokens) = axle_lexer::tokenize(src) else {
         return;
     };
-    let Ok(program) = axle_parser::Parser::new(tokens).parse_program() else {
+    let Ok(program) = Parser::new(tokens).parse_program() else {
         return;
     };
     let meta = common::merged_stdlib_metadata();
-    let opts = axle_sema::AnalyzeOptions::with_stdlib(meta);
+    let opts = AnalyzeOptions::with_stdlib(meta);
     let Ok(hir) = axle_sema::analyze_with_opts(&program, opts) else {
         return;
     };
@@ -56,7 +63,7 @@ fuzz_target!(|data: &[u8]| {
     ensure_llvm_ready();
     LLVM_CONTEXT.with(|context| {
         let Ok(module) =
-            axle_codegen::hir_codegen::compile_hir_to_module_with_meta(&hir, context, "fuzz", meta)
+            hir_codegen::compile_hir_to_module_with_meta(&hir, context, "fuzz", meta)
         else {
             // Returning Err from codegen is fine (the user might
             // have hit an Unsupported case). Crashes / panics are
@@ -69,8 +76,8 @@ fuzz_target!(|data: &[u8]| {
         if let Err(e) = module.verify() {
             panic!(
                 "module.verify() rejected codegen output:\n{}\nIR:\n{}",
-                e.to_string(),
-                module.print_to_string().to_string(),
+                e,
+                module.ir_text(),
             );
         }
     });

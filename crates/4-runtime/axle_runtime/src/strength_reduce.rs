@@ -23,6 +23,8 @@
 //! (compiled only in the normal crate build, which *does* depend on
 //! `axle_common`) fails the moment the two diverge on any divisor.
 
+use core::hint;
+
 /// Packed magic parameters for a signed 64-bit division, returned in the
 /// SysV `rax:rdx` register pair (`{ i64, i64 }`).
 ///
@@ -88,14 +90,14 @@ fn signed_magic_64(d: i64) -> (i64, u32) {
     // otherwise emit on `t % ad` / `two63 / ad`, keeping this leaf free of any
     // `core::panicking` reference so it stays self-contained for the standalone
     // native-IR compile.
-    unsafe { core::hint::assert_unchecked(ad >= 2) }
+    unsafe { hint::assert_unchecked(ad >= 2) }
     let two63: u64 = 1u64 << 63;
     let t: u64 = two63 + u64::from(d < 0);
     let anc: u64 = t - 1 - (t % ad);
     // SAFETY: for `ad ≥ 2`, `anc = t − 1 − (t mod ad) ≥ 1` (`t = 2⁶³ [+1]` and
     // `t mod ad ≤ ad − 1 < t − 1`), so the `two63 / anc` below never divides by
     // zero — the same panic-branch removal as the `ad` hint above.
-    unsafe { core::hint::assert_unchecked(anc >= 1) }
+    unsafe { hint::assert_unchecked(anc >= 1) }
     let mut p: u32 = 63;
     let mut q1: u64 = two63 / anc;
     let mut r1: u64 = two63 - q1 * anc;
@@ -129,6 +131,8 @@ fn signed_magic_64(d: i64) -> (i64, u32) {
 
 #[cfg(test)]
 mod tests {
+    use axle_common::strength_reduce;
+
     use super::*;
 
     /// The self-contained [`signed_magic_64`] copy must agree bit-for-bit with
@@ -156,7 +160,7 @@ mod tests {
         ] {
             assert_eq!(
                 signed_magic_64(d),
-                axle_common::strength_reduce::signed_magic_64(d),
+                strength_reduce::signed_magic_64(d),
                 "local magic pair diverged from axle_common for d={d}"
             );
         }

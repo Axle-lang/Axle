@@ -1,22 +1,9 @@
 # axle_bench
 
-**Layer L4** — Benchmarking + profiling harness for Axle programs.
-
-**Library only** — no own binary. `axle_cli` consumes this crate to back the `axle bench` / `axle profile` subcommands.
-
-## Public API
-
-```rust
-pub use lang::Lang;
-pub use process::{time_command, RunOutcome};
-pub use profile::{profile_program, ProfileReport, ProfileSpec};
-pub use report::{BenchReport, LangReport};
-pub use runner::{run_benchmark, run_benchmark_with_progress, BenchEvent, BenchSpec};
-pub use stats::Stats;
-pub use error::BenchError;
-
-pub mod compare { pub use crate::lang::*; }
-```
+Benchmarking and profiling for Axle programs. **Library only, no binary of its
+own** — `axle_cli` consumes it to back the `axle bench` and `axle profile`
+subcommands, and spawns `axle` as a subprocess for the builds it measures. The
+dependency runs one way only.
 
 ## Invocation (via CLI)
 
@@ -46,18 +33,12 @@ Outputs:
 
 ## Invariants
 
-- Warmup iterations are discarded from stats
-- Subprocess timeout enforced — runaway programs killed cleanly
-- Stats use a stable rng seed when sampling — runs are reproducible
-- Never reports "success" if the bench process exited non-zero
-
-## Dependencies
-
-No Axle internal deps (`axle_cli` invokes us, not the reverse — we just spawn `axle` as a subprocess for the actual
-build).
-
-External: `serde` + `serde_json` (JSON output), `thiserror` (`BenchError`), `tempfile` (scratch dirs), `inferno` (
-flamegraph SVG), `colored` (table rendering).
+- Warmup iterations are discarded from the statistics.
+- The subprocess timeout is enforced, so a runaway program is killed rather than
+  hanging the run.
+- Sampling uses a fixed seed: two runs of the same program compare.
+- **A non-zero exit is never reported as success.** A benchmark that measures a
+  program which crashed measures the crash, and the number looks excellent.
 
 ## See also
 

@@ -6,12 +6,13 @@
 //! `other.f`, a binary op, or the method wrapper. Keeps the per-trait files
 //! to just their folding logic.
 
-use crate::parser::Parser;
 use axle_ast::declaration::{ClassDecl, ClassMember};
 use axle_ast::{
     AxleType, BinaryOp, Block, Expression, ExpressionKind, FunctionDecl, OwnershipKind, Parameter,
-    Span, Statement, StatementKind, StringPart,
+    Span, Statement, StatementKind, StringPart, Visibility,
 };
+
+use crate::parser::Parser;
 
 impl Parser {
     /// `self`
@@ -169,6 +170,7 @@ impl Parser {
             name: name.to_string(),
             params,
             return_type,
+            return_clause_written: true,
             body: Block::new(vec![ret], span),
             throws: vec![],
             is_synchronized: false,
@@ -181,7 +183,7 @@ impl Parser {
             // A derived method exists so code outside the class can call it —
             // an `@derive` that generated an unreachable `equals` would
             // satisfy the trait and serve nobody.
-            visibility: axle_ast::Visibility::Public,
+            visibility: Visibility::Public,
         };
         class.members.push(ClassMember::Method(method));
     }

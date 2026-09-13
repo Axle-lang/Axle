@@ -4,13 +4,14 @@
 //! then-block, the optional else-block, and (if present) recurse
 //! into the chained `else if` statement.
 
-use super::{block, convert_statement};
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
 use axle_diagnostics::Span;
-use axle_hir::{HirIfStmt, HirStmt, HirStmtKind};
+use axle_hir::{control_flow, HirElse, HirIfStmt, HirStmt, HirStmtKind};
+
+use super::{block, convert_statement};
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -53,12 +54,10 @@ pub(crate) fn check(
     // The narrowing lands in the current (block) frame — not a pushed one —
     // so it lives to the block's end and is dropped with it; a later
     // reassignment of a narrowed local invalidates it as usual.
-    if else_block.is_none()
-        && else_if.is_none()
-        && axle_hir::control_flow::arm_leaves_join(&then_hir)
-    {
+    if else_block.is_none() && else_if.is_none() && control_flow::arm_leaves_join(&then_hir) {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};
+
         propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.bounds_scope);
         null_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.null_scope);
         type_propagate::propagate_from_negated_condition(&cond, &mut ctx.fn_ctx.type_scope);
@@ -67,8 +66,8 @@ pub(crate) fn check(
     // exclusive in the source grammar; fold them into the single
     // `else_arm` sum (block wins if both were somehow present).
     let else_arm = else_hir
-        .map(axle_hir::HirElse::Block)
-        .or_else(|| else_if_hir.map(axle_hir::HirElse::ElseIf));
+        .map(HirElse::Block)
+        .or_else(|| else_if_hir.map(HirElse::ElseIf));
     HirStmt::new(
         HirStmtKind::If(HirIfStmt {
             condition: cond,
@@ -81,9 +80,10 @@ pub(crate) fn check(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_common::NodeId;
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

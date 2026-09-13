@@ -70,9 +70,11 @@ mod keys;
 mod propose;
 mod sites;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+use axle_common::limits;
 use axle_hir::{FunctionId, LocalId};
+
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::dataflow::{
     assume_verify_loop_invariants, in_state, in_state_from, EdgeKind,
@@ -82,7 +84,6 @@ use axle_sema_kernel::relational::{query_diff, Dbc, DiffKey, MaxBound};
 use crate::hir_analyses::relational::cfg::Cfg;
 use crate::hir_analyses::relational::flow::{solve_unit, SolveInputs};
 use crate::hir_analyses::relational::{grow, invariant, trace, St, MAX_HOPS};
-
 use keys::{exit_summary, instantiate, local_key};
 use propose::propose;
 use sites::{add_granted, call_sites_of, granted_entry_facts, site_proves};
@@ -92,7 +93,7 @@ pub(super) struct Unit<'a> {
     pub(super) fid: FunctionId,
     pub(super) name: String,
     pub(super) scan: Cfg<'a>,
-    pub(super) nonneg: std::collections::HashSet<LocalId>,
+    pub(super) nonneg: HashSet<LocalId>,
     pub(super) inv: Vec<invariant::InvEdge>,
     pub(super) param_count: usize,
 }
@@ -375,7 +376,7 @@ pub(super) fn refine(
         return nothing();
     }
     trace::wp_candidates(candidates.len());
-    if candidates.len() > axle_common::limits::REL_MAX_WP_CANDIDATES {
+    if candidates.len() > limits::REL_MAX_WP_CANDIDATES {
         trace::wp_over_budget(candidates.len());
         return nothing();
     }

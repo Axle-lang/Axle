@@ -26,11 +26,10 @@ THRESHOLD=450
 ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_common/src/abi/symbol.rs'  # one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs / labels.rs)
     'crates/0-base/axle_common/src/limits.rs'      # the shared-threshold table (CONV-007 requires one module); each constant carries its conservativity direction, so the bulk is doc comment over a flat list
+    'crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs'  # one `RuntimeFnDef` row per runtime symbol — a flat table with no cohesion seam, split from its descriptors and queries in `runtime_fn/mod.rs` (sibling of symbol.rs / limits.rs)
     'crates/3-codegen/axle_codegen/src/labels.rs'       # LL_* string constants
-    'crates/3-codegen/axle_codegen_kernel/src/builder/gep.rs'  # the pointer-arithmetic family: every further cut would spread the crate's single audited `#![allow(unsafe_code)]` to a second module, which `check_no_burst_builder.sh` documents as confined to one
     'crates/5-stdlib/axle_stdlib/build.rs'             # build pipeline
     'crates/4-runtime/axle_runtime/build.rs'            # runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split
-    'crates/5-stdlib/axle_stdlib/native/sys/process.rs'  # process-spawn shim — platform branches, split tracked in ledger
     'crates/5-stdlib/axle_stdlib/build_modules/metadata.rs'  # stdlib metadata table — dense, no natural split
     'crates/0-base/axle_hir/src/stdlib_metadata/types.rs'  # stdlib metadata schema — cohesive export struct definitions, no natural split
     'crates/2-sema/axle_sema/src/pretty/hir_dump/expr.rs'  # one render arm per HirExprKind — flat dispatcher, no natural split
@@ -41,11 +40,9 @@ ORGANIC_ALLOWLIST=(
     'crates/0-base/axle_hir/src/program/mod.rs'  # the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/function.rs)
     'crates/2-sema/axle_sema/src/hir_analyses/schedule.rs'  # the analyses order table — one documented row per analysis (label, requires, entry point, ran-bit); the file's value IS that the whole order reads in one place, so any split is arbitrary
     'crates/2-sema/axle_sema/src/hir_builder/ctx/lower_ctx.rs'  # the LowerCtx state container — cohesive lowering state, no natural split
-    'crates/2-sema/axle_sema/src/hir_passes/drop_insertion/mod.rs'  # the drop-insertion pass module contract + the Walker state container; the pass logic is already split across handle_stmt / handle_decl / emit_dec / walker_ops
     'crates/0-base/axle_hir/src/ty/classify.rs'      # one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split
     'crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs'  # frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split
-    'crates/3-codegen/axle_codegen_kernel/src/builder/ops.rs'  # kernel FnBuilder op-wrapper collection — cohesive one-statement wrappers over inkwell, split only arbitrarily
-    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs.rs'  # one LLVM attribute set per runtime symbol — flat catalogue, no natural split
+    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/runtime_attrs/catalog.rs'  # one LLVM attribute set per runtime symbol — a flat table with no cohesion boundary to cut at; its projection and appliers live in the sibling plan.rs
     'crates/0-base/axle_hir/src/visitor/visit.rs'  # the HIR visitor descent skeleton — one arm per HirExprKind/HirStmtKind, the exhaustiveness contract lives in one match, no cohesion split
     'crates/0-base/axle_hir/src/visitor/visit_mut.rs'  # the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split
     'crates/2-sema/axle_sema/src/hir_analyses/param_ref_attrs.rs'  # per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)

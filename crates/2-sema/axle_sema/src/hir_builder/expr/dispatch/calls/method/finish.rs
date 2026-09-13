@@ -9,16 +9,19 @@
 //! instance one; it is also where an argument label is checked, since this is
 //! the first point at which the callee is known.
 
-use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
-use crate::hir_builder::visibility::check_method_visible;
-use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
+use std::iter;
 
+use axle_diagnostics::Span;
+use axle_hir::{HirAllocStrategy, HirCallTarget, HirExpr, HirExprKind, HirType, TypeId};
+
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::named_args;
+use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
 use crate::hir_builder::expr::dispatch::calls::signature::check_call_signature_subst;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
+use crate::hir_builder::stdlib_class;
+use crate::hir_builder::visibility::check_method_visible;
 
 /// Where the receiver value for a resolved method call comes from — the one
 /// axis on which the instance (`obj.method()`) and static-style
@@ -122,25 +125,25 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
                     ctor: Default::default(),
                     ty: cid,
                     args: Vec::new(),
-                    strategy: axle_hir::HirAllocStrategy::default(),
+                    strategy: HirAllocStrategy::default(),
                     unwind: Default::default(),
                     escape: Default::default(),
                 }),
             ),
         };
-        std::iter::once(recv).chain(user_hir_args).collect()
+        iter::once(recv).chain(user_hir_args).collect()
     };
     // Substitute TypeParam(i) → the receiver instantiation's type_args[i] in
     // the return type and the checked signature. Empty for a non-generic
     // class or a static-style call with no call-site type_args.
     let subst = receiver_class_id
-        .and_then(|id| crate::hir_builder::stdlib_class::method_substitution(ctx, id))
+        .and_then(|id| stdlib_class::method_substitution(ctx, id))
         .unwrap_or_default();
     let raw_ret = fn_return_type(ctx, fn_id);
     let ty = if subst.is_empty() {
         raw_ret
     } else {
-        crate::hir_builder::stdlib_class::substitute(&raw_ret, &subst)
+        stdlib_class::substitute(&raw_ret, &subst)
     };
     // Arity + arg-type checks against the method's full signature
     // (params[0] is the implicit `self`, mirrored by `hir_args[0]`).

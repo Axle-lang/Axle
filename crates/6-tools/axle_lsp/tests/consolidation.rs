@@ -2,10 +2,11 @@
 //! token columns, semantic-tokens range, documentHighlight Read/Write,
 //! call hierarchy, structured code-action data, and `///` line-doc hover.
 
+use tower_lsp::lsp_types::{DocumentHighlightKind, HoverContents, Position, Range, SemanticTokens};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::{call_hierarchy, code_actions, highlight, hover, inlay_hints, semantic_tokens};
-use tower_lsp::lsp_types::{DocumentHighlightKind, HoverContents, Position, Range, SemanticTokens};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);
@@ -135,11 +136,12 @@ fn test_call_hierarchy_outgoing_and_incoming() {
 
 #[test]
 fn test_code_action_uses_structured_data_over_message() {
-    use axle_sema::{NameKind, SemanticErrorData};
     use tower_lsp::lsp_types::{
         CodeActionContext, CodeActionOrCommand, CodeActionParams, Diagnostic, NumberOrString,
         PartialResultParams, TextDocumentIdentifier, WorkDoneProgressParams,
     };
+
+    use axle_sema::{NameKind, SemanticErrorData};
 
     let src = "fn main() : void { let m = new HashMap<i32, i32>(); }";
     let doc = doc_with(src);

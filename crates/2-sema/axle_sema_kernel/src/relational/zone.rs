@@ -35,7 +35,6 @@
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
 use crate::interval::POS_INF;
-
 use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
 
 /// Narrow the bound on `dk` toward `c`, keeping the **tighter** (smaller) of the

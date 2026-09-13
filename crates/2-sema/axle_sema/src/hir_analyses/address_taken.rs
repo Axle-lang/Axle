@@ -34,9 +34,10 @@
 //! unoptimised), and it never omits a live edge, so the decl↔call symmetry
 //! codegen relies on cannot break.
 
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirProgram};
-use std::collections::HashSet;
 
 /// Compute [`HirProgram::address_taken`] and store it on the program.
 ///
@@ -213,12 +214,13 @@ impl HirVisit for SpawnScanner<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirCallExpr, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
         HirStmtKind, HirType, TypeId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

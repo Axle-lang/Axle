@@ -4,11 +4,12 @@
 //! `-C target-cpu=native` matches the C++ side so neither variant
 //! is handicapped on host-specific ISA extensions.
 
+use std::path::Path;
+
 use crate::consts::{
     BIN_RUSTC, FLAG_OUTPUT_SHORT, RUST_EDITION_FLAG, RUST_OPT_C, RUST_OPT_LEVEL_PREFIX,
     RUST_TARGET_CPU_NATIVE,
 };
-use std::path::Path;
 
 /// Build the `rustc` invocation for a single-file Rust benchmark.
 pub fn build_rust_command(source: &Path, output: &Path, opt_level: u8) -> Vec<String> {
@@ -27,8 +28,9 @@ pub fn build_rust_command(source: &Path, output: &Path, opt_level: u8) -> Vec<St
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::path::PathBuf;
+
+    use super::*;
 
     #[test]
     fn rust_command_shape() {

@@ -2,9 +2,8 @@
 //!
 //! Every pass is run against source it **must reject** and source it **must
 //! accept**. The pair is the only thing that separates "this pass found
-//! nothing" from "this pass looks for nothing" — the failure that let
-//! `check_no_burst_builder.sh` report OK over sixty-eight violations, and that
-//! left `check_layers.sh` accepting a dependency edge climbing three layers.
+//! nothing" from "this pass looks for nothing", which is the failure that let
+//! `check_layers.sh` accept a dependency edge climbing three layers.
 //!
 //! The source is a **string literal**, and the tree is built in a temporary
 //! directory. A fixture committed under `crates/` would be read by this
@@ -13,10 +12,13 @@
 //! reason the shell suite needed two hundred committed files to say what these
 //! say in a `&str`.
 
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+
 use axle_internal_lint::report::Rule;
 use axle_internal_lint::{run, Config};
-use std::fs;
-use tempfile::TempDir;
 
 /// A one-crate repository holding `sources` as `crates/2-sema/axle_sema/src/…`.
 ///
@@ -55,7 +57,7 @@ fn tree_at(sources: &[(&str, &str)]) -> TempDir {
 /// corpus declines — which is what `findings`' non-vacuity assertion caught
 /// as soon as that rule applies, rather than a suite quietly passing over
 /// nothing.
-fn write_manifest(root: &std::path::Path, rel: &str) {
+fn write_manifest(root: &Path, rel: &str) {
     let parts: Vec<&str> = rel.split('/').collect();
     if parts.len() < 4 || parts[0] != "crates" {
         return;
@@ -118,9 +120,7 @@ pub fn read(v: Option<u32>) -> u32 {
 }
 
 /// The shape a text scanner loses: rustfmt breaks a long chain across lines,
-/// and `.unwrap()` does not sit beside the receiver on any one of them. This is
-/// the exact failure that kept `check_no_burst_builder.sh` green over sixty-
-/// eight violations, asked of the rule it would hit here.
+/// and `.unwrap()` does not sit beside the receiver on any one of them.
 #[test]
 fn test_no_unwrap_call_split_across_lines_is_still_rejected() {
     let t = tree(&[(
@@ -1151,4 +1151,507 @@ mod tests {
 "#,
     )]);
     assert!(findings(&t, Rule::TestModuleIsLast).is_empty());
+}
+
+/// A hand-rolled two-way branch in a lowerer is rejected, and the finding
+/// points at the `cond_br` rather than at the block it appended — that call is
+/// what the regions own.
+#[test]
+fn test_a_hand_rolled_cond_br_in_a_lowerer_is_rejected() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    let then_bb = cg.ir().append_in(f, "then");
+    let else_bb = cg.ir().append_in(f, "else");
+    cg.ir().cond_br(cond, then_bb, else_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawCondBrOutsideRegion).len(), 1);
+}
+
+/// rustfmt splits a long receiver chain across lines, and the call is the same
+/// call. This is the shape the raw-builder gate missed for months — a text gate
+/// written against the one-line spelling of what it forbids.
+#[test]
+fn test_a_cond_br_split_across_lines_is_still_rejected() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    cg.ir()
+        .cond_br(
+            cond,
+            then_bb,
+            else_bb,
+        )?;
+    Ok(())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawCondBrOutsideRegion).len(), 1);
+}
+
+/// A lowerer that opens a region emits no branch of its own — the accepted
+/// half, without which the rule could be looking for nothing.
+#[test]
+fn test_a_lowerer_that_opens_a_region_is_accepted() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
+use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
+use axle_codegen_kernel::types;
+use axle_codegen_kernel::widths::IntWrapFlags;
+
+pub fn fill(cg: &mut Cg) -> Result<(), E> {
+    let region = CondBranch::open(
+        &cg.ir(),
+        cond,
+        CondBranchLabels {
+            then: "then",
+            els: "else",
+            join: "join",
+        },
+    )?;
+    region.otherwise(&cg.ir(), None)?.close(&cg.ir())?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// The whitelisted sites keep their branch: each holds a shape no region
+/// models, and the entry beside it in the pass says which.
+#[test]
+fn test_a_whitelisted_site_keeps_its_own_cond_br() {
+    let t = tree_at(&[(
+        &cg("exceptions/dispatch.rs"),
+        r#"
+pub fn chain(cg: &mut Cg) -> Result<(), E> {
+    cg.ir().cond_br(cond, handler_bb, next_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// The kernel is where the regions are written, and every one of them ends in
+/// the branch this rule keeps out of their callers.
+#[test]
+fn test_the_kernel_may_emit_its_own_cond_br() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/cond_branch/two_way.rs",
+        r#"
+pub fn open(fb: &FnBuilder) -> Result<(), E> {
+    fb.cond_br(cond, then_bb, els_bb)?;
+    Ok(())
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// A test that builds a branch by hand is exercising the emitter, not
+/// bypassing a region — the rule reads production code only.
+#[test]
+fn test_a_cond_br_inside_a_test_module_is_accepted() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        r#"
+pub fn fill() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        let fb = fixture();
+        fb.cond_br(cond, a, b).unwrap();
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawCondBrOutsideRegion).is_empty());
+}
+
+/// Building the pointer type instead of asking for it is rejected, in the
+/// import and in the qualified spelling that no import would have reported.
+#[test]
+fn test_an_address_space_named_in_codegen_is_rejected() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+use inkwell::AddressSpace;
+
+pub fn ptr(cg: &Cg) -> PointerType<'_> {
+    cg.context.ptr_type(AddressSpace::default())
+}
+
+pub fn other(ctx: &Context) -> PointerType<'_> {
+    ctx.ptr_type(inkwell::AddressSpace::default())
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::AddressSpaceOutsideKernel).len(), 3);
+}
+
+/// The door's two spellings, which is what a lowerer writes instead.
+#[test]
+fn test_asking_the_kernel_for_the_pointer_type_is_accepted() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+
+pub fn from_carrier(cg: &Cg) -> PointerType<'_> {
+    cg.opaque_ptr_type()
+}
+
+pub fn from_context(ctx: &Context) -> PointerType<'_> {
+    types::opaque_ptr_type(ctx)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AddressSpaceOutsideKernel).is_empty());
+}
+
+/// A fixture that spells the address space itself and compares against what
+/// production emits is a check on the door, not a copy of it — it is what goes
+/// red if the door starts answering something else.
+#[test]
+fn test_an_address_space_inside_a_test_module_is_accepted() {
+    let t = tree_at(&[(
+        &cg("builtins/hash.rs"),
+        r#"
+pub fn ptr(cg: &Cg) -> PointerType<'_> {
+    cg.opaque_ptr_type()
+}
+
+#[cfg(test)]
+mod tests {
+    use inkwell::AddressSpace;
+
+    #[test]
+    fn t() {
+        let expected = ctx.ptr_type(AddressSpace::default());
+        assert_eq!(super::ptr(&cg), expected);
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AddressSpaceOutsideKernel).is_empty());
+}
+
+/// The three spellings that actually occurred: a file-scope trait import, a
+/// `use` inside a function body — which no item walk reaches — and a fully
+/// qualified `llvm_sys` path that no import would have reported.
+#[test]
+fn test_a_raw_llvm_handle_in_codegen_is_rejected() {
+    let t = tree_at(&[(
+        &cg("loops/range/latch.rs"),
+        r#"
+use inkwell::types::AsTypeRef;
+
+pub fn key(ty: BasicTypeEnum) -> u64 {
+    ty.as_type_ref() as u64
+}
+
+pub fn patch(next: IntValue) {
+    unsafe {
+        use inkwell::values::AsValueRef;
+
+        inkwell::llvm_sys::core::LLVMSetNUW(next.as_value_ref(), 1);
+    }
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawLlvmHandleInCodegen).len(), 3);
+}
+
+/// The kernel doors that answer those three, which is what a lowerer writes.
+#[test]
+fn test_asking_the_kernel_for_an_identity_or_a_flag_is_accepted() {
+    let t = tree_at(&[(
+        &cg("loops/range/latch.rs"),
+        r#"
+
+pub fn key(ty: BasicTypeEnum) -> LlvmTypeId {
+    ty.llvm_type_id()
+}
+
+pub fn inc(cg: &Cg, i: IntValue, one: IntValue) -> Result<IntValue, E> {
+    Ok(cg.ir().int_add_flags(i, one, IntWrapFlags::NSW_NUW, "inc")?)
+}
+
+pub fn cache(p: PointerValue) -> SsaId {
+    p.ssa_id()
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawLlvmHandleInCodegen).is_empty());
+}
+
+/// A helper declared by hand is rejected — the shape whose last step, putting
+/// the caller's insertion point back, nothing reports the omission of.
+#[test]
+fn test_a_hand_declared_helper_function_is_rejected() {
+    let t = tree_at(&[(
+        &cg("concurrency/thunk.rs"),
+        r#"
+use inkwell::module::Linkage;
+
+pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
+    let thunk = cg
+        .mcg
+        .module
+        .add_function(&name, thunk_ty, Some(Linkage::Internal));
+    let entry = cg.ir().append_in(thunk, "entry");
+    let saved = cg.ir().insert_block();
+    cg.ir().position(entry);
+    Ok(thunk)
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::SynthFnOutsideRegion).len(), 1);
+}
+
+/// The region, which is what a synthesis site writes instead.
+#[test]
+fn test_opening_a_synth_fn_is_accepted() {
+    let t = tree_at(&[(
+        &cg("concurrency/thunk.rs"),
+        r#"
+
+pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
+    let synth = SynthFn::open(
+        &cg.ir(),
+        &cg.mcg.module,
+        SynthFnPlan {
+            name: &name,
+            signature: thunk_ty,
+            entry: "entry",
+        },
+    )?;
+    cg.ir().ret(None)?;
+    Ok(synth.close(&cg.ir()))
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
+}
+
+/// The user-function door declares what the HIR holds and picks its linkage
+/// from whether the function is exported — a decision the region does not
+/// offer, which is why it is whitelisted rather than converted.
+#[test]
+fn test_the_user_function_door_keeps_its_own_declaration() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/functions/declare.rs",
+        r#"
+pub fn declare(cg: &mut Cg) -> FunctionValue {
+    cg.mcg.module.add_function(llvm_name, fn_ty, linkage)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::SynthFnOutsideRegion).is_empty());
+}
+
+/// A codegen file naming inkwell is reported, with the count, so the reader
+/// sees whether it is one import or a drift.
+#[test]
+fn test_a_codegen_folder_naming_inkwell_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        r#"
+use inkwell::values::{IntValue, PointerValue};
+
+pub fn f(v: inkwell::values::BasicValueEnum) -> IntValue {
+    let _ = PointerValue::get_type;
+    todo!()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InkwellDoesNotGrow).len(), 1);
+}
+
+/// Prose naming inkwell is not counted. Explaining why a wrapper exists costs
+/// nothing, and taxing the explanation would buy fewer of them.
+#[test]
+fn test_a_comment_naming_inkwell_is_not_counted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/closures/adapter.rs",
+        r#"
+//! inkwell inkwell inkwell — prose about inkwell, and more inkwell.
+
+/// inkwell inkwell inkwell inkwell inkwell.
+pub fn f() -> u32 {
+    // inkwell inkwell inkwell inkwell.
+    0
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::InkwellDoesNotGrow).is_empty());
+}
+
+/// Every folder holds none, a new one included — there is no row to inherit.
+#[test]
+fn test_a_new_codegen_folder_may_not_name_inkwell_either() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/hir_codegen/brand_new/thing.rs",
+        r#"
+use inkwell::values::IntValue;
+
+pub fn f() -> IntValue {
+    todo!()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::InkwellDoesNotGrow).len(), 1);
+}
+
+// ── raw-builder-in-codegen ───────────────────────────────────────────
+
+const CODEGEN_SRC: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/emit.rs";
+
+#[test]
+fn test_an_inline_builder_call_is_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.mcg.builder.build_int_add(a, b, "sum");
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+/// The shape a grep written against the one-line form cannot see: rustfmt
+/// splits a long chain across three lines and none of them holds the dotted
+/// path.
+#[test]
+fn test_a_chain_split_across_lines_is_the_same_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.mcg
+        .builder
+        .build_extract_value(aggregate, index, "field")
+        .ok();
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+/// inkwell marks the general-pointer GEP `unsafe` and the kernel forbids
+/// `unsafe`, so this one op has nowhere else to live.
+#[test]
+fn test_the_unsafe_gep_is_the_one_op_left_at_the_site() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    // SAFETY: the index is in bounds by the layout above.
+    unsafe { cg.mcg.builder.build_in_bounds_gep(ty, ptr, &[i], "elem") };
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+/// Handing the builder to a helper moves the unguarded op rather than removing
+/// it, so the binding is the finding.
+#[test]
+fn test_the_builder_handed_to_a_helper_is_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    emit_with(&cg.mcg.builder, value);
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::RawBuilderInCodegen).len(), 1);
+}
+
+#[test]
+fn test_a_kernel_builder_call_is_not_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+pub fn f(cg: &mut Cg) {
+    cg.ir().int_add(a, b, "sum").ok();
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+#[test]
+fn test_a_builder_call_under_cfg_test_is_not_a_finding() {
+    let t = tree_at(&[(
+        CODEGEN_SRC,
+        r#"
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() {
+        cg.mcg.builder.build_int_add(a, b, "sum");
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::RawBuilderInCodegen).is_empty());
+}
+
+// ── the repository itself ────────────────────────────────────────────────
+
+/// Every rule above is asked of a fixture, which proves the rule works; this
+/// asks them of the tree they are for, so the hard `CONV-XXX` are met on a
+/// `cargo test --workspace` and not only after a push.
+///
+/// The file count is asserted for the reason the binary refuses an empty
+/// corpus: a clean report over nothing read is not a clean repository.
+#[test]
+fn test_the_repository_itself_honours_every_rule() {
+    let Some(repo) = repo_root() else {
+        panic!("the crate must sit inside the repository it checks");
+    };
+    let outcome = run(&Config::new(repo));
+    assert!(
+        outcome.files > 1000,
+        "only {} files were read — the assertion below would pass by checking almost nothing",
+        outcome.files
+    );
+    assert!(
+        outcome.unparsed.is_empty(),
+        "a source the parser refuses is a source no rule was asked of:\n{:?}",
+        outcome.unparsed
+    );
+    assert!(
+        outcome.report.is_empty(),
+        "the repository breaks a CONVENTIONS invariant:\n{}",
+        outcome.report.render()
+    );
+}
+
+/// The two markers `axle_doccheck` uses, so the tools cannot disagree about
+/// where the repository starts.
+fn repo_root() -> Option<PathBuf> {
+    let mut here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    loop {
+        if here.join("Cargo.toml").is_file() && here.join(".claude").is_dir() {
+            return Some(here);
+        }
+        if !here.pop() {
+            return None;
+        }
+    }
 }

@@ -29,6 +29,7 @@
 //! is what turns that from a rewrite into a wiring change.
 
 use axle_hir::{HirLValue, HirNodeId};
+
 use axle_hir_facts::place::receiver::{lvalue_field_key, PlaceRoot};
 use axle_sema_kernel::ownership::{Claim, Origin, ReleaseLedger};
 
@@ -187,9 +188,10 @@ impl Accounting {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirStmt, HirStmtKind};
+
+    use super::*;
 
     /// A store whose receiver has a shallow root: successive stores through it
     /// are successive generations of one place.

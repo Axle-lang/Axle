@@ -15,8 +15,9 @@
 //! Nothing in the IR count would have shown it; the run corpus did, and
 //! `realloc_growth.axle` is its permanent form.
 
-use super::support::{emit_ir, workspace_root};
 use axle_codegen::OptLevel;
+
+use super::support::{emit_ir, workspace_root};
 
 const GROWTH: &str = "tests/samples/compile_pass/optimize/realloc_growth.axle";
 const PUBLISHED: &str = "tests/samples/compile_pass/optimize/realloc_growth_published.axle";

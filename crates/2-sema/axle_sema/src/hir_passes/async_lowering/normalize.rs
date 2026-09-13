@@ -12,17 +12,19 @@
 //! the documented MVP evaluation-order trade for `g() + await f`
 //! shapes.
 
+use std::mem;
+
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::async_await_temp_name;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
-use axle_hir::NodeBuilder;
 use axle_hir::{
-    HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
-    NodeIdAllocator,
+    visitor, HirArraySegment, HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind,
+    HirVariableDecl, LocalId, NodeBuilder, NodeIdAllocator,
 };
 
 use crate::hir_passes::async_lowering::synth;
+use crate::hir_passes::LocalMinter;
 
 /// Hoist every await in `f`'s body into its own declaration
 /// statement, registering the `__awN` temporaries in `f.locals`.
@@ -41,7 +43,7 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // walk, so no live-table rescan happens per mint.
     let mut h = Hoister {
         ids,
-        minter: crate::hir_passes::LocalMinter::for_function(f),
+        minter: LocalMinter::for_function(f),
     };
     h.rewrite_block(&mut f.body);
     h.minter.commit_to(f);
@@ -51,7 +53,7 @@ struct Hoister<'a> {
     ids: &'a mut NodeIdAllocator,
     /// Detached `__awN` minter (checked `LocalId` bump + buffer) — drained
     /// onto `f.locals` after the walk, so a hoist run stays O(n) in temps.
-    minter: crate::hir_passes::LocalMinter,
+    minter: LocalMinter,
 }
 
 impl NodeBuilder for Hoister<'_> {
@@ -75,7 +77,7 @@ impl HirStmtRewrite for Hoister<'_> {
                 .stmts
                 .push(HirStmt::new(HirStmtKind::Expression(*result), span));
         }
-        axle_hir::visitor::walk_block_rewrite(self, block);
+        visitor::walk_block_rewrite(self, block);
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
@@ -137,7 +139,7 @@ impl Hoister<'_> {
             }
             let span = synth(e.span);
             let local = self.fresh_local(&e.ty, span);
-            let await_expr = std::mem::replace(
+            let await_expr = mem::replace(
                 e,
                 self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
             );
@@ -198,7 +200,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         HirExprKind::ArrayConcat { segments, .. } => segments
             .iter_mut()
             .map(|seg| match seg {
-                axle_hir::HirArraySegment::One(e) | axle_hir::HirArraySegment::Spread(e) => e,
+                HirArraySegment::One(e) | HirArraySegment::Spread(e) => e,
             })
             .collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
@@ -287,9 +289,10 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{ArithOp, HirArithBinary, HirConditional, HirNodeId, HirType, ScalarSignedness};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

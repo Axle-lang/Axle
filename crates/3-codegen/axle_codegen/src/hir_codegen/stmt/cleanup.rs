@@ -8,10 +8,15 @@
 //! `DropOwnedObject`). Each `lower_*` handler returns `Result<(), …>`
 //! (the dispatcher-handler exception to the `lower_`/`emit_` naming rule).
 
+use axle_common::abi::symbol;
+use axle_hir::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType};
+
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::llvm_helpers::BasicValueExt;
-use crate::hir_codegen::runtime_call::{RuntimeCall, RuntimeReturn};
+use crate::hir_codegen::alloc::dtor;
+use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
+use crate::labels;
 
 /// `HirStmtKind::StringFree(e)` lowering — emit `axle_string_free(ptr)`
 /// on the buffer behind an owned `AxleString` binding.
@@ -21,13 +26,9 @@ pub(in crate::hir_codegen) fn lower_string_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("string_free")?;
-    RuntimeCall::new(
-        cg,
-        axle_common::abi::symbol::STRING_FREE,
-        RuntimeReturn::Void,
-    )
-    .arg_ptr(ptr)
-    .build(crate::labels::LL_FFI_STR_FREE_CALL)?;
+    RuntimeCall::new(cg, symbol::STRING_FREE)
+        .arg(ptr)
+        .build(labels::LL_FFI_STR_FREE_CALL)?;
     Ok(())
 }
 
@@ -40,13 +41,9 @@ pub(in crate::hir_codegen) fn lower_mutex_destroy<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(operand)?;
     let ptr = v.expect_pointer("mutex_destroy")?;
-    RuntimeCall::new(
-        cg,
-        axle_common::abi::symbol::MUTEX_DESTROY,
-        RuntimeReturn::Void,
-    )
-    .arg_ptr(ptr)
-    .build(crate::labels::LL_SYNC_CALL)?;
+    RuntimeCall::new(cg, symbol::MUTEX_DESTROY)
+        .arg(ptr)
+        .build(labels::LL_SYNC_CALL)?;
     Ok(())
 }
 
@@ -69,15 +66,15 @@ pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
     // user-written `handle.close()` — same callee resolution, same throwing-FFI
     // exception-slot ABI, same (dead-here) post-call poll — without this
     // statement lowering re-deriving any of it.
-    let close_call = axle_hir::HirExpr::new(
+    let close_call = HirExpr::new(
         handle.id,
         handle.span,
-        axle_hir::HirType::Unit,
-        axle_hir::HirExprKind::Call(axle_hir::HirCallExpr {
-            target: axle_hir::HirCallTarget::Function(teardown),
+        HirType::Unit,
+        HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(teardown),
             args: vec![handle.clone()],
             callee_span: handle.span,
-            effect: axle_hir::CallEffect::default(),
+            effect: CallEffect::default(),
         }),
     );
     cg.lower_expr(&close_call)?;
@@ -94,20 +91,22 @@ pub(in crate::hir_codegen) fn lower_stack_dtor<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr)?;
     let ptr_val = v.expect_pointer("stack_dtor")?;
-    crate::hir_codegen::alloc::dtor::emit_required(cg, class, ptr_val)
+    dtor::emit_required(cg, class, ptr_val)
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::error::CodegenError;
-    use crate::hir_codegen::compile_hir_to_module;
     use axle_common::abi::symbol;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirProgram, HirStmt,
         HirStmtKind, HirType, HirTypeDef, ParamId,
     };
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use crate::error::CodegenError;
+    use crate::hir_codegen::compile_hir_to_module;
 
     fn sp() -> Span {
         Span::dummy()
@@ -139,10 +138,10 @@ mod tests {
     }
 
     fn compile(hir: &HirProgram, name: &str) -> String {
-        let ctx = Context::create();
+        let ctx = Context::new();
         let module = compile_hir_to_module(hir, &ctx, name).expect("must compile");
         module.verify().expect("IR must verify");
-        module.print_to_string().to_string()
+        module.ir_text()
     }
 
     /// `StringFree` must lower to a direct call to the runtime's
@@ -253,7 +252,7 @@ mod tests {
             sp(),
         );
         hir.push_function(fn_with_ptr_param("f", stmt));
-        let ctx = Context::create();
+        let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "stack_dtor_missing")
             .expect_err("a class with no registered destructor must fail");
         assert!(

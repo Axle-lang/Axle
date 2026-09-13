@@ -1,8 +1,8 @@
-# Object emit — `TargetMachine::write_to_file`
+# Object emit — `machine::verify_and_write`
 
 `crates/3-codegen/axle_codegen/src/binary/object/` — converts the LLVM module
-to an object file (`.o` / `.obj`), assembly, or a full binary via
-`TargetMachine`. Split by step:
+to an object file (`.o` / `.obj`), assembly, or a full binary through the
+kernel's `Machine`. Split by step:
 
 | File | What it owns |
 |---|---|
@@ -28,11 +28,11 @@ pub struct BinaryEmitPlan<'a> { target, output, link, reloc, prof }
 // the linked binary, and each worker of a split build.
 pub(crate) fn write_module(module, output, emit: &ObjectEmit) -> Result<(), CodegenError>
 
-// Where that call's TargetMachine comes from. An enum, not an optional
+// Where that call's Machine comes from. An enum, not an optional
 // machine beside a cpu/opt/reloc trio: in each shape the other fields
 // would mean nothing.
 pub(crate) enum MachineSource<'a> {
-    Shared(&'a TargetMachine),                       // the pass pipeline's
+    Shared(&'a Machine),                             // the pass pipeline's
     Build { cpu: TargetCpu, opt, reloc },            // built for this call
 }
 pub(crate) struct ObjectEmit<'a> { file_type, machine: MachineSource<'a>, prof }
@@ -43,21 +43,21 @@ linker ([`linker.md`](linker.md)). Both go through `objects_to_binary`, which
 owns the scratch dir and links whatever object files were written into it — one
 here, one per unit on the split path ([`codegen-units.md`](codegen-units.md)). `BinaryEmitPlan` groups the five
 values both halves need; `reloc` is the reason it is a plan rather than
-five positionals — a built `TargetMachine` exposes no getter for its
+five positionals — a built `Machine` exposes no getter for its
 relocation model, yet the linker needs it to decide `-no-pie`, so both
 ends must read one field rather than two arguments that can drift.
 
 `module_to_binary_with_machine`
 reuses the pass pipeline's host-tuned machine so the pass run and the
 emit agree on CPU/features. The fresh-machine paths build their
-`TargetMachine` through the one kernel constructor
-`axle_codegen_kernel::build_machine` (see *Reloc / code model*).
+`Machine` through the one kernel constructor
+`axle_codegen_kernel::machine::build_machine` (see *Reloc / code model*).
 
 ### The backend is reached through one door, and that door verifies
 
 `machine.rs::write_module` is the only Axle-side caller of
-`axle_codegen_kernel::verify_and_write`, which is the only place in either
-crate that names `TargetMachine::write_to_file`. The kernel function verifies
+`axle_codegen_kernel::machine::verify_and_write`, which is the only place in either
+crate that reaches LLVM's own `write_to_file`. The kernel function verifies
 the module and *then* writes it, and returns the two durations rather than
 letting a caller run one without the other.
 
@@ -65,14 +65,14 @@ The pairing is the point. `write_to_file` accepts an invalid module: it writes
 an object, the linker accepts that object, the build is green, and the first
 sign is the produced program misbehaving — or, as the kernel's own guard shows,
 LLVM's backend faulting inside the write. A rule spelled "every emit path must
-verify" has nothing to check, because a path that reached inkwell on its own is
+verify" has nothing to check, because a path that reached the backend on its own is
 exactly the path with no `verify` line to find. So the gate is on the call:
 `tools/watchdogs/check_object_emit_is_confined.sh` rejects
 `.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
 the rustfmt-split shape.
 
 That is a fix, not a description: the split-binary path reused the pass
-pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 1`
+pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 2`
 build of two or more codegen units skipped the verification a single-module
 build does — on the one path where every module is freshly lowered.
 
@@ -85,7 +85,7 @@ emit+link
 ├── obj-emit          LLVM turning the module into machine code
 │   ├── machine       build_machine — skipped on the machine-sharing path
 │   ├── verify        Module::verify at the shared choke point
-│   └── backend       TargetMachine::write_to_file
+│   └── backend       machine::verify_and_write's write half
 └── link              the linker subprocess
 ```
 
@@ -118,7 +118,7 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 
 - `Generic` — `GENERIC_CPU` + empty feature string. Reproducible
   outputs (CI, the stdlib bitcode build, `-O0`).
-- `Native` — `TargetMachine::get_host_cpu_name()` + host features, so
+- `Native` — `machine::host_cpu()`'s name + features, so
   tight loops light up AVX2 / SSE4 / etc.
 
 An explicit `--target-cpu` / `--target-features`
@@ -127,46 +127,51 @@ reaches codegen as the per-fn `"target-cpu"` / `"target-features"`
 attributes (which LLVM honours over the machine's own CPU during isel)
 and as the pass machine's CPU string, so the object-emit machine's
 `TargetCpu` enum need not carry it. Priority: explicit flag > host-tuned
-(when target == host, `-O ≥ 1`) > generic; the generic default on a
+(when target == host, `-O ≥ 2`) > generic; the generic default on a
 cross target with no flag guards bitcode reproducibility.
 
 ## Optimization level
 
 The user's `-O` level **is** forwarded to the codegen scheduler:
-`OptLevel::to_inkwell()` maps `O0 → None`, `O1 → Less`,
+`OptLevel::to_machine()` maps `O0`/`O1 → Less`,
 `O2`/`Os`/`Oz → Default`, `O3 → Aggressive` (the IR pipeline string
 carries the size-vs-speed signal for `Os`/`Oz`; see
 [`../optimization/overview.md`](../optimization/overview.md)).
 
 ## Reloc / code model
 
-Every `TargetMachine` — here, the pass machine
-([`../pipeline`](../optimization/overview.md)), and the layout scrape
-(`lib::cached_layout_string`) — is built through the single kernel
-constructor `axle_codegen_kernel::build_machine(triple, cpu, features,
-opt, reloc, code_model)` (SSOT, CONV-005/007). The relocation and
-code-model choices live in one place:
+Every machine — here, the pass machine
+([`../pipeline`](../optimization/overview.md)), and the layout scrape the
+kernel's own triple pin performs — is built through the single kernel
+constructor `axle_codegen_kernel::machine::build_machine(triple, cpu, features,
+opt, reloc)` (SSOT, CONV-005/007). The relocation choice lives in one place:
 
 - relocation model — `Compiler::reloc_mode()`, whose precedence is: an
   explicit `Compiler::with_reloc_mode` override always wins; otherwise a
   final ELF/Linux executable (`Compiler::with_final_exe`, set by the
   driver only when the output is a linked binary) resolves to
-  `RelocMode::Static` (non-PIE), and every other case — macOS, Windows,
+  `Reloc::Static` (non-PIE), and every other case — macOS, Windows,
   the relocatable-artefact paths (`--emit=object|asm`), and the
-  reproducible bitcode blobs — keeps `axle_codegen_kernel::DEFAULT_RELOC`
-  (`RelocMode::PIC`). See [`linker.md`](linker.md) §"Relocation / PIE
+  reproducible bitcode blobs — keeps `axle_codegen_kernel::machine::DEFAULT_RELOC`
+  (`Reloc::Pic`). See [`linker.md`](linker.md) §"Relocation / PIE
   policy" for the linker-side `-no-pie` that pairs with the static exe.
-- code model — `axle_codegen_kernel::DEFAULT_CODE_MODEL`
-  (`CodeModel::Small`, the default for user-size binaries).
+- code model — not a parameter at all. Every machine is built `Small`, and a
+  knob no caller varies is one whose other settings nothing checks.
 
-For reloc↔flag coherence, `lib::pin_module_layout` stamps the
-`PIC Level` / `PIE Level` module flags (value `2`) matching the default
-PIC machine; the stamp is idempotent across the 2-3 pins one compile
-performs.
+For reloc↔flag coherence, `axle_codegen_kernel::machine::pin_reloc_flags`
+stamps the `PIC Level` / `PIE Level` module flags (value `2`) for a PIC build
+and nothing for a static one; the stamp is idempotent across the 2-3 pins one
+compile performs, because a module flag is write-once and a second write is
+what `verify()` rejects.
 
-Target registration is triple-aware (`ensure_targets_for_triple`):
-native-only init for the host (cheap), full all-targets init only when
-cross-compiling.
+Target registration is triple-aware — `machine::ensure_backends_for`,
+`Once`-guarded per triple family: native-only init for the host (cheap), the
+x86-64 + AArch64 pair only when the triple is not the host's. `build_machine`
+calls it first thing, so every path that reaches a machine — the object emit,
+the pass pipeline, and `pin_to_triple` through its layout probe — registers
+what it needs without a caller remembering to. The split build calls it once
+up front as well, to keep that process-global `Once` uncontended across the
+worker threads.
 
 ### The layout is pinned before the first instruction, from the target
 
@@ -187,14 +192,14 @@ target datalayout = "…-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "aarch64-unknown-linux-gnu"
 ```
 
-`prepare_user_module`'s later `pin_module_layout` call is still there for
-the reloc flags and remains harmless, but it is not what makes the layout
-right. The guard is
+`prepare_user_module`'s later `pin_reloc_flags` call is what stamps the
+relocation flags, which are only known once the driver has read the options.
+The guard is
 `tests::with_target_sets_matching_data_layout_not_the_host_one`; the
 sibling test that checks only the triple stayed green through the whole
 defect, which is why the layout half had to be asserted separately.
 
-> inkwell 0.9 exposes no `TargetMachine` setter for `function-sections`,
+> The kernel's `build_machine` exposes no `function-sections` setter,
 > so the ELF path emulates it manually: on a Linux target
 > `post_link::apply_section_partitioning` puts every defined **function**
 > in its own `.text.<name>` section (invoked from `prepare_user_module`
@@ -220,8 +225,8 @@ set behind for anything to link.
 
 ## File type
 
-- `FileType::Object` → `.o` (ELF / COFF / Mach-O per triple)
-- `FileType::Assembly` → `.s` (assembly text) — used by `--emit=asm`
+- `EmitFormat::Object` → `.o` (ELF / COFF / Mach-O per triple)
+- `EmitFormat::Assembly` → `.s` (assembly text) — used by `--emit=asm`
 
 ## See also
 

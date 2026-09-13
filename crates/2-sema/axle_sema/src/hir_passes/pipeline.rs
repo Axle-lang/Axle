@@ -6,10 +6,14 @@
 //! *configuration* (the toggle table + the opt-level / LSP presets); the
 //! ordered run is [`super::transforms_schedule`].
 
-use crate::hir_passes::transform::{MandatoryTransform, Transform};
+use axle_common::SimdCapabilities;
 #[cfg(test)]
 use axle_hir::HirProgram;
+
 use axle_sema_kernel::pass::PassTier;
+
+use super::transforms_schedule::XformInputs;
+use crate::hir_passes::transform::{MandatoryTransform, Transform};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical presets
 /// are [`TransformsToggle::all`] and [`TransformsToggle::floor`]. Each field
@@ -267,11 +271,11 @@ impl PipelineConfig {
     }
 
     /// The target facts the transform schedule threads to its passes.
-    pub(crate) fn inputs(&self) -> super::transforms_schedule::XformInputs {
-        super::transforms_schedule::XformInputs {
+    pub(crate) fn inputs(&self) -> XformInputs {
+        XformInputs {
             simd: self
                 .simd_capabilities
-                .unwrap_or_else(axle_common::SimdCapabilities::baseline),
+                .unwrap_or_else(SimdCapabilities::baseline),
             const_propagate_let: self.const_propagate_let,
         }
     }

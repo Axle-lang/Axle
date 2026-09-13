@@ -1,13 +1,17 @@
 //! Integration tests for HIR statement lowering.
 
-use crate::hir_codegen::compile_hir_to_module;
-use crate::hir_codegen::test_support::fn_from_stmts as mk;
+use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirType,
+    ArithOp, HirBlock, HirElse, HirExpr, HirExprKind, HirFunction, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, ScalarSignedness, SlotClass,
 };
-use inkwell::context::Context;
+
+use axle_codegen_kernel::ir::Context;
+
+use crate::error::CodegenError;
+use crate::hir_codegen::compile_hir_to_module;
+use crate::hir_codegen::test_support::fn_from_stmts as mk;
 
 fn bool_lit(b: bool) -> HirExpr {
     HirExpr::new(
@@ -27,7 +31,7 @@ fn int_lit(v: i128) -> HirExpr {
 }
 
 fn run(f: HirFunction) {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let m = compile_hir_to_module(&hir, &ctx, "t").expect("must compile");
@@ -47,7 +51,7 @@ fn if_then_else_returns_each_branch() {
                 )],
                 Span::dummy(),
             ),
-            else_arm: Some(axle_hir::HirElse::Block(HirBlock::new(
+            else_arm: Some(HirElse::Block(HirBlock::new(
                 vec![HirStmt::new(
                     HirStmtKind::Return(Some(int_lit(2))),
                     Span::dummy(),
@@ -84,8 +88,9 @@ fn while_with_break_compiles() {
 /// `CodegenError::Unsupported`. Iterator protocol lowering is pending.
 #[test]
 fn for_of_non_range_is_rejected_with_unsupported() {
-    use crate::error::CodegenError;
     use axle_hir::{HirForOfStmt, HirForPattern, LocalId};
+
+    use crate::error::CodegenError;
 
     let iterable = HirExpr::new(
         HirNodeId::new(0),
@@ -109,7 +114,7 @@ fn for_of_non_range_is_rejected_with_unsupported() {
     )];
     let f = mk("f", HirType::Unit, stmts);
 
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs =
@@ -140,7 +145,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
                 name: format!("v{id}"),
                 ty: HirType::I32,
                 init: Some(int_lit(init)),
-                mutability: axle_common::Mutability::Mutable,
+                mutability: Mutability::Mutable,
             }),
             Span::dummy(),
         )
@@ -152,7 +157,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         // `Direct` so `current_local` must resolve the exact binding
         // for the no-alloca fast path; a mis-indexed lookup would
         // mis-classify the slot.
-        slot_class: axle_hir::SlotClass::Direct,
+        slot_class: SlotClass::Direct,
         ..Default::default()
     };
     let sum = HirExpr::new(
@@ -161,8 +166,8 @@ fn sparse_local_ids_resolve_to_correct_binding() {
         HirType::I32,
         HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            signedness: axle_hir::ScalarSignedness::default(),
-            op: axle_hir::ArithOp::Add,
+            signedness: ScalarSignedness::default(),
+            op: ArithOp::Add,
             lhs: Box::new(HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
@@ -197,8 +202,6 @@ fn sparse_local_ids_resolve_to_correct_binding() {
 /// that reads it. The dispatcher must surface a typed `internal_err`.
 #[test]
 fn test_dispatch_defer_returns_internal_err() {
-    use crate::error::CodegenError;
-
     let stmts = vec![HirStmt::new(
         HirStmtKind::Defer(Box::new(HirStmt::new(
             HirStmtKind::Return(None),
@@ -207,7 +210,7 @@ fn test_dispatch_defer_returns_internal_err() {
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs =
@@ -224,7 +227,6 @@ fn test_dispatch_defer_returns_internal_err() {
 /// dispatcher must surface a typed `internal_err`.
 #[test]
 fn test_dispatch_try_resources_returns_internal_err() {
-    use crate::error::CodegenError;
     use axle_hir::HirTryResourcesStmt;
 
     let stmts = vec![HirStmt::new(
@@ -235,7 +237,7 @@ fn test_dispatch_try_resources_returns_internal_err() {
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs = compile_hir_to_module(&hir, &ctx, "t")
@@ -252,7 +254,6 @@ fn test_dispatch_try_resources_returns_internal_err() {
 /// surface a typed `internal_err`.
 #[test]
 fn test_dispatch_nested_type_returns_internal_err() {
-    use crate::error::CodegenError;
     use axle_hir::{NestedItemRef, TypeId};
 
     let stmts = vec![HirStmt::new(
@@ -260,7 +261,7 @@ fn test_dispatch_nested_type_returns_internal_err() {
         Span::dummy(),
     )];
     let f = mk("f", HirType::Unit, stmts);
-    let ctx = Context::create();
+    let ctx = Context::new();
     let mut hir = HirProgram::new();
     hir.push_function(f);
     let errs = compile_hir_to_module(&hir, &ctx, "t")

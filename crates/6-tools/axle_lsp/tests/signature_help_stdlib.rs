@@ -14,10 +14,11 @@
 //! codegen builtin and declare no extra params in the metadata), so its
 //! popup shows exactly one parameter.
 
+use tower_lsp::lsp_types::Position;
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
 use axle_lsp::signature_help;
-use tower_lsp::lsp_types::Position;
 
 const PATH: &str = "/tmp/scratch.axle";
 

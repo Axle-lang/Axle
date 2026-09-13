@@ -11,9 +11,12 @@
 //! `size ≤ recv.size()` edge is lost (established pre-loop, dropped at a header
 //! merge) before a fix is written.
 
+use std::env;
+use std::fmt::Debug;
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::Reason;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The axis these records are about, spelled once.
 /// The switch. `AXLE_REL_TRACE` (any value) turns the trace on.
@@ -29,7 +32,7 @@ pub(super) fn enabled() -> bool {
         0 => false,
         1 => true,
         _ => {
-            let on = std::env::var_os(TRACE_ENV).is_some();
+            let on = env::var_os(TRACE_ENV).is_some();
             STATE.store(on as u8, Ordering::Relaxed);
             on
         }
@@ -49,10 +52,11 @@ macro_rules! rel_trace {
 pub(super) use rel_trace;
 
 use axle_hir::HirNodeId;
+
 use axle_sema_kernel::bounds::{Obligation, Verdict};
+use axle_sema_kernel::relational::ScaleOutcome;
 
 use crate::hir_analyses::relational::invariant::{InvEdge, Refusal};
-use axle_sema_kernel::relational::ScaleOutcome;
 
 /// Trace one edge harvested into a call site's interface facts — the caller
 /// proved `hi − lo ≤ c` over the callee's canonical interface keys. This is the
@@ -207,7 +211,7 @@ pub(super) fn bounds_unlifted(fname: &str, seq: usize, node: usize, hir_node: Hi
 /// alone says how many assumptions held; this says *which*, which is the only
 /// way to tell a candidate that was never proposed from one that was proposed
 /// and refuted — two failures needing opposite fixes.
-pub(super) fn wp_survivor(fname: &str, c: &impl std::fmt::Debug) {
+pub(super) fn wp_survivor(fname: &str, c: &impl Debug) {
     rel_trace!("survivor `{fname}` {c:?}");
 }
 

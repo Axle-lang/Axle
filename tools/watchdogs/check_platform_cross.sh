@@ -27,7 +27,7 @@
 # machine ever built: three `.is_none()` calls on a `Result` sat in
 # `sys_windows/wide.rs` while the gate reported OK, and `cargo test` on a
 # Windows host did not compile. Green because blind, not because clean — the
-# same failure `check_no_burst_builder` was paid for, in the other direction.
+# same failure the raw-builder rule was paid for, in the other direction.
 #
 # `axle_stdlib` is checked without it, and that is a bound rather than an
 # oversight: its dev-dependencies pull `inkwell`, so `--all-targets` would

@@ -116,6 +116,14 @@ coverage.xml
 # Axle target
 **/target/
 
+# The staticlib-toolchain gate scans `target/<profile>/` and reads `.a`
+# archives, so its fixtures must live at that path and carry that extension.
+# Both patterns above would swallow them — and a fixture git never stored is a
+# gate reporting OK over an empty tree, which is exactly how three of this
+# gate's four cases sat green.
+!tools/watchdogs/fixtures/**/target/
+!tools/watchdogs/fixtures/**/*.a
+
 ################################################################################
 # Logs & Output
 ################################################################################

@@ -26,9 +26,12 @@
 use std::num::NonZeroU32;
 
 use inkwell::types::IntType;
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::IntValue;
 
-use super::{expect_float, expect_int, expect_ptr, FnBuilder, IrError, IrResult};
+use super::sealed::Wraps;
+use super::{
+    expect_float, expect_int, expect_ptr, Float, FnBuilder, Int, IrError, IrResult, Pointer, Value,
+};
 
 /// Names for the intermediate values of a multi-step conversion. The caller
 /// names the *result*; these name the steps, so the printed IR reads as one
@@ -141,37 +144,37 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// caller has already allocated and stored into.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the encoding declares a width the slot
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the encoding declares a width the slot
     /// cannot carry, or when `value`'s LLVM shape contradicts the encoding
     /// (a float value under an integer encoding, an `i32` under an `i16`
     /// encoding); otherwise propagates an inkwell
     /// [`BuilderError`](inkwell::builder::BuilderError).
     pub fn widen_to_abi64(
         &self,
-        value: BasicValueEnum<'ctx>,
+        value: Value<'ctx>,
         encoding: Abi64Encoding,
         name: &str,
-    ) -> IrResult<IntValue<'ctx>> {
+    ) -> IrResult<Int<'ctx>> {
         encoding.check()?;
         let i64_ty = self.ctx.i64_type();
         match encoding {
-            Abi64Encoding::Unit => Ok(i64_ty.const_zero()),
+            Abi64Encoding::Unit => Ok(self.const_i64(0)),
             Abi64Encoding::SignedInt { bits } => {
                 let v = self.encoded_int(value, bits)?;
                 if bits == 64 {
-                    return Ok(v);
+                    return Ok(Int::wrap(v));
                 }
-                Ok(self.builder.build_int_s_extend(v, i64_ty, name)?)
+                self.emit(|b| b.build_int_s_extend(v, i64_ty, name))
             }
             Abi64Encoding::UnsignedInt { bits } => {
                 let v = self.encoded_int(value, bits)?;
                 if bits == 64 {
-                    return Ok(v);
+                    return Ok(Int::wrap(v));
                 }
-                Ok(self.builder.build_int_z_extend(v, i64_ty, name)?)
+                self.emit(|b| b.build_int_z_extend(v, i64_ty, name))
             }
             Abi64Encoding::FloatBits { bits } => {
-                let v = expect_float(value, WIDEN_FLOAT_KIND)?;
+                let v = expect_float(value, WIDEN_FLOAT_KIND)?.llvm();
                 let as_f64 = if bits == 32 {
                     self.builder
                         .build_float_ext(v, self.ctx.f64_type(), F32_TO_F64)?
@@ -179,13 +182,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                     v
                 };
                 expect_int(
-                    self.builder.build_bit_cast(as_f64, i64_ty, name)?,
+                    self.emit(|b| b.build_bit_cast(as_f64, i64_ty, name))?,
                     FLOAT_BITS_NOT_INT,
                 )
             }
             Abi64Encoding::Pointer | Abi64Encoding::Boxed => {
-                let p = expect_ptr(value, WIDEN_PTR_KIND)?;
-                Ok(self.builder.build_ptr_to_int(p, i64_ty, name)?)
+                let p = expect_ptr(value, WIDEN_PTR_KIND)?.llvm();
+                self.emit(|b| b.build_ptr_to_int(p, i64_ty, name))
             }
         }
     }
@@ -197,17 +200,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// caller loads the value out of it and frees the box.
     ///
     /// # Errors
-    /// [`IrError::Shape`] when the encoding declares a width the slot
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the encoding declares a width the slot
     /// cannot carry, or when `raw` is not `i64`; otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn narrow_from_abi64(
         &self,
-        raw: IntValue<'ctx>,
+        value: Int<'ctx>,
         encoding: Abi64Encoding,
         name: &str,
-    ) -> IrResult<BasicValueEnum<'ctx>> {
+    ) -> IrResult<Value<'ctx>> {
         encoding.check()?;
-        let raw_bits = raw.get_type().get_bit_width();
+        let raw = value.llvm();
+        let raw_bits = value.bits();
         if raw_bits != 64 {
             return Err(IrError::shape_detail(
                 NARROW_NOT_I64,
@@ -215,32 +219,37 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             ));
         }
         match encoding {
-            Abi64Encoding::Unit => Ok(self.ctx.i64_type().const_zero().into()),
+            Abi64Encoding::Unit => Ok(self.const_i64(0).into()),
             Abi64Encoding::SignedInt { bits } | Abi64Encoding::UnsignedInt { bits } => {
                 if bits == 64 {
-                    return Ok(raw.into());
+                    return Ok(value.into());
                 }
                 let narrow = self.int_type_of_width(bits)?;
-                Ok(self.builder.build_int_truncate(raw, narrow, name)?.into())
+                let narrowed: Int<'ctx> = self.emit(|b| b.build_int_truncate(raw, narrow, name))?;
+                Ok(narrowed.into())
             }
             Abi64Encoding::FloatBits { bits } => {
                 let as_f64 = expect_float(
-                    self.builder
-                        .build_bit_cast(raw, self.ctx.f64_type(), F64_FROM_BITS)?,
+                    Value::wrap(self.builder.build_bit_cast(
+                        raw,
+                        self.ctx.f64_type(),
+                        F64_FROM_BITS,
+                    )?),
                     SLOT_BITS_NOT_FLOAT,
-                )?;
+                )?
+                .llvm();
                 if bits == 64 {
-                    return Ok(as_f64.into());
+                    return Ok(Float::wrap(as_f64).into());
                 }
-                Ok(self
-                    .builder
-                    .build_float_trunc(as_f64, self.ctx.f32_type(), name)?
-                    .into())
+                let narrowed: Float<'ctx> =
+                    self.emit(|b| b.build_float_trunc(as_f64, self.ctx.f32_type(), name))?;
+                Ok(narrowed.into())
             }
-            Abi64Encoding::Pointer | Abi64Encoding::Boxed => Ok(self
-                .builder
-                .build_int_to_ptr(raw, self.opaque_ptr_type(), name)?
-                .into()),
+            Abi64Encoding::Pointer | Abi64Encoding::Boxed => {
+                let p: Pointer<'ctx> =
+                    self.emit(|b| b.build_int_to_ptr(raw, self.pointer_type().llvm(), name))?;
+                Ok(p.into())
+            }
         }
     }
 
@@ -258,15 +267,15 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// the declared width. The width check is what makes the round-trip
     /// law hold: narrowing truncates to `bits`, so a value that was in fact
     /// wider would come back mutilated with nothing to signal it.
-    fn encoded_int(&self, value: BasicValueEnum<'ctx>, bits: u32) -> IrResult<IntValue<'ctx>> {
+    fn encoded_int(&self, value: Value<'ctx>, bits: u32) -> IrResult<IntValue<'ctx>> {
         let v = expect_int(value, WIDEN_INT_KIND)?;
-        let got = v.get_type().get_bit_width();
+        let got = v.bits();
         if got != bits {
             return Err(IrError::shape_detail(
                 WIDEN_INT_WIDTH,
                 format!("encoding declares i{bits}, value is i{got}"),
             ));
         }
-        Ok(v)
+        Ok(v.llvm())
     }
 }

@@ -13,10 +13,12 @@
 //! zero here means *nothing at all* names the entity — which is unambiguous,
 //! and is the only state worth failing on.
 
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+
 use crate::corpus::Page;
 use crate::universe::Universe;
-use serde::Serialize;
-use std::collections::BTreeSet;
 
 /// One enumerable family of compiler entities, and what the docs say about it.
 #[derive(Debug, Serialize)]
@@ -82,7 +84,7 @@ impl Coverage {
                 &haystack,
             ),
             Axis::measure("crates", &universe.crates, &haystack),
-            Axis::measure("watchdogs", &universe.watchdogs, &haystack),
+            Axis::measure("scripts", &universe.scripts, &haystack),
             Axis::measure("stdlib modules", &universe.stdlib_modules, &haystack),
         ];
         Self { axes }

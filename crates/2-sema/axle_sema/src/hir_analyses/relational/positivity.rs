@@ -37,6 +37,7 @@ use axle_hir::{
     ArithOp, BitOp, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLValue,
     HirProgram, TypeId,
 };
+
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;

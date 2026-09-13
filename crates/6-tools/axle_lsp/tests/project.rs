@@ -1,19 +1,19 @@
 //! Project-aware (multi-file) analysis: `use crate::…` resolution,
 //! cross-file goto, and local-module import completion.
 
-use axle_lsp::analysis::analyze_project;
-use axle_lsp::completion;
-use axle_lsp::document::Document;
-use axle_lsp::{goto, hover, inlay_hints, rename};
-use axle_project::discover;
-use std::fs;
 use std::path::PathBuf;
-use std::process;
+use std::{env, fs, process};
+
 use tower_lsp::lsp_types::{HoverContents, Position, Range, Url};
+
+use axle_lsp::analysis::analyze_project;
+use axle_lsp::document::Document;
+use axle_lsp::{completion, goto, hover, inlay_hints, rename};
+use axle_project::discover;
 
 /// A throwaway `src/` tree under the OS temp dir; the caller removes it.
 fn scratch_src(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir()
+    let dir = env::temp_dir()
         .join(format!("axle_lsp_proj_{}_{}", process::id(), tag))
         .join("src");
     fs::create_dir_all(&dir).expect("create scratch src");

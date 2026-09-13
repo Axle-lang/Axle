@@ -37,7 +37,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::{
-    CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
+    naming, CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
     HirTypeDef, ParamId, TypeId,
 };
 
@@ -292,7 +292,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             plan.chain_base,
         );
         let f = HirFunction {
-            name: axle_hir::naming::dtor_of(&plan.class_name),
+            name: naming::dtor_of(&plan.class_name),
             kind: HirFunctionKind::Destructor {
                 class: plan.class_id,
                 self_param: ParamId::new(0),
@@ -316,12 +316,13 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         ArrayElementCleanup, ArraySize, DtorOrigin, Finalization, HirBlock, HirExprKind, HirField,
         HirFunctionKind, Visibility,
     };
+
+    use super::*;
 
     fn class_with_fields(name: &str, fields: Vec<(&str, HirType)>) -> HirTypeDef {
         HirTypeDef::Class {
@@ -665,7 +666,7 @@ mod tests {
             class_with_base("Sub", base, vec![("tag", HirType::I64)]),
         ));
         p.push_function(HirFunction {
-            name: axle_hir::naming::dtor_of("Sub"),
+            name: naming::dtor_of("Sub"),
             kind: HirFunctionKind::Destructor {
                 class: sub,
                 self_param: ParamId::new(0),
@@ -719,7 +720,7 @@ mod tests {
         ));
         // The base's destructor is the user's: outside `synth_dtor_classes`.
         p.push_function(HirFunction {
-            name: axle_hir::naming::dtor_of("Base"),
+            name: naming::dtor_of("Base"),
             kind: HirFunctionKind::Destructor {
                 class: base,
                 self_param: ParamId::new(0),

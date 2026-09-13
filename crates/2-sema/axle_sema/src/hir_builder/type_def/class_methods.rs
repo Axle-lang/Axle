@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{ClassDecl, ClassMember};
-use axle_ast::{FunctionDecl, Visibility};
+use axle_ast::{AxleType, FunctionDecl, Visibility};
 use axle_diagnostics::Span;
 use axle_hir::naming::is_internal;
 use axle_hir::{naming, FunctionId, MethodId};
@@ -216,7 +216,7 @@ fn user_arity(m: &FunctionDecl) -> usize {
 /// its two halves on, spelled once.
 fn is_instance(m: &FunctionDecl) -> bool {
     let has_self = m.params.first().is_some_and(|p| {
-        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, axle_ast::AxleType::Inferred)
+        p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
     });
     has_self && !m.is_static
 }

@@ -12,22 +12,22 @@
 //! It also attaches `align` and `dereferenceable_or_null`, so the call site
 //! never escapes to a caller who could forget those either.
 //!
-//! Language-agnostic (L0, R-09): the allocator is whatever [`FunctionValue`]
+//! Language-agnostic (L0, R-09): the allocator is whatever [`Function`]
 //! the caller declared and the abort is a function plus its arguments — the
 //! caller supplies `axle_panic_msg` and its message, the kernel the branch.
 
 use crate::attributes::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
-use crate::builder::{FnBuilder, IrError, IrResult};
-use crate::expect_ptr;
-use inkwell::context::Context;
-use inkwell::values::{BasicMetadataValueEnum, FunctionValue, PointerValue};
+use crate::builder::{
+    CallArgs, FnBuilder, Function, GuardAbort, IrError, IrResult, Pointer, SplitLabels,
+};
+use crate::downcast::{call_site_basic, expect_ptr};
 
 /// One allocation request.
 pub struct AllocRequest<'ctx, 'a> {
     /// The allocator to call.
-    pub allocator: FunctionValue<'ctx>,
+    pub allocator: Function<'ctx>,
     /// Its arguments — a byte count, or a pointer and a byte count.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
+    pub args: &'a CallArgs<'ctx>,
     /// `align(n)` for the returned pointer.
     pub align: u32,
     /// `dereferenceable_or_null(n)` when the request size is a compile-time
@@ -35,28 +35,15 @@ pub struct AllocRequest<'ctx, 'a> {
     pub dereferenceable: Option<u64>,
 }
 
-/// What the panic block does when the allocator answers null.
-///
-/// A function and its arguments rather than a closure: the abort is one call
-/// and an `unreachable`, and taking it as data keeps this module free of the
-/// caller's error type.
-pub struct NullAbort<'ctx, 'a> {
-    /// The function the panic block calls.
-    pub panic_fn: FunctionValue<'ctx>,
-    /// Its arguments, typically one pointer to a message.
-    pub args: &'a [BasicMetadataValueEnum<'ctx>],
-}
-
 /// The block and value labels the emitted shape carries.
 pub struct AllocLabels<'a> {
     /// Names the call to the allocator.
     pub call: &'a str,
     /// Names the `icmp eq ptr … null`.
-    pub is_null: &'a str,
-    /// The block the null path branches to.
-    pub panic_block: &'a str,
-    /// The block execution continues in.
-    pub ok_block: &'a str,
+    pub compare: &'a str,
+    /// The two blocks, composed for `GuardLabels`'s reason: this is the same
+    /// split skeleton, over a null check rather than a range one.
+    pub split: SplitLabels<'a>,
     /// Names the call inside the panic block.
     pub abort_call: &'a str,
 }
@@ -69,39 +56,35 @@ pub struct AllocLabels<'a> {
 ///
 /// # Errors
 ///
-/// [`IrError::Shape`] when the allocator's call site yields no value or yields
+/// [`IrError::Shape`](crate::ir::IrError::Shape) when the allocator's call site yields no value or yields
 /// something that is not a pointer — a signature the caller declared wrongly,
 /// surfaced here rather than at `module.verify()`.
 pub fn emit_checked_alloc<'ctx>(
     ir: &FnBuilder<'ctx, '_>,
-    context: &'ctx Context,
     req: AllocRequest<'ctx, '_>,
     labels: AllocLabels<'_>,
-    on_null: NullAbort<'ctx, '_>,
-) -> IrResult<PointerValue<'ctx>> {
+    on_null: GuardAbort<'ctx, '_>,
+) -> IrResult<Pointer<'ctx>> {
+    let context = ir.types().context();
     let site = ir.call(req.allocator, req.args, labels.call)?;
     apply_call_return_align(context, site, req.align);
     if let Some(bytes) = req.dereferenceable {
         apply_call_return_dereferenceable_or_null(context, site, bytes);
     }
 
-    let returned = site
-        .try_as_basic_value()
-        .basic()
-        .ok_or_else(|| IrError::shape("allocator call returned no value"))?;
-    let ptr = expect_ptr(returned, "an allocator returns a pointer")
-        .map_err(|_| IrError::shape("allocator call did not return a pointer"))?;
+    let returned =
+        call_site_basic(site).ok_or_else(|| IrError::shape("allocator call returned no value"))?;
+    let ptr = expect_ptr(returned, "an allocator returns a pointer")?;
 
-    let function = ir.current_function()?;
-    let panic_bb = ir.append_in(function, labels.panic_block);
-    let ok_bb = ir.append_in(function, labels.ok_block);
-    let is_null = ir.is_null(ptr, labels.is_null)?;
-    ir.cond_br(is_null, panic_bb, ok_bb)?;
-
-    ir.position(panic_bb);
-    ir.call(on_null.panic_fn, on_null.args, labels.abort_call)?;
-    ir.unreachable()?;
-
-    ir.position(ok_bb);
+    // The same skeleton a bounds guard emits, through the same door: two
+    // blocks, the branch, the call, the `unreachable`, and the constant fold a
+    // second copy would not have. What it does not mint is a proof — an
+    // `InBounds` is about an index, and a null check bounds nothing.
+    let split = ir.guard_split(ir.is_null(ptr, labels.compare)?, &labels.split)?;
+    if let Some(split) = split {
+        ir.call(on_null.panic_fn, on_null.args, labels.abort_call)?;
+        ir.unreachable()?;
+        ir.resume_after_guard(split);
+    }
     Ok(ptr)
 }

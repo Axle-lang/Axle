@@ -18,9 +18,13 @@ pub const LL_WHILE_EXIT: &str = "while.exit";
 The `LL_*` constants are grouped by the language construct that emits
 them:
 
-- **Allocation** — `LL_HEAP_ALLOC`, `LL_STACK_ALLOC`, `LL_ARENA_ALLOC`,
-  `LL_SHARED_ALLOC`, plus the inlined arena fast-path basic blocks
-  (`LL_ARENA_FAST_BB` / `LL_ARENA_SLOW_BB` / `LL_ARENA_DONE_BB`, …).
+- **Allocation** — `LL_STACK_ALLOC`, `LL_SHARED_ALLOC`, plus the inlined
+  arena fast-path basic blocks (`LL_ARENA_FAST_BB` / `LL_ARENA_SLOW_BB` /
+  `LL_ARENA_DONE_BB`, …). The ABI-size operands of the bulk memory ops and the
+  runtime frames each carry their own name — `LL_ELEM_SIZE`,
+  `LL_AWAIT_BOX_SIZE`, `LL_SPAWN_RET_BOX_SIZE`, `LL_CORO_FRAME_SIZE`,
+  `LL_JOIN_FRAME_SIZE`, `LL_SPAWN_ARGS_SIZE` — so a `size_of` in the IR says
+  which allocation it sized.
 - **Control flow** — `LL_IF_*` / `LL_IFX_*` (`if`-expr), `LL_WHILE_*`,
   `LL_FOR_*`, `LL_DO_*`, `LL_LOOP_*`, `LL_LOGIC_*` (short-circuit).
 - **Match / trait dispatch** — `LL_MATCH_*` (`LL_MATCH_MERGE` /
@@ -30,8 +34,16 @@ them:
   null tests, and value coercion), `LL_TRAIT_*` (the
   RTTI `switch` on the receiver's `__type_id`: `LL_TRAIT_TAG_LOAD`,
   `LL_TRAIT_DISPATCH_{SLOT,MERGE,DEFAULT,VAL}`, the per-implementor
-  `ll_trait_case(i)` factory, and `LL_TRAIT_DISPATCH_ABORT` for the
-  vtable-drift trap on the default arm).
+  case base `LL_TRAIT_CASE` — the kernel's `TagSwitch` appends each arm's
+  index, so the blocks read `trait.case.0`, `trait.case.1`, … — and
+  `LL_TRAIT_DISPATCH_ABORT` for the vtable-drift trap on the default arm).
+- **Counted loops** — each `CountedLoop` a lowering opens names its five
+  blocks, the latch included: `LL_ARR_FILL_LATCH`, `LL_ARR_FREE_LATCH`,
+  `LL_CONCAT_LATCH`, `LL_JOIN_RESUME_LATCH`.
+- **Concurrency results** — `LL_SPAWN_RET_ABI64` / `LL_AWAIT_ABI64` name the
+  value crossing into and back out of the runtime's uniform `i64` slot. One
+  name per direction rather than one per encoding: the kernel's
+  `widen_to_abi64` names its own intermediate steps.
 - **Nullable** — `LL_NULLABLE_*` (`_PRESENT` / `_VALUE` / `_IS_NULL`
   for the present/null diamond; `_BOTH_PRESENT` / `_NEITHER` / `_SELECT`
   for two-operand nullable combines; `_STREQ` / `_STREQ_MERGE` for
@@ -75,24 +87,32 @@ pub fn ll_match_arm(i: usize) -> String;       // match arm BB
 pub fn ll_try_handler(i: usize) -> String;     // catch handler BB
 ```
 
-LLVM intrinsic *names* are factories too — `ll_fma_intrinsic(lanes,
-scalar)`, the horizontal reductions
-(`ll_reduce_fadd_intrinsic(lanes, scalar)` → `llvm.vector.reduce.fadd.v8f32`;
-`ll_reduce_or_i1_intrinsic(lanes)` → `llvm.vector.reduce.or.v4i1`, used
-by the vector div guard to fold the per-lane mask to one `i1`), the bit
-intrinsics (`ll_cttz_intrinsic` / `ll_ctlz_intrinsic` /
-`ll_ctpop_intrinsic` / `ll_abs_intrinsic`), and the saturating
-float→int (`ll_fptosi_sat_intrinsic`) — so an intrinsic spelling is
-never assembled ad hoc at a lowering site.
+LLVM intrinsic *names* come in three forms, and none is assembled ad hoc at a
+lowering site:
 
-The non-parametric intrinsic names sit here too, as `LL_INTR_*`
-constants — `LL_INTR_ASSUME` (`llvm.assume`), `LL_INTR_LIFETIME_START` /
-`LL_INTR_LIFETIME_END` (`llvm.lifetime.{start,end}.p0`),
-`LL_INTR_MEMCPY_INLINE_I64` (`llvm.memcpy.inline.p0.p0.i64`). The
-optimisation-intrinsic emitters
-(`optimization::intrinsics::{assume,lifetime,memcpy_inline}`) forward to
-these rather than spelling the symbol as a per-module const, so one file
-answers "what LLVM intrinsics does codegen declare".
+- **Fixed names** — `LL_INTR_*` constants: `LL_INTR_ASSUME` (`llvm.assume`),
+  `LL_INTR_PREFETCH`, `LL_INTR_LIFETIME_START` / `LL_INTR_LIFETIME_END`
+  (`llvm.lifetime.{start,end}.p0`), `LL_INTR_MEMCPY_INLINE_I64` /
+  `LL_INTR_MEMSET_INLINE_I64`. The optimisation-intrinsic emitters
+  (`optimization::intrinsics::*`) forward to these.
+- **Integer-overloaded stems** — `LL_INTR_CTTZ` / `CTLZ` / `CTPOP` / `ABS` /
+  `BITREVERSE` / `BSWAP` / `FSHL` / `FSHR` hold the name **without** a width
+  (`llvm.cttz`). The width belongs to the call site, and LLVM's mangling
+  joins the two in one kernel function,
+  `axle_codegen_kernel::intrinsics::int_intrinsic_symbol(stem, bits)` →
+  `llvm.cttz.i32`, so a symbol cannot be built at one width while its
+  signature is built at another. `labels::tests` pins that no stem carries a
+  width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay
+  distinct.
+- **Factories for the rest** — `ll_fma_intrinsic(lanes, scalar)`, the
+  horizontal reductions (`ll_reduce_fadd_intrinsic(lanes, scalar)` →
+  `llvm.vector.reduce.fadd.v8f32`; `ll_reduce_or_i1_intrinsic(lanes)` →
+  `llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
+  per-lane mask to one `i1`), `ll_float_unary_intrinsic(op)`, and the
+  saturating float→int pair (`ll_fptosi_sat_intrinsic` /
+  `ll_fptoui_sat_intrinsic`).
+
+So one file answers "what LLVM intrinsics does codegen declare".
 
 ## Adjacent string SSOTs (not LLVM labels)
 
@@ -102,8 +122,8 @@ homes rather than inline, on the same anti-drift principle:
 - **`!llvm.loop` metadata strings** — the property names and the
   self-reference placeholder live in `axle_common::abi::loop_hints`
   (`KIND_LLVM_LOOP`, `VECTORIZE_ENABLE`, … and `LOOP_ID_PLACEHOLDER`,
-  the string handed to inkwell for slot 0 of a fresh loop MDTuple before
-  it is patched into a `distinct` self-reference). Kept ABI-side so the
+  the string that fills slot 0 of a fresh loop MDTuple before it is patched
+  into a `distinct` self-reference). Kept ABI-side so the
   strings codegen emits match the ones LLVM's loop passes look for.
 - **Runtime-abort message strings** baked into the binary via
   `axle_panic_msg`:
@@ -123,7 +143,7 @@ homes rather than inline, on the same anti-drift principle:
 - **Readability** — `LL_IF_MERGE` documents intent better than a magic string
 - **Consistency** — impossible to have `"loop_header"` vs `"loop.header"` somewhere
 
-`@reviewer` flags any string literal that looks like an LLVM label outside `labels.rs`.
+`axle_internal_lint`'s `inline-symbol-literal` rejects a literal in argument position that should come from here.
 
 ## See also
 

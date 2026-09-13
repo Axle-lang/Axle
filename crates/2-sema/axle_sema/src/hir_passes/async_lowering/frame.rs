@@ -159,9 +159,10 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirBlock, HirFunction, HirLocal, HirParameter};
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)

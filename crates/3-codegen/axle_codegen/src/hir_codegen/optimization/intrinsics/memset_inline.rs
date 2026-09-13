@@ -12,14 +12,17 @@
 //! constant sizes stay on the regular `build_memset` path so LLVM keeps
 //! the choice between inline and libc call based on its own heuristic.
 
+use axle_common::IntBits;
+
+use axle_codegen_kernel::annotate;
+use axle_codegen_kernel::calls::{CallArgs, FnParams};
+use axle_codegen_kernel::ir::{Context, Function, Int, Pointer};
+use axle_codegen_kernel::module;
+use axle_codegen_kernel::module::Module;
+
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
-use axle_codegen_kernel::{apply_call_param_align, get_or_declare_fn};
-use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{FunctionValue, IntValue, PointerValue};
-use inkwell::AddressSpace;
 
 /// LLVM symbol for the `i64`-length `@llvm.memset.inline` intrinsic —
 /// the single source of the spelling is [`labels::LL_INTR_MEMSET_INLINE_I64`].
@@ -29,23 +32,28 @@ const INTR_MEMSET_INLINE: &str = labels::LL_INTR_MEMSET_INLINE_I64;
 /// module. Signature: `void (ptr, i8, i64, i1)`.
 ///
 /// # Errors
-/// Surfaces the kernel's [`get_or_declare_fn`] drift error when the
+/// Surfaces the kernel's [`module::get_or_declare_fn`] drift error when the
 /// intrinsic is already declared with a signature other than
 /// `void(ptr, i8, i64, i1)`.
 fn intr_memset_inline<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-) -> Result<FunctionValue<'ctx>, CodegenError> {
-    let ptr_ty = context.ptr_type(AddressSpace::default());
-    let i8_ty = context.i8_type();
-    let i64_ty = context.i64_type();
-    let i1_ty = context.bool_type();
-    let void_ty = context.void_type();
-    let fn_ty = void_ty.fn_type(
-        &[ptr_ty.into(), i8_ty.into(), i64_ty.into(), i1_ty.into()],
-        false,
-    );
-    Ok(get_or_declare_fn(module, INTR_MEMSET_INLINE, fn_ty)?)
+) -> Result<Function<'ctx>, CodegenError> {
+    let ptr_ty = context.types().pointer();
+    let i8_ty = context.types().int(IntBits::B8);
+    let i64_ty = context.types().int(IntBits::B64);
+    let i1_ty = context.types().bool();
+    let signature = FnParams::new()
+        .and(ptr_ty)
+        .and(i8_ty)
+        .and(i64_ty)
+        .and(i1_ty)
+        .fn_type_void(context.types());
+    Ok(module::get_or_declare_fn(
+        module,
+        INTR_MEMSET_INLINE,
+        signature,
+    )?)
 }
 
 /// Emit `call void @llvm.memset.inline(ptr align A %dst, i8 %val, i64 N,
@@ -54,24 +62,30 @@ fn intr_memset_inline<'ctx>(
 /// (an `i8`).
 pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    dst: PointerValue<'ctx>,
-    val: IntValue<'ctx>,
+    dst: Pointer<'ctx>,
+    val: Int<'ctx>,
     len: u64,
     align: u32,
 ) -> Result<(), CodegenError> {
     let memset_fn = intr_memset_inline(cg.context, &cg.mcg.module)?;
-    let len_v = cg.context.i64_type().const_int(len, false);
-    let is_volatile = cg.context.bool_type().const_int(0, false);
+    let len_v = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B64), i128::from(len))?;
+    let is_volatile = cg.const_bool(false);
     let site = cg.ir().call(
         memset_fn,
-        &[dst.into(), val.into(), len_v.into(), is_volatile.into()],
+        &CallArgs::new()
+            .and(dst)
+            .and(val)
+            .and(len_v)
+            .and(is_volatile),
         labels::LL_NOOP,
     )?;
     // Stamp `align(N)` on the destination pointer so LLVM's lowering can
     // widen the inlined stores to a vector store. Rejected for
     // `align <= 1`, where the default ABI alignment already applies.
     if align > 1 {
-        apply_call_param_align(cg.context, site, align as u64, 0)?;
+        annotate::apply_call_param_align(cg.types(), site, align as u64, 0)?;
     }
     // An inlined `memset` writes memory like any other, so it invalidates what
     // was cached through it — the same duty `memset_buffer` carries for the
@@ -82,18 +96,21 @@ pub(in crate::hir_codegen) fn emit_memset_inline<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
     use axle_hir::stdlib_metadata::StdlibMetadata;
     use axle_hir::HirProgram;
-    use inkwell::context::Context;
+
+    use axle_codegen_kernel::ir::Context;
+
+    use super::*;
+    use crate::hir_codegen::{CodegenOptions, ProgramCodegen};
+    use axle_codegen_kernel::widths::SignFill;
 
     /// Build a bare `ProgramCodegen` positioned in a fresh `void()`
     /// entry block, with one alloca'd pointer usable as the memset dst.
     fn cg_with_ptr<'ctx, 'hir>(
         context: &'ctx Context,
         hir: &'hir HirProgram,
-    ) -> (ProgramCodegen<'ctx, 'hir>, PointerValue<'ctx>) {
+    ) -> (ProgramCodegen<'ctx, 'hir>, Pointer<'ctx>) {
         let cg = ProgramCodegen::new_with_opts(
             context,
             "memset_inline_emit_test",
@@ -102,14 +119,14 @@ mod tests {
             CodegenOptions::default(),
         )
         .expect("ProgramCodegen::new_with_opts must succeed");
-        let void_ty = context.void_type();
-        let f = cg
-            .mcg
-            .module
-            .add_function("probe", void_ty.fn_type(&[], false), None);
-        let entry = context.append_basic_block(f, "entry");
+        let f = cg.mcg.module.declare_function(
+            "probe",
+            FnParams::new().fn_type_void(context.types()),
+            None,
+        );
+        let entry = cg.ir().append_in(f, "entry");
         cg.ir().position(entry);
-        let i64_ty = context.i64_type();
+        let i64_ty = context.types().int(IntBits::B64);
         let dst = cg.ir().alloca_in_entry(i64_ty, "dst").expect("alloca dst");
         (cg, dst)
     }
@@ -117,13 +134,16 @@ mod tests {
     /// `align = 8` stamps `align 8` on the dst; the module verifies.
     #[test]
     fn align_above_one_is_attached_on_dst() {
-        let context = Context::create();
+        let context = Context::new();
         let hir = HirProgram::default();
         let (mut cg, dst) = cg_with_ptr(&context, &hir);
-        let byte = context.i8_type().const_int(0, false);
+        let byte = context
+            .types()
+            .int(IntBits::B8)
+            .const_bits(0, SignFill::Zeroed);
         emit_memset_inline(&mut cg, dst, byte, 8, 8).expect("emit must succeed");
         cg.ir().ret(None).expect("terminate probe");
-        let ir = cg.mcg.module.print_to_string().to_string();
+        let ir = cg.mcg.module.ir_text();
         assert!(
             ir.contains("llvm.memset.inline"),
             "the intrinsic call must be emitted; got:\n{ir}"
@@ -137,13 +157,10 @@ mod tests {
 
     #[test]
     fn declaration_is_idempotent() {
-        let context = Context::create();
-        let module = context.create_module("memset_inline_test");
+        let context = Context::new();
+        let module = context.open_module("memset_inline_test");
         let f1 = intr_memset_inline(&context, &module).expect("declare memset.inline");
         let f2 = intr_memset_inline(&context, &module).expect("declare memset.inline");
-        assert_eq!(
-            f1.as_global_value().get_name(),
-            f2.as_global_value().get_name()
-        );
+        assert_eq!(f1.name(), f2.name());
     }
 }

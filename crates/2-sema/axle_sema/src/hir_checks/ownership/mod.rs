@@ -19,12 +19,14 @@ pub mod flow;
 pub mod mutate;
 pub mod receiver_mut;
 
-use crate::error::SemanticError;
 use axle_hir::HirProgram;
+
+use super::harness;
+use crate::error::SemanticError;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, |f, errors| {
+    harness::for_each_user_function(program, errors, |f, errors| {
         // A carried generic-collection body is stdlib-authored Axle that was
         // already ownership-checked at the stdlib build (on the template); its
         // per-instance clone carries compiler-managed refcount (the
@@ -44,12 +46,14 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirLocal,
-        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
+        HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, SlotClass,
     };
+
+    use super::*;
+    use crate::error::ErrorCode;
 
     /// Synthetic `free(x); x;` that the flow tracker flags as E0506.
     fn program_with_free_then_use() -> HirProgram {
@@ -77,7 +81,7 @@ mod tests {
                 name: "x".into(),
                 ty: HirType::I32,
                 span: sp,
-                slot_class: axle_hir::SlotClass::default(),
+                slot_class: SlotClass::default(),
                 owns_ffi_string: false,
                 static_buf_count: None,
                 load_nonnull: false,
@@ -99,9 +103,7 @@ mod tests {
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(
-            errors
-                .iter()
-                .any(|e| e.code == crate::error::ErrorCode::E0506),
+            errors.iter().any(|e| e.code == ErrorCode::E0506),
             "flow tracker must emit E0506 for use-after-free; got {:?}",
             errors
         );

@@ -12,18 +12,22 @@
 //! (no call / side effect); an impure receiver is skipped (leak-safe)
 //! rather than double-evaluated.
 
-use super::eligibility::FieldPlan;
-use super::ledger::{Accounting, Decline, Displaced, Verdict};
-use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
+use std::collections::HashSet;
+
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_stmt, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, NodeIdAllocator,
+    visitor, HirBlock, HirExpr, HirExprKind, HirFunctionKind, HirLValue, HirNodeId, HirProgram,
+    HirStmt, HirStmtKind, NodeIdAllocator,
 };
+
 use axle_sema_kernel::ownership::Claim;
-use std::collections::HashSet;
+
+use super::ctor;
+use super::eligibility::FieldPlan;
+use super::ledger::{Accounting, Decline, Displaced, Verdict};
+use crate::hir_builder::synth_dtor::field_cleanup::{field_cleanup_stmt_with_receiver, OwnedField};
 
 /// Insert the reclaim before every eligible owned-field reassignment in
 /// every non-native, non-destructor function.
@@ -52,7 +56,7 @@ pub(super) fn rewrite_program(program: &mut HirProgram, plan: &FieldPlan) {
         // is what would say so if that ever stopped being true.
         let mut acct = Accounting::new();
         if matches!(f.kind, HirFunctionKind::Constructor { .. }) {
-            super::ctor::restores(&mut f.body, plan, &mut ids, &mut acct);
+            ctor::restores(&mut f.body, plan, &mut ids, &mut acct);
         } else {
             let mut emitter = Emitter {
                 plan,
@@ -266,7 +270,7 @@ pub(super) fn reads_field(expr: &HirExpr, origin: axle_hir::TypeId, index: u32) 
                     self.found = true;
                 }
             }
-            axle_hir::visitor::walk_hir_expr(self, e);
+            visitor::walk_hir_expr(self, e);
         }
     }
     let mut scan = Scan {

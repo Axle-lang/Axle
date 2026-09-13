@@ -104,12 +104,13 @@ fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
         HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirIfStmt, HirNodeId, HirType,
         HirWhileStmt, LocalId,
     };
+
+    use super::*;
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

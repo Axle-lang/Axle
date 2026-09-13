@@ -3,14 +3,15 @@
 //! under the file-size cap; these are additional inherent `on_*` methods
 //! on [`AxleLanguageServer`] the `LanguageServer` trait forwards to.
 
-use crate::server::AxleLanguageServer;
-use crate::{code_lens, document_link, type_hierarchy};
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::{
     CodeLens, CodeLensParams, DocumentLink, DocumentLinkParams, TypeHierarchyItem,
     TypeHierarchyPrepareParams, TypeHierarchySubtypesParams, TypeHierarchySupertypesParams,
 };
 use tracing::instrument;
+
+use crate::server::AxleLanguageServer;
+use crate::{code_lens, document_link, type_hierarchy};
 
 impl AxleLanguageServer {
     #[instrument(skip_all)]

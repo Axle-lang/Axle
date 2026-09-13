@@ -11,10 +11,11 @@
 mod handlers;
 mod health;
 
+use serde_json::{json, Map, Value};
+
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
 use crate::sandbox;
-use serde_json::{json, Map, Value};
 
 /// The object-schema `properties` for a compile tool: the three input
 /// shapes plus any tool-specific keys.

@@ -1,9 +1,10 @@
-use crate::declaration::{Declaration, DestructureDecl, VariableDecl};
-use crate::expression::Expression;
-use crate::pattern::ForPattern;
-use crate::types::AxleType;
 use axle_common::{NodeId, VectorizeHint};
 use axle_diagnostics::Span;
+
+use crate::declaration::{Declaration, DestructureDecl, VariableDecl};
+use crate::expression::Expression;
+use crate::pattern::{ForPattern, Pattern};
+use crate::types::AxleType;
 
 #[derive(Debug, Clone)]
 pub struct Block {
@@ -154,7 +155,7 @@ pub enum StatementKind {
 
 #[derive(Debug, Clone)]
 pub struct MatchArm {
-    pub pattern: crate::pattern::Pattern,
+    pub pattern: Pattern,
     /// Optional guard expression: `pat if cond => body`. The guard
     /// runs after the pattern matches and before the body; if it
     /// evaluates to `false`, the match continues with the next arm.
@@ -185,6 +186,7 @@ pub struct ResourceDecl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::expression::ExpressionKind;
 
     #[test]
     fn test_block_creation() {
@@ -195,7 +197,7 @@ mod tests {
     #[test]
     fn test_statement_expression() {
         let expr = Expression::new(
-            crate::expression::ExpressionKind::IntLiteral(42),
+            ExpressionKind::IntLiteral(42),
             Span::new(0, 2),
             NodeId::new(0),
         );
@@ -222,7 +224,7 @@ mod tests {
     #[test]
     fn test_while_loop() {
         let condition = Expression::new(
-            crate::expression::ExpressionKind::BoolLiteral(true),
+            ExpressionKind::BoolLiteral(true),
             Span::new(7, 11),
             NodeId::new(0),
         );
@@ -242,7 +244,7 @@ mod tests {
     #[test]
     fn test_for_of() {
         let iterable = Expression::new(
-            crate::expression::ExpressionKind::Identifier("items".to_string()),
+            ExpressionKind::Identifier("items".to_string()),
             Span::new(13, 18),
             NodeId::new(0),
         );
@@ -263,7 +265,7 @@ mod tests {
     #[test]
     fn test_for_of_destructure() {
         let iterable = Expression::new(
-            crate::expression::ExpressionKind::Identifier("entries".to_string()),
+            ExpressionKind::Identifier("entries".to_string()),
             Span::new(20, 27),
             NodeId::new(0),
         );
@@ -295,7 +297,7 @@ mod tests {
     #[test]
     fn test_free() {
         let expr = Expression::new(
-            crate::expression::ExpressionKind::Identifier("ptr".to_string()),
+            ExpressionKind::Identifier("ptr".to_string()),
             Span::new(5, 8),
             NodeId::new(0),
         );
@@ -306,7 +308,7 @@ mod tests {
     #[test]
     fn test_return() {
         let expr = Expression::new(
-            crate::expression::ExpressionKind::IntLiteral(42),
+            ExpressionKind::IntLiteral(42),
             Span::new(7, 9),
             NodeId::new(0),
         );

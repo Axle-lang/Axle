@@ -3,10 +3,14 @@
 //! between binary / LLVM IR / bitcode / assembly / object / HIR /
 //! AST dumps.
 
-use super::front::run_analysis_pipeline;
-use super::{make_compiler, make_profiler, render, PipelineOptions};
-use crate::errors;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use axle_sema::pretty;
+
+use super::front::{self, run_analysis_pipeline};
+use super::{header, make_compiler, make_profiler, render, PipelineOptions};
+use crate::{errors, profile_map};
 
 /// `--verbose` label for the whole HIR → binary phase (its sub-phases
 /// are labelled inside `Compiler::compile_hir_to_binary`).
@@ -34,7 +38,7 @@ fn consume_codegen<T>(
 /// Write a produced artefact to `output`, surfacing an I/O failure as
 /// an `error:` line and `Err(())`. Shared by every file-emitting arm.
 fn write_artifact(output: &str, bytes: impl AsRef<[u8]>) -> Result<(), ()> {
-    std::fs::write(output, bytes).map_err(|e| {
+    fs::write(output, bytes).map_err(|e| {
         eprintln!("error: failed to write {}: {}", output, e);
     })
 }
@@ -101,7 +105,7 @@ pub fn compile_to_binary_with_opts(
     opts.link_libs.extend(program.link_libs.iter().cloned());
 
     // Pass 5: Code generation and emit directly to binary
-    let output_path = std::path::PathBuf::from(output);
+    let output_path = PathBuf::from(output);
     let result = prof.time(CODEGEN, 0, || {
         make_compiler(path, &opts)
             .with_final_exe(true)
@@ -147,17 +151,17 @@ pub fn compile_emit_unit(
     // and that program brings the entry point. Requiring one here would
     // refuse the artefact for lacking the very thing its consumer supplies.
     let needs_entry = !matches!(emit, EmitKind::Object | EmitKind::Header);
-    let (program, hir, frames) = super::front::analyse_unit(
+    let (program, hir, frames) = front::analyse_unit(
         files,
         opts.opt_level,
         &opts.target_facts(),
         &prof,
         needs_entry,
     )?;
-    let Some(entry) = super::front::entry_frame(&frames) else {
+    let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };
-    let sources = super::front::source_index(&frames, entry);
+    let sources = front::source_index(&frames, entry);
     let outcome = emit_hir(
         &hir,
         &sources,
@@ -205,7 +209,7 @@ pub(super) fn emit_hir(
                 // the one place the compiler's function ids and the
                 // `SourceMap`'s file and line are both in hand.
                 if opts.profile {
-                    crate::profile_map::write(hir, sources, &output_path);
+                    profile_map::write(hir, sources, &output_path);
                 }
                 Ok(())
             })
@@ -234,9 +238,9 @@ pub(super) fn emit_hir(
                 write_artifact(output, axle_codegen::bitcode_bytes_for_file(&bytes))
             })
         }
-        EmitKind::Hir => write_artifact(output, axle_sema::pretty::pretty_hir(hir)),
+        EmitKind::Hir => write_artifact(output, pretty::pretty_hir(hir)),
         EmitKind::Asm => {
-            let output_path = std::path::PathBuf::from(output);
+            let output_path = PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_asm(hir, &output_path)
             });
@@ -245,17 +249,17 @@ pub(super) fn emit_hir(
         // No codegen: the header is what the program already declared,
         // spelled in C. Nothing here consults the target.
         EmitKind::Header => {
-            let stem = std::path::Path::new(output)
+            let stem = Path::new(output)
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("axle");
-            let text = super::header::render(hir, stem);
-            std::fs::write(output, text).map_err(|e| {
+            let text = header::render(hir, stem);
+            fs::write(output, text).map_err(|e| {
                 eprintln!("error: could not write {output}: {e}");
             })
         }
         EmitKind::Object => {
-            let output_path = std::path::PathBuf::from(output);
+            let output_path = PathBuf::from(output);
             let result = prof.time(CODEGEN, 0, || {
                 make_compiler(path, opts).compile_hir_to_object(hir, &output_path)
             });
@@ -285,7 +289,7 @@ pub(super) fn emit_hir(
 /// time and need no sidecar. A copy that fails is surfaced as a
 /// warning (the build itself succeeded; only in-place running is
 /// affected).
-fn deploy_link_dlls(opts: &PipelineOptions, output: &std::path::Path) {
+fn deploy_link_dlls(opts: &PipelineOptions, output: &Path) {
     let dest_dir = match output.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
         _ => PathBuf::from("."),
@@ -294,7 +298,7 @@ fn deploy_link_dlls(opts: &PipelineOptions, output: &std::path::Path) {
         let stem = lib.strip_suffix(".lib").unwrap_or(lib);
         let dll_name = format!("{stem}.dll");
         for dir in &opts.lib_paths {
-            let src = std::path::Path::new(dir).join(&dll_name);
+            let src = Path::new(dir).join(&dll_name);
             if !src.is_file() {
                 continue;
             }
@@ -305,7 +309,7 @@ fn deploy_link_dlls(opts: &PipelineOptions, output: &std::path::Path) {
                 _ => false,
             };
             if !same {
-                if let Err(e) = std::fs::copy(&src, &dst) {
+                if let Err(e) = fs::copy(&src, &dst) {
                     eprintln!(
                         "warning: could not deploy {} next to {}: {}",
                         dll_name,

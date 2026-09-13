@@ -8,13 +8,15 @@
 
 mod referenced_types;
 
-use referenced_types::collect_referenced_types;
+use std::collections::HashSet;
+
+use axle_ast::{declaration::DeclarationKind, Program};
+use axle_diagnostics::{SourceId, SourceSpan, Span};
+use axle_hir::stdlib_metadata::StdlibKind;
 
 use super::ctx::LowerCtx;
-use super::passes;
-use super::stdlib_class;
-use axle_ast::{declaration::DeclarationKind, Program};
-use axle_hir::stdlib_metadata::StdlibKind;
+use super::{declaration_visitor, passes, stdlib_class};
+use referenced_types::collect_referenced_types;
 
 /// Walk every `use` directive in `ast` and synthesise the stdlib
 /// type / free-function signatures the user referenced.
@@ -24,7 +26,7 @@ use axle_hir::stdlib_metadata::StdlibKind;
 /// consulted — the stdlib metadata lookup accepts plain leaf
 /// names.
 pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
-    for decl in super::declaration_visitor::non_synthetic_declarations(ast) {
+    for decl in declaration_visitor::non_synthetic_declarations(ast) {
         if let DeclarationKind::Use(u) = &decl.kind {
             // Snapshot the metadata behind a clone so the
             // classifier doesn't fight the `&mut ctx` borrow that
@@ -104,8 +106,8 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
     // that declares `class Path` AND references `Path` in a sibling
     // signature would get the metadata-shape Path synthesised first,
     // then trip an E0003 duplicate-declaration on its own definition.
-    let mut local_names: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for decl in super::declaration_visitor::non_synthetic_declarations(ast) {
+    let mut local_names: HashSet<&str> = HashSet::new();
+    for decl in declaration_visitor::non_synthetic_declarations(ast) {
         match &decl.kind {
             DeclarationKind::Class(c) => {
                 local_names.insert(c.name.as_str());
@@ -187,11 +189,7 @@ type TypeRef = (
 /// `catch e : X` → the type resolver's `resolve_unknown_named`
 /// fallback).
 pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
-    let span = axle_diagnostics::Span::Source(axle_diagnostics::SourceSpan::new(
-        axle_diagnostics::SourceId::ANONYMOUS,
-        0,
-        0,
-    ));
+    let span = Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 0, 0));
     // Snapshot the names so we can iterate without holding a
     // borrow on `ctx.stdlib_meta`.
     //
@@ -242,10 +240,11 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_hir::stdlib_metadata::{
         HirClassExport, HirModuleExport, StdlibMetadata, StdlibModule,
     };
+
+    use super::*;
 
     const MODULE: &str = "std/probe";
 

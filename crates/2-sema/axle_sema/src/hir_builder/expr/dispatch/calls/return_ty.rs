@@ -1,7 +1,8 @@
 //! Return-type lookup helpers for resolved call targets.
 
+use axle_hir::{builtins, FunctionId, HirCallTarget, HirType, HirTypeDef, VectorOp};
+
 use crate::hir_builder::ctx::LowerCtx;
-use axle_hir::{FunctionId, HirCallTarget, HirType, VectorOp};
 
 /// Best-effort lookup of a call's return type.
 ///
@@ -30,8 +31,7 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
         // `HirTypeDef::Class.methods` is a `Vec<FunctionId>` indexed by
         // `MethodId.0`, so the method's return type is one O(1) lookup.
         HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
-            axle_hir::HirTypeDef::Class { methods, .. }
-            | axle_hir::HirTypeDef::Exception { methods, .. } => methods
+            HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => methods
                 .get(method.0 as usize)
                 .map(|fid| fn_return_type(ctx, *fid))
                 .unwrap_or(HirType::Unit),
@@ -44,15 +44,13 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
             trait_id,
             method_index,
         } => match ctx.program.type_def(*trait_id) {
-            axle_hir::HirTypeDef::Trait { methods, .. } => methods
+            HirTypeDef::Trait { methods, .. } => methods
                 .get(*method_index as usize)
                 .map(|m| m.return_type.clone())
                 .unwrap_or(HirType::Unit),
             _ => HirType::Unit,
         },
-        HirCallTarget::Builtin(id) => {
-            axle_hir::builtins::return_type_for(*id).unwrap_or(HirType::Unit)
-        }
+        HirCallTarget::Builtin(id) => builtins::return_type_for(*id).unwrap_or(HirType::Unit),
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::VectorBuiltin { shape, op } => vector_builtin_return_type(*shape, *op),
         // An indirect call types by the callee value's `FunctionSig`

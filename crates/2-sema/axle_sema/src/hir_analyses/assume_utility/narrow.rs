@@ -6,8 +6,10 @@
 //! stamping are different jobs, and keeping them apart is what lets the
 //! decision be re-derived without touching the program.
 
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, PassId, ProvenRange, Reason};
 use std::collections::HashSet;
+
+use axle_hir::visitor::{self, HirVisitMut};
+use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirProgram, PassId, ProvenRange, Reason};
 
 /// Narrow every argument range named by `inert` from `Proven` to
 /// [`ProvenRange::ProvenButInert`] — the bound stays, the announcement is
@@ -23,7 +25,7 @@ pub(super) fn narrow_inert_arg_ranges(program: &mut HirProgram, inert: &HashSet<
     }
     let mut w = InertNarrower { inert };
     for f in &mut program.functions {
-        axle_hir::visitor::walk_hir_block_mut(&mut w, &mut f.body);
+        visitor::walk_hir_block_mut(&mut w, &mut f.body);
     }
 }
 
@@ -31,7 +33,7 @@ struct InertNarrower<'a> {
     inert: &'a HashSet<HirNodeId>,
 }
 
-impl axle_hir::visitor::HirVisitMut for InertNarrower<'_> {
+impl HirVisitMut for InertNarrower<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Call(call) = &mut expr.kind {
             // The argument ids are read before the summary is borrowed mutably.
@@ -53,6 +55,6 @@ impl axle_hir::visitor::HirVisitMut for InertNarrower<'_> {
                 }
             }
         }
-        axle_hir::visitor::walk_hir_expr_mut(self, expr);
+        visitor::walk_hir_expr_mut(self, expr);
     }
 }

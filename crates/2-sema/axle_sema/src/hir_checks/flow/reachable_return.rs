@@ -7,9 +7,10 @@
 //! false`). Here `tail_is_exit = true`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
+use axle_hir::{control_flow, HirFunction, HirTypeDef, TypeId};
+
 use crate::error::SemanticError;
 use crate::pretty::pretty_type;
-use axle_hir::{HirFunction, HirTypeDef, TypeId};
 
 /// Emit `E0001 missing return statement` if the function body
 /// doesn't terminate on every path.
@@ -22,7 +23,7 @@ pub(super) fn check_function(
     // `hir_passes::drop_insertion` via `axle_hir::control_flow`; here a
     // tail expression IS the function's implicit return, so
     // `tail_is_exit = true`.
-    if !axle_hir::control_flow::block_terminates(&f.body, true) {
+    if !control_flow::block_terminates(&f.body, true) {
         errors.push(SemanticError::missing_return(
             &f.name,
             &pretty_type(types, &f.return_type),
@@ -33,12 +34,13 @@ pub(super) fn check_function(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId, HirStmt,
-        HirStmtKind, HirType,
+        FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirFunctionKind, HirIfStmt,
+        HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::dummy()
@@ -50,7 +52,7 @@ mod tests {
 
     fn fun(body: HirBlock) -> HirFunction {
         HirFunction {
-            kind: axle_hir::HirFunctionKind::Free,
+            kind: HirFunctionKind::Free,
             id: FunctionId::new(0),
             name: "f".into(),
             params: vec![],
@@ -251,7 +253,7 @@ mod tests {
             sp_node(),
             sp(),
             HirType::Bool,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         let body = HirBlock::new(vec![], sp());
         let while_stmt = HirStmt::new(

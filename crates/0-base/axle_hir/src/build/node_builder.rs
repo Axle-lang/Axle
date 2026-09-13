@@ -15,8 +15,9 @@
 //! allocator), so statement construction stays a plain call — there is
 //! nothing to centralise there.
 
-use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, NodeIdAllocator};
 use axle_diagnostics::Span;
+
+use crate::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirType, NodeIdAllocator};
 
 /// Mint fresh HIR expression nodes from a carrier that owns the id
 /// allocator. Implementors supply only [`Self::node_ids`]; the maker

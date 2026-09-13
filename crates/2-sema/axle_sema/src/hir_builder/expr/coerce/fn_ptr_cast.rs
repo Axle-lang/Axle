@@ -22,8 +22,9 @@
 //! audit `grep unsafe` mean something.
 
 use axle_diagnostics::Span;
-use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType};
+use axle_hir::{CastKind, HirCastExpr, HirExpr, HirExprKind, HirType, ScalarSignedness};
 
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// Lower `source as to` when the pair is `ptr` ↔ thin function pointer.
@@ -46,15 +47,13 @@ pub(in crate::hir_builder) fn try_cast(
         } else {
             "casting a raw pointer to a C function pointer"
         };
-        ctx.err(crate::error::SemanticError::raw_ptr_op_outside_unsafe(
-            what, span,
-        ));
+        ctx.err(SemanticError::raw_ptr_op_outside_unsafe(what, span));
     }
     Some(ctx.make_expr(
         span,
         to.clone(),
         HirExprKind::Cast(HirCastExpr {
-            signedness: axle_hir::ScalarSignedness::default(),
+            signedness: ScalarSignedness::default(),
             expr: Box::new(source.clone()),
             to: to.clone(),
             kind: CastKind::PtrToFn,

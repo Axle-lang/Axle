@@ -1,25 +1,16 @@
 //! LLVM value and basic-block label constants.
 //!
-//! All string literals that appear as `name` arguments to inkwell builder
+//! All string literals that appear as `name` arguments to kernel builder
 //! calls are centralised here.  This avoids ad-hoc spellings scattered
 //! across 10+ files and makes batch renames a single-line edit.
 //!
 //! Convention: constants are named `LL_<CONTEXT>` (no dots in Rust idents —
 //! the dots are preserved inside the string value for readability in `.ll`).
 
-// ── Module flags (relocation-model coherence) ───────────────────────────────
-/// LLVM module-flag key recording the position-independent-code level.
-/// Set alongside the PIC `TargetMachine` every emit site builds so the
-/// module's relocation policy is self-describing.
-pub const LL_MODULE_FLAG_PIC_LEVEL: &str = "PIC Level";
-/// LLVM module-flag key recording the position-independent-executable
-/// level, paired with [`LL_MODULE_FLAG_PIC_LEVEL`].
-pub const LL_MODULE_FLAG_PIE_LEVEL: &str = "PIE Level";
+use axle_common::abi::llvm_md;
 
 // ── Allocation ──────────────────────────────────────────────────────────────
-pub const LL_HEAP_ALLOC: &str = "heap.alloc";
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
-pub const LL_ARENA_ALLOC: &str = "arena.alloc";
 /// The `axle_arena_push_finalizer` call handing one arena object's destructor
 /// to the allocator. Void, so the name is on the call site rather than a value.
 pub const LL_ARENA_PUSH_FINALIZER: &str = "arena.push.finalizer";
@@ -166,7 +157,6 @@ pub const LL_PROF_DEPTH_SLOT: &str = "prof.depth";
 pub const LL_PROF_ENTER: &str = "prof.enter";
 pub const LL_PROF_EXIT: &str = "prof.exit";
 pub const LL_CALL: &str = "call";
-pub const LL_MCALL: &str = "mcall";
 
 // ── Function values (fat pointer `{ ptr code, ptr env }`) ────────────────────
 // A first-class function value lowers to a two-pointer struct; the
@@ -209,12 +199,6 @@ pub const LL_ARRAY_ALLOCA: &str = "arr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────
 pub const LL_SYNC_LOCK: &str = "sync.lock";
-
-// ── Loop prefixes (used by HirLoopBuilder) ──────────────────────────────────
-pub const LOOP_PREFIX_WHILE: &str = "while";
-pub const LOOP_PREFIX_DO: &str = "do";
-pub const LOOP_PREFIX_FOR: &str = "for";
-pub const LOOP_PREFIX_INFINITE: &str = "loop";
 
 // ── Field / receiver ─────────────────────────────────────────────────────────
 pub const LL_RECV_TMP: &str = "recv.tmp";
@@ -259,9 +243,10 @@ pub const LL_TRAIT_DISPATCH_VAL: &str = "trait.val";
 /// `trait_dispatch_rows` drift).
 pub const LL_TRAIT_DISPATCH_ABORT: &str = "trait.dispatch.abort";
 
-pub fn ll_trait_case(i: usize) -> String {
-    format!("trait.case{}", i)
-}
+/// Base name for a trait-dispatch case block. `TagSwitch` appends the arm's
+/// index, so the blocks read `trait.case.0`, `trait.case.1`, … in the order
+/// the implementor rows were opened.
+pub const LL_TRAIT_CASE: &str = "trait.case";
 
 // ── SafeField (`?.`) ─────────────────────────────────────────────────────────
 pub const LL_SAFE_SLOT: &str = "safe.slot";
@@ -351,15 +336,12 @@ pub const LL_FOR_UPDATE: &str = "for.update";
 /// every path (no fall-through to wire the increment to). Holds the
 /// induction `i + 1` and a back-edge to the header so the header phi
 /// stays well-formed; the block itself is unreachable from the
-/// function entry and gets DCE'd at -O1+.
+/// function entry and gets DCE'd at -O2+.
 pub const LL_FOR_UPDATE_DEAD: &str = "for.update.dead";
 pub const LL_FOR_EXIT: &str = "for.exit";
-pub const LL_FOR_BIND: &str = "for.bind";
 pub const LL_LOOP_IND_LOAD: &str = "loop.i.load";
 pub const LL_LOOP_IND_CMP: &str = "loop.i.cmp";
 pub const LL_LOOP_IND_INC: &str = "loop.i.inc";
-pub const LL_LOOP_BODY: &str = "loop.body";
-pub const LL_LOOP_EXIT: &str = "loop.exit";
 /// `__string_byte_len`'s length-header read — the pointer stepped
 /// back onto the header, the raw `i64` load, and the length left
 /// once the static-literal tag is masked off.
@@ -409,7 +391,20 @@ pub const LL_PREFETCH_BIG: &str = "prefetch.big";
 pub const LL_PREFETCH_HINT_BB: &str = "prefetch.hint";
 /// Where both sides of the size test rejoin.
 pub const LL_PREFETCH_CONT_BB: &str = "prefetch.cont";
-pub const LL_ALLOC_SIZE: &str = "alloc.size";
+
+/// The ABI size of one array element, as the `i64` a bulk memory op multiplies
+/// its count by.
+pub const LL_ELEM_SIZE: &str = "elem.size";
+/// The ABI size of the box a composite `await` result is returned in.
+pub const LL_AWAIT_BOX_SIZE: &str = "await.box.size";
+/// The same, for the box a spawned thread's composite return travels in.
+pub const LL_SPAWN_RET_BOX_SIZE: &str = "spawn.ret.box.size";
+/// The ABI size of a coroutine frame.
+pub const LL_CORO_FRAME_SIZE: &str = "coro.frame.size";
+/// The ABI size of a join frame.
+pub const LL_JOIN_FRAME_SIZE: &str = "join.frame.size";
+/// The ABI size of a spawn call's packed argument struct.
+pub const LL_SPAWN_ARGS_SIZE: &str = "spawn.args.size";
 pub const LL_CPD_LOAD: &str = "cpd.load";
 pub const LL_ID_LOAD: &str = "id.load";
 pub const LL_ADDROF_TMP: &str = "addrof.tmp";
@@ -451,13 +446,10 @@ pub fn ll_try_handler(i: usize) -> String {
 pub fn ll_try_dispatch_next(i: usize) -> String {
     format!("try.dispatch.next.{}", i)
 }
-pub fn ll_try_dispatch_cmp(i: usize) -> String {
-    format!("try.dispatch.cmp.{}", i)
-}
 /// Sub-indexed compare for the `j`-th id in catch `i`'s id set
-/// (subclasses of the declared catch type). Distinct from
-/// `ll_try_dispatch_cmp` so a chain of `icmp eq` + `or` doesn't
-/// share a base SSA name across instructions in the same BB.
+/// (subclasses of the declared catch type). Both indices are in the name so a
+/// chain of `icmp eq` + `or` does not share a base SSA name across
+/// instructions in the same block.
 pub fn ll_try_dispatch_cmp_sub(i: usize, j: usize) -> String {
     format!("try.dispatch.cmp.{}.{}", i, j)
 }
@@ -486,7 +478,6 @@ pub const LL_REFCOUNT_INC_OVF_OK: &str = "rc.inc.ovf.ok";
 pub const LL_REFCOUNT_INC_OVF_ABORT: &str = "rc.inc.ovf.abort";
 pub const LL_REFCOUNT_DEC_NULL_CMP: &str = "rc.dec.null";
 pub const LL_REFCOUNT_DEC_DO_BB: &str = "rc.dec.do";
-pub const LL_REFCOUNT_DEC_NULL_BB: &str = "rc.dec.null.bb";
 pub const LL_REFCOUNT_DEC_CONT_BB: &str = "rc.dec.cont";
 pub const LL_REFCOUNT_DEC_UF_CMP: &str = "rc.dec.underflow";
 pub const LL_REFCOUNT_DEC_UF_PANIC: &str = "rc.dec.uf.panic";
@@ -496,7 +487,6 @@ pub const LL_REFCOUNT_IS_LAST_PHI: &str = "rc.dec.is_last";
 
 // ── own ↔ Shared<T> transitions (alloc/transitions.rs) ───────────────────────
 pub const LL_SHARE_WRAP_FREE: &str = "share.wrap.free";
-pub const LL_TRY_UNWRAP_IS_UNIQUE: &str = "unwrap.is_unique";
 pub const LL_TRY_UNWRAP_UNIQUE_BB: &str = "unwrap.unique";
 pub const LL_TRY_UNWRAP_SHARED_BB: &str = "unwrap.shared";
 pub const LL_TRY_UNWRAP_END_BB: &str = "unwrap.end";
@@ -542,6 +532,7 @@ pub const LL_RANGE_LOAD: &str = "range.load";
 pub const LL_ARR_FILL_COND: &str = "arr.fill.cond";
 pub const LL_ARR_FILL_BODY: &str = "arr.fill.body";
 pub const LL_ARR_FILL_EXIT: &str = "arr.fill.exit";
+pub const LL_ARR_FILL_LATCH: &str = "arr.fill.latch";
 pub const LL_ARR_FILL_I: &str = "arr.fill.i";
 pub const LL_ARR_FILL_CUR: &str = "arr.fill.cur";
 pub const LL_ARR_FILL_CMP: &str = "arr.fill.cmp";
@@ -567,7 +558,7 @@ pub const LL_ARR_FREE_NEXT: &str = "arr.free.next";
 pub const LL_ARR_FREE_HEADER_BB: &str = "arr.free.header";
 pub const LL_ARR_FREE_BODY_BB: &str = "arr.free.body";
 pub const LL_ARR_FREE_CLEANUP_BB: &str = "arr.free.cleanup";
-pub const LL_ARR_FREE_CONT_BB: &str = "arr.free.cont";
+pub const LL_ARR_FREE_LATCH: &str = "arr.free.latch";
 /// Where the two halves of the per-slot null test meet, before the
 /// iteration's latch.
 pub const LL_ARR_FREE_SLOT_DONE_BB: &str = "arr.free.slot.done";
@@ -595,11 +586,12 @@ pub const LL_CONCAT_IN_RANGE: &str = "concat.in_range";
 pub const LL_CONCAT_DST_IDX: &str = "concat.dst.idx";
 pub const LL_CONCAT_SRC_GEP: &str = "concat.src.gep";
 pub const LL_CONCAT_DST_GEP: &str = "concat.dst.gep";
-pub const LL_CONCAT_ELEM: &str = "concat.elem";
 pub const LL_CONCAT_J_NEXT: &str = "concat.j.next";
+pub const LL_CONCAT_ELEM: &str = "concat.elem";
 pub const LL_CONCAT_COND_BB: &str = "concat.cond";
 pub const LL_CONCAT_BODY_BB: &str = "concat.body";
 pub const LL_CONCAT_EXIT_BB: &str = "concat.exit";
+pub const LL_CONCAT_LATCH: &str = "concat.latch";
 // Single-slot reclaim (`mem/reclaim_slot.rs`): drop the displaced element
 // of an owned collection slot before a mutator overwrites it. One
 // iteration of the `arr.free` walk (null-skip + per-slot cleanup), so the
@@ -619,8 +611,6 @@ pub const LL_ARR_FILL_BYTES: &str = "arr.fill.bytes";
 // buffer, and the base-pointer recovery the free paths use to
 // release the real libc allocation (`user_ptr + ARRAY_CAP_OFFSET`).
 pub const LL_ARR_COUNT_I64: &str = "arr.count.i64";
-pub const LL_ARR_DATA_BYTES: &str = "arr.data.bytes";
-pub const LL_ARR_TOTAL_BYTES: &str = "arr.total.bytes";
 pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
 pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
 pub const LL_ARR_HDR_LEN_LOAD: &str = "arr.hdr.len.load";
@@ -728,7 +718,7 @@ pub fn ll_user_struct_name(name: &str) -> String {
 /// relies on to disjoin one type's fields from another's; a name is the
 /// only spelling of that identity which survives the merge.
 pub fn ll_tbaa_struct_node(name: &str) -> String {
-    format!("{}.{}", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX, name)
+    format!("{}.{}", llvm_md::TBAA_STRUCT_PREFIX, name)
 }
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
@@ -757,61 +747,43 @@ pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
     format!("llvm.fma.v{}{}", lanes, scalar)
 }
 
-/// LLVM count-trailing-zeros intrinsic for a scalar integer of
-/// `bits` width — e.g. `llvm.cttz.i32`. Lowered by the bit-counting
-/// builtins (`builtins::bits`).
-pub fn ll_cttz_intrinsic(bits: u32) -> String {
-    format!("llvm.cttz.i{}", bits)
-}
+// ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
+//
+// A stem, not a symbol: the width belongs to the call site, and LLVM's own
+// mangling joins the two — `axle_codegen_kernel::intrinsics::int_intrinsic_symbol`.
+// Naming the stem here and the rule there is what keeps a symbol from being
+// built at one width while its signature is built at another.
 
-/// LLVM count-leading-zeros intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.ctlz.i64`.
-pub fn ll_ctlz_intrinsic(bits: u32) -> String {
-    format!("llvm.ctlz.i{}", bits)
-}
+/// LLVM count-trailing-zeros — `llvm.cttz.i32` at 32 bits. Lowered by the
+/// bit-counting builtins (`builtins::bits`).
+pub const LL_INTR_CTTZ: &str = "llvm.cttz";
 
-/// LLVM population-count intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.ctpop.i32`.
-pub fn ll_ctpop_intrinsic(bits: u32) -> String {
-    format!("llvm.ctpop.i{}", bits)
-}
+/// LLVM count-leading-zeros — `llvm.ctlz.i64` at 64 bits.
+pub const LL_INTR_CTLZ: &str = "llvm.ctlz";
 
-/// LLVM absolute-value intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.abs.i32`. Lowered by the `abs` builtin
-/// synthesised from sema's `srem` peephole.
-pub fn ll_abs_intrinsic(bits: u32) -> String {
-    format!("llvm.abs.i{}", bits)
-}
+/// LLVM population count — `llvm.ctpop.i32` at 32 bits.
+pub const LL_INTR_CTPOP: &str = "llvm.ctpop";
 
-/// LLVM bit-reverse intrinsic for a scalar integer of `bits` width —
-/// e.g. `llvm.bitreverse.i64`. Lowered by the `bitreverse_i64`
-/// builtin the stdlib's `bitReverse64` wrapper calls through.
-pub fn ll_bitreverse_intrinsic(bits: u32) -> String {
-    format!("llvm.bitreverse.i{}", bits)
-}
+/// LLVM absolute value — `llvm.abs.i32` at 32 bits. Lowered by the `abs`
+/// builtin synthesised from sema's `srem` peephole.
+pub const LL_INTR_ABS: &str = "llvm.abs";
 
-/// LLVM byte-swap intrinsic for a scalar integer of `bits` width —
-/// e.g. `llvm.bswap.i64`. Lowered by the `bswap_i64` builtin the
-/// stdlib's `byteSwap64` wrapper calls through.
-pub fn ll_bswap_intrinsic(bits: u32) -> String {
-    format!("llvm.bswap.i{}", bits)
-}
+/// LLVM bit reverse — `llvm.bitreverse.i64` at 64 bits. Lowered by the
+/// `bitreverse_i64` builtin the stdlib's `bitReverse64` wrapper calls through.
+pub const LL_INTR_BITREVERSE: &str = "llvm.bitreverse";
 
-/// LLVM funnel-shift-left intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.fshl.i64`. A rotate-left by `n` is
-/// `fshl(x, x, n)`; the shift amount is taken modulo `bits`, matching
+/// LLVM byte swap — `llvm.bswap.i64` at 64 bits. Lowered by the `bswap_i64`
+/// builtin the stdlib's `byteSwap64` wrapper calls through.
+pub const LL_INTR_BSWAP: &str = "llvm.bswap";
+
+/// LLVM funnel shift left — `llvm.fshl.i64` at 64 bits. A rotate-left by `n`
+/// is `fshl(x, x, n)`; the shift amount is taken modulo the width, matching
 /// the stdlib's `rotateLeft64` contract.
-pub fn ll_fshl_intrinsic(bits: u32) -> String {
-    format!("llvm.fshl.i{}", bits)
-}
+pub const LL_INTR_FSHL: &str = "llvm.fshl";
 
-/// LLVM funnel-shift-right intrinsic for a scalar integer of `bits`
-/// width — e.g. `llvm.fshr.i64`. A rotate-right by `n` is
-/// `fshr(x, x, n)`; the shift amount is taken modulo `bits`, matching
-/// the stdlib's `rotateRight64` contract.
-pub fn ll_fshr_intrinsic(bits: u32) -> String {
-    format!("llvm.fshr.i{}", bits)
-}
+/// LLVM funnel shift right — `llvm.fshr.i64` at 64 bits. A rotate-right by
+/// `n` is `fshr(x, x, n)`; same modulo rule, matching `rotateRight64`.
+pub const LL_INTR_FSHR: &str = "llvm.fshr";
 
 /// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
@@ -976,15 +948,12 @@ pub const LL_ZEXT: &str = "zext";
 pub const LL_TRUNC: &str = "trunc";
 pub const LL_SITOFP: &str = "sitofp";
 pub const LL_UITOFP: &str = "uitofp";
-pub const LL_FPTOSI: &str = "fptosi";
 pub const LL_FPTOSI_SAT: &str = "fptosi.sat";
 pub const LL_FPEXT: &str = "fpext";
 pub const LL_FPTRUNC: &str = "fptrunc";
 pub const LL_BITCAST: &str = "bitcast";
 
 // ── Compound assignment / inc-dec / deref ────────────────────────────────────
-pub const LL_CPD: &str = "cpd";
-pub const LL_ID: &str = "id";
 pub const LL_DEREF: &str = "deref";
 
 // ── Super / ctor dispatch ────────────────────────────────────────────────────
@@ -1078,7 +1047,6 @@ pub const LL_JOIN_RESUME_BEGIN_BB: &str = "join_resume.begin";
 pub const LL_JOIN_RESUME_BEGIN_CALL: &str = "join_resume.begin.call";
 pub const LL_JOIN_RESUME_STEP_BB: &str = "join_resume.step";
 pub const LL_JOIN_RESUME_STEP_CALL: &str = "join_resume.step.call";
-pub const LL_JOIN_RESUME_STATUS: &str = "join_resume.status";
 pub const LL_JOIN_RESUME_IS_PENDING: &str = "join_resume.is_pending";
 pub const LL_JOIN_RESUME_SETTLED_BB: &str = "join_resume.settled";
 pub const LL_JOIN_RESUME_IS_THREW: &str = "join_resume.is_threw";
@@ -1096,21 +1064,21 @@ pub const LL_JOIN_RESUME_DST_GEP: &str = "join_resume.dst.gep";
 pub const LL_JOIN_RESUME_J_NEXT: &str = "join_resume.j.next";
 pub const LL_JOIN_RESUME_COND_BB: &str = "join_resume.cond";
 pub const LL_JOIN_RESUME_BODY_BB: &str = "join_resume.body";
+pub const LL_JOIN_RESUME_LATCH: &str = "join_resume.latch";
 pub const LL_JOIN_RESUME_EXIT_BB: &str = "join_resume.exit";
 pub const LL_SPAWN_ARGS_ALLOC: &str = "spawn_args_alloc";
 pub const LL_SPAWN_ARGS_FREE: &str = "spawn_args_free";
 pub const LL_SPAWN_BODY_CALL: &str = "spawn_body_call";
-pub const LL_SPAWN_RET_ZEXT_I64: &str = "zext_i64";
-pub const LL_SPAWN_RET_SEXT_I64: &str = "sext_i64";
-pub const LL_SPAWN_RET_F32_TO_F64: &str = "spawn_ret_f32_to_f64";
-pub const LL_SPAWN_RET_F64_BITS: &str = "spawn_ret_f64_bits";
 pub const LL_SPAWN_RET_PTR_TO_I64: &str = "spawn_ret_ptr_to_i64";
-pub const LL_AWAIT_TRUNC_BOOL: &str = "trunc_bool";
-pub const LL_AWAIT_TRUNC_I8: &str = "trunc_i8";
-pub const LL_AWAIT_TRUNC_I16: &str = "trunc_i16";
-pub const LL_AWAIT_TRUNC_I32: &str = "trunc_i32";
-pub const LL_AWAIT_F64_BITS: &str = "await_f64_bits";
-pub const LL_AWAIT_F64_TO_F32: &str = "await_f64_to_f32";
+/// The spawn result crossing into the runtime's uniform `i64` slot.
+///
+/// One name for every encoding: the kernel's `widen_to_abi64` names its own
+/// intermediate steps, so a per-shape name here would describe half of a
+/// conversion the reader can see in full.
+pub const LL_SPAWN_RET_ABI64: &str = "spawn_ret_abi64";
+/// The await result crossing back out of that slot — the mirror of
+/// [`LL_SPAWN_RET_ABI64`], and named as one for the same reason.
+pub const LL_AWAIT_ABI64: &str = "await_abi64";
 pub const LL_AWAIT_TO_PTR: &str = "await_to_ptr";
 pub const LL_SPAWN_RET_BOX_ALLOC: &str = "spawn_ret_box_alloc";
 pub const LL_AWAIT_BOX_LOAD: &str = "await_box_load";
@@ -1149,10 +1117,6 @@ pub fn ll_thunk_arg(i: usize) -> String {
     format!("thunk_arg_{}", i)
 }
 
-pub fn ll_system_call(short_name: &str) -> String {
-    format!("call.{}", short_name)
-}
-
 pub fn ll_field_lvalue_gep(i: u32) -> String {
     format!("lv.f.{}", i)
 }
@@ -1172,7 +1136,7 @@ pub fn ll_text_section(name: &str) -> String {
 }
 
 // ── Test-only labels ────────────────────────────────────────────────────────
-// Used by `#[cfg(test)]` modules that build LLVM IR through inkwell to
+// Used by `#[cfg(test)]` modules that build LLVM IR through the kernel to
 // pin invariants on small carrier helpers (`slot`, `ctx`, …). Centralised
 // so the test harnesses share one spelling rather than each test file
 // inventing its own `"f"` / `"x"` / `"entry"` literals.
@@ -1211,11 +1175,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ll_trait_case_formats_index() {
-        assert_eq!(ll_trait_case(2), "trait.case2");
-    }
-
-    #[test]
     fn test_ll_try_handler_formats_index() {
         assert_eq!(ll_try_handler(1), "try.handler.1");
     }
@@ -1226,22 +1185,8 @@ mod tests {
     }
 
     #[test]
-    fn test_ll_try_dispatch_cmp_formats_index() {
-        assert_eq!(ll_try_dispatch_cmp(1), "try.dispatch.cmp.1");
-    }
-
-    #[test]
     fn test_ll_try_dispatch_cmp_sub_formats_both_indices() {
         assert_eq!(ll_try_dispatch_cmp_sub(1, 2), "try.dispatch.cmp.1.2");
-    }
-
-    /// `ll_try_dispatch_cmp` (one index) and `ll_try_dispatch_cmp_sub`
-    /// (two indices) must never collide for the same `i` — a collision
-    /// would let the per-block GEP/SSA-name cache alias two unrelated
-    /// compares.
-    #[test]
-    fn test_ll_try_dispatch_cmp_and_cmp_sub_do_not_collide() {
-        assert_ne!(ll_try_dispatch_cmp(1), ll_try_dispatch_cmp_sub(1, 0));
     }
 
     #[test]
@@ -1345,7 +1290,7 @@ mod tests {
     fn test_ll_tbaa_struct_node_names_the_type() {
         assert_eq!(
             ll_tbaa_struct_node("Point"),
-            format!("{}.Point", axle_common::abi::llvm_md::TBAA_STRUCT_PREFIX)
+            format!("{}.Point", llvm_md::TBAA_STRUCT_PREFIX)
         );
     }
 
@@ -1359,71 +1304,76 @@ mod tests {
         assert_ne!(ll_tbaa_struct_node("Point"), ll_tbaa_struct_node("Line"));
     }
 
-    // ── Intrinsic-name factories — exact text + pairwise distinctness ──
+    // ── Integer-intrinsic stems — exact text + pairwise distinctness ──
     //
-    // `cttz`/`ctlz` and `fshl`/`fshr` are one-letter-apart intrinsic
-    // stems; a copy-paste of one factory into the other is exactly the
-    // silent bug this pins (both compile, both run, one rotates/counts
-    // the wrong direction).
+    // `cttz`/`ctlz` and `fshl`/`fshr` are one-letter-apart stems; a
+    // copy-paste of one const into the other is exactly the silent bug this
+    // pins (both compile, both run, one rotates/counts the wrong direction).
 
+    /// Each stem is the intrinsic's name **without** a width: the suffix is
+    /// the kernel's to append, and a stem carrying one here would be mangled
+    /// twice.
     #[test]
-    fn test_ll_cttz_intrinsic_formats_bits() {
-        assert_eq!(ll_cttz_intrinsic(32), "llvm.cttz.i32");
+    fn test_int_intrinsic_stems_carry_no_width() {
+        for stem in [
+            LL_INTR_CTTZ,
+            LL_INTR_CTLZ,
+            LL_INTR_CTPOP,
+            LL_INTR_ABS,
+            LL_INTR_BITREVERSE,
+            LL_INTR_BSWAP,
+            LL_INTR_FSHL,
+            LL_INTR_FSHR,
+        ] {
+            assert!(stem.starts_with("llvm."), "{stem} must be an llvm.* stem");
+            assert!(
+                !stem.contains(".i"),
+                "{stem} already carries a width suffix"
+            );
+        }
     }
 
+    /// The composed symbol, through the door the lowerings take.
     #[test]
-    fn test_ll_ctlz_intrinsic_formats_bits() {
-        assert_eq!(ll_ctlz_intrinsic(32), "llvm.ctlz.i32");
+    fn test_int_intrinsic_stems_compose_to_the_llvm_symbol() {
+        use axle_codegen_kernel::module::int_intrinsic_symbol;
+
+        assert_eq!(
+            int_intrinsic_symbol(LL_INTR_CTTZ, 32),
+            "llvm.cttz.i32",
+            "count-trailing-zeros at 32 bits"
+        );
+        assert_eq!(int_intrinsic_symbol(LL_INTR_CTLZ, 32), "llvm.ctlz.i32");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_CTPOP, 32), "llvm.ctpop.i32");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_ABS, 32), "llvm.abs.i32");
+        assert_eq!(
+            int_intrinsic_symbol(LL_INTR_BITREVERSE, 64),
+            "llvm.bitreverse.i64"
+        );
+        assert_eq!(int_intrinsic_symbol(LL_INTR_BSWAP, 64), "llvm.bswap.i64");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_FSHL, 64), "llvm.fshl.i64");
+        assert_eq!(int_intrinsic_symbol(LL_INTR_FSHR, 64), "llvm.fshr.i64");
     }
 
+    /// No two stems collide — the near-twins included, since a collision
+    /// would make one builtin lower as another with nothing red.
     #[test]
-    fn test_ll_ctpop_intrinsic_formats_bits() {
-        assert_eq!(ll_ctpop_intrinsic(32), "llvm.ctpop.i32");
-    }
-
-    #[test]
-    fn test_ll_cttz_ctlz_ctpop_are_pairwise_distinct() {
-        let cttz = ll_cttz_intrinsic(64);
-        let ctlz = ll_ctlz_intrinsic(64);
-        let ctpop = ll_ctpop_intrinsic(64);
-        assert_ne!(cttz, ctlz);
-        assert_ne!(cttz, ctpop);
-        assert_ne!(ctlz, ctpop);
-    }
-
-    #[test]
-    fn test_ll_abs_intrinsic_formats_bits() {
-        assert_eq!(ll_abs_intrinsic(32), "llvm.abs.i32");
-    }
-
-    #[test]
-    fn test_ll_bitreverse_intrinsic_formats_bits() {
-        assert_eq!(ll_bitreverse_intrinsic(64), "llvm.bitreverse.i64");
-    }
-
-    #[test]
-    fn test_ll_bswap_intrinsic_formats_bits() {
-        assert_eq!(ll_bswap_intrinsic(64), "llvm.bswap.i64");
-    }
-
-    #[test]
-    fn test_ll_bitreverse_and_bswap_are_distinct() {
-        assert_ne!(ll_bitreverse_intrinsic(64), ll_bswap_intrinsic(64));
-    }
-
-    #[test]
-    fn test_ll_fshl_intrinsic_formats_bits() {
-        assert_eq!(ll_fshl_intrinsic(64), "llvm.fshl.i64");
-    }
-
-    #[test]
-    fn test_ll_fshr_intrinsic_formats_bits() {
-        assert_eq!(ll_fshr_intrinsic(64), "llvm.fshr.i64");
-    }
-
-    #[test]
-    fn test_ll_fshl_and_fshr_are_distinct() {
-        assert_ne!(ll_fshl_intrinsic(64), ll_fshr_intrinsic(64));
+    fn test_int_intrinsic_stems_are_pairwise_distinct() {
+        let stems = [
+            LL_INTR_CTTZ,
+            LL_INTR_CTLZ,
+            LL_INTR_CTPOP,
+            LL_INTR_ABS,
+            LL_INTR_BITREVERSE,
+            LL_INTR_BSWAP,
+            LL_INTR_FSHL,
+            LL_INTR_FSHR,
+        ];
+        for (i, a) in stems.iter().enumerate() {
+            for b in stems.iter().skip(i + 1) {
+                assert_ne!(a, b, "two stems collided on {a}");
+            }
+        }
     }
 
     #[test]
@@ -1487,11 +1437,6 @@ mod tests {
             ll_reduce_iadd_intrinsic(4, "i32"),
             "llvm.vector.reduce.add.v4i32"
         );
-    }
-
-    #[test]
-    fn test_ll_system_call_wraps_short_name() {
-        assert_eq!(ll_system_call("free"), "call.free");
     }
 
     #[test]

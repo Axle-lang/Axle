@@ -1,11 +1,13 @@
 //! `enum Name { variants }` declarations.
 
+use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
+
+use axle_lexer::Token;
+
 use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
 use crate::messages;
 use crate::parser::Parser;
-use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
-use axle_lexer::Token;
 
 /// One parsed enum-body member — a variant or a method — routed into the
 /// matching collection by `parse_enum_decl`. Mirrors the struct body's

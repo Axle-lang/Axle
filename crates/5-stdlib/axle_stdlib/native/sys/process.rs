@@ -28,6 +28,7 @@
 //! vestige: codegen ignores the return and reads the slot.
 
 use axle_common::lang::exception_name as exception_class_name;
+
 use axle_runtime::marshal::{raise, AxleString};
 use axle_runtime::process_env::{self, WriteRefused};
 use axle_stdlib_macros::axle_native;

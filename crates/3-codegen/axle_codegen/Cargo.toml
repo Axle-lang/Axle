@@ -10,7 +10,6 @@ axle_codegen_kernel.workspace = true
 axle_common.workspace = true
 axle_diagnostics.workspace = true
 axle_hir.workspace = true
-inkwell.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

@@ -310,10 +310,11 @@ fn path_into_buffer(buf: *mut c_char, cap: i64, path: &CPath) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::ffi::CString;
     use std::path::{Path, PathBuf};
     use std::{env, fs, ptr};
+
+    use super::*;
 
     /// A scratch directory unique to one test, removed through the shim
     /// under test so a leftover cannot make a later run pass.

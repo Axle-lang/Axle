@@ -336,11 +336,13 @@ impl<T: Send> CrossesThreads for Receiver<T> {}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use alloc::sync::Arc;
     use core::sync::atomic::{AtomicBool, Ordering};
     use core::time::Duration;
     use std::thread;
+    use std::time::Instant;
+
+    use super::*;
 
     /// The ordinary path: what goes in comes out, oldest first.
     #[test]
@@ -429,7 +431,7 @@ mod tests {
     /// test **fail**, and a bare join would hang the run instead — green
     /// forever is indistinguishable from red forever to a CI that timed out.
     fn joined_within(waiter: &thread::JoinHandle<Result<i32, RecvError>>) -> bool {
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         while start.elapsed() < RELEASE_DEADLINE {
             if waiter.is_finished() {
                 return true;
@@ -491,7 +493,7 @@ mod tests {
         thread::sleep(Duration::from_millis(20));
 
         drop(rx);
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         while start.elapsed() < RELEASE_DEADLINE && !sender.is_finished() {
             thread::yield_now();
         }
@@ -534,7 +536,7 @@ mod tests {
     #[test]
     fn test_recv_timeout_reports_its_deadline_and_waits_for_it() {
         let (tx, rx) = unbounded::<i32>();
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         assert_eq!(
             rx.recv_timeout(Duration::from_millis(40)),
             Err(RecvTimeoutError::Timeout)
@@ -555,7 +557,7 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
             tx.send(7).expect("a live receiver");
         });
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(7));
         assert!(
             start.elapsed() < Duration::from_secs(4),

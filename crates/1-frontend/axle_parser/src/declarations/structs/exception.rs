@@ -11,11 +11,13 @@
 //! exception (an exception always derives an exception); any entries
 //! after the first comma are traits.
 
-use crate::error::ParseError;
-use crate::parser::Parser;
 use axle_ast::{AxleType, ClassDecl, DeclarationKind};
 use axle_common::lang::exception_name;
+
 use axle_lexer::Token;
+
+use crate::error::ParseError;
+use crate::parser::Parser;
 
 impl Parser {
     /// Parse an `exception` declaration and desugar it to a `ClassDecl`
@@ -79,9 +81,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use crate::Parser;
     use axle_ast::{AxleType, ClassMember, DeclarationKind};
+
     use axle_lexer::tokenize;
+
+    use crate::Parser;
 
     fn parse_decl(src: &str) -> DeclarationKind {
         let tokens = tokenize(src).expect("lex");

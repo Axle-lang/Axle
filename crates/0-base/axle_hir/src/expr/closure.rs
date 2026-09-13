@@ -16,8 +16,9 @@
 //! Stage 1 captures by value only scalar bindings (`is_by_value_scalar`);
 //! everything else is rejected in sema with a pointed diagnostic.
 
-use crate::ids::{LocalId, ParamId, TypeId};
+use crate::ids::{FunctionId, LocalId, ParamId, TypeId};
 use crate::ty::HirType;
+use crate::verdict::AllocEscape;
 
 /// The field types of a closure's captured environment, in capture
 /// order. Empty for a non-capturing function value (the env pointer is
@@ -118,7 +119,7 @@ pub struct OwnedEnvField {
 pub struct HirClosure {
     /// The hoisted top-level function carrying the closure ABI (the env
     /// is its trailing LLVM parameter).
-    pub fid: crate::ids::FunctionId,
+    pub fid: FunctionId,
     /// The captured bindings, in environment-field order (first-seen).
     pub captures: Vec<Capture>,
     /// Where the environment struct is stored.
@@ -132,5 +133,5 @@ pub struct HirClosure {
     /// the fact makes a skipped promotion indistinguishable from a proven
     /// escape. Not persisted — the analysis runs per compilation.
     #[serde(skip)]
-    pub escape: crate::verdict::AllocEscape,
+    pub escape: AllocEscape,
 }

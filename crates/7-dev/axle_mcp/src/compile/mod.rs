@@ -14,18 +14,22 @@
 pub mod diag;
 mod input;
 
+use std::mem;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 pub use input::{compile_input, compile_input_profiled};
 
-use crate::envelope::{Envelope, Verdict};
-use crate::error_model::ErrorInfo;
-use axle_codegen::{Compiler, OptLevel};
 use axle_diagnostics::SourceMap;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::HirProgram;
+
+use axle_codegen::{Compiler, OptLevel};
 use axle_lexer::tokenize_with_source;
 use axle_sema::AnalyzeOptions;
-use std::path::PathBuf;
-use std::sync::OnceLock;
+
+use crate::envelope::{Envelope, Verdict};
+use crate::error_model::ErrorInfo;
 
 /// Successful compilation of one unit of Axle input, reduced to what the
 /// introspection and emit tools need.
@@ -141,7 +145,7 @@ fn stdlib_metadata() -> Option<&'static StdlibMetadata> {
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).ok()?;
             let mut runtime_modules = runtime.modules;
-            runtime_modules.extend(std::mem::take(&mut merged.modules));
+            runtime_modules.extend(mem::take(&mut merged.modules));
             merged.modules = runtime_modules;
         }
         Some(merged)

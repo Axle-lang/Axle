@@ -21,6 +21,7 @@
 //! the three locks below are written once for every unix.
 
 use core::time::Duration;
+use std::hint;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Spins before a contended [`RawMutex`] parks. A lock held for a few
@@ -107,7 +108,7 @@ impl RawMutex {
                 // Someone is already parked: spinning past this only delays
                 // joining them.
                 CONTENDED => break,
-                _ => std::hint::spin_loop(),
+                _ => hint::spin_loop(),
             }
         }
         // Claim the lock and mark it contended in one step, so whoever unlocks

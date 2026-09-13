@@ -4,8 +4,8 @@
 //! `f32x8.splat(0.0)`, `v.fma(a, b, c)`, `v.sum()`, `f32x8(1.0, …)`,
 //! `f64x4.load(buf, i)`, etc. into one HIR call carrying a
 //! [`axle_hir::VectorShape`] + a [`axle_hir::VectorOp`]. This module
-//! consumes that pair and emits the matching LLVM vector IR via
-//! `inkwell`.
+//! consumes that pair and emits the matching LLVM vector IR through the
+//! kernel's SIMD doors.
 //!
 //! # Layout
 //!
@@ -58,13 +58,16 @@ mod memory;
 mod reduce;
 mod splat;
 
-use super::ProgramCodegen;
-use crate::error::{internal_err, msg, CodegenError};
-use axle_codegen_kernel::expect_vector_type;
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
 use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
-use inkwell::types::VectorType;
-use inkwell::values::BasicValueEnum;
+
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::ir::{CallSite, Value};
+use axle_codegen_kernel::types::{Repr, VectorRepr};
+use axle_codegen_kernel::{downcast, module};
+
+use super::ProgramCodegen;
+use crate::error::{internal_err, msg, CodegenError};
 
 /// Dispatch entry consumed by `super::expr::calls::lower_call`.
 ///
@@ -78,7 +81,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     args: &[HirExpr],
     _result_ty: &HirType,
     _expr_id: HirNodeId,
-) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+) -> Result<Value<'ctx>, CodegenError> {
     match op {
         VectorOp::Splat => splat::lower_splat(cg, shape, args),
         VectorOp::LiteralConstruct => splat::lower_literal_construct(cg, shape, args),
@@ -116,14 +119,31 @@ pub(super) fn has_runtime_kernel(shape: VectorShape) -> bool {
         .any(|(tag, lanes)| shape.elem.name() == *tag && shape.lanes == *lanes)
 }
 
+/// Declare the `llvm.*` intrinsic `intrinsic` at the signature its arguments
+/// and `answers` imply, and call it.
+///
+/// Shared by the FMA and reduction lowerings: the steps between naming an
+/// intrinsic and calling it are the same at each, and written out per site they
+/// are one place per site for the declared return to drift off the lane type.
+fn call_intrinsic<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    intrinsic: &str,
+    args: &CallArgs<'ctx>,
+    answers: Repr<'ctx>,
+    label: &str,
+) -> Result<CallSite<'ctx>, CodegenError> {
+    let func = module::get_or_declare_fn(&cg.mcg.module, intrinsic, args.fn_type(answers)?)?;
+    Ok(cg.ir().call(func, args, label)?)
+}
+
 /// Materialise the `<lanes x elem>` LLVM type via the canonical
 /// `HirTypeMapper` route — keeps every `Vec` going through one
 /// lowering rule.
 pub(super) fn vec_llvm_ty<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
-) -> Result<VectorType<'ctx>, CodegenError> {
+) -> Result<VectorRepr<'ctx>, CodegenError> {
     let mapped = cg.mcg.type_mapper.map(&shape.vec())?;
-    expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
+    downcast::expect_vector_type(mapped, "vec builtin shape maps to an LLVM vector type")
         .map_err(|_| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))
 }

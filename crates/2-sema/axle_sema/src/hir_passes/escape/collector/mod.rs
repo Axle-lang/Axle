@@ -10,14 +10,19 @@
 //! point), and [`super::seal`] owns the alias fixpoint that closes over the
 //! reassignment edges both promotion stages record.
 
+use axle_hir::HirType;
+
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use super::seal::{seal, ReassignSource, SealPlan};
 use super::{OriginMap, OriginVariants};
-use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 mod walk;
+
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::HirVisit;
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirNodeId};
-use std::collections::{HashMap, HashSet};
 
 /// Run a read-only escape walk on `block` and return the set of
 /// `HirNodeId`s of `HeapAlloc` nodes that escape.
@@ -122,7 +127,7 @@ impl<'a> EscapeCollector<'a> {
             if self.facts.ctor_retains_arg(class.0, i) {
                 self.mark_if_heap(arg);
             }
-            if matches!(arg.ty, axle_hir::HirType::Function(_)) {
+            if matches!(arg.ty, HirType::Function(_)) {
                 self.mark_if_heap(arg);
             }
         }

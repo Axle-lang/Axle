@@ -10,6 +10,14 @@
 //! An OS with no arm here answers `None`, and the chain falls through to its
 //! unknown sentinel — which is inert, not wrong.
 
+// Both serve the Linux arm's `/sys` walk alone; an unconditional import is an
+// unused one on every other host.
+#[cfg(target_os = "linux")]
+use core::str;
+
+#[cfg(target_os = "linux")]
+use crate::stackfmt::StackStr;
+
 /// Size in bytes of the deepest data-carrying cache the OS reports, or `None`
 /// when it reports none.
 #[cfg(target_os = "linux")]
@@ -79,7 +87,7 @@ const PATH_BUF_BYTES: usize = 96;
 fn read_field<'b>(index: u32, name: &str, out: &'b mut [u8; FIELD_BUF_BYTES]) -> Option<&'b str> {
     use core::fmt::Write as _;
 
-    let mut path = crate::stackfmt::StackStr::<PATH_BUF_BYTES>::new();
+    let mut path = StackStr::<PATH_BUF_BYTES>::new();
     // A `write!` into a stack sink cannot fail, and a path that did not fit
     // would name a different file — so a truncation is a refusal, not a
     // shorter read.
@@ -106,7 +114,7 @@ fn read_field<'b>(index: u32, name: &str, out: &'b mut [u8; FIELD_BUF_BYTES]) ->
     unsafe { libc::close(fd) };
 
     let len = usize::try_from(read).ok()?;
-    let text = core::str::from_utf8(out.get(..len)?).ok()?;
+    let text = str::from_utf8(out.get(..len)?).ok()?;
     Some(text.trim())
 }
 

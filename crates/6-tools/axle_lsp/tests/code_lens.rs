@@ -1,10 +1,11 @@
 //! codeLens: a reference-count lens per function, an implementor-count
 //! lens per class/trait, resolved lazily with a showReferences command.
 
+use tower_lsp::lsp_types::{CodeLens, Url};
+
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::code_lens;
 use axle_lsp::document::Document;
-use tower_lsp::lsp_types::{CodeLens, Url};
 
 fn doc_with(source: &str) -> Document {
     let mut d = Document::new(source, 1);

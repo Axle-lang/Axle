@@ -17,13 +17,15 @@
 //! E0733) are enforced earlier, at lambda lowering; this pass owns only the
 //! concurrency gate.
 
-use crate::error::SemanticError;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
 
+use super::harness;
+use crate::error::SemanticError;
+
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    super::harness::for_each_user_function(program, errors, check_function);
+    harness::for_each_user_function(program, errors, check_function);
 }
 
 fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
@@ -77,12 +79,13 @@ impl HirVisit for ClosureConcurrencyWalk<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        Capture, CaptureMode, CaptureSource, EnvTier, FunctionId, HirBlock, HirClosure, HirExpr,
-        HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
+        Capture, CaptureMode, CaptureSource, EnvTier, FnAbi, FunctionId, HirBlock, HirClosure,
+        HirExpr, HirExprKind, HirFunction, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
+
+    use super::*;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -97,7 +100,7 @@ mod tests {
                 return_type: Box::new(HirType::I32),
                 is_async: false,
                 is_variadic: false,
-                abi: axle_hir::FnAbi::Axle,
+                abi: FnAbi::Axle,
             }),
             HirExprKind::Closure(HirClosure {
                 escape: Default::default(),

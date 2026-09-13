@@ -21,14 +21,15 @@
 //! Every answer is one-sided: `false` only forfeits an optimisation,
 //! `true` is a claim codegen turns into `mustprogress`.
 
-use axle_hir_facts::place::addr_taken;
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
     ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
-    IncDecOp, LocalId, ParamId,
+    HirStmtKind, IncDecOp, LocalId, ParamId,
 };
+
+use axle_hir_facts::place::addr_taken;
 
 /// A scalar binding root — the only lvalues whose whole value a plain
 /// `x = …` / `x++` rebinds. `Field` / `Index` / `Deref` writes reach
@@ -85,7 +86,7 @@ pub(super) fn is_bounded_counted_for(fl: &HirForLoopStmt, addr_taken: &HashSet<R
 fn induction_local(fl: &HirForLoopStmt) -> Option<LocalId> {
     let init = fl.init.as_ref()?;
     match &init.kind {
-        axle_hir::HirStmtKind::VariableDecl(vd) => Some(vd.local),
+        HirStmtKind::VariableDecl(vd) => Some(vd.local),
         _ => None,
     }
 }

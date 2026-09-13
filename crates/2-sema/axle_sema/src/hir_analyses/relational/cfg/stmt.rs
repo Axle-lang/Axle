@@ -7,6 +7,7 @@
 //! which keeps every check in the whole function.
 
 use axle_hir::{HirElse, HirStmtKind};
+
 use axle_sema_kernel::graph::build::{Frontier, Jump, LoopPlan, Shape};
 
 use crate::hir_analyses::relational::cfg::shape::Mode;

@@ -73,12 +73,15 @@
 //! Entry: the built HIR after drop-insertion / async lowering. Exit:
 //! every `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
-use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
-use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
+use std::collections::HashSet;
+
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind};
+
 use axle_hir_facts::ownership::param::capture::{captured_params, place_root};
-use std::collections::HashSet;
+
+use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
+use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
@@ -522,19 +525,22 @@ impl HirVisit for RefWalk {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirIncDecExpr, HirNodeId, HirStmt, IncDecOp, LocalId, ParamId, TypeId,
+        ArithOp, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
+        HirIncDecExpr, HirLenSource, HirNodeId, HirStmt, HirType, IncDecOp, LocalId, ParamId,
+        TypeId,
     };
+
+    use super::*;
+    use crate::tests::analyze_code;
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
     fn ptr_ty() -> axle_hir::HirType {
-        axle_hir::HirType::HeapOwned(Box::new(axle_hir::HirType::User(TypeId::new(1))))
+        HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))))
     }
 
     fn ex(kind: HirExprKind) -> HirExpr {
@@ -553,7 +559,7 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            axle_hir::HirType::I32,
+            HirType::I32,
             HirExprKind::IntLiteral(n),
         )
     }
@@ -581,7 +587,7 @@ mod tests {
             idx: Box::new(int(0)),
             idx_signedness: Default::default(),
             check: Default::default(),
-            len_source: axle_hir::HirLenSource::Unknown,
+            len_source: HirLenSource::Unknown,
         }
     }
 
@@ -611,10 +617,10 @@ mod tests {
     fn arith(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         ex(HirExprKind::ArithBinary(axle_hir::HirArithBinary {
             div: Default::default(),
-            op: axle_hir::ArithOp::Add,
+            op: ArithOp::Add,
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
-            unified_ty: axle_hir::HirType::I32,
+            unified_ty: HirType::I32,
             signedness: Default::default(),
         }))
     }
@@ -885,7 +891,7 @@ mod tests {
     fn test_run_getter_self_is_readonly_and_nocapture() {
         // A method reading only `self.v` earns both bits on `self`.
         let src = "class Box { pub(file) v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn get(self) : i32 { return self.v; } }";
-        let hir = crate::tests::analyze_code(src).expect("getter class compiles");
+        let hir = analyze_code(src).expect("getter class compiles");
         let get = func_named(&hir, "get");
         let recv = &get.params[0].abi_attrs;
         assert!(recv.readonly, "a read-only receiver must be `readonly`");
@@ -900,7 +906,7 @@ mod tests {
         // A method writing `self.v` loses `readonly` but keeps `nocapture`
         // (the receiver pointer never escapes).
         let src = "class Box { pub(file) v : i32,\n  constructor(v : i32) { self.v = v; }\n  fn set(mut self, n : i32) { self.v = n; } }";
-        let hir = crate::tests::analyze_code(src).expect("mutator class compiles");
+        let hir = analyze_code(src).expect("mutator class compiles");
         let set = func_named(&hir, "set");
         let recv = &set.params[0].abi_attrs;
         assert!(!recv.readonly, "a written receiver must not be `readonly`");
@@ -913,7 +919,7 @@ mod tests {
         // `caller`'s `p` is neither `readonly` nor `nocapture`, while
         // `sink`'s read-only `p` earns both.
         let src = "fn sink(p : Box) : i32 { return p.v; }\nfn caller(p : Box) : i32 { return sink(p); }\nclass Box { pub(file) v : i32, constructor(v : i32) { self.v = v; } }";
-        let hir = crate::tests::analyze_code(src).expect("forwarding program compiles");
+        let hir = analyze_code(src).expect("forwarding program compiles");
         let sink = func_named(&hir, "sink");
         assert!(sink.params[0].abi_attrs.readonly);
         assert!(sink.params[0].abi_attrs.nocapture);
@@ -928,7 +934,7 @@ mod tests {
         // NOT be `writeonly`: codegen's `Checked` bounds guard loads the
         // length header through the pointer — a read the HIR never carries.
         let src = "fn fill(a : i32[]) { a[0] = 42; }";
-        let hir = crate::tests::analyze_code(src).expect("array writer compiles");
+        let hir = analyze_code(src).expect("array writer compiles");
         let fill = func_named(&hir, "fill");
         let a = &fill.params[0].abi_attrs;
         assert!(
@@ -944,7 +950,7 @@ mod tests {
         // pointee earns `writeonly` — a direct field store computes the
         // address by GEP with no load through the pointer.
         let src = "class Pt {\n  pub(file) x : i32,\n  pub(file) y : i32,\n  constructor(x : i32, y : i32) { self.x = x; self.y = y; }\n}\nfn init(p : Pt) { p.x = 1; p.y = 2; }";
-        let hir = crate::tests::analyze_code(src).expect("class out-param writer compiles");
+        let hir = analyze_code(src).expect("class out-param writer compiles");
         let init = func_named(&hir, "init");
         let p = &init.params[0].abi_attrs;
         assert!(
@@ -959,7 +965,7 @@ mod tests {
         // A helper that reads its array parameter is `readonly`, never
         // `writeonly`.
         let src = "fn peek(a : i32[]) : i32 { return a[0]; }";
-        let hir = crate::tests::analyze_code(src).expect("array reader compiles");
+        let hir = analyze_code(src).expect("array reader compiles");
         let peek = func_named(&hir, "peek");
         let a = &peek.params[0].abi_attrs;
         assert!(!a.writeonly, "a read param must not be `writeonly`");
@@ -977,7 +983,7 @@ mod tests {
         // `writeonly`, i.e. `memory(none)`: permission to delete the copy.
         let src = "fn sink(d : ptr<i8>) : void { unsafe { d[0] = 1 as i8; } }\n\
                    pub fn put(buffer : ptr<i8>, off : i64) : void { unsafe { sink((&buffer[off]) as ptr<i8>); } }";
-        let hir = crate::tests::analyze_code(src).expect("interior address-of program compiles");
+        let hir = analyze_code(src).expect("interior address-of program compiles");
         let put = func_named(&hir, "put");
         let buf = &put.params[0].abi_attrs;
         assert!(
@@ -996,7 +1002,7 @@ mod tests {
         // receiver is neither `readonly` (it writes) nor `writeonly` (it
         // reads).
         let src = "class Box { n : i32,\n  constructor() { self.n = 0; }\n  fn bump(mut self) { self.n = self.n + 1; } }";
-        let hir = crate::tests::analyze_code(src).expect("rmw class compiles");
+        let hir = analyze_code(src).expect("rmw class compiles");
         let bump = func_named(&hir, "bump");
         let recv = &bump.params[0].abi_attrs;
         assert!(

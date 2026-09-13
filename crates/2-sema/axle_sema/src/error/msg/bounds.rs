@@ -1,9 +1,10 @@
 //! Bounds-checking diagnostics — provable out-of-range / negative /
 //! unprovable index access, plus const-folded integer overflow.
 
+use axle_ast::Span;
+
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
-use axle_ast::Span;
 
 impl SemanticError {
     def_error!(

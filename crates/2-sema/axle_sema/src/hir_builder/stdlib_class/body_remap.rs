@@ -21,12 +21,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::instantiate::map_user_ids;
 use axle_hir::visitor::HirVisitMut;
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirType, HirTypeIdRewrite, MethodId, NodeIdAllocator,
     StringId, TypeId,
 };
+
+use super::instantiate::map_user_ids;
 
 /// A stdlib-relative id the carried body referenced that no user-program
 /// map entry covered — a collector / remapper lockstep break. The stdlib
@@ -162,9 +163,10 @@ impl<'a> HirVisitMut for MethodSlotRemapper<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use axle_diagnostics::Span;
     use axle_hir::{HirExpr, HirExprKind, HirNodeId};
+
+    use super::*;
 
     fn string_body(sid: u32) -> HirBlock {
         let mut block = HirBlock::empty(Span::dummy());

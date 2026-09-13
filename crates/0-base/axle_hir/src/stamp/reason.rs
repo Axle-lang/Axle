@@ -1,8 +1,9 @@
 //! [`Reason`] — the rule a fact was proved under, and the one transformation
 //! group that destroys it.
 
-use super::Invalidates;
 use serde::{Deserialize, Serialize};
+
+use super::Invalidates;
 
 /// The rule that produced a fact.
 ///

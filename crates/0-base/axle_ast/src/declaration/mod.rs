@@ -21,6 +21,8 @@ mod variable;
 #[cfg(test)]
 mod tests;
 
+use std::fmt::{self, Display, Formatter};
+
 pub use annotation::{has_marker, Annotation, AnnotationArg, PACKED};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
@@ -90,8 +92,8 @@ impl Visibility {
     }
 }
 
-impl std::fmt::Display for Visibility {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Visibility {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         // The source spelling, so a diagnostic quotes what the author
         // would have to write to change the answer. The unmarked rung has
         // no spelling, and saying so is the honest rendering — naming a

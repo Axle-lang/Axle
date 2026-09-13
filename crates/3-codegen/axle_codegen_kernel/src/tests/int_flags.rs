@@ -6,33 +6,36 @@
 //! every test here reads the **printed IR**, which is where `nsw` / `nuw`
 //! exist at all.
 
-use inkwell::context::Context;
+use axle_common::IntBits;
 
-use crate::builder::{FnBuilder, IntWrapFlags};
+use crate::builder::IntWrapFlags;
+use crate::ir::Context;
+use crate::widths::SignFill;
 
 /// Build `fn f(i64 a) -> i64 { ret a + a }` with `flags` on the addition and
 /// hand back the printed module. Two uses of the same parameter keep the
 /// operands non-constant, so LLVM emits a real `add` instruction to flag.
 fn add_param_to_itself(ctx: &Context, flags: IntWrapFlags) -> String {
     let (module, builder, f) = super::i64_fn_fixture(ctx);
-    let fb = FnBuilder::new(ctx, &builder);
+    let fb = builder.ir();
     let a = f
-        .get_nth_param(0)
+        .param(0)
         .expect("the fixture declares one parameter")
-        .into_int_value();
+        .as_int()
+        .unwrap();
     let sum = fb
         .int_add_flags(a, a, flags, "sum")
         .expect("a well-formed add on a positioned builder");
-    fb.ret(Some(&sum)).expect("ret");
+    fb.ret(Some(sum.into())).expect("ret");
     assert_valid!(module);
-    module.print_to_string().to_string()
+    module.ir_text()
 }
 
 /// Both flags requested, both printed — in LLVM's canonical
 /// `add nuw nsw` order. A patch that set only one flag prints only one.
 #[test]
 fn test_int_add_flags_nsw_nuw_carries_both_flags_on_the_add() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = add_param_to_itself(&ctx, IntWrapFlags::NSW_NUW);
     assert!(
         ir.contains("add nuw nsw"),
@@ -45,7 +48,7 @@ fn test_int_add_flags_nsw_nuw_carries_both_flags_on_the_add() {
 /// value the loop header branches on.
 #[test]
 fn test_int_add_flags_nsw_only_carries_nsw_without_nuw() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = add_param_to_itself(&ctx, IntWrapFlags::NSW);
     assert!(
         ir.contains("add nsw"),
@@ -60,7 +63,7 @@ fn test_int_add_flags_nsw_only_carries_nsw_without_nuw() {
 /// The mirror: `nuw` alone carries no `nsw`.
 #[test]
 fn test_int_add_flags_nuw_only_carries_nuw_without_nsw() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = add_param_to_itself(&ctx, IntWrapFlags::NUW);
     assert!(
         ir.contains("add nuw"),
@@ -74,7 +77,7 @@ fn test_int_add_flags_nuw_only_carries_nuw_without_nsw() {
 /// poison.
 #[test]
 fn test_int_add_flags_wrapping_carries_no_flag() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let ir = add_param_to_itself(&ctx, IntWrapFlags::WRAPPING);
     assert!(
         !ir.contains("nsw") && !ir.contains("nuw"),
@@ -87,26 +90,26 @@ fn test_int_add_flags_wrapping_carries_no_flag() {
 /// the folded value rather than failing on the missing instruction.
 #[test]
 fn test_int_add_flags_constant_operands_fold_to_the_sum() {
-    let ctx = Context::create();
+    let ctx = Context::new();
     let (_module, builder, _f) = super::i64_fn_fixture(&ctx);
-    let fb = FnBuilder::new(&ctx, &builder);
-    let i64_ty = ctx.i64_type();
+    let fb = builder.ir();
+    let i64_ty = ctx.types().int(IntBits::B64);
 
     let sum = fb
         .int_add_flags(
-            i64_ty.const_int(20, false),
-            i64_ty.const_int(22, false),
+            i64_ty.const_bits(20, SignFill::Zeroed),
+            i64_ty.const_bits(22, SignFill::Zeroed),
             IntWrapFlags::NSW_NUW,
             "folded",
         )
         .expect("a constant fold is not a failure");
 
     assert!(
-        sum.as_instruction().is_none(),
+        sum.instruction().is_none(),
         "two constant operands must fold, leaving no instruction to flag"
     );
     assert_eq!(
-        sum.get_zero_extended_constant(),
+        sum.zero_extended(),
         Some(42),
         "the folded value must still be the sum"
     );

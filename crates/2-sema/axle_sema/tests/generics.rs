@@ -7,23 +7,24 @@
 //! - `<...>` on a non-generic class.
 //! - A type argument with no flat ABI representation.
 
+use std::mem;
+
+use axle_hir::stdlib_metadata::StdlibMetadata;
+
 use axle_lexer::tokenize;
 use axle_parser::Parser;
 use axle_sema::{analyze_with_opts, AnalyzeOptions, SemanticError};
 
-fn stdlib_metadata() -> &'static axle_hir::stdlib_metadata::StdlibMetadata {
+fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
-    static CELL: OnceLock<axle_hir::stdlib_metadata::StdlibMetadata> = OnceLock::new();
+    static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {
-        let mut merged =
-            axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
-                .expect("test harness: stdlib_meta.bin failed to deserialise");
+        let mut merged = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
+            .expect("test harness: stdlib_meta.bin failed to deserialise");
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
-            if let Ok(runtime) =
-                axle_hir::stdlib_metadata::StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA)
-            {
+            if let Ok(runtime) = StdlibMetadata::decode(axle_runtime::RUNTIME_METADATA) {
                 let mut modules = runtime.modules;
-                modules.extend(std::mem::take(&mut merged.modules));
+                modules.extend(mem::take(&mut merged.modules));
                 merged.modules = modules;
             }
         }

@@ -39,8 +39,11 @@
 //! pointer also observes every write `install` made before it — at zero
 //! cost on x86 (a plain `mov`).
 
-use super::cpu_features::CpuLevel;
+use core::ops::{Add, Mul};
 use core::sync::atomic::{AtomicPtr, Ordering};
+use core::{mem, ptr};
+
+use super::cpu_features::CpuLevel;
 
 /// Universal 4-pointer FMA kernel signature. Common to every shape
 /// so the dispatch table can be `AtomicPtr<()>`-sized and trampoline
@@ -51,10 +54,7 @@ type FmaFn = unsafe extern "C" fn(*const u8, *const u8, *const u8, *mut u8);
 /// it under the host's target features (SSE2 → `mulps+addps`, `+fma`
 /// → `vfmadd231ps`). Used as the "always works" path when CPU probe
 /// returns Baseline / V2.
-unsafe fn fma_scalar<
-    T: Copy + core::ops::Mul<Output = T> + core::ops::Add<Output = T>,
-    const N: usize,
->(
+unsafe fn fma_scalar<T: Copy + Mul<Output = T> + Add<Output = T>, const N: usize>(
     a: *const u8,
     b: *const u8,
     c: *const u8,
@@ -88,7 +88,7 @@ macro_rules! define_fma_shape {
         v3 = $v3:ident,
         avx { $avx_load:ident, $avx_store:ident, $avx_fma:ident, }
     ) => {
-        static $slot: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
+        static $slot: AtomicPtr<()> = AtomicPtr::new(ptr::null_mut());
 
         unsafe extern "C" fn $baseline(
             a: *const u8,
@@ -139,7 +139,7 @@ macro_rules! define_fma_shape {
             let f: FmaFn = if ptr.is_null() {
                 $baseline
             } else {
-                core::mem::transmute::<*mut (), FmaFn>(ptr)
+                mem::transmute::<*mut (), FmaFn>(ptr)
             };
             f(a, b, c, out)
         }
@@ -205,6 +205,7 @@ pub fn install(level: CpuLevel) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simd_dispatch;
 
     #[test]
     fn fma_f32x4_baseline_matches_scalar() {
@@ -273,7 +274,7 @@ mod tests {
 
     #[test]
     fn fma_f64x4_with_install_picks_runtime_variant() {
-        crate::simd_dispatch::__axle_simd_init();
+        simd_dispatch::__axle_simd_init();
         let a = [2.0f64, 4.0, 6.0, 8.0];
         let b = [3.0f64; 4];
         let c = [1.0f64; 4];

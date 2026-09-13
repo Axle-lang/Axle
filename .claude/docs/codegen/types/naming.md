@@ -37,8 +37,8 @@ verbatim by `hir_codegen::functions` to locate `current_self`),
 
 **Checked-exception / cross-crate-resolution constants** (drive the sema
 exception checks, not codegen mangling): `CLOSEABLE_TRAIT_NAME`
-(`"Closeable"`), `CHECKED_EXCEPTION_NAMES`, and `STDLIB_EXCEPTION_NAMES`.
-Neither list decides throwability — that is the stamped
+(`"Closeable"`) and `STDLIB_EXCEPTION_NAMES`.
+That list does not decide throwability — that is the stamped
 `HirTypeDef::Exception` variant, carried across the crate boundary by
 `HirClassExport::is_exception`. `STDLIB_EXCEPTION_NAMES` is only the closed
 set of names the stdlib self-build may fail to resolve across the

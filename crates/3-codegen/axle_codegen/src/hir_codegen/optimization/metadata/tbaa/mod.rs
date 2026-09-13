@@ -69,6 +69,5 @@ mod class;
 mod plan;
 mod tree;
 
-pub(crate) use tree::TbaaTree;
-
 pub(in crate::hir_codegen) use plan::field_tbaa_plan;
+pub(crate) use tree::TbaaTree;

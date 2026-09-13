@@ -21,6 +21,7 @@
 use axle_hir::{ArraySize, HirProgram, HirType, HirTypeDef, TypeId};
 
 use crate::error::SemanticError;
+use crate::pretty;
 
 /// Run every refusal that keeps a C-side promise keepable.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -60,7 +61,7 @@ fn check_export_signature(
     // registers. The callee would read the wrong bytes and report nothing,
     // so it earns its own message: what is wrong is the convention, and the
     // fix is a `ptr<T>` parameter rather than a different type.
-    let render = |ty: &HirType| crate::pretty::pretty_type(&program.types, ty);
+    let render = |ty: &HirType| pretty::pretty_type(&program.types, ty);
     for p in &f.params {
         if matches!(p.ty, HirType::User(_)) {
             errors.push(SemanticError::export_passes_record_by_value(
@@ -120,7 +121,7 @@ fn check_fields_are_c_representable(
     };
     for f in fields {
         if !is_c_representable(program, &f.ty, 0) {
-            let rendered = crate::pretty::pretty_type(&program.types, &f.ty);
+            let rendered = pretty::pretty_type(&program.types, &f.ty);
             errors.push(SemanticError::extern_field_not_c_representable(
                 &f.name, &rendered, span,
             ));

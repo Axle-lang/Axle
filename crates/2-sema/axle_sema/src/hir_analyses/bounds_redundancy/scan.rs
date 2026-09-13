@@ -37,11 +37,14 @@
 //!     that does not really run first. The refusal has to travel, and bailing
 //!     keeps every guard `Checked`.
 
+use std::collections::HashSet;
+use std::mem;
+
 use axle_hir::{HirBlock, HirElse, HirStmtKind, LocalId, ParamId};
+
 use axle_sema_kernel::graph::build::{
     BuiltCfg, Frontier, Jump, LoopOpening, LoopPlan, Shape, StructuredBuilder,
 };
-use std::collections::HashSet;
 
 use crate::hir_analyses::bounds_redundancy::access::{Access, Base};
 
@@ -205,7 +208,7 @@ impl<'a> Scan<'a> {
 
     /// The payload described so far, cleared for the next node.
     fn take_payload(&mut self) -> NodeAccesses {
-        std::mem::take(&mut self.cur)
+        mem::take(&mut self.cur)
     }
 
     /// Walk a block, threading the frontier through its statements and its tail

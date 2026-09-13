@@ -16,6 +16,8 @@
 //! cross-compilation still rejects unsupported widths against the
 //! requested target rather than the build machine.
 
+use crate::limits;
+
 /// Coarse-grained SIMD capability snapshot. The flags answer the
 /// "can this CPU execute *some* lane of width N for type T?" question;
 /// they do not encode every individual ISA extension. Granular feature
@@ -128,11 +130,11 @@ impl SimdCapabilities {
     /// the shape every supported target can execute.
     pub fn max_lane_bits(&self) -> u32 {
         if self.has_avx512f {
-            crate::limits::SIMD_AVX512_LANE_BITS
+            limits::SIMD_AVX512_LANE_BITS
         } else if self.has_avx2 {
-            crate::limits::SIMD_AVX2_LANE_BITS
+            limits::SIMD_AVX2_LANE_BITS
         } else {
-            crate::limits::SIMD_BASELINE_LANE_BITS
+            limits::SIMD_BASELINE_LANE_BITS
         }
     }
 }
