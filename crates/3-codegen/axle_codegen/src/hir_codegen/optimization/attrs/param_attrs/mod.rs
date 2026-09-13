@@ -13,9 +13,8 @@
 //! Each answers for **one slot** and answers with data: no LLVM context, no
 //! attachment, nothing to sequence. [`contribute`] is the single walk that
 //! asks LLVM what shape a slot is and files every answer into the plan, so a
-//! parameter's whole attribute set is one entry a test can compare — instead
-//! of four passes each re-walking the list and re-asking the same question,
-//! whose combined result could only be read back out of printed IR.
+//! parameter's whole attribute set is one entry a test can compare, rather
+//! than a result only readable back out of printed IR.
 
 pub mod annotated;
 pub mod dereferenceable;

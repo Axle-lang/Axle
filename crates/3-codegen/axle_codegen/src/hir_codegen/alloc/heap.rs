@@ -23,6 +23,7 @@
 //! `<Class>_new` FFI, not a struct address — see
 //! [`stdlib_handle_new`].
 
+use axle_common::abi::fn_name;
 use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
@@ -30,6 +31,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_kernel::types::StructRepr;
 
+use super::runtime_call::RuntimeCall;
 pub(in crate::hir_codegen) use super::site::AllocSite;
 use super::{arena_alloc, arena_finalizer, exceptions, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
@@ -246,10 +248,6 @@ fn emit_shared_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     st: StructRepr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    use axle_common::abi::fn_name;
-
-    use super::runtime_call::RuntimeCall;
-
     let size_i64 = struct_size_i64(cg, st)?;
     // Resolve through the one role→symbol table (CONV-005) so the shared
     // allocator matches the `axle_shared_free` the scope-exit drop emits.

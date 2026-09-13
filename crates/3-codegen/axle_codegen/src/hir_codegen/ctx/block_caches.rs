@@ -50,10 +50,8 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
     /// [`BlockScoped`](axle_codegen_kernel::caches::BlockScoped) or
     /// [`FnScoped`](axle_codegen_kernel::caches::FnScoped) at its declaration, and
     /// `BlockCaches::scoped` hands the set every one of them; this asks the
-    /// set. A cache added to `BlockCaches` and left out of that registration
-    /// is a cache still full after this call — which
-    /// `ScopedCacheSet::live_entries` can *count*, where an enumeration here
-    /// could only be read and found wanting.
+    /// set. A cache left out of that registration is still full after this
+    /// call, which `ScopedCacheSet::live_entries` counts.
     pub(in crate::hir_codegen) fn rotate_for_new_block(&mut self) {
         self.state.caches.scoped().rotate_for_new_block();
     }
@@ -103,9 +101,8 @@ mod tests {
         store: Instruction<'ctx>,
         /// Seeds `llc_bytes`, which holds a bare value rather than a map.
         size: Int<'ctx>,
-        /// The GEP key's element type. A real interned type, because the
-        /// field's type says it is one — the previous seed passed a zero into
-        /// a bare `u64` and stood for nothing.
+        /// The GEP key's element type — a real interned type, because the
+        /// field's type says it is one.
         elem_ty: LlvmTypeId,
     }
 
@@ -177,22 +174,17 @@ mod tests {
             .caches
             .heap_ptr_cache_fn
             .insert(HeapPtrSlot::Param(0), seed.ptr);
-        // The host cache size is function-scoped like `heap_ptr_cache_fn`, and
-        // it went unseeded while the assertions walked a list of map names: an
-        // `Option` is not a map, so no enumeration ever asked about it. The
-        // count does.
+        // The host cache size is function-scoped like `heap_ptr_cache_fn`; an
+        // `Option` rather than a map, and counted like every other cache.
         *state.caches.llc_bytes = Some(seed.size);
     }
 
     /// Every cache holds an entry before the rotation, and only the
     /// block-scoped ones are empty after.
     ///
-    /// The assertion is a **count**, not a walk over a list of field names.
-    /// That list is what the scope wrappers removed: a cache left out of
-    /// `BlockCaches::scoped` keeps its seeded entry, so `live_entries` stays
-    /// above the function-scoped floor and this fails — where a hand-written
-    /// enumeration could only fail for a cache somebody had remembered to put
-    /// in it.
+    /// The assertion is a **count**, not a walk over a list of field names: a
+    /// cache left out of `BlockCaches::scoped` keeps its seeded entry, so
+    /// `live_entries` stays above the function-scoped floor and this fails.
     #[test]
     fn test_rotate_for_new_block_empties_every_block_scoped_cache() {
         let ctx = Context::new();

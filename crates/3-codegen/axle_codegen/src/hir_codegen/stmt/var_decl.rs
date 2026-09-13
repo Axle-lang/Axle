@@ -6,7 +6,7 @@
 //! the function-scoped heap-pointer cache so subsequent indexed
 //! accesses skip a redundant `load ptr, ptr %arr`.
 
-use axle_hir::SlotClass;
+use axle_hir::{HirExpr, HirType, LocalId, SlotClass};
 
 use axle_codegen_kernel::ir::{Addr, Value};
 
@@ -16,10 +16,10 @@ use crate::hir_codegen::nullable;
 
 pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: axle_hir::LocalId,
+    local: LocalId,
     name: &str,
-    ty: &axle_hir::HirType,
-    init: Option<&axle_hir::HirExpr>,
+    ty: &HirType,
+    init: Option<&HirExpr>,
 ) -> Result<(), CodegenError> {
     // Read the sema-stamped fields straight off `HirLocal` for the current
     // function. A binding absent from the table — a match-arm binder never
@@ -45,14 +45,13 @@ pub(in crate::hir_codegen) fn lower_variable_decl<'ctx, 'hir>(
 /// and no `&local` anywhere in the body, the init's SSA value *is* the value
 /// at every read site — sema scoping rejects use-before-decl outside the
 /// introducing scope, so the decl's def site dominates every later read. That
-/// skips the alloca + store + load chain `mem2reg` would have folded at
-/// `-O1`, at `-O0` too.
+/// skips the alloca + store + load chain `mem2reg` would otherwise fold.
 fn bind_direct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: axle_hir::LocalId,
+    local: LocalId,
     name: &str,
-    ty: &axle_hir::HirType,
-    init: Option<&axle_hir::HirExpr>,
+    ty: &HirType,
+    init: Option<&HirExpr>,
 ) -> Result<(), CodegenError> {
     let init_expr = init.ok_or_else(|| internal_err(msg::direct_local_no_initialiser(name)))?;
     let v = lower_init(cg, init_expr, ty)?;
@@ -70,10 +69,10 @@ fn bind_direct<'ctx, 'hir>(
 /// register the teardown an owned FFI string owes.
 fn bind_alloca<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: axle_hir::LocalId,
+    local: LocalId,
     name: &str,
-    ty: &axle_hir::HirType,
-    init: Option<&axle_hir::HirExpr>,
+    ty: &HirType,
+    init: Option<&HirExpr>,
     owns_ffi_string: bool,
 ) -> Result<(), CodegenError> {
     let llvm_ty = cg.mcg.type_mapper.map(ty)?;
@@ -105,10 +104,10 @@ fn bind_alloca<'ctx, 'hir>(
 /// Store the initialiser into the slot, then prime what the store made known.
 fn store_initialiser<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    local: axle_hir::LocalId,
+    local: LocalId,
     slot: Addr<'ctx>,
-    ty: &axle_hir::HirType,
-    init_expr: &axle_hir::HirExpr,
+    ty: &HirType,
+    init_expr: &HirExpr,
 ) -> Result<(), CodegenError> {
     let v = lower_init(cg, init_expr, ty)?;
     let store_inst = cg.typed_store(slot, v, ty)?;
@@ -145,16 +144,10 @@ fn store_initialiser<'ctx, 'hir>(
 /// `{ i1, T }` a bare `T` has to be lifted into.
 fn lower_init<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    init_expr: &axle_hir::HirExpr,
-    ty: &axle_hir::HirType,
+    init_expr: &HirExpr,
+    ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let v = cg.lower_expr(init_expr)?;
     let v = numeric::coerce_numeric(cg, v, ty)?;
     nullable::coerce_nullable_boundary(cg, ty, v)
 }
-
-// The constant element count of a static array is stamped on
-// `HirLocal::static_buf_count` by
-// `axle_sema::hir_builder::stmt::var_decl`. Codegen reads the value
-// through `cg.current_local(id)` rather than mirroring it in a
-// per-function map.

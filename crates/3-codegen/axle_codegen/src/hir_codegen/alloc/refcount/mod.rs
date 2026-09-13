@@ -275,6 +275,12 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 /// [`emit_refcount_dec_with_drop`]) and the `Shared::try_unwrap` recovery —
 /// so the drop sentinel is compared in exactly one place.
 ///
+/// The null guard is the region the increment opens, closed with `seal`
+/// because it answers a question. The underflow guard splits the do-path and
+/// leaves the builder in its own continuation, so a hand-written φ keyed on
+/// the block the region *started* in would name an incoming that is not a
+/// predecessor — which is why the region reads the exit block itself.
+///
 /// # Errors
 /// Propagates the GEP / atomicrmw / guard / φ IR-assembly failures.
 pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
@@ -283,12 +289,6 @@ pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     atomicity: RefcountAtomicity,
     nullability: PointerNullability,
 ) -> Result<Cond<'ctx>, CodegenError> {
-    // The same region the increment opens, and it answers a question, so it is
-    // closed with `seal` rather than `close`. The underflow guard below splits
-    // the do-path, which is exactly why neither block reaches the φ from here:
-    // the guard leaves the builder in its own continuation, and a hand-written
-    // φ keyed on the block the region *started* in would name an incoming that
-    // is not a predecessor.
     let guard = match nullability {
         PointerNullability::MaybeNull => Some(NullGuard::open(
             &cg.ir(),

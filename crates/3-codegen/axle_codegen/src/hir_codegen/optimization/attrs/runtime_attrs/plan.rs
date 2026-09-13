@@ -1803,12 +1803,9 @@ mod tests {
     /// libc allocator — asserted as an **equality of values**, with no LLVM
     /// context and no printed IR.
     ///
-    /// This is what the projection buys. The previous shape stamped each
-    /// column at the moment it read it, so the only way to ask what a row
-    /// came to was to build a module, apply it, print the IR and search the
-    /// text — a search that cannot tell `noalias` on the return from
-    /// `noalias` on a parameter. A plan says which position each attribute
-    /// lands on, and says it as data.
+    /// This is what the projection buys: an IR text search cannot tell
+    /// `noalias` on the return from `noalias` on a parameter, and a plan says
+    /// which position each attribute lands on, as data.
     #[test]
     fn malloc_row_projects_onto_the_libc_allocator_plan() {
         let set = entry(sym::MALLOC);
@@ -1816,8 +1813,7 @@ mod tests {
             set.plan(sym::MALLOC),
             FnAttrPlan {
                 // No `nosync`: libc's allocator takes a lock, so it
-                // synchronises. That the row says so is checkable here and
-                // was not before.
+                // synchronises.
                 fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
                 memory: attr::api::memory_effect_spec(MemoryEffect::InaccessibleMem),
                 allocsize: Some(AllocSizePlan::bytes(0)),

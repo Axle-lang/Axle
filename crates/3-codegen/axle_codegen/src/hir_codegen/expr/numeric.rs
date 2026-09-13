@@ -1,6 +1,13 @@
 //! Numeric coercion helpers — widening / narrowing operands to a common LLVM
 //! type. Shared between `ops::arith` and `ops::cmp`, so a mixed pair like
 //! `i32 == f64` reaches one of them already at one width.
+//!
+//! Numeric promotion splits across the two phases. The *unified type* is
+//! sema's, stamped on `HirArithBinary::unified_ty` / `HirCmpBinary::unified_ty`
+//! and read here. The *per-operand instruction* (`sext` / `zext` / `trunc` /
+//! `sitofp` / `fpext` / `fptrunc`) is chosen here from the operand's LLVM
+//! width and the target's stamped `ScalarSignedness`, since sema does not wrap
+//! binary operands in `Cast` nodes.
 
 use axle_hir::{HirType, ScalarSignedness};
 
@@ -116,14 +123,3 @@ fn coerce_to_int<'ctx, 'hir>(
     };
     cg.match_int_width(i, i_target, signedness).map(Into::into)
 }
-
-// Numeric promotion splits across the two phases: the *unified type*
-// is decided in sema — stamped on `HirArithBinary::unified_ty` /
-// `HirCmpBinary::unified_ty` at lowering time and read here directly.
-// The *per-operand width instruction* (`sext` / `zext` / `trunc` /
-// `sitofp`) is still chosen here from the runtime LLVM width, since
-// sema does not wrap binary operands in `Cast` nodes. That choice is
-// total only because Axle has solely signed scalars plus `i1` (the one
-// `zext` case): a new unsigned scalar would have to be carried as a
-// stamped per-operand witness (as the index/range model already does)
-// rather than re-derived from width here.

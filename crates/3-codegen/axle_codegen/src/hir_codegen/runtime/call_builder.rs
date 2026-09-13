@@ -73,10 +73,8 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
     ///
     /// It takes the value and nothing else: the parameter type the declaration
     /// needs comes from the value itself, so there is no second list to state
-    /// it in and nothing for it to disagree with. One door rather than one per
-    /// operand kind — a pointer, an integer and a struct returned by value all
-    /// answer the same question, and three spellings of `push` only made a
-    /// caller pick.
+    /// it in and nothing for it to disagree with. A pointer, an integer and a
+    /// struct returned by value all go through this one door.
     pub(in crate::hir_codegen) fn arg(mut self, value: impl Into<Value<'ctx>>) -> Self {
         self.args.push(value);
         self
@@ -219,8 +217,6 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     msg: &str,
     label: &str,
 ) -> Result<(), CodegenError> {
-    use axle_common::abi::symbol;
-
     let msg_ptr = cg.panic_message_ptr(msg)?;
 
     RuntimeCall::new(cg, symbol::PANIC_MSG)

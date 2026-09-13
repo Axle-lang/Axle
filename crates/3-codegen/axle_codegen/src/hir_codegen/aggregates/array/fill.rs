@@ -115,10 +115,8 @@ fn emit_memset_fill<'ctx, 'hir>(
         .type_size_i64(storage, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::FILL_HEAP_BUFFER_UNSIZED_ELEMENT))?;
     let i64_ty = elem_size.repr();
-    // `size_of()` returns an `i64` constant. Bring `count`
-    // up to that width so `build_int_mul` doesn't trip on
-    // mismatched widths. `build_int_z_extend_or_bit_cast` is the
-    // no-op when the widths already match.
+    // The element size is an `i64`; `count` is widened to it so the multiply
+    // sees one width (a no-op when it already is one).
     let count_i64 = cg.ir().int_widen(
         count,
         i64_ty,

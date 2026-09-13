@@ -256,11 +256,10 @@ fn emit_const_sized_alloc<'ctx, 'hir>(
 ///
 /// A composite or user element carries no static size in the HIR view, so its
 /// width is read off the layout oracle instead. The product below is a real
-/// instruction either way, the count being a runtime value here; what a
-/// constant-*expression* factor would cost is readability to
-/// `Int::zero_extended`, which is why the overflow check and the
-/// `dereferenceable_or_null` attach for a scalar element and decline for a
-/// composite one — a difference in the element type, not in what is known
+/// instruction either way, the count being a runtime value here. The overflow
+/// check and the `dereferenceable_or_null` attach only for a scalar element,
+/// whose width `Int::zero_extended` can read as a literal; a composite one
+/// declines them — a difference in the element type, not in what is known
 /// about the allocation.
 fn elem_size_operand<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

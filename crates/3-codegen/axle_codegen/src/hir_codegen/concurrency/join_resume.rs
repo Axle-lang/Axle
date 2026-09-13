@@ -98,8 +98,8 @@ pub(super) fn build_join_resume<'ctx, 'hir>(
 }
 
 /// Declare the resume function, open its entry block and read its frame
-/// parameter, answering the caller's block so the outer lowering can be
-/// restored to it.
+/// parameter. The returned [`SynthFn`] holds the caller's position, and its
+/// `close` puts the outer lowering back there.
 fn open_resume_fn<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
 ) -> Result<(ResumeFrame<'ctx>, SynthFn<'ctx>), CodegenError> {

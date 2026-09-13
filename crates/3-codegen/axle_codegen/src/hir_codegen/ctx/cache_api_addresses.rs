@@ -8,10 +8,13 @@
 //! buffer changes what the memory holds, so the value caches go and the
 //! pointer ones stay — the buffer's SSA identity did not move.
 //!
-//! Every read here goes through [`super::cache_api`]'s `cached_in` /
-//! `record_in`, so the block rotation happens before the lookup exactly as it
-//! does on the value side. The three that do not are the three with a body of
-//! their own, each stating why.
+//! Accessors go through [`super::cache_api`]'s `cached_in` / `record_in`, so
+//! the block rotation happens before the lookup exactly as it does on the value
+//! side. The ones with a body of their own each say why:
+//! `record_gep_value` and `invalidate_all_gep_values` clear what a store may
+//! alias, `cached_heap_ptr` consults the fn-scoped cache before any rotation,
+//! and `record_heap_ptr_dominator_stable` / `invalidate_heap_ptr` write both
+//! scopes at once.
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::ir::{Block, Pointer, Value};
@@ -34,16 +37,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.cached_in(&gep.ssa_id(), |c| &c.gep_value_cache)
     }
 
-    /// Record the storage-typed value `value` as the most recent
-    /// content of `gep` after a **store** in the current basic
-    /// block, and conservatively invalidate every other GEP-value
-    /// entry. Same-SSA-pointer reads after this call hit the cache;
-    /// reads through any other SSA GEP must reload — they could
-    /// numerically alias `gep` and pre-store stale values would now
-    /// be wrong.
-    ///
-    /// So a store leaves the cache holding **one** entry, the one it just
-    /// wrote: what survives a store is exactly what the store recorded.
+    /// Record the storage-typed value `value` as the most recent content of
+    /// `gep` after a **store** in the current basic block, leaving the cache
+    /// holding that one entry. Reads through any other SSA GEP must reload:
+    /// they could numerically alias `gep`, and their pre-store values would
+    /// now be wrong.
     pub(in crate::hir_codegen) fn record_gep_value(
         &mut self,
         gep: Pointer<'ctx>,

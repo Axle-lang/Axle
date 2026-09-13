@@ -71,9 +71,9 @@ impl ArithCacheKey {
 /// The two arms are different LLVM constructions — `build_in_bounds_gep`
 /// against `build_struct_gep` — and their operands are not comparable: one is
 /// the identity of an index expression, the other a literal position. Held as
-/// one number with a flag beside it, a field index `1` aliased an array index
-/// whose value happened to be interned at address `1`. As an enum the
-/// collision has no spelling.
+/// one number with a flag beside it, a field index `1` would alias an array
+/// index whose value is interned at address `1`; as an enum the collision has
+/// no spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum GepIndex {
     /// An array index: the identity of the index expression.

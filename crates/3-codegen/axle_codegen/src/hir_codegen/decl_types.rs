@@ -81,7 +81,7 @@ pub(super) fn declare_all<'ctx, 'hir>(
 /// The two tagged families — normal classes keyed by name, throwable ones
 /// keyed by `TypeId` — are pooled into one comparison rather than checked
 /// apart. That runs conservative *towards refusing*: no reader compares a
-/// throwable's tag against a normal class's today, so pooling can reject a
+/// throwable's tag against a normal class's, so pooling can reject a
 /// program that would have run. The direction is deliberate — the slot is one
 /// `i32` and the refusal is a build-time message, while separating the pools
 /// would make a future reader that does span them a wrong dispatch with nothing
@@ -284,9 +284,9 @@ fn body_field_types<'ctx>(
             // the packing — `phys_field_index` composes the two the same way.
             let mut tys = permute(cg, id, map_field_types(cg, id, fields)?)?;
             // The two placements answer to two different contracts, and each
-            // slot takes its width from the one it answers to. They agree
-            // today; spelling one width for both would be the reader's word
-            // for it rather than either contract's.
+            // slot takes its width from the one it answers to. The widths
+            // coincide; spelling one for both would be the reader's word for
+            // it rather than either contract's.
             if cg.class_has_rtti_header(id) {
                 // Polymorphic normal class: leading `__type_id` header at
                 // index 0, readable through any base/trait-typed receiver.

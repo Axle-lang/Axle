@@ -12,13 +12,9 @@ use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 pub(super) struct TryCatchLayout<'ctx> {
-    /// Slot holding the thrown exception's pointer payload.
-    /// Read by handlers + the rethrow tail.
-    ///
-    /// An [`Addr`], with its sibling: the two are written on the throw path
-    /// and read on the dispatch path, several files apart, and a pointer slot
-    /// beside an `i32` one is a pair only position tells apart. The type each
-    /// holds is stated here, at the allocation, and travels to every reader.
+    /// Slot holding the thrown exception's pointer payload, read by handlers
+    /// and the rethrow tail. An [`Addr`] like its sibling, so the type each
+    /// holds travels from the allocation to readers several files away.
     pub(super) value_slot: Addr<'ctx>,
     /// Slot holding the thrown exception's static `TypeId.0`.
     /// Read by the dispatch chain to pick a handler.

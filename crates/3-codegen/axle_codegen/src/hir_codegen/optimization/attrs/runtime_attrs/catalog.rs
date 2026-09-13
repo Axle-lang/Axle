@@ -6,13 +6,12 @@
 //! table has no cohesion boundary, and cutting it at an arbitrary row would
 //! make two files a reader has to search instead of one they can scan.
 //!
-//! What *was* mixed in with it — the projection onto the kernel's
-//! [`FnAttrPlan`](annotate::FnAttrPlan) and the three entry points
-//! that apply it — lives in [`super`], because those are code and the
-//! exemption should not cover code.
+//! The projection onto the kernel's `FnAttrPlan` and the three entry points
+//! that apply it live in the sibling `plan` module, so the exemption covers
+//! rows and not code.
 //!
 //! Adding an attribute is one line in [`RuntimeAttrSet`], one column in each
-//! row that carries it, and one line in `super`'s projection.
+//! row that carries it, and one line in `plan`'s projection.
 
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
@@ -21,9 +20,7 @@ use axle_codegen_kernel::annotate::AllocSizePlan;
 
 use crate::hir_codegen::ctx::attr;
 
-/// Bool-flagged attribute set for a single runtime symbol. Adding
-/// a new attribute is one line in this struct + one column in
-/// [`CATALOG`] + one line in [`RuntimeAttrSet::plan`].
+/// Bool-flagged attribute set for a single runtime symbol.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct RuntimeAttrSet {
     /// Function never unwinds. Lets LLVM elide unwind-table entries
@@ -94,8 +91,7 @@ pub(super) struct RuntimeAttrSet {
     /// It is required because the alternative is indistinguishable from a
     /// choice: an absent summary and a deliberate refusal to bound the
     /// callee emit the same IR, so a row nobody classified reads exactly
-    /// like one somebody thought about. Thirty-eight of these fifty rows
-    /// were in the first state.
+    /// like one somebody thought about.
     ///
     /// What an absent summary costs is not a missing hint but a wrong one.
     /// LLVM's default for a declaration is read-write on **every** location,
@@ -107,7 +103,7 @@ pub(super) struct RuntimeAttrSet {
     /// inference pass runs for anyone.
     ///
     /// [`MemoryEffect::Unknown`] is therefore the *written* refusal: it
-    /// emits nothing, exactly as before, but it has to be typed out and it
+    /// emits nothing, as an absent summary would, but it has to be typed out and it
     /// has to be justified above the row. The direction each verdict runs is
     /// asymmetric and every comment must say which way: **an under-claim is
     /// a silent miscompile** (LLVM forwards a load across a call that did
@@ -115,16 +111,16 @@ pub(super) struct RuntimeAttrSet {
     pub(super) memory: MemoryEffect,
     /// This row is a stdlib **native** (`@link_name`) string producer —
     /// declared via the bodyless native path, not `declare_runtime`.
-    /// Its purity is not analysed (no Axle body), so [`apply`] never runs;
-    /// [`apply_if_native_producer`] is the gate that stamps its producer
+    /// Its purity is not analysed (no Axle body), so `plan::apply` never runs;
+    /// `plan::apply_if_native_producer` is the gate that stamps its producer
     /// columns (`returns_noalias` / `nofree` / `willreturn`) on the native
-    /// declaration, mirroring [`apply_if_readonly_query`] for the pure-read
+    /// declaration, mirroring `plan::apply_if_readonly_query` for the pure-read
     /// rows. `nounwind` is already stamped upstream for every extern "C" fn.
     pub(super) native_producer: bool,
 }
 
 /// Per-symbol catalogue. Entries are matched by `==` against the
-/// runtime symbol name passed to [`apply`]. Symbols absent from the
+/// runtime symbol name passed to `plan::apply`. Symbols absent from the
 /// catalogue keep the LLVM default (pessimistic).
 ///
 /// # The `memory(...)` verdicts, stated once for the whole table
@@ -583,10 +579,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // ── Arena finalizers ──────────────────────────────────────────────
-    // The three symbols the finalizing-object path uses. They shipped with no
-    // catalogue row at all, which is not the same as a conservative one: an
-    // absent row leaves them without even `nounwind`, so every registration in
-    // a loop reads as a call that may unwind and clobber everything.
+    // The three symbols the finalizing-object path uses. An absent row is not a
+    // conservative one: it leaves a symbol without even `nounwind`, so every
+    // registration in a loop reads as a call that may unwind and clobber
+    // everything.
     //
     // `axle_arena_push_finalizer(ptr, dtor)` appends to an allocator-private
     // vector. It stores the pointer it is given without reading through it —

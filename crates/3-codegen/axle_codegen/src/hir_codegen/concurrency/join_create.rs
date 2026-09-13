@@ -89,6 +89,10 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let resume_ptr = resume_fn.address();
+    // `ASYNC_RESULT_DROP_NONE`: the join's result is a boxed `Array`, not a
+    // classified release shape (never a raw `AxleString` pointer, so never
+    // `ASYNC_RESULT_DROP_STRING`), and the `result_dtor` after it is null.
+    let result_kind_none = i64_ty.const_zero();
     let call = cg.ir().call(
         create_fn,
         &CallArgs::new()
@@ -97,13 +101,7 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
             .and(frame_size)
             .and(ptr_ty.const_null())
             .and(i64_ty.const_zero())
-            .and(
-                // `result_kind`: `ASYNC_RESULT_DROP_NONE` — the join's result is
-                // a boxed `Array`, not yet a classified release shape (never a
-                // raw `AxleString` pointer, so never `ASYNC_RESULT_DROP_STRING`
-                // either); `result_dtor`: null (unused by `NONE`).
-                i64_ty.const_zero(),
-            )
+            .and(result_kind_none)
             .and(ptr_ty.const_null()),
         labels::LL_JOIN_CREATE_CALL,
     )?;

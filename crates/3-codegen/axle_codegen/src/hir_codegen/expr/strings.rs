@@ -66,8 +66,6 @@ fn concat_variadic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     parts: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Parts fit a `u32` array length: a flat `StringConcat`'s part count is the
-    // source operand / interpolation-segment count, far under `u32::MAX`.
     let ptr_ty = cg.pointer_type();
     let arr_ty = types::array_type_of(ptr_ty, parts.len() as u64)?;
     let arr_alloca = cg.entry_slot(arr_ty.into(), labels::LL_STR_CONCAT_N_PARTS)?;

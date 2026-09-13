@@ -55,6 +55,13 @@ struct OwningField<'hir> {
 /// One owning variant of an enum.
 struct OwningVariant<'ctx, 'hir> {
     /// The tag value the active variant stored.
+    ///
+    /// Non-negative and within the tag width: sema assigns discriminants in
+    /// `[0, 2^width)`, the convention `aggregates::enum_ctor` writes the tag
+    /// with and `expr::match_enum` reads it with, so the case constant built
+    /// from it reproduces the stored tag. One outside that range would desync
+    /// the case and leak the variant's owning fields — an upstream invariant
+    /// breach, not a representable enum.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
@@ -109,14 +116,6 @@ pub(in crate::hir_codegen) fn lower_drop_enum_payload(
     )?;
 
     for variant in &owning {
-        // Invariant: the discriminant is non-negative and fits the tag width
-        // (sema assigns enum discriminants in `[0, 2^width)` — the same
-        // convention `aggregates::enum_ctor` writes the tag with and
-        // `expr::match_enum` reads it with), so the case constant reproduces
-        // the value the active variant stored. A negative or over-wide one
-        // would desync the case from the stored tag and leak the variant's
-        // owning fields — an upstream invariant breach, not a representable
-        // enum here.
         let case_tag = cg
             .ir()
             .const_exact(tag_ty, i128::from(variant.discriminant))?;

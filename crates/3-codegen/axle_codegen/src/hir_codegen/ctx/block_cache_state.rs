@@ -136,13 +136,11 @@ impl<'ctx> Default for BlockCaches<'ctx> {
 impl<'ctx> BlockCaches<'ctx> {
     /// Every cache, registered with the scope its field declares.
     ///
-    /// This is the one list left, and it is next to the declarations rather
-    /// than at the invalidation points: a field wrapped `BlockScoped` says
-    /// where its entries die, and this hands the set the wrapper rather than
-    /// re-deciding. Two enumerations became one, and the one that remains is
-    /// **testable** — `ScopedCacheSet::live_entries` counts what is held, so a
-    /// cache missing below is a cache still full after an invalidation, which
-    /// is a number rather than a name somebody has to notice is absent.
+    /// The one list of caches, next to the declarations rather than at the
+    /// invalidation points: a field wrapped `BlockScoped` says where its
+    /// entries die, and this hands the set the wrapper rather than re-deciding.
+    /// It is **testable** — `ScopedCacheSet::live_entries` counts what is held,
+    /// so a cache missing below is a cache still full after an invalidation.
     ///
     /// `load_cache_block` is not here on purpose: it is not a cache but the
     /// block the block-scoped ones are valid *for*, and rotation sets it

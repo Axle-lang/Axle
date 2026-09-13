@@ -290,9 +290,9 @@ where
         len_val,
         // Signed, where every other buffer walk reads its count unsigned: this
         // length comes out of the heap header rather than a register the
-        // compiler filled. On a corrupted header a signed compare leaves the
-        // loop, while an unsigned one reads the same bits as a huge count and
-        // walks off the end freeing whatever follows.
+        // compiler filled. A corrupted header with its top bit set reads as
+        // negative and ends the walk at once, where an unsigned compare reads
+        // the same bits as a huge count and walks off the end.
         Signedness::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,

@@ -288,9 +288,6 @@ fn store_slot<'ctx, 'hir>(
     Ok(())
 }
 
-/// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
-/// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
-/// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
 /// One spread segment's copy: source buffer, destination cursor, and the
 /// element shape both sides address through.
 ///
@@ -314,8 +311,10 @@ struct SpreadCopy<'ctx> {
     j_slot: Addr<'ctx>,
 }
 
-/// Copy `spread.len` elements from the source into the destination at the
-/// running cursor, incrementing each copied `Shared<U>` as it lands.
+/// Emit a `for j in 0..len` loop copying `src[j]` into `buffer[cursor + j]`.
+///
+/// A `Shared<U>` slot (`inc.class = Some(_)`) is `RefcountInc`-ed on the way
+/// in — co-ownership balanced by the scope-exit `FreeArray` `RefcountDec`.
 fn copy_spread<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     spread: SpreadCopy<'ctx>,

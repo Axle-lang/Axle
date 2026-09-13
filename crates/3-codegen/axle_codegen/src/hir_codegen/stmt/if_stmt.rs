@@ -109,7 +109,7 @@ fn attach_cold_arm(
 
 /// Terminate the merge when nothing reaches it.
 ///
-/// Both engines leave the builder there. An `if` whose arms all returned
+/// Both regions (`CondGuard`, `CondBranch`) leave the builder there. An `if` whose arms all returned
 /// leaves it with no predecessors and no terminator, which `verify()` rejects
 /// — and the block is this site's own, never shared with a sibling `if`, so
 /// an `unreachable` here cannot cut a live edge.

@@ -70,8 +70,8 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     emit_program_entry_prologue(&mut emit, f)?;
 
     // Lower the body. When the source used an implicit tail
-    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }` —
-    // D4 lifted the tail into `block.result`), route the tail into
+    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }`, whose
+    // tail sema parks in `block.result`), route the tail into
     // a real `ret`. Everything else — explicit `return`, void fns,
     // early terminators — stays on the standard `lower_block` path.
     let body_result = lower_body(&mut emit, f);

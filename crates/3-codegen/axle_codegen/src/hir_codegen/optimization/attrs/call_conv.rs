@@ -1,15 +1,15 @@
 //! LLVM calling-convention policy — `fastcc` on internal, non
 //! address-taken free functions.
 //!
-//! Entry: a resolved `FunctionValue` (definition) or `CallSite`
-//! (direct call) plus the callee's [`HirFunction`]. Exit: the LLVM
-//! `fastcc` convention stamped on it when eligible, else the default
-//! `ccc` left untouched.
+//! Entry: the callee's [`HirFunction`], plus the `CallSite` for a direct
+//! call. Exit: the declaration's convention as a plan value
+//! ([`decl_conv`]), or `fastcc` stamped on the call site when eligible, the
+//! default `ccc` left untouched otherwise.
 //!
 //! **Symmetry is the whole point.** A calling-convention mismatch
 //! between a function's definition and any of its call sites is
-//! undefined behaviour, so `fastcc` is applied to the declaration
-//! ([`apply_to_decl`], `functions/declare.rs`) AND every direct call
+//! undefined behaviour, so `fastcc` reaches the declaration
+//! ([`decl_conv`], `functions/declare.rs`) AND every direct call
 //! site ([`apply_to_call_site`], `expr/calls.rs`) through the single
 //! predicate [`is_fastcc_eligible`] — never one without the other.
 //!

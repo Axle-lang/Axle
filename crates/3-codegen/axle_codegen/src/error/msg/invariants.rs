@@ -36,17 +36,18 @@ pub fn index_receiver_not_indexable(other: impl Debug) -> String {
     format!("Index receiver is not a pointer or array: {:?}", other)
 }
 
-/// A literal's own slot index could not be discharged against the buffer
-/// allocated for it. The two are the same number by construction — the buffer
-/// is allocated for `elements.len()` slots and the index runs below it — so a
-/// refusal here is an internal invariant break, not a program the user wrote.
-/// It is a typed error rather than an `unsafe` block with a paragraph, because
-/// a paragraph cannot be checked and this can.
+/// A slot index could not be discharged against the buffer allocated for it —
+/// an array literal's elements, or a string concat's parts. The two are the
+/// same number by construction — the buffer is allocated for that many slots
+/// and the index runs below it — so a refusal here is an internal invariant
+/// break, not a program the user wrote. It is a typed error rather than an
+/// `unsafe` block with a paragraph, because a paragraph cannot be checked and
+/// this can.
 pub fn literal_slot_not_in_its_own_buffer(index: usize, count: usize) -> String {
     format!(
-        "slot {index} is not inside the {count}-element buffer allocated for \
-         this array literal — the index and the count are the same number by \
-         construction, so this is a break in that construction"
+        "slot {index} is not inside the {count}-slot buffer allocated for it — \
+         the index and the count are the same number by construction, so this \
+         is a break in that construction"
     )
 }
 
