@@ -166,6 +166,7 @@ pub fn run(cfg: &Config) -> Report {
         pages_scanned: scan.pages.len(),
         universe_populated: scan.universe.is_populated(),
         exceptions_declared: scan.exceptions.len(),
+        git_ran: scan.ignored.git_ran(),
         ..Report::default()
     };
 

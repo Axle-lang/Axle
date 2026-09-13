@@ -61,6 +61,10 @@ a local build and missing from a CI checkout, so a reference to it resolved here
 and failed there, and the run a contributor saw green was a statement about
 their machine. Asking git makes the two runs the same run. A file created and
 not yet committed still resolves: git ignores it only if a `.gitignore` says so.
+A run where `git` cannot be started is not clean: it would have fallen back to
+this disk without saying so. A reference to generated output is not
+allowlisted either — the page names what is in the repository (the generator,
+the ignore rule) and describes the output rather than citing it as a path.
 
 **Every check decides against a closed set, and nothing else is checked.** A
 backticked Rust function name belongs to an open set, and 87% of the tree's

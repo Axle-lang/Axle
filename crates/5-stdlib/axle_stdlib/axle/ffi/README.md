@@ -72,6 +72,5 @@ libc spelling diverges per OS: the divergence is resolved once inside
 
 - `crates/4-runtime/axle_runtime/` — the `axle_rt_*` symbols `runtime.axle` binds
 - `axle_common::abi` — canonical names for the `__axle_*` runtime symbols
-- `web/apps/docs/src/content/reference/` — the auto-generated per-module
-  reference (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`,
-  `ffi/runtime`)
+- `crates/7-dev/axle_doc/` — generates the per-module reference pages
+  (`ffi/libc/mem`, `ffi/libc/cstr`, `ffi/libc/fs`, `ffi/libm`, `ffi/runtime`)
