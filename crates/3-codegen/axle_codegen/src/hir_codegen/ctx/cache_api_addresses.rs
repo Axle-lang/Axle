@@ -41,21 +41,20 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// reads through any other SSA GEP must reload — they could
     /// numerically alias `gep` and pre-store stale values would now
     /// be wrong.
+    ///
+    /// So a store leaves the cache holding **one** entry, the one it just
+    /// wrote: what survives a store is exactly what the store recorded.
     pub(in crate::hir_codegen) fn record_gep_value(
         &mut self,
         gep: Pointer<'ctx>,
         value: Value<'ctx>,
     ) {
         self.rotate_caches_for_current_block();
-        let key = gep.ssa_id();
-        // Invalidate every entry that isn't `gep` — see the field's
-        // doc on `gep_value_cache` for why a store to a different
-        // SSA GEP must clear unrelated entries.
+        self.state.caches.gep_value_cache.clear();
         self.state
             .caches
             .gep_value_cache
-            .retain(|&existing, _| existing == key);
-        self.state.caches.gep_value_cache.insert(key, value);
+            .insert(gep.ssa_id(), value);
     }
 
     /// Seed the GEP store-forwarding cache from a freshly emitted

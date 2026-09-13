@@ -201,7 +201,11 @@ the seeding in the tests fills exactly what the registration carries.
   `GepIndex` separates a struct field ordinal from an SSA index, and `hint`
   keeps a no-`inbounds` address from being served where the claim was made.
 - `gep_value_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` — GEP
-  store-forwarding.
+  store-forwarding, and the two recorders differ by what they invalidate. A
+  **store** may numerically alias every other SSA GEP, so `record_gep_value`
+  clears the map before inserting: after it, the cache holds exactly the one
+  entry that store wrote. A **load** invalidates nothing, so
+  `seed_gep_value_from_load` inserts beside whatever is already there.
 - `field_load_cache: BlockScoped<HashMap<SsaId, Value<'ctx>>>` —
   `obj.field` read-forwarding (`cg.cached_field_load` / `seed_field_load`
   in `mem/field.rs`). Distinct from `gep_value_cache`: it stores the
