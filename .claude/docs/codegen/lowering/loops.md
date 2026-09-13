@@ -121,6 +121,30 @@ zero-extends, an `i8` is used as-is).
 for small constant byte counts ; `RuntimeIntrinsic` falls back to
 `@llvm.memcpy`. The cutoff lives in `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
 
+### Every operand is lowered exactly once
+
+The rewrite replaces a loop whose header evaluated `lo`, `hi` and the receiver
+**once** with a bulk call whose operands are a base pointer and a byte count.
+So each of the three has one door, and a lowerer that opened a second one would
+be paying twice for the same expression:
+
+| operand | the one door | what a second evaluation costs |
+|---|---|---|
+| `range.lo` / `range.hi` | `lower_range_bounds` | a repeated side effect, and a length that can disagree with the one the buffer was sized from — the `@llvm.memset` / `@llvm.memcpy` argument |
+| the receiver | `mem::receiver_base_ptr` | a repeated side effect, and a second refusal replacing the first: the resolver lowers before it can refuse, so its error is propagated rather than retried |
+
+`compute_byte_extent` is the byte view of the first row and nothing more: it
+takes the element pair from `lower_range_bounds` and scales it, const-folding
+when the start, the count and the element width are all known. `ArrayMove` takes
+the same pair and scales it twice, once per side, because its `dst` and `src`
+are the same buffer at two offsets.
+
+The count is clamped to `max(count, 0)` inside that one door. A reversed dynamic
+range (`hi < lo`) ran the original loop zero times; as an `i64` length a negative
+count is a multi-exabyte unsigned span, so the clamp is what keeps the
+zero-iteration reading — sema's `array_idioms` proves the span fits the buffer
+but does not gate the runtime-bounds case.
+
 ## Per-loop metadata
 
 `HirForOfStmt` carries a sema-stamped

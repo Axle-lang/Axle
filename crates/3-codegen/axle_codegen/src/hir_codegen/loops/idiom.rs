@@ -126,13 +126,23 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     Ok(())
 }
 
-/// Lower `range.lo` / `range.hi` to the `i64` induction start and
-/// (non-negative-clamped) element count, evaluated exactly once. The
-/// `ArrayMove` lowerer shares this between its destination and source
-/// offset computations instead of re-lowering the bounds per side —
-/// see [`compute_byte_extent`] for the sibling used by the single-side
-/// `memset`/`memcpy` lowerers, kept separate so this addition never
-/// touches their already-established single-evaluation contract.
+/// Lower `range.lo` / `range.hi` to the `i64` induction start and the
+/// non-negative-clamped element count — the one door every bulk lowerer in
+/// this file takes, `ArrayMove` for both of its sides and
+/// [`compute_byte_extent`] for the single-side `memset` / `memcpy`.
+///
+/// One door because each bound is lowered **exactly once**: a bound is an
+/// arbitrary expression the original `for i of lo..hi` header evaluated once,
+/// and a second evaluation both repeats its side effects and can answer a
+/// different number — which here is the length operand of an `@llvm.memset` /
+/// `@llvm.memcpy` over a buffer sized from the first answer.
+///
+/// The count is clamped to `max(count, 0)`. A reversed dynamic range
+/// (`hi < lo`) runs the original loop **zero** times; as a length it would be
+/// a negative `i64`, which LLVM reads as a multi-exabyte unsigned span — an
+/// out-of-bounds write where the loop wrote nothing. Sema's `array_idioms`
+/// does not gate the runtime-bounds case, so the clamp is what preserves the
+/// zero-iteration reading.
 fn lower_range_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
@@ -301,19 +311,30 @@ fn is_same_buffer<'ctx>(a: Pointer<'ctx>, b: Pointer<'ctx>) -> bool {
     a.ssa_id() == b.ssa_id()
 }
 
+/// The element-0 pointer of a bulk operation's array receiver.
+///
+/// One call, and its refusal is propagated rather than retried: the shared
+/// resolver lowers the receiver itself before it can refuse, so a second
+/// attempt would evaluate that expression twice — and an idiom's receiver is
+/// an expression the rewritten `for i of lo..hi` loop evaluated once. It would
+/// also answer nothing new, since the same lowering yields the same value,
+/// while replacing a refusal that names the type with one that does not.
 fn resolve_array_buffer_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &HirExpr,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    match mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP) {
-        Ok(p) => Ok(p),
-        Err(_) => cg
-            .lower_expr(receiver)?
-            .as_pointer()
-            .ok_or_else(|| internal_err(msg::MEMSET_MEMCPY_RECV_NOT_PTR)),
-    }
+    mem::receiver_base_ptr(cg, receiver, labels::LL_ARR_TMP)
 }
 
+/// The `(start offset, total length)` byte pair a single-side `memset` /
+/// `memcpy` takes, which is [`lower_range_bounds`]'s element pair scaled by
+/// the element width.
+///
+/// The scaling is const-folded when both the start and the count are known and
+/// the element carries a static width; otherwise both become real multiplies.
+/// The bounds themselves are not computed here — they come through the one
+/// door, so this side and `ArrayMove`'s cannot evaluate a bound a different
+/// number of times.
 fn compute_byte_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     range: &HirRangeBinary,
@@ -321,41 +342,7 @@ fn compute_byte_extent<'ctx, 'hir>(
     elem: &HirType,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let lo_v = cg.lower_int(&range.lo)?;
-    let hi_v = cg.lower_int(&range.hi)?;
-    let lo_i64 = cg.ir().int_widen(
-        lo_v,
-        i64_ty,
-        Signedness::Signed,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
-    let hi_i64 = cg.ir().int_widen(
-        hi_v,
-        i64_ty,
-        Signedness::Signed,
-        labels::LL_ARR_FILL_COUNT_I64,
-    )?;
-    let count = cg
-        .ir()
-        .int_sub(hi_i64, lo_i64, labels::LL_ARR_FILL_COUNT_I64)?;
-    let count = if range.inclusive {
-        let one = cg.ir().const_exact(i64_ty, 1)?;
-        cg.ir().int_add(count, one, labels::LL_ARR_FILL_COUNT_I64)?
-    } else {
-        count
-    };
-    // A reversed dynamic range (`hi < lo`) makes the original
-    // `for i of lo..hi` loop run **zero** iterations. The idiom
-    // rewrite turns that into a length computation: a negative
-    // `count`, taken as the `i64` length of `@llvm.memset` /
-    // `@llvm.memcpy`, is reinterpreted by LLVM as a multi-exabyte
-    // unsigned span → out-of-bounds write. Clamp the count to be
-    // non-negative so a degenerate range lowers to a zero-length
-    // (no-op) bulk op, preserving the loop's zero-iteration
-    // semantics. The const-fold branch below already rejects
-    // `count_const <= 0`; this guards the runtime-bounds path that
-    // sema's `array_idioms` does not gate.
-    let count = clamp_count_nonneg(cg, count)?;
+    let (lo_i64, count) = lower_range_bounds(cg, range)?;
     if let Some(s) = array::elem_size_bytes(cg, elem) {
         if let (Some(lo_const), Some(count_const)) = (lo_i64.sign_extended(), count.sign_extended())
         {
@@ -387,9 +374,11 @@ fn compute_byte_extent<'ctx, 'hir>(
 /// Clamp a signed `i64` element count to `max(count, 0)` so a
 /// reversed dynamic range produces a zero-length bulk op rather than a
 /// huge-unsigned out-of-bounds span. Emits `select (count s>= 0),
-/// count, 0`. A statically-known non-negative count folds away under
-/// `instcombine`; the const-fold path in `compute_byte_extent` never
-/// reaches here.
+/// count, 0`.
+///
+/// A constant count keeps its constancy across this: the compare and the
+/// select both fold at assembly time, so a caller reading the clamped count
+/// back with `sign_extended` still sees a number.
 fn clamp_count_nonneg<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,
@@ -660,6 +649,61 @@ mod tests {
         assert!(
             !ir.contains("br i1"),
             "the memmove idiom must not leave a conditional-branch loop behind; IR:\n{ir}"
+        );
+    }
+
+    /// A receiver that is not a buffer is refused by the shared resolver, and
+    /// the report is **that** refusal — the one naming the type it was handed.
+    ///
+    /// The shape this pins is the one a second attempt destroys: the shared
+    /// resolver lowers the receiver before it can refuse, so a lowerer that
+    /// re-lowered it on the error edge would evaluate the receiver twice and
+    /// then report its own vaguer message over the precise one.
+    #[test]
+    fn array_fill_refuses_a_non_buffer_receiver_by_naming_the_type() {
+        use axle_hir::{
+            FillByte, HirArrayFillStmt, HirFunction, HirProgram, HirRangeBinary, HirStmt,
+            HirStmtKind,
+        };
+
+        use crate::error::{msg, CodegenError};
+
+        let span = Span::dummy();
+        let mk_expr = |kind, ty| HirExpr::new(HirNodeId::new(0), span, ty, kind);
+
+        let fill = HirArrayFillStmt {
+            // An `i32` is no buffer: it lowers to an integer, which is neither
+            // a pointer nor an inline array.
+            dst: mk_expr(HirExprKind::IntLiteral(7), HirType::I32),
+            elem_ty: HirType::I32,
+            range: HirRangeBinary {
+                inclusive: false,
+                lo: Box::new(mk_expr(HirExprKind::IntLiteral(0), HirType::I64)),
+                hi: Box::new(mk_expr(HirExprKind::IntLiteral(4), HirType::I64)),
+                signedness: RangeSignedness::default(),
+            },
+            value: mk_expr(HirExprKind::IntLiteral(0), HirType::I32),
+            fill_byte: FillByte::Const(0),
+        };
+        let f = HirFunction {
+            name: "f".into(),
+            return_type: HirType::Unit,
+            body: HirBlock::new(vec![HirStmt::new(HirStmtKind::ArrayFill(fill), span)], span),
+            ..Default::default()
+        };
+
+        let ctx = Context::new();
+        let mut hir = HirProgram::new();
+        hir.push_function(f);
+        let errors = compile_hir_to_module(&hir, &ctx, "t")
+            .expect_err("an `i32` receiver has no buffer to fill");
+        let expected = msg::index_receiver_not_indexable(&HirType::I32);
+        assert!(
+            errors.iter().any(|e| matches!(
+                e,
+                CodegenError::Internal { message } if *message == expected
+            )),
+            "the refusal must be the resolver's, which names the type — got {errors:?}"
         );
     }
 }

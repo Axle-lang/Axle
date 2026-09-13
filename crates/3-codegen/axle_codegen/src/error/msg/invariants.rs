@@ -423,8 +423,6 @@ pub const RANGE_STRUCT_LOAD_FAILED: &str = "Range struct load failed";
 pub const DO_WHILE_NO_CONDITION: &str = "do-while requires a condition expression";
 pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static size";
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
-pub const MEMSET_MEMCPY_RECV_NOT_PTR: &str =
-    "memset/memcpy idiom: receiver did not lower to a pointer";
 pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
     "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const ARRAY_MOVE_NON_POINTER_RECEIVER: &str =
