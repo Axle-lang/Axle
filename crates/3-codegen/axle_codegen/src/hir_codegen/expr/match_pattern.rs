@@ -231,7 +231,7 @@ fn match_string_literal<'ctx, 'hir>(
 ///
 /// Lo / hi are arbitrary HIR expressions (constant or runtime) —
 /// `lower_expr` materialises them; LLVM folds the constant case at
-/// -O1+. Both are coerced to the scrutinee's integer type so a
+/// -O2+. Both are coerced to the scrutinee's integer type so a
 /// pattern bound declared as `i64` matches an `i32` scrutinee
 /// without an LLVM type mismatch.
 fn match_int_range<'ctx, 'hir>(

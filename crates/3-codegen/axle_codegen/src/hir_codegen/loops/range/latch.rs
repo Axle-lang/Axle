@@ -122,7 +122,7 @@ fn emit_latch<'ctx, 'hir>(
 /// the body block** when the loop has no `continue` statement to
 /// service. Saves a basic block and an unconditional branch per
 /// iteration vs the dedicated `update_bb` path; matters at -O0
-/// where simplifycfg doesn't run, and stays correct at -O1+ because
+/// where simplifycfg doesn't run, and stays correct at -O2+ because
 /// `simplify-cfg` would have produced the same CFG anyway.
 ///
 /// Returns `(next_value, increment_bb)`. `increment_bb` is whichever

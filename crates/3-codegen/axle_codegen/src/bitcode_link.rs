@@ -61,7 +61,7 @@ impl Compiler {
         // inlining / inter-procedural opts can fire on the unified
         // module. At -O0 `pass_target_machine` returns `None` and
         // `run_passes` runs the neutral canonicalization spec against a
-        // generic machine; at -O ≥ 1 it runs the full `default<O…>`
+        // generic machine; at -O ≥ 2 it runs the full `default<O…>`
         // pipeline on the host-tuned machine.
         self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
         Ok(user_module.bitcode())

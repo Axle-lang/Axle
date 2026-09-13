@@ -462,7 +462,7 @@ fn post_inc_compiles() {
 /// `x = 7; let y = x;` in straight-line code must reuse the
 /// stored SSA value for `y` instead of emitting `store … x` +
 /// `load x`. Regression guard for the store-forwarding cache —
-/// at -O1+ mem2reg + GVN already produce this shape, but at -O0
+/// at -O2+ mem2reg + GVN already produce this shape, but at -O0
 /// the unoptimised IR was paying the round-trip on every
 /// assignment-then-read pair.
 #[test]

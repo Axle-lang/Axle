@@ -90,7 +90,7 @@ impl Compiler {
         machine::pin_reloc_flags(&module, self.reloc_mode(), context.types());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         self.link_extra_bitcodes(&module, context)?;
-        // Import native hot leaves as `available_externally` (gated to `-O ≥ 1`
+        // Import native hot leaves as `available_externally` (gated to `-O ≥ 2`
         // on a host target inside the method) so `run_passes` inlines them.
         // Kept out of `extra_bitcodes` because those blobs are merged verbatim,
         // whereas these are also defined in the linked staticlib.
@@ -203,7 +203,7 @@ impl Compiler {
     /// `available_externally` emits no competing symbol and any non-inlined
     /// call still resolves.
     ///
-    /// Gated to `-O ≥ 1` on a **host** target: only `-O ≥ 1` runs the inliner
+    /// Gated to `-O ≥ 2` on a **host** target: only `-O ≥ 2` runs the inliner
     /// (`run_passes` later), and the IR carries the host datalayout/triple
     /// (`build.rs` builds it for the host `TARGET`), so a cross-target user
     /// module would mismatch. A cross or `-O0` build keeps the calls
@@ -223,7 +223,7 @@ impl Compiler {
         // attrs stripped) → `link_in_module`, one leaf at a time — is
         // Axle-agnostic LLVM plumbing owned by the kernel's
         // `NativeIrRegistry`. The gate below is the Axle decision (only
-        // `-O ≥ 1` runs the inliner; the IR carries the host layout/triple)
+        // `-O ≥ 2` runs the inliner; the IR carries the host layout/triple)
         // and stays here.
         if !self.opt_level.enables_passes() || self.effective_target() != TargetSpec::host() {
             return Ok(());
@@ -259,15 +259,10 @@ impl Compiler {
         Ok(())
     }
 
-    /// Build the host-tuned target machine — `None` at `-O0` so
-    /// callers short-circuit the pass run AND the emit-with-machine
-    /// share path (`module_to_binary_with_cpu` then takes the legacy
-    /// generic-CPU emit for reproducible unoptimised output).
-    ///
-    /// LLVM 18 dropped the per-pass `PassManager` accessors; we drive
-    /// the New Pass Manager via `Module::run_passes("default<O…>")`,
-    /// which covers mem2reg / instcombine / inlining / LICM / DSE /
-    /// simplifycfg / GVN / loop-unroll / vectorisation in one shot.
+    /// Build the host-tuned target machine — `None` below `-O2`, so callers
+    /// run the canonicalisation spec on a generic machine instead and emit
+    /// through `module_to_binary_with_cpu`, which keeps unoptimised output
+    /// reproducible across hosts.
     pub(crate) fn pass_target_machine(&self) -> Result<Option<Machine>, Vec<CodegenError>> {
         if !self.opt_level.enables_passes() {
             return Ok(None);
@@ -287,9 +282,9 @@ impl Compiler {
     /// Run the pass pipeline for the current level.
     ///
     /// `Some(machine)` is the host-tuned machine from
-    /// `pass_target_machine` (`-O ≥ 1`) — the full `default<O…>`
-    /// pipeline. `None` is `-O0`: rather than skip passes entirely, run
-    /// the neutral canonicalization spec (`mem2reg,sroa,instcombine,
+    /// `pass_target_machine` (`-O ≥ 2`) — the full `default<O…>`
+    /// pipeline. `None` is below `-O2`: rather than skip passes entirely, run
+    /// the canonicalisation spec (`always-inline,mem2reg,sroa,early-cse,
     /// simplifycfg`) against a *generic* machine so the binding
     /// alloca/store traffic is promoted even in a default build. Both
     /// funnel through `machine::run_pipeline`, which reads the level's spec.
@@ -326,7 +321,7 @@ impl Compiler {
     /// cross-compile target tells it to emit instructions the *target* CPU may
     /// not implement — a `SIGILL` on the target, at runtime, with no
     /// diagnostic anywhere in the build. So the answer is `Allowed` only when
-    /// passes run at all (`-O ≥ 1`) **and** the effective target is the host.
+    /// passes run at all (`-O ≥ 2`) **and** the effective target is the host.
     ///
     /// The two consumers spell the consequence differently — a CPU/feature
     /// attribute pair here, a `TargetCpu` on the object-emit path — and this is
@@ -351,7 +346,7 @@ impl Compiler {
     /// CPU + feature attribute pair the emit paths actually use, in
     /// priority order: an explicit `--target-cpu` /
     /// `--target-features` (either axis) wins unconditionally;
-    /// otherwise the host-tuned default (host CPU at `-O ≥ 1` on a host
+    /// otherwise the host-tuned default (host CPU at `-O ≥ 2` on a host
     /// target, else generic). Keeping the no-flag branch on
     /// `host_tuned_cpu_attrs` preserves the cross-compile-safety and
     /// bitcode-reproducibility guarantees (a cross target with no flag

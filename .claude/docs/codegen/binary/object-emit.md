@@ -72,7 +72,7 @@ exactly the path with no `verify` line to find. So the gate is on the call:
 the rustfmt-split shape.
 
 That is a fix, not a description: the split-binary path reused the pass
-pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 1`
+pipeline's machine and called `write_to_file` on it inline, so every `-O ≥ 2`
 build of two or more codegen units skipped the verification a single-module
 build does — on the one path where every module is freshly lowered.
 
@@ -127,7 +127,7 @@ reaches codegen as the per-fn `"target-cpu"` / `"target-features"`
 attributes (which LLVM honours over the machine's own CPU during isel)
 and as the pass machine's CPU string, so the object-emit machine's
 `TargetCpu` enum need not carry it. Priority: explicit flag > host-tuned
-(when target == host, `-O ≥ 1`) > generic; the generic default on a
+(when target == host, `-O ≥ 2`) > generic; the generic default on a
 cross target with no flag guards bitcode reproducibility.
 
 ## Optimization level

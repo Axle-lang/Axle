@@ -12,7 +12,7 @@ After lowering, `prepare_user_module` pins the target triple + data
 layout, links in the extra bitcode blobs (`with_extra_bitcode` — the
 CLI passes stdlib + runtime), prunes dead externals, and — when stdlib
 bitcode was merged at `-O0` — runs a standalone `globaldce` so dead
-stdlib bodies aren't codegen'd per compile (at `-O ≥ 1` the default
+stdlib bodies aren't codegen'd per compile (at `-O ≥ 2` the default
 pass pipeline's own globaldce covers it). See
 [`../optimization/overview.md`](../optimization/overview.md) for the
 per-level pass pipeline.

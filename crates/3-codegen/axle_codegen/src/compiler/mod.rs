@@ -60,7 +60,7 @@ pub struct Compiler {
     /// bodies merged verbatim), each leaf is imported as `available_externally`
     /// (target-features stripped) so LLVM inlines it at the call site while
     /// the real definition stays in the `.a` — no competing symbol is
-    /// emitted. Folded in only at `-O ≥ 1` on a host target (the IR carries
+    /// emitted. Folded in only at `-O ≥ 2` on a host target (the IR carries
     /// the host datalayout). An empty leaf (registered by
     /// `with_native_ir_leaves`) keeps its call out-of-line. Bookkeeping — the
     /// fold mechanism itself — lives in `axle_codegen_kernel::module::NativeIrRegistry`.
@@ -73,7 +73,7 @@ pub struct Compiler {
     /// loop that must stay out of the caller's hot loop. `linkonce_odr` emits
     /// the definition in-module — satisfying the reference so the monolithic
     /// `libaxle_runtime.a` object is never pulled — and `globaldce` drops it
-    /// when unused. Folded at the same `-O ≥ 1` host gate as `native_ir`.
+    /// when unused. Folded at the same `-O ≥ 2` host gate as `native_ir`.
     linkonce_ir: NativeIrRegistry,
     /// External libraries (and their search directories) to link
     /// beyond the runtime/system set — filled from the CLI
@@ -251,7 +251,7 @@ impl Compiler {
     /// documented no-op per entry — that leaf's calls stay out-of-line, a
     /// perf difference only. Each `name` surfaces only in LLVM's own
     /// diagnostics and a fold-failure message (CONV-008 stays here, not in
-    /// the kernel). The merge is gated to `-O ≥ 1` on a host target in
+    /// the kernel). The merge is gated to `-O ≥ 2` on a host target in
     /// `prepare_user_module`.
     pub fn with_native_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {
@@ -264,7 +264,7 @@ impl Compiler {
     /// (e.g. `axle_runtime::RUNTIME_LINKONCE_IR`). Unlike
     /// [`Self::with_native_ir_leaves`], these keep their call — LLVM's LICM
     /// hoists it; the body (paired with `#[inline(never)]` in its source) is
-    /// never inlined into the caller's loop. Same `-O ≥ 1` host gate and same
+    /// never inlined into the caller's loop. Same `-O ≥ 2` host gate and same
     /// empty-blob-is-a-no-op contract. See the `linkonce_ir` field doc.
     pub fn with_linkonce_ir_leaves(mut self, leaves: &[(&'static str, &'static [u8])]) -> Self {
         for (name, ir) in leaves {

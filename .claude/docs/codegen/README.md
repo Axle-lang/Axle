@@ -51,7 +51,7 @@ user module (then prunes dead externals) before the pass pipeline runs.
 `with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers
 native (Rust) hot leaves that are *also* defined in the linked staticlib —
 `prepare_user_module` folds them as `available_externally` (gated to
-`-O ≥ 1` on a host target) so the optimizer inlines them instead of
+`-O ≥ 2` on a host target) so the optimizer inlines them instead of
 calling across the `libaxle_runtime.a` boundary; see
 [`optimization/overview.md`](optimization/overview.md) §"Inlining native
 runtime hot leaves".

@@ -109,7 +109,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // class set, abort through the canonical `axle_panic_msg` helper —
     // which prints the diagnostic and aborts — rather than a bare
     // `unreachable` (silent UB: `ud2` at -O0, `undef`-poisoned control
-    // flow at -O1+).
+    // flow at -O2+).
     cg.ir().position(default_bb);
     call_builder::emit_panic_msg(
         cg,

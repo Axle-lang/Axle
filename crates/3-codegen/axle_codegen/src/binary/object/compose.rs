@@ -80,7 +80,7 @@ pub fn module_to_binary_with_cpu(
 
 /// Emit a Module to a native executable using a **pre-built**
 /// `Machine` — the one the pass pipeline already constructed, so
-/// an `-O ≥ 1` compile pays `create_target_machine` once instead of
+/// an `-O ≥ 2` compile pays `create_target_machine` once instead of
 /// twice.
 ///
 /// `reloc` on `plan` must match the model `machine` was built with:

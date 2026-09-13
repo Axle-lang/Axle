@@ -102,7 +102,7 @@ pub(super) struct RuntimeAttrSet {
     /// so an un-summarised call kills every hoisted load, every load of a
     /// module global, and any vectorisation across it. For `malloc` /
     /// `calloc` / `free` `TargetLibraryInfo` supplies the summary at
-    /// `-O >= 1`; for a name LLVM has never heard of — every `axle_*` symbol
+    /// `-O ≥ 2`; for a name LLVM has never heard of — every `axle_*` symbol
     /// here — this table is the only description there is, and at `-O0` no
     /// inference pass runs for anyone.
     ///

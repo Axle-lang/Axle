@@ -90,18 +90,18 @@ gone):
 
 | Level | IR passes | Codegen scheduler (`to_machine`) |
 |---|---|---|
-| `-O0` | none (`pass_target_machine` returns `None`; `run_passes` no-ops) | `None` — generic CPU, reproducible output |
-| `-O1` | `default<O1>` | `Less` |
+| `-O0` | the canonicalisation spec `always-inline,mem2reg,sroa,early-cse,simplifycfg`, on a generic machine (`pass_target_machine` returns `None`) | `Less` — generic CPU, reproducible output |
+| `-O1` | the same spec as `-O0`: the two levels differ in the HIR transforms sema runs, not in the IR pipeline | `Less` |
 | `-O2` | `default<O2>` | `Default` |
 | `-O3` | `default<O3>` | `Aggressive` |
 | `-Os` / `-Oz` | `default<Os>` / `default<Oz>` (size signal lives in the IR pipeline string) | `Default` (clang's approach) |
 
 The `default<O…>` string covers mem2reg / instcombine / inlining /
 LICM / DSE / simplifycfg / GVN / loop-unroll / vectorisation in one
-shot. At `-O ≥ 1` the pass target machine is host-CPU-tuned
+shot. At `-O ≥ 2` the pass target machine is host-CPU-tuned
 (`host_cpu_attrs()`, cached per process) and shared between the pass
 run and object emission; per-fn `"target-cpu"` / `"target-features"`
-attrs are stamped only at `-O ≥ 1` too — `-O0` keeps both empty for
+attrs are stamped only at `-O ≥ 2` too — `-O0` keeps both empty for
 host-reproducible unoptimised builds. An explicit `--target-cpu` /
 `--target-features` (`Compiler::effective_cpu_attrs`) overrides that
 default on every emit path (including `-O0`), while the no-flag branch
@@ -114,7 +114,7 @@ One exception at `-O0`: when stdlib bitcode was merged,
 `prepare_user_module` runs a **standalone `globaldce`**
 (`strip_dead_globals`, generic machine) after `internalize_post_link`,
 so the entire folded stdlib (~400 KB of bodies) isn't codegen'd and
-linked into every unoptimised compile. At `-O ≥ 1` the `default<O…>`
+linked into every unoptimised compile. At `-O ≥ 2` the `default<O…>`
 pipeline's own globaldce covers it.
 
 ## Inlining native runtime hot leaves (`available_externally`)
@@ -157,7 +157,7 @@ to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
 `RUNTIME_NATIVE_IR: &[(&str, &[u8])]` array (`src/lib.rs` `include!`s it)
 pairing each leaf's name with its blob — declaring a leaf is a one-line edit
 to `build.rs`'s `NATIVE_IR_LEAVES` list; no second list, no hand-written
-`include_bytes!`. At `-O ≥ 1` on a host target,
+`include_bytes!`. At `-O ≥ 2` on a host target,
 `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` registers
 the whole batch on `axle_codegen_kernel::module::NativeIrRegistry`, and
 `Compiler::import_native_ir` folds it into the user module in one

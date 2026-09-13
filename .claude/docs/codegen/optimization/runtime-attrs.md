@@ -74,7 +74,7 @@ read-write clobber of every location: every hoisted load dead at the call, no
 vectorisation across it, no CSE.
 
 For `malloc` / `calloc` / `free` `TargetLibraryInfo` supplies the summary at
-`-O >= 1`. For a name LLVM has never heard of — every `axle_*` symbol here —
+`-O ≥ 2`. For a name LLVM has never heard of — every `axle_*` symbol here —
 this table is the only description there is, and at `-O0` no inference pass runs
 for anyone.
 

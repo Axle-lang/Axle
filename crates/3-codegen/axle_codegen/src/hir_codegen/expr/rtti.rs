@@ -14,7 +14,7 @@
 //! receiver's tag and emits an `(tag == c1) || (tag == c2) || …` chain
 //! over an **accept set** of concrete classes. No runtime helper, no
 //! global table — LLVM folds the chain into a switch / icmp+or sequence
-//! under `-O1+`. Two target families share one lowering:
+//! under `-O2+`. Two target families share one lowering:
 //!
 //! * **`x is Class`** — the accept set is `{ C ∪ descendants_of(C) }`,
 //!   walked from the codegen `class_bases` index. An empty descendant

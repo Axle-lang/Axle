@@ -171,7 +171,7 @@ reset).
 
 ### `caches: BlockCaches<'ctx>`
 
-Per-block + per-function caches that mirror what mem2reg / GVN do at -O1+. The
+Per-block + per-function caches that mirror what mem2reg / GVN do at -O2+. The
 shape lives in `ctx/block_cache_state.rs`, and **no invalidation point
 enumerates it**. Each field states its own scope in its type — `BlockScoped<_>`
 or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside

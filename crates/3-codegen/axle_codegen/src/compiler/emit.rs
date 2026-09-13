@@ -71,7 +71,7 @@ impl Compiler {
     /// Compile a [`HirProgram`](axle_hir::HirProgram) directly to a
     /// native binary.
     ///
-    /// At `-O ≥ 1` the host-tuned target machine is built once and
+    /// At `-O ≥ 2` the host-tuned target machine is built once and
     /// shared between the pipeline and the object emit, so the
     /// `create_target_machine` scrape of the host CPU name and feature
     /// string runs once per compile rather than twice.

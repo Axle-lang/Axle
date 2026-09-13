@@ -63,7 +63,7 @@ always free.
 Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
 (`axle_runtime::ffi::marshal::string_len`, folded `available_externally`
-so it inlines at `-O ≥ 1`, see `hir_codegen::optimization::attrs`) for
+so it inlines at `-O ≥ 2`, see `hir_codegen::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
 `hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
 `__string_byte_len`

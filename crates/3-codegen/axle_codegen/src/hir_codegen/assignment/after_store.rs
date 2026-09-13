@@ -141,7 +141,7 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
 /// a subsequent read of the same local in the same block must
 /// observe — record it directly so the next `load_local(id)` is a
 /// cache hit instead of an `alloca` reload. This is store-forwarding
-/// at the codegen level: at -O1+ mem2reg + GVN produce the same
+/// at the codegen level: at -O2+ mem2reg + GVN produce the same
 /// shape, but at -O0 the unoptimised IR pays a load+store+load on
 /// every `x = x + 1` style update. Dropping the second load matters
 /// most in tight inner loops (rolling hash, accumulators, induction

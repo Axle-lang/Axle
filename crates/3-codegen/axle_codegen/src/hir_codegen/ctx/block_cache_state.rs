@@ -29,7 +29,7 @@ use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use super::emit_state::HeapPtrSlot;
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
-/// what mem2reg / GVN do at -O1+. Reset between functions via
+/// what mem2reg / GVN do at -O2+. Reset between functions via
 /// [`Self::reset`]; the per-block sub-caches additionally rotate
 /// when the builder moves to a fresh basic block.
 pub(crate) struct BlockCaches<'ctx> {

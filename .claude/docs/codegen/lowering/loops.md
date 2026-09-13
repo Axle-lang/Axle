@@ -61,7 +61,7 @@ way in both paths.
 
 `range/mod.rs` carries the induction variable `i` as a phi-driven SSA
 value (`i = lo; while i < hi { body; i += 1; }`) — no alloca, matching
-the shape `mem2reg` produces at -O1+. The post-increment
+the shape `mem2reg` produces at every level. The post-increment
 (`build_induction_inc`) applies wrap flags gated on the sema-stamped
 `range.signedness`:
 

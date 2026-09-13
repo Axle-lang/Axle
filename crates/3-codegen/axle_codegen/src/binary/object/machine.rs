@@ -180,7 +180,7 @@ mod tests {
 
     /// …and the **shared-machine** shape must refuse it too.
     ///
-    /// That is the path a split build's workers take at `-O ≥ 1`, where the
+    /// That is the path a split build's workers take at `-O ≥ 2`, where the
     /// pass pipeline's machine is reused. Emitting through it without
     /// verifying writes a broken object that the linker accepts, so the first
     /// sign is the built program misbehaving. The two shapes reach LLVM

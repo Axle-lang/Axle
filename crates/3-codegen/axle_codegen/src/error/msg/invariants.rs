@@ -470,7 +470,7 @@ pub const NULL_PATTERN_SCRUTINEE_NOT_PTR: &str =
 /// Panic message emitted at runtime when a `match` falls through every
 /// arm — sema's exhaustiveness check is queued, so this surfaces a
 /// real diagnostic instead of LLVM `unreachable` (which is `ud2` at
-/// -O0 and `undef` at -O1+).
+/// -O0 and `undef` at -O2+).
 pub const NONEXHAUSTIVE_MATCH_PANIC: &str = "non-exhaustive match: scrutinee did not match any arm";
 
 /// Runtime panic message for the trait-dispatch `switch` default arm.
