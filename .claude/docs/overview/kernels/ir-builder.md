@@ -329,12 +329,23 @@ integer range check with no GEP near it — so a token with no identity could be
 carried from there to an unrelated address and claim a bound nothing
 established. `element_addr` compares the two and refuses a mismatch.
 
-## `diamond` — φ-join for 2-way splits
+## `diamond` — the φ-join every region shares
 
-`Diamond::seal` joins a 2-way control-flow diamond with a φ, handling both-live /
-one-live / both-dead shapes. Decoupled from any HIR carrier: the caller lowers
-each branch (reading the HIR) and hands in the resulting `(value, exit_block)`
-pairs.
+`Diamond::seal` joins a 2-way split with a φ, handling the three live shapes —
+both arms live, one, neither. It is **not a door**: it is `pub(crate)`
+(`crates/3-codegen/axle_codegen_kernel/src/diamond.rs`), and every caller reaches
+it through a region — `CondBranchElse::seal`, `CondGuard::seal` /
+`CondGuard::seal_cond`, and `NullGuard`'s pair, each documented under its own
+`cond_branch` section below. `FastPath::otherwise` hands back a
+`CondBranchElse`, so the hot-path shape seals through the same one. A back end
+names none of them.
+
+The split is the point. Which shapes a φ can have is a property of LLVM and is
+written once here; *which blocks the arms actually end in* is a property of the
+lowering, and it is the half a hand-rolled copy gets wrong (see `cond_branch`
+below for the three ways). Handing `Diamond::seal` an `(value, exit_block)`
+pair directly is exactly the mistake the regions exist to remove, which is why
+no caller outside this crate can.
 
 ## `call_args` — the arguments, and the signature they imply
 
