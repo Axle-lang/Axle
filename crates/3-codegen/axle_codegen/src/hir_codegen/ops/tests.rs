@@ -860,6 +860,146 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
     );
 }
 
+/// Build `fn f(a : <lanes x elem>, b : <lanes x elem>) { return a <op> b; }`
+/// with `signedness` as the stamp, and return the emitted IR. Parameters on
+/// both sides keep the constant folder from collapsing the instruction.
+fn vector_bit_ir(elem: HirType, lanes: u32, op: BitOp, signedness: ScalarSignedness) -> String {
+    let ctx = Context::new();
+    let vec_ty = HirType::Vec {
+        elem: Box::new(elem),
+        lanes,
+    };
+    let mk_param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            vec_ty.clone(),
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let bit = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        vec_ty.clone(),
+        HirExprKind::BitBinary(axle_hir::HirBitBinary {
+            signedness,
+            op,
+            lhs: Box::new(mk_param(0)),
+            rhs: Box::new(mk_param(1)),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(bit)), Span::dummy());
+    let mut f = fn_with("f", vec_ty.clone(), vec![ret]);
+    for i in 0..2 {
+        f.params.push(HirParameter {
+            id: ParamId::new(i),
+            name: format!("v{i}"),
+            ty: vec_ty.clone(),
+            ..Default::default()
+        });
+    }
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    m.ir_text()
+}
+
+/// A signed-lane `>>` keeps each lane's sign, exactly as the scalar does.
+#[test]
+fn test_vector_shift_right_signed_lanes_emits_ashr() {
+    let ir = vector_bit_ir(HirType::I32, 8, BitOp::Shr, ScalarSignedness::Signed);
+    assert!(ir.contains("ashr <8 x i32>"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("lshr"),
+        "a signed lane must not shift in zeros; IR was:\n{ir}"
+    );
+}
+
+/// The unsigned twin: an unsigned lane has no sign bit to replicate. The
+/// vector path reads the stamp, not the operator, or `u32x8 >> 1` answers
+/// with the high lanes filled with ones.
+#[test]
+fn test_vector_shift_right_unsigned_lanes_emits_lshr() {
+    let ir = vector_bit_ir(HirType::U32, 8, BitOp::Shr, ScalarSignedness::Unsigned);
+    assert!(ir.contains("lshr <8 x i32>"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("ashr"),
+        "an unsigned lane must not keep a sign; IR was:\n{ir}"
+    );
+}
+
+/// `>>>` is logical on signed lanes too — the spelling exists to ask for it.
+#[test]
+fn test_vector_logical_shift_on_signed_lanes_emits_lshr() {
+    let ir = vector_bit_ir(HirType::I32, 8, BitOp::Ushr, ScalarSignedness::Signed);
+    assert!(ir.contains("lshr <8 x i32>"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("ashr"),
+        "`>>>` is never arithmetic; IR was:\n{ir}"
+    );
+}
+
+#[test]
+fn test_vector_shift_left_emits_shl() {
+    let ir = vector_bit_ir(HirType::I32, 16, BitOp::Shl, ScalarSignedness::Signed);
+    assert!(ir.contains("shl <16 x i32>"), "IR was:\n{ir}");
+}
+
+/// `& | ^` each lower to the one lane-wise instruction of the same name.
+#[test]
+fn test_vector_and_or_xor_emit_lane_wise_instructions() {
+    for (op, opcode) in [(BitOp::And, "and"), (BitOp::Or, "or"), (BitOp::Xor, "xor")] {
+        let ir = vector_bit_ir(HirType::I16, 16, op, ScalarSignedness::Signed);
+        let expected = format!("{opcode} <16 x i16>");
+        assert!(
+            ir.contains(&expected),
+            "expected `{expected}`; IR was:\n{ir}"
+        );
+    }
+}
+
+/// `~v` is `v ^ -1` on every lane.
+#[test]
+fn test_vector_complement_xors_every_lane_with_all_ones() {
+    let ctx = Context::new();
+    let vec_ty = HirType::Vec {
+        elem: Box::new(HirType::I32),
+        lanes: 8,
+    };
+    let not = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        vec_ty.clone(),
+        HirExprKind::Unary(axle_hir::HirUnaryExpr {
+            op: UnaryOp::BitNot,
+            operand: Box::new(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                vec_ty.clone(),
+                HirExprKind::Param(ParamId::new(0)),
+            )),
+        }),
+    );
+    let ret = HirStmt::new(HirStmtKind::Return(Some(not)), Span::dummy());
+    let mut f = fn_with("f", vec_ty.clone(), vec![ret]);
+    f.params.push(HirParameter {
+        id: ParamId::new(0),
+        name: "v".into(),
+        ty: vec_ty,
+        ..Default::default()
+    });
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.ir_text();
+    assert!(
+        ir.contains("xor <8 x i32>") && ir.contains("splat (i32 -1)"),
+        "IR was:\n{ir}"
+    );
+}
+
 /// Width reconciliation on `& | ^` is not cosmetic: it decides the high bits
 /// the result carries. A `u32` with its top bit set, sign-extended into an
 /// `i64`, sets all 32 high bits — and `&` keeps them.

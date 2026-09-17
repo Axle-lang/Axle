@@ -66,7 +66,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::CmpBinary(b) => {
             ops::cmp(cg, b.op, &b.lhs, &b.rhs, &b.unified_ty, b.signedness)
         }
-        HirExprKind::BitBinary(b) => ops::bit(cg, b.op, &b.lhs, &b.rhs, b.signedness),
+        HirExprKind::BitBinary(b) => ops::bit(cg, b, &expr.ty),
         HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
@@ -106,7 +106,15 @@ fn lower_kind<'ctx, 'hir>(
             fill_byte,
             headered,
         } => aggregates::array_repeat(
-            cg, value, count, *uninit_ok, *strategy, *fill_byte, *headered,
+            cg,
+            value,
+            count,
+            aggregates::ArrayRepeatPlan {
+                strategy: *strategy,
+                fill_byte: *fill_byte,
+                content: aggregates::InitialContent::from_uninit_ok(*uninit_ok),
+                layout: aggregates::BufferLayout::from_headered(*headered),
+            },
         ),
         HirExprKind::SelfExpr => aggregates::self_expr(cg),
         HirExprKind::ScopedPath { namespace, name } => {
@@ -117,7 +125,15 @@ fn lower_kind<'ctx, 'hir>(
             variant_index,
             discriminant,
             payload,
-        } => aggregates::enum_ctor(cg, *enum_ty, *variant_index, *discriminant, payload),
+        } => aggregates::enum_ctor(
+            cg,
+            *enum_ty,
+            aggregates::VariantSelector {
+                index: *variant_index,
+                discriminant: *discriminant,
+            },
+            payload,
+        ),
 
         HirExprKind::Field(f) => {
             mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)

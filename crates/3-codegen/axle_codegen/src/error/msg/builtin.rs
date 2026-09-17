@@ -138,6 +138,12 @@ pub const VECTOR_BUILTIN_BAD_LANE_TYPE: &str =
 pub const VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA: &str =
     "vector_builtins::Fma: integer element kind leaked past sema E0718 check";
 
+/// A bitwise or shift operator reached codegen on float-lane vectors. Sema's
+/// bitwise rule rejects that pair with E0001; LLVM's `and` / `shl` have no
+/// float form, so emitting one would be invalid IR rather than a wrong answer.
+pub const VECTOR_BIT_FLOAT_LANES_LEAKED_PAST_SEMA: &str =
+    "vector bitwise operator: float lanes leaked past sema's E0001 check";
+
 /// `cttz_iN` / `ctlz_iN` / `popcnt_iN` lowering called the LLVM
 /// intrinsic but the call site yielded no SSA value — would
 /// happen if the intrinsic was declared with a void return type
@@ -351,8 +357,8 @@ mod tests {
         }
     }
 
-    /// The eight `VECTOR_BUILTIN_*` / `VECTOR_SHUFFLE_*` / `VECTOR_DIV_*`
-    /// consts each diagnose a distinct sema↔codegen drift in the vector
+    /// The `VECTOR_BUILTIN_*` / `VECTOR_SHUFFLE_*` / `VECTOR_DIV_*` /
+    /// `VECTOR_BIT_*` consts each diagnose a distinct sema↔codegen drift in the vector
     /// pipeline — pairwise distinctness is what makes each one point a
     /// bug report at the right lowering site instead of a generic
     /// "something about vectors broke".
@@ -367,6 +373,7 @@ mod tests {
             VECTOR_DIV_GUARD_NO_REDUCE_VALUE,
             VECTOR_BUILTIN_BAD_LANE_TYPE,
             VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA,
+            VECTOR_BIT_FLOAT_LANES_LEAKED_PAST_SEMA,
         ];
         for i in 0..consts.len() {
             for j in (i + 1)..consts.len() {

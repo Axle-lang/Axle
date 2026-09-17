@@ -1,12 +1,12 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
-The 15 [`axle_hir::VectorOp`] variants are organized into four pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
+The 17 [`axle_hir::VectorOp`] variants are organized into four pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
 the single HIR variant covering every SIMD op (sema's `make_vec_call`
 builds it, codegen's `vector_builtins::lower` consumes it).
 
-## Master matrix — all 15 operations
+## Master matrix — all 17 operations
 
 | Op | Surface form | Arity | Sema check | LLVM / Runtime | Result | Errors |
 |---|---|---|---|---|---|---|
@@ -19,6 +19,7 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Max** | `v.max()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmax` / `{s,u}max` | `elem` | none |
 | **Min** | `v.min()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmin` / `{s,u}min` | `elem` | none |
 | **Eq** | `a.eq(b)` | 2 | per-arg shape E0716 | `{i,f}cmp` + `sext` to integer-mask | `Vec<int_elem,L>` | E0716 |
+| **Lt** / **Gt** | `a.lt(b)` / `a.gt(b)` | 2 | per-arg shape E0716 (signedness included) | `icmp {s,u}lt` / `{s,u}gt` by lane signedness, or ordered `fcmp olt` / `ogt`, + `sext` to integer-mask | `Vec<int_elem,L>` | E0714, E0715, E0716 |
 | **Movemask** | `v.movemask()` | 0 | integer-only E0718, ≤32 lanes E0727 | `icmp slt` + `bitcast` + `zext` to `i32` | `i32` | E0718, E0727 |
 | **EqMovemask** | fusion of `a.eq(b).movemask()` | 2 | integer-only (fusion) | `icmp eq` + `bitcast` + `zext` | `i32` | none |
 | **Select** | `Tx<L>.select(mask,a,b)` | 3 | mask shape E0716, per-arg shape E0716 | `icmp ne` + `select <Nxi1>` | `Vec<elem,L>` | E0716 |
@@ -32,7 +33,7 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 |---|---|
 | [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store** — vector construction and memory I/O |
 | [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) | **Fma**, **Sum**, **Max**, **Min** — arithmetic and horizontal reductions |
-| [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Movemask**, **EqMovemask**, **Select**, **Shuffle** — comparison, masking, and permutation |
+| [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Lt**, **Gt**, **Movemask**, **EqMovemask**, **Select**, **Shuffle** — comparison, masking, and permutation |
 | [`builtins/lanes.md`](builtins/lanes.md) | **Extract**, **Insert** — lane read / write |
 
 ## Dispatch model
@@ -53,6 +54,7 @@ Detection at the call site:
 | `v[k]` (lane index sugar) | `vector_builtins::build_lane_extract` (off `mem::collections::index_access`) |
 | `Tx<L>(args…)` (literal-list) | `vector_builtins::try_vector_construct` (off `dispatch::calls::function_call`) |
 | `vec ⊕ vec` (arith) | `expr::binary::arith::check` — see [`vector-arith.md`](vector-arith.md) |
+| `vec ⊕ vec`, `vec << n`, `~vec` (bitwise) | `expr::binary::bit_vector::check_operands` — see [`vector-arith.md`](vector-arith.md); a scalar shift count becomes a `Splat` built by `make_vec_call` |
 
 `vector_builtins/mod.rs` resolves `method` → `VectorOp` via
 `method_to_op`. The type-name path `dispatch_method` handles only the
@@ -77,7 +79,7 @@ Operations follow two receiver patterns:
 
 - **Type-name receiver** — `Tx<L>.method(args)`: `Splat`, `Load`, `LiteralConstruct`, `Select`. The type name (`Identifier("f32x8")`) is keyed on by `try_vector_method` / `try_vector_construct`. An instance spelling of a type-name op (e.g. `v.splat(x)`) is rejected with **E0714**.
 
-- **Instance receiver** — `v.method(args)`: `Store`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Movemask`, `Shuffle`, `Extract`, `Insert`. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8.sum(v)`) is rejected with **E0714**.
+- **Instance receiver** — `v.method(args)`: `Store`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Lt`, `Gt`, `Movemask`, `Shuffle`, `Extract`, `Insert`. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8.sum(v)`) is rejected with **E0714**.
 
 - **Index sugar** — `v[k]`: a type-safe spelling of `v.lane(k)`, intercepted before the array index path.
 
@@ -143,7 +145,7 @@ and fail-loud during testing.
 ## See also
 
 - [`vec-types.md`](vec-types.md) — `HirType::Vec`, parser, shape helpers
-- [`vector-arith.md`](vector-arith.md) — `a + b` etc.
+- [`vector-arith.md`](vector-arith.md) — `a + b`, `a & b`, `v >> n` etc.
 - [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime trampoline implementation
 - [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch"
 - `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product,lane_extract,withlane_roundtrip,instance_reduce}.axle` — working end-to-end fixtures

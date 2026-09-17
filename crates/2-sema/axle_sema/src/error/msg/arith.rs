@@ -13,6 +13,22 @@ impl SemanticError {
     );
 
     def_error!(
+        vector_bitwise_shape_mismatch(lhs: &str, rhs: &str) = E0001,
+        "Bitwise operator on vectors requires two integer-lane vectors of the same shape, \
+         got {lhs} and {rhs}",
+        hint = "A vector operand is never broadcast or reinterpreted: both sides need the \
+                same lane type, signedness and lane count. Lift a scalar with `.splat(…)`; \
+                only a shift count may stay a scalar."
+    );
+
+    def_error!(
+        vector_shift_count_type(vector: &str, lane: &str, found: &str) = E0001,
+        "Shift count for {vector} must be a {vector} or a {lane}, got {found}",
+        hint = "A scalar count is applied to every lane, so it takes the lane's own type: \
+                write `… as {lane}`."
+    );
+
+    def_error!(
         arithmetic_non_numeric(lhs: &str, rhs: &str) = E0001,
         "Arithmetic operator requires numeric operands, got {lhs} and {rhs}"
     );

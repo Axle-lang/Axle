@@ -218,6 +218,150 @@ fn simd_vec_arith_mismatched_lanes_rejected() {
 }
 
 #[test]
+fn simd_vec_bitwise_and_shifts_typecheck() {
+    let src = "fn main() : void { \
+                   let a : i32x8 = i32x8.splat(-1); \
+                   let b : i32x8 = i32x8.splat(3); \
+                   let c : i32x8 = (a & b) | (a ^ b); \
+                   let d : i32x8 = a >> 31; \
+                   let e : i32x8 = a >>> b; \
+                   let u : u32x16 = u32x16.splat(7); \
+                   let f : u32x16 = u << 4; \
+                   let n : i16x16 = ~i16x16.splat(1); \
+               }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "vector & | ^ ~ << >> >>> should typecheck: {result:?}"
+    );
+}
+
+#[test]
+fn simd_vec_compound_bitwise_typechecks() {
+    let src = "fn main() : void { \
+                   let a : i32x8 = i32x8.splat(-1); \
+                   let b : i32x8 = i32x8.splat(3); \
+                   a &= b; \
+                   a >>= b; \
+                   a <<= 2; \
+                   let u : u32x16 = u32x16.splat(7); \
+                   u >>= 1; \
+               }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "vector compound & >> << should typecheck: {result:?}"
+    );
+}
+
+#[test]
+fn simd_vec_compound_bitwise_shape_mismatch_rejected() {
+    let src = "fn main() : void { \
+                   let a : i32x8 = i32x8.splat(-1); \
+                   let b : u32x8 = u32x8.splat(3); \
+                   a &= b; \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "i32x8 &= u32x8 must be rejected (signedness mismatch)"
+    );
+}
+
+#[test]
+fn simd_vec_shift_count_of_another_scalar_type_rejected() {
+    let src = "fn main() : void { \
+                   let u : u32x16 = u32x16.splat(7); \
+                   let n : i32 = 1; \
+                   let f : u32x16 = u >> n; \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "an i32 count on u32 lanes must be rejected"
+    );
+}
+
+#[test]
+fn simd_vec_bitwise_float_lanes_rejected() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let b : f64x4 = a >> 1; \
+               }";
+    assert!(
+        analyze_code(src).is_err(),
+        "a shift on float lanes must be rejected"
+    );
+}
+
+fn error_codes(src: &str) -> Vec<crate::error::ErrorCode> {
+    match analyze_code(src) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|e| e.code).collect(),
+    }
+}
+
+#[test]
+fn simd_vec_ordered_compare_typechecks_into_the_integer_mask() {
+    let src = "fn main() : void { \
+                   let a : i32x8 = i32x8.splat(-1); \
+                   let b : i32x8 = i32x8.splat(3); \
+                   let lt : i32x8 = a.lt(b); \
+                   let gt : i32x8 = a.gt(b); \
+                   let u : u32x8 = u32x8.splat(7); \
+                   let ult : i32x8 = u.lt(u); \
+                   let f : f64x4 = f64x4.splat(1.0); \
+                   let flt : i64x4 = f.lt(f); \
+                   let fgt : i64x4 = f.gt(f); \
+                   let bits : i32 = a.lt(b).movemask(); \
+                   let lo : i32x8 = i32x8.select(a.lt(b), a, b); \
+               }";
+    let result = analyze_code(src);
+    assert!(
+        result.is_ok(),
+        "a.lt(b) / a.gt(b) should typecheck: {result:?}"
+    );
+}
+
+#[test]
+fn simd_vec_lt_static_form_is_e0714() {
+    let src = "fn main() : void { \
+                   let a : i32x4 = i32x4.splat(1); \
+                   let m : i32x4 = i32x4.lt(a, a); \
+               }";
+    assert!(
+        error_codes(src).contains(&crate::error::ErrorCode::E0714),
+        "the static `i32x4.lt(a, b)` spelling must be E0714, got {:?}",
+        error_codes(src)
+    );
+}
+
+#[test]
+fn simd_vec_gt_shape_mismatch_is_e0716() {
+    let src = "fn main() : void { \
+                   let a : i32x8 = i32x8.splat(1); \
+                   let b : u32x8 = u32x8.splat(1); \
+                   let m : i32x8 = a.gt(b); \
+               }";
+    assert!(
+        error_codes(src).contains(&crate::error::ErrorCode::E0716),
+        "i32x8.gt(u32x8) must be E0716, got {:?}",
+        error_codes(src)
+    );
+}
+
+#[test]
+fn simd_vec_lt_arity_is_e0715() {
+    let src = "fn main() : void { \
+                   let a : f64x4 = f64x4.splat(1.0); \
+                   let m : i64x4 = a.lt(); \
+               }";
+    assert!(
+        error_codes(src).contains(&crate::error::ErrorCode::E0715),
+        "a.lt() must be E0715, got {:?}",
+        error_codes(src)
+    );
+}
+
+#[test]
 fn simd_max_min_typecheck() {
     let src = "fn main() : void { \
                    let v : f64x4 = f64x4.splat(2.0); \

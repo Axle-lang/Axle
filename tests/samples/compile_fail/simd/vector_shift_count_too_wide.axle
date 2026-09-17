@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A shift count at or past the lane width is poison in every lane. A literal
+// count is checked against the lane's width, exactly as `1 << 32` is on a
+// scalar `i32`.
+
+fn main() : i32 {
+    let v : i32x8 = i32x8.splat(1);
+    let w : i32x8 = v << 32;
+    return 0;
+}

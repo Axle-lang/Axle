@@ -202,6 +202,88 @@ fn compound_bit_or_assign_compiles() {
     );
 }
 
+/// `v >>= w` on unsigned lanes must lower to the same `lshr` the stand-alone
+/// `v >> w` does. The compound path has no node of its own to carry a stamp and
+/// reads the slot type's signedness, which for a vector is its lane's — an
+/// answer of the inert default there would be an `ashr`.
+#[test]
+fn test_compound_shift_right_on_unsigned_lane_vector_emits_lshr() {
+    let vec_ty = HirType::Vec {
+        elem: Box::new(HirType::U32),
+        lanes: 8,
+    };
+    let param = |i: u32| {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            vec_ty.clone(),
+            HirExprKind::Param(ParamId::new(i)),
+        )
+    };
+    let local = LocalId::new(0);
+    let stmts = vec![
+        HirStmt::new(
+            HirStmtKind::VariableDecl(axle_hir::HirVariableDecl {
+                local,
+                name: "v".into(),
+                ty: vec_ty.clone(),
+                init: Some(param(0)),
+                mutability: Mutability::Mutable,
+            }),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                vec_ty.clone(),
+                HirExprKind::Compound(axle_hir::HirCompoundExpr {
+                    op: CompoundOp::Bit(BitOp::Shr),
+                    target: HirLValue::Local(local),
+                    value: Box::new(param(1)),
+                }),
+            )),
+            Span::dummy(),
+        ),
+        HirStmt::new(
+            HirStmtKind::Return(Some(HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                vec_ty.clone(),
+                HirExprKind::Local(local),
+            ))),
+            Span::dummy(),
+        ),
+    ];
+    let params = (0..2)
+        .map(|i| HirParameter {
+            id: ParamId::new(i),
+            name: format!("p{i}"),
+            ty: vec_ty.clone(),
+            ..Default::default()
+        })
+        .collect();
+    let f = HirFunction {
+        name: "f".into(),
+        params,
+        return_type: vec_ty.clone(),
+        body: HirBlock::new(stmts, Span::dummy()),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
+    m.verify().unwrap();
+    let ir = m.ir_text();
+    assert!(ir.contains("lshr <8 x i32>"), "IR was:\n{ir}");
+    assert!(
+        !ir.contains("ashr"),
+        "an unsigned lane has no sign to keep; IR was:\n{ir}"
+    );
+}
+
 #[test]
 fn assign_to_field_of_heap_pointer_compiles() {
     // struct Point { x: i32 }; fn f(p : &Point) : void {

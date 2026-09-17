@@ -285,6 +285,7 @@ impl VectorElem {
 /// | `EqMovemask` | `(a, b: Vec<elem, lanes>)` | `i32` — the fused `Eq`-then-`Movemask` pair, built by `hir_passes::peephole`, not by the surface |
 /// | `Extract` | `(v: Vec<elem, lanes>, k: const int)` | `elem` |
 /// | `Insert` | `(v: Vec<elem, lanes>, k: const int, x: elem)` | `Vec<elem, lanes>` |
+/// | `Lt` / `Gt` | `(a, b: Vec<elem, lanes>)` | integer-mask vector (`-1` / `0` per lane) |
 ///
 /// `Sum` / `Max` / `Min` take the receiver as their single argument
 /// (built by sema; the receiver isn't physically a separate slot at
@@ -344,6 +345,16 @@ pub enum VectorOp {
     /// (`insertelement`): a NEW `Vec<elem, lanes>` equal to `v` with
     /// lane `k` replaced by `x`. `k` is a const in `[0, lanes)`.
     Insert,
+    /// `a.lt(b)` — lane-wise `<`, with `Eq`'s result: `-1` where the relation
+    /// holds, `0` elsewhere, in the integer-mask shape. The lane type picks
+    /// the reading (`slt` on a signed lane, `ult` on an unsigned one), and a
+    /// NaN lane answers `0`.
+    ///
+    /// `Lt` and `Gt` sit after `Insert` because bincode writes a variant
+    /// index: appending moves no index a serialised stdlib blob already holds.
+    Lt,
+    /// `a.gt(b)` — lane-wise `>`, on the rules of [`Self::Lt`].
+    Gt,
 }
 
 impl VectorOp {
@@ -387,6 +398,8 @@ impl VectorOp {
             VectorOp::EqMovemask => "eq.movemask",
             VectorOp::Extract => "lane",
             VectorOp::Insert => "withLane",
+            VectorOp::Lt => "lt",
+            VectorOp::Gt => "gt",
         }
     }
 
@@ -411,7 +424,9 @@ impl VectorOp {
             | VectorOp::Movemask
             | VectorOp::EqMovemask
             | VectorOp::Extract
-            | VectorOp::Insert => None,
+            | VectorOp::Insert
+            | VectorOp::Lt
+            | VectorOp::Gt => None,
         }
     }
 }
@@ -468,6 +483,8 @@ mod tests {
             VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
+            VectorOp::Lt,
+            VectorOp::Gt,
         ] {
             assert!(!op.has_side_effect(), "{:?}", op);
         }
@@ -510,6 +527,18 @@ mod tests {
         assert_eq!(VectorOp::Fma.method_name(), "fma");
         assert_eq!(VectorOp::Sum.method_name(), "sum");
         assert_eq!(VectorOp::LiteralConstruct.method_name(), "literal");
+        assert_eq!(VectorOp::Lt.method_name(), "lt");
+        assert_eq!(VectorOp::Gt.method_name(), "gt");
+    }
+
+    /// The ordered comparisons are appended, not inserted: a variant index a
+    /// serialised stdlib blob already holds must still name the same op.
+    #[test]
+    fn test_vector_op_ordered_compares_are_appended_after_insert() {
+        let index = |op: VectorOp| op as u32;
+        assert_eq!(index(VectorOp::Insert), 14);
+        assert_eq!(index(VectorOp::Lt), 15);
+        assert_eq!(index(VectorOp::Gt), 16);
     }
 
     #[test]
@@ -530,6 +559,8 @@ mod tests {
             VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
+            VectorOp::Lt,
+            VectorOp::Gt,
         ] {
             assert_eq!(op.reduce_op_tag(), None, "{:?}", op);
         }
@@ -553,6 +584,8 @@ mod tests {
             VectorOp::EqMovemask,
             VectorOp::Extract,
             VectorOp::Insert,
+            VectorOp::Lt,
+            VectorOp::Gt,
         ] {
             assert!(!op.requires_float(), "{:?}", op);
         }

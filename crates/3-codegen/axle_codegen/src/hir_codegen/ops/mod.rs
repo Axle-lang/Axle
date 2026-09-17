@@ -11,9 +11,11 @@
 //! - [`div_guard`]: the div / rem UB guards and the reading of the
 //!   node's stamped division facts into an emission plan.
 //! - [`cmp`]: comparisons (numeric + pointer-pair shortcut).
+//! - [`bit_vector`]: bitwise, shift and `~` over integer-lane vectors.
 //! - this file: bitwise + unary ops (small, no auxiliary state).
 
 mod arith;
+mod bit_vector;
 pub(in crate::hir_codegen) mod cmp;
 mod const_div;
 mod div_guard;
@@ -23,11 +25,12 @@ mod magic_div;
 mod vector_div_guard;
 
 pub(in crate::hir_codegen) use arith::{arith, arith_float, arith_int, arith_vector};
+pub(in crate::hir_codegen) use bit_vector::{bit_vector, complement_vector};
 pub(in crate::hir_codegen) use cmp::cmp;
 pub(in crate::hir_codegen) use div_guard::SignedDivGuard;
 pub(in crate::hir_codegen) use float_intrinsic::lower as lower_float_intrinsic;
 
-use axle_hir::{BitOp, HirExpr, HirType, ScalarSignedness, UnaryOp};
+use axle_hir::{BitOp, HirBitBinary, HirExpr, HirType, UnaryOp};
 
 use axle_codegen_kernel::compare::{IntCmp, Signedness};
 use axle_codegen_kernel::downcast;
@@ -59,27 +62,39 @@ use crate::labels;
 /// constant, sema's default literal type is `i32` and we widen it ;
 /// when both are dynamic with mismatched widths the result is the
 /// wider type, matching C's usual-arithmetic-conversion rule.
+///
+/// A `Vec` result lowers through [`bit_vector`], where sema has already made
+/// both operands the same vector and nothing is reconciled.
 pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    op: BitOp,
-    lhs: &HirExpr,
-    rhs: &HirExpr,
-    signedness: ScalarSignedness,
+    b: &HirBitBinary,
+    result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let l = cg.lower_int(lhs)?;
-    let r = cg.lower_int(rhs)?;
-    let signed = signedness.is_signed();
-    Ok(match op {
+    // Sema's stamp, restated in the vocabulary the kernel's doors take. The
+    // conversion happens here and nowhere below, because everything below asks
+    // the same question of it — how the operands' bits are read, by the
+    // widening, by the shift's instruction, by its label — and a `bool`
+    // carried between them is that question's answer with the question
+    // dropped.
+    let reading = Signedness::from_signed(b.signedness.is_signed());
+    if let HirType::Vec { .. } = result_ty {
+        let l = cg.lower_expr(&b.lhs)?;
+        let r = cg.lower_expr(&b.rhs)?;
+        return bit_vector(cg, b.op, l, r, reading);
+    }
+    let l = cg.lower_int(&b.lhs)?;
+    let r = cg.lower_int(&b.rhs)?;
+    Ok(match b.op {
         BitOp::And => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, reading)?;
             cg.ir().and(l, r, labels::LL_AND)?.into()
         }
         BitOp::Or => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, reading)?;
             cg.ir().or(l, r, labels::LL_OR)?.into()
         }
         BitOp::Xor => {
-            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, signed)?;
+            let (l, r) = reconcile_bitop_widths(cg.ir(), l, r, reading)?;
             cg.ir().xor(l, r, labels::LL_XOR)?.into()
         }
         BitOp::Shl => {
@@ -92,14 +107,11 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
         // `u32(4000000000) >> 1` with 4147483648.
         BitOp::Shr => {
             let r = match_shift_width(cg.ir(), l, r)?;
-            let label = if signed {
-                labels::LL_ASHR
-            } else {
-                labels::LL_LSHR
+            let label = match reading {
+                Signedness::Signed => labels::LL_ASHR,
+                Signedness::Unsigned => labels::LL_LSHR,
             };
-            cg.ir()
-                .right_shift(l, r, Signedness::from_signed(signed), label)?
-                .into()
+            cg.ir().right_shift(l, r, reading, label)?.into()
         }
         // `>>>` is the spelling that asks for the logical shift outright, so
         // it is logical on both signednesses — that is what it is for.
@@ -113,7 +125,7 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 }
 
 /// Widen the narrower operand to the wider type so LLVM's `and` / `or` /
-/// `xor` see same-typed operands, extending the way `signed` says.
+/// `xor` see same-typed operands, extending the way `reading` says.
 ///
 /// The extension is not cosmetic on a bitwise op — it decides the high bits
 /// the result carries. On a signed operand `sext` is what preserves the value
@@ -124,7 +136,7 @@ fn reconcile_bitop_widths<'ctx>(
     fb: FnBuilder<'ctx, '_>,
     l: Int<'ctx>,
     r: Int<'ctx>,
-    signed: bool,
+    reading: Signedness,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
     let lhs_bits = l.bits();
     let rhs_bits = r.bits();
@@ -136,10 +148,9 @@ fn reconcile_bitop_widths<'ctx>(
     } else {
         (r, l.repr(), labels::LL_BITOP_RHS_WIDEN)
     };
-    let ext = if signed {
-        fb.int_s_extend(narrow, wide_ty, label)?
-    } else {
-        fb.int_z_extend(narrow, wide_ty, label)?
+    let ext = match reading {
+        Signedness::Signed => fb.int_s_extend(narrow, wide_ty, label)?,
+        Signedness::Unsigned => fb.int_z_extend(narrow, wide_ty, label)?,
     };
     if lhs_bits < rhs_bits {
         Ok((ext, r))
@@ -183,6 +194,7 @@ pub(in crate::hir_codegen) fn unary<'ctx, 'hir>(
     match op {
         UnaryOp::Neg => lower_neg(cg, v, result_ty),
         UnaryOp::LogicalNot => lower_logical_not(cg, v),
+        UnaryOp::BitNot if matches!(result_ty, HirType::Vec { .. }) => complement_vector(cg, v),
         UnaryOp::BitNot => Ok(cg
             .ir()
             .not(

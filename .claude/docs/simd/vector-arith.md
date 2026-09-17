@@ -1,20 +1,23 @@
-# Vector arithmetic — `a + b` / `a - b` / `a * b` / `a / b` / `a % b`
+# Vector operators — arithmetic `+ - * / %` and bitwise `& | ^ ~ << >> >>>`
 
-Binary arithmetic between two `Vec<elem, lanes>` operands lowers as
-elementwise `<lanes x elem>` arithmetic. Implemented as one branch in
-the scalar arith path — no separate HIR opcode, no separate codegen
-file. Both lane families route through the shared op→builder tables in
-`ops/arith.rs` — `build_float_op` / `build_int_op`, generic over the
-kernel's `FloatOperand` / `IntOperand` (implemented for both the scalar
-value types and `Vector`) and emitting through the kernel `FnBuilder`
-(`cg.ir()`), so the same table emits `fadd <NxT>` / `add <NxT>` IR when
-handed vector operands. The lane signedness picks
-`sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
+The binary and unary operators between `Vec<elem, lanes>` operands lower as
+lane-wise `<lanes x elem>` instructions. Neither family has an HIR opcode of its
+own: a vector `a + b` is an `ArithBinary`, a vector `a >> b` a `BitBinary`, a
+vector `~a` a `Unary`, each typed `Vec`, and each lowers through the scalar
+operator's lowerer, which routes a `HirType::Vec` result to its vector branch.
 
-## Shape rule
+## Arithmetic — `+ - * / %`
 
-Implemented in
-`axle_sema::hir_builder::expr::binary::arith::check`:
+Both lane families route through the shared op→builder tables in
+`ops/arith.rs` — `build_float_op` / `build_int_op`, generic over the kernel's
+`FloatOperand` / `IntOperand` (implemented for both the scalar value types and
+`Vector`) and emitting through the kernel `FnBuilder` (`cg.ir()`), so the same
+table emits `fadd <NxT>` / `add <NxT>` IR when handed vector operands. The lane
+signedness picks `sdiv`/`srem` vs `udiv`/`urem` on integer div / rem.
+
+### Shape rule
+
+Implemented in `axle_sema::hir_builder::expr::binary::arith::check`:
 
 | Operands | Verdict |
 |---|---|
@@ -30,39 +33,115 @@ Two consequences of the strict rule:
   scalarised loop or a shape-specific shuffle; both are deliberately
   out of scope so the surface stays a thin map over LLVM vector ops.
 
-## `is_numeric_or_deferred` extension
+The shared "this operand is numeric or already-errored, keep going" predicate
+accepts `Vec<elem, …>` when `elem.is_numeric()`, so a `f32x8 + f32x8` expression
+passes the numeric guard and reaches the shape check above.
 
-The shared "this operand is numeric or already-errored, keep going"
-predicate accepts `Vec<elem, …>` when `elem.is_numeric()`. That
-means a `f32x8 + f32x8` expression passes the numeric guard and
-reaches the permissive shape check above — no extra opcode
-required.
+### Codegen path
 
-## Codegen path
+Codegen's `ops/arith.rs::arith` routes a `HirType::Vec` result to
+`arith_vector`, which feeds the vector operands into the same `build_float_op` /
+`build_int_op` tables the scalar paths use. The float-add row emits
+`fadd <8 x float>` without further intervention, and float-lane results take the
+same `FpMode` fast-math stamp as the scalar path. The shape match in sema means
+codegen never has to handle a "mismatched lanes" path.
 
-No new codegen file. The HIR carries the arith node with both sides
-typed `Vec<elem, lanes>`; codegen's `ops/arith.rs::arith` routes a
-`HirType::Vec` result to `arith_vector`, which feeds the vector
-operands into the same `build_float_op` / `build_int_op` tables the
-scalar paths use (via the kernel `FnBuilder`, `fb.float_add` /
-`fb.int_add` / …). Inkwell's vector-typed operands flow through
-transparently: the float-add row emits `fadd <8 x float>` without
-further intervention, and float-lane results take the same `FpMode`
-fast-math stamp as the scalar path.
+Integer-lane vectors lower through `build_int_op`: `i32x4 % i32x4` produces
+`srem <4 x i32>`, and an unsigned-lane shape (`u32x4`) produces `udiv` / `urem`,
+the signedness read off the lane type.
 
-The shape match in sema means codegen never has to handle a
-"mismatched lanes" path — the operand types are guaranteed identical
-on every reachable arith site.
+### Divisor guard
+
+Vector `/` and `%` carry the same runtime UB guard as their scalar
+counterparts, lifted lane-wise (`ops/vector_div_guard.rs::emit_vector_div_guard`,
+called from `ops/arith.rs`): the per-lane "bad divisor" mask (`r == 0`; for
+integers also `l == INT_MIN && r == -1`) folds to one `i1` through
+`llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the divide.
+A zero lane therefore traps like a scalar zero divisor instead of producing a
+poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize` never reaches this (it
+excludes `Div`); the guard covers hand-written vector expressions. Fixture:
+`tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
+
+## Bitwise and shifts — `& | ^ ~ << >> >>>`
+
+### Shape rule
+
+Implemented once, in `axle_sema::hir_builder::expr::binary::bit_vector::check_operands`,
+and called by both the stand-alone operator (`binary::bit::check`) and the
+compound `v &= w` / `v >>= n` (`assignment::compound`), so the two spellings
+admit the same programs. `~` is admitted in `coerce::unary` on an integer-lane
+vector.
+
+| Operands | Verdict | Diagnostic |
+|---|---|---|
+| integer-lane `Vec` ⊕ the same `Vec` | ✅ result is that shape | — |
+| float-lane `Vec` ⊕ anything | ❌ | `bitwise_non_integer` (E0001) |
+| `Vec` ⊕ a different `Vec` (lane type, signedness or lane count) | ❌ | `vector_bitwise_shape_mismatch` (E0001) |
+| `Vec & \| ^` scalar | ❌ no broadcasting, as for arithmetic | `vector_bitwise_shape_mismatch` (E0001) |
+| scalar ⊕ `Vec` (either family) | ❌ the result would broadcast the scalar | `vector_bitwise_shape_mismatch` (E0001) |
+| `Vec << >> >>>` scalar count of the lane type | ✅ count broadcast into a `Splat` | — |
+| `Vec << >> >>>` literal count `< 0` or `≥` lane width | ❌ | `shift_count_too_wide` (E0001) |
+| `Vec << >> >>>` scalar count of another type | ❌ | `vector_shift_count_type` (E0001) |
+
+**The scalar count is the one broadcast the surface allows**, because a uniform
+count is what almost every shift is. Sema materialises it: the literal first
+adopts the lane type (`u32x16 >> 3` means the `u32` 3), then
+`vector_builtins::splat_lane_scalar` wraps it in a
+`VectorBuiltin { shape: lhs, op: Splat }` built by the same `make_vec_call` the
+`Tx<L>.splat(v)` spelling reaches. Codegen therefore never meets a scalar beside
+a vector and never chooses how to widen one. A non-literal count must already be
+the lane type — the rule every lane argument follows (`splat`, the literal
+constructor) — so an `i32` count on `u32` lanes is written `n as u32`.
+
+The literal range check runs before adoption, so `i32x8 << 32` reports the
+out-of-range count rather than a type mismatch. A non-literal count at or past
+the width is not guarded: LLVM yields a poison lane, the same contract as a
+non-literal scalar shift.
+
+### Signedness
+
+`>>` is arithmetic on a signed lane and logical on an unsigned one; `>>>` is
+logical on both. The choice is `HirBitBinary::signedness`, stamped by
+`hir_analyses::scalar_signedness` from the left operand's type through
+`HirType::scalar_signedness`, which answers a `Vec` by its lane — `u32x16` is
+`Unsigned` exactly as `u32` is. The compound path has no node to carry a stamp
+and reads the slot type through the same producer.
+
+### Codegen path
+
+`ops::bit` (stand-alone) and `assignment::apply_bit_op` (compound) route a `Vec`
+result to `ops/bit_vector.rs::bit_vector`; `ops::unary` routes a `Vec` `~` to
+`complement_vector`. Both operands are already the same vector type, so none of
+the scalar path's width reconciliation (`reconcile_bitop_widths`,
+`match_shift_width`) applies. The kernel's `and` / `or` / `xor` / `left_shift` /
+`right_shift(of: Signedness)` / `not` doors are generic over `IntOperand`, which
+`Vector` implements, and the labels are the scalar ones (`LL_AND`, `LL_ASHR`, …).
+A float-lane vector reaching these doors is the internal error
+`VECTOR_BIT_FLOAT_LANES_LEAKED_PAST_SEMA`, not an `and` over floats.
+
+| Source | IR |
+|---|---|
+| `a & b` on `i16x16` | `and <16 x i16>` |
+| `v >> n` on `i32x8` | `ashr <8 x i32>` |
+| `v >> n` on `u32x8`, `v >>> n` on either | `lshr <8 x i32>` |
+| `v << 7` | `shl <N x iM> %v, splat (iM 7)` |
+| `~v` | `xor <N x iM> %v, splat (iM -1)` |
+
+Fixtures: `tests/samples/compile_pass/simd/vector_shift_signed_vs_scalar_agree.axle`,
+`vector_shift_unsigned_vs_scalar_agree.axle`, `vector_bitwise_vs_scalar_agree.axle`
+(every lane against the scalar operator), and
+`tests/samples/compile_fail/simd/vector_shift_float_lanes.axle`,
+`vector_bitwise_signedness_mismatch.axle`, `vector_shift_count_too_wide.axle`.
 
 ## Why not route through `VectorBuiltin`
 
-Vector arith would have lowered to the same LLVM `fadd <NxT>` either
-way. Bouncing through a `VectorOp::Add` variant would have added a
-HIR variant + a sema dispatch arm + a codegen lowering arm for **zero
-IR difference**. Routing through the scalar arith path keeps both
-sides minimal — sema's existing `arithmetic_non_numeric` diagnostic
-covers the shape mismatch, codegen's existing scalar arith dispatch
-covers the IR emission.
+A vector operator would have lowered to the same LLVM instruction either way.
+Bouncing through a `VectorOp::Add` or `VectorOp::Shr` variant would add a HIR
+variant, a sema dispatch arm and a codegen lowering arm for **zero IR
+difference**. Routing through the scalar operator keeps both sides minimal:
+sema's operator check owns the shape rule, codegen's operator lowerer owns the
+emission. The shift count's `Splat` is the one `VectorBuiltin` the bitwise
+family builds, and it is an operand, not the operator.
 
 ## Sample
 
@@ -71,35 +150,14 @@ let a : f64x4 = f64x4.splat(2.0);
 let b : f64x4 = f64x4(1.0, 2.0, 3.0, 4.0);
 
 let sum  : f64x4 = a + b;          // fadd <4 x double>
-let diff : f64x4 = a - b;          // fsub
-let prod : f64x4 = a * b;          // fmul
-let quot : f64x4 = a / b;          // fdiv
+let quot : f64x4 = a / b;          // fdiv, lane-wise divisor guard
 let rem  : f64x4 = a % b;          // frem (IEEE remainder per lane)
+
+let v : u32x8 = u32x8.splat(4000000000);
+let hi : u32x8 = v >> 28;          // lshr <8 x i32>, count broadcast by sema
+let m  : u32x8 = (v & hi) ^ ~v;    // and / xor / xor-with-all-ones
+v >>= 1;                           // compound, same rule and same lshr
 ```
-
-Integer-lane vectors lower the same shape through `build_int_op`:
-`i32x4 % i32x4` produces `srem <4 x i32>`, and an unsigned-lane shape
-(`u32x4`) produces `udiv` / `urem` via the `signed` flag read off
-`HirType::Vec`.
-
-## Divisor guard
-
-Vector `/` and `%` carry the same runtime UB guard as their scalar
-counterparts, lifted lane-wise (`ops/vector_div_guard.rs::emit_vector_div_guard`,
-called from `ops/arith.rs`):
-the per-lane "bad divisor" mask (`r == 0`; for integers also
-`l == INT_MIN && r == -1`) folds to one `i1` through
-`llvm.vector.reduce.or.vNi1` and aborts via `axle_panic_msg` before the
-divide. A zero lane therefore traps like a scalar zero divisor instead
-of producing a poison (`sdiv`) or `±Inf` (`fdiv`) lane. `auto_vectorize`
-never reaches this (it excludes `Div`); the guard covers hand-written
-vector expressions. Fixture:
-`tests/samples/compile_pass/simd/vector_div_nonzero_lanes.axle`.
-
-Working end-to-end fixture:
-`tests/samples/compile_pass/simd/dot_product.axle` exercises arith
-in the FMA path implicitly (`fma(va, vb, acc)` is `va * vb + acc`)
-plus the explicit broadcast through `f64x4.splat`.
 
 ## See also
 

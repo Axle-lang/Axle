@@ -1,6 +1,6 @@
 # Comparison, masking, and permutation
 
-This page covers five operations that compare vectors, pack results, blend, and permute: `Eq`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`.
+This page covers seven operations that compare vectors, pack results, blend, and permute: `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`.
 
 ## `Eq` — `a.eq(b)`
 
@@ -26,6 +26,44 @@ emits the matching `sext`, so the two crates agree.
 The `-1 / 0` integer-mask design is deliberate: it feeds directly into
 `Movemask` without an intermediate bitcast. When the consumer *is* a
 `Movemask`, the two operations fuse into `EqMovemask` (see below).
+
+## `Lt` / `Gt` — `a.lt(b)` / `a.gt(b)`
+
+Lane-wise `<` and `>`, with `Eq`'s result: the integer-mask shape, `-1` where
+the relation holds and `0` elsewhere, so the result feeds `select` and
+`movemask` directly.
+
+- **Arity**: 2 (receiver + one operand). A missing operand is **E0715**.
+- **Args**: each `Vec<elem, lanes>` of the receiver's exact shape, signedness
+  included — `i32x8.gt(u32x8)` is **E0716**, because the two lane types order
+  the same bits differently. The type-name spelling `i32x4.lt(a, b)` is
+  **E0714**.
+- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`,
+  in the same arm as `Eq` (`check_vec_operands`); result type from
+  `return_ty::vector_builtin_return_type` (`shape.integer_mask().vec()`).
+- **Codegen**: `vector_builtins/cmp.rs::lower_compare` with
+  `LaneRelation::{Less, Greater}` — the lowering `Eq` shares:
+  - Integer lanes: `icmp` with the ordering read by the lane's own signedness,
+    `IntCmp::ordered(OrderRel::{Lt, Gt}, Signedness::from_signed(shape.elem.is_signed()))`
+    — `slt` / `sgt` on `i32x8`, `ult` / `ugt` on `u32x8`. The reading comes
+    from the shape sema resolved on the call target, as `max` / `min` read it
+    for `smax` / `umax`.
+  - Float lanes: the **ordered** `fcmp olt` / `fcmp ogt`, carrying the
+    function's fast-math flags like `Eq`. A NaN on either side answers false,
+    so its mask lane is `0`: `f64x4.select(a.lt(b), a, b)` picks `b` on a NaN
+    lane.
+  - Both followed by `sext <lanes x i1>` to the integer-mask lane width.
+  - Labels `LL_VEC_LT` / `LL_VEC_GT`.
+- **No fused form.** The `EqMovemask` peephole matches `Eq` only; an ordered
+  compare under `movemask` keeps the two-node form.
+- **HIR**: `VectorOp::{Lt, Gt}` are the last two variants, after `Insert`.
+  bincode writes a variant index, and appending moves no index a serialised
+  stdlib blob already holds.
+
+Fixtures: `tests/samples/compile_pass/simd/vector_ordered_compare_vs_scalar_agree.axle`
+(every lane against the scalar `<` / `>` on signed, unsigned and NaN lanes,
+through `select` and `movemask`), `tests/samples/compile_fail/simd/vector_lt_static_form_rejected.axle`
+(E0714), `vector_gt_shape_mismatch.axle` (E0716).
 
 ## `Movemask` — `v.movemask()`
 

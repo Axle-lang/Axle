@@ -73,7 +73,7 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 /// `LiteralConstruct` produce `shape.vec()`; `Insert` likewise yields a
 /// new `shape.vec()`. `Sum` / `Max` / `Min` reduce to the lane scalar,
 /// as does `Extract` (the lane scalar it pulls out). `Store` returns
-/// `Unit`. `Movemask` packs into `i32`. A lane-wise comparison (`Eq`)
+/// `Unit`. `Movemask` packs into `i32`. A lane-wise comparison (`Eq`, `Lt`, `Gt`)
 /// produces the
 /// integer-mask shape (`shape.integer_mask().vec()`) — for float lanes
 /// that is the bit-equivalent integer vector (`f32xN` → `i32xN`),
@@ -89,7 +89,7 @@ pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: Vecto
         | VectorOp::Shuffle
         | VectorOp::LiteralConstruct
         | VectorOp::Insert => shape.vec(),
-        VectorOp::Eq => shape.integer_mask().vec(),
+        VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => shape.integer_mask().vec(),
         VectorOp::Sum | VectorOp::Max | VectorOp::Min | VectorOp::Extract => {
             shape.elem.to_hir_type()
         }

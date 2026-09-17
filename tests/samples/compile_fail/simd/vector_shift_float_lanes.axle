@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A shift moves bits, and a float lane's bits are not a number that shifting
+// scales. The bitwise operators take integer lanes only.
+
+fn main() : i32 {
+    let v : f64x4 = f64x4.splat(1.0);
+    let w : f64x4 = v >> 1;
+    return 0;
+}

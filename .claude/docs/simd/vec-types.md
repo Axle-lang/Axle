@@ -5,7 +5,7 @@
 ```rust
 pub enum HirType {
     // ...
-    Vec { elem: Box<HirType>, lanes: u32, signed: bool },
+    Vec { elem: Box<HirType>, lanes: u32 },
 }
 ```
 
@@ -14,7 +14,8 @@ Lives in `axle_hir::ty::HirType`. The boxed inner `elem` is a numeric scalar
 identity, signedness included: `u8x16` holds `elem = U8` and `i8x16` holds
 `elem = I8`. The operations that differ between them (`umax`/`smax`,
 `udiv`/`sdiv`, `lshr`/`ashr`) are selected from it through
-`HirType::scalar_signedness` — the same producer every scalar op reads.
+`HirType::scalar_signedness` — the same producer every scalar op reads, which
+answers a `Vec` by its lane.
 
 Signedness lives in `elem` and nowhere else, and that is load-bearing rather
 than tidy. A separate `signed: bool` beside an `elem` carrying only the *bit*
@@ -62,16 +63,16 @@ pub struct VectorShape {
 | `is_signed()` | `false` for `u8` … `u64`; `true` for signed ints + floats. Picks `smax`/`umax`, `sdiv`/`udiv`, … |
 | `vec_type_name(lanes)` | User-facing `"f32x8"` spelling (just `format!("{}x{}", name(), lanes)`) |
 | `is_float()` / `is_integer()` | Float vs integer lane predicate |
-| `to_hir_type()` | The lane's signed *bit* type (`U8 → I8`); signedness lives on `HirType::Vec.signed` |
-| `from_hir_type_signed(&HirType, signed)` | Recover the lane kind from bit type + signedness flag |
+| `to_hir_type()` | The lane's scalar type, signedness included (`U8 → U8`) — what a lane argument is checked against |
+| `from_hir_type(&HirType)` | Recover the lane kind from a scalar type |
 
 `VectorShape` helpers:
 
 | Method | Purpose |
 |---|---|
 | `new(elem, lanes)` | Const constructor |
-| `vec()` | Build the matching `HirType::Vec { Box<elem.to_hir_type()>, lanes, signed: elem.is_signed() }` |
-| `from_vec_type(&HirType)` | Inverse of `vec()` — recover the shape from a `Vec` type, reading its `signed` flag |
+| `vec()` | Build the matching `HirType::Vec { Box<elem.to_hir_type()>, lanes }` |
+| `from_vec_type(&HirType)` | Inverse of `vec()` — recover the shape from a `Vec` type, reading its lane type |
 | `name()` | `"f32x8"` / `"u8x16"` (composed from `elem.name()` + `lanes`) |
 | `matches_vec(&HirType)` | `true` when the argument is exactly this shape (lane kind incl. signedness + lane count) — used by every sema validator |
 | `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s mask validator |
@@ -89,7 +90,7 @@ Splits a name on the rightmost `'x'` and accepts the pair when:
 2. The leading component is one of the ten recognised scalars —
    the six signed/float (`i8` / `i16` / `i32` / `i64` / `f32` / `f64`)
    plus the four unsigned (`u8` / `u16` / `u32` / `u64`). A `u*` lane
-   builds `Vec { elem: I<bits>, …, signed: false }`.
+   builds `Vec { elem: U<bits>, … }`.
 3. The product `scalar_bits × lanes` is one of **64, 128, 256, 512**.
 
 Anything else returns `None` (and the caller falls through to its
@@ -139,7 +140,7 @@ mapped type is somehow not a vector type.
 The vector type itself does not mint dedicated diagnostics; type
 mismatches on operands surface through **E0001** (the generic shape
 mismatch family — e.g. `arithmetic_non_numeric` for cross-shape
-arith). Method-dispatch failures route through the **E0714-E0718**
+arith, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift). Method-dispatch failures route through the **E0714-E0718**
 family — see [`builtins.md`](builtins.md) §"Errors".
 
 ## See also
@@ -149,6 +150,11 @@ family — see [`builtins.md`](builtins.md) §"Errors".
 - [`target-features.md`](target-features.md) — which lane widths the host can execute
 
 ## The alignment of an indexed `load` / `store`
+
+Every access to a lane — indexed or not — is capped at the 16 bytes allocated
+storage guarantees, whatever the lane's width asks for; see
+[`../memory/tiers/overview.md`](../memory/tiers/overview.md#alignment). What
+follows is the narrower question below that ceiling.
 
 A `Tx<L>.load(buf, i)` carries the alignment of the **element**, not of the
 vector: the index is free, so the address is `base + i·sizeof(elem)` and the

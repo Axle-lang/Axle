@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// Signed and unsigned lanes are distinct shapes. `&` on the pair would have to
+// pick one reading of the other's bits, so it is refused like `u32x4 + i32x4`.
+
+fn main() : i32 {
+    let a : u32x4 = u32x4.splat(1);
+    let b : i32x4 = i32x4.splat(1);
+    let c : u32x4 = a & b;
+    return 0;
+}

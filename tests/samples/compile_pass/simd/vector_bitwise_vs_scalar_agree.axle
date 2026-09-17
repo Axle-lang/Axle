@@ -1,0 +1,154 @@
+// EXPECTED_EXIT: 0
+// `& | ^ ~` on integer-lane vectors against the scalar operators on the same
+// values, on a signed shape (`i32x8`), an unsigned one (`u32x8`) and a narrow
+// unsigned one (`u8x16`), and through the compound `&= |= ^=`.
+//
+// The values reach both ends of each range — INT_MIN, -1, 0, INT_MAX; all ones
+// and the lone top bit on the unsigned lanes — where a lane that picked up a
+// wrong extension or a wrong width would show.
+//
+// exit codes: base + k, where k is the first lane that disagrees
+//  10 i32 `&`    20 i32 `|`    30 i32 `^`    40 i32 `~`
+//  50 i32 `&=`   60 i32 `|=`   70 i32 `^=`
+//  80 u32 `&`    90 u32 `|`   100 u32 `^`   110 u32 `~`
+//  120 u8 `~`   140 u8 `^`
+
+fn firstMismatch(got : i32[8], want : i32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn firstMismatchU32(got : u32[8], want : u32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn firstMismatchU8(got : u8[16], want : u8[16], base : i32) : i32 {
+    for (k of 0..16) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn signedLanes() : i32 {
+    let xs : i32[8] = [-2147483648, -1, 0, 2147483647, -123456789, 123456789, 21845, -21846];
+    let ys : i32[8] = [-1, -2147483648, -1, 0, 65535, -65536, 43690, 255];
+    let a : i32x8 = i32x8.load(xs, 0);
+    let b : i32x8 = i32x8.load(ys, 0);
+    let got : i32[8] = i32[8];
+    let want : i32[8] = i32[8];
+
+    let andv : i32x8 = a & b;
+    andv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] & ys[k]; }
+    let bad : i32 = firstMismatch(got, want, 10);
+    if (bad != 0) { return bad; }
+
+    let orv : i32x8 = a | b;
+    orv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] | ys[k]; }
+    bad = firstMismatch(got, want, 20);
+    if (bad != 0) { return bad; }
+
+    let xorv : i32x8 = a ^ b;
+    xorv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] ^ ys[k]; }
+    bad = firstMismatch(got, want, 30);
+    if (bad != 0) { return bad; }
+
+    let notv : i32x8 = ~a;
+    notv.store(got, 0);
+    for (k of 0..8) { want[k] = ~xs[k]; }
+    bad = firstMismatch(got, want, 40);
+    if (bad != 0) { return bad; }
+
+    let m : i32x8 = a;
+    m &= b;
+    m.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] & ys[k]; }
+    bad = firstMismatch(got, want, 50);
+    if (bad != 0) { return bad; }
+
+    let o : i32x8 = a;
+    o |= b;
+    o.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] | ys[k]; }
+    bad = firstMismatch(got, want, 60);
+    if (bad != 0) { return bad; }
+
+    let x : i32x8 = a;
+    x ^= b;
+    x.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] ^ ys[k]; }
+    return firstMismatch(got, want, 70);
+}
+
+fn unsignedLanes() : i32 {
+    // The lane constructor types each literal `u32`; the scalar copies are
+    // stored out of the vectors before any operator runs.
+    let a : u32x8 = u32x8(4294967295, 2147483648, 0, 1, 4000000000, 123456789, 21845, 65535);
+    let b : u32x8 = u32x8(2147483648, 4294967295, 4294967295, 0, 65535, 4278190080, 43690, 255);
+    let xs : u32[8] = u32[8];
+    let ys : u32[8] = u32[8];
+    a.store(xs, 0);
+    b.store(ys, 0);
+    let got : u32[8] = u32[8];
+    let want : u32[8] = u32[8];
+
+    let andv : u32x8 = a & b;
+    andv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] & ys[k]; }
+    let bad : i32 = firstMismatchU32(got, want, 80);
+    if (bad != 0) { return bad; }
+
+    let orv : u32x8 = a | b;
+    orv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] | ys[k]; }
+    bad = firstMismatchU32(got, want, 90);
+    if (bad != 0) { return bad; }
+
+    let xorv : u32x8 = a ^ b;
+    xorv.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] ^ ys[k]; }
+    bad = firstMismatchU32(got, want, 100);
+    if (bad != 0) { return bad; }
+
+    let notv : u32x8 = ~a;
+    notv.store(got, 0);
+    for (k of 0..8) { want[k] = ~xs[k]; }
+    return firstMismatchU32(got, want, 110);
+}
+
+fn narrowLanes() : i32 {
+    let a : u8x16 = u8x16(255, 128, 0, 1, 127, 85, 170, 15, 240, 204, 51, 2, 4, 8, 16, 32);
+    let b : u8x16 = u8x16(15, 255, 255, 0, 128, 170, 85, 240, 15, 51, 204, 3, 12, 24, 48, 96);
+    let xs : u8[16] = u8[16];
+    let ys : u8[16] = u8[16];
+    a.store(xs, 0);
+    b.store(ys, 0);
+    let got : u8[16] = u8[16];
+    let want : u8[16] = u8[16];
+
+    let notv : u8x16 = ~a;
+    notv.store(got, 0);
+    for (k of 0..16) { want[k] = ~xs[k]; }
+    let bad : i32 = firstMismatchU8(got, want, 120);
+    if (bad != 0) { return bad; }
+
+    let xorv : u8x16 = a ^ b;
+    xorv.store(got, 0);
+    for (k of 0..16) { want[k] = xs[k] ^ ys[k]; }
+    return firstMismatchU8(got, want, 140);
+}
+
+fn main() : i32 {
+    let bad : i32 = signedLanes();
+    if (bad != 0) { return bad; }
+    bad = unsignedLanes();
+    if (bad != 0) { return bad; }
+    return narrowLanes();
+}

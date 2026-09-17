@@ -119,16 +119,15 @@ Every integer shape also has an **unsigned twin** spelled with a `u`
 lane (`u8x16`, `u16x8`, `u32x4`, `u64x2`, … at the same widths). An
 unsigned shape is a distinct type from its signed counterpart and
 selects the unsigned machine op where the two differ — `max` / `min`
-lower to `umax` / `umin`, and `/` `%` to `udiv` / `urem`. Operations
-that don't depend on signedness (`+`, `-`, `*`, `eq`, `movemask`,
-`splat`, lane access) behave identically.
+lower to `umax` / `umin`, `/` `%` to `udiv` / `urem`, and `>>` to a
+logical shift. Operations that don't depend on signedness (`+`, `-`,
+`*`, `&`, `|`, `^`, `~`, `<<`, `eq`, `movemask`, `splat`, lane access)
+behave identically.
 
-Axle has no unsigned *scalar* type, so an unsigned lane's scalar
-surface is its signed-width counterpart — `u8x16.splat(x)` takes an
-`i8`, and `v.lane(k)` on a `u32x4` returns an `i32` (the bit pattern;
-the unsignedness lives on the vector, not the scalar). Signed and
-unsigned shapes never mix implicitly: `u32x4 + i32x4` is rejected
-(`E0001`).
+An unsigned lane's scalar is the unsigned scalar of its width —
+`u8x16.splat(x)` takes a `u8`, and `v.lane(k)` on a `u32x4` returns a
+`u32`. Signed and unsigned shapes never mix implicitly: `u32x4 + i32x4`
+is rejected (`E0001`).
 
 ### Construction
 
@@ -181,6 +180,7 @@ vector or *acts on* one:
 | `v.max()` / `v.min()` | `() → elem` | horizontal max / min (`smax`/`smin` on signed lanes, `umax`/`umin` on unsigned) |
 | `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array — `idx` is an `i32[lanes]` literal list written inline at the call, each entry in `[0, lanes)`; an out-of-range entry is `E0716` |
 | `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality — `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the matching integer-mask shape |
+| `a.lt(b)` / `a.gt(b)` | `(Tx<L>) → iWxL` | lane-wise `<` / `>` — `-1` where the relation holds, `0` elsewhere, same mask shape as `eq`. Unsigned lanes order unsigned (`0xFFFFFFFF` is the largest `u32`); a NaN lane answers `0` |
 | `v.movemask()` | `() → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes only (`E0718` on float lanes) |
 | `v[k]` / `v.lane(k)` | `(const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
 | `v.withLane(k, x)` | `(const int, elem) → Tx<L>` | non-destructive lane insert → new vector ; `k` const in `[0, lanes)`, `v` unchanged |
@@ -203,6 +203,20 @@ with `E0714` — call it on the value instead.
 ```axle
 fn reversed(v : i32x4) : i32x4 {
     return v.shuffle([3, 2, 1, 0]);
+}
+```
+
+`lt` and `gt` produce the same mask, so they feed `select` for a
+branch-free lane-wise choice and `movemask` for a bit set :
+
+```axle
+fn lanewiseMin(a : i32x8, b : i32x8) : i32x8 {
+    return i32x8.select(a.lt(b), a, b);   // the smaller lane of each pair
+}
+
+fn lanesAbove(v : u32x8, limit : u32) : i32 {
+    // bit k is set when lane k is greater than `limit`
+    return v.gt(u32x8.splat(limit)).movemask();
 }
 ```
 
@@ -251,6 +265,38 @@ let b : f64x4 = f64x4(2.0, 0.0, 2.0, 2.0);
 let q : f64x4 = a / b;   // aborts: vector float division:
                          //         a lane divisor is zero
 ```
+
+### Bitwise and shift operators
+
+`&`, `|`, `^`, `~`, `<<`, `>>` and `>>>` work lane by lane on integer-lane
+vectors, and so do their compound forms (`&=`, `|=`, `^=`, `<<=`, `>>=`,
+`>>>=`) :
+
+```axle
+fn mix(a : i32x8, b : i32x8, u : u32x8) {
+    let m : i32x8 = (a & b) ^ ~a;   // lane-wise and / xor / complement
+    let s : i32x8 = a >> 31;        // arithmetic: each lane keeps its sign
+    let z : i32x8 = a >>> 31;       // logical: zeros shifted in
+    let h : u32x8 = u >> 28;        // unsigned lanes: logical
+    let p : i32x8 = a << b;         // one count per lane
+    u >>= 1;
+}
+```
+
+- The two operands of `&`, `|`, `^` must have the same shape and
+  signedness, as for arithmetic — `a & 1` is rejected; write
+  `a & i32x8.splat(1)`.
+- A **shift count** is either a vector of the same shape (one count per
+  lane) or a single scalar applied to every lane. A scalar count has the
+  lane's own type: a literal adopts it (`u >> 28` on `u32x8`), and a
+  variable of another type needs a cast (`u >> (n as u32)`).
+- `>>` follows the lane type like its scalar counterpart: it keeps the
+  sign on signed lanes and shifts in zeros on unsigned ones. `>>>`
+  always shifts in zeros.
+- A literal count outside `0..width` is a compile-time error
+  (`i32x8 << 32`). A count computed at run time is taken modulo the lane's
+  width — `n & 31` on 32-bit lanes — exactly as for a scalar shift.
+- Float lanes have no bitwise operators (`E0001`).
 
 ### A complete example
 
@@ -303,16 +349,18 @@ let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
 
 | Code | Trigger |
 |---|---|
-| **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` instead of `v.sum()`). |
+| **E0001** | An operator on mismatched vector shapes (`u32x4 + i32x4`, `a & b` across lane counts), a vector beside a scalar where no broadcast is allowed (`a & 1`), a bitwise operator on float lanes, a shift count of the wrong scalar type, or a literal shift count outside `0..width`. |
+| **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` instead of `v.sum()`, `i32x4.lt(a, b)` instead of `a.lt(b)`). |
 | **E0715** | Wrong number of arguments (`a.fma(b)` — `fma` takes two operands). |
-| **E0716** | Argument type doesn't match the expected signature, or a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`. |
+| **E0716** | Argument type doesn't match the expected signature (including `a.lt(b)` / `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`), or a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`. |
 | **E0717** | Literal-list constructor with the wrong lane count (`f32x8(1.0, 2.0)`). |
 | **E0718** | A float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes. |
 
 ### Constraints
 
 - **No implicit broadcasting.** `f64x4 + 1.0` is rejected ; use
-  `f64x4.splat(1.0)` explicitly.
+  `f64x4.splat(1.0)` explicitly. The one exception is a shift count,
+  which may be a scalar of the lane type.
 - **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected.
 - **`f32` lane literals are awkward.** Axle rejects implicit
   `f64 → f32` narrowing and has no `0.0f32` literal — float
@@ -503,6 +551,12 @@ isn't disrupted.
   `movemask` is integer-lane only (`E0718` on float lanes), and
   `shuffle` takes its index list inline at the call site (see the note
   under [Operations](#operations)).
+- The operators `+ - * / %` and, on integer lanes, `& | ^ ~ << >> >>>`
+  compute on each lane exactly what the scalar operator computes on
+  that lane's value, compound forms included.
+- `a.eq(b)`, `a.lt(b)` and `a.gt(b)` set a lane to `-1` exactly when the
+  scalar `==`, `<` or `>` on that lane's values is true — ordered by the
+  lane's signedness, and false on a NaN lane — and to `0` otherwise.
 - A single binary adapts to the host CPU at startup — same `.exe`
   on a 2010 Westmere CPU, a 2015 Haswell, and a 2023 Zen 4.
 - Compile errors surface the wrong-shape problem at the call site
