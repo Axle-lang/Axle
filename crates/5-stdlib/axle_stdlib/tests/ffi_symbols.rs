@@ -181,12 +181,15 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // bound by `axle_libc_stdin` in `axle/io/io.axle` for the
         // pure-Axle `Scanner`. Defined in `axle_runtime::ffi`.
         "axle_libc_stdin",
-        // Filesystem shims behind the pure-Axle `Path`
-        // (`std/io/path`). Bound once by `@link_name` in
-        // `axle/ffi/runtime.axle`; defined in
-        // `axle_runtime::fs_shims` and resolved against
-        // `libaxle_runtime.a` at user-program link time.
+        // Filesystem shims behind the pure-Axle `Path` (`std/io/path`) and the
+        // `std/io` streams. Bound once by `@link_name` in
+        // `axle/ffi/runtime.axle`; defined in `axle_runtime::fs_shims` and
+        // resolved against `libaxle_runtime.a` at user-program link time.
+        // `axle_rt_file_open` is among them and `fopen` is not used to open
+        // anything: the narrow C entry point renders a path through the
+        // process code page on Windows, so a non-ASCII name would not open.
         "axle_rt_path_kind",
+        "axle_rt_file_open",
         "axle_rt_path_mtime_ms",
         "axle_rt_mkdir",
         "axle_rt_mkdirs",
@@ -265,10 +268,11 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "sysconf",
         "gethostname",
     ];
-    // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io`
-    // classes (`axle/io/io.axle`): universal file I/O over `fopen` &
-    // friends (binary mode → byte-exact, libc maps the mode string to
-    // each OS's native open flags). Same link-time-resolved model.
+    // ISO C `<stdio.h>` symbols introduced by the pure-Axle `std/io` classes
+    // (`axle/io/io.axle`): universal file I/O in binary mode, so byte-exact.
+    // Same link-time-resolved model. Opening is not among them — that goes
+    // through `axle_rt_file_open` above — but `fopen` stays declared for a
+    // caller that binds `std/ffi/libc/fs` directly.
     const LIBC_STDIO_EXTERNS: &[&str] = &[
         "fopen", "fclose", "fflush", "fread", "fwrite", "fputs", "fgetc", "ungetc", "fputc",
         "fseek", "ftell", "feof", "remove", "rename",
@@ -404,7 +408,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 40;
+    const PINNED_SCHEMA_VERSION: u32 = 42;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

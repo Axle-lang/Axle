@@ -4,9 +4,9 @@
 //! zero, an `INVALID_FILE_ATTRIBUTES` — never off `GetLastError`.
 //!
 //! One file per thing the seam does: [`query`] asks what is at a path,
-//! [`mutate`] creates and removes one entry, [`walk`] lists a directory,
-//! [`process_path`] answers the two paths that describe the process rather
-//! than a file. [`ffi`] is the Win32 surface itself and [`wide`] the UTF-8 to
+//! [`mutate`] creates and removes one entry, [`open`] opens one for reading
+//! or writing, [`walk`] lists a directory, [`process_path`] answers the two
+//! paths that describe the process rather than a file. [`ffi`] is the Win32 surface itself and [`wide`] the UTF-8 to
 //! UTF-16 conversion every one of them goes through.
 //!
 //! Every widening happens inside a helper that returns before the directory
@@ -22,6 +22,7 @@
 mod descend;
 mod ffi;
 mod mutate;
+mod open;
 mod process_path;
 mod query;
 mod walk;
@@ -34,6 +35,7 @@ pub(super) use descend::{
     unlink_child, DirHandle,
 };
 pub(super) use mutate::{create_dir, remove_empty_dir, remove_entry};
+pub(super) use open::open_file;
 pub(super) use process_path::{current_dir, current_exe, set_current_dir};
 pub(super) use query::{kind, link_kind, mtime_millis};
 

@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// A file whose name is not ASCII opens, reads, copies and deletes — through
+// `File`, through the two byte streams, and through `Path`.
+//
+// The four surfaces did not agree. `Path` already went through a runtime seam
+// that widens a name to UTF-16, so `Path::exists` answered `true`; `File` and
+// the streams called libc's narrow `fopen`, which renders its argument through
+// the process ANSI code page on Windows and found nothing. The same name was
+// simultaneously there and not there, and `md5sum é-✓.bin` failed on a file
+// the shell had just listed.
+//
+// exit codes: 1 File.exists · 2 File.length · 3 the bytes read back
+// 4 Path.exists · 5 Path.readText · 6 the copy's content · 7 a leftover file
+// 8 a directory reported as a missing file · 9 an IOException escaped
+use std::io::path::Path;
+use std::io::{File, FileInputStream, FileOutputStream, FileOpenMode};
+
+const NAME : string = "axle_sample_été-✓.bin";
+const COPY : string = "axle_sample_été-✓.copy";
+
+fn check() : i32 ! IOException {
+    let out : FileOutputStream = new FileOutputStream(NAME, FileOpenMode::WRITE);
+    out.write(65);
+    out.write(120);
+    out.write(108);
+    out.close();
+
+    let f : File = new File(NAME);
+    let seen : bool = f.exists();
+    let size : i64 = f.length();
+    f.close();
+    if (!seen) { return 1; }
+    if (size != 3) { return 2; }
+
+    let src : FileInputStream = new FileInputStream(NAME);
+    let first : i32 = src.read();
+    src.close();
+    if (first != 65) { return 3; }
+
+    let p : Path = Path::from(NAME);
+    if (!p.exists()) { return 4; }
+    if (!p.readText().equals("Axl")) { return 5; }
+
+    p.copy(COPY);
+    if (!Path::from(COPY).readText().equals("Axl")) { return 6; }
+
+    p.delete();
+    Path::from(COPY).delete();
+    if (p.exists()) { return 7; }
+
+    // A directory fails to open as a file, and says which of the two it is:
+    // "file not found" about a path that is right there sends a caller
+    // looking for the wrong thing.
+    let dir : Path = Path::from("axle_sample_été-dir");
+    dir.mkdir();
+    let named : bool = false;
+    try {
+        let never : FileInputStream = new FileInputStream("axle_sample_été-dir");
+        never.close();
+    } catch e : FileNotFoundException {
+        named = e.message.contains("directory");
+    }
+    dir.delete();
+    if (!named) { return 8; }
+    return 0;
+}
+
+fn main() : i32 {
+    let code : i32 = 9;
+    try {
+        code = check();
+    } catch e : IOException {
+        code = 9;
+    }
+    return code;
+}

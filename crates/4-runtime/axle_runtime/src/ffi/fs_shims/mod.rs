@@ -7,7 +7,7 @@
 //! program, pulling in the panic hook and the backtrace printer
 //! (`.claude/roadmap/perf.md` §6.9).
 //!
-//! [`path`] is the conversion seam, [`abi`] the seven entry points and their
+//! [`path`] is the conversion seam, [`abi`] the entry points and their
 //! return contracts, `sys` the platform calls — **and nowhere else**, the
 //! shape [`crate::os_time`] and [`crate::os_env`] already follow so
 //! `check_platform_cross.sh` can hold the line.
@@ -72,6 +72,39 @@ impl PathRefusal {
     }
 }
 
+/// How a file is opened: the three ISO C mode strings the standard library
+/// asks for, named rather than spelled at the seam.
+///
+/// The mode does not cross the ABI as text. A mode string would be a second
+/// buffer to bound and to widen for three values that never vary, and the
+/// spelling matters: `"r"` without the `b` translates line endings on Windows,
+/// which nobody reading the call site would see. The wire carries a code the
+/// Axle side's `FileOpenMode` maps onto (`std/ffi/runtime`).
+///
+/// The values are an **ABI**, pinned by `test_open_mode_codes_are_the_abi`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenMode {
+    /// `"rb"` — read an existing file; refuse a missing one.
+    Read,
+    /// `"wb"` — create or truncate, then write.
+    Write,
+    /// `"ab"` — create if missing, then write past the end.
+    Append,
+}
+
+impl OpenMode {
+    /// The mode `code` names, or `None` — which the entry point answers as a
+    /// refused open rather than picking a mode the caller did not ask for.
+    pub(crate) fn from_code(code: i32) -> Option<OpenMode> {
+        match code {
+            0 => Some(OpenMode::Read),
+            1 => Some(OpenMode::Write),
+            2 => Some(OpenMode::Append),
+            _ => None,
+        }
+    }
+}
+
 /// What exists at a path. `Other` — a socket, a device, a link seen without
 /// following it — collapses onto `Missing` at the ABI, which is
 /// `axle_rt_path_kind`'s existing contract and what the Axle side's
@@ -107,7 +140,7 @@ pub mod abi;
 mod path;
 
 #[cfg(unix)]
-#[path = "sys_unix.rs"]
+#[path = "sys_unix/mod.rs"]
 mod sys;
 
 #[cfg(windows)]

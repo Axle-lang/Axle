@@ -7,6 +7,30 @@ large file never has to live in memory at once. Every stream satisfies
 `Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
 
+## What a path is worth
+
+**Every open in this module goes through `axle_rt_file_open`, never libc's
+`fopen`.** A path is UTF-8 bytes, and the narrow C entry point renders those
+bytes through the process ANSI code page on Windows: a name carrying anything
+outside that page addresses the wrong file, or none. The seam widens the name
+to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
+directory operations already went through — so a name `Path::exists` answers
+`true` for is a name `File` and the streams can open. Before, the two
+disagreed on the same string, and the disagreement was silent.
+
+The mode does not cross the seam as text either. `axle_rt_file_open` takes an
+`OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` code and the spelling lives in the
+runtime, so the `b` that keeps a stream byte-exact cannot be left out of a
+call. `std/ffi/libc/fs` still binds `fopen` for a caller that wants ISO C
+directly; nothing in `std/io` or `std/io/path` does.
+
+Two consequences worth stating. A path longer than `MAX_PATH` opens, because
+the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a
+**directory** given to `FileInputStream` raises
+`FileNotFoundException` with a message naming the directory rather than
+"file not found": the open fails the same way `fopen` fails, and the kind is
+asked only on the failure path, so a successful open costs nothing.
+
 ## `trait InputStream : Closeable`
 
 | Method | Signature | Throws |
@@ -140,9 +164,11 @@ These await front-end / runtime work and are intentionally absent today:
 
 - **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
   `Future<…>` via the `Offload` worker). The architecture is settled — async
-  lives on the concrete file streams, never on `File` — but the offload path
-  segfaults at runtime when an `i8[]` buffer is marshalled to an instance
-  `extern "C" fn`. Tracked in `roadmap/README.md`.
+  lives on the concrete file streams, never on `File` — and no implementation
+  exists: neither the `.axle` methods nor their native shims were ever written.
+  The one open question is marshalling an `i8[]` buffer to an instance
+  `extern "C" fn` on a handle class, a shape the network async path (scalars and
+  strings only) has not exercised. Ledger `§89`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
   `own` / `shared` trait-typed fields, which parse but have no codegen
