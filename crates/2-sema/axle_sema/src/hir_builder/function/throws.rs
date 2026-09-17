@@ -8,7 +8,7 @@ use axle_ast::types::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::HirType;
 
-use super::super::ctx::LowerCtx;
+use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::types::resolve_type;
 
 /// Resolve a `throws` clause list to `HirType`s.

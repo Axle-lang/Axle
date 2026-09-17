@@ -174,8 +174,8 @@ impl Walker<'_> {
     /// declines — the free would be emitted after the only exit that could
     /// have carried it — and the buffer leaks instead. That is the side to be
     /// wrong on: a leak is recoverable by a later reader and a double free is
-    /// not, and the same choice is made for the same reason in
-    /// [`Self::promote_field_aliases`].
+    /// not, and the same choice is made for the same reason when a field store
+    /// offers its displaced value to the locals still reading it (`field_store`).
     fn inherit_release(&mut self, next: LocalId) -> bool {
         let Some(serial) = self.decl_scope.get(&next).copied() else {
             return false;

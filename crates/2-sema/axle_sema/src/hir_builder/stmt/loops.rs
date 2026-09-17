@@ -41,6 +41,7 @@ fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, spa
         return;
     };
     let caps = ctx
+        .opts
         .simd_capabilities
         .unwrap_or_else(SimdCapabilities::baseline);
     let max = caps.max_f32_lanes();

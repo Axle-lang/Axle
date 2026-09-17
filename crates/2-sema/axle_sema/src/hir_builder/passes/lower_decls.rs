@@ -171,7 +171,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         if t.methods.len() == 1 {
             let impl_self_types = type_def::resolve_impl_self_types(ctx, &t.impl_self, span);
             if !impl_self_types.is_empty() {
-                ctx.trait_impl_self.insert(id, impl_self_types);
+                ctx.generics.trait_impl_self.insert(id, impl_self_types);
             }
         }
         // Lower the `impl Self` bodies into the function slots reserved in

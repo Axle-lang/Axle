@@ -103,7 +103,8 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
 /// progress — a self-typed field, a method taking its own class — resolves
 /// through the `lookup_type` guard to the reserved id; the one re-entry
 /// that is refused is a class hierarchy that cycles through `extends`
-/// (`LowerCtx::extends_in_progress`). An unresolved name pushes
+/// (`SynthesisGuards`, through `LowerCtx::parent_layout_block`). An
+/// unresolved name pushes
 /// `stdlib_metadata_unknown_type` and degrades to `HirType::Error`.
 fn resolve_user_type_ref(ctx: &mut LowerCtx, name: &str, span: Span) -> HirType {
     if let Some(ty) = ctx.naming.resolve_user_type(name) {

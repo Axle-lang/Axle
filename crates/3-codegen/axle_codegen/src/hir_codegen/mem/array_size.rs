@@ -35,6 +35,16 @@ use crate::labels;
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
 /// byte-size arithmetic and the `i64` header slots; a no-op when it is
 /// already i64.
+///
+/// **Signed, where [`super::index::gep`] widens an index from a sema stamp.**
+/// The two are not one question wearing two hats. An index carries
+/// [`axle_hir::IndexSignedness`], because a `zext` there is a claim about the
+/// value that also feeds an `inbounds` GEP. A count carries no such stamp and
+/// needs none: everything downstream reads the widened value as **unsigned**
+/// (`Int::zero_extended`, `@llvm.umul.with.overflow.i64`), and sign-extension
+/// is what keeps a negative count negative-shaped there — an enormous unsigned
+/// operand the overflow intrinsic traps on. Zero-extending would turn `-1` into
+/// a plausible count of `4294967295` and size a buffer for it.
 pub(super) fn widen_count_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,

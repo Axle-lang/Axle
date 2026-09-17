@@ -108,22 +108,22 @@ impl<'a> SemaPipeline<'a> {
         // read here rather than folded into `for_lsp` because the editor's
         // exclusions are about keeping source shapes, not about optimisation
         // budget: an LSP run at the floor wants both.
-        let mut cfg = if ctx.inline_trivial {
-            PipelineConfig::for_optional(ctx.run_optional_passes)
+        let mut cfg = if ctx.opts.inline_trivial {
+            PipelineConfig::for_optional(ctx.opts.run_optional_passes)
         } else {
             PipelineConfig::for_lsp()
         };
-        if !ctx.run_optional_passes {
+        if !ctx.opts.run_optional_passes {
             cfg.transforms = TransformsToggle::floor();
         }
         // `auto_vectorize` picks its lane count from the target's widest
         // register; the LSP path leaves this `None` and keeps the baseline.
-        cfg.simd_capabilities = ctx.simd_capabilities;
+        cfg.simd_capabilities = ctx.opts.simd_capabilities;
         // Requested by a caller comparing two compilations of one source. A
         // mandatory transform is not that kind of question — the program is not
         // correct without it — so the request is reported, not granted.
         let mut errors = Vec::new();
-        for t in &ctx.disabled_transforms {
+        for t in &ctx.opts.disabled_transforms {
             if let Err(refused) = cfg.transforms.try_disable(*t) {
                 report_mandatory_transform(&mut errors, &refused);
             }
@@ -274,7 +274,7 @@ impl<'a> SemaPipeline<'a> {
             prof,
             transforms::materialize_temps::run,
         );
-        self.ctx.program.is_stdlib_build = self.ctx.is_stdlib_module;
+        self.ctx.program.is_stdlib_build = self.ctx.opts.is_stdlib_module;
         self.run_blocking_checks();
         // FFI-string ownership MUST run before async lowering: it matches
         // `let x : String = <native call>`, but lowering rewrites that into a
@@ -327,8 +327,8 @@ impl<'a> SemaPipeline<'a> {
     /// Order + preconditions live in [`super::checks_schedule`].
     fn run_blocking_checks(&mut self) {
         let flags = CheckFlags {
-            require_main: self.ctx.require_main,
-            is_stdlib_module: self.ctx.is_stdlib_module,
+            require_main: self.ctx.opts.require_main,
+            is_stdlib_module: self.ctx.opts.is_stdlib_module,
         };
         let prof = self.prof;
         timed(prof, "blocking-checks", 1, || {
@@ -347,7 +347,7 @@ impl<'a> SemaPipeline<'a> {
     /// is not re-tested here: this only runs when `self.errors` is
     /// already empty.
     fn lower_async(&mut self) {
-        if self.ctx.inline_trivial {
+        if self.ctx.opts.inline_trivial {
             transforms::async_lowering::run(&mut self.ctx.program, &mut self.errors);
         }
     }
@@ -403,7 +403,7 @@ impl<'a> SemaPipeline<'a> {
         timed(prof, "analyses", 1, || {
             analysis::run_all(
                 &mut self.ctx.program,
-                self.ctx.run_optional_passes,
+                self.ctx.opts.run_optional_passes,
                 prof,
                 &mut self.errors,
             );
@@ -422,7 +422,7 @@ impl<'a> SemaPipeline<'a> {
     /// class-implementer field (a boxed value field, §5.11.5, is left to
     /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.
     fn run_value_trait_check(&mut self) {
-        if self.ctx.require_main && !self.ctx.is_stdlib_module {
+        if self.ctx.opts.require_main && !self.ctx.opts.is_stdlib_module {
             checks::value_trait_use::check(&self.ctx.program, &mut self.errors);
             checks::trait_field_gate::check(&self.ctx.program, &mut self.errors);
         }

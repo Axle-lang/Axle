@@ -78,7 +78,7 @@ pub(crate) fn is_visible_here(ctx: &LowerCtx, sight: Sight) -> bool {
     // only when the *source* being compiled is a stdlib module, so it grants
     // user code nothing — and it is what keeps the modules that declare no
     // marker at all compiling.
-    if ctx.is_stdlib_module {
+    if ctx.opts.is_stdlib_module {
         return true;
     }
     let Sight {
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn test_is_visible_here_stdlib_build_reaches_every_rung() {
         let mut ctx = ctx_in(None);
-        ctx.is_stdlib_module = true;
+        ctx.opts.is_stdlib_module = true;
         for rung in [Visibility::Private, Visibility::Derived, Visibility::File] {
             let s = sight(rung, ModuleKey::Stdlib, None);
             assert!(is_visible_here(&ctx, s), "{rung:?}");

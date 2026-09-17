@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn test_resolve_inherited_type_stdlib_without_sibling_view_stays_silent() {
         let mut ctx = LowerCtx::new();
-        ctx.is_stdlib_module = true;
+        ctx.opts.is_stdlib_module = true;
         assert_eq!(
             resolve_inherited_type(&mut ctx, &named("Exception"), sp()),
             None
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn test_resolve_inherited_type_stdlib_with_sibling_view_reports_the_missing_base() {
         let mut ctx = LowerCtx::new();
-        ctx.is_stdlib_module = true;
+        ctx.opts.is_stdlib_module = true;
         with_sibling_view(&mut ctx);
         assert_eq!(
             resolve_inherited_type(&mut ctx, &named("NoSuchBaseAnywhere"), sp()),

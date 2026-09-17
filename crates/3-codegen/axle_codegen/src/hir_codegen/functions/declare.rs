@@ -137,9 +137,15 @@ trait DeclaredAttrs {
     ///   `extern "C"` fn **aborts** the process — it cannot unwind out
     ///   across the boundary. So `nounwind` holds in every build
     ///   profile, not just `panic = "abort"` release builds.
-    /// - **Axle fns** absent from `program.may_throw`. A missing
-    ///   analysis (empty set on a pre-pass HIR) leaves the attribute
-    ///   off, conservatively.
+    /// - **Axle fns** absent from `program.may_throw`. That set is *empty* on a
+    ///   HIR the analysis has not run over, so this direction is optimistic:
+    ///   an unanalysed function is stamped `nounwind`, never left bare. What
+    ///   makes it sound is the polling model itself — no Axle function unwinds
+    ///   at the LLVM level whatever its `may_throw` verdict, because a throw
+    ///   stashes a thread-local and returns normally; the verdict decides only
+    ///   where the poll goes. Under LLVM-native EH (`invoke` / `landingpad`)
+    ///   the same default would be unsound, and the verdict would have to be
+    ///   read the other way round.
     fn with_unwind(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
 
     /// File `nofree` / `nosync`, the typed LLVM 18 `memory(...)` summary,

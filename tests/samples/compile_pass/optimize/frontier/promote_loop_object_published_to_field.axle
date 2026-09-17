@@ -12,7 +12,7 @@
 //
 // The escape collector must peel the write target to its receiver and mark the
 // allocation escaping, exactly as it does for a read through a field. The
-// object stays heap-resident, `field_reclaim` frees each superseded `Cell` after
+// object stays heap-resident, the field-store release frees each superseded `Cell` after
 // the read that consumes it, and every `new` gets a distinct address.
 //
 // Exit 0 proves the cross-iteration read sees the PREVIOUS object.

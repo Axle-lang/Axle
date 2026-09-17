@@ -36,9 +36,10 @@
 //! once with a `HeapAlloc` of a leaf class (no destructor). Promotion and the
 //! dtor-elision record happen together, so membership in
 //! `frame_reclaims_owned_graph` ⟺ every owned child is stack. Single-write is
-//! mandatory twice over: a reassigned owned field is freed by `field_reclaim`
-//! via `libc::free` before its overwrite (a stack pointer must never reach
-//! that free), and the scope-exit dtor is all-or-nothing. A write is a write
+//! mandatory twice over: a reassigned owned field's displaced value is freed by
+//! `drop_insertion::field_store` via `libc::free` before its overwrite (a stack
+//! pointer must never reach that free), and the scope-exit dtor is
+//! all-or-nothing. A write is a write
 //! whichever operator made it: the scan counts `Assign` and `Compound`
 //! stores alike, so the gate reads every write a field receives.
 
@@ -176,7 +177,7 @@ impl HirVisit for Scan<'_> {
         // A plain and a compound assignment are both writes to the field.
         // The count must see every one: a field written once plainly and
         // again by a compound would otherwise pass the single-write gate
-        // with its superseded value still bound for `field_reclaim`'s free.
+        // with its superseded value still bound for `field_store`'s free.
         let store = match &e.kind {
             HirExprKind::Assign(a) => Some((&a.target, Some(&a.value))),
             // A compound is a write, but its operand is not what the field
@@ -482,7 +483,7 @@ mod tests {
 
     /// A field written more than once fails the atomic single-write gate: NO
     /// owned child of the container promotes, and it is NOT recorded — so
-    /// `field_reclaim`'s `libc::free` of the superseded value never hits a
+    /// `field_store`'s `libc::free` of the superseded value never hits a
     /// stack pointer.
     #[test]
     fn test_multi_write_owned_field_blocks_promotion() {
@@ -498,7 +499,7 @@ mod tests {
     /// The single-write gate counts a compound write as a write: a field
     /// written once plainly and once through `+=` is multi-write, so no child
     /// promotes and the container is not stamped. A scan that counted only
-    /// `Assign` passes this shape and hands `field_reclaim`'s free a stack
+    /// `Assign` passes this shape and hands `field_store`'s free a stack
     /// pointer.
     #[test]
     fn test_compound_rewrite_of_owned_field_blocks_promotion() {

@@ -53,10 +53,8 @@ use axle_ast::{
 };
 use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
 
+use crate::hir_builder::annotation::TARGET;
 use crate::SemanticError;
-
-/// The annotation this pass reads.
-const TARGET_ANNOTATION: &str = "target";
 
 /// Drop every declaration `facts` does not select.
 ///
@@ -209,7 +207,7 @@ fn holds(annotations: &[Annotation], facts: &TargetFacts, errors: &mut Vec<Seman
 }
 
 fn named_target(annotations: &[Annotation]) -> Option<&Annotation> {
-    annotations.iter().find(|a| a.name == TARGET_ANNOTATION)
+    annotations.iter().find(|a| a.name == TARGET)
 }
 
 /// Read `@target(os = linux, arch = [x86_64, aarch64])` into a predicate.

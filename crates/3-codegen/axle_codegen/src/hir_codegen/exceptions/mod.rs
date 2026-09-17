@@ -23,22 +23,17 @@
 //! - **try { B } catch e1 : T1 { H1 } catch e2 : T2 { H2 }** is
 //!   orchestrated by [`try_catch::lower_try_catch`] — see the body
 //!   of that function for the per-phase blow-by-blow.
-//! - **finally { F }** runs on every exit path. The two
-//!   normal-completion edges (try fall-through and each catch
-//!   fall-through) route through one shared `finally` block that runs
-//!   `F` then branches to the merge point; the rethrow tail and every
-//!   abrupt exit (`return` / `break` / `continue` / a `throw`
-//!   escaping a catch body) emit `F` inline via
-//!   `ProgramCodegen::emit_finallies_above_depth`. A `finally` that
-//!   itself exits abruptly (its own `return` / `throw`) supersedes the
-//!   in-flight transfer — the block is then terminated and the
-//!   original exception / return is dropped.
+//! - **finally { F }** runs on every exit path, and [`finally`] owns which
+//!   path lowers it where. A `finally` that itself exits abruptly (its own
+//!   `return` / `throw`) supersedes the in-flight transfer — the block is
+//!   then terminated and the original exception / return is dropped.
 //!
 //! ## Module map
 //!
 //! - [`throw`] — `lower_throw` + the runtime-stash helper.
 //! - [`try_catch`] — orchestrator for `try / catch` lowering.
 //! - [`try_layout`] — `TryCatchLayout` allocas + BB allocation.
+//! - [`finally`] — the `finally` push / pop / lower protocol.
 //! - [`dispatch`] — body / dispatch-chain / handler emission.
 //! - [`unwind`] — `emit_unwind_terminator` + propagation +
 //!   rethrow.
@@ -46,6 +41,7 @@
 //!   user-function calls.
 
 pub(super) mod dispatch;
+pub(super) mod finally;
 pub(super) mod post_call_check;
 pub(super) mod throw;
 pub(super) mod try_catch;
@@ -61,7 +57,3 @@ pub(in crate::hir_codegen) use throw::lower_throw;
 pub(in crate::hir_codegen) use try_catch::lower_try_catch;
 // `unwind::emit_unwind_terminator` is `pub(in crate::hir_codegen)` directly
 // from its defining module; no need to re-export it here.
-
-// The subclass-id closure a `catch` clause matches against is a sema-stamped
-// query — read it off `HirProgram::catch_closure` (newtype `TypeId`s), then
-// map to raw LLVM ids at the dispatch site.

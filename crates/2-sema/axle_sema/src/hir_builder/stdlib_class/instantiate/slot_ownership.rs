@@ -1,0 +1,118 @@
+//! What one container slot owes when the element in it goes away.
+//!
+//! Pipeline role: the single table both halves of the element-reclaim rewrite
+//! consult — [`classify`] for a slot a store is about to displace, [`cleanup`]
+//! for a slot a `releaseSlot` retires. One table, so a clear releases exactly
+//! what a store into the same slot would have; two would be a leak on one side
+//! or a double free on the other.
+//!
+//! Entry invariant: `elem` is the element type **after** monomorphisation —
+//! the template's `T` is already the concrete type, which is what makes the
+//! verdict decidable here at all.
+
+use std::collections::HashSet;
+
+use axle_hir::{ArrayElementCleanup, HirExpr, HirExprKind, HirType};
+
+/// What the slot owes for an element of type `elem`, `receiver` being the backing
+/// array it sits in.
+///
+/// The single table: `ReclaimWalker::store_disposition` reads it for a
+/// displaced element and `resolve_slot_releases` for a retired one, so a clear
+/// releases exactly what a store into the same slot would have.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum SlotOwnership {
+    /// Nothing to release — a POD element, or a `string` sitting in a buffer this
+    /// instance does not own move-in.
+    Unowned,
+    /// The slot holds one count of a shared reference.
+    CoOwned(ArrayElementCleanup),
+    /// A single owner was moved into the slot, with the release it owes — `None`
+    /// for a plain class, which has no destructor, so a `free` here would be
+    /// unmatched by any construction.
+    Moved(Option<ArrayElementCleanup>),
+}
+
+/// Classify `elem`. Exhaustive on purpose (CONV-003): this is where a type's
+/// ownership is decided, so a new `HirType` that owns something must fail to
+/// compile here rather than fall through to "releases nothing" — a wildcard would
+/// turn a new owning type into a silent leak.
+pub(super) fn classify(
+    elem: &HirType,
+    receiver: &HirExpr,
+    owned_string_fields: &HashSet<u32>,
+) -> SlotOwnership {
+    match elem {
+        HirType::HeapShared(_) => SlotOwnership::CoOwned(ArrayElementCleanup::RefcountDec(
+            elem.peel_class_id(),
+            Default::default(),
+        )),
+        // Bounded to the backing fields stamped at instantiation, so a user's own
+        // `string[]` is never walked as a container's element storage.
+        HirType::String if backs_owned_strings(receiver, owned_string_fields) => {
+            SlotOwnership::Moved(Some(ArrayElementCleanup::FreeString))
+        }
+        // A weak has no `WeakInc`, so the store moves it; the displaced slot is
+        // `WeakDec`'d, never torn down as a strong owner.
+        HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
+        // A heap-owned **class** moves in and its slot runs no destructor, so it
+        // owes no per-slot release. Any other `HeapOwned` payload is not an
+        // element shape a container instantiates, and falls to the group below.
+        HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
+            SlotOwnership::Moved(None)
+        }
+        HirType::String
+        | HirType::I8
+        | HirType::I16
+        | HirType::I32
+        | HirType::I64
+        | HirType::U8
+        | HirType::U16
+        | HirType::U32
+        | HirType::U64
+        | HirType::F32
+        | HirType::F64
+        | HirType::Bool
+        | HirType::Char
+        | HirType::Unit
+        | HirType::HeapOwned(_)
+        | HirType::ArenaRef(_, _)
+        | HirType::Borrow(_)
+        | HirType::Ptr(_)
+        | HirType::Array { .. }
+        | HirType::Tuple(_)
+        | HirType::Function(_)
+        | HirType::Task(_)
+        | HirType::Future(_)
+        | HirType::Nullable(_)
+        | HirType::Range(_)
+        | HirType::Vec { .. }
+        | HirType::User(_)
+        | HirType::TypeParam(_)
+        | HirType::Error => SlotOwnership::Unowned,
+    }
+}
+
+/// The release `elem` owes when its slot is cleared, or `None` when the slot owns
+/// nothing to release.
+pub(super) fn cleanup(
+    elem: &HirType,
+    receiver: &HirExpr,
+    owned_string_fields: &HashSet<u32>,
+) -> Option<ArrayElementCleanup> {
+    match classify(elem, receiver, owned_string_fields) {
+        SlotOwnership::Unowned => None,
+        SlotOwnership::CoOwned(cleanup) => Some(cleanup),
+        SlotOwnership::Moved(cleanup) => cleanup,
+    }
+}
+
+/// `true` when `receiver` reads a backing `string[]` field this instance owns
+/// move-in. Bounds the string-teardown blast radius to genuine generic element
+/// backings.
+fn backs_owned_strings(receiver: &HirExpr, owned_string_fields: &HashSet<u32>) -> bool {
+    matches!(
+        &receiver.kind,
+        HirExprKind::Field(f) if owned_string_fields.contains(&f.index)
+    )
+}

@@ -223,6 +223,15 @@ pub const SHARED_HEADER_SIZE: usize = 16;
 /// header guarantees. Paired with [`SHARED_HEADER_SIZE`].
 pub const SHARED_ALLOC_ALIGN: usize = 16;
 
+/// The alignment every tier that stores an Axle value guarantees: `malloc`,
+/// the arena bump, and the payload after a `Shared` or dynamic-array header.
+///
+/// A type may ask for more — a SIMD lane asks for its own width — and no tier
+/// honours that, so emitted code never claims more than this about an address
+/// it did not allocate on the stack. Raising it is a change to every allocator
+/// and every matching free, not to this number.
+pub const ALLOCATION_ALIGN: u32 = 16;
+
 // The `Shared<T>` refcount header field layout, as **byte offsets from the
 // user-visible payload pointer** (all negative — the header sits *before*
 // the payload). `[ strong: u32 @0 | weak: u32 @4 | size: u64 @8 ]` inside the
@@ -532,6 +541,10 @@ const _: () = assert!(ARRAY_HEADER_SIZE % 16 == 0);
 // here so a change to one without the other fails the build.
 const _: () = assert!(SHARED_HEADER_SIZE as u64 == ARRAY_HEADER_SIZE);
 const _: () = assert!(SHARED_ALLOC_ALIGN == SHARED_HEADER_SIZE);
+// What code may claim about an address is what the headers and the shared
+// allocator hand back; a tier aligned less would make every such claim a fault.
+const _: () = assert!(SHARED_ALLOC_ALIGN == ALLOCATION_ALIGN as usize);
+const _: () = assert!(ARRAY_HEADER_SIZE.is_multiple_of(ALLOCATION_ALIGN as u64));
 
 // A `string`'s header is its length slot and nothing else, so the offset, the
 // width and the header size are one number written three ways.

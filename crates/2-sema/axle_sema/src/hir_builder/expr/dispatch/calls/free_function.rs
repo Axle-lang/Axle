@@ -213,7 +213,7 @@ fn resolve_identifier_target(
 ) -> IdentTarget {
     // `__`-prefixed names are stdlib-internal; user code reaches them
     // through their method-form receiver.
-    if !ctx.is_stdlib_module && name.starts_with(naming::INTERNAL_PREFIX) {
+    if !ctx.opts.is_stdlib_module && name.starts_with(naming::INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(
             name,
             callee_span,

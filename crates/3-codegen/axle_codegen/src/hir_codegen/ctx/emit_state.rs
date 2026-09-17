@@ -263,8 +263,10 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// `EmitState` is `'ctx`-only, so it cannot hold an `&'hir HirBlock`.
     /// Consulted by every abrupt exit (`return` / `break` / `continue`
     /// / `throw` out of a catch body) via `emit_finallies_above_depth`
-    /// so the `finally` runs on that path; the normal-completion and
-    /// rethrow paths run it through the `TryCatchLayout` blocks instead.
+    /// so the `finally` runs on that path. The frame is pushed and popped by
+    /// `exceptions::finally::ActiveFinally`, which pops it before the
+    /// normal-completion and rethrow paths lower the body — those two own a
+    /// continuation of their own and never read this stack.
     pub(crate) finally_stack: Vec<axle_hir::HirBlock>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,

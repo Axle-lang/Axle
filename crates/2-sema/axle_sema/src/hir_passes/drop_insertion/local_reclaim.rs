@@ -33,13 +33,29 @@
 //! Under 1–3 the local is the sole reference to every value it holds; the
 //! reclaim releases each superseded buffer and scope-exit releases the
 //! final one, a disjoint set.
+//!
+//! ## The reclaim runs *before* the store it guards
+//!
+//! That order is what makes condition 3 load-bearing rather than merely tidy.
+//! `handle_stmt` prepends the release ahead of the `s = V` it guards, so
+//! everything `V` reads is read *after* the old value of `s` is gone. A `V`
+//! that could reach that value — `s` itself, a projection of it, a call handed
+//! `s` — would be reading freed storage: a use-after-free, not a leak.
+//! Condition 3 admits only a fresh allocation or a hand-over call, neither of
+//! which can reach what `s` held, and that is the whole of the argument.
+//!
+//! The same ordering and the same answer hold one layer up, where
+//! `hir_builder::stdlib_class::instantiate::element_reclaim::movable_source`
+//! admits a **bare parameter** and nothing else as the source of a reclaimed
+//! element store. Widening either predicate to a shape that can reach the
+//! storage being released converts a leak into a use-after-free.
 
 use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt,
-    HirStmtKind, HirType, LocalId, TypeId,
+    HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue, HirNodeId, HirStmt, HirStmtKind,
+    LocalId, TypeId,
 };
 
 use axle_hir_facts::ownership::reclaim::{
@@ -48,91 +64,37 @@ use axle_hir_facts::ownership::reclaim::{
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::local_flow;
+use super::own_params::RetargetedParam;
+use super::reclaimable_ty::is_reclaimable_local_ty;
 use super::returns_fresh::ReturnedStorage;
-
-/// `true` for a local type whose teardown frees a single-owner allocation
-/// outright — the shapes `mk_dec_stmt` releases with `DropArray` /
-/// `FreeArray` / `DropOwnedObject` / `StackDtor`. Refcounted, weak and
-/// owning-enum locals are excluded: their discipline is balance, not release.
-///
-/// **Exhaustive.** A variant swept into a `_` answers "not reclaimable", which
-/// is a leak of every value the local supersedes and reads at the one call
-/// site exactly like a variant somebody decided was not reclaimable. A new
-/// `HirType` breaks this match instead.
-///
-/// `value_dtors` names the value types that carry a teardown — a struct with
-/// owning fields. A struct local **is** its storage, so a re-assignment
-/// overwrites the fields in place and whatever they held has no name left;
-/// the reclaim releases it before the store, and scope exit releases the
-/// final value.
-fn is_reclaimable_local_ty(ty: &HirType, value_dtors: &HashSet<TypeId>) -> bool {
-    match ty {
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            ..
-        }
-        | HirType::HeapOwned(_) => true,
-        HirType::User(tid) => value_dtors.contains(tid),
-
-        // A static array is inline in the frame; `Borrow`, `Ptr`, `ArenaRef`
-        // and a `Vec` lane name storage somebody else releases. A `string`
-        // has its own ownership question (`returns_owned_string`), and
-        // `HeapShared` / `HeapWeak` are balanced rather than released once.
-        HirType::Array {
-            size: ArraySize::Static(_),
-            ..
-        }
-        | HirType::Borrow(_)
-        | HirType::Ptr(_)
-        | HirType::ArenaRef(..)
-        | HirType::Vec { .. }
-        | HirType::String
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_) => false,
-
-        // Nothing below holds an allocation this local releases outright.
-        HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Nullable(_)
-        | HirType::Range(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => false,
-    }
-}
 
 /// Run the per-local scan over `f`'s body (empty when nothing is
 /// reclaimable-typed), returning the reclaimable-typed local ids and the
 /// gathered facts.
+///
+/// `retargeted` are the entry bindings of written `own` parameters — locals
+/// `f.locals` does not list yet, whose initialiser is the parameter itself. The
+/// transfer is what a fresh allocation is to any other local: the binding is
+/// the only name of what it holds.
 fn run_scan<'a>(
     f: &HirFunction,
     facts: &'a OwnershipFacts,
     returns_owned_fresh: &'a [ReturnedStorage],
     value_dtors: &HashSet<TypeId>,
+    retargeted: &[RetargetedParam],
 ) -> (HashSet<u32>, Scan<'a>) {
     let reclaimable: HashSet<u32> = f
         .locals
         .iter()
-        .filter(|l| is_reclaimable_local_ty(&l.ty, value_dtors))
-        .map(|l| l.id.0)
+        .map(|l| (l.id, &l.ty))
+        .chain(retargeted.iter().map(|r| (r.binding, &r.ty)))
+        .filter(|(_, ty)| is_reclaimable_local_ty(ty, value_dtors))
+        .map(|(id, _)| id.0)
         .collect();
     let mut scan = Scan {
         facts,
         returns_owned_fresh,
+        transferred: retargeted.iter().map(|r| r.binding.0).collect(),
         reassigned: HashSet::new(),
         self_reading_def: HashSet::new(),
         fresh_init: HashSet::new(),
@@ -158,8 +120,35 @@ pub(super) fn eligible_reassigned_locals(
     moved_out: &HashSet<LocalId>,
     value_dtors: &HashSet<TypeId>,
 ) -> HashSet<LocalId> {
-    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
-    reclaimable
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors, &[]);
+    floor_of(&reclaimable, &scan, moved_out)
+}
+
+/// The same floor over the entry bindings of written `own` parameters, asked
+/// once those bindings are in the body.
+pub(super) fn eligible_retargeted_params(
+    f: &HirFunction,
+    facts: &OwnershipFacts,
+    returns_owned_fresh: &[ReturnedStorage],
+    moved_out: &HashSet<LocalId>,
+    value_dtors: &HashSet<TypeId>,
+    retargeted: &[RetargetedParam],
+) -> HashSet<LocalId> {
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors, retargeted);
+    let bindings: HashSet<u32> = reclaimable
+        .intersection(&scan.transferred)
+        .copied()
+        .collect();
+    floor_of(&bindings, &scan, moved_out)
+}
+
+/// The locals among `candidates` every store of which is a reclaim site.
+fn floor_of(
+    candidates: &HashSet<u32>,
+    scan: &Scan<'_>,
+    moved_out: &HashSet<LocalId>,
+) -> HashSet<LocalId> {
+    candidates
         .iter()
         .filter(|id| {
             // A local the move collector already gave away — an `own`
@@ -203,7 +192,7 @@ pub(super) fn flow_extra_sites(
     moved_out: &HashSet<LocalId>,
     value_dtors: &HashSet<TypeId>,
 ) -> HashSet<HirNodeId> {
-    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors);
+    let (reclaimable, scan) = run_scan(f, facts, returns_owned_fresh, value_dtors, &[]);
     // `non_fresh_def` is **not** consulted here, and that is the whole
     // difference between this refinement and the floor above it.
     //
@@ -237,6 +226,9 @@ struct Scan<'a> {
     /// Per-`FunctionId` verdict on what a call's result leaves the caller
     /// holding — the same slice the `Call`-init teardown reads.
     returns_owned_fresh: &'a [ReturnedStorage],
+    /// Entry bindings of a solely-owned `own` parameter: their `Param`
+    /// initialiser is the transfer, and counts as the fresh value it is.
+    transferred: HashSet<u32>,
     reassigned: HashSet<u32>,
     /// Locals with a reassignment whose value reads the local itself — the
     /// shape the reclaim's before-the-store free would read after freeing.
@@ -311,10 +303,16 @@ impl HirVisit for Scan<'_> {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
                 if let Some(init) = decl.init.as_ref() {
-                    if is_fresh_owned_alloc(init) || self.owns_result(init) {
-                        self.fresh_init.insert(decl.local.0);
+                    let local = decl.local.0;
+                    // A transferred binding's `Param` initialiser is the fresh
+                    // value, which `note_assigned` would read as a borrow.
+                    let transferred = self.transferred.contains(&local);
+                    if transferred || is_fresh_owned_alloc(init) || self.owns_result(init) {
+                        self.fresh_init.insert(local);
                     }
-                    self.note_assigned(decl.local.0, init);
+                    if !transferred {
+                        self.note_assigned(local, init);
+                    }
                     self.note_escape(init);
                 }
             }
@@ -409,7 +407,7 @@ impl HirVisit for Scan<'_> {
 /// finds its own bytes and every allocation still balances.
 ///
 /// Refused rather than reordered, the same answer
-/// `field_reclaim`'s `Decline::ValueReadsField` gives one place over: moving
+/// `field_store`'s `Decline::ValueReadsField` gives one place over: moving
 /// a free past an expression this pass has not proved side-effect-free
 /// trades a use-after-free for a subtler bug. Refusing leaks the displaced
 /// buffer, which is the direction every other clause here runs in.
@@ -439,7 +437,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
-        HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram,
+        HirCallTarget, HirFunction, HirLocal, HirMallocArray, HirNodeId, HirProgram, HirType,
         HirVariableDecl, MallocRuntimeCheck, ParamId, TypeId,
     };
 
@@ -622,6 +620,7 @@ mod tests {
             HirStmtKind::Throw(axle_hir::HirThrowStmt {
                 value,
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         )

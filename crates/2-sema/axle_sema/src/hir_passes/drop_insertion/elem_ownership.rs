@@ -3,10 +3,10 @@
 //! # Pipeline role
 //!
 //! Entry: a function body as the author wrote it, before [`super`] inserts a
-//! single cleanup, plus the callee facts [`super::rewrite_function`] already
-//! holds. Exit: the set of `LocalId` whose owned-class slots nothing else
-//! holds — the evidence [`axle_hir::ArrayElementCleanup::classify`] requires
-//! before it will name a `DtorThenFree`.
+//! single cleanup, plus the callee facts [`super::driver::rewrite_function`]
+//! already holds. Exit: the set of `LocalId` whose owned-class slots nothing
+//! else holds — the evidence [`axle_hir::ArrayElementCleanup::classify`]
+//! requires before it will name a `DtorThenFree`.
 //!
 //! # Why the evidence has to be earned
 //!
@@ -207,7 +207,7 @@ struct Disqualifier<'a> {
     returns_fresh: &'a [ReturnedStorage],
     /// Locals holding a value this body allocated, that nothing else reads and
     /// that owes no release of its own — [`clean_move_in_locals`], the same
-    /// verdict `field_reclaim` uses to decide whether a store into an owned
+    /// verdict `field_plan` uses to decide whether a store into an owned
     /// field takes over a unique owner.
     clean_temps: HashSet<u32>,
     out: HashSet<u32>,

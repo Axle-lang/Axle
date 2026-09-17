@@ -1,6 +1,6 @@
-//! Unique-owner move predicates shared by the reassignment-reclaim
-//! analyses (the field pass `hir_passes::field_reclaim` and the local
-//! reclaim inside `hir_passes::drop_insertion`).
+//! Unique-owner move predicates shared by the two reassignment-reclaim
+//! analyses inside `hir_passes::drop_insertion` (`field_plan` for fields,
+//! `local_reclaim` for locals).
 //!
 //! Both must answer the same questions to prove that freeing the value a
 //! slot currently holds is safe: is a right-hand side a **unique fresh

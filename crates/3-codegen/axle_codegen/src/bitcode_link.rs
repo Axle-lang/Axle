@@ -107,3 +107,42 @@ impl Compiler {
 pub fn bitcode_bytes_for_file(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.len() & !3]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shape the kernel actually hands over: a whole number of words plus
+    /// the terminator. Exactly the terminator comes off.
+    #[test]
+    fn test_bitcode_bytes_for_file_drops_only_the_terminator() {
+        let stream = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        let mut with_nul = stream.to_vec();
+        with_nul.push(0);
+        assert_eq!(bitcode_bytes_for_file(&with_nul), &stream);
+    }
+
+    /// Idempotent, which is the property that makes a double application
+    /// harmless: run on an already-word-aligned stream it must return every
+    /// byte, or a second call anywhere on the write path would eat a real word.
+    #[test]
+    fn test_bitcode_bytes_for_file_keeps_an_aligned_stream_whole() {
+        let aligned = [9u8; 12];
+        assert_eq!(bitcode_bytes_for_file(&aligned), &aligned);
+        assert_eq!(
+            bitcode_bytes_for_file(bitcode_bytes_for_file(&aligned)),
+            &aligned
+        );
+    }
+
+    /// A blob too short to hold one word answers empty rather than panicking.
+    /// The failure this guards is a build that produced no bitcode at all:
+    /// writing an empty file lets the linker say so, where an index panic
+    /// would report the compiler crashing instead.
+    #[test]
+    fn test_bitcode_bytes_for_file_sub_word_input_is_empty_not_a_panic() {
+        for len in 0..4usize {
+            assert!(bitcode_bytes_for_file(&vec![7u8; len]).is_empty());
+        }
+    }
+}

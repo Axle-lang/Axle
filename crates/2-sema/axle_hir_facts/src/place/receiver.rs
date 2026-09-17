@@ -13,13 +13,13 @@
 //!
 //! # Why it is shared
 //!
-//! Two passes address a field's storage by this key and must not disagree about
-//! what a receiver is. `drop_insertion` matches a field READ parked in a local
-//! (`let b = self.f`) against a later STORE to the same field, so the local and
-//! the container do not both release the storage. `field_reclaim` addresses the
-//! value a STORE displaces. One key, one answer: the day they differed, one
-//! pass would see two places where the other saw one, and the storage would get
-//! two releases or none.
+//! Two questions address a field's storage by this key and must not disagree
+//! about what a receiver is. `drop_insertion` matches a field READ parked in a
+//! local (`let b = self.f`) against a later STORE to the same field, so the
+//! local and the container do not both release the storage; and it addresses
+//! the value that STORE displaces. One key, one answer: the day the two
+//! differed, one would see two places where the other saw one, and the storage
+//! would get two releases or none.
 
 use axle_hir::{HirExpr, HirExprKind, HirLValue};
 

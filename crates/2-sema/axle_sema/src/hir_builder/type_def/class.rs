@@ -93,7 +93,7 @@ pub(in crate::hir_builder) fn class_def(
     // exception is non-generic: a `<…>` clause is rejected outright rather
     // than silently dropped, which would leave the fields lowered above
     // referencing an unresolvable `TypeParam`. Handled before the generic
-    // bounds below so an exception never records a dead `class_param_bounds`
+    // bounds below so an exception never records a dead `GenericsCtx::param_bounds`
     // entry.
     if decl.is_exception {
         if !decl.generic_params.is_empty() {
@@ -129,7 +129,7 @@ pub(in crate::hir_builder) fn class_def(
                     .collect()
             })
             .collect();
-        ctx.class_param_bounds.insert(id, bounds);
+        ctx.generics.param_bounds.insert(id, bounds);
     }
 
     HirTypeDef::Class {

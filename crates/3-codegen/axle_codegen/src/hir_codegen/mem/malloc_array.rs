@@ -245,8 +245,8 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     // Except on null. The walk-back is `old_user - ARRAY_HEADER_SIZE`, and
     // on a null pointer that is `0xffff_ffff_ffff_fff0` — handing *that* to
     // `realloc` is heap corruption, not a no-op. A null buffer is reachable
-    // here: the recogniser accepts a `field_reclaim`-synthesised free of a
-    // field, and such a field is zero-initialised, so the first growth of a
+    // here: the recogniser accepts the free sema synthesises for a field's
+    // displaced value, and such a field is zero-initialised, so the first growth of a
     // never-allocated buffer arrives with `old_user == null`.
     //
     // `realloc(NULL, n)` is defined by the C standard as `malloc(n)`, so the

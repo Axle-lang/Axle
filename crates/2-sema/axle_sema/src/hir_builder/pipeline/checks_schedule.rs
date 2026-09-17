@@ -138,18 +138,6 @@ fn blocking_checks(
             &["param_rc_convention"],
             transforms::refcount_balance::run,
         ),
-        // Mutating transform: reclaim the old value of an owned single-owner
-        // slot before a reassignment overwrites it. After ownership (E0513
-        // single-owner fill established) and refcount_balance (refcounted
-        // slots left untouched); before drop_insertion, whose scope-exit /
-        // destructor frees release the slot's FINAL value — the reclaim
-        // releases each SUPERSEDED value, a disjoint set, so no allocation
-        // is freed twice.
-        transform(
-            "field_reclaim",
-            &["refcount_balance"],
-            transforms::field_reclaim::run,
-        ),
         // Mutating transform: drop insertion — the one transform that also
         // pushes errors, which is why it is the one row spelled out rather than
         // built by a helper: its body reaches the sink.
@@ -163,7 +151,7 @@ fn blocking_checks(
             ..row(
                 "drop_insertion",
                 PassTier::Lower,
-                &["field_reclaim"],
+                &["refcount_balance"],
                 Box::new(FnPass::new(
                     |p: &mut HirProgram, e: &mut Vec<SemanticError>| {
                         transforms::drop_insertion::run(p, e);
@@ -267,7 +255,6 @@ mod tests {
         "own_arg_temps",
         "param_rc_convention",
         "refcount_balance",
-        "field_reclaim",
         "drop_insertion",
         "exception_check",
         "flow",

@@ -8,17 +8,39 @@
 //!   otherwise prefer the call form.
 //!
 //! Used for array-slice copies whose total byte count folds to a
-//! small literal (≤ [`MEMCPY_INLINE_MAX_BYTES`]). Larger constant
-//! sizes stay on the regular `build_memcpy` path so LLVM keeps the
-//! choice between inline and libc call based on its own heuristic.
+//! small literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).
+//! Larger constant sizes stay on the regular `build_memcpy` path so LLVM keeps
+//! the choice between inline and libc call based on its own heuristic.
+//!
+//! # Entry invariants, and which of them anybody holds
+//!
+//! `@llvm.memcpy.inline` carries two preconditions, and they are discharged
+//! very differently:
+//!
+//! * **The byte count fits the ceiling.** Held by sema:
+//!   `hir_passes::array_idioms::recognise::pick_bulk_mode` answers
+//!   `ArrayBulkMode::RuntimeIntrinsic` for any total past
+//!   `MEMCPY_INLINE_MAX_BYTES`, so an `Inline { bytes }` stamp is the ceiling
+//!   already checked. Nothing re-checks it here (CONV-001).
+//! * **The two regions do not overlap.** Held by nobody, in the sense the
+//!   intrinsic means it. Overlap is LLVM UB on this intrinsic and on plain
+//!   `@llvm.memcpy` alike, and the only screen is `loops::idiom`'s
+//!   `is_same_buffer`, which compares the two resolved base pointers by **SSA
+//!   identity** — so two locals bound to one buffer read as distinct and the
+//!   copy is emitted. What keeps that from being a live miscompile is a
+//!   property of the caller rather than of this door: both sides are addressed
+//!   from the *same* range, so the two regions are either disjoint or exactly
+//!   equal, and a `memcpy` of a region onto itself lowers to a load and a store
+//!   of the bytes it already holds. A caller that ever offsets one side
+//!   independently would create the partial overlap this argument does not
+//!   cover.
 
 use axle_common::IntBits;
 
 use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Context, Function, Pointer};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_kernel::module::{self, Module};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;
@@ -56,9 +78,10 @@ fn intr_memcpy_inline<'ctx>(
 }
 
 /// Emit `call void @llvm.memcpy.inline(ptr align A %dst, ptr align A
-/// %src, i64 N, i1 false)` at the builder's current position. The
-/// caller has already verified `len <= MEMCPY_INLINE_MAX_BYTES` and
-/// that the dst / src buffers do not overlap.
+/// %src, i64 N, i1 false)` at the builder's current position.
+///
+/// Both preconditions — the byte ceiling and non-overlap — are the caller's,
+/// and the module header says who actually holds each and how far.
 pub(in crate::hir_codegen) fn emit_memcpy_inline<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     dst: Pointer<'ctx>,

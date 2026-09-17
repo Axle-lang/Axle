@@ -44,7 +44,7 @@ pub mod labels;
 mod post_link;
 pub mod target;
 mod timings;
-pub mod units;
+pub(crate) mod units;
 
 /// The two kernel names a driver needs without depending on the kernel
 /// itself: [`Reloc`] to name the relocation model for

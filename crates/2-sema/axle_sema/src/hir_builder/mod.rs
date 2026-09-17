@@ -7,6 +7,7 @@
 //! [`stmt`]; the phase orchestration lives in [`pipeline`] and
 //! [`passes`].
 
+pub(crate) mod annotation;
 pub mod bounds;
 pub mod ctx;
 pub mod declaration_visitor;
@@ -39,7 +40,7 @@ use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{CrateId, HirProgram};
-pub(crate) use ctx::LowerCtx;
+pub(crate) use ctx::{LowerCtx, LoweringOptions};
 
 use crate::{SemanticError, Transform};
 use pipeline::{CrateFront, SemaPipeline};
@@ -283,23 +284,16 @@ impl<'a> AnalyzeOptions<'a> {
 }
 
 /// Build a [`LowerCtx`] configured from `opts`. Single point where the
-/// six configuration fields are copied onto the context, so the
-/// single-crate and workspace entry points cannot drift (a missing
-/// field copy on one path was the historical failure mode — every
-/// `AnalyzeOptions` knob is wired here once).
+/// caller's knobs cross onto the context, so the single-crate and workspace
+/// entry points cannot drift: the knobs travel as one [`LoweringOptions`],
+/// which arrives whole or fails to compile. `stdlib_meta` is not one of them —
+/// it is a table, and it decides which constructor runs.
 fn ctx_from_opts(opts: &AnalyzeOptions<'_>) -> LowerCtx {
     let mut ctx = match opts.stdlib_meta {
         Some(m) => LowerCtx::with_stdlib_metadata(m.clone()),
         None => LowerCtx::new(),
     };
-    ctx.is_stdlib_module = opts.is_stdlib_module;
-    ctx.module_path = opts.module_path.map(str::to_string);
-    ctx.inline_trivial = opts.inline_trivial;
-    ctx.disabled_transforms = opts.disabled_transforms.to_vec();
-    ctx.run_optional_passes = opts.run_optional_passes;
-    ctx.simd_capabilities = opts.simd_capabilities;
-    ctx.target_facts = opts.target_facts();
-    ctx.require_main = opts.require_main;
+    ctx.opts = LoweringOptions::from_analyze(opts);
     ctx
 }
 

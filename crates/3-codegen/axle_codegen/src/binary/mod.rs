@@ -11,11 +11,11 @@
 //!   targets and drives lld through `cc -fuse-ld=lld` for Unix
 //!   targets, including the `ld.lld` alias dance for distros that
 //!   ship only versioned binaries.
-//! - [`lib_lookup`] — locate the precompiled Axle staticlibs
-//!   (`libaxle_stdlib.a` / `libaxle_runtime.a` / `libaxle_tls.a`)
-//!   using a relocatable
-//!   search that supports both dev (`target/{profile}/`) and FHS
-//!   (`<prefix>/lib/axle/`) layouts.
+//! - [`lib_lookup`] — locate the precompiled Axle staticlibs using a
+//!   relocatable search that supports both dev (`target/{profile}/`) and
+//!   FHS (`<prefix>/lib/axle/`) layouts. Which archives make up the set is
+//!   that module's `ARCHIVES` table and is not restated here — a link line
+//!   that carries a subset of it compiles nothing.
 
 mod lib_lookup;
 mod linker;

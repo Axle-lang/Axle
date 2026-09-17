@@ -7,18 +7,23 @@
 //!   vector store) — no libc `memset` call is emitted, even if the
 //!   inliner's cost model would otherwise prefer the call form.
 //!
-//! Used for byte-replicable array fills whose total byte count folds to
-//! a small literal (≤ [`crate::MEMCPY_INLINE_MAX_BYTES`]). Larger
-//! constant sizes stay on the regular `build_memset` path so LLVM keeps
+//! Used for byte-replicable array fills whose total byte count folds to a small
+//! literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).
+//! Larger constant sizes stay on the regular `build_memset` path so LLVM keeps
 //! the choice between inline and libc call based on its own heuristic.
+//!
+//! Entry: a destination pointer, a byte pattern, and a constant length the
+//! caller has already held under the ceiling
+//! (`aggregates::array::fill`). Unlike its memcpy twin there is one region
+//! here, so no overlap obligation exists. Exit: the stores are emitted at the
+//! builder's current position and no block boundary is crossed.
 
 use axle_common::IntBits;
 
 use axle_codegen_kernel::annotate;
 use axle_codegen_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_kernel::ir::{Context, Function, Int, Pointer};
-use axle_codegen_kernel::module;
-use axle_codegen_kernel::module::Module;
+use axle_codegen_kernel::module::{self, Module};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::ProgramCodegen;

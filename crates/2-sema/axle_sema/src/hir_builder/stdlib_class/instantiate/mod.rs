@@ -1,6 +1,6 @@
 //! Generic-class instantiation: `ArrayList<i32>` → fresh
 //! substituted `HirTypeDef::Class`, cached on
-//! `LowerCtx::generic_instances` keyed by `(template_id, concrete-arg
+//! `GenericsCtx::instances` keyed by `(template_id, concrete-arg
 //! identity)` — **full monomorphisation**: `ArrayList<File>` and
 //! `ArrayList<Socket>` are two distinct instances, each with its own
 //! exact `type_args`.
@@ -21,7 +21,7 @@
 //!
 //! ## Instances are per concrete type; the FFI dimension is per shim
 //!
-//! Cache identity keys on the concrete arguments ([`instantiation_key`]),
+//! Cache identity keys on the concrete arguments ([`InstantiationKey`]),
 //! so `ArrayList<File>` ≠ `ArrayList<Socket>` and each keeps its real
 //! `type_args` (the frozen-return hole closes). FFI mangling still
 //! collapses each arg to its mono dimension ([`mono_dimension_in`]) — both
@@ -45,6 +45,7 @@ mod method_clone;
 mod mint;
 mod queries;
 mod respecialise;
+mod slot_ownership;
 mod subst;
 mod table_rebuild;
 mod when_materialise;
@@ -66,29 +67,8 @@ use axle_hir::{HirField, HirType, HirTypeDef, TypeId};
 
 use super::synthesize;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{InstantiationKey, LowerCtx};
 
-/// Identity key for a concrete type-argument list — keys the
-/// instantiation cache.
-///
-/// `HirType` is `PartialEq` but deliberately not `Eq`/`Hash` (it carries
-/// `Vec<HirType>` payloads with embedded floats), so a `Vec<HirType>`
-/// cannot key a `HashMap` directly; its derived `Debug` is the canonical
-/// structural rendering used as the key instead. `Debug` prints the
-/// interned `TypeId`, so `ArrayList<File>` ≠ `ArrayList<Socket>` even
-/// though both share the `i64` FFI dimension. Internal key only, never
-/// user-facing.
-///
-/// The cache correctness depends on `Debug` being **structurally
-/// injective** — distinct argument lists must render distinct strings,
-/// identical lists identical strings. That dependency is locked by
-/// `test_instantiation_key_*` below: a change to the `HirType` `Debug`
-/// derive that broke it (collision → wrong shared `type_args`;
-/// over-distinction → duplicate re-instantiation) fails those tests
-/// rather than silently miscompiling.
-fn instantiation_key(args: &[HirType]) -> String {
-    format!("{args:?}")
-}
 /// Reduce the `HirType` returned by [`try_instantiate`] to the bare
 /// instantiation `TypeId`, so an allocation site can build its own
 /// outer wrapper (`HeapOwned` / `HeapShared` / `ArenaRef`) over the
@@ -127,7 +107,7 @@ pub(in crate::hir_builder) fn try_instantiate(
     generic_args: &[AxleType],
     span: Span,
 ) -> Option<HirType> {
-    // RAII bump of `instantiate_depth`: the decrement runs on every exit
+    // RAII bump of `GenericsCtx::depth`: the decrement runs on every exit
     // path — an early `return`, a `?` short-circuit inside
     // `try_instantiate_inner`, or a panic — so a leak can never persist
     // for the rest of the compilation. The counter lives on `LowerCtx`
@@ -135,7 +115,7 @@ pub(in crate::hir_builder) fn try_instantiate(
     // hit the cap prematurely and reject legitimate later instantiations
     // with a spurious "generic too deep".
     let depth = DepthGuard::enter(ctx);
-    if depth.ctx.instantiate_depth > MAX_INSTANTIATE_DEPTH {
+    if depth.ctx.generics.depth > MAX_INSTANTIATE_DEPTH {
         depth
             .ctx
             .errors
@@ -149,7 +129,7 @@ pub(in crate::hir_builder) fn try_instantiate(
     try_instantiate_inner(depth.ctx, name, generic_args, span)
 }
 
-/// RAII guard that bumps [`LowerCtx::instantiate_depth`] on construction
+/// RAII guard that bumps `GenericsCtx::depth` on construction
 /// and decrements it on `Drop`, so the recursion-depth counter stays
 /// balanced on every exit path of [`try_instantiate`] instead of relying
 /// on a hand-matched decrement before each `return`.
@@ -159,14 +139,14 @@ struct DepthGuard<'a> {
 
 impl<'a> DepthGuard<'a> {
     fn enter(ctx: &'a mut LowerCtx) -> Self {
-        ctx.instantiate_depth += 1;
+        ctx.generics.depth += 1;
         Self { ctx }
     }
 }
 
 impl Drop for DepthGuard<'_> {
     fn drop(&mut self) {
-        self.ctx.instantiate_depth -= 1;
+        self.ctx.generics.depth -= 1;
     }
 }
 
@@ -181,7 +161,7 @@ fn try_instantiate_inner(
     // downstream errors don't cascade past the actionable diagnostic.
     let template_id = ctx.naming.ids.lookup_type(name).or_else(|| {
         if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(name) {
-            if !ctx.stdlib_meta.is_prelude_auto_visible(name) && !ctx.is_stdlib_module {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(name) && !ctx.opts.is_stdlib_module {
                 let module_path = module_path.to_owned();
                 ctx.errors.push(SemanticError::stdlib_type_needs_use(
                     name,
@@ -273,8 +253,8 @@ fn try_instantiate_inner(
     };
 
     // the frozen-return hole — see the module doc).
-    let cache_key = (template_id, instantiation_key(&resolved_args));
-    if let Some(&existing) = ctx.generic_instances.get(&cache_key) {
+    let cache_key = (template_id, InstantiationKey::of(&resolved_args));
+    if let Some(&existing) = ctx.generics.instances.get(&cache_key) {
         return Some(wrap_class_or_handle(ctx, existing));
     }
 
@@ -424,7 +404,7 @@ fn try_instantiate_inner(
     // group is left out, so its call stays an ordinary `E0015`.
     when_materialise::materialise(ctx, &inst);
 
-    ctx.generic_instances.insert(cache_key, instance_id);
+    ctx.generics.instances.insert(cache_key, instance_id);
     // Register the instance under its own pretty name (`Pair<i64, i64>`), so a
     // *nested* occurrence resolves by name. `resolve_type`'s pre-pass rewrites
     // `Pair<i64, i64>[]` into an array of that name once the instance exists;
@@ -455,10 +435,10 @@ mod tests {
         // The cache identity must distinguish `Foo<File>` from `Foo<Socket>`
         // even though both share the `i64` FFI dimension — otherwise the two
         // instances would collide and share one `type_args` (the frozen-return
-        // hole). Locks the `Debug`-injectivity dependency of `instantiation_key`.
+        // hole). Locks the `Debug`-injectivity dependency of `InstantiationKey`.
         let file = [HirType::User(tid(5))];
         let socket = [HirType::User(tid(6))];
-        assert_ne!(instantiation_key(&file), instantiation_key(&socket));
+        assert_ne!(InstantiationKey::of(&file), InstantiationKey::of(&socket));
     }
 
     #[test]
@@ -467,7 +447,7 @@ mod tests {
         // same `Foo<i32>` site would re-instantiate on every reference.
         let a = [HirType::I32, HirType::User(tid(5))];
         let b = [HirType::I32, HirType::User(tid(5))];
-        assert_eq!(instantiation_key(&a), instantiation_key(&b));
+        assert_eq!(InstantiationKey::of(&a), InstantiationKey::of(&b));
     }
 
     #[test]

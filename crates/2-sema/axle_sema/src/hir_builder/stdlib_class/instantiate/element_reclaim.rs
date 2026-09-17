@@ -35,8 +35,10 @@ use std::collections::HashSet;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
     ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
+    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator, ParamId,
 };
+
+use super::slot_ownership::{self, SlotOwnership};
 
 /// How the container takes hold of the element a `self.<arr>[i] = <param>`
 /// store hands it. A named pair rather than a `bool`, so the answer reads at
@@ -141,7 +143,8 @@ impl HirStmtRewrite for ResolveWalker<'_> {
         let HirExprKind::Index(slot) = &place.kind else {
             return;
         };
-        let Some(cleanup) = element_cleanup(&place.ty, &slot.receiver, self.owned_string_fields)
+        let receiver: &HirExpr = &slot.receiver;
+        let Some(cleanup) = slot_ownership::cleanup(&place.ty, receiver, self.owned_string_fields)
         else {
             return;
         };
@@ -198,107 +201,50 @@ impl ResolveWalker<'_> {
     }
 }
 
-/// What the slot owes for an element of type `elem`, `receiver` being the backing
-/// array it sits in.
+/// The parameter a store's incoming element comes from, or `None` when the
+/// source disqualifies the store from the reclaim rewrite entirely.
 ///
-/// The single table: [`ReclaimWalker::store_disposition`] reads it for a
-/// displaced element and [`resolve_slot_releases`] for a retired one, so a clear
-/// releases exactly what a store into the same slot would have.
-#[derive(Clone, PartialEq, Eq)]
-enum SlotOwnership {
-    /// Nothing to release — a POD element, or a `string` sitting in a buffer this
-    /// instance does not own move-in.
-    Unowned,
-    /// The slot holds one count of a shared reference.
-    CoOwned(ArrayElementCleanup),
-    /// A single owner was moved into the slot, with the release it owes — `None`
-    /// for a plain class, which has no destructor, so a `free` here would be
-    /// unmatched by any construction.
-    Moved(Option<ArrayElementCleanup>),
+/// **This predicate is the whole safety argument of the rewrite. Widening it
+/// is a use-after-free.** Two independent reasons hold it where it is:
+///
+/// * *Nothing the source reads may be freed first.* The `ReclaimSlot`
+///   [`ReclaimWalker`] inserts runs **before** the store and releases whatever
+///   `receiver[idx]` currently holds. A source that could reach that same slot
+///   — another index read, a field read, the return of a call — would be
+///   released before the store got to read it, and the store would then write
+///   a pointer into freed memory. A bare parameter cannot: it is a value the
+///   function was handed at entry, and evaluating it goes nowhere near the
+///   container.
+/// * *The move has to be attestable.* [`Acquire::Move`] records the
+///   consumption as `container_move` on a `HirParameter`. A source that is not
+///   a parameter has no slot for that stamp, so the move would happen and
+///   never be attested — and the caller would go on to release a value the
+///   container now owns.
+///
+/// Returning the parameter rather than a `bool` is deliberate: the caller
+/// cannot obtain a "yes" without the evidence that made it one, so the two
+/// cannot drift apart (CONV-015).
+///
+/// `axle_codegen`'s `hir_codegen::mem::reclaim_slot` lowers the node this pass
+/// stamps and has no way to re-check any of the above — it transcribes the
+/// disposition sema decided (CONV-001). The guarantee lives here alone.
+fn movable_source(value: &HirExpr) -> Option<ParamId> {
+    let HirExprKind::Param(pid) = value.kind else {
+        return None;
+    };
+    Some(pid)
 }
 
-/// Classify `elem`. Exhaustive on purpose (CONV-003): this is where a type's
-/// ownership is decided, so a new `HirType` that owns something must fail to
-/// compile here rather than fall through to "releases nothing" — a wildcard would
-/// turn a new owning type into a silent leak.
-fn slot_ownership(
-    elem: &HirType,
-    receiver: &HirExpr,
-    owned_string_fields: &HashSet<u32>,
-) -> SlotOwnership {
-    match elem {
-        HirType::HeapShared(_) => SlotOwnership::CoOwned(ArrayElementCleanup::RefcountDec(
-            elem.peel_class_id(),
-            Default::default(),
-        )),
-        // Bounded to the backing fields stamped at instantiation, so a user's own
-        // `string[]` is never walked as a container's element storage.
-        HirType::String if backs_owned_strings(receiver, owned_string_fields) => {
-            SlotOwnership::Moved(Some(ArrayElementCleanup::FreeString))
-        }
-        // A weak has no `WeakInc`, so the store moves it; the displaced slot is
-        // `WeakDec`'d, never torn down as a strong owner.
-        HirType::HeapWeak(_) => SlotOwnership::Moved(Some(ArrayElementCleanup::WeakDec)),
-        // A heap-owned **class** moves in and its slot runs no destructor, so it
-        // owes no per-slot release. Any other `HeapOwned` payload is not an
-        // element shape a container instantiates, and falls to the group below.
-        HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => {
-            SlotOwnership::Moved(None)
-        }
-        HirType::String
-        | HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::HeapOwned(_)
-        | HirType::ArenaRef(_, _)
-        | HirType::Borrow(_)
-        | HirType::Ptr(_)
-        | HirType::Array { .. }
-        | HirType::Tuple(_)
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Nullable(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::User(_)
-        | HirType::TypeParam(_)
-        | HirType::Error => SlotOwnership::Unowned,
-    }
-}
-
-/// The release `elem` owes when its slot is cleared, or `None` when the slot owns
-/// nothing to release.
-fn element_cleanup(
-    elem: &HirType,
-    receiver: &HirExpr,
-    owned_string_fields: &HashSet<u32>,
-) -> Option<ArrayElementCleanup> {
-    match slot_ownership(elem, receiver, owned_string_fields) {
-        SlotOwnership::Unowned => None,
-        SlotOwnership::CoOwned(cleanup) => Some(cleanup),
-        SlotOwnership::Moved(cleanup) => cleanup,
-    }
-}
-
-/// `true` when `receiver` reads a backing `string[]` field this instance owns
-/// move-in. Bounds the string-teardown blast radius to genuine generic element
-/// backings.
-fn backs_owned_strings(receiver: &HirExpr, owned_string_fields: &HashSet<u32>) -> bool {
-    matches!(
-        &receiver.kind,
-        HirExprKind::Field(f) if owned_string_fields.contains(&f.index)
-    )
+/// What one `self.<arr>[slot] = <param>` store does to the slot it writes.
+struct StoreDisposition {
+    /// The release the displaced element owes, or `None` when it owes none —
+    /// an owned class, which has no destructor to run on the retired slot.
+    cleanup: Option<ArrayElementCleanup>,
+    /// How the container takes hold of the incoming element.
+    acquire: Acquire,
+    /// The parameter the incoming element comes from — the evidence
+    /// [`movable_source`] produced, and where an [`Acquire::Move`] stamp lands.
+    source: ParamId,
 }
 
 struct ReclaimWalker<'a> {
@@ -311,9 +257,10 @@ impl ReclaimWalker<'_> {
     /// The disposition for a `self.<arr>[slot] = <param>` store: the per-slot
     /// cleanup that drops the displaced element, and whether the store
     /// *consumes* its source parameter. `None` when the store is not a move-in
-    /// or co-own of an owned element.
+    /// or co-own of an owned element, and `None` before that when
+    /// [`movable_source`] disqualifies the store outright.
     ///
-    /// The cleanup comes from [`element_cleanup`]; only the acquisition is
+    /// The cleanup comes from [`slot_ownership::cleanup`]; only the acquisition is
     /// decided here, and it follows the element type:
     ///
     /// - `Shared<U>` → [`Acquire::CoOwned`]: `insert_element_incs` already inc'd
@@ -328,30 +275,30 @@ impl ReclaimWalker<'_> {
     /// - `Weak<U>` → [`Acquire::Move`]: a non-owning weak has no `WeakInc`, so
     ///   the store moves it; consumed so the source's scope-exit `WeakDec` does
     ///   not double-dec the reference the slot now owns.
-    fn store_disposition(
-        &self,
-        target: &HirLValue,
-        value: &HirExpr,
-    ) -> Option<(Option<ArrayElementCleanup>, Acquire)> {
+    fn store_disposition(&self, target: &HirLValue, value: &HirExpr) -> Option<StoreDisposition> {
         let HirLValue::Index { receiver, .. } = target else {
             return None;
         };
-        if !matches!(value.kind, HirExprKind::Param(_)) {
-            return None;
-        }
-        match slot_ownership(&value.ty, receiver, self.owned_string_fields) {
-            SlotOwnership::Unowned => None,
+        let source = movable_source(value)?;
+        let ownership = slot_ownership::classify(&value.ty, receiver, self.owned_string_fields);
+        let (cleanup, acquire) = match ownership {
+            SlotOwnership::Unowned => return None,
             // `insert_element_incs` already inc'd the source, so nothing is owed
             // here beyond releasing what the store displaces.
-            SlotOwnership::CoOwned(cleanup) => Some((Some(cleanup), Acquire::CoOwned)),
+            SlotOwnership::CoOwned(cleanup) => (Some(cleanup), Acquire::CoOwned),
             // The container takes the payload it was handed. Sole ownership is
             // the caller's guarantee — `hir_passes::container_acquire` clones the
             // argument whenever its source survives the call — not an assumption
             // made here. The consume stamp is also read by the escape pass
             // (`OwnershipFacts::moves_into_container`) to keep a moved-in
             // `new Class()` heap-resident.
-            SlotOwnership::Moved(cleanup) => Some((cleanup, Acquire::Move)),
-        }
+            SlotOwnership::Moved(cleanup) => (cleanup, Acquire::Move),
+        };
+        Some(StoreDisposition {
+            cleanup,
+            acquire,
+            source,
+        })
     }
 
     /// Build the `ReclaimSlot` reading the same `receiver[idx]` the store
@@ -411,23 +358,19 @@ impl HirStmtRewrite for ReclaimWalker<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(e) = &stmt.kind {
             if let HirExprKind::Assign(a) = &e.kind {
-                if let Some((cleanup, acquire)) = self.store_disposition(&a.target, &a.value) {
+                if let Some(store) = self.store_disposition(&a.target, &a.value) {
                     // A cleanup drops the displaced element before the store; a
                     // move-only disposition (owned-class) carries none. The
                     // acquisition is independent of the reclaim.
-                    if let Some(cleanup) = cleanup {
+                    if let Some(cleanup) = store.cleanup {
                         if let Some(reclaim) =
                             self.mk_reclaim_stmt(&a.target, &a.value.ty, cleanup, stmt.span)
                         {
                             out.push(reclaim);
                         }
                     }
-                    match acquire {
-                        Acquire::Move => {
-                            if let HirExprKind::Param(pid) = a.value.kind {
-                                self.marks.push(pid.0);
-                            }
-                        }
+                    match store.acquire {
+                        Acquire::Move => self.marks.push(store.source.0),
                         Acquire::CoOwned => {}
                     }
                 }

@@ -9,8 +9,8 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Block, Int, Value};
 use axle_codegen_kernel::widths::IntWrapFlags;
 
-use super::metadata;
 use crate::error::CodegenError;
+use crate::hir_codegen::loops::metadata;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 

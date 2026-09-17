@@ -32,7 +32,7 @@
 use inkwell::builder::Builder;
 
 use super::sealed::Wraps;
-use super::{Block, FnBuilder, Instruction, IrError, IrResult};
+use super::{Block, FnBuilder, Insertion, Instruction, IrError, IrResult};
 
 /// An instruction that is not attached to a basic block has no "after" to
 /// position at.
@@ -51,6 +51,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     #[cfg(test)]
     pub(crate) fn position_before(&self, instruction: Instruction<'ctx>) {
         self.builder.position_before(&instruction.llvm());
+        self.note_insertion(Insertion::Interior);
     }
 
     /// Run `f` with a builder positioned immediately **before**
@@ -62,7 +63,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     where
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
-        self.detached(|b| b.position_before(&instruction.llvm()), f)
+        self.detached(
+            Insertion::Interior,
+            |b| b.position_before(&instruction.llvm()),
+            f,
+        )
     }
 
     /// Run `f` with a builder positioned immediately **after**
@@ -89,8 +94,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             .block()
             .ok_or_else(|| IrError::shape(ORPHAN_INSTRUCTION))?;
         match instruction.next() {
-            Some(next) => self.detached(|b| b.position_before(&next.llvm()), f),
-            None => self.detached(|b| b.position_at_end(parent.llvm()), f),
+            Some(next) => {
+                self.detached(Insertion::Interior, |b| b.position_before(&next.llvm()), f)
+            }
+            None => self.detached(Insertion::AtEnd, |b| b.position_at_end(parent.llvm()), f),
         }
     }
 
@@ -109,8 +116,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
         match block.first_instruction() {
-            Some(first) => self.detached(|b| b.position_before(&first.llvm()), f),
-            None => self.detached(|b| b.position_at_end(block.llvm()), f),
+            Some(first) => {
+                self.detached(Insertion::Interior, |b| b.position_before(&first.llvm()), f)
+            }
+            None => self.detached(Insertion::AtEnd, |b| b.position_at_end(block.llvm()), f),
         }
     }
 
@@ -118,13 +127,17 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// context, placed by `place`, handed to `f` as a full [`FnBuilder`], and
     /// dropped at the end of the scope. `self` is only the source of the
     /// context — its insertion point is neither read nor written.
-    fn detached<T, P, F>(&self, place: P, f: F) -> IrResult<T>
+    ///
+    /// `placement` is where `place` lands, not a property of being detached:
+    /// two of these scopes land at a block's end, where a terminator is as much
+    /// in the way as it is on the undetached path.
+    fn detached<T, P, F>(&self, placement: Insertion, place: P, f: F) -> IrResult<T>
     where
         P: for<'b> FnOnce(&'b Builder<'ctx>),
         F: for<'s> FnOnce(FnBuilder<'ctx, 's>) -> IrResult<T>,
     {
         let scratch = self.ctx.create_builder();
         place(&scratch);
-        f(FnBuilder::new(self.ctx, &scratch))
+        f(FnBuilder::placed(self.ctx, &scratch, placement))
     }
 }

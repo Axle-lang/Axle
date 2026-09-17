@@ -94,8 +94,6 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
 │                                 refcount convention        │
 │    ⟂ refcount_balance::run  — RefcountInc on alias         │
-│    ⟂ field_reclaim::run     — reclaim superseded owned     │
-│                               slot before reassignment     │
 │    ⟂ drop_insertion::run    — emit per-scope cleanup       │
 │                               (RefcountDec / Free /        │
 │                               FreeArray / DropArray /      │
@@ -258,15 +256,14 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty table rows — fourteen read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `field_reclaim`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: nineteen table rows — fourteen read-only checks plus five interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The six interleaved transforms sit inside the check block by design :
+The five interleaved transforms sit inside the check block by design :
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
 - `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
-- `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `field_reclaim` / `drop_insertion` (so they see the balanced `RefcountInc` / `RefcountDec` pairs).
-- `field_reclaim` `requires: ["refcount_balance"]`: reclaims the superseded value of an owned single-owner slot before a reassignment overwrites it — after `ownership` (E0513 single-owner fill established) and `refcount_balance` (refcounted slots left untouched), before `drop_insertion` whose scope-exit / destructor frees release each slot's *final* value (a disjoint set from the superseded values, so nothing is freed twice).
-- `drop_insertion` `requires: ["field_reclaim"]`: runs **after** `field_reclaim`, emitting the per-scope cleanup at every exit edge. It is the one transform that also pushes errors.
+- `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
+- `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces on the same per-function ledger — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.
 

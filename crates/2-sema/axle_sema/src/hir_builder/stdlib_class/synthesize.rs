@@ -19,7 +19,7 @@ use super::register::{
 };
 use super::register_methods::register_methods;
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{LowerCtx, ParentBlock};
 use crate::hir_builder::type_def::layout;
 
 /// Synthesise the class named `class_name` if the stdlib metadata
@@ -34,9 +34,9 @@ use crate::hir_builder::type_def::layout;
 /// to the reserved id instead of coming back here. What is not legal is
 /// inheriting a class whose own layout is unfinished — either because the
 /// `extends` chain cycles, or because that class reached this one from one of
-/// its own fields. [`LowerCtx::layout_in_progress`] detects both and
-/// [`LowerCtx::extends_in_progress`] tells them apart, so each is reported for
-/// what it is rather than laying the parent out from a placeholder.
+/// its own fields. [`LowerCtx::parent_layout_block`] detects both and names
+/// which one it is, so each is reported for what it is rather than laying the
+/// parent out from a placeholder.
 pub(in crate::hir_builder) fn synthesize(
     ctx: &mut LowerCtx,
     class_name: &str,
@@ -80,17 +80,17 @@ pub(in crate::hir_builder) fn synthesize(
     } else {
         ctx.naming.sigs.class_type_ids.insert(type_id);
     }
-    ctx.layout_in_progress.insert(class_name.to_string());
-    materialise(
-        ctx,
-        type_id,
-        class_name,
-        module_path,
-        class_export,
-        shape,
-        span,
-    );
-    ctx.layout_in_progress.remove(class_name);
+    ctx.with_layout_in_progress(class_name, |ctx| {
+        materialise(
+            ctx,
+            type_id,
+            class_name,
+            module_path,
+            class_export,
+            shape,
+            span,
+        )
+    });
     Some(type_id)
 }
 
@@ -141,22 +141,23 @@ fn materialise(
     // is the point, because the silent version is a wrong field offset at
     // every access.
     let parent_id = class_export.extends.first().and_then(|parent_name| {
-        if ctx.layout_in_progress.contains(parent_name.as_str()) {
-            let err = match ctx.extends_in_progress.contains(parent_name.as_str()) {
-                true => SemanticError::stdlib_metadata_class_cycle(class_name, span),
-                false => SemanticError::stdlib_metadata_parent_layout_unfinished(
-                    class_name,
-                    parent_name,
-                    span,
-                ),
+        if let Some(block) = ctx.parent_layout_block(parent_name) {
+            let err = match block {
+                ParentBlock::CyclicExtends => {
+                    SemanticError::stdlib_metadata_class_cycle(class_name, span)
+                }
+                ParentBlock::LayoutUnfinished => {
+                    SemanticError::stdlib_metadata_parent_layout_unfinished(
+                        class_name,
+                        parent_name,
+                        span,
+                    )
+                }
             };
             ctx.err(err);
             return None;
         }
-        ctx.extends_in_progress.insert(class_name.to_string());
-        let id = synthesize(ctx, parent_name, span);
-        ctx.extends_in_progress.remove(class_name);
-        id
+        ctx.with_extends_lookup(class_name, |ctx| synthesize(ctx, parent_name, span))
     });
     let parent_layout = parent_id
         .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
@@ -505,6 +506,7 @@ mod tests {
                 generic_body: None,
                 generic_body_refs: None,
                 returns_borrowed_field: false,
+                returns_fresh_alloc: false,
             })
             .collect();
         let class = HirClassExport {

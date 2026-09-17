@@ -72,11 +72,12 @@ const LD_LLD_CANDIDATES: &[&str] = &[
 const LD_LLD_UNVERSIONED: &str = "ld.lld";
 
 /// The per-invocation linker inputs shared by both platform paths: the
-/// object files, the output executable, and the three Axle staticlibs.
+/// object files, the output executable, and every Axle staticlib
+/// (`lib_lookup::ARCHIVES`).
 struct LinkInputs<'a> {
     /// The user objects, in the order the caller produced them. Several when
     /// the program was split across codegen units, one otherwise — and always
-    /// ahead of the three archives below.
+    /// ahead of the archives below.
     objects: &'a [PathBuf],
     output: &'a Path,
     axle_stdlib: &'a str,

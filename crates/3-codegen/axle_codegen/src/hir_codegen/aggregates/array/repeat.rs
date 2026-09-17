@@ -4,6 +4,12 @@
 //! The tier decision (stack / calloc / malloc / huge-alloc) is made in
 //! sema by `axle_sema::hir_analyses::alloc_routing`; codegen matches the
 //! stamped variant and emits the corresponding LLVM IR sequence.
+//!
+//! Entry: an [`ArrayRepeatPlan`] — every stamp the node carries, already read
+//! out of its boolean spelling by [`InitialContent::from_uninit_ok`] and
+//! [`BufferLayout::from_headered`], which are the only two places in this
+//! folder that see one. Exit: the buffer pointer as an SSA value, allocated in
+//! the stamped tier and filled (or deliberately not) per the plan.
 
 use axle_hir::{HirAllocStrategy, HirExpr, MallocRuntimeCheck};
 
@@ -17,32 +23,99 @@ use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::{array_storage, mem, read, ProgramCodegen};
 use crate::labels;
 
-/// `T[count]` / `T[count](value)` lowering. Reads the
-/// sema-finalised `strategy` and routes to the matching emitter.
+/// Whether the fresh buffer's initial content is observable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum InitialContent {
+    /// Some read can see it, so the fill is emitted.
+    Filled,
+    /// Sema's `uninit_alloc` pass proved the buffer is overwritten in full
+    /// before any read, so nothing observes what the allocator left: no fill
+    /// is emitted, and the fill `value` is never even lowered. The pass only
+    /// concludes this when `value` is a side-effect-free zero-byte literal,
+    /// which is what makes dropping its evaluation iso-semantic.
+    OverwrittenBeforeRead,
+}
+
+impl InitialContent {
+    /// The reading of sema's `uninit_ok` stamp — the single door where that
+    /// boolean becomes a name, so no lowering below ever holds it as one.
+    pub(in crate::hir_codegen) fn from_uninit_ok(uninit_ok: bool) -> Self {
+        if uninit_ok {
+            InitialContent::OverwrittenBeforeRead
+        } else {
+            InitialContent::Filled
+        }
+    }
+}
+
+/// How the fresh buffer is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum BufferLayout {
+    /// Payload only. The owning `HeapOwned<T>` local is freed at `ptr`.
+    Bare,
+    /// A `[ capacity | length ]` header ahead of the payload, laid out exactly
+    /// as `malloc<T>(n)` does, with the user pointer returned past it — so the
+    /// slot's bounds check (`ptr - 8`) and free (`ptr - 16`) address the real
+    /// allocation. Stamped where the buffer flows into a dynamic `T[]` slot.
+    Headered,
+}
+
+impl BufferLayout {
+    /// The reading of sema's `headered` stamp — the single door where that
+    /// boolean becomes a name.
+    pub(in crate::hir_codegen) fn from_headered(headered: bool) -> Self {
+        if headered {
+            BufferLayout::Headered
+        } else {
+            BufferLayout::Bare
+        }
+    }
+}
+
+/// Every sema stamp a `T[count]` / `T[count](value)` node carries, as one
+/// named group.
 ///
-/// `uninit_ok = true` means sema has proved the fresh buffer is
-/// overwritten in full before any read; the fill is skipped.
-///
-/// `fill_byte` is the sema-stamped byte-replicable fill: `Some(b)` ⇒ a
-/// single `memset` of `b`, `None` ⇒ the open-coded element loop over
-/// `value`. Read off the HIR node rather than re-classified from the
-/// lowered value, so the byte-replicability decision lives once in
-/// `alloc_routing` (CONV-001).
+/// The four answer one question between them — what the fresh buffer is, and
+/// what is written into it — and they travel together through the
+/// orchestrator and its headered twin, which is what makes them a named group
+/// rather than four positionals (CONV-014). Two of them are yes/no facts, and
+/// a `bool` in a positional slot says which answer was given without saying
+/// which question was asked (CONV-015).
+#[derive(Debug, Clone, Copy)]
+pub(in crate::hir_codegen) struct ArrayRepeatPlan {
+    /// The allocation tier `alloc_routing` finalised. Transcribed, never
+    /// re-derived: the tier decides which deallocator the paired free calls,
+    /// so a second opinion here frees a block the allocation did not take
+    /// (CONV-001).
+    pub strategy: HirAllocStrategy,
+    /// The byte-replicable fill: `Some(b)` ⇒ one `memset` of `b`, `None` ⇒ the
+    /// open-coded element loop over `value`. Stamped by `alloc_routing`
+    /// alongside `strategy`, so the byte-replicability decision is taken once
+    /// and read here rather than re-classified from the lowered value.
+    pub fill_byte: Option<u8>,
+    /// Whether the fill is emitted at all.
+    pub content: InitialContent,
+    /// Bare payload, or header-bearing.
+    pub layout: BufferLayout,
+}
+
+/// `T[count]` / `T[count](value)` lowering. Reads the sema-finalised plan and
+/// routes to the matching emitter.
 pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
-    uninit_ok: bool,
-    strategy: HirAllocStrategy,
-    fill_byte: Option<u8>,
-    headered: bool,
+    plan: ArrayRepeatPlan,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // A `headered` store into a dynamic `T[]` slot lays out the
-    // `[capacity|length]` header exactly like `malloc<T>(n)` and returns
-    // the user pointer past it — so the slot's bounds-check (`ptr - 8`)
-    // and free (`ptr - 16`) address the real allocation.
-    if headered {
-        return array_repeat_headered(cg, value, count, uninit_ok, strategy, fill_byte);
+    let ArrayRepeatPlan {
+        strategy,
+        fill_byte,
+        content,
+        layout,
+    } = plan;
+    match layout {
+        BufferLayout::Headered => return array_repeat_headered(cg, value, count, plan),
+        BufferLayout::Bare => {}
     }
     // The element type is `value.ty` — the fill value's type *before*
     // storage widening, which is exactly what sema's `decide_array_repeat`
@@ -51,21 +124,16 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
     let elem = &value.ty;
     let count_v = cg.lower_int(count)?;
 
-    // `uninit_ok` always short-circuits to a raw malloc/huge_alloc: the
-    // user's loop is the real initialiser, no fill needed. The fill
-    // `value` is never lowered nor widened on this path — sema's
-    // `uninit_alloc` pass only flips `uninit_ok` when `value` is a
-    // zero-byte literal (side-effect-free) and the buffer is provably
-    // overwritten in full before any read, so dropping its evaluation is
-    // iso-semantic. The tier is the sema-stamped one (`HugeAlloc` ⇒
-    // huge, otherwise libc).
-    if uninit_ok {
+    // An unobserved initial content short-circuits to a raw malloc/huge_alloc:
+    // the user's loop is the real initialiser. The tier is still the
+    // sema-stamped one (`HugeAlloc` ⇒ huge, otherwise libc).
+    if content == InitialContent::OverwrittenBeforeRead {
         let buffer = malloc_array_buffer(cg, elem, count_v, strategy)?;
         return Ok(buffer.into());
     }
 
-    // Fill value: lowered + widened to storage only on the paths that
-    // actually consume it (every non-`uninit_ok` arm does).
+    // Fill value: lowered + widened to storage only on the paths that actually
+    // consume it (every arm below this point does).
     let v_raw = cg.lower_expr(value)?;
     let v = array_storage::widen_to_storage(cg, v_raw, &value.ty)?;
 
@@ -118,17 +186,23 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
 /// header-bearing buffer through the shared `malloc<T>(n)` path (so the
 /// `[capacity|length]` header and the user-pointer offset are laid out
 /// in one place, CONV-006), then fill it exactly as the plain heap
-/// `ArrayRepeat` would. `strategy` is the sema-stamped libc-heap tier
+/// `ArrayRepeat` would. `plan.strategy` is the sema-stamped libc-heap tier
 /// (`decide_array_repeat` forces `LibcMalloc` for a headered buffer, so
 /// the paired `FreeArray` / `DropArray` releases it via `libc::free`).
 fn array_repeat_headered<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: &HirExpr,
     count: &HirExpr,
-    uninit_ok: bool,
-    strategy: HirAllocStrategy,
-    fill_byte: Option<u8>,
+    plan: ArrayRepeatPlan,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let ArrayRepeatPlan {
+        strategy,
+        fill_byte,
+        content,
+        // This function *is* the `Headered` arm, so the field that routed the
+        // call here has nothing left to decide.
+        layout: _,
+    } = plan;
     let zero_fill = fill_byte == Some(0);
     // `malloc_array` guards a negative count itself; the guard goes when sema
     // proved the count non-negative. Read off the recorded interval, not off the
@@ -140,10 +214,10 @@ fn array_repeat_headered<'ctx, 'hir>(
     } else {
         MallocRuntimeCheck::RequireNonNegative
     };
-    // Zero the payload only when a zero fill is actually wanted: an
-    // `uninit_ok` buffer is fully overwritten by a following loop, so
-    // zeroing would be dead work.
-    let zero_data = zero_fill && !uninit_ok;
+    // Zero the payload only when a zero fill is actually wanted: a buffer a
+    // following loop fully overwrites observes nothing, so zeroing it would be
+    // dead work.
+    let zero_data = zero_fill && content == InitialContent::Filled;
     let buffer = mem::malloc_array(
         cg,
         &value.ty,
@@ -153,9 +227,10 @@ fn array_repeat_headered<'ctx, 'hir>(
         zero_data,
         None,
     )?;
-    // `uninit_ok` skips the fill (loop initialises it); a zero fill was
-    // already handled by `zero_data`. Only a non-zero fill remains.
-    if uninit_ok || zero_fill {
+    // An unobserved initial content skips the fill (the loop initialises it);
+    // a zero fill was already handled by `zero_data`. Only a non-zero fill
+    // remains.
+    if content == InitialContent::OverwrittenBeforeRead || zero_fill {
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
@@ -174,4 +249,35 @@ fn array_repeat_headered<'ctx, 'hir>(
     let fill_byte_v = fill_byte.map(|b| cg.ir().const_byte(b));
     fill_heap_buffer_with(cg, buffer_ptr, &value.ty, count_v, v, fill_byte_v)?;
     Ok(buffer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The one door where sema's `uninit_ok` becomes a name, in both
+    /// directions. `true` is the *permissive* answer — it drops the fill — so
+    /// reading it backwards emits nothing where the buffer is observed, and
+    /// every element of a `T[n](v)` is whatever the allocator left.
+    #[test]
+    fn test_initial_content_reads_the_uninit_ok_stamp_in_both_directions() {
+        assert_eq!(
+            InitialContent::from_uninit_ok(true),
+            InitialContent::OverwrittenBeforeRead
+        );
+        assert_eq!(
+            InitialContent::from_uninit_ok(false),
+            InitialContent::Filled
+        );
+    }
+
+    /// The same for `headered`. `true` lays the `[ capacity | length ]` prefix
+    /// down and returns the user pointer past it, so the slot's bounds check
+    /// (`ptr - 8`) and its free (`ptr - 16`) address the real allocation —
+    /// read backwards, the free is handed an address 16 bytes into a block.
+    #[test]
+    fn test_buffer_layout_reads_the_headered_stamp_in_both_directions() {
+        assert_eq!(BufferLayout::from_headered(true), BufferLayout::Headered);
+        assert_eq!(BufferLayout::from_headered(false), BufferLayout::Bare);
+    }
 }

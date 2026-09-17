@@ -1,0 +1,158 @@
+//! A HIR shape codegen was handed that sema had to have refused.
+//!
+//! The family that names the *node* rather than the construct it lowers: an
+//! `Error` variant that reached the back end, an id outside the table it
+//! indexes, a literal whose stamped `HirType` is not its own kind, a callee
+//! sema did not type by its signature. Every one of them is a break in the
+//! contract that sema decides and codegen transcribes, so every one surfaces
+//! as [`crate::error::CodegenError::Internal`] and none is reachable from a
+//! program the user can write.
+//!
+//! Shapes a sema *gate* should have rejected — where the diagnostic exists and
+//! the program merely slipped past it — live in
+//! [`crate::error::msg::gate_violations`] instead.
+
+use std::fmt::{Debug, Display};
+
+/// Two `HirLocal`s of one function carry the same `LocalId` — a sema-side
+/// write-once violation, the shape a minter seeded from `locals.len()`
+/// produces over a table with holes. Refused in every build profile: the
+/// index would otherwise keep whichever binding came second, and
+/// `current_local` would answer with the wrong `slot_class` or
+/// `static_buf_count` with nothing red.
+pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> String {
+    format!(
+        "duplicate LocalId {id} in `{fn_name}` at positions {first} and {second}: \
+         a sema minter handed one id to two bindings"
+    )
+}
+
+/// `HirCallTarget` variant the codegen doesn't lower yet
+/// (Lambda / Import).
+pub fn call_target_not_implemented(discrim: impl Debug) -> String {
+    format!(
+        "hir_codegen: call target not yet implemented: {:?}",
+        discrim
+    )
+}
+
+/// `StringId` overran the program's interned-string table —
+/// HIR / codegen out-of-sync.
+pub fn string_id_out_of_range(id: impl Display) -> String {
+    format!("string id {} out of range", id)
+}
+
+/// String literal contained a NUL the LLVM `CString` wrapper
+/// can't carry.
+pub fn interior_nul_in_string(err: impl Display) -> String {
+    format!("interior NUL in string literal: {}", err)
+}
+
+/// `IntLiteral` carries a non-integer `HirType`.
+pub fn int_literal_non_integer_type(ty: impl Debug) -> String {
+    format!("IntLiteral with non-integer HirType: {:?}", ty)
+}
+
+/// `FloatLiteral` carries a non-float `HirType`.
+pub fn float_literal_non_float_type(ty: impl Debug) -> String {
+    format!("FloatLiteral with non-float HirType: {:?}", ty)
+}
+
+/// A `CheckedIntNarrowing` cast whose operand or target is not an integer.
+/// Sema builds this kind only from `narrowChecked<T>(x)` after refusing every
+/// non-integer pair with a typed diagnostic, so reaching codegen with one
+/// means that gate was bypassed.
+pub const CHECKED_NARROWING_NON_INTEGER: &str =
+    "CheckedIntNarrowing cast between types that are not both integers";
+
+/// A `CheckedIntNarrowing` whose target holds every value of its source, so
+/// no comparison could fail. Sema refuses that pair (`checked_narrow`'s
+/// lossless rule) before stamping the kind; reaching codegen with one means
+/// the two readings of the same type pair have drifted, and lowering it
+/// would drop the assertion the program asked for.
+pub const CHECKED_NARROWING_CHECKS_NOTHING: &str =
+    "CheckedIntNarrowing cast whose target holds every value of its source — \
+     sema must refuse a check that cannot fail";
+
+pub const HIR_ERROR_REACHED_CODEGEN: &str =
+    "HirExprKind::Error reached codegen — sema should have stopped compilation";
+pub const MATCH_TYPE_REACHED_CODEGEN: &str =
+    "HirExprKind::MatchType reached codegen — sema must resolve every `match type`";
+pub const INDIRECT_CALLEE_NOT_FUNCTION: &str =
+    "HirCallTarget::Indirect callee is not `HirType::Function` — sema must type an \
+     indirect callee by its function signature";
+
+pub const HIR_STMT_ERROR_REACHED_CODEGEN: &str =
+    "HirStmtKind::Error reached codegen — sema should have stopped compilation";
+pub const HIR_TYPE_ERROR_REACHED_CODEGEN: &str =
+    "HirType::Error reached codegen — sema should have stopped compilation";
+pub const EMIT_BODY_FN_INDEX_OUT_OF_RANGE: &str =
+    "internal: function index out of range while emitting a body — the LLVM \
+     function table is declared (and frozen) before body emission, so a missing \
+     entry is an upstream invariant break";
+
+pub const NO_ENCLOSING_FUNCTION: &str = "no enclosing function (builder has no insertion block)";
+pub const SELF_PARAM_MISSING: &str =
+    "super(...) called outside a method/ctor — current_self missing";
+pub const EXIT_CODE_NOT_I32: &str =
+    "main's exit value reached __axle_exit as a non-i32 — sema types main's \
+     effective return as i32";
+
+/// A string literal's bytes are constants by construction and its global is
+/// `{ i64, [N x i8] }`, so both the fold and the payload offset are decided
+/// before a single instruction exists. Either answering `None` means the
+/// literal reached codegen in a shape sema does not produce.
+pub const STRING_LITERAL_NOT_CONSTANT: &str =
+    "a string literal must fold to a constant global with its payload past the length header";
+
+pub const STRING_CONCAT_EMPTY: &str =
+    "StringConcat reached codegen with no parts — sema invariant violated \
+     (HIR `StringConcat` is produced from `a + b` or interpolation, ≥ 2 ops)";
+
+/// `HirExprKind::Global(id)` whose id has no entry in
+/// `HirProgram::globals` — sema registers one per top-level global, so a
+/// miss is an internal invariant break, not a user error.
+pub const GLOBAL_ID_OUT_OF_RANGE: &str =
+    "Global(id) reached codegen with an id outside HirProgram::globals — \
+     sema preregister_ids must push one HirGlobal per top-level constant";
+
+// The lvalue side of the same contract: sema decides what a place *is*, and
+// these three fire when the decision it recorded and the value codegen
+// lowered are not the same thing.
+pub const SELF_OUTSIDE_METHOD: &str =
+    "`self` used outside a method (no self parameter in current function)";
+pub const HIR_LVALUE_ERROR_REACHED_CODEGEN: &str =
+    "HirLValue::Error reached codegen — sema should have stopped compilation";
+pub const DEREF_LVALUE_OPERAND_NOT_POINTER: &str =
+    "HirLValue::Deref operand lowered to a non-pointer LLVM value — \
+     sema's deref_non_pointer gate should have rejected `*<non-pointer> = …`";
+
+/// SIMD vector type whose element type is not a numeric scalar.
+pub fn vec_non_scalar_elem(elem: impl Debug) -> String {
+    format!(
+        "HirType::Vec elem must be a numeric scalar (i8..i64 / f32 / f64), got {:?}",
+        elem
+    )
+}
+
+/// An IR-assembly structural violation surfaced by `axle_codegen_kernel`
+/// (`IrError::Shape`) — the kernel refused to assemble IR because a
+/// contract the lowerer relies on was broken (e.g. a diamond branch
+/// produced a value with no live exit block). `what` names the specific
+/// violation; the fixed suffix marks it a sema↔codegen contract breach.
+pub fn ir_shape_violation(what: &str) -> String {
+    format!("IR-assembly invariant violated: {what} — sema↔codegen contract breach")
+}
+
+/// [`ir_shape_violation`] plus the datum only the kernel held at the refusal
+/// — *which* symbol drifted, *which* slot exceeded the arity, *which*
+/// predecessor carried the conflicting φ value. The invariant stays the
+/// stable, greppable part of the wording; `detail` is appended in
+/// parentheses so the message reads the same with or without it.
+pub fn ir_shape_violation_detailed(what: &str, detail: &str) -> String {
+    format!("IR-assembly invariant violated: {what} ({detail}) — sema↔codegen contract breach")
+}
+
+// SIMD intrinsic emission diagnostics live in `error::msg::builtin`
+// alongside the rest of the `VECTOR_BUILTIN_*` family — see
+// `VECTOR_BUILTIN_FMA_INTEGER_LEAKED_PAST_SEMA` etc.

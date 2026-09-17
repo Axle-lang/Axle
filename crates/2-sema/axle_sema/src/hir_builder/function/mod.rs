@@ -50,6 +50,7 @@ use axle_hir::{naming, HirFunction, HirType, TypeId};
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
 use crate::error::SemanticError;
+use crate::hir_builder::annotation::LINK_NAME;
 
 /// Outcome of scanning a declaration's attributes for a
 /// `@link_name(...)` annotation.
@@ -75,7 +76,7 @@ pub(crate) enum LinkName {
 /// `__axle_stdlib_*` mangling.
 pub(crate) fn extract_link_name(annotations: &[Annotation]) -> LinkName {
     for a in annotations {
-        if a.name != "link_name" {
+        if a.name != LINK_NAME {
             continue;
         }
         let Some(AnnotationArg::Positional(expr)) = a.args.first() else {
@@ -554,7 +555,7 @@ mod tests {
 
     fn link_name_ann(arg: Option<AnnotationArg>) -> Annotation {
         Annotation {
-            name: "link_name".into(),
+            name: LINK_NAME.into(),
             args: arg.into_iter().collect(),
             span: sp(),
         }

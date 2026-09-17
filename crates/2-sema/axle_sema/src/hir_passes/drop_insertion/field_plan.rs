@@ -1,9 +1,9 @@
-//! Whole-program eligibility for owned-field reassignment reclaim.
+//! Whole-program eligibility for releasing the value a field store displaces.
 //!
-//! A field `(origin class, flattened index)` is reclaim-eligible when the
-//! analysis proves — conservatively, dropping to "not eligible" (leak) on
-//! any doubt — that freeing the *old* value at every `receiver.field = V`
-//! store can neither double-free nor dangle:
+//! A field `(origin class, flattened index)` is eligible when the analysis
+//! proves — conservatively, dropping to "not eligible" (leak) on any doubt —
+//! that freeing the *old* value at every `receiver.field = V` store can neither
+//! double-free nor dangle:
 //!
 //! 1. its type is a single-owner owned heap slot whose release is a
 //!    `FreeArray`, a `DropObject` or a `FreeString` (refcounted
@@ -22,8 +22,22 @@
 //!    still owns.
 //!
 //! Under 1–4 the field is the sole reference to every value it holds, so
-//! the reclaim (run before `drop_insertion`, which frees the *final* value)
-//! releases a disjoint, uniquely-owned allocation.
+//! `field_store` releases each displaced value and the container's destructor
+//! the final one: disjoint, uniquely-owned allocations.
+//!
+//! ## The release runs *before* the store it guards
+//!
+//! `field_store` splices it ahead of the `receiver.field = V` it guards, so
+//! everything `V` reads is read *after* the displaced value is gone.
+//! Condition 3 is what makes that safe rather than merely tidy: a field whose
+//! value is never aliased out cannot be reached by `V`, so `V` cannot be
+//! reading the storage the release just freed. Widening 3 to admit a store
+//! whose value reaches the field turns a leak into a use-after-free — the same
+//! edge `hir_builder::stdlib_class::instantiate::element_reclaim::movable_source`
+//! holds for a slot store, by admitting a bare parameter and nothing else.
+//!
+//! Built once per program, before any body is rewritten: whether a field is
+//! single-owner is asked of the stores the author wrote.
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,48 +54,42 @@ use axle_hir_facts::ownership::reclaim::{
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
+use super::returns_fresh::ReturnedStorage;
 use crate::hir_builder::synth_dtor::field_cleanup::{owned_field_cleanup, FieldCleanup};
 use crate::hir_builder::synth_dtor::owned_string_fields::owned_string_fields;
-use crate::hir_passes::drop_insertion::returns_fresh::{self, ReturnedStorage};
 
-/// The per-field cleanup shape a reclaim reuses (the same the destructor
-/// emits), addressed at the store's own receiver at emission time.
-pub(super) struct FieldReclaim {
+/// The release a displaced value of an eligible field gets — the cleanup the
+/// destructor emits for the same field, addressed at the store's own receiver.
+pub(super) struct FieldRelease {
     pub(super) ty: HirType,
     pub(super) cleanup: FieldCleanup,
 }
 
-/// The set of reclaim-eligible fields, keyed by `(origin class, flattened
-/// field index)` — the `HirLValue::Field` / `HirFieldExpr` coordinates.
+/// The eligible fields, keyed by `(origin class, flattened field index)` — the
+/// `HirLValue::Field` / `HirFieldExpr` coordinates.
+#[derive(Default)]
 pub(super) struct FieldPlan {
-    eligible: HashMap<(TypeId, u32), FieldReclaim>,
+    eligible: HashMap<(TypeId, u32), FieldRelease>,
 }
 
 impl FieldPlan {
-    pub(super) fn is_empty(&self) -> bool {
-        self.eligible.is_empty()
-    }
-
-    /// The reclaim shape for a store into `(origin, index)`, or `None` when
-    /// the field is not eligible.
-    pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldReclaim> {
+    /// The release for a store into `(origin, index)`, or `None` when the field
+    /// is not eligible.
+    pub(super) fn lookup(&self, origin: TypeId, index: u32) -> Option<&FieldRelease> {
         self.eligible.get(&(origin, index))
     }
 
-    /// Solve eligibility across the whole program.
-    pub(super) fn build(program: &HirProgram, ownership: &OwnershipFacts) -> Self {
-        // What each callee leaves its caller holding. A store of a call
-        // result is a unique move-in exactly when the callee hands the
-        // result over — the same verdict `drop_insertion` registers the
-        // scope-exit release on, computed here because this transform runs
-        // before it.
-        let returns_owned_fresh = returns_fresh::compute(program, ownership);
-        let dtor_classes = destructor_classes(program);
+    /// Solve eligibility across the whole program, given what each callee
+    /// leaves its caller holding.
+    pub(super) fn build(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        returns_owned_fresh: &[ReturnedStorage],
+    ) -> Self {
+        let dtor_classes = program.destructor_classes();
         // A `string` field's type does not say whether the slot holds an
         // allocation or a literal, so the same whole-program fact the
-        // destructor reads answers it here — nothing else can, and without it
-        // every `string` field fell through `owns_string: false` and no rebind
-        // ever released the buffer it replaced.
+        // destructor reads answers it here — nothing else can.
         let owned_strings = owned_string_fields(program);
         let base_of: HashMap<TypeId, Option<TypeId>> = program
             .types
@@ -101,7 +109,7 @@ impl FieldPlan {
             let clean = clean_move_in_locals(f, ownership);
             let mut d = FieldDisqualifier {
                 ownership,
-                returns_owned_fresh: &returns_owned_fresh,
+                returns_owned_fresh,
                 clean: &clean,
                 disqualified: &mut disqualified,
                 stored: &mut stored,
@@ -110,7 +118,7 @@ impl FieldPlan {
         }
 
         // Finalise: a stored, non-disqualified field of a standalone class
-        // whose type classifies to `FreeArray` / `DropObject`.
+        // whose type classifies to a single-owner free.
         let mut eligible = HashMap::new();
         for key @ (origin, index) in stored {
             if disqualified.contains(&key) {
@@ -121,7 +129,12 @@ impl FieldPlan {
             if !standalone {
                 continue;
             }
-            let Some(ty) = field_type(program, origin, index) else {
+            let Some(ty) = program
+                .type_def(origin)
+                .declared_fields()
+                .get(index as usize)
+                .map(|f| f.ty.clone())
+            else {
                 continue;
             };
             let string_elems = string_elem_ownership(program, origin, index);
@@ -133,14 +146,23 @@ impl FieldPlan {
             if !is_field_single_owner_free(&cleanup) {
                 continue;
             }
-            eligible.insert(key, FieldReclaim { ty, cleanup });
+            eligible.insert(key, FieldRelease { ty, cleanup });
         }
         FieldPlan { eligible }
+    }
+
+    /// A plan admitting exactly `(origin, index)`, for a walker test that
+    /// needs a field the whole-program solve would have proven.
+    #[cfg(test)]
+    pub(super) fn admitting(origin: TypeId, index: u32, release: FieldRelease) -> Self {
+        FieldPlan {
+            eligible: HashMap::from([((origin, index), release)]),
+        }
     }
 }
 
 /// `true` for the field cleanup shapes whose release frees a single-owner
-/// allocation outright — the ones safe to run on a superseded value. A
+/// allocation outright — the ones safe to run on a displaced value. A
 /// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
 /// should decrement, but that coordination is left to `refcount_balance`.
 ///
@@ -149,38 +171,13 @@ impl FieldPlan {
 /// set, which admits a field solely when **every** store into it program-wide
 /// writes a fresh producer or a sole-use temp holding one. `NestedValue` is
 /// excluded on the opposite ground — it frees nothing, it runs a teardown over
-/// storage laid out inside the object, and that storage is not superseded by a
+/// storage laid out inside the object, and that storage is not displaced by a
 /// store, it is overwritten by it.
 fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
     matches!(
         cleanup,
         FieldCleanup::FreeArray(_) | FieldCleanup::DropObject(_) | FieldCleanup::FreeString
     )
-}
-
-/// Classes that own a destructor after `synth_dtor` — the `has_dtor` set
-/// `owned_field_cleanup` reads to pick per-element / object cleanup. The
-/// shared [`HirProgram::destructor_classes`] derivation.
-fn destructor_classes(program: &HirProgram) -> HashSet<TypeId> {
-    program.destructor_classes()
-}
-
-/// The type of the flattened field `index` on `origin`, if `origin` is an
-/// aggregate with that many fields.
-fn field_type(program: &HirProgram, origin: TypeId, index: u32) -> Option<HirType> {
-    type_fields(program, origin).and_then(|fields| fields.get(index as usize).map(|f| f.ty.clone()))
-}
-
-/// The flattened field list of an aggregate type-def, or `None` for a
-/// non-aggregate.
-fn type_fields(program: &HirProgram, id: TypeId) -> Option<&[axle_hir::HirField]> {
-    use axle_hir::HirTypeDef;
-    match program.type_def(id) {
-        HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. }
-        | HirTypeDef::Struct { fields, .. } => Some(fields),
-        _ => None,
-    }
 }
 
 /// Whether a `string[]` field owns its elements (stamped at instantiation).
@@ -192,14 +189,16 @@ fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> Sl
     }
 }
 
-/// Peel `Cast` wrappers to a bare field access, yielding its `(origin,
-/// index)` key when the expression is a whole-field read.
+/// Peel `Cast` wrappers to a bare field access, yielding its `(origin, index)`
+/// key when the expression is a whole-field read.
 fn field_key(expr: &HirExpr) -> Option<(TypeId, u32)> {
-    match &expr.kind {
-        HirExprKind::Field(fe) | HirExprKind::SafeField(fe) => Some((fe.origin, fe.index)),
-        HirExprKind::Cast(c) => field_key(&c.expr),
-        _ => None,
+    if let HirExprKind::Cast(c) = &expr.kind {
+        return field_key(&c.expr);
     }
+    if let HirExprKind::Field(fe) | HirExprKind::SafeField(fe) = &expr.kind {
+        return Some((fe.origin, fe.index));
+    }
+    None
 }
 
 /// The whole-program disqualifier: records every field that is stored into,
@@ -218,9 +217,8 @@ struct FieldDisqualifier<'a> {
 impl FieldDisqualifier<'_> {
     /// `true` when storing `value` into the field moves in a value nothing
     /// else owns: what `is_safe_move_in` accepts, plus a call whose callee
-    /// hands its result over. Without the second half, a field re-bound from
-    /// a helper that *builds* its value — the shape a parser's buffer field
-    /// takes — leaked every superseded allocation.
+    /// hands its result over — the shape a helper that *builds* a field's
+    /// value takes.
     fn moves_in_unique_owner(&self, value: &HirExpr) -> bool {
         if is_safe_move_in(value, self.clean) {
             return true;
@@ -236,7 +234,7 @@ impl FieldDisqualifier<'_> {
     }
 
     /// A field whose whole value escapes to `expr` (peeling casts) — an
-    /// alias the reclaim must not free out from under.
+    /// alias the release must not free out from under.
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
         if let Some(key) = field_key(expr) {
             self.disqualified.insert(key);
@@ -251,76 +249,65 @@ impl HirVisit for FieldDisqualifier<'_> {
         }
         walk_hir_block(self, block);
     }
+
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        match &stmt.kind {
-            HirStmtKind::Return(Some(e)) => self.disqualify_escaping(e),
-            // `let b = x.f` — b aliases the field's buffer.
-            HirStmtKind::VariableDecl(decl) => {
-                if let Some(init) = decl.init.as_ref() {
-                    self.disqualify_escaping(init);
-                }
+        if let HirStmtKind::Return(Some(e)) = &stmt.kind {
+            self.disqualify_escaping(e);
+        }
+        // `let b = x.f` — b aliases the field's buffer.
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if let Some(init) = decl.init.as_ref() {
+                self.disqualify_escaping(init);
             }
-            _ => {}
         }
         walk_hir_stmt(self, stmt);
     }
+
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            HirExprKind::Assign(a) => {
-                if let HirLValue::Field { origin, index, .. } = &a.target {
-                    let key = (*origin, *index);
-                    self.stored.insert(key);
-                    // A store whose RHS is not a unique fresh owner, or that
-                    // reads the field itself (self-reference — the RHS is a
-                    // field read or opaque call, never a fresh alloc / clean
-                    // local), disqualifies it. The tier is not a concern here:
-                    // the field's `FreeArray` cleanup reads the buffer header
-                    // at runtime and dispatches libc/`munmap` per value, so a
-                    // huge (mmap) reassignment is reclaimed correctly.
-                    if !self.moves_in_unique_owner(&a.value) {
-                        self.disqualified.insert(key);
-                    }
-                }
-                // A field value moved into ANY target is aliased into that
-                // location — regardless of whether the target is a
-                // longer-lived lvalue (`obj.f = self.buf`) or a plain local /
-                // param (`local = self.buf`). The local case aliases the
-                // buffer exactly as the field case does, so the field can no
-                // longer be reclaimed without dangling the alias; gating this
-                // on `Field`/`Index`/`Deref` targets left `local = self.buf`
-                // uncovered (a use-after-free the sibling `drop_insertion`
-                // reclaim already guards). The RHS carries no field read on a
-                // non-aliasing store, so the unconditional call is a no-op
-                // there.
-                self.disqualify_escaping(&a.value);
-            }
-            HirExprKind::Compound(c) => {
-                self.disqualify_escaping(&c.value);
-            }
-            HirExprKind::Call(call) => {
-                for (i, arg) in call.args.iter().enumerate() {
-                    if arg_is_moved(self.ownership, &call.target, i) {
-                        self.disqualify_escaping(arg);
-                    }
+        if let HirExprKind::Assign(a) = &expr.kind {
+            if let HirLValue::Field { origin, index, .. } = &a.target {
+                let key = (*origin, *index);
+                self.stored.insert(key);
+                // A store whose value is not a unique fresh owner, or that
+                // reads the field itself, disqualifies it. The tier is not a
+                // concern: the field's `FreeArray` cleanup reads the buffer
+                // header at runtime and dispatches libc / `munmap` per value.
+                if !self.moves_in_unique_owner(&a.value) {
+                    self.disqualified.insert(key);
                 }
             }
-            HirExprKind::StructInit(init) => {
-                for fld in &init.fields {
-                    self.disqualify_escaping(&fld.value);
+            // A field value moved into ANY target — a longer-lived place or a
+            // plain local — is aliased into that location, so the field can no
+            // longer be released without dangling the alias.
+            self.disqualify_escaping(&a.value);
+        }
+        if let HirExprKind::Compound(c) = &expr.kind {
+            self.disqualify_escaping(&c.value);
+        }
+        if let HirExprKind::Call(call) = &expr.kind {
+            for (i, arg) in call.args.iter().enumerate() {
+                if arg_is_moved(self.ownership, &call.target, i) {
+                    self.disqualify_escaping(arg);
                 }
             }
-            HirExprKind::ArrayInit(elems) => {
-                for el in elems {
-                    self.disqualify_escaping(el);
-                }
+        }
+        if let HirExprKind::StructInit(init) = &expr.kind {
+            for fld in &init.fields {
+                self.disqualify_escaping(&fld.value);
             }
-            HirExprKind::ArrayRepeat { value, .. } => self.disqualify_escaping(value),
-            HirExprKind::EnumCtor { payload, .. } => {
-                for p in payload {
-                    self.disqualify_escaping(p);
-                }
+        }
+        if let HirExprKind::ArrayInit(elems) = &expr.kind {
+            for el in elems {
+                self.disqualify_escaping(el);
             }
-            _ => {}
+        }
+        if let HirExprKind::ArrayRepeat { value, .. } = &expr.kind {
+            self.disqualify_escaping(value);
+        }
+        if let HirExprKind::EnumCtor { payload, .. } = &expr.kind {
+            for p in payload {
+                self.disqualify_escaping(p);
+            }
         }
         // A field value moved into a constructor (`h.f = new C(h.f)`) is
         // retained by the new object — an aliasing position that disqualifies
@@ -345,6 +332,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::hir_passes::drop_insertion::returns_fresh;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -362,8 +350,8 @@ mod tests {
     }
 
     /// A class with a single owned dynamic-array field `data: i32[]` — its
-    /// per-field cleanup is `FreeArray` (single-owner-free), the shape the
-    /// reclaim is allowed to run on a superseded value.
+    /// per-field cleanup is `FreeArray` (single-owner-free), the shape a
+    /// displaced value is allowed to be released with.
     fn array_field_class(p: &mut HirProgram, name: &str, base: Option<TypeId>) -> TypeId {
         p.push_type(HirTypeDef::Class {
             name: name.to_string(),
@@ -388,7 +376,7 @@ mod tests {
         HirExpr::new(node(), sp(), ty, kind)
     }
 
-    /// A fresh, uniquely-owned array allocation — a safe move-in RHS.
+    /// A fresh, uniquely-owned array allocation — a safe move-in value.
     fn fresh_array() -> HirExpr {
         expr(dyn_array_ty(), HirExprKind::ArrayInit(Vec::new()))
     }
@@ -439,7 +427,8 @@ mod tests {
 
     fn solve(p: &HirProgram) -> FieldPlan {
         let ownership = OwnershipFacts::build(p);
-        FieldPlan::build(p, &ownership)
+        let fresh = returns_fresh::compute(p, &ownership);
+        FieldPlan::build(p, &ownership, &fresh)
     }
 
     // ── The eligible baseline ───────────────────────────────────────
@@ -539,7 +528,7 @@ mod tests {
         p.push_function(fn_with_body("grow", vec![store_stmt(class, call)]));
         assert!(
             solve(&p).lookup(class, 0).is_none(),
-            "a store whose RHS is an opaque call is not a unique-owner move-in"
+            "a store whose value is an opaque call is not a unique-owner move-in"
         );
     }
 
@@ -637,8 +626,8 @@ mod tests {
     #[test]
     fn test_field_plan_refcounted_field_not_single_owner_free() {
         // A `Shared<T>` field's cleanup is `RefcountDec`, whose balance
-        // belongs to `refcount_balance`, not the single-owner-free reclaim.
-        // The store RHS is a fresh alloc (a safe move-in), so ONLY the
+        // belongs to `refcount_balance`, not the single-owner release. The
+        // store's value is a fresh alloc (a safe move-in), so ONLY the
         // cleanup-shape gate can reject it.
         let mut p = HirProgram::new();
         let class = p.push_type(HirTypeDef::Class {

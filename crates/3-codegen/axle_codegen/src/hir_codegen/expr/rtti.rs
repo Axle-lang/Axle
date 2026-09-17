@@ -16,10 +16,6 @@
 //! global table — LLVM folds the chain into a switch / icmp+or sequence
 //! under `-O2+`. Two target families share one lowering:
 //!
-//! * **`x is Class`** — the accept set is `{ C ∪ descendants_of(C) }`,
-//!   walked from the codegen `class_bases` index. An empty descendant
-//!   set collapses to a single comparison, mirroring the static
-//!   `User as User` cast classifier.
 //! * **`x is Trait`** — the accept set is the trait's concrete
 //!   implementer closure, read off `program.trait_impl_closure(trait)`
 //!   (stamped by sema's `hir_analyses::trait_impl_closure`; codegen does
@@ -27,12 +23,19 @@
 //!   class is thereby queried at runtime for a *different* trait
 //!   capability (`if (m is Flies)`). An empty closure (no implementer)
 //!   folds to a constant `false`.
+//! * **`x is Class`** — the accept set is `{ C ∪ descendants_of(C) }`, read off
+//!   `axle_hir::ClassFacts::descendants` (stamped by sema's
+//!   `hir_analyses::subclass_closure`, from one inverse-`base` index). Its
+//!   strict spelling is why `C` is put back
+//!   here; an empty list therefore accepts `C` alone, which rejects a subclass
+//!   that should have matched rather than admitting one that should not.
+//!   `HirProgram::subclass_closure` beside it is a different set and cannot
+//!   stand in: sema fills that one for `HirTypeDef::Exception` carriers only.
 //!
 //! Either receiver shape reaches the slot through `rtti_tag`, which owns where
 //! it sits: `tag_slot_ptr` for a class-typed receiver, `header_tag_ptr` for a
 //! trait-typed one.
 
-use axle_common::limits;
 use axle_hir::{HirExpr, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::compare::IntCmp;
@@ -108,52 +111,28 @@ fn tag_pointer<'ctx>(
     }
 }
 
-/// The concrete `TypeId`s a runtime tag must match for `x is against`:
-/// the trait's implementer closure when `against` is a trait
-/// (`program.trait_impl_closure`, sema-stamped), else the class
-/// descendant set walked from `class_bases`.
+/// The concrete `TypeId`s a runtime tag must match for `x is against`.
+///
+/// Both halves are one lookup through the reading surface, of the two sets
+/// sema stamps for exactly this question: the trait's implementer closure, or
+/// the class's descendant set with the target itself put back.
 fn accept_set(cg: &ProgramCodegen, against: TypeId) -> Vec<TypeId> {
     match cg.type_def(against) {
         Some(HirTypeDef::Trait { .. }) => read::class::trait_implementers(cg, against),
-        _ => collect_descendants(cg, against),
+        _ => class_accept_set(cg, against),
     }
 }
 
-/// Static descendant set: every class whose `base` chain reaches
-/// `target` (inclusive of `target` itself). Walked from
-/// `read::class::base`. Linear in the total number of classes
-/// times the average inheritance depth — fine at codegen time.
-fn collect_descendants(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
-    let mut out = vec![target];
-    for id in read::class::all_classes(cg) {
-        if id == target {
-            continue;
-        }
-        if reaches(cg, id, target) {
-            out.push(id);
-        }
-    }
-    // `all_classes` sorts what it collects, because the `class_bases` map it
-    // reads is a `HashMap` whose key order varies run-to-run, and an emitted
-    // `(tag == c1) || …` chain inheriting that order would make the build
-    // differ from itself. So this sort has one job left: place `target` —
-    // pushed first whatever its id — among the descendants collected after
-    // it. The boolean the chain computes is order-independent (`||` is
-    // commutative); the IR is not.
+/// `{ target } ∪ descendants_of(target)`, in ascending `TypeId` order.
+///
+/// The sort places `target` among the descendants rather than ahead of them:
+/// the boolean the emitted `(tag == c1) || …` chain computes is
+/// order-independent, and its IR is not, so a stable order is what keeps a
+/// build from differing from itself.
+fn class_accept_set(cg: &ProgramCodegen, target: TypeId) -> Vec<TypeId> {
+    let mut out = Vec::with_capacity(read::class::descendants(cg, target).len() + 1);
+    out.push(target);
+    out.extend_from_slice(read::class::descendants(cg, target));
     out.sort_unstable();
     out
-}
-
-fn reaches(cg: &ProgramCodegen, start: TypeId, target: TypeId) -> bool {
-    let mut cur = start;
-    let mut depth = 0;
-    while depth < limits::MAX_INHERITANCE_DEPTH {
-        depth += 1;
-        match read::class::base(cg, cur) {
-            Some(base) if base == target => return true,
-            Some(base) => cur = base,
-            None => return false,
-        }
-    }
-    false
 }

@@ -234,7 +234,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // that names it as a `: Trait` supertype pulled in
         // `synthesize_trait`). Re-registering would hit E0003; reuse the
         // existing TypeId, which `lower_declarations::on_trait` overwrites.
-        if ctx.is_stdlib_module && ctx.naming.ids.lookup_type(&t.name).is_some() {
+        if ctx.opts.is_stdlib_module && ctx.naming.ids.lookup_type(&t.name).is_some() {
             return;
         }
         self.register_type_name(ctx, DeclaredKind::Trait, &t.name, span);
@@ -333,7 +333,7 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
             } = import;
             // `__`-prefixed symbols are stdlib-internal — reject any
             // `use` that names one as alias or target.
-            if !ctx.is_stdlib_module
+            if !ctx.opts.is_stdlib_module
                 && (alias.starts_with(naming::INTERNAL_PREFIX)
                     || name.starts_with(naming::INTERNAL_PREFIX))
             {

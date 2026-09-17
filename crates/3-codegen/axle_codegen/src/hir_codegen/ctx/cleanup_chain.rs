@@ -171,10 +171,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit the `finally` body of every try-construct whose frame sits
     /// strictly above `floor`, innermost-first, before an abrupt
     /// control transfer (`return` / `break` / `continue` / `throw` out
-    /// of a catch body) leaves those constructs. The normal-completion
-    /// and rethrow paths run `finally` through the `TryCatchLayout`
-    /// blocks instead — this helper covers only the paths that bypass
-    /// those blocks.
+    /// of a catch body) leaves those constructs. The normal-completion and
+    /// rethrow paths each own a continuation of their own and lower the body
+    /// through `exceptions::finally::RunnableFinally` instead — this helper
+    /// covers only the paths that bypass those two.
     ///
     /// The frames are detached for the duration of the emission (and
     /// re-attached after) so a `return` / `throw` *inside* a `finally`

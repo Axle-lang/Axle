@@ -20,6 +20,32 @@ use axle_codegen_kernel::types::{Packing, Repr, StructRepr};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::{read, ProgramCodegen};
 
+/// The one variant a construction or a match arm names, addressed by the two
+/// numbers it takes to reach.
+///
+/// They are two because they answer different questions — the discriminant is
+/// the value that lands in (or is compared against) the tag word, the index
+/// selects the payload layout the fields are written or read through — and
+/// they are one struct because both are facts about the *same* variant,
+/// consumed by two steps that must not disagree about which. As separate
+/// positionals they are a `u32` and an `i64` with nothing binding them: a
+/// mismatched pair writes one variant's tag and lays its payload out as
+/// another's, and the reading side does the same in mirror, each field landing
+/// at the wrong offset with no diagnostic (CONV-014).
+///
+/// It lives beside [`variant_payload_struct`] for the reason that derivation
+/// does: the write side (`aggregates::enum_ctor`) and the read side
+/// (`expr::match_enum`) must name the variant the same way, so they name it
+/// through one type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) struct VariantSelector {
+    /// Position of the variant in its enum's declaration order — the index
+    /// [`variant_payload_struct`] lays the payload out from.
+    pub index: u32,
+    /// The tag value an instance of this variant carries.
+    pub discriminant: i64,
+}
+
 /// The LLVM struct occupied by the payload fields of the variant at
 /// `variant_index`, plus the per-field LLVM types in declaration order.
 ///

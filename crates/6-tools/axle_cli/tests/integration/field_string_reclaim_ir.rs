@@ -1,7 +1,7 @@
 //! A `string` field's *superseded* value is released, and only where the
 //! program proved it is safe.
 //!
-//! `field_reclaim` frees the old value of an owned field immediately before a
+//! `drop_insertion` frees the old value of an owned field immediately before a
 //! `receiver.field = V` store overwrites it. Every other owning field shape is
 //! settled by its type; a `string` is not — the same type holds a literal, whose
 //! release is a fault on static storage, and a fresh buffer, whose absence of one

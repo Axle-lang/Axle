@@ -20,6 +20,7 @@ use super::leaves::string_literal;
 use super::match_enum::match_enum_variant;
 use super::{mem, slot, ProgramCodegen};
 use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::hir_codegen::aggregates::VariantSelector;
 use crate::hir_codegen::ops::cmp::strings::{string_equals_maybe_null, StringNullability};
 use crate::labels;
 
@@ -88,8 +89,10 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
             cg,
             scrutinee,
             *enum_ty,
-            *variant_index,
-            *discriminant,
+            VariantSelector {
+                index: *variant_index,
+                discriminant: *discriminant,
+            },
             binds,
             bindings,
         ),

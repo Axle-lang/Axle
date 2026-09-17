@@ -7,7 +7,7 @@
 // promotion of EVERY owned child, so both `Wrap`s stay heap and the
 // container keeps its synthesised destructor.
 //
-// This pins the invariant: `field_reclaim` frees the superseded `b` value
+// This pins the invariant: the field-store release frees the superseded `b` value
 // (a real heap pointer) on reassignment, and the container's dtor frees the
 // final `a`/`b` — never a stack pointer, never twice. A regression that let
 // a single field promote while another stayed heap would either double-free

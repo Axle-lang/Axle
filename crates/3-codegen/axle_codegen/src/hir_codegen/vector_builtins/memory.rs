@@ -28,6 +28,16 @@
 //! An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still
 //! reads `align 1` — by the formula, not by a carve-out.
 //!
+//! Both ops write it through `Instruction::set_alignment`, which is the
+//! kernel's *narrowing* door and not its claiming one. The distinction is the
+//! whole point: `attributes::align::claimable_align` caps a claim at
+//! `MAX_CLAIMABLE_ALIGN`, because stating more than an allocator promised
+//! faults. What happens here is the opposite direction — a lane type asks for
+//! more than the address has, and the number written is the element's own,
+//! which is a scalar width and so already under that ceiling. Routing this
+//! through the claim door would cap a number that never reaches the cap and
+//! would read as if the risk here were over-claiming.
+//!
 //! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
 //!
 //! Both ops pass `BoundsCheckPolicy::Elided` to `compute_index_gep`, so

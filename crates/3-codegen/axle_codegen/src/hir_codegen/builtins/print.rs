@@ -34,6 +34,17 @@ pub(super) enum PrintStream {
     Stderr,
 }
 
+/// What follows the last argument — the only difference between the `print`
+/// and `println` halves of each stream's pair.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum LineEnding {
+    /// `print` / `eprint` — the arguments are written and nothing follows.
+    None,
+    /// `println` / `eprintln` — a `\n` follows, folded into the last
+    /// argument's format string when there is an argument to fold it into.
+    Newline,
+}
+
 /// `print(a, b, …)` / `println(a, b, …)` — emit one typed
 /// `axle_printf_*` call per argument (from `axle_runtime.lib`, which
 /// removes the direct `printf` / ucrt.lib dependency). `println`
@@ -43,24 +54,26 @@ pub(super) enum PrintStream {
 pub(super) fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
-    append_newline: bool,
+    line_ending: LineEnding,
     stream: PrintStream,
 ) -> Result<Value<'ctx>, CodegenError> {
     // Fold the trailing newline into the LAST arg's format string
     // when there is one. `println(x)` then lowers to a single
     // `axle_printf_d("%d\n", x)` instead of
-    // `axle_printf_d("%d", x) + axle_printf_0("\n")`. Saves one
-    // libc call per `println`-with-args site — a real win in tight
-    // log loops (and clean IR otherwise).
-    //
-    // Zero-arg `println()` keeps the standalone `axle_printf_0`
-    // call: there's no other call to fold the newline into.
+    // `axle_printf_d("%d", x) + axle_printf_0("\n")`, one libc call fewer per
+    // `println`-with-args site.
     let last_idx = args.len().checked_sub(1);
     for (i, arg) in args.iter().enumerate() {
-        let trailing_nl = append_newline && Some(i) == last_idx;
-        emit_print_arg(cg, arg, trailing_nl, stream)?;
+        let ending = if Some(i) == last_idx {
+            line_ending
+        } else {
+            LineEnding::None
+        };
+        emit_print_arg(cg, arg, ending, stream)?;
     }
-    if append_newline && args.is_empty() {
+    // Zero-arg `println()` keeps the standalone `axle_printf_0` call: there is
+    // no argument call to fold the newline into.
+    if line_ending == LineEnding::Newline && args.is_empty() {
         let nl = intern_cstring(cg, "\n", labels::LL_CSTR)?;
         let printf_0_symbol = match stream {
             PrintStream::Stdout => fn_name::PRINTF_0,
@@ -143,7 +156,7 @@ const NULL_TEXT: &str = "null";
 fn emit_print_arg<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     arg: &HirExpr,
-    trailing_newline: bool,
+    ending: LineEnding,
     stream: PrintStream,
 ) -> Result<(), CodegenError> {
     let value = cg.lower_expr(arg)?;
@@ -154,7 +167,7 @@ fn emit_print_arg<'ctx, 'hir>(
     // unique string so both shapes (`"%d"` and `"%d\n"`) cohabit
     // without colliding.
     let fmt_of = |cg: &mut ProgramCodegen<'ctx, 'hir>, body: &str| {
-        if trailing_newline {
+        if ending == LineEnding::Newline {
             let mut owned = String::with_capacity(body.len() + 1);
             owned.push_str(body);
             owned.push('\n');

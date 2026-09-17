@@ -167,7 +167,7 @@ pub(crate) fn cast(
     // `tests/samples/compile_fail/types/s08_float_arg_to_int_param.axle`
     // (rejected) and `compile_pass/types/s08_implicit_numeric_widening_ok.axle`
     // (lossless widenings still accepted).
-    if matches!(kind, CastKind::FloatToInt) && !ctx.is_stdlib_module {
+    if matches!(kind, CastKind::FloatToInt) && !ctx.opts.is_stdlib_module {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(SemanticError::float_to_int_cast_forbidden(
             &from_p, &to_p, span,
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn float_to_int_cast_allowed_in_stdlib_module() {
         let mut ctx = LowerCtx::new();
-        ctx.is_stdlib_module = true;
+        ctx.opts.is_stdlib_module = true;
         let e = cast(&mut ctx, &flt(3.9), &AxleType::I64, sp());
         let HirExprKind::Cast(c) = e.kind else {
             panic!("expected a Cast node");
