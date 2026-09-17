@@ -69,6 +69,14 @@ Findings : un **canal de drift** structurellement chaud — la sûreté du tier
 
 ## Findings
 
+> **Revérifié le 14 septembre 2026.** F3 est parti : `lower_env_capture` ne
+> prend plus de `result_ty` et lit au type que la disposition de l'environnement
+> donne au champ. Sur F2, la réclamation générique tient, mais les **deux routes
+> nommées sont fermées** : un store dans un champ tas passe par
+> `store_lands_in_frame` → `mark_if_heap` (qui a un bras `Closure`), et une
+> capture dans une autre closure est refusée par E0700 / E0731.
+
+
 ### [S1] F2 (latent) — La sûreté du tier `Stack` repose entièrement sur la complétude de l'escape analysis
 
 **Problème.** Un `EnvTier::Stack` alloue l'environnement dans le frame
@@ -104,32 +112,6 @@ sur `Heap`** (fail-safe), jamais laisser un `Stack` échappant.
 `crates/2-sema/axle_sema/src/hir_passes/escape/promoter.rs:50-56` ;
 `crates/2-sema/axle_sema/src/hir_passes/escape/collector/mod.rs:86-113`.
 
-### [S3] F3 — Double source de type au load de capture (`result_ty` vs `layout.field_tys[index]`)
-
-**Problème.** `lower_env_capture` GEP le champ via
-`env_struct_type(cg, layout.field_tys)` (dérivé du `closure_env` stampé,
-`:76-82`) **mais** charge la valeur avec `map(result_ty)` — le type du
-**nœud** `EnvCapture`, pas `layout.field_tys[index]` (`closures/mod.rs:95`).
-Deux sources de type pour une seule opération : le GEP (offset) vient du
-layout stampé, le type de load vient du nœud.
-
-**Pourquoi.** Si `result_ty` divergeait de `layout.field_tys[index]` (les
-deux sont stampés par sema au lowering du lambda, donc normalement
-identiques), le `load` lirait une largeur/représentation différente de celle
-stockée par `lower_closure` (`store` du `capture.ty`, `:31-39`) →
-**mismatch de largeur au load** (troncature/extension silencieuse d'un
-pointeur ou d'un scalaire). Le store et le load n'utilisent alors plus le
-même type, cassant la garantie « les deux côtés s'accordent par identité »
-que le module revendique (`:165-168`).
-
-**Correction.** Charger avec `layout.field_tys[index]` (la même source que
-le GEP et que le store), et ne se servir de `result_ty` que pour une
-assertion de cohérence. Aligne la lecture sur l'écriture par construction.
-
-**Réf.** `crates/3-codegen/axle_codegen/src/hir_codegen/closures/mod.rs:76-98`
-(vs store `:20-21,31-39`).
-
----
 
 ## Canaux de drift
 
@@ -137,7 +119,7 @@ assertion de cohérence. Aligne la lecture sur l'écriture par construction.
 |---|---|---|---|---|---|
 | D1 | `refcount_on_capture` (inc) **et** `owned_fields` (dec) | promoter (un seul stamp ; `closure_env_drop` filtre dessus) | `:40-53` / `:125-159` | — | inc et dec dérivés du même champ ✅ |
 | D2 | `env_tier` | escape promoter | `:23-29` | Stack échappant → env dangling → UAF | fail-safe attendu = Heap ; `internal_err` seulement pour Shared (F2) |
-| D3 | `ClosureEnvLayout.field_tys` | hoisting | `env_struct_type` 2 côtés | mismatch layout store/load | dérivé **identique** des 2 côtés ✅ ; sauf le load-type (F3) |
+| D3 | `ClosureEnvLayout.field_tys` | hoisting | `env_struct_type` 2 côtés | mismatch layout store/load | dérivé **identique** des 2 côtés ✅ |
 | D4 | slot env = `f.params.len()` | hoisting (env trailing) | `:80` | mauvais paramètre lu comme env | couplage « env toujours append en dernier » — par construction ✅ |
 | D5 | `CaptureSource::SelfRecv`, `EnvTier::Shared` | gates E0700 / Stage 1 | `internal_err` (`:28,191`) | — | rejets typés ✅ |
 

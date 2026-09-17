@@ -1,7 +1,9 @@
 # Triage — review v2 « vue depuis smalt »
 
-Chaque ligne de [`review-axle-v2.md`](review-axle-v2.md) vérifiée contre la source
-d'aujourd'hui (branche `fix/sema-audit-residuals`, smalt au submodule `4465f5d`).
+Chaque ligne de la review « vue depuis smalt » vérifiée contre la source du jour
+(branche `fix/sema-audit-residuals`, smalt au submodule `4465f5d`). La review brute
+est partie : elle ne portait rien que ce tableau ne restitue vérifié, et deux
+documents disant la même chose dont un seul est contrôlé sont un piège.
 La parole de la review ne compte pas : ce qui compte est le fichier cité.
 
 **Le résultat qui change le plan** : sur 31 constats, **11 sont faux contre la
@@ -13,6 +15,20 @@ point de vue du produit, absente. Le §6 « `const` » est hors périmètre (aut
 agent).
 
 Légende **taille** : S = une journée · M = quelques jours · L = une conception d'abord.
+
+> **Revérifié le 14 septembre 2026.** Les dix points de chute du tableau
+> (§70→§79, plus §11.3, §17, §5.11, §3.2, §3.5) existent tous dans le ledger
+> vivant : le résidu y est, pas seulement ici. Trois lignes du « do now » sont
+> faites et sortent de la liste — le ternaire est documenté
+> (`docs/src/language/tour.md`, §Operators), la mutabilité des paramètres est
+> corrigée là où elle était **fausse** (`.claude/docs/language/declarations.md`
+> promettait un E0004 qui ne se déclenche pas), et le commentaire périmé de
+> `access_grp/lvalue.rs` ne décrit plus une règle `mut<T>` que `lower_param`
+> n'implémente pas. Restent ouverts : les trois autres points de doc (field
+> shorthand, `p[i]`, `A | B` + gardes), l'exemption de `_`, `static_assert`, la
+> règle de namespacing — et les neuf décisions D1→D9 (§3), qui sont le vrai contenu
+> de cette fiche et sont recensées dans
+> [`../decisions/README.md`](../decisions/README.md).
 
 ---
 
@@ -124,23 +140,20 @@ Ordonné pour que chaque item soit indépendant du suivant.
    Ordre de grandeur annoncé par la review pour ces postes : **~800 lignes**, sans
    une ligne de Rust.
 2. **`docs/` — documenter ce qui existe et qu'un utilisateur expert n'a pas
-   trouvé** : le ternaire (aucune page ne le mentionne), la mutabilité des
-   paramètres (`mut` **et** le fait que tout paramètre est déjà réassignable), le
-   field shorthand, `p[i]` sur `ptr<T>`, `A | B` + gardes. C'est le correctif le
-   plus rentable de la liste : chacun de ces cinq points a coûté du code à un
-   utilisateur qui les cherchait.
-3. **Corriger le commentaire périmé** `crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/lvalue.rs:51-54`
-   — il décrit une règle de mutabilité de paramètre (« only `mut<T>` makes it
-   Mutable ») que `lower_param.rs:41` n'implémente pas. CONV-029/031, S.
-4. **`_` répété en paramètre** : exempter l'identifiant `_` de la détection de
+   trouvé** : le field shorthand, `p[i]` sur `ptr<T>`, `A | B` + gardes. C'est le
+   correctif le plus rentable de la liste : chacun de ces points a coûté du code à
+   un utilisateur qui les cherchait. *(Le ternaire et la mutabilité des paramètres
+   sont faits — le second était une page qui promettait un E0004 inexistant, donc
+   une correction, pas un ajout.)*
+3. **`_` répété en paramètre** : exempter l'identifiant `_` de la détection de
    doublon dans `lower_param.rs:27-32` (E0003). S, sans effet de bord — `_` reste
    un identifiant ordinaire partout ailleurs.
-5. **`static_assert(cond, "msg")`** : le substrat est là (`SizeOf`/`OffsetOf` sont
+4. **`static_assert(cond, "msg")`"** : le substrat est là (`SizeOf`/`OffsetOf` sont
    des nœuds AST, `int_eval` évalue les entiers en sema). Périmètre volontairement
    fermé : comparaisons d'expressions entières constantes (`sizeof`, `offsetof`,
    littéraux, `const`). Supprime les trois `*_layout_check` de smalt et une
    méthode publique de son API. M.
-6. **Une règle de convention pour le namespacing** dans
+5. **Une règle de convention pour le namespacing** dans
    `docs/src/language/conventions.md` : classe `static`-only *vs* fonctions libres
    — aujourd'hui le langage propose les deux et ne dit rien. S.
 

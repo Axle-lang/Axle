@@ -1,5 +1,13 @@
 # LSP Memory-Tier Hover & Inlay Hints — PREPARED (ready to implement)
 
+> **Statut vérifié le 14 septembre 2026 : non construit, prémisses intactes,
+> directement applicable.** Chaque ancre de la pré-vol a été re-trouvée par
+> symbole ; seuls des numéros de ligne ont glissé, et ce fichier est écrit pour
+> être appliqué sans re-vérifier — lire les symboles, pas les numéros. Sa jumelle
+> `LSP_MEMORY_HOVER.md` a été retirée : son §2, la section sur laquelle un
+> implémenteur agirait, décrivait un modèle de données qui n'existe pas.
+
+
 > Companion to `LSP_MEMORY_HOVER.md`. This is the **grounded** plan: every
 > type, path, and signature below was verified against the live tree
 > (commit on `dev`, 2026-06-15). The original spec guessed several things

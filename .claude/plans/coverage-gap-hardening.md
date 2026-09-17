@@ -116,8 +116,8 @@ cargo build --workspace \
   && cargo fmt --check
 
 bash tools/watchdogs/check_no_panic_family.sh
-bash tools/watchdogs/check_no_temporal_marker.sh
-bash tools/watchdogs/check_file_lengths.sh
+cargo run -p axle_internal_lint -- --rule temporal-marker
+cargo run -p axle_internal_lint -- --rule file-too-long
 ```
 
 Each new test must be shown red without its fix — a guard that passes on the

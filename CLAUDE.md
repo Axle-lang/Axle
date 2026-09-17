@@ -58,6 +58,11 @@ is a rule you are about to break.
    - No temporal or process marker: TODO/FIXME/XXX/WIP, "for now", "no longer",
      "previously", "used to", "in this commit", "a future PR", audit tags,
      sprint ids (CONV-031).
+   - No pointer to the process documents: never `§N`, "ledger", "audit",
+     `.claude/roadmap/…` or `.claude/audit/…` in a code comment, a test, a
+     test message or a sample. Those files move and get deleted as work lands;
+     the code outlives them. The invariant goes in the comment in its own
+     words, the reference goes in the commit message.
    - No measured figure: no byte counts, timings, symbol/instruction tallies.
      State the mechanism and its direction; the number goes in the ledger and
      the commit message. Design constants (thresholds, ABI offsets) stay (CONV-038).

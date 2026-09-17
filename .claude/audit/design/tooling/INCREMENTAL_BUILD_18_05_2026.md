@@ -25,7 +25,7 @@ Dans l'ordre de pertinence pour ce design :
 - **Code pipeline.**
   - `crates/6-tools/axle_cli/src/pipeline/{mod,front,emit,workspace}.rs` — orchestrateur (`front::run_analysis_pipeline`, `emit::compile_emit_with_opts`, `workspace::compile_workspace_emit`)
   - `crates/2-sema/axle_sema/src/lib.rs` + `crates/2-sema/axle_sema/src/hir_builder/mod.rs` — entrées `analyze_with_opts` / `analyze_workspace` + `build_with_ctx`, l'orchestration de phases vivant dans `hir_builder/pipeline/orchestrate.rs`
-  - `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids`, `preregister_signatures`, `lower_declarations`)
+  - `crates/2-sema/axle_sema/src/hir_builder/passes/` (`preregister_ids`, `preregister_signatures`, `lower_decls`)
   - `crates/2-sema/axle_sema/src/hir_analyses/` (`may_throw`, `tail_call`, `purity`, `termination`, `arena_usage`, … et la table `schedule.rs`)
   - `crates/2-sema/axle_sema/src/hir_passes/{pipeline.rs,transforms_schedule/}`
   - `crates/2-sema/axle_sema/src/hir_builder/tables/mod.rs` (`IdTable`, `freeze()`)
@@ -73,9 +73,17 @@ Pas de cache AST, pas de cache HIR, pas de cache LLVM IR utilisateur, pas de cac
 d'analyses — c'est-à-dire aucune granularité en-deçà de l'artefact. Le compilateur reste
 *batch* à l'intérieur d'un build.
 
-### 0.3 Mesures de baseline (estimées)
+### 0.3 Mesures de baseline
 
-Pas de benchmark instrumenté disponible aujourd'hui à part `axle_bench` (qui mesure le **runtime** des programmes Axle, pas le compilateur). Les ordres de grandeur ci-dessous sont estimés à partir de la taille du code (lignes Rust, complexité des passes) et de la connaissance des compilateurs Rust/clang similaires :
+> **`axle build --timings` existe** (`axle_common::Profiler`) et imprime le coût
+> par phase. Le tableau ci-dessous est antérieur : ses chiffres sont **estimés**
+> à partir de la taille du code et d'autres compilateurs, jamais mesurés ici.
+> **Prendre une vraie lecture avant de dimensionner quoi que ce soit dessus** —
+> l'étage 7 en particulier est dimensionné par ce tableau.
+
+Les ordres de grandeur ci-dessous sont estimés à partir de la taille du code
+(lignes Rust, complexité des passes) et de la connaissance des compilateurs
+Rust/clang similaires :
 
 | Phase | Coût relatif (mono-fichier ~1 kLOC) | Cible incrémentale réaliste |
 |---|---:|---:|
@@ -123,7 +131,7 @@ forte » n'est plus un préalable à obtenir : elle est là.
 | Parse | file-level | aucun | trivial |
 | Pre-pass 1 — `preregister_ids` | **program-level (Vec<Decl>)** | alloue `FunctionId` / `TypeId` séquentiels depuis `program.functions.len()` | refactor IDs |
 | Pre-pass 2 — `preregister_signatures` | program-level | dépend de l'IdTable peuplée par pré-pass 1 | dérive du précédent |
-| Pre-pass 3 — `lower_declarations` | function-level (en théorie) | `LowerCtx` est un god-struct, l'allocation de `HirNodeId` (`node_ids: NodeIdAllocator`) est globale | split de `LowerCtx` (déjà prévu `refactor.md` §10.3) |
+| Pre-pass 3 — `lower_decls` | function-level (en théorie) | `LowerCtx` est un god-struct, l'allocation de `HirNodeId` (`node_ids: NodeIdAllocator`) est globale | split de `LowerCtx` (déjà prévu `refactor.md` §10.3) |
 | Transforms pre-check (`const_fold`, `escape::promote_stack_allocations`, idiomes) | function-level | mute `HirProgram` directement, mais sans cross-fn dépendance autre que la signature | facile |
 | Checks bloquants (`ownership`, `exception_check`, `flow`, `return_type`, `range_check`, `double_await`, `unsupported_features`) | function-level pure-read | aucun écrit après ce stade ; lit la signature des callees pour `exception_check` | facile |
 | Transforms post-check (`inline_trivial`, `dce`, `strength_reduce`, `slot_class`, `monotonic_break`, `uninit_alloc`) | function-level (sauf `inline_trivial` qui lit les bodies des callees) | dépendance inter-fonction explicite | tractable |
@@ -223,7 +231,7 @@ Recensement exhaustif :
 | `ProgramCodegen.mcg.functions` | `hir_codegen/ctx/program_codegen.rs` | cf. §1.3.3 — keyed par nom symbolique pour cross-session |
 | `ProgramCodegen.mcg.string_globals / cstring_cache / arena_globals` | idem | lazy globals ; reconstructibles à partir des fonctions emit |
 | `ProgramCodegen.mcg.thunk_counter` | idem | deterministic si l'ordre d'émission des thunks est stable — il l'est si on trie par `FunctionId.0` |
-| `OnceLock CELL` dans `stdlib_metadata()` | `axle_cli/src/pipeline/mod.rs` | OK tel quel : c'est un cache process-local, le query system peut le réutiliser |
+| `OnceLock CELL` dans `stdlib_metadata()` | `axle_cli/src/pipeline/mod.rs` | **contredit par B-11**, qui demande de l'éliminer pour que `StdlibMetadata` soit un input du `Db` avec son hash comme fingerprint. B-11 est la bonne réponse ; cette ligne est l'ancienne. |
 
 ### 1.5 Drift entre le code actuel et un design query-based propre
 
@@ -560,7 +568,7 @@ Debounce 200 ms est documenté dans `axle_common::limits::WATCH_DEBOUNCE_MS` (co
 Nouveau crate `axle_db` :
 
 ```
-crates/axle_db/
+crates/0-base/axle_db/
 ├── Cargo.toml                # deps : axle_common, axle_diagnostics, serde,
 │                             #        postcard, ahash, parking_lot
 ├── README.md                 # guide d'ajout de queries (intégral)
@@ -1104,7 +1112,7 @@ Chaque étape ci-dessous précise : **livrable**, **smoke test bash**, **critèr
 ### Étape 0 — Scaffold `axle_db`
 
 **Livrable.**
-- Nouveau crate `crates/axle_db/` (cf. arborescence §2.6).
+- Nouveau crate `crates/0-base/axle_db/` (cf. arborescence §2.6).
 - `trait Query`, `struct Db`, `struct Fingerprint(u128)`, `CompilerVersion`.
 - `MemoryCache` (DashMap-based), pas de disque encore.
 - `set_input::<I>(value)` + `query::<Q>(key)`.
@@ -1122,7 +1130,7 @@ cargo clippy -- -D warnings
 
 **Critère de succès.**
 - Tests verts.
-- Pas de panic possible dans le code production (`unwrap` / `expect` interdits hors tests — CONV-021/022, gardés par `check_no_unwrap.sh` et `check_no_panic_family.sh`).
+- Pas de panic possible dans le code production (`unwrap` / `expect` interdits hors tests — CONV-021/022, gardés par les règles `axle_internal_lint` `no-unwrap` et `no-panic-family`).
 - Crate compile en moins de 5s à froid.
 - Une query trivial type `square(x) -> x*x` se mémoïse correctement (vérifié dans `trivial_query.rs`).
 - Une `cycle_detection.rs` renvoie `DbError::Cycle` sans panic.
@@ -1484,7 +1492,7 @@ impl Query for MyPassQ {
 
 ### 6.3 Documentation à produire
 
-- `crates/axle_db/README.md` — guide d'ajout de query (cf. ci-dessus).
+- `crates/0-base/axle_db/README.md` — guide d'ajout de query (cf. ci-dessus).
 - `.claude/docs/incremental/` (nouveau) avec sous-pages :
   - `overview.md` — vue d'ensemble.
   - `dep-graph.md` — schéma + glossaire.
@@ -1606,7 +1614,7 @@ Un futur ticket parallèlisation pourra introduire un `Rayon` pool sur les leaf 
 ### 8.1 Exemples de signatures de queries (Rust pseudo-code)
 
 ```rust
-// crates/axle_db/src/query.rs
+// crates/0-base/axle_db/src/query.rs
 
 use std::hash::Hash;
 use serde::{Serialize, de::DeserializeOwned};
@@ -1709,7 +1717,7 @@ impl Query for LlvmFnBitcodeQ {
 ### 8.2 Structures de données du query system
 
 ```rust
-// crates/axle_db/src/db.rs
+// crates/0-base/axle_db/src/db.rs
 
 use std::any::TypeId;
 use dashmap::DashMap;
@@ -1744,7 +1752,7 @@ pub(crate) struct QueryRuntime {
 ```
 
 ```rust
-// crates/axle_db/src/inputs.rs
+// crates/0-base/axle_db/src/inputs.rs
 
 pub struct InputStore {
     sources: RwLock<HashMap<SourceId, (PathBuf, Vec<u8>, Fingerprint)>>,
@@ -1763,7 +1771,7 @@ impl InputStore {
 ```
 
 ```rust
-// crates/axle_db/src/cache/disk.rs
+// crates/0-base/axle_db/src/cache/disk.rs
 
 pub struct DiskCache {
     root: PathBuf,
@@ -1939,7 +1947,7 @@ Total ajouté          ~2 100 LoC                 dont ~50% queries triviales (f
 | `axle_parser::parse(tokens)` | `db.query::<ParseModuleQ>(ParseModuleKey(src_id))` |
 | `axle_sema::analyze_with_opts(&program, opts)` | `db.set_input::<AnalyzeOptionsQ>(opts); db.query::<FinalHirProgramQ>(ws_id)` |
 | `SemaPipeline::run_recovering` (`hir_builder/pipeline/orchestrate.rs`), l'orchestrateur de phases | dep-graph des queries (l'ordre est porté par la chaîne de deps) |
-| `passes::preregister_ids` / `_signatures` / `lower_declarations` | `ModuleDeclIndexQ` + `WorkspaceDefMapQ` + `FunctionSignatureQ` + `HirItemQ` |
+| `passes::preregister_ids` / `_signatures` / `lower_decls` | `ModuleDeclIndexQ` + `WorkspaceDefMapQ` + `FunctionSignatureQ` + `HirItemQ` |
 | `hir_passes::transforms_schedule::run_pre_check` | `TransformPreQ` mémoïsé par fn |
 | `hir_checks::ownership` (etc.) | `CheckOwnershipQ` mémoïsé par fn |
 | `hir_passes::transforms_schedule::run_post_check` | `TransformPostQ` mémoïsé par fn |

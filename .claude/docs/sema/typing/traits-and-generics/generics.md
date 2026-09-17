@@ -7,7 +7,7 @@ triggers an instantiation: sema clones the template's methods and runs
 `BodySubstituter` (`stdlib_class/instantiate/`) to rewrite every
 `TypeParam(i) → C` and `User(template) → User(instance)` in the cloned
 bodies. The instantiation cache is keyed on the **concrete argument tuple**
-(`instantiation_key`), so two arguments never collapse onto one instance —
+(an `InstantiationKey`), so two arguments never collapse onto one instance —
 the return type of a generic method is the substituted type, not a frozen
 placeholder. Template method bodies still carry `TypeParam`; they are never
 emitted — codegen skips them via the `is_template_body` flag

@@ -86,7 +86,7 @@ All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed
 `axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly. Nor does
 `axle_codegen`: LLD is **linked into the compiler** and called through
 `axle_codegen_kernel::machine::lld_link`, so a Windows image needs no `lld-link.exe` on the
-user's `PATH`. Held by `tools/watchdogs/check_lld_invocation_is_confined.sh`.
+user's `PATH`. Held by `axle_internal_lint`'s `lld-reached-outside-door` rule.
 The Unix path still spawns `cc`, which is not the linker but what supplies
 `crt1.o`, the dynamic loader and the sysroot paths.
 

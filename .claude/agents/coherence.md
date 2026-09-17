@@ -78,7 +78,7 @@ coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
 impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
 `hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
 `kind-match-outside-dispatcher`, et par les watchdogs
-`check_hir_read_is_confined.sh` + la règle `emit-state-mirror`.
+`axle_internal_lint` `hir-read-outside-reading-surface` + la règle `emit-state-mirror`.
 
 ### Les deux kernels L0 — le mécanisme, séparé de la sémantique
 
@@ -261,7 +261,7 @@ crate/un module/une PR, tu t'y tiens — sinon tu prends tout et tu avances.
 
 ```bash
 tools/watchdogs/check_layers.sh            # R-01…R-08 — le verdict mécanique AVANT ton grep
-tools/watchdogs/check_file_lengths.sh      # ≤450 lignes (CONV-017)
+cargo run -p axle_internal_lint -- --rule file-too-long   # ≤450 lignes (CONV-017)
 cargo run -p axle_internal_lint                 # SSOT symboles + labels
 cargo check --workspace && cargo clippy --workspace --all-targets -- -D warnings
 ```

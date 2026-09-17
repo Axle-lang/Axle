@@ -9,7 +9,7 @@ This page is the index. Each area below is its own page under
 
 ## Philosophy
 
-- **Strict static typing.** All types explicit on signatures and fields. No inference at the declaration site.
+- **Strict static typing.** Signatures and fields are explicitly typed. A `let` may omit its type when the initialiser settles it (`let n = 5;`), and states it when the reader would have to work it out.
 - **Manual memory with help.** Two ownership prefixes (`own`, `mut`, default = borrow) on params, plus the `Shared<T>` type for refcounted pointers + automatic escape analysis. No GC.
 - **Hybrid error model.** Error sets in the return type (`: R ! E1, E2`) with `?` propagation and inline `catch`.
   Every thrown / propagated exception — checked *or* unchecked — must be declared in the enclosing `!` set or caught (E0005); there is no unchecked exemption.

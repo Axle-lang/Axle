@@ -32,8 +32,10 @@ Trois faits solides :
    type non-user est **rejeté** en sema plutôt que de retomber sur un id
    sentinelle (`type_ops.rs:290-309`, « rejected here rather than falling
    back to a sentinel id that would silently reference whichever type
-   occupies slot 0 »). Le stamp runtime écrit toujours `ty.0` du type le
-   plus dérivé après ctor (`rtti_tag.rs:133-150`, `alloc/heap.rs:201,309-319`,
+   occupies slot 0 »). Le stamp runtime écrit toujours le tag du type le
+   plus dérivé après ctor — `rtti::tag_for_name` du nom qualifié pour une
+   classe normale, plus `ty.0` depuis que le tag doit survivre au passage
+   d'une compilation à l'autre — (`rtti_tag.rs:133-150`, `alloc/heap.rs:201,309-319`,
    `concurrency/thunk.rs:275-283`) → aucun tag « 0 non initialisé ». Le stamp
    n'est pas *inconditionnel* : il est gaté sur `class_carries_tag`
    (`rtti_tag.rs:61-64,142-144`), donc omis exactement là où le layout omet
@@ -70,11 +72,21 @@ statique). Verdict **NEEDS WORK** (asymétrie CONV-001 à refermer).
 | `is_subclass_of` (statique, sema) | walk chaîne `base` bornée | `types[].base` (sema) | n/a | `assignability/mod.rs:80-129` |
 | placement tag | leading@0 / trailing | `rtti_tag.rs` (unique) | ✅ | `rtti_tag.rs:35,57-95` |
 | `MAX_INHERITANCE_DEPTH` | borne walk | `axle_common::limits:13` | ✅ partagé | sema `:106` / codegen `rtti.rs:142` |
-| stamp tag | `ty.0` le plus dérivé | post-ctor, gaté sur `class_carries_tag` | ✅ | `rtti_tag.rs:133-150` |
+| stamp tag | `tag_for_name` du type le plus dérivé | post-ctor, gaté sur `class_carries_tag` | ✅ | `rtti_tag.rs:133-150` |
 
 ---
 
 ## Findings
+
+> **Revérifié le 14 septembre 2026.** F2 se réduit à sa moitié échantillon :
+> la question ouverte — une réassignation entre le `is` et le `as` — est
+> tranchée, le narrowing est clé sur `Local`/`Param` et `TypeScope::clear` le
+> lâche à la réassignation (épinglé par
+> `clear_reassign_drops_narrowing_across_frames`). Ce qui manque est le
+> `compile_fail` qui l'exerce. Sur F1, le site d'atterrissage existe désormais :
+> `ClassFacts::descendants` a la sémantique exacte du fix — et n'a ni écrivain
+> ni lecteur.
+
 
 ### [S3] F1 — Asymétrie CONV-001 : `is Class` re-dérive le set de descendants, `is Trait` et le catch le lisent stampé
 

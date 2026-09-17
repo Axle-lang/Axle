@@ -40,7 +40,7 @@
 //! in the last-level-cache figure — so nothing re-queries afterwards.
 //!
 //! That is a rule about *call sites*, which is why
-//! [`check_env_read_is_primed.sh`](../../../../../tools/watchdogs/check_env_read_is_primed.sh)
+//! [`axle_internal_lint` `env-read-is-not-primed`](../../../../../crates/7-dev/axle_internal_lint/src/passes/env_read_is_primed.rs)
 //! holds it: a third caller elsewhere in the runtime would read the
 //! environment at some unpredictable later point, from whichever thread got
 //! there first, and nothing in this module could tell.

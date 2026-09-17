@@ -1,18 +1,18 @@
 // EXPECTED_EXIT: 0
-// Regression — a handle-class local (`Socket peer`) accepted in one async
-// fn but MOVED INTO a second async fn that owns and closes it. The
-// accepting fn must emit NO scope-exit close for `peer`: once the Future
-// captures it into the callee's coroutine frame, the handler owns it.
+// Regression — a handle-class local (`Socket peer`) accepted in one async fn
+// and passed into a second async fn that reads, echoes and closes it. The
+// accepting fn is `peer`'s owner and emits exactly one scope-exit release;
+// the handler emits none.
 //
-// The failure this pins: drop_insertion's `moved_out` set decided a move
-// off the sync-only `retains_arg`, which cannot see that `handle(peer)` —
-// an async callee — captures `peer` into its heap coroutine frame. So the
-// acceptor emitted a fall-through `CloseStdlibHandle` on `peer`, a second
-// `handles::release` racing the handler's explicit `peer.close()` — a
-// double-free / SIGSEGV. The fix reads the async-aware `retains_arg_async`
-// (the same reading the escape pass takes), so the acceptor relinquishes
-// `peer`. Mirrors the http_server benchmark's batch()/handle() split,
-// which the same-function `async_echo_event_loop.axle` cannot exercise.
+// A handle is an `i64` registry index, so what the callee's coroutine frame
+// captures is a **copy**: the caller keeps the slot. Read as a move instead,
+// the handler cannot adopt it (`main` goes on using `srv` after `acceptOne`
+// returns — a release at the callee's exit is a use-after-free) and the
+// acceptor withholding leaves the slot to nobody. `peer.close()` is not that
+// release: `Closeable` lets it run twice, the registration is handed back once.
+//
+// Mirrors the http_server benchmark's batch()/handle() split, which the
+// same-function `async_echo_event_loop.axle` cannot exercise.
 //
 // exit codes:
 //  1 — client received the wrong echo
@@ -22,8 +22,8 @@
 use std::net::ServerSocket;
 use std::net::Socket;
 
-// Owns the connection lifecycle: reads, echoes, and CLOSES peer. This is
-// the sole owner of `peer` once the acceptor dispatches it.
+// Reads, echoes and closes `peer`, which it borrows: the registration stays
+// the acceptor's to release.
 async fn handle(peer : Socket) : i32 ! IOException {
     let msg : string = await peer.readAsync(64);
     await peer.writeAsync("echo:" + msg);
@@ -32,8 +32,8 @@ async fn handle(peer : Socket) : i32 ! IOException {
 }
 
 // Accepts `peer` (an owned `let`), dispatches `handle(peer)` as an
-// un-awaited Future — `peer` is moved into that coroutine frame — then
-// suspends on the collect await. It must emit NO close for `peer`.
+// un-awaited Future — its frame holds a copy of the index — then suspends on
+// the collect await. It releases `peer` exactly once, at scope exit.
 async fn acceptOne(srv : ServerSocket) : i32 ! IOException {
     let peer : Socket = await srv.acceptAsync();
     let h : Future<i32> = handle(peer);

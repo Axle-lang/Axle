@@ -380,8 +380,8 @@ fn main() : i32 {
 /// A class field's `= expr` initialiser is prepended to every constructor body,
 /// so a defaulted field the constructor also assigns is two stores into one
 /// slot. The first value has no other reference: unreclaimed it leaks once per
-/// construction, and a constructor is the one place `field_reclaim`'s general
-/// walk does not go — before a field's first store the slot holds whatever
+/// construction, and a constructor is the one place the general field-store
+/// rule does not apply — before a field's first store the slot holds whatever
 /// `zero_init` left, which is nothing to free.
 ///
 /// `Defaulted` is that shape and `ByHand` is the same two stores written out,
@@ -590,5 +590,53 @@ fn main() : i32 {
     assert_eq!(
         frees, allocs,
         "each level hands the buffer on, and the last owner releases it"
+    );
+}
+
+/// **A call that throws into a `try` of the same frame releases what the `try`
+/// body declared.** The body never reaches its own scope exit, so the edge from
+/// the call into the dispatch is the only place left to run those releases —
+/// and it ran none, leaking one buffer per exception.
+///
+/// Asserted as a floor rather than `frees == allocs` because the thrown
+/// exception object is released through `axle_exception_free`, inside the
+/// runtime and past the counter's redirect, so the tally cannot balance. The
+/// floor is the buffer half, which is what the edge into the catch owes.
+#[test]
+fn test_alloc_stats_call_throwing_into_a_same_frame_try_releases_the_try_body() {
+    const ITERS: u64 = 20;
+    const THROWS_INTO_TRY: &str = r#"
+fn boom(k : i64) : i64 ! RuntimeException {
+    if (k >= 0) { throw RuntimeException("x"); }
+    return k;
+}
+
+fn main() : i32 {
+    let k : i64 = 0;
+    let seen : i64 = 0;
+    while (k < 20) {
+        try {
+            let b = malloc<i64>(4);
+            b[0] = k;
+            let r = boom(k);
+            b[1] = r;
+        } catch e : RuntimeException {
+            seen = seen + 1;
+        }
+        k = k + 1;
+    }
+    if (seen != 20) { return 1; }
+    return 0;
+}
+"#;
+    let (allocs, frees) = tally(THROWS_INTO_TRY, "throws_into_same_frame_try");
+    assert!(
+        allocs >= ITERS,
+        "one buffer per iteration at least, got {allocs}"
+    );
+    assert!(
+        frees >= ITERS,
+        "the buffer the `try` body held is released on the edge into the catch, \
+         got {frees} releases for {allocs} allocations"
     );
 }

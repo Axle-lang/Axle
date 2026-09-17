@@ -88,7 +88,7 @@ A strong-refcounted argument is **co-owned rather than moved**: the field store 
 
 The reading matters only for a constructor that is *not* spliced into its caller. `ctor_inline` splices a constructor that is a straight line of `self.field = rhs`, one per field, and nothing else; it then turns the field store into an ordinary `Assign` to a `Field` lvalue — a shape the move collector already recognises. A constructor carrying any other statement — an `if`, a loop — fails that clause, so a real allocation node survives with its arguments, and that is the shape the constructor reading answers about (`tests/samples/compile_pass/memory/array_argument_parked_in_a_constructor_field.axle`).
 
-That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::collectors`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
+That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::moved_out`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
 
 ## See also
 

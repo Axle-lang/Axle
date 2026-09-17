@@ -1,5 +1,13 @@
 # 06 — Plan de migration incrémentale, iso-sémantique
 
+> **Statut vérifié le 14 septembre 2026 : aucune phase n'a démarré.** Chaque
+> colonne « AVANT » est le code actuel. Le lot de la phase 6 est plus étroit qu'écrit :
+> l'ordonnancement que promettait cette phase est déjà payé par
+> `hir_analyses/schedule.rs` ; ce qui reste est les *champs*. Et le diagnostic
+> pilote de la phase 1, `malformed_link_name`, n'a **aucun échantillon**
+> `compile_fail` — le snapshot qu'elle gèlerait est incomplet.
+
+
 > **Date** : 26 juin 2026 · **Sprint** : sprint-10
 > **Objet** : transformer l'architecture cible (rapports 02 / 03 / 04) en une **suite d'étapes compilables**, chacune laissant l'arbre vert et tous les watchdogs au vert. Aucune étape n'introduit de feature ; aucune ne change la couleur d'un test `compile_pass` / `compile_fail`, ni un code `E0xxx`. Les faits compilateur (`AnalysesRun`) — la migration la plus risquée — sont déplacés **un à la fois, en dernier**.
 
@@ -134,7 +142,7 @@ Volumes recalculables : `find tests/samples/<corpus> -name '*.axle' | wc -l`.
 **But** : introduire la donnée pure sans qu'aucun code ne la lise encore.
 
 ```
-  crates/axle_attr/                       NOUVEAU crate, #![forbid(unsafe_code)]
+  crates/0-base/axle_attr/                NOUVEAU crate, #![forbid(unsafe_code)]
     src/
       lib.rs            ─ ré-exports
       id.rs             ─ AttrId (newtype u32)
@@ -149,8 +157,8 @@ Volumes recalculables : `find tests/samples/<corpus> -name '*.axle' | wc -l`.
 **Critère de sortie de phase** :
 - `cargo build -p axle_attr` vert ;
 - `tools/watchdogs/check_layers.sh` vert (le crate ne dépend que de `axle_common` + `axle_diagnostics`) ;
-- `tools/watchdogs/check_file_lengths.sh` vert (chaque fichier < 450 L) ;
-- `tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh` + `check_no_panic_family.sh` verts ;
+- `axle_internal_lint`'s `file-too-long` rule vert (chaque fichier < 450 L) ;
+- `tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh` vert, et les règles `axle_internal_lint` `no-panic-family` / `no-unwrap` vertes ;
 - **aucun autre crate modifié** → tous les autres tests **inchangés par construction**.
 
 > Cette phase ne peut rien casser : elle n'ajoute qu'un nœud feuille au graphe de dépendances.
@@ -243,10 +251,10 @@ Séquence (chaque sous-étape compile et garde le corpus vert) :
 ## 7. Phase 3 — bascule de `@vectorize` / `@unroll`
 
 **Particularité** : le hint vit dans un `enum VectorizeHint` (`axle_common/src/vectorize.rs`)
-**recopié sur dix-sept fichiers** AST→HIR→codegen (rapport 01). La bascule supprime la propagation.
+**recopié sur dix-neuf fichiers** AST→HIR→codegen (rapport 01). La bascule supprime la propagation.
 
 ```
-  AVANT (17 fichiers touchent VectorizeHint)        APRÈS (2 fichiers)
+  AVANT (19 fichiers touchent VectorizeHint)        APRÈS (2 fichiers)
   ┌──────────────────────────────────────┐         ┌────────────────────────────┐
   │ parser → AST.hint                     │         │ handler loop/vectorize.rs  │
   │   ↓ copie                              │   ──►   │   valide + stampe l.attrs  │
@@ -269,7 +277,7 @@ Séquence :
 
 **Critère de sortie** : la **même** métadonnée LLVM de boucle est émise (vérifiable par diff IR sur
 les `compile_pass` qui vectorisent) ; `compile_fail/vectorize_bad_target.*` garde son `E0xxx` ;
-`tools/watchdogs/check_file_lengths.sh` montre la **baisse** de surface (17→2).
+`axle_internal_lint`'s `file-too-long` rule montre la **baisse** de surface (17→2).
 
 ---
 
@@ -396,8 +404,8 @@ Bénéfice structurel à la fin de la phase 6 :
   [ ]  crates/2-sema/axle_sema/tests/invariants.rs         → vert (CONV-034)
   [ ]  crates/0-base/axle_hir/src/program/invariants.rs    → vert (debug_assert d'égalité)
   [ ]  tools/watchdogs/check_layers.sh        → axle_attr reste L1 ; pas de dépendance montante
-  [ ]  tools/watchdogs/check_file_lengths.sh  → aucun fichier > 450 L
-  [ ]  tools/watchdogs/check_no_panic_family.sh + check_no_unwrap.sh → 0 panic/unwrap en prod
+  [ ]  `axle_internal_lint`'s `file-too-long` rule  → aucun fichier > 450 L
+  [ ]  axle_internal_lint no-panic-family + no-unwrap → 0 panic/unwrap en prod
   [ ]  tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh → axle_attr 100 % safe
   [ ]  contrat fondateur : codegen ne lit QUE l'AttrSet résolu (jamais l'AST/HIR brut)
 ```
@@ -502,4 +510,4 @@ runtime émis tant qu'aucun site de réflexion dynamique réel ne l'exige.
 
 ---
 
-*Fin du document 06 — dernier du sprint-10. Retour à l'index : `00_INDEX_MOTEUR_ANNOTATIONS_2026-06-26.md`.*
+*Fin du document 06 — dernier du sprint-10. Retour à l'index : `README.md`.*

@@ -1,3 +1,10 @@
+//! Unit coverage for the termination / forward-progress proofs.
+//!
+//! Each test builds a whole program by hand and reads the stamp back, so it
+//! pins one clause of one proof. Both proofs are one-sided — a `false` only
+//! forfeits an attribute, a `true` is a claim the optimiser acts on — so the
+//! cases that matter are the ones asserting a `false`.
+
 use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, dtor_of};

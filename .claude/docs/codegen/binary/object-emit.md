@@ -67,7 +67,7 @@ sign is the produced program misbehaving — or, as the kernel's own guard shows
 LLVM's backend faulting inside the write. A rule spelled "every emit path must
 verify" has nothing to check, because a path that reached the backend on its own is
 exactly the path with no `verify` line to find. So the gate is on the call:
-`tools/watchdogs/check_object_emit_is_confined.sh` rejects
+`axle_internal_lint`'s `object-emit-outside-door` rule rejects
 `.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
 the rustfmt-split shape.
 

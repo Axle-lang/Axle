@@ -241,6 +241,33 @@ Documentées, non attaquées. Les deux premières ferment le gap de
   la dataflow.
 - **Le résumé interprocédural général** (`interface.rs`) : substrat testé, mort.
 
+### 1.13 — La postcondition d'un prédicat de fenêtre n'atteint pas les bornes
+
+`if (!spanFits(buf, offset, len)) { throw … }` établit, sur tout le reste du
+corps, `offset ≥ 0`, `len ≥ 0` et `offset + len ≤ buf.length`. Aucune analyse ne
+le sait : le tier 0 (`bounds::infer`) ne restreint qu'à partir d'une comparaison
+écrite (`.claude/docs/sema/typing/bounds-analysis.md`, table « Tier 0 »), et
+`relational` compose des gardes comparatives, pas le résultat d'un appel. Le
+prédicat est pourtant une conjonction de comparaisons sur ses paramètres et la
+longueur (`std/text` `spanFits`).
+
+Trois sites d'un programme md5 le paient, chacun contourné dans la source :
+
+| site | garde conservée | contournement |
+|---|---|---|
+| `tail[len - (len / 64) * 64]` sur un `i8[64]` | la borne : `len ≥ 0` inconnu, et l'identité `a - (a / b) * b ∈ [0, b)` n'est pas modélisée | `len & 63`, que la règle du masque borne |
+| un mot lu en quatre octets indexés `data[base + 64·blk + 4·k + j]` | quatre gardes contre la longueur d'en-tête par mot, qui empêchent LLVM de fusionner les quatre lectures en un `load i32` | une lecture typée par `ptr<u32>`, dans un `unsafe` : un accès par pointeur brut ne revendique ni le type des octets ni l'alignement, donc le mot est un `load` et rien ne le contredit |
+| `self.block[self.blockLen] = 0x80` | `blockLen < block.length` : `update` écrit `blockLen = left` avec `left = len - (len / 64) * 64`, et l'invariant de classe ne se referme pas sans l'identité ci-dessus | aucun — une comparaison par `finish` |
+
+`toHex` ajoute une variante : `out[2 * i]` avec `out.length == 2 * bytes.length`,
+une relation à coefficient que le domaine des différences n'exprime pas.
+
+**Fait manquant** : projeter au site `if (!f(args)) { sortie }` la postcondition
+d'un prédicat pur dont le corps est une conjonction de comparaisons ; et, dans
+`range`, l'intervalle `[0, b)` de `a - (a / b) * b` quand `a ≥ 0` et `b > 0` est
+constant. **Bloqué sur** le premier point de §1.12 pour la projection ; la
+seconde règle ne dépend de rien.
+
 ---
 
 ## 2. La forme des boucles
@@ -299,6 +326,25 @@ prouvablement non-throwing — le poll et la chaîne d'unwind partent.
 corps, donc l'inliner décline sur la taille. Sortir cette queue en
 `cold noinline` réduit `add` à la sonde, qui s'inline.
 **Où** : `inline_decision`.
+
+### 3.3 — Un `inline fn` écrit ne dépasse pas l'indice
+
+`inline_decision::verdict` rend `InlineHint::Always` au seul corps de
+`INLINE_ALWAYS_STMT_THRESHOLD` instructions au plus ; un `inline fn` source
+monte à `Hint` et s'arrête là (`.claude/docs/codegen/optimization/attrs-fn.md`,
+table des attributs). LLVM pèse alors l'indice contre la taille et peut refuser :
+la source n'a aucune orthographe pour « toujours ».
+
+Mesuré sur un programme md5 : les 64 pas d'un bloc dans un `inline fn`
+appelé depuis la boucle multi-blocs restent hors ligne à `-O3` (une fonction de
+571 instructions, un appel par bloc, l'état de quatre mots reconstruit à chaque
+tour) — débit de 1013 à 985 MiB/s. Le programme contourne en mettant la boucle
+et les pas dans une seule fonction, qui ne demande plus d'inline.
+
+**Fait manquant** : qu'un appelé a un site d'appel unique, dans le corps d'une
+boucle d'une seule fonction — ce qui justifie `Always` quelle que soit la taille,
+puisque la copie ne se multiplie pas. `call_graph` connaît les sites ; rien ne
+stampe qu'un site est dans une boucle.
 
 ---
 
@@ -462,3 +508,15 @@ Deux gestes qui rendraient des benchs plus rapides sont écartés.
   680 Mo en ~0,3 s font 2,3 Go/s, un dixième d'un débit stream mono-cœur. Le
   bench passerait de borné-ALU à borné-latence-de-récurrence. Si la forme est
   voulue, c'est un bench **à côté**, pas une réécriture de celui-ci.
+
+## Un tableau statique passé par une expression temporaire est copié à chaque site
+
+`array_arg_pointer` (`crates/3-codegen/axle_codegen/src/hir_codegen/expr/args.rs`)
+n'a d'adresse à passer que pour un `Local` ou un `Param` ; pour tout autre
+tableau statique — un littéral en argument, le résultat d'un appel — il lowere la
+valeur et la spille dans une alloca d'entrée. Sémantiquement sain, et un cache
+par `HirNodeId` évite le second spill du même nœud dans la fonction ; ce qui
+reste est une copie du tableau par site d'appel. À regarder le jour où un site
+chaud passe des tableaux temporaires. (Constat repris de la fiche
+`codegen-bugs/CODEGEN_VARARGS_ABI`, retirée : c'était son seul résidu.)
+

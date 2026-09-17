@@ -51,8 +51,7 @@ of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: `axle_internal_lint` rules `hir-walker-in-codegen` +
-`hir-visit-in-codegen` + the watchdog
-`tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
+`hir-visit-in-codegen` + `hir-read-outside-reading-surface` (the HIR is reachable only
 from `hir_codegen/read/`, so a lowerer has nothing to re-derive from) +
 `axle_internal_lint` `hir-fact-call-in-codegen` (the same rule read at
 the **call**: those three ask where a helper is *declared*, so a
@@ -160,10 +159,15 @@ the kernel is given, not the fault.
 **Why**: a local copy drifts. If sema routes an allocation by
 `STACK_ALLOC_BYTES_MAX` and codegen by a different value, the binary
 allocates into the wrong tier.
-**✅**: `axle_common::limits::MAX_INHERITANCE_DEPTH` honoured by
-`assignability::is_subclass_of` (sema) AND `expr::rtti` (codegen).
+**✅**: `axle_common::limits::STACK_ALLOC_BYTES_MAX` honoured by
+`hir_analyses::alloc_routing` (sema, which routes the allocation) AND
+`aggregates::array::alloc` (codegen, which emits the entry-block slot).
 **❌**: `const STACK_MAX: u64 = 32768;` redefined in a codegen module.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_threshold.sh`.
+**Enforcement**: `axle_internal_lint`, rule `inline-threshold` — a `const` re-declaring a
+name `axle_common::limits` already holds. The subject list is *read from* that
+file rather than written here, so a threshold added there is covered the moment
+it lands; a local `const` initialised from `limits::<the same name>` is that
+constant widened, not a second value, and is not reported.
 
 ### CONV-008 — Diagnostic messages are centralised
 **Rule**: every user-facing message lives in a typed factory —
@@ -329,7 +333,7 @@ the major splits already landed.
 **✅**: `expr/dispatcher.rs` (~154 lines) — one responsibility, routing.
 **❌**: a file padding past the cap with mixed responsibilities — split
 by language taxonomy instead.
-**Enforcement**: watchdog `tools/watchdogs/check_file_lengths.sh` (hard cap) +
+**Enforcement**: `axle_internal_lint`, rule `file-too-long` (hard cap) +
 `tools/watchdogs/report_large_files.sh` (informational). Organic allowlist:
 `limits.rs`, `labels.rs`, `arena.rs`, etc.
 
@@ -559,7 +563,7 @@ dated into the code.
 by sema." (current state).
 **❌**: "codegen no longer re-derives X", "previously open-coded in
 codegen", "in this commit …".
-**Enforcement**: watchdog `tools/watchdogs/check_no_temporal_marker.sh` (process /
+**Enforcement**: `axle_internal_lint`, rule `temporal-marker` (process /
 audit markers) + `reviewer` (historical narration, which collides with
 legitimate present-tense English when grepped mechanically).
 
@@ -777,13 +781,13 @@ Mapping:
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
+| CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen`, `hir-read-outside-reading-surface` |
 | CONV-002 | hard | `axle_internal_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `axle_internal_lint` `emit-state-mirror` |
 | CONV-005 | hard | `axle_internal_lint` `inline-symbol-literal` |
 | CONV-006 | hard | `axle_internal_lint` `inline-symbol-literal` |
-| CONV-007 | hard | `check_no_inline_threshold.sh` |
+| CONV-007 | hard | `axle_internal_lint` `inline-threshold` |
 | CONV-008 | hard | `axle_internal_lint` `diag-message-inline` |
 | CONV-009 | hard | `axle_internal_lint` `diag-message-inline` |
 | CONV-010 | soft | `reviewer` |
@@ -793,7 +797,7 @@ Mapping:
 | CONV-014 | soft | `reviewer` |
 | CONV-015 | soft | `reviewer` |
 | CONV-016 | soft | `reviewer` |
-| CONV-017 | hard | `check_file_lengths.sh` (+ `report_large_files.sh` info) |
+| CONV-017 | hard | `axle_internal_lint` `file-too-long` (+ `report_large_files.sh` info) |
 | CONV-018 | soft | `reviewer` |
 | CONV-019 | soft | `reviewer` (+ CONV-017) |
 | CONV-020 | soft | `reviewer` |
@@ -807,7 +811,7 @@ Mapping:
 | CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
 | CONV-030 | soft | `reviewer` |
-| CONV-031 | hard (process markers) + soft | `check_no_temporal_marker.sh` + `reviewer` |
+| CONV-031 | hard (process markers) + soft | `axle_internal_lint` `temporal-marker` + `reviewer` |
 | CONV-032 | soft | `reviewer` |
 | CONV-033 | soft | `reviewer` |
 | CONV-034 | hard | `cargo test --workspace` + `reviewer` |

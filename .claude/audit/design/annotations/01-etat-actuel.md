@@ -39,7 +39,7 @@ point d'appel — un embryon de registre, sans schéma, sans validation de cible
 `@link_name` est explicitement exclu (une méthode tire son symbole du mangling de classe).
 
 **`@vectorize` / `@unroll` — un enum recopié couche par couche.**
-`axle_common::vectorize::VectorizeHint` traverse dix-sept fichiers (`grep -rl VectorizeHint
+`axle_common::vectorize::VectorizeHint` traverse dix-neuf fichiers (`grep -rl VectorizeHint
 crates/`), parsé, porté en champ AST, recopié en champ HIR, lu en codegen, plus une
 analyse `loop_unroll` qui en infère d'autres. Un attribut = un type plus N copies
 manuelles à travers les couches.
@@ -55,7 +55,7 @@ tombe avec l'AST. Aucune annotation utilisateur ne survit au lowering. `@depreca
 
 Les faits internes (inline, cold, pureté, terminaison, `fp_mode`, intrinsic…) sont
 conceptuellement des annotations : un nom, un fait attaché à une fonction. Chacun est un
-champ dédié de `HirFunction` — la cinquantaine de champs publics de
+champ dédié de `HirFunction` — les quarante champs publics de
 `axle_hir/src/program/function.rs`, dont une quinzaine sont des sorties d'analyse — avec
 sa passe qui le stampe et son site codegen qui le lit.
 
@@ -105,7 +105,7 @@ d'analyse devient un `Option` typé plutôt qu'un `false` ambigu.
 |---|---|
 | un chemin par annotation | toute nouvelle annotation doit choisir lequel réinventer |
 | noms en littéraux (`"link_name"`) | une typo est silencieuse, aucune SSOT |
-| `VectorizeHint` sur dix-sept fichiers | un hint se propage à la main de couche en couche |
+| `VectorizeHint` sur dix-neuf fichiers | un hint se propage à la main de couche en couche |
 | le reste abandonné | des features utilisateur entières sont inexprimables |
 | un fait = un champ hardcodé | l'ajout touche le HIR, la passe, le lecteur codegen |
 | aucun stockage sur champ / classe | réflexion et ORM structurellement impossibles |

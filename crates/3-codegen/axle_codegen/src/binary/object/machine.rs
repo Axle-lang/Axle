@@ -7,7 +7,7 @@
 //! reaches LLVM with. That door verifies, so no emit path can write an
 //! object from a module nobody checked; a path that reached
 //! `Machine::write_to_file` on its own would be exactly that path
-//! (`tools/watchdogs/check_object_emit_is_confined.sh`).
+//! `axle_internal_lint`'s `object-emit-outside-door` rule.
 
 use std::path::Path;
 

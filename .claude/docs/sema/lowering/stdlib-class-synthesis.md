@@ -77,8 +77,9 @@ and one with no receiver to invent is a free function of its module.
      answers every reference back to the class in progress (a field typed as
      itself, a method taking its own class) with the reserved id. The one
      re-entry it refuses is a hierarchy that cycles through `extends`:
-     `LowerCtx::extends_in_progress` holds the names whose **parent lookup**
-     is running, and a parent found in that set is reported
+     `SynthesisGuards` holds the names whose **parent lookup** is running
+     (`LowerCtx::with_extends_lookup`), and a parent `parent_layout_block`
+     answers `ParentBlock::CyclicExtends` for is reported
      (`stdlib_metadata_class_cycle`, a malformed blob) and dropped, because
      its placeholder would hand the child an empty layout with nothing red.
      The name is inserted around that single lookup and removed after it, not
@@ -221,8 +222,9 @@ For generic classes like `ArrayList<T>`, sema clones methods per instantiation:
 - `ArrayList<i32>.add(i32)` → new `FunctionId` cloned from template, signature substituted
 - `ArrayList<string>.add(string)` → another `FunctionId` cloned, another signature
 
-The `LowerCtx::generic_instances` cache is keyed on the **concrete
-type-argument tuple** (rendered through `HirType`'s derived `Debug`, which
+The `GenericsCtx::instances` cache is keyed on the **concrete
+type-argument tuple** (an `InstantiationKey`, rendered through `HirType`'s
+derived `Debug`, which
 is structurally injective — the property `instantiate/mod.rs` pins with a
 test, and the one that keeps every `match type` arm's structural `==`
 against a `User(TypeId)` scrutinee exact: equal forms share one id), not
@@ -240,7 +242,7 @@ symbols: their full bodies travel in the metadata and are monomorphised +
 emitted into the user module locally. See
 [`stdlib-generic-monomorphisation.md`](stdlib-generic-monomorphisation.md).
 
-A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at
+A `GenericsCtx::depth` counter bounds `try_instantiate` recursion at
 `axle_common::limits::MAX_INSTANTIATE_DEPTH` (64) — a self-referential generic
 such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 `E0001 generic_instantiation_too_deep` before it blows the stack.

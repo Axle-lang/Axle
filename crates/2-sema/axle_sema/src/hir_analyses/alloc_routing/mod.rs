@@ -53,42 +53,49 @@ struct AllocRouter {
 }
 
 impl AllocRouter {
-    /// `true` when a `malloc<T>(n)` buffer must be zeroed: the element's
-    /// scope-exit teardown is a per-slot walk (`RefcountDec` for a
-    /// `Shared<U>` slot, `DtorThenFree` for an owned class with a
-    /// destructor) that reads each slot pointer. `malloc` leaves the data
-    /// uninitialised and the header writes `length = count`, so a slot
-    /// never written (an `ArrayList` capacity past its length) would be a
-    /// garbage pointer the walk dec's / frees. Zeroing makes it null —
-    /// a null-safe no-op. A POD element (`None` cleanup) needs no walk and
-    /// so no zeroing.
+    /// `true` when a `malloc<T>(n)` buffer must be zeroed, because some
+    /// teardown of its elements is a **per-slot walk that reads each slot
+    /// pointer**.
+    ///
+    /// `malloc` leaves the data uninitialised while the header writes
+    /// `length = count`, so a slot never written (an `ArrayList`'s capacity
+    /// past its length) holds whatever the allocator left there. A walk that
+    /// decrements or frees it acts on a garbage pointer; zeroing makes it null,
+    /// and every walk shape is null-skipping. A POD element needs no walk, so
+    /// it needs no zeroing.
+    ///
+    /// The question is asked of [`ArrayElementCleanup`] rather than answered
+    /// from a second table of element shapes: the walk that reads the slot and
+    /// the verdict that names it are one fact, and two tables deciding it is
+    /// how a buffer stops being zeroed for a walk that still runs. The match is
+    /// exhaustive so a new cleanup variant has to state its answer here instead
+    /// of inheriting silence.
     fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
-        // A `string` element is zeroed unconditionally: an owned collection
-        // frees each live slot via `FreeString` (null-skip), so an unwritten
-        // slot past the logical length must read null, not a garbage pointer
-        // the walk would free. The routing site cannot tell whether this
-        // particular `malloc<string>` feeds a collection, but zeroing a
-        // non-owned string buffer is harmless (a defined null), so it zeroes
-        // regardless — the ownership gate lives in `synth_dtor`.
-        if matches!(elem, HirType::String) {
-            return true;
+        // The widest walk any later caller could ask for. Not an ownership
+        // claim: this decides whether the buffer is *zeroed*, and zeroing a
+        // buffer whose elements turn out to be borrowed costs a memset and
+        // makes an unwritten slot read null instead of garbage. Answering
+        // `Borrowed` would leave the slots uninitialised for the one caller
+        // that does prove ownership, and its walk would free whatever the
+        // allocator left behind.
+        let widest = ElementOwnership::owns_objects();
+        match ArrayElementCleanup::classify(elem, |c| self.has_dtor.contains(&c), widest) {
+            ArrayElementCleanup::RefcountDec(..)
+            | ArrayElementCleanup::WeakDec
+            | ArrayElementCleanup::DtorThenFree(_)
+            | ArrayElementCleanup::FreeString => true,
+            // `owns_objects()` withholds the *string* proof — only
+            // `hir_builder`'s instantiation stamp holds it — so `classify`
+            // cannot name `FreeString` from here however the element reads,
+            // and a `string` element arrives as `None`. The walk still exists:
+            // a collection's backing `string[]` frees each live slot, and an
+            // unwritten slot past the logical length must read null rather
+            // than a garbage pointer. This routing site cannot tell which
+            // `malloc<string>` feeds a collection, and zeroing one that does
+            // not costs a memset and yields a defined null, so it zeroes for
+            // all of them; the ownership gate stays in `synth_dtor`.
+            ArrayElementCleanup::None => matches!(elem, HirType::String),
         }
-        !matches!(
-            ArrayElementCleanup::classify(
-                elem,
-                |c| self.has_dtor.contains(&c),
-                // The widest walk any later caller could ask for. This is
-                // not an ownership claim: it decides whether the buffer is
-                // *zeroed*, and zeroing a buffer whose elements turn out to
-                // be borrowed costs a memset and makes an unwritten slot
-                // read null instead of garbage. Answering `Borrowed` here
-                // would leave the slots uninitialised for the one caller
-                // that does prove ownership, and its walk would free
-                // whatever the allocator left behind.
-                ElementOwnership::owns_objects()
-            ),
-            ArrayElementCleanup::None
-        )
     }
 }
 

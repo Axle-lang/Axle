@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A timeout is an `Exception`, so `catch e : Exception` must catch one — and
+// this file deliberately never spells the class's own name, since spelling it
+// is enough on its own to pull the class into the program. Unregistered, the
+// throw carries no id, matches no `catch`, and aborts as unhandled.
+//
+// exit codes:
+//  1 — the timeout resolved instead of expiring
+//  2 — the expiry escaped `catch e : Exception`
+async fn never(ms : i64) : i32 {
+    await Async::sleep(ms);
+    return 1;
+}
+
+fn main() : i32 {
+    let caught : bool = false;
+    try {
+        let f : Future<i32> = never(10000);
+        let got : i32 = f.timeout(1);
+        return 1;
+    } catch e : Exception {
+        caught = true;
+    }
+    if (!caught) { return 2; }
+    return 0;
+}

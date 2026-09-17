@@ -117,7 +117,7 @@ which no user source can reach.
 
 ## The stdlib short-circuit
 
-`ctx.is_stdlib_module` returns `true` for every rung. It is set only when
+`ctx.opts.is_stdlib_module` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
 nothing. The cost is stated rather than hidden: there is no member
 confidentiality **inside** the stdlib. Ledger entry, not silence.

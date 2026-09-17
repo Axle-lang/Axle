@@ -3,7 +3,7 @@
 //! reference set.
 //!
 //! Without this pass, `let q = p` on a `Shared<T>` binding produces
-//! two independently-cleaned bindings : `transforms::cleanup` emits
+//! two independently-cleaned bindings : `drop_insertion` emits
 //! a `RefcountDec` for each at scope exit, dropping the count from
 //! 1 (the actual live count) to -1 and double-freeing the
 //! allocation. The pass walks each function body and prepends
@@ -36,7 +36,7 @@
 //! — is co-ownership too: `collect_enum_ctor_incs` prepends a `RefcountInc`
 //! for each strong-refcounted `EnumCtor` payload the construction aliases,
 //! matched by the enum's scope-exit `DropEnumPayload` `RefcountDec`. The
-//! source keeps its own dec (`drop_insertion::MovedOutCollector` excludes
+//! source keeps its own dec (`drop_insertion::moved_out` excludes
 //! strong-refcounted enum payloads from the move set), so the pair balances
 //! exactly like a field / array-slot store. A fresh-allocation payload gets
 //! no inc — its count already starts at 1.
@@ -68,8 +68,8 @@
 //! skip in `drop_insertion`, so inc and dec see the same function set.
 //!
 //! Runs after `ownership::check` (the walker observes the
-//! user-visible binding shape) and before `cleanup` (the inserted
-//! incs are paired with the cleanup-emitted decs at scope exit).
+//! user-visible binding shape) and before `drop_insertion` (the inserted
+//! incs are paired with the decs that pass emits at scope exit).
 
 use std::collections::{HashMap, HashSet};
 

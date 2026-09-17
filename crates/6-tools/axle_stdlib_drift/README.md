@@ -23,7 +23,7 @@ backtrace reader and the symbol demangler into a `fn main() { return 0; }`.
 A cargo feature would not have closed it. Features unify across a build graph,
 so any command that also builds `axle_cli` would switch the walk back on for the
 archive — and nothing would go red, which is the failure mode
-`tools/watchdogs/check_no_std_in_runtime_leaf.sh` exists to prevent. A separate
+`axle_internal_lint`'s `std-in-runtime-leaf` rule exists to prevent. A separate
 crate cannot be pulled in by unification.
 
 ## Layout

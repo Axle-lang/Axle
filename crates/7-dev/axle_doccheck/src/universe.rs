@@ -24,7 +24,7 @@ pub struct Universe {
     pub error_codes: BTreeSet<String>,
     /// `CONV-001` … from the conventions file.
     pub conv_ids: BTreeSet<String>,
-    /// `check_file_lengths.sh`, `before_done.sh`, `seed_corpus.sh`, … from
+    /// `check_layers.sh`, `before_done.sh`, `seed_corpus.sh`, … from
     /// `tools/` and `crates/`.
     ///
     /// Both trees, and the whole of each: a hook, a shared helper and a fuzz

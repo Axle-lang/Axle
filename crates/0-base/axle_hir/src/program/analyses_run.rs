@@ -67,8 +67,9 @@ pub struct AnalysesRun {
     /// `new T()` local owes a scope-exit release. The *shape* proves nothing:
     /// a confined allocation is a `HeapAlloc` too until the promotion rewrites
     /// it, and the promotion is optional. Neither reading of a bare survivor is
-    /// correct — "escaped" leaks thirteen samples, "still owned" double-frees
-    /// eleven — so `escape_analyse` is `PassTier::Lower`, no configuration may
+    /// correct — "escaped" leaks every confined allocation, "still owned"
+    /// double-frees every escaping one — so `escape_analyse` is
+    /// `PassTier::Lower`, no configuration may
     /// leave it out, and `assert_analyses_ran` holds the bit.
     pub escape_analysis: bool,
     /// The scope-exit cleanups on the program are the ones the current

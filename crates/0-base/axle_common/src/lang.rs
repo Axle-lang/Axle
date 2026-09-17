@@ -105,6 +105,18 @@ pub mod exception_name {
     pub const UNSUPPORTED_OPERATION: &str = "std/lang::UnsupportedOperationException";
     pub const ILLEGAL_STATE: &str = "std/lang::IllegalStateException";
     pub const TIMEOUT: &str = "std/lang::TimeoutException";
+
+    /// The leaf of a possibly module-qualified exception name —
+    /// `"std/lang::IOException"` and `"IOException"` both give `"IOException"`.
+    ///
+    /// The constants above are qualified while codegen registers a class under
+    /// its short name, so every crossing between the two spellings goes
+    /// through here: a copy that drifted would be a `catch` that silently never
+    /// matches.
+    #[must_use]
+    pub fn short(name: &str) -> &str {
+        name.rsplit_once("::").map_or(name, |(_, leaf)| leaf)
+    }
 }
 
 #[cfg(test)]

@@ -24,8 +24,9 @@ use axle_hir::{builtins, CmpOp, HirCallExpr, HirCallTarget, HirExpr, HirExprKind
 /// holds exactly when `a < b`, `== 0` exactly when `a == b`, and likewise
 /// for every predicate. Folding to the direct comparison replaces the
 /// 3-way lowering (two `icmp` + two `zext i32` + `sub` + a final `icmp`)
-/// with a single `icmp`; it matters at -O0, where LLVM runs no instcombine
-/// to collapse the chain. Returns whether the rewrite fired.
+/// with a single `icmp`, and does it in the HIR the later sema passes read
+/// rather than in the IR instcombine gets to. Returns whether the rewrite
+/// fired.
 ///
 /// Gated to integer (`i8`..`i64`) operands — the domain where `compare`'s
 /// result and the direct predicate agree exactly. `float`, `string`,

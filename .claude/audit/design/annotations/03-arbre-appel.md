@@ -1,5 +1,13 @@
 # 03 — Plan algorithmique : arbre d'appel complet
 
+> **Statut vérifié le 14 septembre 2026 : non construit.** `AttrResolver`, les
+> `validate` par handler et les vues `reflect::*` n'existent pas. Le point
+> d'insertion de §8 est devenu moins cher entre-temps : la phase d'analyses et les
+> checks bloquants sont des tables (`hir_analyses/schedule.rs`,
+> `hir_builder/pipeline/checks_schedule.rs`), donc « insérer ICI » est aujourd'hui
+> « ajouter une ligne ».
+
+
 > **Date** : 26 juin 2026 · **Sprint** : sprint-10
 > **Objet** : l'arbre d'appel cible du moteur, de l'annotation source jusqu'à l'attribut LLVM / la vue réflexive. **Une fonction par cas, nommée sémantiquement.** Chaque point de décision est exhaustif (`match` total, jamais de `_` prématuré) : aucun cas n'est laissé à l'imprévu. Convention : `▸` = fonction, `└─` = appelle, `[CASE]` = branche exhaustive d'un `match`.
 
@@ -298,4 +306,4 @@ Chaque nœud de l'arbre est une fonction nommée par sa responsabilité ; chaque
 
 ---
 
-*Fin du document 03. Suite : `05_CATALOGUE_DOUBLONS_HELPERS_CONSTANTES_2026-06-26.md`.*
+*Fin du document 03. Suite : `05-doublons.md`.*

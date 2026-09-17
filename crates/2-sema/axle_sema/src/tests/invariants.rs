@@ -410,7 +410,7 @@ fn test_resolved_type_populated_on_identifier() {
 // The asserts below pin the post-consolidation contract for the
 // cleanup pass : every owning binding emits the matching release
 // at every exit edge of its scope. A regression that silently
-// removes the cleanup (e.g. a refactor of `transforms::cleanup`
+// removes the cleanup (e.g. a refactor of `drop_insertion`
 // that misses the break / continue path) breaks one of these tests
 // instead of leaking memory in production.
 

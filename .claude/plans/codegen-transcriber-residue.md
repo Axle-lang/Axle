@@ -103,7 +103,7 @@ du CFG émis) : le stamp sema en a besoin d'un autre.
 
 ## Phase D — Splits de fichiers (polish, **pas de gate CI rouge**)
 
-Le cap CONV-017 / `tools/watchdogs/check_file_lengths.sh` est 450 lignes de
+Le cap CONV-017 / la règle `file-too-long` d'`axle_internal_lint` est 450 lignes de
 prod (hors tests inline) et personne ne le dépasse. Un seuil plus bas est une
 préférence, pas la règle. **À faire uniquement si le temps le permet**, par
 sous-thème : `loops/range/{header,body,update,induction}`,
@@ -139,9 +139,10 @@ sous-thème : `loops/range/{header,body,update,induction}`,
 1. `cargo build --workspace && cargo test --workspace`
 2. `cargo build -p axle_stdlib -p axle_runtime && cargo test -p axle_cli --test integration`
 3. `cargo clippy --workspace -- -D warnings && cargo fmt --check`
-4. `for s in tools/watchdogs/check_*.sh; do bash "$s"; done` — notamment
-   `check_no_hir_walker_in_codegen.sh`, `check_hir_read_is_confined.sh`,
-   `check_no_panic_family.sh`, `check_file_lengths.sh`, `check_layers.sh`.
+4. `for s in tools/watchdogs/check_*.sh; do bash "$s"; done` et
+   `cargo run -p axle_internal_lint` — notamment les règles
+   `hir-walker-in-codegen`, `hir-read-outside-reading-surface`,
+   `no-panic-family` et `file-too-long`, et `check_layers.sh`.
 5. `tests/samples/{compile_pass,compile_fail}` +
    `crates/2-sema/axle_sema/tests/invariants.rs` : **identiques** (CONV-034).
 6. Après Phase B : diff IR nul sur `arith_*` ; régénérer les dumps

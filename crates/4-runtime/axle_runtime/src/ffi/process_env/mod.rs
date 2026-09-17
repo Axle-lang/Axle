@@ -6,7 +6,7 @@
 //! handful of ASCII names it declares itself, read before this process has a
 //! second thread and never again, into a bounded stack buffer. Its contract is
 //! what makes it sound with no lock at all, and
-//! [`check_env_read_is_primed.sh`](../../../../../../tools/watchdogs/check_env_read_is_primed.sh)
+//! [`axle_internal_lint` `env-read-is-not-primed`](../../../../../../crates/7-dev/axle_internal_lint/src/passes/env_read_is_primed.rs)
 //! holds that contract by naming its three call sites. `std/sys/process`'s
 //! `getEnv` / `setEnv` fit none of it — the name is the user's, the value is
 //! unbounded, the call happens whenever the program says so — and routing them

@@ -177,8 +177,8 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_) => true,
         // Everything else evaluates all of its operands, exactly once, before
-        // the enclosing statement completes: the operator families (`ArithBinary`
-        // — the one this file used to miss —, `CmpBinary`, `BitBinary`,
+        // the enclosing statement completes: the operator families
+        // (`ArithBinary`, `CmpBinary`, `BitBinary`,
         // `RangeBinary`, `Unary`), the addressing chain (`Field`, `SafeField`
         // whose receiver runs before the null guard, `Index`, `ArrayLen`,
         // `TupleAccess`, `Deref`, `AddrOf`), calls and aggregate construction,

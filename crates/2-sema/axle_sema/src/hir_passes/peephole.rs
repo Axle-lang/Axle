@@ -62,11 +62,21 @@
 //! only flips the sign bit twice, which is exact for IEEE floats
 //! (NaN payloads and ±0.0 included) as well as for wrapping integers.
 //!
-//! The catalogue intentionally stops at simplifications LLVM's
-//! instcombine also performs at -O1+. The HIR-level rewrite matters for
-//! -O0 IR clarity / bench parity: it catches identity shapes (`x * 1`,
-//! `x + 0`) whose operand is a variable, which the const-folder leaves
-//! alone because neither side is itself a literal.
+//! # Where the catalogue is worth having
+//!
+//! It intentionally stops at simplifications LLVM's instcombine also performs,
+//! and it runs where instcombine runs: the pass is
+//! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise), so `-O0`
+//! drops it and `-O1+` would have folded the same shapes anyway. The purchase
+//! is not reaching the rewrite first but handing it to the **sema** passes
+//! behind it — `licm` and `cse` hoist and share one canonical shape rather than
+//! several spellings of it, [`three_way`]'s fold leaves a `CmpBinary` for
+//! `hir_analyses::scalar_signedness` to stamp, and `--emit=hir` reads as what
+//! the program means.
+//!
+//! What it catches that the const-folder cannot is the identity whose operand
+//! is a *variable* (`x * 1`, `x + 0`): neither side is a literal, so there is
+//! nothing there to evaluate.
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{

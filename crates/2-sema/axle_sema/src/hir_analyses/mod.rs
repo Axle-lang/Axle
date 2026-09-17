@@ -1,25 +1,42 @@
-//! Read-only analyses — passes that produce a derived set
-//! (`may_throw` predicate) without mutating the `HirProgram`.
+//! The analyses phase — where a program's shape becomes a **fact codegen can
+//! read** instead of one it would have to re-derive (CONV-001).
+//!
+//! Each module here answers one question about a finished HIR and records the
+//! answer: on the node (`HirFieldExpr::load_attrs`, `HirLocal::load_nonnull`,
+//! `HirFunction::ctor_inits_all`), on the definition
+//! ([`axle_hir::ClassFacts`]), or in a program-level table
+//! (`HirProgram::purity`, `HirProgram::subclass_closure`). The order, the
+//! `analyses_run` bookkeeping and the `-O0` floor are the [`schedule`] table's;
+//! [`run_all`] is the one door into it.
+//!
+//! **"Read-only" is about the *program's meaning*, not about `&mut`.** Almost
+//! every pass here writes — a stamp is a write — and the guarantee that holds
+//! the phase together is narrower and more useful: a stamp only ever *adds* an
+//! answer, so skipping it leaves the conservative default and cannot change
+//! what the program does. Three rows are genuinely not that shape and say so by
+//! construction: `realloc_idiom`, `fault_lower` and `trait_box_synth` are built
+//! from [`axle_sema_kernel::pass::RewritePass`], which declares what its rewrite
+//! invalidates. A new pass that rewrites the HIR must be one of those, or it
+//! belongs in [`crate::hir_passes`] with the structural transforms.
 //!
 //! # Run order
 //!
-//! Every analysis here runs **after** the structural rewrite phase
-//! (`super::transforms`). The split is load-bearing for two passes
-//! in particular:
+//! The phase runs **after** the structural rewrite phase
+//! ([`crate::hir_passes`]), and that split is load-bearing for two passes in
+//! particular:
 //!
 //! - [`termination`] expects each block's last statement to be its
-//!   real terminator — any future transform that injects synthetic
-//!   trailing statements (drop / cleanup insertion for refcounted
-//!   bindings being the obvious upcoming case) must rewrite the HIR
-//!   *before* termination runs, otherwise the analysis sees the
-//!   pre-drop tail and mis-classifies fall-through paths.
+//!   real terminator — a transform that injects synthetic trailing
+//!   statements (drop / cleanup insertion for refcounted bindings) must
+//!   rewrite the HIR *before* termination runs, otherwise the analysis
+//!   sees the pre-drop tail and mis-classifies fall-through paths.
 //! - [`tail_call`] requires the call expression to be the syntactic
 //!   tail of its enclosing function; a drop / cleanup inserted after
 //!   the call would invalidate every tail-call decision the pass
 //!   makes.
 //!
-//! Adding a new transform that inserts statements: land it in
-//! `super::transforms`, not here.
+//! Within the phase, order is authored as data in [`schedule`] and validated
+//! against each row's `requires` column in every build profile.
 
 pub mod address_taken;
 pub mod alloc_routing;

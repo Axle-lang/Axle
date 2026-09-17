@@ -24,7 +24,7 @@ use super::native_throw::placeholder_addr;
 ///
 /// `libc::free` reclaims the whole allocation from the pointer alone, so a
 /// subclass instance whose layout is larger than the base type its `catch`
-/// bound it as is fully reclaimed (roadmap §11.4). Two pointers are *not*
+/// bound it as is fully reclaimed. Two pointers are *not*
 /// heap allocations and are skipped:
 ///
 /// - `null` — a non-class throw, or an already-taken slot.

@@ -11,8 +11,8 @@
 //! an optimisation left out must leave a correct program. Reading the rewrite
 //! *as* the fact makes that impossible: a surviving `HeapAlloc` means "escaped"
 //! only when the promotion ran. Neither reading is safe to guess — registering
-//! a scope-exit release for every survivor double-frees eleven samples, and
-//! registering none leaks thirteen.
+//! a scope-exit release for every survivor double-frees the escaping ones, and
+//! registering none leaks the confined ones.
 //!
 //! So the analysis runs at every level and the promotion does not. It runs on
 //! bodies the promotion skips, too: an `async` body cannot be *promoted* (a

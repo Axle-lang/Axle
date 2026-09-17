@@ -32,7 +32,7 @@ value has to arrive at both ends unchanged.
 `write_module(module, output, emit)` is the crate's single door onto LLVM's
 backend: every path above, plus `--emit=object` and `--emit=asm`, reaches the
 machine through it, and it verifies before it writes
-(`tools/watchdogs/check_object_emit_is_confined.sh`).
+`axle_internal_lint`'s `object-emit-outside-door` rule.
 
 Optimisation is **not** hard-coded to `O0`: `Compiler` runs the LLVM pass
 pipeline (`default<O0/1/2/3>`) according to the configured `OptLevel`, and

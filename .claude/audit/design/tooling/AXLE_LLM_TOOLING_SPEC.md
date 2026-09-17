@@ -379,7 +379,7 @@ $ axle ownership src/services/user_store.axle
 
 UserStore::add_user(self, user : own User)
   param `user`     own User       consumed at line 14 (stored in self.users)
-                                  ✓ no E0280 risk
+                                  ✓ no E0501 risk
 
 UserStore::find_by_email(self, email : string)
   param `email`    borrowed       string, read-only, lifetime: call scope
@@ -392,8 +392,8 @@ UserStore::all_users(self)
 ```
 
 Signale aussi :
-- `mut<T>` inutiles (E0281)
-- moves potentiels qui violent l'API (E0280)
+- `mut<T>` inutiles (E0502)
+- moves potentiels qui violent l'API (E0501)
 - captures de lambda qui capturent en `own` sans le déclarer
 
 ---
@@ -538,7 +538,7 @@ Flags :
 ```
 --callgraph-impact      étend aux callers transitifs
 --llvm                  descend jusqu'à l'IR émis
---invariants            refait tourner les checks (E0001, E0280, E0005, ...)
+--invariants            refait tourner les checks (E0001, E0501, E0005, ...)
 --breaking-only         masque les changements compatibles
 ```
 
@@ -1264,19 +1264,10 @@ lire au lieu d'exiger `--from <fn>`.
 
 ### 9.4 Codes erreur référencés
 
-Pour mémoire, codes existants dans Axle au moment de cette spec :
-
-| Code | Sémantique |
-|------|-----------|
-| `E0001` | Type mismatch |
-| `E0005` | Unhandled exception |
-| `E0008` | `break` hors boucle |
-| `E0009` | `return;` nu dans une fonction non-void |
-| `E0013` | `continue` hors boucle |
-| `E0501` | `own<T>` consommé deux fois sur un chemin (remplace E0280, dont le nom reste résolvable via `axle_diagnostics::ErrorCode::legacy_name`) |
-| `E0281` | paramètre `mut<T>` déclaré et jamais muté |
-
-Ces codes apparaissent dans les sorties de `compare --invariants`, `ownership`, `exceptions`, etc.
+Le catalogue vivant est [`.claude/docs/errors/catalogue.md`](../../docs/errors/catalogue.md).
+Une copie ici se périmerait — celle qu'elle remplace l'était : elle listait
+`E0281` comme un code vivant, alors que `E0281` et `E0280` ne sont plus que des
+**alias hérités** de `E0502` et `E0501` (`axle_diagnostics::ErrorCode::legacy_name`).
 
 ---
 

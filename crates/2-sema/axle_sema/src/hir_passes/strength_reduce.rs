@@ -30,10 +30,21 @@
 //!   so this HIR pass adds nothing there — a second producer would be a
 //!   drift channel for the same sequence.
 //!
-//! At -O0 LLVM does not run instcombine, so the HIR-level rewrite
-//! is the only path that surfaces the cheaper instruction. At -O1+
-//! the pass is a no-op for the optimiser's benefit — the rewrite
-//! ends up identical to what instcombine would emit.
+//! # Where the rewrite is worth having
+//!
+//! The pass is [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise),
+//! so `-O0` drops it and it runs exactly where LLVM's instcombine runs. For the
+//! shift family that makes it redundant with instcombine, and it is kept for the
+//! same reason as its sibling canonicalisers: the cheaper shape is then in the
+//! HIR the later sema passes and the `--emit=hir` dump read.
+//!
+//! The `Div` / `Mod` family is not redundant. Those rewrites rest on the
+//! per-body non-negativity set shared with `hir_analyses::index_signedness` — a
+//! proof that comes from Axle's own range analysis and reaches LLVM only as the
+//! rewrite itself, so dropping the pass costs the proof and not just a shift.
+//! It costs nothing else: the `Div` / `Mod` left standing is the shape codegen
+//! lowers on every other path, which is what keeps the `Optimise` verdict
+//! honest.
 
 use std::collections::HashSet;
 use std::mem;

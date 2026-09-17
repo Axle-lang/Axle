@@ -99,7 +99,7 @@ if [[ -n "$violations" ]]; then
     printf '%s' "$violations" | sed -E 's/^([^:]+:[0-9]+):/[FORBIDDEN] \1: /'
     echo
     echo "Add a row to the matching table instead (hir_analyses/schedule.rs,"
-    echo "hir_passes/transforms_schedule.rs, hir_builder/pipeline/checks_schedule.rs)."
+    echo "hir_passes/transforms_schedule/mod.rs, hir_builder/pipeline/checks_schedule.rs)."
     echo "A row declares its tier, its ordering edges and its gate, and is timed and"
     echo "observed; a statement in the driver declares nothing and is checked by nothing."
     echo

@@ -113,9 +113,17 @@ fn optional(row: Row) -> Row {
     }
 }
 
-/// Build the analyses table. Every row flips its `analyses_run` bit via
-/// `on_ran`, except the ones whose absent stamp is already the conservative
-/// answer (called out at each row).
+/// Build the analyses table.
+///
+/// A row carries `flips` when its bit is raised **by the schedule**, through
+/// `on_ran`, once the pass returns. A row without it is one of two things, and
+/// its own comment says which: either its absent stamp is already the
+/// conservative answer and no bit is owed, or the pass raises its bit **from
+/// inside its own body** because the bit says something the schedule cannot see
+/// — `accessor_shape` and `class_invariants` are stamped that way, the first
+/// because its payload is a clone of a body subtree and goes stale the moment
+/// anything rewrites one. So `flips` is not the same question as "does this
+/// analysis have a bit"; grep the pass before concluding it has none.
 ///
 /// # Errors
 /// A [`KernelError`] schedule variant when the authored table violates its own
@@ -453,7 +461,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             inline_decision::run,
             flips = inline_decision
         ),
-        // Per-class subclass closure — exception-dispatch lookup.
+        // Inheritance closure, one stamp per dispatch circuit: the inclusive
+        // per-exception list a `catch` arm matches, and the strict per-class
+        // descendant list an `x is C` check accepts on top of `C` itself. One
+        // bit covers both because one pass derives both from one index.
         analysis!(
             "subclass_closure",
             subclass_closure::run,
@@ -510,10 +521,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["trait_impl_closure"],
             flips = rtti_layout
         ),
-        // Which class-typed fields may live inside their parent. Reads
-        // `tagless_classes` for the monomorphism half of its gate, so it runs
-        // after `rtti_layout`; stores the positive set, whose absent entry is
-        // the pointer field every class had before it.
+        // Which class-typed fields may live inside their parent. Reads the
+        // class's stamped `RttiLayout` for the monomorphism half of its gate,
+        // so it runs after `rtti_layout`; stores the positive set, whose absent
+        // entry is the pointer field every class had before it.
         analysis!(
             "field_inline",
             field_inline::run,

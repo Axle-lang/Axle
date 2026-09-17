@@ -52,15 +52,16 @@ mod stamp;
 mod tests;
 
 use axle_hir::{HirExprKind, HirProgram, HirVisitMut};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use arena::promote_arena_allocations;
 use collector::collect_escaped_block;
-pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
-
-use axle_hir_facts::ownership::retention::OwnershipFacts;
-
 use promoter::StackPromoter;
 use stamp::EscapeStamper;
+
+/// The `let`-init origin map both escape walkers key their reassignment
+/// reconciliation on, re-exported for the passes downstream of this one.
+pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
 
 /// Peel a field / element read to the container it projects out of, when the
 /// read's value could dangle if the container were freed: `obj.field` /

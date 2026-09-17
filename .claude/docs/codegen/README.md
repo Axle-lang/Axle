@@ -91,7 +91,7 @@ the only place in `axle_codegen` that may open `cg.hir`.
 | `read/function.rs` | `self` ABI shape, the parameters the signature carries, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |
-| `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, and the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms) |
+| `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms), and the whole-program premises a piece of LLVM metadata rests on (the array header's write-once claim) |
 
 Each function is a pure read: it borrows `cg`, touches no builder, emits no IR,
 and returns either a stamped value or the field's own conservative default. A
@@ -115,9 +115,9 @@ bounds-checked table lookup decides nothing.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`axle_internal_lint`'s `raw-builder-in-codegen`).
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
-11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`tools/watchdogs/check_hir_read_is_confined.sh`).
-12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`tools/watchdogs/check_alloca_in_entry.sh`).
-13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary::write_module` (`tools/watchdogs/check_object_emit_is_confined.sh`). A module written without verification produces an object the linker accepts.
+11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
+12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`axle_internal_lint`, rule `alloca-outside-entry`).
+13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
 
 ## IR-shape policies
 

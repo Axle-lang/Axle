@@ -2,7 +2,7 @@
 
 Generic collections are **fully monomorphised** — sema instantiates
 `ArrayList<i32>` etc. into a fresh `HirTypeDef::Class`, cached on
-`LowerCtx::generic_instances` keyed by the **concrete type-argument tuple**.
+`GenericsCtx::instances` keyed by the **concrete type-argument tuple**.
 `ArrayList<File>` and `ArrayList<Socket>` are **distinct instances**, each
 carrying its real `type_args`; nothing collapses to an ABI dimension, and the
 return type is never frozen across uses — each concrete instance keeps its

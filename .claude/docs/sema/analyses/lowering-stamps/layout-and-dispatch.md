@@ -4,12 +4,22 @@ Ten stamps coordinate object layout, class hierarchy, RTTI headers, and refcount
 
 ## `subclass_closure`
 
-Per-**exception** transitive subclass list (catch dispatch is
-exception-only), populated once after the type table is finalised.
+The inheritance closure, for **both** circuits, populated once after the
+type table is finalised. One analysis, two stamps, and the two differ in a
+way a reader must not get wrong.
 
-| Stamps onto | Field |
-|---|---|
-| `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` |
+| Stamps onto | Field | Shape |
+|---|---|---|
+| `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` | exceptions, **inclusive** |
+| `HirTypeDef::Class` | `ClassFacts::descendants` | classes, **strict** |
+
+The asymmetry follows from what each default has to mean. `catch_closure`'s
+miss answer is `[expected]`, so an inclusive list must contain the parent or
+a registered exception would stop catching itself. `descendants` defaults to
+**empty** on every class nothing analysed, and an empty *inclusive* list
+would fold `x is C` to `false` for an `x` that is plainly a `C` — so it is
+strict, and empty reads as "accepts only `C`", which is the conservative
+direction. **A reader of `descendants` adds the target itself.**
 
 Each entry `subclass_closure[parent]` lists `parent` itself followed
 by every **exception** whose `base` chain reaches `parent`, in

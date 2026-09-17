@@ -1,5 +1,13 @@
 # 02 — Architecture cible : le moteur d'annotations unifié
 
+> **Statut vérifié le 14 septembre 2026 : non construit.** Aucun de `axle_attr`,
+> `AttrRegistry`, `AttrSet`, `AttrSchema`, `AttrHandler`, `AttrTarget` n'existe, et
+> `axle_sema` n'a pas de sous-arbre `attr/`. Deux adresses ont bougé et sont
+> corrigées dans le texte : la SSOT des attributs LLVM (§4) et le chemin du crate
+> cible (§6). §8 décrit un risque qui s'est **réalisé** — voir la note sur
+> `axle_lsp/src/completion/doc_tags.rs`.
+
+
 > **Date** : 26 juin 2026 · **Sprint** : sprint-10
 > **Objet** : la forme cible. Un crate de données L1 (`axle_attr`), un registre + des handlers en sema (L2), une émission en codegen (L3). Schémas ASCII avant/après, réorganisation des dossiers, conventions de nommage, intégration LSP. **Conçu pour être iso-sémantique** (rapport 06 séquence la migration).
 
@@ -215,8 +223,12 @@ Codegen ne change pas de philosophie : il **lit** l'`AttrSet` stampé. Les fichi
   APRÈS  attr_emit/fn_attrs.rs            : if f.attrs.has(attr_id::INLINE_ALWAYS) { add_fn_enum(ALWAYSINLINE) }
 ```
 
-Le couplage `ctx/attr/{api,names}.rs` (l'API d'attache LLVM) **reste tel quel** — il est déjà la
-SSOT des attributs LLVM (rapport 01 confirme qu'il est sain). `attr_emit` l'appelle.
+La SSOT des attributs LLVM n'est plus `ctx/attr/{api,names}.rs` : c'est
+`axle_codegen_kernel::attributes`, derrière l'enum fermé `AttrKind`, « so the LLVM
+spelling can never be a stray literal ». `ctx/attr/names.rs` ne garde que les noms à
+valeur *string* (`FN_ALLOCKIND`, `ALLOC_FAMILY_*`) et `ctx/attr/api.rs` que
+`memory_effect_spec`. La conclusion tient — `attr_emit` appelle l'API d'attache
+existante au lieu de ré-épeler LLVM — seule l'adresse change.
 
 La `reflect_table.rs` est traitée en détail au rapport 04 (clé `__type_id`, opt-in, watchdog).
 
@@ -228,7 +240,7 @@ La `reflect_table.rs` est traitée en détail au rapport 04 (clé `__type_id`, o
   AVANT
     @derive ──► parser desugar ───────────────────────────────► ClassMembers synthétisés
     @link_name ─► sema string-match ──► HirFunction.link_name
-    @vectorize ─► AST enum ─► HIR enum ─► codegen metadata  (×17 fichiers)
+    @vectorize ─► AST enum ─► HIR enum ─► codegen metadata  (×19 fichiers)
     @autre ────► (jeté)
     inline/cold/… ─► 53 passes ─► 47 champs HIR ─► 38 bits ─► readers codegen
 
@@ -285,7 +297,7 @@ crates/
 │
 └── axle_codegen/src/hir_codegen/attr_emit/   ← regroupe l'émission (remplace attrs/ dispersé)
     ├── mod.rs
-    ├── fn_attrs.rs                      AttrSet(fn) → LLVM fn attrs (lit ctx/attr/api.rs)
+    ├── fn_attrs.rs                      AttrSet(fn) → LLVM fn attrs (via AttrKind)
     ├── loop_attrs.rs                    AttrSet(loop) → !llvm.loop
     └── reflect_table.rs                 table runtime opt-in (rapport 04)
 ```
@@ -378,4 +390,4 @@ Vérifications `@coherence` / `tools/watchdogs/check_layers.sh` :
 
 ---
 
-*Fin du document 02. Suite recommandée : `04_REFLECTION_COMPILE_RUNTIME_ZERO_COUT_2026-06-26.md` puis `03_PLAN_ALGORITHMIQUE_ARBRE_APPEL_2026-06-26.md`.*
+*Fin du document 02. Suite recommandée : `04-reflexion.md` puis `03-arbre-appel.md`.*

@@ -31,7 +31,9 @@
 //! `s08_zero_alloc_then_full_fill.axle` locks the correctness of the
 //! result either way.
 //!
-//! Soundness gates (mirrored from the retired codegen-side matcher):
+//! Soundness gates — every one must hold, and the direction is towards
+//! declining: a loop left un-recognised runs element by element, while a bulk
+//! op minted over a shape outside these gates is undefined behaviour.
 //!
 //!   * The body has no tail expression, and exactly one statement is an
 //!     `Expression(Assign(...))` matching the idiom shape below. A body

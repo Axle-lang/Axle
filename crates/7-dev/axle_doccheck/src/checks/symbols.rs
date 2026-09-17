@@ -1,6 +1,6 @@
 //! Backticked identifiers from the four closed namespaces.
 //!
-//! A page writing `` `E0756` `` or `` `check_file_lengths.sh` `` or
+//! A page writing `` `E0756` `` or `` `check_layers.sh` `` or
 //! `` `HirExprKind::Call` `` is making a checkable claim, because the set of
 //! things with that spelling is enumerable from the source. A page writing
 //! `` `resolve_import` `` is not: the set of Rust function names is open, and
@@ -105,8 +105,8 @@ mod tests {
     #[test]
     fn test_a_watchdog_cited_by_its_path_is_a_claim() {
         assert_eq!(
-            claims("tools/watchdogs/check_file_lengths.sh"),
-            vec!["check_file_lengths.sh"]
+            claims("tools/watchdogs/check_layers.sh"),
+            vec!["check_layers.sh"]
         );
     }
 

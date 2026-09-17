@@ -49,7 +49,7 @@ picking another equivalent body: it indexes another row
   `test_trait_default_diamond_body_comes_from_the_last_named_trait`.
 
 - **`impl Self` branches** — an `impl Self { Type => body, … }` table
-  inside a trait records, in the `LowerCtx::trait_impl_self` side-table,
+  inside a trait records, in the `GenericsCtx::trait_impl_self` side-table,
   the concrete types (resolved from each branch's `TypePattern`) that
   satisfy the trait without a `:` supertype clause. Each branch body is an
   expression, a `{ block }`, a bare-name delegation, or `unsupported "msg"`.

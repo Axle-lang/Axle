@@ -18,8 +18,10 @@ Fait structurant, à graver pour lever toute ambiguïté du mot « vtable » :
 **il n'existe aucune vtable en mémoire, aucun pointeur de vtable dans le
 header objet, aucun fat pointer, aucun call indirect.** Le dispatch de
 trait est un **switch RTTI déroulé au codegen** : on charge le `__type_id`
-(i32) du receveur et on `switch` sur le `TypeId.0` vers le `FunctionId`
-concret de chaque classe implémentatrice. `trait_dispatch.rs:8-9` l'écrit
+(i32) du receveur et on `switch` sur son tag vers le `FunctionId` concret de
+chaque classe implémentatrice. Ce tag n'est plus `TypeId.0` mais
+`rtti::tag_for_name` du nom qualifié de la classe (`rtti_tag.rs`) — un objet
+peut être construit par une compilation et dispatché par une autre. `trait_dispatch.rs:8-9` l'écrit
 noir sur blanc (« plain object pointer, no fat pointer, zero ABI change »),
 et `trait_dispatch_rows.rs:4-12` (« Axle has no fat pointers … selects the
 concrete body at codegen via the receiver's runtime `__type_id` »). La
@@ -70,6 +72,14 @@ qui *silencieusement* écarte une ligne trop courte au lieu de la signaler
 ---
 
 ## Findings
+
+> **Revérifié le 14 septembre 2026.** F1 se réduit à sa moitié structurelle :
+> le load nu à l'offset 0 au site de dispatch a disparu — `trait_dispatch.rs`
+> passe par `cg.header_tag_ptr`, et `rtti_tag.rs` énonce le couplage
+> offset-0 ↔ E0609 une fois, ce que la fiche demandait. Ce qui survit est que
+> `header_tag_ptr` reste un `Addr::assume` : un affaiblissement d'E0609
+> miscompile toujours.
+
 
 ### [S3] F1 — Le contrat « tag à offset 0, load nu » repose entièrement sur E0609
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Report every Rust source file in `crates/` that exceeds the
 # review-friendliness threshold. Distinct from
-# `tools/watchdogs/check_file_lengths.sh` which enforces a hard cap — this
+# `axle_internal_lint`'s `file-too-long` rule which enforces a hard cap — this
 # script is informational: it surfaces candidates for splitting so
 # a maintainer can decide which ones warrant a real refactor.
 #
@@ -14,7 +14,7 @@
 #   total_lines  prod_lines  test_lines  path
 #
 # "prod_lines" is the line count outside `#[cfg(test)]` modules,
-# matching the rule used by `check_file_lengths.sh`. A file whose
+# matching the rule used by `axle_internal_lint` `file-too-long`. A file whose
 # bulk is inline test code is rarely a split candidate, so the
 # two columns make the difference visible at a glance.
 #

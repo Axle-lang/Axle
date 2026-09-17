@@ -15,7 +15,7 @@
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
-| `axle_stdlib/axle/io/io.axle`                 | 1044 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `check_file_lengths.sh` (it scans only `.rs`); soft/judgment item. |
+| `axle_stdlib/axle/io/io.axle`                 | 1044 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `axle_internal_lint` `file-too-long` (it scans only `.rs`); soft/judgment item. |
 
 (Track new oversize as they appear.)
 
@@ -31,11 +31,18 @@
 
 #### 10.3 Architectural rewrites (gros chantiers)
 
-- Split `LowerCtx` (21 pub fields, `hir_builder/ctx/lower_ctx.rs`)
-  further into `ProgramCtx` + `ExprCtx<'f>`. `FunctionCtx` already
-  carries the per-function half (the `fn_ctx` field); the cluster
-  breakdown and why it cannot be done inside `lower_ctx.rs` alone are
-  in [`reference.md`](reference.md) (LowerCtx audit S2).
+- `LowerCtx` (`hir_builder/ctx/lower_ctx.rs`) — the remaining cluster is
+  **crate resolution**: `current_crate` / `dep_aliases` / `exports` /
+  `current_module` still sit directly on the carrier, with `enter_crate`,
+  `resolve_crate_item` and `crate_class_statics` beside them. The other
+  clusters are out (`opts: LoweringOptions`, `generics: GenericsCtx`,
+  `synthesis_guards: SynthesisGuards`, `fn_ctx: FunctionCtx`), each in its own
+  `ctx/` module with the `impl LowerCtx` door that reaches it. Repro for the
+  move: `git grep -n 'ctx\.\(current_crate\|dep_aliases\|exports\|current_module\)'`
+  — 19 sites, all under `hir_builder/`.
+- `axle_internal_lint`'s `file-too-long` rule still allowlists
+  `hir_builder/ctx/lower_ctx.rs` as organic. The file is now 384 production
+  lines, so the entry silences nothing and can be deleted.
 
 #### 10.4 Visibility refactor
 
@@ -118,6 +125,29 @@ quatre endroits où la même décision est prise plusieurs fois.
   au site d'appel.
 
 ---
+
+#### 6.7 Trois distinctions portées par un nom ou un commentaire, pas par un type
+
+Chacune est sûre aujourd'hui parce qu'aucun appelant ne se trompe. Le coût est
+que rien n'empêcherait le prochain, et les trois se ferment de la même façon —
+mettre la distinction dans le type (CONV-016).
+
+- **`intern_cstring` et une valeur `string` partagent le même `PointerValue`.**
+  Le global C-string n'a pas d'en-tête de longueur, donc son `value - 8` lit des
+  octets arbitraires ; le doc du module l'avertit et c'est tout ce qui sépare les
+  deux. Un `CStringPtr` distinct de la valeur `string` ferait refuser le mélange
+  par le compilateur Rust. `string_literal.rs`.
+- **`peel_hash_key` sert trois builtins et n'en nomme qu'un.** `hash_key`,
+  `compare` et `sortKey` épluchent par lui, et le type épluché **choisit le
+  backend** — un peel qui divergerait des besoins de l'un router ait vers le
+  mauvais transform. Soit un nom neutre partagé, soit un test verrouillant que
+  les trois épluchent le même ensemble de wrappers. `builtins/sortkey.rs`.
+- **`sortKey` et `compare` ne décrivent pas le même ordre sur les zéros.**
+  `sortKey` mappe `-0.0` et `+0.0` sur des clés distinctes (`-0.0` trie avant),
+  `compare` suit l'égalité IEEE et les dit égaux. Inoffensif pour un tri — les
+  deux zéros sont adjacents — mais les deux primitives ont pour contrat de
+  reproduire le même ordre total. À verrouiller par un test comparant
+  `sign(compare(a, b))` à l'ordre non-signé des clés, zéros et NaN inclus.
 
 #### 6.6 Other open codegen items
 
@@ -236,7 +266,7 @@ bounds policy, tail-position, slot class, refcount atomicity,
 sema-stamped field. Two contract follow-ups remain, each blocked on a
 stamp sema does not yet emit — both cross-crate, not codegen-local:
 
-- **`Borrows` refcount skip** (`alloc/refcount/mod.rs`
+- **`Borrows` refcount skip** (`alloc/refcount/inc.rs` + `dec.rs`
   `refcount_inc`/`refcount_dec`): the "skip the net-zero count bump"
   decision reads the sema-stamped `param_is_borrows`, but keys it on
   `if let HirExprKind::Param(pid) = &inner.kind` — an emission-shape
@@ -251,13 +281,6 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   gate to the `if let` form (with fixtures, per §"a gate is tested or it
   is decoration") + whitelisting this legit variant-unpacker is the
   tooling-side companion.
-- **RTTI class-descendant closure**: `x is Class` computes the accept
-  set in codegen (`expr/rtti.rs::collect_descendants` / `reaches`,
-  walking `cg.indices.class_bases`), while the sibling `x is Trait` path
-  reads sema's stamped `trait_impl_closure`. Asymmetric — the
-  class-descendant closure could be sema-stamped for parity. Low
-  priority: it traverses a resolved inheritance index, not HIR expr
-  shape.
 
 ### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg::descent` 🟢
 
@@ -352,46 +375,6 @@ un cache : c'est une place où le fait vit une fois pour la durée d'un run.
 (ledger S3-001) : il garde un snapshot autonome parce qu'il survit à un emprunt
 mutable du programme.
 
-## §40 — Un registre vivant ne traverse pas deux passes
-
-`field_reclaim` et `drop_insertion` libèrent toutes deux de la mémoire atteinte
-par un champ. Chacune a **son** registre, construit par fonction, donc les deux
-espaces de backing sont disjoints : un `claim` de l'une ne peut pas répondre
-`Held` à l'autre.
-
-**Ce qui est fermé.** Les deux passes partagent désormais le *vocabulaire de
-place* (`axle_hir_facts::place::receiver` — `PlaceRoot`,
-`projection_field_key`, `lvalue_field_key`), donc elles ne peuvent plus diverger
-sur ce qu'est un receveur. Et `field_reclaim` modélise le store comme un
-`rebind` : une place porte une **suite de générations**, un store termine celle
-qu'il déplace et commence la suivante, et la dernière est remise au teardown par
-`withhold(HeldByTeardown)` en fin de parcours. La répartition entre les deux
-producteurs est donc un fait que le registre porte, par génération.
-
-**Ce qui reste.** Le plafond *entre* les deux. Il demande un registre unique,
-vivant pendant les deux parcours — donc soit une passe unique, soit un état qui
-survit entre deux rangs de la table, là où chaque passe prend aujourd'hui
-`&mut HirProgram` et ne transmet rien.
-
-**Deux corrections à la formulation d'origine de cette entrée :**
-
-1. *Partager `Withheld` / `ReleasePlan` n'est pas souhaitable.* `ReleaseLedger`
-   est générique sur `R` et `P` précisément pour que chaque producteur garde son
-   vocabulaire : les motifs de `drop_insertion` (`MovedOut`, `CallerOwned`, …)
-   et ceux de `field_reclaim` (`NotEligible`, `ValueReadsField`, …) répondent à
-   des questions différentes. Ce qui devait être partagé, c'est la **clé**, et
-   ça l'est.
-2. *Amorcer le registre de `drop_insertion` avec les dépôts de `field_reclaim`
-   ferait fuir.* Un `withhold` est collant et porte sur la place ; le teardown
-   se verrait alors refuser la libération de la valeur **finale**. Ce n'est
-   correct que sous une identité par valeur, c'est-à-dire sous le `rebind`
-   ci-dessus, et donc sous un parcours unique et ordonné.
-
-**Risque.** Réécriture d'une passe mémoire. Branche à soi, `--alloc-stats` sur
-tout le corpus des deux côtés.
-
----
-
 ## §80. Un type LLVM est minté au site de lowering, pas demandé au mapper 🟡
 
 `hir_codegen/types.rs::HirTypeMapper` est la porte `HirType` → `BasicTypeEnum`
@@ -441,3 +424,130 @@ déplacerait simplement le problème.
 ce qu'il vaut parce que ses tests montent un module LLVM jouet en dix lignes ;
 s'il nommait `HirType`, tester une région de blocs demanderait de fabriquer du
 HIR, et un bug du φ se cacherait derrière un bug de la politique sema.
+
+## §0.05 — Adoptions déférées et résidus des campagnes front-end 🟢
+
+**Adoptions déférées** (iso-sémantiques quand faites, gain faible) :
+`LocalMinter` (drop_insertion / materialize_temps détachés) ;
+`snapshot_then_stamp` (6 analyses, garantie d'emprunt) ; le seed / write-back
+de `LowerCtx` (emprunt + double compteur) ; `stamp_each_function` ; le
+collecteur owned-string-decl near-dup (leak-critical) ; côté codegen,
+`thunk_counter` → `IdAllocator`.
+
+**Différé (avec raison, chemin scopé)** :
+- **Stdlib metadata F1** : fix complet = `generic_body: Option<HirFunction>` → struct
+  export shallow (retire le canal de drift ; le canary n'est que partiel). Massif (miroir
+  de tout l'arbre HIR).
+
+**Confirmés blocked / disproportionnés (investigués finement, non fixés)** :
+- **VECTOR shuffle-via-variable** : exige de const-évaluer l'init d'une variable **au site
+  du check dans `hir_builder`**, or `const_fold` tourne *après* (hir_passes) → infra absente
+  à ce point. Edge case (latent codegen).
+- **GENERICS B6 (clé cache = `Debug`)** : non-bug (le `Debug` dérivé est injectif
+  aujourd'hui). Fix « clé structurelle » = cascade `Eq`+`Hash` sur `HirType` et tout ce
+  qu'il contient (`FunctionSig`/`ArraySize`/…), OU clé-hash à **risque de collision** (pire).
+  Disproportionné pour un smell.
+- **VISITOR choke-points** : même le walker le plus simple (`break_continue`) a une
+  sémantique **par-variant nuancée** (un `ForLoop` visite init/cond/update à profondeur
+  *externe*, le corps à profondeur *interne*) — un classifieur `is_loop()` uniforme
+  **changerait le comportement**. Refactor par-walker à haut risque (sûreté mémoire),
+  pas un swap mécanique. Latent (aucun trou déclenchable).
+- **CROSS F1** : « struct export shallow » pour `generic_body` = mirroir figé de **tout
+  l'arbre HIR** (body = `HirBlock`/`HirStmt`/`HirExpr`), énorme. Le canary `size_of` reste
+  la garde pragmatique.
+- **RUNTIME S3-1** : même verdict que **Stdlib metadata F1** ci-dessus — un fix
+  à quatre couches plus un bump de schéma pour une fuite bornée.
+
+## §81 — Collections qui possèdent un élément de classe : la machinerie de reclaim se ferme d'un bloc 🟡
+
+Plusieurs fuites et un signal fragile tiennent au même manque, et se ferment
+ensemble ou pas du tout. Aucune n'est un double free : chaque trou penche du côté
+de la fuite, par construction.
+
+**Généralisation owned-class.** Le mécanisme existe pour l'élément `string` et
+pour `Shared<U>` : leaf `ArrayElementCleanup::FreeString`, stamp d'instance
+`HirProgram::owned_string_array_fields` lu par `synth_dtor`, et nœud
+`HirStmtKind::ReclaimSlot { place, cleanup }` inséré avant chaque store
+d'écrasement par `element_ownership::insert_reclaim_and_mark_moves` sous le
+gate public-mutator.
+
+Ce qui manque — la généralisation à l'élément owned-class (`HeapOwned<U>[]`).
+`ArrayElementCleanup::classify` / `DtorThenFree` sont déjà génériques, mais un
+backing field owned-class n'est ni stampé (pas d'équivalent
+`owned_string_array_fields`) ni consommé : `store_disposition` classe
+`HeapOwned<User(_)>` en consume-only **sans reclaim** (une classe sans dtor n'a
+rien à libérer per-slot ; un `free` non-apparié corromprait). Fermer ça = un
+stamp de backing owned-class + consommation `synth_dtor`
+(`DtorThenFree`/`free`) + retrait du gate d'instance. Ce dernier rend le
+double-free d'alias non-représentable et exige une validation drop-counter sur
+arbre propre — même machinerie (`drop_insertion::field_store` / `synth_dtor` / codegen
+`array_free`) que le résidu rehash-before-grow ci-dessous.
+
+**Le résidu rehash-before-grow.** `ArrayList`/`HashMap`/`HashSet<Shared<U>>`
+add/get/iterate/grow/rehash/set/removeAt sont sains
+(`instantiate::element_ownership` inc + destructor dec, samples drop-counter).
+La fuite survivante est sur le **buffer abandonné**, pas sur un écrasement.
+`clear` (remise à zéro des métadonnées) et `remove` (tombstone) laissent
+l'élément *inatteignable mais vivant* dans le buffer ; seul le balayage pleine
+capacité du destructeur le libère. Quand un `__rehashInto` / `__growTo` passe
+avant, il ne copie que les entrées **vivantes**, et le buffer abandonné est
+libéré **nu** : lié à un local (`oldData` / `oldMeta` / `oldKeys` / `oldVals`)
+et relâché en sortie de portée sans nettoyage par élément. Mesuré avec des
+repros drop-counter (`HashMap<i32, Shared<Guard>>`, une cellule partagée) :
+clear seul → 10/10 ; clear + grow forcé → 48/50 ; remove ×10 + grow forcé →
+43/50.
+
+Non réparable depuis `.axle` — mesuré : lier chaque slot mort à un local dans
+`__rehashInto` (`let deadVal : V = oldVals[i];`) ne change rien (48/43), car un
+corps porté contourne `refcount_balance` et `element_ownership` ne stampe que
+les **stores de paramètre**. Le fermer demande un dec par élément sur le buffer
+abandonné plus une mise à null des slots déplacés, pour que le null-skip du
+balayage rende les deux moitiés disjointes.
+
+**Le signal `internal_helper_fids` — inatteignable aujourd'hui, prouvé, mais sa
+moitié d'atteignabilité est déjà fausse.** Le signal marque toute méthode appelée
+depuis une sœur. Énuméré : HashMap/HashSet → {`__rehashInto`, `__insertRaw`} ;
+ArrayList → {`__growTo`, `indexOf`, `sort()`, `sortDescending`,
+`__introsortDescending`, `__floorLog2`, `__introsort`, `__reverseRange`, `__swap`,
+`__heapSort`, `__partition`, `__insertionSort`, `__siftDown`, `__radixSort`}.
+L'ensemble contient déjà **trois méthodes publiques** — `sort()` et
+`sortDescending()` (atteintes depuis la surcharge `sort(dir : Sort)`) et `indexOf`
+(atteinte depuis `contains`).
+
+Le signal est *nécessaire mais imprécis*. Nécessaire : sans lui `__insertRaw`
+serait inc'd et sur-compterait à chaque rehash. Imprécis : les trois méthodes
+publiques sont mal classées, et cela ne coûte rien seulement parce que le
+**filtre par store** l'absorbe — aucune ne stocke un élément reçu en paramètre.
+`__insertRaw` est le seul membre qui prend un élément en paramètre et le stocke,
+et son unique appelant `__rehashInto` passe `oldKeys[i]` / `oldVals[i]` — des
+lectures `Index`, donc des déplacements. `ArrayList.set` atteint son slot par
+`setUnchecked`, qui descend vers le **même** nœud `Assign` → `HirLValue::Index`
+(seul `check` diffère), et garde donc son inc.
+
+La marge est d'une méthode naturelle : un `addAll` / `putAll` / constructeur de
+copie appelant `self.put(…)` range `put` dans l'ensemble interne, lui retirant
+son inc **et** son reclaim à *chaque* appel — y compris les appels directs
+utilisateur — soit un double free. Le correctif par origine est interprocédural
+(un paramètre est déplacé-dedans ssi chaque site d'appel intra-classe passe une
+lecture `Index` du stockage) et demande un fait de plus : si le buffer source est
+*abandonné*, car un `addAll` lisant un conteneur étranger vivant ne doit **pas**
+décrémenter sa source.
+
+**Un élément de classe possédée blanchi par un appel fuit sans diagnostic.**
+`put(dst, src[0])` sort l'objet de la vue de `drop_insertion::elem_ownership`, qui
+disqualifie alors les deux buffers : aucun ne marche ses slots, l'objet fuit.
+C'est la direction sûre — le double free est fermé par construction
+(`ArrayElementCleanup::classify` ne peut pas nommer `DtorThenFree` sans preuve) —
+mais la fuite est silencieuse. La fermer demande un résumé interprocédural « ce
+callee prend possession de l'argument ». La forme `setUnchecked(dst, j,
+getUnchecked(src, i))` tombe du même côté, pour la même raison : la preuve porte
+sur les apparitions du buffer, pas sur `BoundsCheckPolicy`.
+
+**La face « champ » de la preuve d'éléments est affirmée, pas dérivée.**
+`hir_builder::synth_dtor::field_cleanup` passe `objects: SlotOwnership::Owned`
+pour tout champ `T[]`, sur l'argument de propriété unique (un champ n'est rempli
+que par une valeur `own` / `new` — un emprunt est E0513). L'argument tient pour la
+valeur du champ ; il n'est vérifié pour aucun de ses **slots**. Aucune forme
+mesurée ne le casse aujourd'hui (`a.items[0] = b.items[0]` entre deux classes rend
+un seul `drop()`) : la même analyse deny-par-défaut, portée sur un champ, la
+remplacerait par une preuve.

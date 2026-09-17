@@ -88,7 +88,7 @@ impl AttrSet {
 
 ### Constat (mesuré)
 
-`VectorizeHint` est copié manuellement à travers dix-sept fichiers (`grep -rl VectorizeHint crates/`) :
+`VectorizeHint` est copié manuellement à travers dix-neuf fichiers (`grep -rl VectorizeHint crates/`) :
 AST→HIR→codegen, chaque couche redéclarant le transport. C'est le doublon le plus visible — un seul
 concept de hint qui touche toute la hauteur du pipeline.
 
@@ -103,7 +103,7 @@ helper unique :
 impl Attr { pub(crate) fn to_vectorize_hint(&self) -> VectorizeHint { … } }   // 1 seul site de conversion
 ```
 
-**Gain** : dix-sept fichiers touchant `VectorizeHint` → 2 (le handler `vectorize.rs` + le lecteur
+**Gain** : dix-neuf fichiers touchant `VectorizeHint` → 2 (le handler `vectorize.rs` + le lecteur
 `attr_emit/loop_attrs.rs`). Les couches AST/HIR ne portent plus qu'un `AttrSet` générique.
 
 ---
@@ -187,7 +187,7 @@ impl SemanticError {
 | Noms d'annotation | littéraux dispersés | `attr_names::*` |
 | Masques de cibles | implicites par site | `TARGET_FN`, `TARGET_LOOP`, `TARGET_CLASS`, `TARGET_NATIVE_FN` (consts) |
 | Messages d'erreur | `extract_link_name` + `malformed_link_name` | `attr_errors::attr_*` |
-| Attributs LLVM | déjà centralisés (`ctx/attr/names.rs`) | **inchangés** (sains) |
+| Attributs LLVM | centralisés dans `axle_codegen_kernel::attributes` (`AttrKind`) | **inchangés** (sains) |
 
 ---
 
@@ -197,7 +197,7 @@ Sur le modèle des `tools/watchdogs/check_*.sh` existants (un invariant = un scr
 
 | Script | Invariant garanti |
 |---|---|
-| `check_no_attr_name_literal.sh` | aucun littéral de nom d'annotation hors `attr_names.rs` (modèle `check_no_inline_abi_symbol.sh`) |
+| nom-d'annotation-littéral | aucun littéral de nom d'annotation hors `attr_names.rs`. **Une passe de lint**, pas un script : CONVENTIONS §11 tranche qu'une propriété du *code* est une règle `axle_internal_lint` — modèle `inline-symbol-literal`, qui a remplacé le `check_no_inline_abi_symbol.sh` que ce tableau citait |
 | `check_no_reflect_table_without_use.sh` | aucune table runtime émise sans site de réflexion dynamique (rapport 04) |
 | `check_attr_handler_one_file.sh` | un handler = un fichier sous `handlers/`, < 120 lignes (CONV-017) |
 | `check_attrset_write_single_entry.sh` | seul `AttrResolver` appelle `AttrSet::push` (invariant §3 du rapport 03) |
@@ -218,4 +218,4 @@ Sur le modèle des `tools/watchdogs/check_*.sh` existants (un invariant = un scr
 
 ---
 
-*Fin du document 05. Suite : `06_PLAN_MIGRATION_INCREMENTALE_ISO_SEMANTIQUE_2026-06-26.md`.*
+*Fin du document 05. Suite : `06-migration.md`.*

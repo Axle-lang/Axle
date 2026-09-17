@@ -147,6 +147,19 @@ class-member and type axes are partial.
       click-through to the target module.
 - [ ] **`codeLens`** — "N references" above functions (reuses the
       reference walk).
+- [ ] **Surfacer le tier d'allocation.** Le hover porte déjà un bloc
+      mémoire (`memory.rs::render` — Ownership / Storage / Mutation / Slot),
+      mais son étiquette de stockage vient du **type déclaré**
+      (`ty.type_tier()`), pas du verdict stampé sur le nœud d'allocation
+      (`HirAllocStrategy`, posé par `hir_analyses::alloc_routing`). La phase 1
+      — bloc « Allocation » sur un `new` / `malloc` / littéral de tableau, plus
+      des inlay hints `: tier` — est spécifiée et applicable telle quelle dans
+      [`../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md`](../audit/design/tooling/LSP_MEMORY_HOVER_prepared.md).
+- [ ] **CodeLens « empreinte d'allocation »** sur une fonction, et
+      **modificateurs de tier sur les jetons sémantiques** — les deux items de
+      phase 2 que rien d'autre ne porte. Le second coûte un changement de
+      légende, donc casse les index de bits de modificateur (contrat de fil,
+      cf. §Invariants).
 
 ---
 

@@ -92,7 +92,7 @@ pub fn wake(word: &AtomicU32, count: i32) {
 /// The clock is [`Monotonic`], not `std::time::Instant`: `Instant` is a `std`
 /// entry point, and one undefined `std` symbol in this object pulls `std`'s
 /// whole codegen unit into every program the compiler produces — the floor
-/// `check_no_std_in_runtime_leaf` exists to hold. `os_time` is the runtime's
+/// `axle_internal_lint`'s `std-in-runtime-leaf` rule exists to hold. `os_time` is the runtime's
 /// own seam for exactly this, and a clock that will not answer reads as the
 /// far future, which makes an unreadable clock end the wait rather than hang
 /// it.

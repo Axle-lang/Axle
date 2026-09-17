@@ -158,7 +158,7 @@ than off a number written here, which would rot.
 The cost of that is measured, not hypothetical. The retired raw-builder gate
 reported OK over 68 raw `cg.mcg.builder` calls because it grepped a dotted
 chain on one line and rustfmt splits it across three.
-`check_hir_read_is_confined.sh` met the same trap on `cg.hir`: a single-line
+`axle_internal_lint` `hir-read-outside-reading-surface` met the same trap on `cg.hir`: a single-line
 grep saw 4 accesses where 14 were live, and one of the ten it missed
 (`cg.hir` ending a line, the chain continuing below) was invisible to *two*
 hand-written greps before the fixture forced the third pattern out.
@@ -169,10 +169,14 @@ previously see — a fixture that only replays what the pattern already caught
 proves nothing. Write the pattern against the *rustfmt-formatted* shape of
 what it forbids.
 
-Priority order for the remaining gates, by what a blind spot costs:
-`check_no_inline_threshold.sh` (SSOT drift), then the rest. The CONV-001 /
-CONV-002 gates are gone from this list because they are no longer text
-scanners: they are `axle_internal_lint` passes, tested against source held in the test.
+Priority order for the remaining gates, by what a blind spot costs: the ones
+that answer OK over an empty tree, because those cannot tell "nothing is wrong"
+from "nothing was read". `axle_internal_lint` `vestigial-handle`,
+`axle_internal_lint` `single-libc-binding` and `check_platform_cross.sh` are what is left of
+that list. The CONV-001 / CONV-002 gates and CONV-007 are gone from it because
+they are no longer text scanners: they are `axle_internal_lint` passes, tested
+against source held in the test, over a corpus whose emptiness is itself a
+failure.
 
 #### 16.6 Residue of the responsibility campaign
 
@@ -197,7 +201,7 @@ pointer field with no diagnostic, which needs an E0xxx and its samples.
 
 #### 15.2 Incremental build / function-level cache
 
-Source : `.claude/audit/design/INCREMENTAL_BUILD_18_05_2026.md`.
+Source : `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
 Multi-week.
 
 Query system + fingerprinting that lets a re-compile after a
@@ -209,9 +213,10 @@ is done on paper. Distinct from LSP Phase 5
 compiler.
 
 **Reste (le vrai chantier §15.2)** :
-- **Multi-crate caching** — `build_project_command`'s ≥2-crate branch is
-  not wired; its key needs every crate's merged source folded in (and
-  ideally per-crate, so editing one crate rebuilds only it).
+- **Per-crate keying** — the workspace branch *is* wired
+  (`build_project_command` → `build_cache::workspace_key`, which folds every
+  member's source and its position in the dependency order). What is missing is
+  the finer grain: editing one crate still rebuilds the workspace.
 - **Skip parse/sema too** — the first slice still runs `resolve()`
   (lex+parse of every module) before the key check; only codegen+link
   are skipped. A pre-resolve input-fingerprint (raw file bytes + import
@@ -222,14 +227,20 @@ compiler.
 - **Cache eviction / GC** — `.axle-cache/` grows one stamp per distinct
   output name; no pruning of stale stamps yet (cheap — a few bytes each —
   but unbounded over a project's lifetime).
+- **Measure before sizing.** The audit's §0.3 phase split is *estimated*, from
+  code size and from other compilers — it was written when nothing instrumented
+  the compiler. `axle build --timings` exists now (`axle_common::Profiler`);
+  take a real reading before dimensioning the query system by that table.
 
 #### 15.3 Fuzzing infrastructure (libFuzzer + sanitizers matrix)
 
-Source : `.claude/audit/design/FUZZING_18_05_2026.md` (trimmed to the
+Source : `.claude/audit/design/tooling/FUZZING_18_05_2026.md` (trimmed to the
 residue — the base infra shipped). The `crates/axle_fuzz` workspace
 exists (excluded from `--workspace`), with eight harnesses
 (`fuzz_{lexer,parse,sema,codegen}`, `fuzz_runtime_{arena,refcount,
-exception}`, `fuzz_hir_meta_roundtrip`), the HIR structural oracle
+exception}`, `fuzz_hir_meta_roundtrip`) — ten in all, since
+`crates/axle_fuzz_kernel` added `fuzz_sema_kernel` / `fuzz_codegen_kernel`,
+property oracles for the two L0 kernels — the HIR structural oracle
 (`fuzz_targets/invariants.rs`, `assert_hir_well_formed` riding
 `HirVisit`), corpus seeding from `tests/samples` (`seed_corpus.sh`), and
 a GitLab CI `fuzz` stage. The known-panic tickets the audit found (T1–T5)
@@ -239,8 +250,15 @@ are all fixed. Remaining, genuinely unbuilt:
   `hir_gen` / `ty_gen`) — the audit's largest deliverable; the shipped
   harnesses drive raw bytes through the real pipeline instead. (Also
   tracked in §0.2.)
-- **`fuzz_roundtrip_source`** — O0-vs-O3 self-differential miscompile
-  harness.
+- **`fuzz_roundtrip_source`** — the O0-vs-O3 differential **oracle exists**
+  (`crates/6-tools/axle_cli/tests/integration/opt_floor_equivalence.rs`, exit
+  code and stdout compared byte-for-byte across levels, in CI). What is missing
+  is feeding it *fuzz-generated* sources instead of the curated corpus — a
+  harness wrapper, not an oracle.
+- **No sanitizer lane.** `.gitlab/ci/fuzz.yml` has no ASan/UBSan job, which
+  blocks every runtime row of the audit's invariant catalogue — those name a
+  sanitizer as their check. The heading of this entry promises a "sanitizers
+  matrix" that its body never listed.
 - **Triage tooling** (`triage.sh`, `classify.sh`, `update_regression.sh`)
   + auto-promotion of minimised crashes to `tests/regression/`. *Partial:* the
   committed regression home now exists — `crates/axle_fuzz/regression/<target>/`
@@ -254,6 +272,28 @@ are all fixed. Remaining, genuinely unbuilt:
   decoration — repo doctrine). The auto-`classify.sh` scripts are still unbuilt.
 - **Fuller oracle coverage** — only I-SEMA-3/5 and I-CG-3 are enforced today; the
   rest of the §5 invariant catalogue is aspirational.
+
+#### 92. L'enveloppe MCP n'a pas d'empreinte déterministe
+
+`crates/7-dev/axle_mcp` rend `verdict` / `summary` / `data` / `truncated` et rien
+d'autre. L'empreinte que la spec appelle A2 gate trois comportements annoncés :
+`flow.guard` (anti-boucle), un cache adressé par contenu invalidé par la version
+du compilateur, et `expect_fingerprint` (un agent qui dit sur quel état il croit
+travailler). La brique existe et n'est pas câblée — `axle_stdlib_drift::fingerprint`,
+que `tools/health.rs` utilise déjà pour la fraîcheur du stdlib.
+
+Source : [`../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
+
+#### 93. Aucune sortie machine sur la CLI
+
+`--format json` ne vit que sur `axle bench` ; `axle check` ne prend que `input` /
+`--target` / `--features`, et aucun `--emit` ne sort en JSON. Les diagnostics
+typés existent, mais **dans le serveur MCP**, qui lie le compilateur en processus
+(`axle_mcp::compile::diag`) — donc le bénéficiaire d'un `axle --format=json`
+n'est pas MCP, qui n'en a pas besoin, mais le scripting, la CI et une intégration
+éditeur qui ne veut pas lier le compilateur.
+
+---
 
 ### 18. Multi-language benchmark infrastructure
 
@@ -463,3 +503,116 @@ producteur à un endroit différent — l'import inutilisé se décide après la
 résolution de noms, le paramètre inutilisé après la construction du HIR, la
 convention de nommage au parsing. Les livrer ensemble n'a aucun intérêt ; le
 premier qui part fixe la mécanique d'émission que les deux autres réutilisent.
+
+## §22.2 — `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
+
+`bincode 3.0.0` n'est pas une version : c'est une pierre tombale. Le crate
+publie un `lib.rs` qui ne contient qu'une erreur de compilation volontaire et
+un README annonçant l'arrêt du développement. `2.0.1` reste fonctionnel — nous
+y sommes — mais plus rien n'arrivera derrière.
+
+Ce qui en dépend chez nous : la sérialisation de `stdlib_meta.bin`
+(`axle_hir::stdlib_metadata`, encodé par `axle_stdlib/build.rs`, décodé au
+démarrage du CLI) et les round-trips de `axle_hir::facts::*`. Le blob est
+régénéré à chaque build, donc un changement de format n'est pas un problème de
+compatibilité ascendante — c'est un remplacement mécanique, pas une migration
+de données.
+
+Trois successeurs proposés en amont, à trancher :
+
+- **`wincode`** — compatible bincode, donc le moins de friction : le format et
+  l'API se transposent presque littéralement.
+- **`postcard`** — même esprit, choix de format différents (pensé embarqué).
+- **`rkyv`** — désérialisation zero-copy. C'est celui qui changerait quelque
+  chose pour nous : `stdlib_metadata()` est sur le chemin de démarrage de
+  *chaque* invocation du compilateur, et le décodage y est du travail pur.
+
+Mesurer d'abord ce que coûte le décodage au démarrage : si c'est négligeable,
+`wincode` est la réponse et le chantier tient dans un commit ; si c'est
+visible, `rkyv` justifie le sien.
+
+## §82 — `tests/http_server/README.md` §"What the numbers show" attend une mesure Linux 🟡
+
+L'agenda de perf de la section — tampon de réponse réutilisable / sur la pile,
+frame coroutine mutualisée — repose sur un écart que la seule mesure disponible
+ne trouve plus : une exécution Windows (`windows.sh`, `-O3`, les trois serveurs
+octet pour octet identiques, 0 erreur) met Axle à parité dans les deux régimes —
+`ITERS=1.5M` → 819.6 rps contre C 814.9 / Rust 825.1 ; `ITERS=200k COUNT=10000`
+→ 4196.0 rps contre C 4269.0 / Rust 4254.8, soit 1,7 % de C et non 2–3×. La
+section porte un bandeau qui dit que l'agenda est une hypothèse, pas une liste de
+tâches.
+
+**Ce qui le bloque** : une machine Linux. Rejouer `./linux.sh` et, si la parité
+se confirme, réécrire la section sur la position mesurée et supprimer les
+paragraphes d'agenda.
+
+## §88 — Codegen multiplateforme (MSVC / ELF / Mach-O) : les tests sont minces 🟡
+
+La génération de code vise Windows MSVC, Linux ELF et macOS Mach-O, mais le
+corpus exécuté ne tourne régulièrement que sur une plateforme à la fois.
+
+**Ce qui le bloque** : l'élargissement de la matrice CI. Les écarts connus sont
+de ceux qu'une seule plateforme ne voit pas (§25, §57).
+
+## §57 — Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste 🟢
+
+Hors des cibles supportées aujourd'hui (Windows, Linux) : à reprendre le jour où
+macOS en devient une.
+
+`concurrency/sync/sys_unix.rs` ne parque un thread que sous Linux
+(`SYS_futex`). Le repli des autres unix — macOS d'abord — est une sieste de
+`FALLBACK_NAP` (200 µs) et un `wake` vide. `Condvar::wait` sans borne revient
+donc toutes les 200 µs : les workers du pool d'offload, une fois parqués,
+reprennent le mutex de la file, revérifient, et se rendorment, pour toute la vie
+d'un programme qui a déchargé une opération une fois. `Pool::wait_for_completion`
+et `RawMutex::lock_contended` se dégradent de la même façon.
+
+Le repli juste est `pthread_mutex_t` + `pthread_cond_t` (dans `libc`, sans `std`),
+ou `__ulock_wait` / `__ulock_wake` sur Darwin.
+
+**Ce qui le bloque** : macOS n'est pas une cible. Le code du repli n'est compilé
+sur aucune plateforme que la CI exerce, donc rien ne peut le vérifier avant
+qu'elle en exerce une (§88). Le garde à poser alors : un test du runtime qui
+compte les tours de `worker_loop` sur un pool sans travail pendant une durée
+fixe, sur la matrice macOS.
+
+### 94. Un symbole étranger lié deux fois, des deux côtés d'une frontière 🟡
+
+`@link_name("s")` déclare que cette fonction **est** `s`. Deux déclarations du
+même symbole sont deux signatures que le linker résout vers un seul corps : si
+elles divergent sur la largeur d'un paramètre ou sur qui possède le tampon
+rendu, la divergence est une miscompilation sans diagnostic d'aucun côté.
+
+Quatre paires existent aujourd'hui. Aucune n'était visible pour
+`axle_internal_lint` `single-libc-binding`, qui construisait sa table canonique avec
+`canonical[sym]=file` — un doublon *dans* `std/ffi` écrasait donc son propre
+prédécesseur — et qui ne lisait que l'arbre de la stdlib.
+
+**Deux signatures différentes, dans `std/ffi` :**
+
+| symbole | `cstr.axle` | `mem.axle` |
+|---|---|---|
+| `memcpy` | `(dst : ptr, src : string, n : i64) : ptr` | `(dst : ptr, src : ptr, n : i64) : ptr` |
+| `strlen` | `(s : string) : i64` | `(s : ptr) : i64` |
+
+Ça ressemble à une commodité typée : passer une `string` là où libc veut un
+`char*`. Que ce soit sûr repose sur ce que `string` devient à la frontière — si
+elle se réduit au pointeur de son tampon d'octets, les deux émettent le même
+appel machine, et sinon l'une des deux passe l'en-tête. **Personne ne l'a
+écrit.** La réponse est dans l'ABI, pas dans l'emplacement des déclarations, et
+c'est pour ça que ce n'est pas une règle de lint.
+
+**Deux crates, même signature :** `fflush` et `fputs` sont liés à la fois par
+`axle_runtime/axle/console.axle` et par `axle_stdlib/axle/ffi/libc/fs.axle`. Les
+signatures concordent ici, donc rien ne casse ; ce qui n'est décidé nulle part
+est de savoir si les deux surfaces FFI doivent en partager une.
+
+**Repro** : `cargo run -p axle_internal_lint -- --rule single-libc-binding`
+après avoir retiré le `CANONICAL_TREE` / `SUBJECT_CRATE` du filtre de
+`passes/single_libc_binding.rs` — les quatre paires reviennent.
+
+**La garde à poser une fois tranché** : si la commodité typée est sûre, la règle
+gagne une exception nommée (une seconde liaison dont la signature ne diffère que
+par `string` contre `ptr`) et un test qui la fixe ; si elle ne l'est pas, la
+liaison en trop disparaît et la règle s'élargit à `std/ffi` lui-même.
+

@@ -260,4 +260,4 @@ fn from_row<T: Entity>(row : Row) : T {
 
 ---
 
-*Fin du document 04. Suite : `03_PLAN_ALGORITHMIQUE_ARBRE_APPEL_2026-06-26.md`.*
+*Fin du document 04. Suite : `03-arbre-appel.md`.*

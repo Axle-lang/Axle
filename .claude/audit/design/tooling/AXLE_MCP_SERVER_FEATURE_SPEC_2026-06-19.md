@@ -1,5 +1,13 @@
 # Axle MCP Server — reste de la spécification
 
+> **Statut vérifié le 14 septembre 2026.** Le serveur existe
+> (`crates/7-dev/axle_mcp`, catalogue publié par `tools::list_json`) et couvre le cœur ;
+> A3 (honnêteté de toolchain, `blame`) et A4 (plafond de sortie, timeout, bac à
+> sable) sont **construits**. A2 — l'empreinte déterministe — ne l'est pas, et tout ce qui en
+> dépend non plus. §4 a été réécrit : sa moitié CLI tient, sa conclusion sur le
+> re-parsing de texte humain était fausse.
+
+
 > **Spec d'origine** : 19 juin 2026. **Élagage** : 9 août 2026 — ce qui est construit
 > a été retiré ; le contrat de ce qui tourne est le code (`crates/7-dev/axle_mcp/`)
 > plus les descriptions d'outils que le serveur publie, pas cette spec.
@@ -57,23 +65,41 @@ outil d'introspection rend soit trop, soit pas assez.
 Aucun de ces outils n'existe. Ils sont gardés pour l'intention, pas pour le détail
 d'API — celui-ci se re-décidera au moment de construire, contre le tree d'alors.
 
+`roadmap.*` / `changelog.*` est sorti du tableau : sa prémisse est morte, pas à
+revoir. Le ledger et le CHANGELOG sont de la prose argumentée par construction
+(CLAUDE.md §5) ; un outil qui les éditerait mécaniquement produirait des entrées
+sans le pourquoi, qui est ce qui leur donne leur valeur. Une ligne gardée pour
+dire « ne pas construire ça » est une décision, et les décisions sont recensées
+dans [`../../decisions/README.md`](../../decisions/README.md).
+
 | Famille | Intention | Remarque de 2026-08 |
 |---|---|---|
 | `search.*` | recherche distillée (texte, définition, références, « où est-ce géré », codes d'erreur) | le gain visé est réel : remplacer le grep à l'aveugle. `search.def`/`refs` doivent proxifier `axle_lsp`, pas le réimplémenter |
 | `api.*` | découverte de la surface stdlib (recherche, signature, doc) | `axle_doc` génère déjà la référence stdlib depuis les `.axle` — c'est la source à interroger |
 | `docs.*` | lecture des specs `.claude/docs` avec profondeur de référence | la lecture (`read(depth)`, `link_graph`) est le morceau utile ; `write`/`delete` sont à re-décider |
-| `roadmap.*` / `changelog.*` | planification et journal codifiés | **prémisse à revoir** : le ledger vivant est `.claude/roadmap/README.md` et le changelog est une porte de release (CLAUDE.md § Releasing), tous deux écrits en prose argumentée. Un outil qui les édite mécaniquement produirait des entrées sans le pourquoi, qui est précisément ce qui leur donne leur valeur |
 | `flow.*` | anti-boucle, mémoire de session, checkpoints | dépend de A2 (§1). `flow.guard` est le seul dont l'absence coûte quelque chose aujourd'hui |
 | `test.*` | lancer tests / watchdogs / différentiel O0-vs-O3 | `test.differential` recoupe le harness fuzz `fuzz_roundtrip_source` inscrit au ledger — à faire une fois, pas deux |
 
 ## 4. Le pré-requis jamais posé
 
 La spec ouvrait sur `axle --format=json` (diagnostics et `--emit` en JSON) comme
-condition de fiabilité de tout le reste. Il n'existe pas : le serveur travaille
-aujourd'hui sur la sortie textuelle. Tant que c'est le cas, chaque outil
-d'introspection re-parse du texte destiné à un humain — le contraire de ce que
-« ne pas re-parser » voulait dire, et la première chose à poser si les familles `ir.*`
-avancées (`hir_query`, `pass_snapshot`, `diff`) sont un jour construites.
+condition de fiabilité de tout le reste. Côté **CLI** il n'existe toujours pas :
+`axle check` ne prend que `input` / `--target` / `--features`, et `--format json`
+ne vit que sur `axle bench`.
+
+Mais la conséquence que cette section annonçait est fausse, et il faut la retirer :
+le serveur **ne re-parse aucun texte destiné à un humain**. Il lie le compilateur
+en processus et lit des erreurs typées — `compile/diag.rs` le dit : « the compiler
+hands every phase its errors as data … so the agent never scrapes the ariadne
+stderr frame ». Le seul `Command` du crate lance le binaire *produit*, jamais la
+CLI.
+
+Ce qui survit est plus étroit : `axle_hir mode=fn:<name>` découpe le dump
+**texte** de `pretty_hir` par index de liste (`introspect/hir.rs`) et `axle_llvm`
+grep le `.ll` (`introspect/llvm.rs`). C'est du re-découpage de texte, mais de
+sortie compilateur, pas de rapport humain — et ça se corrige **dans le crate**,
+sans aucun drapeau JSON côté CLI. Le bénéficiaire d'un `axle --format=json` est
+donc le scripting et l'intégration éditeur/CI, pas les familles MCP.
 
 ## 5. Ce qu'il ne faut toujours pas faire
 

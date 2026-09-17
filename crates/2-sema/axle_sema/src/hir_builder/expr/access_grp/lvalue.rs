@@ -49,9 +49,9 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         return HirLValue::Error;
     };
     // Reject writes through a `const` binding (`x = v`, `x += v`,
-    // `x++`) — E0004. Method-param mutability is driven by
-    // `OwnershipKind`: only `mut<T>` makes it Mutable; the rest
-    // (Borrowed / Owned / Shared) → Const.
+    // `x++`) — E0004. Only a `const` reaches that arm: `lower_param`
+    // stamps every parameter `Mutable` whatever its `OwnershipKind`, so
+    // a parameter rebinds the callee's own slot and never lands here.
     if matches!(sym.mutability, Mutability::Const) {
         ctx.err(SemanticError::immutable_assignment(name, span));
     }

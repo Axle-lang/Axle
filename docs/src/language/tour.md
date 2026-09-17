@@ -399,6 +399,18 @@ assignment can change the target**. Their target must be a plain
 variable or field chain (an indexed target is rejected with a hint,
 since its receiver would be evaluated twice).
 
+`cond ? a : b` is the conditional expression, and it is the way to
+choose a value inside one: an `if` is a statement, so there is no
+`let x = if …` form to reach for instead.
+
+```axle
+fn main() : i32 {
+    let lum : f64 = 0.8;
+    let level : i32 = lum > 0.5 ? 7 : 3;
+    return level;
+}
+```
+
 Ranges (`0..n` exclusive, `0..=n` inclusive) are first-class values;
 `as` converts between numeric types (with one exception below),
 `is` / `!is` tests a runtime type. Integer literals accept hex /
