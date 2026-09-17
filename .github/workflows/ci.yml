@@ -109,13 +109,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.94.1
       - name: the staticlib nightly, for the toolchain gate
         run: rustup toolchain install nightly-2026-01-15 --profile minimal
+      # `check_platform_cross.sh` is the only gate that cannot answer from a
+      # parse: it runs the compiler at another target, so it needs that target's
+      # std. Installed here rather than the gate being skipped by name — a gate
+      # skipped in CI and self-skipping on a developer machine runs nowhere, and
+      # every `#[cfg(windows)]` arm in the runtime and the stdlib is then read by
+      # nothing until somebody builds for Windows.
+      - name: the cross target the platform gate compiles for
+        run: rustup target add x86_64-pc-windows-gnu
       - name: tools/watchdogs/check_*.sh (full suite)
         env:
           AXLE_GATE_STRICT: "1"
         run: |
           failed=0
           for s in tools/watchdogs/check_*.sh; do
-            [ "$s" = "tools/watchdogs/check_platform_cross.sh" ] && continue
             echo "== $s"
             bash "$s" || failed=1
           done

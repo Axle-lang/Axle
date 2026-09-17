@@ -14,7 +14,7 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 - **Genuinely-unsupported shapes** that slip through return
   `CodegenError::Unsupported { feature }` at their site (e.g.
   `CastKind::Downcast` without RTTI, unsupported match patterns).
-  `check_unsupported_in_codegen.sh` caps these sites — each is a feature
+  `axle_internal_lint` `unsupported-ratchet` caps these sites — each is a feature
   sema should reject upstream with an E0xxx.
 
 ## CONV-002 whitelist — `match &x.kind` unpackers

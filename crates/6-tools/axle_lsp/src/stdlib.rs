@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_stdlib_drift::fingerprint::SourceDrift;
 
 static LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -65,4 +66,40 @@ fn merge_runtime_modules(meta: &mut StdlibMetadata) {
 pub fn stdlib_load_failed() -> bool {
     let _ = stdlib();
     LOAD_FAILED.load(Ordering::Relaxed)
+}
+
+/// The warning to show when the stdlib embedded in this server no longer
+/// matches the sources on disk, or `None` when it does or cannot be known.
+///
+/// The CLI refuses to compile in that state and `axle-mcp` reports it; a
+/// server has no command to refuse, so it tells the editor once. Without it,
+/// hover and diagnostics keep answering from `throws` contracts and signatures
+/// the stdlib no longer has. An installed server has no source tree to compare
+/// against, which is `Unavailable`, not stale.
+pub fn stale_stdlib_warning() -> Option<String> {
+    match axle_stdlib_drift::source_drift() {
+        SourceDrift::Fresh | SourceDrift::Unavailable => None,
+        SourceDrift::Stale { .. } => Some(format!(
+            "axle-lsp: the stdlib sources under {} changed since this server was \
+             built; stdlib types and contracts may be out of date. Rebuild with `{}`.",
+            axle_stdlib::STDLIB_SOURCE_DIR,
+            REBUILD_COMMAND
+        )),
+    }
+}
+
+/// The command that rebuilds this server against the stdlib on disk.
+const REBUILD_COMMAND: &str = "cargo build -p axle_lsp";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The false-positive guard: this test runs against the tree the linked
+    /// stdlib was built from, so a warning here would be shown to every
+    /// developer on a clean checkout.
+    #[test]
+    fn test_stale_stdlib_warning_on_a_clean_tree_is_none() {
+        assert_eq!(stale_stdlib_warning(), None);
+    }
 }
