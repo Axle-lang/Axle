@@ -102,7 +102,7 @@ ones it is the real data (`StringBuilder`'s `data` / `len` / `cap`). Either
 way there is something between two calls, and `new Foo()` is what brings it
 into being.
 
-`check_no_vestigial_handle.sh` holds the boundary from the other side: a
+`axle_internal_lint` `vestigial-handle` holds the boundary from the other side: a
 `handle : i64` field only lives on a class that actually populates it. A
 fieldless class carrying a handle "so the facade mechanism has something to
 dispatch on" is the forbidden shape wearing a field.

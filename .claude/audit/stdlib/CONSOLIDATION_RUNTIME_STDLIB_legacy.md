@@ -36,8 +36,8 @@
 >   `axle/io/path.axle` en place ; `native/io/` ne garde qu'un `mod.rs` —
 >   le shim IO async vit dans `native/net/async_io.rs` (+ `async_io_sys.rs`).
 > - **E11** (watchdogs + allowlist) — fait : `check_facade_delegates.sh`,
->   `check_single_libc_binding.sh`, `check_no_vestigial_handle.sh` existent ;
->   le joker `crates/axle_stdlib/native/` de `check_file_lengths.sh` est
+>   `axle_internal_lint` `single-libc-binding`, `axle_internal_lint` `vestigial-handle` existent ;
+>   le joker `crates/axle_stdlib/native/` de `axle_internal_lint` `file-too-long` est
 >   remplacé par des entrées individuelles.
 >
 > Ne reste que les optionnels ci-dessous (dédup / lisibilité, sans impact ABI).

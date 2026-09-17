@@ -102,7 +102,7 @@ sleep), `ffi/os_env.rs` (the runtime's own tuning knobs) and
 `concurrency/os_thread.rs` (threads), `concurrency/sync/sys_*.rs` (parking),
 `diag.rs` and `halt.rs` (stderr and the two early stops). A new need extends a
 seam; there is no exception to grant, which is why
-`check_no_std_in_runtime_leaf.sh` carries no allowlist. `Duration` is the one
+`axle_internal_lint` `std-in-runtime-leaf` carries no allowlist. `Duration` is the one
 name from that list that costs nothing — it is `core`'s, pure arithmetic over
 two integers — and it is spelled `core::time::Duration` here so the gate does
 not have to say so.

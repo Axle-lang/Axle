@@ -30,7 +30,7 @@ carried from source to loop metadata, the host's SIMD feature set.
 **Shared numbers** — `limits`, `layout`, `strength_reduce`. The routing
 thresholds sema decides by and codegen emits by, where a field of an aggregate
 sits, and the magic-multiply constants that replace a division. A local copy of
-one of these is refused by `check_no_inline_threshold.sh` (CONV-007).
+one of these is refused by `axle_internal_lint`'s `inline-threshold` rule (CONV-007).
 
 **Mechanisms with no domain of their own** — `id_alloc`, `hashing`, `journal`,
 `profiling`, `redact`. A monotonic id minter, a SplitMix64 finaliser, an opt-in

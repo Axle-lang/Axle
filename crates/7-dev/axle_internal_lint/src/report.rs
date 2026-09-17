@@ -37,6 +37,38 @@ pub enum Rule {
     NoDummySpan,
     /// CONV-025 - a fabricated `TypeId(0)`.
     NoTypeIdZero,
+    /// An `alloca` emitted outside the entry-block door.
+    AllocaOutsideEntry,
+    /// CONV-007 - a shared routing threshold declared outside `limits`.
+    InlineThreshold,
+    /// A stdlib handle class with the field and no operation on it.
+    VestigialHandle,
+    /// A foreign symbol bound by a second Axle declaration.
+    SingleLibcBinding,
+    /// The count of codegen `Unsupported` sites, against its baseline.
+    UnsupportedRatchet,
+    /// LLVM's object write, reached outside the kernel's verifying door.
+    ObjectEmitOutsideDoor,
+    /// The visibility ladder resolved outside its one resolver.
+    VisibilityResolvedTwice,
+    /// The LLD shim's symbol, named outside the kernel's linking door.
+    LldReachedOutsideDoor,
+    /// A linker binary handed to `Command::new`.
+    LinkerSpawnedAsSubprocess,
+    /// A bulk memory write that drops no value cache.
+    BulkWriteOutsideFacade,
+    /// The HIR, or a table derived from it, read outside `read/`.
+    HirReadOutsideReadingSurface,
+    /// A decision axis no pass ever files a verdict on.
+    SubjectHasNoProducer,
+    /// An environment read outside the caches `spawn` primes.
+    EnvReadIsNotPrimed,
+    /// An OS-facing `std` module named in the runtime leaf.
+    StdInRuntimeLeaf,
+    /// CONV-031 — a temporal or process marker in a production comment.
+    TemporalMarker,
+    /// CONV-017 — a production file past the line cap.
+    FileTooLong,
     /// CONV-012 - a synthetic `self` prepended to a static call.
     StaticFnSelfArg,
     /// CONV-008 / CONV-009 - a message written at the site, or a `{:?}` type.
@@ -76,6 +108,22 @@ impl Rule {
             Rule::InlineSymbolLiteral => "inline-symbol-literal",
             Rule::NoDummySpan => "no-dummy-span",
             Rule::NoTypeIdZero => "no-typeid-zero",
+            Rule::AllocaOutsideEntry => "alloca-outside-entry",
+            Rule::InlineThreshold => "inline-threshold",
+            Rule::VestigialHandle => "vestigial-handle",
+            Rule::SingleLibcBinding => "single-libc-binding",
+            Rule::UnsupportedRatchet => "unsupported-ratchet",
+            Rule::ObjectEmitOutsideDoor => "object-emit-outside-door",
+            Rule::VisibilityResolvedTwice => "visibility-resolved-twice",
+            Rule::LldReachedOutsideDoor => "lld-reached-outside-door",
+            Rule::LinkerSpawnedAsSubprocess => "linker-spawned-as-subprocess",
+            Rule::BulkWriteOutsideFacade => "bulk-write-outside-facade",
+            Rule::HirReadOutsideReadingSurface => "hir-read-outside-reading-surface",
+            Rule::SubjectHasNoProducer => "subject-has-no-producer",
+            Rule::EnvReadIsNotPrimed => "env-read-is-not-primed",
+            Rule::StdInRuntimeLeaf => "std-in-runtime-leaf",
+            Rule::TemporalMarker => "temporal-marker",
+            Rule::FileTooLong => "file-too-long",
             Rule::StaticFnSelfArg => "static-fn-self-arg",
             Rule::DiagMessageInline => "diag-message-inline",
             Rule::HandwrittenHirFunction => "handwritten-hir-function",
@@ -108,6 +156,22 @@ impl Rule {
             Rule::InlineSymbolLiteral => "CONV-005 / CONV-006",
             Rule::NoDummySpan => "CONV-024",
             Rule::NoTypeIdZero => "CONV-025",
+            Rule::AllocaOutsideEntry => "entry-block allocas",
+            Rule::InlineThreshold => "CONV-007",
+            Rule::VestigialHandle => "stdlib handle surface",
+            Rule::SingleLibcBinding => "one binding per foreign symbol",
+            Rule::UnsupportedRatchet => "codegen Unsupported debt",
+            Rule::ObjectEmitOutsideDoor => "one verifying emit door",
+            Rule::VisibilityResolvedTwice => "one visibility resolver",
+            Rule::LldReachedOutsideDoor => "one linking door",
+            Rule::LinkerSpawnedAsSubprocess => "the linker is linked in, not spawned",
+            Rule::BulkWriteOutsideFacade => "a bulk write invalidates",
+            Rule::HirReadOutsideReadingSurface => "CONV-001",
+            Rule::SubjectHasNoProducer => "every axis is answered",
+            Rule::EnvReadIsNotPrimed => "the environment is read once",
+            Rule::StdInRuntimeLeaf => "the runtime leaf carries no panic floor",
+            Rule::TemporalMarker => "CONV-031",
+            Rule::FileTooLong => "CONV-017",
             Rule::StaticFnSelfArg => "CONV-012",
             Rule::DiagMessageInline => "CONV-008 / CONV-009",
             Rule::HandwrittenHirFunction => "CONV-026",
@@ -135,6 +199,22 @@ impl Rule {
         Rule::InlineSymbolLiteral,
         Rule::NoDummySpan,
         Rule::NoTypeIdZero,
+        Rule::AllocaOutsideEntry,
+        Rule::InlineThreshold,
+        Rule::VestigialHandle,
+        Rule::SingleLibcBinding,
+        Rule::UnsupportedRatchet,
+        Rule::ObjectEmitOutsideDoor,
+        Rule::VisibilityResolvedTwice,
+        Rule::LldReachedOutsideDoor,
+        Rule::LinkerSpawnedAsSubprocess,
+        Rule::BulkWriteOutsideFacade,
+        Rule::HirReadOutsideReadingSurface,
+        Rule::SubjectHasNoProducer,
+        Rule::EnvReadIsNotPrimed,
+        Rule::StdInRuntimeLeaf,
+        Rule::TemporalMarker,
+        Rule::FileTooLong,
         Rule::StaticFnSelfArg,
         Rule::DiagMessageInline,
         Rule::HandwrittenHirFunction,

@@ -36,7 +36,7 @@ reader.
 
 `axle_sema` alone; the shared fact layer is counted separately below. Measured
 with the watchdogs' own `test_region_lines`, so the reading matches what
-`check_file_lengths.sh` counts as production.
+`axle_internal_lint` `file-too-long` counts as production.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
@@ -107,7 +107,7 @@ steps of the pipeline with no timing row.
 14 diagnostic-only checks and 5 HIR-rewriting transforms, interleaved:
 
 ```
-ownership · ⟂param_rc_convention · ⟂refcount_balance · ⟂field_reclaim
+ownership · ⟂param_rc_convention · ⟂refcount_balance
 ⟂drop_insertion · exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_conformance · type_circuit · unsupported_features
@@ -856,12 +856,14 @@ src/
     ctor_inline/                             788  (2 fichiers)
       mod.rs                                 712
       substitute.rs                           76
-    drop_insertion/                         8116  (17 fichiers)
+    drop_insertion/                         9079  (19 fichiers)
       block_tail.rs                          193
       classify.rs                             68
       collectors.rs                         1002
       emit_dec.rs                            464
       explicit_free.rs                       152
+      field_plan.rs                          647
+      field_store.rs                         316
       handle_decl.rs                         270
       handle_return.rs                       113
       handle_stmt.rs                         510
@@ -893,10 +895,6 @@ src/
         walk.rs                              340
     factory_inline/                          288  (1 fichiers)
       mod.rs                                 288
-    field_reclaim/                           914  (3 fichiers)
-      eligibility.rs                         625
-      emit.rs                                242
-      mod.rs                                  47
     gather_prefetch/                        1783  (4 fichiers)
       declared.rs                             66
       mod.rs                                 370

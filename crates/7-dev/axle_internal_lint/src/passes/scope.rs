@@ -35,3 +35,6 @@ pub const ABI_WRITERS: Scope = Scope(&[
     "axle_sema",
     "axle_hir",
 ]);
+
+/// Sema alone — the side that decides.
+pub const SEMA: Scope = Scope(&["axle_sema"]);

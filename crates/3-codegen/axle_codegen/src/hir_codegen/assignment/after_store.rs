@@ -13,7 +13,7 @@
 //! ([`attach_field_tbaa_load`]) is separate because it belongs to the load of a
 //! read-modify-write, not to its store.
 //!
-//! That is the same lesson `check_memory_writer_invalidates.sh` was written
+//! That is the same lesson `axle_internal_lint` `bulk-write-outside-facade` was written
 //! for one layer down: an invalidation that is a *duty* is an invalidation
 //! somebody eventually does not discharge. It belongs to the operation.
 

@@ -98,7 +98,7 @@ taxonomie de la page — quel répertoire tient quoi, quelle famille de passes �
 reste juste et reste ce qui a de la valeur.
 
 **Deux sorties, à trancher.** Générer le bloc (un binaire de `7-dev/` qui lit
-`test_region_lines`, le même compteur que `check_file_lengths.sh`, et réécrit
+`test_region_lines`, le même compteur que `axle_internal_lint` `file-too-long`, et réécrit
 la section entre ses barrières ` ``` `), ce qui rend les chiffres vrais et
 re-vérifiables ; ou **retirer les chiffres** et garder l'arbre nu, ce qui rend
 la page incapable de mentir. La première coûte un outil et une entrée de CI,

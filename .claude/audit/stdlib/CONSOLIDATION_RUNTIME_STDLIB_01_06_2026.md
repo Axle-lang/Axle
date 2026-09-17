@@ -19,7 +19,7 @@
 `crates/axle_stdlib/axle/io/io.axle` holds the whole `std/io` surface in
 one file — two stream interfaces, nine classes, and a free `copy` helper.
 That is one file carrying many responsibilities, which CONV-018 forbids.
-`check_file_lengths.sh` does not catch it (it scans `.rs` only), so the
+`axle_internal_lint` `file-too-long` does not catch it (it scans `.rs` only), so the
 split is a judgement item, not a mechanical gate.
 
 `std/io` declares **no `#[axle_native]` stdlib symbols** — it is pure

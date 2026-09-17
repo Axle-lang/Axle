@@ -11,39 +11,81 @@ use proc_macro2::TokenTree;
 use syn::visit::{self, Visit};
 use syn::{Expr, ImplItem, Item, Lit};
 
+use crate::axle_corpus::AxleCorpus;
 use crate::corpus::Corpus;
 use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
+pub mod alloca_outside_entry;
+pub mod confine;
 pub mod diag_message_inline;
+pub mod env_read_is_primed;
+pub mod file_length;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
 pub mod inline_symbol_literal;
+pub mod inline_threshold;
 pub mod kind_match_outside_dispatcher;
 pub mod no_dummy_span;
 pub mod no_panic_family;
+pub mod no_std_in_runtime_leaf;
+pub mod no_temporal_marker;
 pub mod no_typeid_zero;
 pub mod no_unwrap;
 pub mod raw_builder_in_codegen;
 pub mod raw_cond_br_outside_region;
 pub mod raw_llvm_handle_in_codegen;
 pub mod scope;
+pub mod single_libc_binding;
 pub mod static_fn_self_arg;
 pub mod structure;
+pub mod subject_has_a_producer;
 pub mod synth_fn_outside_region;
+pub mod unsupported_ratchet;
+pub mod vestigial_handle;
 
-/// One invariant, checked over the parsed corpus.
+/// One invariant, checked over the parsed Rust corpus.
 pub trait Pass {
     fn rule(&self) -> Rule;
     fn run(&self, corpus: &Corpus, report: &mut Report);
 }
 
-/// Every pass, in report order.
-pub fn all() -> Vec<Box<dyn Pass>> {
+/// One invariant, checked over the parsed `.axle` corpus.
+///
+/// A separate trait rather than one corpus holding both, because the two are
+/// different languages: a rule about `.axle` has nothing to say about a `.rs`
+/// file and asking it anyway would be asking it of a tree it cannot read. The
+/// report and the rule namespace are shared, so a reader still sees one list.
+pub trait AxlePass {
+    fn rule(&self) -> Rule;
+    fn run(&self, corpus: &AxleCorpus, report: &mut Report);
+}
+
+/// Every `.axle` pass, in report order.
+pub fn all_axle() -> Vec<Box<dyn AxlePass>> {
     vec![
+        Box::new(vestigial_handle::VestigialHandle),
+        Box::new(single_libc_binding::SingleLibcBinding),
+    ]
+}
+
+/// Every pass, in report order.
+///
+/// The confinement table's rows are appended as passes of their own, so
+/// `--rule` names each invariant rather than the family.
+pub fn all() -> Vec<Box<dyn Pass>> {
+    let mut passes: Vec<Box<dyn Pass>> = vec![
         Box::new(no_unwrap::NoUnwrap),
+        Box::new(alloca_outside_entry::AllocaOutsideEntry),
+        Box::new(inline_threshold::InlineThreshold),
+        Box::new(unsupported_ratchet::UnsupportedRatchet),
+        Box::new(subject_has_a_producer::SubjectHasAProducer),
+        Box::new(env_read_is_primed::EnvReadIsPrimed),
+        Box::new(no_std_in_runtime_leaf::NoStdInRuntimeLeaf),
+        Box::new(no_temporal_marker::NoTemporalMarker),
+        Box::new(file_length::FileLength),
         Box::new(no_panic_family::NoPanicFamily),
         Box::new(kind_match_outside_dispatcher::KindMatchOutsideDispatcher),
         Box::new(hir_visit_in_codegen::HirVisitInCodegen),
@@ -64,7 +106,13 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(synth_fn_outside_region::SynthFnOutsideRegion),
         Box::new(inkwell_does_not_grow::InkwellDoesNotGrow),
         Box::new(raw_builder_in_codegen::RawBuilderInCodegen),
-    ]
+    ];
+    passes.extend(
+        confine::TABLE
+            .iter()
+            .map(|row| Box::new(confine::Confined(row)) as Box<dyn Pass>),
+    );
+    passes
 }
 
 /// `true` when these attributes gate the item out of every non-test build.

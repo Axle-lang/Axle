@@ -313,11 +313,11 @@ Ordered by dependency:
    generic dispatcher.
 6. **Checks** — E0735/E0736/E0737 factories + codes; E0001 reuse.
 7. **alloc_routing** — `decide_array_concat` (+ verify runtime-tier malloc
-   path). _Watchdog_: `check_no_inline_threshold.sh`.
+   path). _Watchdog_: `axle_internal_lint` `inline-threshold`.
 8. **drop_insertion** — register `ArrayConcat` as owned-array producer.
 9. **Codegen** — `aggregates::array::concat` + dispatcher arm. _Watchdogs_:
    `axle_internal_lint` `hir-walker-in-codegen`, `kind-match-outside-dispatcher`,
-   `check_alloca_in_entry.sh`.
+   `alloca-outside-entry`.
 10. **Samples + invariants** — keep files ≤450 production lines (CONV-017);
     `cargo test -p axle_cli --test integration` (the double-free tripwire) must stay green.
 

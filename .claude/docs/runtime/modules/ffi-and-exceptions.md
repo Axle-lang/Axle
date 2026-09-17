@@ -103,7 +103,7 @@ read before a second thread exists. `std/sys/process`'s `getEnv` / `setEnv` fit
 none of that — the name is the user's, the value is unbounded, the call happens
 whenever the program says so, and there is a **writer**. Routing them through
 `os_env` would not widen that seam; it would void the precondition
-`check_env_read_is_primed.sh` exists to keep.
+`axle_internal_lint` `env-read-is-not-primed` exists to keep.
 
 `mod.rs` holds the policy and the two platform seams; `abi.rs` holds the four
 `extern "C"` entry points `std/env` and `std/sys/process` bind to —

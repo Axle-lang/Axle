@@ -14,7 +14,7 @@ pub const FREE: &str = "free";
 /// Deliberately **only** here and not in `fn_name`: that table is the
 /// Axle-visible name space, and the stdlib already binds `realloc` through
 /// `@link_name`. Naming it twice gives one libc symbol two declaration paths,
-/// which is exactly what `check_single_libc_binding.sh` exists to prevent.
+/// which is exactly what `axle_internal_lint` `single-libc-binding` exists to prevent.
 pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
 pub const MEMSET: &str = "memset";

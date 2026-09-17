@@ -31,6 +31,13 @@ proc-macro2 = { workspace = true, features = ["span-locations"] }
 # compared: `HirType::Unit` and `HirType :: Unit` are the same default.
 quote.workspace = true
 
+# The `.axle` half of the corpus is parsed by the compiler's own front end, so
+# a shape this crate accepts is a shape that compiles, and a `{` inside a
+# string literal cannot move the end of a class.
+axle_ast.workspace = true
+axle_lexer.workspace = true
+axle_parser.workspace = true
+
 [dev-dependencies]
 # A pass is tested against source held as a string literal, not as a file
 # committed under `crates/`. A fixture on disk inside this repository would be
