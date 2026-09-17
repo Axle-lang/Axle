@@ -118,11 +118,11 @@ fn lower_alloc<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(site.ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
-    // No post-alloc OOM poll on any tier: `axle_shared_alloc` aborts on
-    // out-of-memory (`handle_alloc_error`, like `Box`/`Rc` and the arena
-    // big-alloc path), so the allocation cannot throw — which also
-    // lets it fold in and inline as a native-IR leaf. A throwing *ctor* is
-    // still polled, inside `construct_into`.
+    // No post-alloc OOM poll on any tier: out of memory aborts. `malloc` and
+    // the arena's slow path answer null behind the checked-allocation door,
+    // and `axle_shared_alloc` aborts inside the runtime (`handle_alloc_error`,
+    // like `Box`/`Rc`) — which also lets it fold in and inline as a native-IR
+    // leaf. A throwing *ctor* is still polled, inside `construct_into`.
     let finalizer = site.finalizer;
     construct_into(cg, ptr, st, site)?;
     // Registered **after** the constructor, not before: the list is walked at

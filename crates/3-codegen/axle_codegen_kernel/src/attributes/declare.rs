@@ -8,7 +8,7 @@
 
 use inkwell::attributes::AttributeLoc;
 
-use super::align::require_representable_align;
+use super::align::{claimable_align, require_representable_align};
 use super::effects::MemoryEffectSpec;
 use super::kind::{
     enum_attr, valued_attr, AttrKind, SPELL_ALIGN, SPELL_ALLOCSIZE, SPELL_DEREFERENCEABLE,
@@ -121,7 +121,7 @@ pub(crate) fn apply_param_align<'ctx>(
     require_representable_align(n)?;
     function.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, n),
+        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
     );
     Ok(())
 }

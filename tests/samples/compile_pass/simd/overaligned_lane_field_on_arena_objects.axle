@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// The arena tier's bump is 16-aligned too, and a lane field asks for 32.
+//
+// `prev` outlives its iteration, which is what routes each `Cell` to the arena
+// rather than the stack (`memory/arena_loop_reads_no_thread_local.axle`). Every
+// iteration reads the lanes of the previous cell and of the current one, so an
+// aligned move over an arena block faults, and a wrong address reads a wrong sum.
+class Cell {
+    pub(file) v : f64x4;
+
+    constructor(x : f64) {
+        self.v = f64x4(x, x + 1.0, x + 2.0, x + 3.0);
+    }
+}
+
+fn run(n : i64) : f64 {
+    let prev : Cell = new Cell(0.0);
+    let acc : f64 = 0.0;
+    let i : i64 = 1;
+    while (i <= n) {
+        let cur : Cell = new Cell(i as f64);
+        let s : f64x4 = prev.v + cur.v;
+        acc = acc + s[3];
+        prev = cur;
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    // s[3] = (i - 1 + 3) + (i + 3) = 2i + 5; summed over 1..=1000.
+    if (run(1000) != 1006000.0) {
+        return 1;
+    }
+    return 0;
+}

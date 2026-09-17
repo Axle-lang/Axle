@@ -11,19 +11,30 @@
 //! is sema's and is read there, not here. Exit: the layout, or `None` when
 //! the type names no class codegen can size.
 
+use axle_common::limits;
 use axle_hir::HirType;
 
+use axle_codegen_kernel::annotate;
+
 use crate::hir_codegen::ctx::ProgramCodegen;
+
+// The ceiling the kernel caps claims at, and the one Axle's tiers are built to
+// meet, are stated in the two layers that own them (R-09); this is the only one
+// that sees both. Were the kernel's the higher, an access through an arena or
+// header-backed address would claim alignment that tier never gave it.
+const _: () = assert!(annotate::MAX_CLAIMABLE_ALIGN == limits::ALLOCATION_ALIGN);
 
 /// What a pointer's pointee is worth telling LLVM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::hir_codegen) struct PointeeLayout {
     /// Bytes of live storage the pointer addresses.
     pub(in crate::hir_codegen) size: u64,
-    /// The alignment the storage has. Under opaque pointers LLVM has erased
-    /// the pointee type, so unstated it assumes the worst and scalarises;
-    /// the allocators return storage aligned to at least the type's ABI
-    /// alignment, so this is a sound lower bound.
+    /// The alignment the type asks for. Under opaque pointers LLVM has erased
+    /// the pointee type, so unstated it assumes the worst and scalarises. The
+    /// allocators honour it only up to [`limits::ALLOCATION_ALIGN`], and the
+    /// kernel's `align` door caps what is filed at that ceiling
+    /// ([`annotate::MAX_CLAIMABLE_ALIGN`]), so an over-aligned class is stated
+    /// at what its storage has.
     ///
     /// Reported as measured, including the trivial `0` / `1` that LLVM
     /// already assumes — whether a value is worth *stating* is the filing

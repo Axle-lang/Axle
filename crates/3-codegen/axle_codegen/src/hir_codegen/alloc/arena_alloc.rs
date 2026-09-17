@@ -8,25 +8,64 @@
 //! lifecycle that brackets these allocations lives in the sibling
 //! `arena_inline` module, which also owns the shared globals + cursor
 //! slot this path reads through `super::`.
+//!
+//! # Entry / exit invariants
+//!
+//! Entry: the builder sits in a live, unterminated block, and `size_const` is
+//! the object's LLVM `store_size` — a compile-time constant, so every addition
+//! below is bounded by `CHUNK_SIZE + sizeof(T) + ARENA_ALIGN`.
+//!
+//! Exit: the builder sits at the fast/slow merge and the returned pointer is
+//! the φ of the two paths, non-null on both.
+//!
+//! # Out of memory aborts
+//!
+//! `axle_arena_alloc_slow` answers a refused chunk or standalone block with
+//! null. The slow path goes through the same checked-allocation door as the
+//! heap tiers (`ProgramCodegen::emit_refusable_alloc`), so that null aborts
+//! with a message instead of reaching the constructor's stores as address zero
+//! — the policy of every other tier: libc `malloc` behind the same door,
+//! `axle_shared_alloc` inside the runtime.
+//!
+//! Recovering instead would mean polling after the slow call, and a poll that
+//! can unwind makes every arena-allocating function one that may throw, so
+//! each of its callers would poll in turn — a cost on every call to such a
+//! function, for an exception nothing can usefully handle.
 
-use axle_common::abi::symbol;
+use axle_common::abi::{self, symbol};
 use axle_common::IntBits;
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
+use axle_codegen_kernel::heap::AllocRequest;
 use axle_codegen_kernel::ir::{Addr, Function, Int, Pointer};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
-use axle_codegen_kernel::widths::SignFill;
+use axle_codegen_kernel::widths::{IntWrapFlags, SignFill};
 
-use crate::error::{msg, CodegenError};
+use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::{
     arena_globals, chunk_slots, cursor_slot, refill_chunk_slots,
 };
+use crate::hir_codegen::mem::Refusal;
 use crate::hir_codegen::optimization::intrinsics::assume::intr_assume;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
 use crate::hir_codegen::{ArenaGlobals, ProgramCodegen};
 use crate::labels;
+
+/// `ARENA_ALIGN` as the `align(n)` a call-site attribute takes.
+const ARENA_ALIGN_BYTES: u32 = symbol::ARENA_ALIGN as u32;
+
+/// The slow path's refusal: a chunk or a standalone block the machine did not
+/// serve.
+const ARENA_REFUSAL: Refusal = Refusal {
+    message: abi::ARENA_ALLOC_OUT_OF_MEMORY_MSG,
+    call: labels::LL_ARENA_SLOW_PTR,
+    compare: labels::LL_ARENA_SLOW_NULL,
+    abort_block: labels::LL_ARENA_SLOW_NULL_PANIC,
+    ok_block: labels::LL_ARENA_SLOW_NULL_OK,
+    abort_call: labels::LL_ARENA_SLOW_NULL_ABORT,
+};
 
 /// The two SSA values the bump-pointer prologue produces: the aligned offset
 /// the fast path addresses through, and the cursor it commits. The blocks are
@@ -84,6 +123,25 @@ pub(in crate::hir_codegen) fn emit_arena_alloc<'ctx, 'hir>(
 /// rounding the *size* up to `ARENA_ALIGN` instead is the packing this code
 /// deliberately gave up: a `{ i64 }` leaf packs at an 8-byte stride, and forcing
 /// 16 would cost a third of `arena_micro`'s 24-byte nodes.
+///
+/// ## Why both bumps carry `nsw nuw`
+///
+/// A no-wrap flag is a claim, and a wrong one yields `poison` the `fits`
+/// branch below would then read — immediate UB rather than a wrong number
+/// (`axle_codegen_kernel::widths::IntWrapFlags`). The claim here rests on the
+/// arena's own bounds, not on a local dataflow fact:
+///
+/// * every writer of `@axle_arena_cursor` leaves it in `[0, CHUNK_SIZE]` — the
+///   fast path stores `new_cur`, which the branch has just proven `<= end`,
+///   and the slow path stores the runtime's `aligned + size_us` under the same
+///   ceiling;
+/// * `align - 1` is at most `ARENA_ALIGN - 1`, and `size_const` is one object's
+///   LLVM `store_size`.
+///
+/// So both sums stay under `CHUNK_SIZE + ARENA_ALIGN + sizeof(T)`, which is
+/// non-negative and orders of magnitude below `i64::MAX` — signed and unsigned
+/// alike. Flagging them is what lets SCEV fold the round-up against a chunk's
+/// successive allocations instead of re-deriving the range at each one.
 fn emit_bump_check<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     size_const: Int<'ctx>,
@@ -95,13 +153,19 @@ fn emit_bump_check<'ctx, 'hir>(
     let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
     let align_minus_one = i64_ty.const_bits(align - 1, SignFill::Zeroed);
     let neg_align = i64_ty.const_bits(!(align - 1), SignFill::Zeroed);
-    let cur_plus = cg
-        .ir()
-        .int_add(cur, align_minus_one, labels::LL_ARENA_CUR_BUMPED)?;
+    let cur_plus = cg.ir().int_add_flags(
+        cur,
+        align_minus_one,
+        IntWrapFlags::NSW_NUW,
+        labels::LL_ARENA_CUR_BUMPED,
+    )?;
     let aligned = cg.ir().and(cur_plus, neg_align, labels::LL_ARENA_ALIGNED)?;
-    let new_cur = cg
-        .ir()
-        .int_add(aligned, size_const, labels::LL_ARENA_NEW_CUR)?;
+    let new_cur = cg.ir().int_add_flags(
+        aligned,
+        size_const,
+        IntWrapFlags::NSW_NUW,
+        labels::LL_ARENA_NEW_CUR,
+    )?;
     // From the hot slot, not `@axle_arena_chunk_end`: the runtime is the only
     // writer, so a call-free loop reads one φ instead of a thread-local load
     // per iteration (`arena_inline::chunk_slots`).
@@ -168,6 +232,13 @@ fn emit_fast_path<'ctx, 'hir>(
 /// runtime which pops a freelist chunk (or allocates a new one)
 /// and writes back the updated cursor / base / end via the global
 /// addresses we pass through.
+///
+/// The call goes through the checked-allocation door, so a refused chunk
+/// aborts here rather than handing the constructor a null — see the module
+/// header. Every returned block is `ARENA_ALIGN`-aligned: a fresh chunk's base
+/// and a standalone block are both laid out at that alignment. The runtime's
+/// other null — a zero-byte request — is not one this site can make: an arena
+/// allocation is an object of a class, which carries its RTTI tag.
 fn emit_slow_path<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     globals: &ArenaGlobals<'ctx>,
@@ -183,20 +254,31 @@ fn emit_slow_path<'ctx, 'hir>(
     // address never escapes and stays a register across the loop. base / end /
     // counts still write their globals (read only on the cold slow path).
     let scratch = cg.ir().slot_in_entry(i64_ty, labels::LL_ARENA_SLOW_CUR)?;
-    let site = cg.ir().call(
-        slow_fn,
-        &CallArgs::new()
-            .and(size_const)
-            .and(scratch.ptr())
-            .and(globals.chunk_base.ptr())
-            .and(globals.chunk_end.ptr())
-            .and(globals.chunks_len.ptr())
-            .and(globals.bigs_len.ptr()),
-        labels::LL_ARENA_SLOW_PTR,
-    )?;
-    let ptr = downcast::expect_ptr(
-        cg.call_basic_value(site, msg::ARENA_INLINE_SLOW_VOID)?,
-        "arena slow path returns a pointer",
+    // Seeded with the live cursor, because `axle_arena_alloc_slow` has two
+    // early returns that hand back a pointer without writing the out-parameter
+    // at all — a request larger than a chunk, which is served beside the chunk
+    // pool, and a zero-byte request. The runtime documents both as "leave the
+    // cursor unchanged", and that is true of the thread-local it was written
+    // against; against a fresh `alloca` it means the load below reads
+    // uninitialised stack and commits it as the arena cursor. Seeding makes the
+    // round-trip a no-op and restores the invariant the bump's no-wrap flags
+    // rest on.
+    let live_cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
+    cg.ir().store_at(scratch, live_cur)?;
+    let ptr = cg.emit_refusable_alloc(
+        AllocRequest {
+            allocator: slow_fn,
+            args: &CallArgs::new()
+                .and(size_const)
+                .and(scratch.ptr())
+                .and(globals.chunk_base.ptr())
+                .and(globals.chunk_end.ptr())
+                .and(globals.chunks_len.ptr())
+                .and(globals.bigs_len.ptr()),
+            align: ARENA_ALIGN_BYTES,
+            dereferenceable: size_const.zero_extended(),
+        },
+        &ARENA_REFUSAL,
     )?;
     let new_cur = cg.ir().load_int_at(scratch, labels::LL_ARENA_CUR_LOAD)?;
     cg.ir().store_at(slot, new_cur)?;

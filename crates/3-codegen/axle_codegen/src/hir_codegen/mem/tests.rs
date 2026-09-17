@@ -1643,3 +1643,93 @@ mod struct_init_field_slot {
         );
     }
 }
+
+/// A buffer pointer stored into a binding whose slot is an inline array is
+/// refused, not written.
+///
+/// Sema gives a `T[]` binding inline storage only when nothing in the body
+/// re-binds it, so this store can only come from a promotion that scan missed.
+/// Written through, it lands a pointer over the array's first elements while
+/// every later read still addresses the inline array — the buffer leaks and the
+/// reads see garbage. The refusal is what keeps a missed re-binding from
+/// compiling into that.
+#[test]
+fn test_store_of_a_buffer_into_an_inline_array_slot_is_refused() {
+    use axle_hir::{HirAssignExpr, HirLValue, HirLocal, HirMallocArray, HirVariableDecl, LocalId};
+
+    use crate::error::{msg, CodegenError};
+
+    let inline = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Static(8),
+    };
+    let buffer = HirType::Array {
+        elem: Box::new(HirType::I32),
+        size: ArraySize::Dynamic,
+    };
+    let malloc = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        buffer,
+        HirExprKind::MallocArray(HirMallocArray {
+            elem: HirType::I32,
+            count: Box::new(int(4)),
+            strategy: HirAllocStrategy::LibcMalloc,
+            runtime_check: MallocRuntimeCheck::None,
+            zero_data: false,
+            supersedes: None,
+        }),
+    );
+    let rebind = HirExpr::new(
+        HirNodeId::new(0),
+        Span::dummy(),
+        HirType::Unit,
+        HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(LocalId::new(0)),
+            value: Box::new(malloc),
+        }),
+    );
+    let f = HirFunction {
+        name: "rebinds".into(),
+        return_type: HirType::I32,
+        locals: vec![HirLocal {
+            id: LocalId::new(0),
+            name: "a".into(),
+            ty: inline.clone(),
+            span: Span::dummy(),
+            slot_class: SlotClass::Alloca,
+            ..Default::default()
+        }],
+        body: HirBlock::new(
+            vec![
+                HirStmt::new(
+                    HirStmtKind::VariableDecl(HirVariableDecl {
+                        local: LocalId::new(0),
+                        name: "a".into(),
+                        ty: inline,
+                        init: None,
+                        mutability: Mutability::Mutable,
+                    }),
+                    Span::dummy(),
+                ),
+                HirStmt::new(HirStmtKind::Expression(rebind), Span::dummy()),
+                HirStmt::new(HirStmtKind::Return(Some(int(0))), Span::dummy()),
+            ],
+            Span::dummy(),
+        ),
+        span: Span::dummy(),
+        ..Default::default()
+    };
+    let mut hir = HirProgram::new();
+    hir.push_function(f);
+    let ctx = Context::new();
+    let errs = compile_hir_to_module(&hir, &ctx, "t")
+        .expect_err("a pointer stored into an inline array slot must not compile");
+    assert!(
+        errs.iter().any(|e| matches!(
+            e,
+            CodegenError::Internal { message } if message == msg::PROMOTED_ARRAY_SLOT_REBOUND
+        )),
+        "expected the promoted-array rebind refusal, got: {errs:?}"
+    );
+}

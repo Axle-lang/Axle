@@ -14,6 +14,7 @@ use super::{
     expect_int, expect_int_type, expect_ptr, expect_ptr_type, typed, Addr, Cond, FnBuilder, Global,
     Instruction, Int, IrError, IrResult, Pointer, Repr, StructRepr, TypedAs, Value,
 };
+use crate::attributes::claimable_align;
 use crate::globals;
 
 /// A typed load was asked of an address that does not hold an integer. Named
@@ -51,9 +52,31 @@ const LOAD_NOT_AN_INSTRUCTION: &str =
     "load_unaligned: the load folded to a value, not an instruction";
 /// See [`LOAD_NOT_AN_INSTRUCTION`].
 const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
+/// A load or store refused the alignment [`claimable_align`] narrowed it to —
+/// a power of two no larger than the one LLVM had just given it, so a refusal
+/// means the instruction is not the load or store it was emitted as.
+const ALIGNMENT_CAP_REFUSED: &str = "load/store: the instruction refused a narrower alignment";
+
+/// Narrow the alignment LLVM derived from `inst`'s type to what the storage
+/// behind any address is guaranteed to have — see [`claimable_align`].
+fn cap_alignment(inst: Instruction<'_>) -> IrResult<()> {
+    let Ok(natural) = inst.llvm().get_alignment() else {
+        return Ok(());
+    };
+    let claimable = claimable_align(natural);
+    if claimable < natural {
+        inst.llvm()
+            .set_alignment(claimable)
+            .map_err(|_| IrError::shape(ALIGNMENT_CAP_REFUSED))?;
+    }
+    Ok(())
+}
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Store `value` at `ptr`. Returns the store instruction.
+    ///
+    /// The store claims the value type's alignment, capped at what allocated
+    /// storage guarantees ([`claimable_align`]).
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
@@ -62,7 +85,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ptr: Pointer<'ctx>,
         value: impl Into<Value<'ctx>>,
     ) -> IrResult<Instruction<'ctx>> {
-        self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))
+        let inst: Instruction<'ctx> =
+            self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))?;
+        cap_alignment(inst)?;
+        Ok(inst)
     }
 
     /// Load what `addr` holds.
@@ -223,6 +249,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// need TBAA / `!align` / `!noundef` metadata use the codegen-side
     /// `typed_load` instead (it reads codegen state the kernel can't see).
     ///
+    /// The load claims the pointee type's alignment, capped at what allocated
+    /// storage guarantees ([`claimable_align`]).
+    ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load<T: TypedAs<'ctx>>(
@@ -231,7 +260,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         ptr: Pointer<'ctx>,
         name: &str,
     ) -> IrResult<T::Value> {
-        self.emit_at::<T>(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))
+        let loaded: Value<'ctx> =
+            self.emit(|b| b.build_load(pointee_ty.into().llvm(), ptr.llvm(), name))?;
+        if let Some(inst) = loaded.instruction() {
+            cap_alignment(inst)?;
+        }
+        typed::at::<T>(loaded)
     }
 
     /// Load a `pointee_ty` value from an address with **no alignment
@@ -304,7 +338,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         Ok(Addr::assume(addr, field))
     }
 
-    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes.
+    /// `memset(dest, val, size)` with `dest` aligned to `align` bytes, capped
+    /// at [`claimable_align`].
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
@@ -315,11 +350,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         val: Int<'ctx>,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
+        let align = claimable_align(align);
         self.emit(|b| b.build_memset(dest.llvm(), align, val.llvm(), size.llvm()))
     }
 
     /// `memcpy(dest, src, size)` with the given source/destination byte
-    /// alignments.
+    /// alignments, each capped at [`claimable_align`].
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
@@ -331,12 +367,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
+        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
         self.emit(|b| b.build_memcpy(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 
     /// `memmove(dest, src, size)` with the given source/destination byte
-    /// alignments. Unlike [`Self::memcpy`], `dest` and `src` may overlap
-    /// — `@llvm.memmove` has no no-overlap precondition.
+    /// alignments, each capped at [`claimable_align`]. Unlike
+    /// [`Self::memcpy`], `dest` and `src` may overlap — `@llvm.memmove` has no
+    /// no-overlap precondition.
     ///
     /// # Errors
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
@@ -348,6 +386,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         src_align: u32,
         size: Int<'ctx>,
     ) -> IrResult<Pointer<'ctx>> {
+        let (dest_align, src_align) = (claimable_align(dest_align), claimable_align(src_align));
         self.emit(|b| b.build_memmove(dest.llvm(), dest_align, src.llvm(), src_align, size.llvm()))
     }
 

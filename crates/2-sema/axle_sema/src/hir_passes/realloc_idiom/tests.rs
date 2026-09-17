@@ -777,6 +777,49 @@ fn test_realloc_idiom_stdlib_build_concrete_class_method_is_folded() {
     );
 }
 
+/// The whole-program fact codegen reads before it may call a dynamic array's
+/// length load invariant: a `realloc` rewrites the `[ capacity | length ]`
+/// header in the block it grew, so a program holding one grow can answer no
+/// bounds guard from a length loaded earlier.
+///
+/// Both directions, because the flag's value is the whole claim: a pass that
+/// scanned a body and refused it must leave the answer where it found it.
+#[test]
+fn test_realloc_idiom_records_whether_the_program_grows_a_buffer() {
+    let mut grows = HirProgram::new();
+    grows.push_function(axle_hir::HirFunction {
+        name: "ArrayList<i64>.__growTo".into(),
+        body: idiom(bulk_copy()),
+        span: sp(),
+        ..Default::default()
+    });
+    run(&mut grows);
+    assert!(
+        grows.has_buffer_realloc,
+        "a stamped allocation rewrites a live header"
+    );
+
+    let mut flat = HirProgram::new();
+    flat.push_function(axle_hir::HirFunction {
+        name: "replace".into(),
+        body: HirBlock::new(
+            vec![
+                decl_old(),
+                alloc_stmt(HirAllocStrategy::LibcMalloc, false),
+                free_old(ArrayElementCleanup::None),
+            ],
+            sp(),
+        ),
+        span: sp(),
+        ..Default::default()
+    });
+    run(&mut flat);
+    assert!(
+        !flat.has_buffer_realloc,
+        "a body the pass scanned and refused leaves every header write-once"
+    );
+}
+
 #[test]
 fn test_realloc_idiom_user_build_stamps_the_carried_body() {
     // The mirror of the generic case above: the same body in a user compile

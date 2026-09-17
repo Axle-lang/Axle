@@ -87,7 +87,7 @@ Items intentionally outside the current memory subsystem :
 - **Last refcount drop** emits an `Acquire` fence before the destructor / free, blocking racy reads of soon-to-be-freed memory.
 - **`NEXT_HANDLE`** (the global handle counter) is overflow-checked.
 - **`axle_shared_alloc`** uses `checked_add(HEADER_SIZE, user_size)`; the header offset cannot wrap. OOM **aborts** the process (`handle_alloc_error`) — the policy `Box::new` / `Rc::new` use — so it never returns a null the caller must test. A `new shared` OOM is unrecoverable by construction, and the abort is what lets the allocation fold in as an inlinable native-IR leaf with no post-alloc exception poll.
-- **`axle_arena_allocate`** surfaces OOM the same way — `raise(IllegalStateException, ...)` then null — so codegen-emitted fast paths see a null cursor and propagate cleanly.
+- **Arena OOM aborts too.** `axle_arena_alloc_slow` answers a refused chunk with null (raising `IllegalStateException` first, which the abort leaves unobserved), and codegen routes the slow-path call through the same checked-allocation door as `malloc`: a null aborts with `arena allocation: out of memory` before the constructor stores through it. Recovering would need a poll after the slow call, which would make every arena-allocating function one that may throw.
 - **`axle_shared_free(ptr)`** recovers the original allocation size from the header. The codegen call site carries no `size` argument, so it cannot drift from the alloc-time value.
 - **`axle_native_throw`** emits a diagnostic when the exception class is unregistered, rather than entering UB.
 - **`axle_unhandled_exception`** calls `axle_arena_free_all` before `exit(1)` — no thread-local arena chunks leak at abnormal termination.

@@ -104,9 +104,14 @@ inline fast-path:
        store cursor + size → @axle_arena_cursor
        return @axle_arena_chunk_base + cursor
    else:
-       call axle_arena_alloc_slow(size, &cursor, &base, &end,
-                                  &chunks_len, &bigs_len)   ; slow path
+       p = call axle_arena_alloc_slow(size, &cursor, &base, &end,
+                                      &chunks_len, &bigs_len)   ; slow path
+       if p == null: axle_panic_msg("arena allocation: out of memory")
 ```
+
+The slow call goes through the same checked-allocation door as `malloc`, so a
+refused chunk aborts instead of handing the constructor a null to store
+through.
 
 Reset is implicit at the enclosing function's return — see
 [`../tiers/arena.md`](../tiers/arena.md).

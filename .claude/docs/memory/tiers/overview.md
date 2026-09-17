@@ -56,6 +56,41 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
 always heap, see [`dynamic-arrays.md`](dynamic-arrays.md). Full detail on
 each arrow: [`../ownership/escape-analysis.md`](../ownership/escape-analysis.md).
 
+## Alignment
+
+Every tier hands back storage aligned to 16 bytes, and none to more:
+`malloc`, the arena bump (`ARENA_ALIGN`), and the payload after the `Shared` and
+dynamic-array headers. `limits::ALLOCATION_ALIGN` names that guarantee, tied to
+the other three by const assertions in `crates/0-base/axle_common/src/limits.rs`.
+
+A type may ask for more — a SIMD lane asks for its width, 32 bytes for an
+`f64x4` — and is placed in that storage all the same. So emitted code never
+claims more than 16 about an address: the kernel caps the alignment on every
+load, store and memory intrinsic, and on every `align` attribute
+(`claimable_align` in `crates/3-codegen/axle_codegen_kernel/src/attributes/align.rs`).
+A claim of 32 would let LLVM pick an aligned move, which faults on that storage
+from `-O2` on. A stack slot or a global that really is 32-aligned loses the
+claim and nothing else: an aligned and an unaligned move cost the same on the
+targets Axle emits for.
+
+The ceiling is stated twice because it is two facts, in the two layers that own
+them, and R-09 keeps Axle's out of the kernel: `MAX_CLAIMABLE_ALIGN` is the
+back end's — the fundamental alignment of the 64-bit targets it emits for, which
+is what any general-purpose allocator returns — and `limits::ALLOCATION_ALIGN`
+is Axle's, what its own tiers are built to meet. `attrs/pointee.rs` is the one
+layer that sees both, and asserts them equal at compile time; were the kernel's
+the higher, an access through an arena or header-backed address would claim
+alignment that tier never gave it.
+
+Honouring the type's alignment instead would change every allocator and every
+matching free — Windows frees an aligned block only through `_aligned_free` —
+for no instruction the cap does not already get.
+
+Guards: the `overaligned_lane_*` samples under `tests/samples/compile_pass/simd/`,
+replayed at `-O2` by `opt_floor_equivalence`, and
+`crates/6-tools/axle_cli/tests/integration/overaligned_storage_align_ir.rs`,
+which reads the claim itself.
+
 ## Per-tier detail
 
 - [`stack.md`](stack.md) — `alloca` + 32 KiB byte-replicable threshold

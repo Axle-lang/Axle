@@ -8,8 +8,8 @@ unzipping a release archive anywhere on disk works.
 
 ## Search order — `find_axle_lib(target, stem, env_var_full)`
 
-Relocatable layouts around the running executable first, then env
-overrides:
+The per-archive full-path override first, then the relocatable layouts
+around the running executable, then the directory override:
 
 The three archives are resolved **as a set**: the first directory below that
 holds all of them answers for all of them. Resolved one at a time, a tree
@@ -21,14 +21,17 @@ when no directory holds the set, and it is what produces the diagnostic; a
 full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS`) is a
 deliberate mix and stands the set rule down.
 
-1. `<exe_dir>/<lib_name>` — standard `rustc` / `clang` layout
-2. `<exe_dir>/lib/<lib_name>` — `bin/` + `lib/` split
-3. `<exe_dir>/../<lib_name>` — `cargo test` layout (test bin in
+1. `AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` / `AXLE_REACTOR` env —
+   explicit full-path override, one per archive. First, because it is the
+   only entry a caller names on purpose: behind the relocatable layouts, the
+   dev archives a `cargo build` leaves beside `axle.exe` would shadow it and
+   be linked without a word
+2. `<exe_dir>/<lib_name>` — standard `rustc` / `clang` layout
+3. `<exe_dir>/lib/<lib_name>` — `bin/` + `lib/` split
+4. `<exe_dir>/../<lib_name>` — `cargo test` layout (test bin in
    `target/{profile}/deps/`, staticlib in `target/{profile}/`)
-4. `<exe_dir>/../lib/axle/<lib_name>` — Debian FHS / prefix install
+5. `<exe_dir>/../lib/axle/<lib_name>` — Debian FHS / prefix install
    (binary at `<prefix>/bin/axle`, libs under `<prefix>/lib/axle/`)
-5. `AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` env — explicit full-path
-   override, one per archive
 6. `AXLE_LIB_DIR` env — directory override
 7. Typed `CodegenError::RuntimeLibNotFound { lib_name, searched }` —
    the error lists every path tried

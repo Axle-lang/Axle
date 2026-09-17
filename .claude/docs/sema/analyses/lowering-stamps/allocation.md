@@ -43,6 +43,15 @@ prefix across, release the old one — into a single stamped allocation, and
 | Stamps onto | Field | Meaning |
 |---|---|---|
 | `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`) + the element count the deleted copy preserved (`preserved`, the soundness witness) |
+| `HirProgram` | `has_buffer_realloc: bool` | this program holds at least one of those stamps |
+
+The program-level flag is the withdrawal half. A stamped allocation grows the
+block through `realloc`, which rewrites the live `[ capacity | length ]` header
+in place, so no length load anywhere may carry `!invariant.load` — codegen reads
+the flag through `read::program::array_header_is_write_once`. It is raised when a
+stamp *lands*, never when the pass runs: `false` is the permissive answer, so it
+belongs to the pass that creates the hazard
+([`../../../codegen/lowering/memory/addressing.md`](../../../codegen/lowering/memory/addressing.md)).
 
 Codegen reads the field in `mem::malloc_array` and grows the block through
 libc `realloc` on the header base; ignoring it emits an allocation nothing
@@ -67,7 +76,7 @@ each spelling brings its own proof:
   is a pure arithmetic leaf naming nothing of the old buffer between the
   allocation and the copy. No call can observe the stale place, and no path can
   leave the block with it unpublished. The free here is typically the one
-  `field_reclaim` splices in ahead of the store, which is the same fact spelled
+  `drop_insertion` splices in ahead of the store, which is the same fact spelled
   by the compiler rather than by hand.
 
 | | overwrites the place | bound to a temp, published after |
@@ -83,8 +92,8 @@ releases the block only (`ArrayElementCleanup::None`), and the tier is
 `LibcMalloc` with `zero_data == false` — no other tier's deallocator pairs with
 `realloc`, and `realloc` cannot honour a zeroing contract on the tail it adds.
 
-Three orderings pin the slot. After `drop_insertion` / `field_reclaim` (which
-insert the free it subsumes) and `alloc_routing` (which stamps the tier it
+Three orderings pin the slot. After `drop_insertion` (which inserts the free it
+subsumes) and `alloc_routing` (which stamps the tier it
 gates on); and after `template_body`, which is a **correctness** dependency: on
 an un-instantiated generic template every gate is answered by `TypeParam` —
 `ArrayElementCleanup::classify` has no arm for it, so the free reads block-only

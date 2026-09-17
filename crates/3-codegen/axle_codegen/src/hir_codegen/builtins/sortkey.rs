@@ -40,11 +40,17 @@
 //! still monomorphised for every `T` (a synthesised stdlib class emits one
 //! function per method regardless of which arm calls it), so `sortKey`
 //! must be **total** to keep that dead code compilable. For a non-radix
-//! operand it returns a neutral `0` key: unreachable at run time (the
-//! radix body it lives in is never called for such a `T`), so its value is
-//! immaterial — it only has to type-check.
+//! operand it aborts, then yields a `0` no execution reads.
+//!
+//! **Why an abort and not a neutral key.** Both compile. A neutral key would
+//! rest its harmlessness entirely on `ArrayList<T>.sort()`'s `match type T`
+//! never sending a non-radix `T` down the radix path: should one arrive, every
+//! element keys to `0`, each LSD pass becomes a no-op, and the call answers
+//! with an unsorted list and no error. The abort turns that routing regression
+//! into a diagnostic on the first element, at no cost to a program whose
+//! routing is right — the call is never reached there.
 
-use axle_common::IntBits;
+use axle_common::{abi, IntBits};
 use axle_hir::{HirExpr, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::compare::{FloatCmp, Signedness};
@@ -54,6 +60,7 @@ use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 
 /// Lower `sortKey(x) : i64` to an order-preserving unsigned key.
@@ -85,11 +92,23 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
         HirType::Bool | HirType::Char => int_key(cg, v, ScalarSignedness::Unsigned),
         HirType::F64 => float64_key(cg, v),
         HirType::F32 => float32_key(cg, v),
-        // Non-radix operand: dead code (the radix body is never called for
-        // this `T`). A neutral `0` keeps it compilable; the value is never
-        // observed. See the module doc.
-        _ => Ok(cg.ir().const_i64(0).into()),
+        _ => non_radix_key(cg),
     }
+}
+
+/// The key of an operand with no radix order: an abort naming the routing
+/// that should have kept it away, then a `0` no execution reads.
+///
+/// `axle_panic_msg` is not `noreturn` to LLVM, so the block stays open and the
+/// IR the call site emits after the key still has somewhere to go.
+fn non_radix_key<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let msg_ptr = cg.panic_message_ptr(abi::SORT_KEY_NON_RADIX_MSG)?;
+    RuntimeCall::new(cg, abi::symbol::PANIC_MSG)
+        .arg(msg_ptr)
+        .build(labels::LL_SORT_KEY_NON_RADIX_ABORT)?;
+    Ok(cg.ir().const_i64(0).into())
 }
 
 /// Integer → the order-preserving `i64` key radix sort compares by unsigned
@@ -356,11 +375,12 @@ mod tests {
         );
     }
 
-    /// `sortKey` on a non-radix-eligible operand (here `string`) is dead
-    /// code by construction (never called for such a `T`), and the
-    /// module doc promises a neutral `0` so it still type-checks.
+    /// `sortKey` on a non-radix-eligible operand (here `string`) still
+    /// compiles — the radix body is emitted for every `T` — and aborts if it
+    /// is ever reached, rather than handing the radix sort a key that sorts
+    /// nothing.
     #[test]
-    fn test_sort_key_non_radix_type_folds_to_zero() {
+    fn test_sort_key_non_radix_type_aborts() {
         let arg = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -379,8 +399,12 @@ mod tests {
         module.verify().expect("emitted IR must verify");
         let ir = module.ir_text();
         assert!(
-            ir.contains("ret i64 0"),
-            "sortKey on a non-radix type must fold to the neutral key 0 — IR:\n{ir}"
+            ir.contains("call void @axle_panic_msg("),
+            "sortKey on a non-radix type must abort, not yield a key — IR:\n{ir}"
+        );
+        assert!(
+            ir.contains("has no radix key"),
+            "the abort must name the routing that failed — IR:\n{ir}"
         );
     }
 

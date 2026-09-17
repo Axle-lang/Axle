@@ -29,8 +29,8 @@
 //! and shrink-to-fit, a compaction, or any move between two owned buffers are
 //! the same shape. Keying on the copy and the free rather than on a grow helper
 //! is what makes that so. The free itself need not be written by hand: an owned
-//! field re-pointed by a store is released by the reclaim
-//! `hir_passes::field_reclaim` splices in ahead of it, and that statement is
+//! field re-pointed by a store is released by the statement
+//! `drop_insertion::field_store` splices in ahead of it, and that statement is
 //! the same fact spelled by the compiler.
 //!
 //! # Why this is the most dangerous rewrite in this file's neighbourhood
@@ -149,11 +149,16 @@ pub(crate) fn run(program: &mut HirProgram) {
         .iter()
         .map(|f| may_rewrite(program, f))
         .collect();
+    let mut grew = false;
     for (f, allowed) in program.functions.iter_mut().zip(rewritable) {
         if allowed {
-            rewrite_block(&mut f.body);
+            grew |= rewrite_block(&mut f.body);
         }
     }
+    // Recorded by the pass that creates the hazard: a stamped allocation
+    // rewrites a live `[ capacity | length ]` header in place, which is the one
+    // thing that makes a length load non-invariant.
+    program.has_buffer_realloc |= grew;
     program.analyses_run.realloc_idiom = true;
 }
 
@@ -197,17 +202,25 @@ fn body_stays_in_this_compilation(program: &HirProgram, f: &HirFunction) -> bool
 /// recogniser cannot quietly stop seeing part of a body. The rewrite runs on the
 /// enclosing block *before* the walk descends, which is the order that matters —
 /// [`find`] reads a flat statement list, and a nested block is a separate one.
-fn rewrite_block(block: &mut HirBlock) {
-    Folder.visit_block(block);
+///
+/// Answers whether any stamp landed, so the caller can record that this program
+/// contains a grow — see [`HirProgram::has_buffer_realloc`].
+fn rewrite_block(block: &mut HirBlock) -> bool {
+    let mut folder = Folder { stamped: false };
+    folder.visit_block(block);
+    folder.stamped
 }
 
 /// The rewrite, as a visitor whose only hook is the block itself.
-struct Folder;
+struct Folder {
+    /// Whether any allocation in this body was stamped.
+    stamped: bool,
+}
 
 impl HirVisitMut for Folder {
     fn visit_block(&mut self, block: &mut HirBlock) {
         if let Some(plan) = find(block) {
-            apply(block, plan);
+            self.stamped |= apply(block, plan);
         }
         walk_hir_block_mut(self, block);
     }
@@ -221,9 +234,11 @@ impl HirVisitMut for Folder {
 /// buffer is precisely the silent miscompile this pass must never produce, and
 /// it would look identical to a successful rewrite from the outside. Leaving the
 /// statements alone costs the optimisation and nothing else.
-fn apply(block: &mut HirBlock, plan: Plan) {
+///
+/// Answers whether the stamp landed, which is the same answer.
+fn apply(block: &mut HirBlock, plan: Plan) -> bool {
     let Some(alloc) = malloc_at_mut(&mut block.stmts[plan.alloc]) else {
-        return;
+        return false;
     };
     alloc.supersedes = Some(Box::new(HirReallocSource {
         old: Box::new(plan.old_expr),
@@ -232,6 +247,7 @@ fn apply(block: &mut HirBlock, plan: Plan) {
     // Descending, so the earlier index stays valid.
     block.stmts.remove(plan.free);
     block.stmts.remove(plan.copy);
+    true
 }
 
 /// The array allocation a statement performs, whichever way it binds the

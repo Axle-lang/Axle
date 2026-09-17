@@ -85,25 +85,36 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         align: u32,
         dereferenceable: Option<u64>,
     ) -> Result<Pointer<'ctx>, CodegenError> {
-        let msg_ptr = self.panic_message_ptr(abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG)?;
-        let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
-        Ok(heap::emit_checked_alloc(
-            &self.ir(),
+        self.emit_refusable_alloc(
             AllocRequest {
                 allocator,
                 args,
                 align,
                 dereferenceable,
             },
-            AllocLabels {
-                call: labels::LL_MALLOC_ARR,
-                compare: labels::LL_ARR_ALLOC_NULL,
-                split: SplitLabels {
-                    abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
-                    ok_block: labels::LL_ARR_ALLOC_NULL_OK,
-                },
-                abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
-            },
+            &ARRAY_REFUSAL,
+        )
+    }
+
+    /// The checked-allocation door with the refusal named by the caller.
+    ///
+    /// Every allocator this compiler calls answers null when the machine
+    /// refuses, and every caller writes through the pointer next; the tiers
+    /// differ only in which message the abort prints and which labels the
+    /// guard carries. The arena's slow path is the other caller — it hands
+    /// back null on a refused chunk, and the constructor stores that follow
+    /// would otherwise run on address zero.
+    pub(in crate::hir_codegen) fn emit_refusable_alloc(
+        &mut self,
+        req: AllocRequest<'ctx, '_>,
+        refusal: &Refusal,
+    ) -> Result<Pointer<'ctx>, CodegenError> {
+        let msg_ptr = self.panic_message_ptr(refusal.message)?;
+        let panic_fn = self.declare_runtime(abi::symbol::PANIC_MSG)?;
+        Ok(heap::emit_checked_alloc(
+            &self.ir(),
+            req,
+            refusal.labels(),
             GuardAbort {
                 panic_fn,
                 args: &CallArgs::new().and(msg_ptr),
@@ -111,3 +122,43 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         )?)
     }
 }
+
+/// What a refused allocation prints, and the names its guard carries.
+pub(in crate::hir_codegen) struct Refusal {
+    /// The abort message, from `axle_common::abi`.
+    pub message: &'static str,
+    /// Names the allocator call.
+    pub call: &'static str,
+    /// Names the `icmp eq ptr … null`.
+    pub compare: &'static str,
+    /// The aborting block.
+    pub abort_block: &'static str,
+    /// The block execution continues in.
+    pub ok_block: &'static str,
+    /// Names the `axle_panic_msg` call inside the aborting block.
+    pub abort_call: &'static str,
+}
+
+impl Refusal {
+    fn labels(&self) -> AllocLabels<'static> {
+        AllocLabels {
+            call: self.call,
+            compare: self.compare,
+            split: SplitLabels {
+                abort_block: self.abort_block,
+                ok_block: self.ok_block,
+            },
+            abort_call: self.abort_call,
+        }
+    }
+}
+
+/// The array tiers' refusal: `malloc`, `calloc`, `realloc` and the huge tier.
+const ARRAY_REFUSAL: Refusal = Refusal {
+    message: abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG,
+    call: labels::LL_MALLOC_ARR,
+    compare: labels::LL_ARR_ALLOC_NULL,
+    abort_block: labels::LL_ARR_ALLOC_NULL_PANIC,
+    ok_block: labels::LL_ARR_ALLOC_NULL_OK,
+    abort_call: labels::LL_ARR_ALLOC_NULL_ABORT,
+};
