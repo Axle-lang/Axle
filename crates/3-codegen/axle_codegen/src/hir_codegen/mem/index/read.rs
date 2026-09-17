@@ -10,6 +10,7 @@ use axle_codegen_kernel::ir::Value;
 use super::gep;
 use super::plan::GepPlan;
 use crate::error::CodegenError;
+use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
@@ -42,7 +43,10 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // to. `typed_load` still attaches the `!range` implied by the HIR element
     // type (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`), so this site states
     // no bound of its own.
-    let raw = cg.typed_load(addr, result_ty, labels::LL_IDX_LOAD)?;
+    // A declared array's element holds the element type; a raw pointer's does
+    // not, `p[i]` being `*(p + i)` written the other way round.
+    let tag = AliasTag::of_receiver(&access.receiver.ty);
+    let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

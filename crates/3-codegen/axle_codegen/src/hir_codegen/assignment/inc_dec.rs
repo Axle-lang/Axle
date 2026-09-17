@@ -22,6 +22,7 @@ use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::assign::apply_arith_op;
 use super::lvalue::lvalue_ptr;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
@@ -44,7 +45,12 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // compound path — the read-modify-write choreography must not drift
     // between the two callers, and a raw load silently strips the
     // aliasing info the optimiser uses.
-    let loaded = cg.typed_load(addr, result_ty, labels::LL_ID_LOAD)?;
+    let loaded = cg.load_with(
+        addr,
+        result_ty,
+        labels::LL_ID_LOAD,
+        AliasTag::of_place(target),
+    )?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store; drop it from the
@@ -74,7 +80,7 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     } else {
         new_val
     };
-    let store_inst = cg.typed_store(addr, stored, result_ty)?;
+    let store_inst = cg.store_with(addr, stored, result_ty, AliasTag::of_place(target))?;
     // `arr[i]++` writes through `ptr`, so it owes the same four as `assign` /
     // `compound` — not least the GEP forwarding cache, or a later `arr[i]` read
     // in this block would observe the pre-increment value an earlier load

@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A word written through a `ptr<T>` and read back byte by byte must be the
+// bytes that were written. The alias tree is flat — every scalar leaf hangs
+// under the root, sibling to every other — so tagging the store `i32` and the
+// byte read `i8` told LLVM the two could not touch the same memory, and GVN
+// forwarded the buffer's earlier (uninitialised) contents over the write:
+// `0` instead of `0x44` at -O2 and -O3, with `-O0` right. An access through a
+// raw pointer now carries no alias tag at all, which is the reading the plain
+// `*p` load always had.
+//
+// Runs at every level in the integration corpus, which is what catches this:
+// nothing here is wrong before the optimiser reads the metadata.
+//
+// exit codes: 1 u32 low byte · 2 u32 high byte · 3 u64 round trip
+// 4 read-modify-write through the pointer · 5 the index spelling `q[1]`
+use std::text::bufferAddr;
+
+fn putWord(addr : i64, value : u32) : void {
+    unsafe {
+        let slot : ptr<u32> = addr as ptr<u32>;
+        *slot = value;
+    }
+}
+
+fn bumpWord(addr : i64) : void {
+    unsafe {
+        let slot : ptr<u32> = addr as ptr<u32>;
+        *slot += 1;
+    }
+}
+
+fn putLong(addr : i64, value : u64) : void {
+    unsafe {
+        let slot : ptr<u64> = addr as ptr<u64>;
+        *slot = value;
+    }
+}
+
+fn byteAt(buf : i8[], i : i32) : i32 {
+    return (buf[i] as i32) & 0xFF;
+}
+
+fn main() : i32 {
+    let buf : i8[] = malloc<i8>(32);
+    for (i of 0..32) { buf[i] = 0 as i8; }
+    let base : i64 = bufferAddr(buf);
+
+    putWord(base + 4, 0x11223344);
+    if (byteAt(buf, 4) != 0x44) { return 1; }
+    if (byteAt(buf, 7) != 0x11) { return 2; }
+
+    putLong(base + 16, 0x0102030405060708);
+    if (byteAt(buf, 16) != 0x08 || byteAt(buf, 23) != 0x01) { return 3; }
+
+    bumpWord(base + 4);
+    if (byteAt(buf, 4) != 0x45) { return 4; }
+
+    // The same write as `*p = v`, spelled as an element of the pointer.
+    unsafe {
+        let q : ptr<u32> = (base + 8) as ptr<u32>;
+        q[1] = 0xAABBCCDD;
+    }
+    if (byteAt(buf, 12) != 0xDD || byteAt(buf, 15) != 0xAA) { return 5; }
+    return 0;
+}

@@ -70,4 +70,5 @@ mod plan;
 mod tree;
 
 pub(in crate::hir_codegen) use plan::field_tbaa_plan;
+pub(in crate::hir_codegen) use tree::AliasTag;
 pub(crate) use tree::TbaaTree;

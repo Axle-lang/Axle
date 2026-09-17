@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use axle_hir::AliasClass;
+use axle_hir::{AliasClass, HirLValue, HirType};
 
 use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_codegen_kernel::ir::{Instruction, Value};
@@ -206,7 +206,7 @@ impl<'ctx> TbaaTree<'ctx> {
     pub(in crate::hir_codegen) fn attach_load(
         &mut self,
         value: Value<'ctx>,
-        ty: &axle_hir::HirType,
+        ty: &HirType,
     ) -> Result<(), CodegenError> {
         let key = ty.alias_class();
         if matches!(key, AliasClass::Unknown) {
@@ -229,7 +229,7 @@ impl<'ctx> TbaaTree<'ctx> {
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         store_inst: Instruction<'ctx>,
-        ty: &axle_hir::HirType,
+        ty: &HirType,
     ) -> Result<(), CodegenError> {
         let key = ty.alias_class();
         if matches!(key, AliasClass::Unknown) {
@@ -279,6 +279,44 @@ impl<'ctx> TbaaTree<'ctx> {
         };
         self.md.stamp_node(store_inst, llvm_md::KIND_TBAA, tag)?;
         Ok(())
+    }
+}
+
+/// Whether an access may state, through `!tbaa`, which Axle type its bytes
+/// hold.
+///
+/// The tree above is flat, so two leaves are always disjoint: a tagged store
+/// and a differently-tagged load of the same bytes are told neither can see
+/// the other. That holds for a named slot and fails for an access through a
+/// `ptr<T>`, which is how a program reinterprets memory. A `u32` written
+/// through a `ptr<u32>` into an `i8[]` and read back byte by byte had GVN
+/// forward the buffer's earlier contents over the write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::hir_codegen) enum AliasTag {
+    /// The address holds the Axle type the access names.
+    FromType,
+    /// The bytes may be read under another type; state nothing.
+    None,
+}
+
+impl AliasTag {
+    /// The tag an access through `target` may carry.
+    pub(in crate::hir_codegen) fn of_place(target: &HirLValue) -> AliasTag {
+        if target.reinterprets_bytes() {
+            AliasTag::None
+        } else {
+            AliasTag::FromType
+        }
+    }
+
+    /// The tag an access projecting from a receiver of type `ty` may carry —
+    /// the read side of the same rule, where there is no lvalue to ask.
+    pub(in crate::hir_codegen) fn of_receiver(ty: &HirType) -> AliasTag {
+        if ty.is_raw_pointer() {
+            AliasTag::None
+        } else {
+            AliasTag::FromType
+        }
     }
 }
 

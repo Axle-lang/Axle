@@ -66,6 +66,28 @@ An access tag is `!{ leaf, leaf, i64 0 }`; a SIMD `Vec` takes its lane's
 leaf; an inline aggregate (static array, struct value) resolves to
 `Unknown` and opts out entirely.
 
+**The tree is flat, so two leaves are always disjoint — and the tag is only
+true where the program cannot reach the same bytes under a second type.**
+`axle_i8` is *not* C's `char`: it hangs beside `axle_i32` rather than above
+it, so a byte access does not alias a word access. That is exactly the
+promise a raw pointer breaks, `ptr<T>` being the language's reinterpretation
+tool ([memory/philosophy](../../memory/philosophy.md)): a `u32` written
+through a `ptr<u32>` into an `i8[]` and read back byte by byte tagged the
+store `axle_i32` and the read `axle_i8`, and GVN forwarded the buffer's
+earlier contents over a write LLVM had been told could not be there.
+
+`AliasTag` (in `tbaa/tree.rs`) answers which accesses may carry a tag, and it
+answers in refusals only: `None` for a write through a dereferenced raw
+pointer or an element of one, and for the read half of a read-modify-write on
+either; `FromType` for every named slot. The classification itself is one
+question asked of the HIR — `HirLValue::reinterprets_bytes` and
+`HirType::is_raw_pointer`, both in `axle_hir` — so sema and codegen cannot
+answer it differently. `ProgramCodegen::{load_with, store_with}` transcribe
+the verdict, and an untagged load keeps `!noundef`, `!align` and `!range`: the
+type still says how wide the value is and what it holds, it no longer says
+that nothing else can be there. The plain `*p` load never carried a tag, so
+the flat scheme's one-sidedness was the whole defect.
+
 **Path-aware struct fields** (clang's struct-path TBAA) — refines a
 genuine `obj.field` access whose parent type and byte offset are exactly
 known. Per user type a struct node
@@ -205,7 +227,12 @@ reachable today: it is a ConstantRange attribute
 
 `optimization/metadata/invariant_md.rs` — on loads of immutable objects:
 - RTTI class_id (never mutated post-allocation)
-- Dynamic-array length header (never resized after allocation)
+- Dynamic-array length header — but only in a program where no allocation
+  supersedes another (`HirProgram::has_buffer_realloc`). A `realloc` grow
+  (`mem/malloc_array.rs`) extends the block in place and rewrites the same header
+  word, so `mem/index/length.rs` gates the attach on
+  `read::program::array_header_is_write_once`. See
+  [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md).
 - Vtable entries (future, gated on virtual dispatch wired)
 - Immutable user fields (future, gated on a field non-reassignment +
   no-aliased-write analysis stamping the load site — a field slot is

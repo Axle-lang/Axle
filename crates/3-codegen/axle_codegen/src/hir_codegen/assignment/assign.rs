@@ -14,10 +14,11 @@ use axle_codegen_kernel::ir::{Int, Value};
 
 use super::after_store::{after_store, attach_field_tbaa_load, Written};
 use super::lvalue::lvalue_ptr;
-use super::store_shape::{reconcile_store_shape, StoreShape};
+use super::store_shape::reconcile_store_shape;
 use crate::error::{msg, CodegenError};
 use crate::hir_codegen::numeric::coerce_numeric;
 use crate::hir_codegen::ops::{self, SignedDivGuard};
+use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::read::class;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
@@ -61,7 +62,6 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     // so `seen = <diverging arm>` on an `i32` local arrives claiming `Unit` on
     // both sides while the slot holds an `i32`. The binding's own declared type
     // is what the slot was made from, and that is what the address reports.
-    // Ledger §46.
     let v = if matches!(value.ty, HirType::Unit) && v.repr() != addr.holds() {
         cg.zero_of(addr.holds())
     } else {
@@ -79,18 +79,8 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     } else {
         v
     };
-    let store_inst = match reconcile_store_shape(cg, addr, stored)? {
-        StoreShape::Checked(v) => cg.typed_store(addr, v, target_ty)?,
-        // §46: no conversion is honest for this one, and the program's
-        // behaviour today rests on the bytes it writes. Emitted through the
-        // unchecked store so the exception is visible here rather than hidden
-        // in a predicate that quietly widens what the checked one accepts.
-        StoreShape::PromotedArrayRebind(v) => {
-            let inst = cg.ir().store(addr.ptr(), v)?;
-            cg.mcg.tbaa.attach_store(inst, target_ty)?;
-            inst
-        }
-    };
+    let reconciled = reconcile_store_shape(cg, addr, stored)?;
+    let store_inst = cg.store_with(addr, reconciled, target_ty, AliasTag::of_place(target))?;
     after_store(
         cg,
         target,
@@ -124,7 +114,12 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // was two answers to one question. `narrow_to_hir` below still takes the
     // value back to the HIR shape (i8 → i1), which is the other half and asks
     // `result_ty`, not a width.
-    let loaded = cg.typed_load(addr, result_ty, labels::LL_CPD_LOAD)?;
+    let loaded = cg.load_with(
+        addr,
+        result_ty,
+        labels::LL_CPD_LOAD,
+        AliasTag::of_place(target),
+    )?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
     // The load consumed the slot's most recent store, so it can no
@@ -150,7 +145,7 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     } else {
         combined
     };
-    let store_inst = cg.typed_store(addr, stored, result_ty)?;
+    let store_inst = cg.store_with(addr, stored, result_ty, AliasTag::of_place(target))?;
     after_store(
         cg,
         target,
@@ -175,6 +170,13 @@ fn apply_bit_op<'ctx, 'hir>(
     rhs: Value<'ctx>,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
+    // `coerce_numeric` is a no-op on `Vec` and the integer extractions below
+    // refuse a lane bundle, so a vector compound takes the stand-alone
+    // operator's vector door first, with the lane's signedness.
+    if let HirType::Vec { .. } = result_ty {
+        let reading = Signedness::from_signed(result_ty.scalar_signedness().is_signed());
+        return ops::bit_vector(cg, op, lhs, rhs, reading);
+    }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
     // Defence in depth for the "sema decides, codegen reads" contract:
