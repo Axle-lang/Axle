@@ -7,22 +7,16 @@
 //!
 //! ## Group layout
 //!
-//! - `io`          — empty; `std/io` is pure Axle over `std/ffi/libc/fs`
-//!   plus the `axle_libc_stdin` runtime shim (see `native/io/mod.rs`)
-//! - `core`        — `util` / `checks` / `bits` / `ascii`
-//! - `text`        — `text`, `encoding`, `escape`, `csv`, `json`,
-//!   `url`, `uuid`, `hashing`, `version`, `checksum`
-//! - `net`         — `net`, `dns`, async HTTP
-//! - `sys`         — `sys`, `process`; `env` / `cli` / `sysinfo` are pure
-//!   Axle over the runtime's `axle_rt_*` shims and have no Rust half
-//! - `system`      — `log`
-//! - `time`        — `time`, `datetime`
-//! - `numeric`     — `math`, `random`
-//! - `concurrent`  — `concurrent`
+//! A group is here only when some module of it needs Rust — see
+//! `.claude/docs/stdlib/README.md` §"When a module needs a Rust native at
+//! all". `core`, `io` and `collections` are pure Axle and have no directory.
 //!
-//! The `collections` group (`ArrayList<T>` / `HashSet<T>` /
-//! `HashMap<K, V>`) is pure Axle — monomorphised into stdlib bitcode,
-//! so it carries no Rust FFI surface.
+//! - `text`        — `text`, `json`, `regex`, `uuid`
+//! - `net`         — sockets, DNS, the async socket futures
+//! - `sys`         — `sys`, `process`
+//! - `system`      — `log`
+//! - `numeric`     — `math`, `random`
+//! - `concurrent`  — threads, locks, channels, atomics, latches
 //!
 //! Internal infrastructure (`errors`, `handles`) lives at this
 //! level rather than inside a group — every group depends on it.
@@ -35,11 +29,8 @@ pub mod errors;
 pub mod handles;
 
 pub mod concurrent;
-pub mod core;
-pub mod io;
 pub mod net;
 pub mod numeric;
 pub mod sys;
 pub mod system;
 pub mod text;
-pub mod time;

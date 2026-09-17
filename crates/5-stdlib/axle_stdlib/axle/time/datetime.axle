@@ -1,14 +1,15 @@
 /**
- * std/datetime — calendar-aware time formatting and parsing.
+ * std/datetime — calendar-aware time formatting and parsing, in pure Axle.
  *
- * Operates on i64 millis-since-epoch (compatible with
- * `std/time::instantNow` and `std/sys::now`). All functions
- * operate in UTC.
- *
- * Calendar arithmetic uses Howard Hinnant's algorithm (no chrono
- * dep). Year range is bounded to [1970, 9999] — outside that the
- * result is undefined but won't panic.
+ * Operates on i64 millis-since-epoch (compatible with `std/time::instantNow`
+ * and `std/sys::now`), always in UTC. The calendar is Howard Hinnant's
+ * proleptic Gregorian `civil_from_days` / `days_from_civil`, so a date before
+ * the epoch decomposes as correctly as one after it. That rests on floor
+ * division: Axle's `/` and `%` truncate toward zero, which would put
+ * `-1` ms on 1970-01-01 instead of 1969-12-31.
  */
+
+use std::time::instantNow;
 
 // ─── ISO-8601 formatting ──────────────────────────────────────
 
@@ -16,26 +17,39 @@
  * UTC instant `millis` as ISO-8601, e.g. `"2026-05-10T14:23:45.123Z"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn formatIso8601(millis : i64) : string;
+fn formatIso8601(millis : i64) : string {
+    return __dtFormatIso(millis);
+}
 
 /**
  * UTC date of `millis` as `"YYYY-MM-DD"`, e.g. `"2026-05-10"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn formatDate(millis : i64) : string;
+fn formatDate(millis : i64) : string {
+    return __dtFormatDate(millis);
+}
 
 /**
  * UTC time of `millis` as `"HH:MM:SS"`, e.g. `"14:23:45"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn formatTime(millis : i64) : string;
+fn formatTime(millis : i64) : string {
+    return __dtFormatTime(millis);
+}
 
 /**
  * UTC instant `millis` as an RFC 7231 HTTP date, e.g.
  * `"Sun, 10 May 2026 14:23:45 GMT"`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn formatHttpDate(millis : i64) : string;
+fn formatHttpDate(millis : i64) : string {
+    let days : i64 = __dtDays(millis);
+    return __dtDayName(dayOfWeek(millis)) + ", "
+        + __dtPad(__dtDayOfDays(days) as i64, 2) + " "
+        + __dtMonthName(__dtMonthOfDays(days)) + " "
+        + __dtPad(__dtYearOfDays(days), 4) + " "
+        + __dtFormatTime(millis) + " GMT";
+}
 
 // ─── Component extraction (UTC) ───────────────────────────────
 
@@ -43,54 +57,73 @@ extern "C" fn formatHttpDate(millis : i64) : string;
  * UTC calendar year of `millis`.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn yearOf(millis : i64) : i32;
+fn yearOf(millis : i64) : i32 {
+    return __dtYearOfDays(__dtDays(millis)) as i32;
+}
 
 /**
  * UTC month of `millis`, 1..12 (1 = January).
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn monthOf(millis : i64) : i32;
+fn monthOf(millis : i64) : i32 {
+    return __dtMonthOfDays(__dtDays(millis));
+}
 
 /**
  * UTC day of month of `millis`, 1..31.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn dayOf(millis : i64) : i32;
+fn dayOf(millis : i64) : i32 {
+    return __dtDayOfDays(__dtDays(millis));
+}
 
 /**
  * UTC hour of `millis`, 0..23.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn hourOf(millis : i64) : i32;
+fn hourOf(millis : i64) : i32 {
+    return (__dtMillisOfDay(millis) / __dtMsPerHour()) as i32;
+}
 
 /**
  * UTC minute of `millis`, 0..59.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn minuteOf(millis : i64) : i32;
+fn minuteOf(millis : i64) : i32 {
+    return ((__dtMillisOfDay(millis) / __dtMsPerMinute()) % 60) as i32;
+}
 
 /**
  * UTC second of `millis`, 0..59.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn secondOf(millis : i64) : i32;
+fn secondOf(millis : i64) : i32 {
+    return ((__dtMillisOfDay(millis) / 1000) % 60) as i32;
+}
 
 /**
  * Sub-second millisecond component of `millis`, 0..999.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn millisecondOf(millis : i64) : i32;
+fn millisecondOf(millis : i64) : i32 {
+    return (__dtMillisOfDay(millis) % 1000) as i32;
+}
 
 /**
  * UTC day of week of `millis`: 0 = Sunday … 6 = Saturday.
  * @param millis  instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn dayOfWeek(millis : i64) : i32;
+fn dayOfWeek(millis : i64) : i32 {
+    // Day 0, 1970-01-01, was a Thursday.
+    return __dtFloorMod(__dtDays(millis) + 4, 7) as i32;
+}
 
 // ─── Construction ─────────────────────────────────────────────
 
 /**
  * Composes UTC calendar components into milliseconds since the Unix epoch.
+ * An out-of-range component carries into the next unit (month 13 is January
+ * of the following year).
  * @param year    full calendar year, e.g. `2026`
  * @param month   1..12 (1 = January)
  * @param day     1..31
@@ -99,7 +132,7 @@ extern "C" fn dayOfWeek(millis : i64) : i32;
  * @param second  0..59
  * @param millis  sub-second component, 0..999
  */
-extern "C" fn buildEpochMillis(
+fn buildEpochMillis(
     year : i32,
     month : i32,
     day : i32,
@@ -107,38 +140,100 @@ extern "C" fn buildEpochMillis(
     minute : i32,
     second : i32,
     millis : i32
-) : i64;
+) : i64 {
+    return __dtDaysFromCivil(year as i64, month as i64, day as i64) * __dtMsPerDay()
+        + (hour as i64) * __dtMsPerHour()
+        + (minute as i64) * __dtMsPerMinute()
+        + (second as i64) * 1000
+        + (millis as i64);
+}
 
 // ─── Parsing ──────────────────────────────────────────────────
 
 /**
- * Parses an ISO-8601 string into milliseconds since the Unix epoch (UTC).
+ * Parses `"YYYY-MM-DDTHH:MM:SS[.fff][Z]"` (a space may stand for the `T`)
+ * into milliseconds since the Unix epoch (UTC). A fraction keeps its first
+ * three digits; anything after the optional `Z` is refused.
  * @param s  ISO-8601 timestamp text, e.g. `"2026-05-10T14:23:45.123Z"`
  * @throws ParseException if `s` is not a valid ISO-8601 timestamp
  */
-extern "C" fn parseIso8601(s : string) : i64 ! ParseException;
+fn parseIso8601(s : string) : i64 ! ParseException {
+    const DASH : i32 = 45;
+    const COLON : i32 = 58;
+    const DOT : i32 = 46;
+    const T_SEPARATOR : i32 = 84;
+    const SPACE : i32 = 32;
+    const ZULU : i32 = 90;
+    let len : i64 = s.byteLength;
+    if (len < 19
+        || s.byteAt(4) != DASH || s.byteAt(7) != DASH
+        || (s.byteAt(10) != T_SEPARATOR && s.byteAt(10) != SPACE)
+        || s.byteAt(13) != COLON || s.byteAt(16) != COLON) {
+        throw ParseException(__dtParseFailure(s));
+    }
+    let year : i64 = __dtDigits(s, 0, 4);
+    let month : i64 = __dtDigits(s, 5, 2);
+    let day : i64 = __dtDigits(s, 8, 2);
+    let hour : i64 = __dtDigits(s, 11, 2);
+    let minute : i64 = __dtDigits(s, 14, 2);
+    let second : i64 = __dtDigits(s, 17, 2);
+    if (year < 0 || month < 0 || day < 0 || hour < 0 || minute < 0 || second < 0) {
+        throw ParseException(__dtParseFailure(s));
+    }
+
+    let millis : i64 = 0;
+    let idx : i64 = 19;
+    if (idx < len && s.byteAt(idx) == DOT) {
+        idx = idx + 1;
+        let scale : i64 = 100;
+        while (idx < len && __dtIsDigit(s.byteAt(idx))) {
+            millis = millis + ((s.byteAt(idx) - __dtZero()) as i64) * scale;
+            scale = scale / 10;
+            idx = idx + 1;
+        }
+    }
+    if (idx < len && s.byteAt(idx) == ZULU) {
+        idx = idx + 1;
+    }
+    if (idx != len) {
+        throw ParseException(__dtParseFailure(s));
+    }
+    return buildEpochMillis(
+        year as i32, month as i32, day as i32,
+        hour as i32, minute as i32, second as i32, millis as i32
+    );
+}
 
 // ─── LocalDateTime — calendar wrapper ─────────────────────────
 
 /**
- * Object wrapper around `i64 millis-since-epoch`. State lives in the
- * handle registry (single `handle : i64`); the `now()` /
- * `fromComponents(...)` / `fromMillis(...)` factories allocate;
- * component getters and `plus*` arithmetic delegate to the existing
- * free functions. Mutations (`plusDays`, …) return a fresh
- * LocalDateTime so call chains stay immutable-style.
+ * An immutable UTC instant with calendar accessors. The value is its
+ * millis-since-epoch; every `plus*` returns a fresh `LocalDateTime`, so a
+ * call chain never alters a receiver someone else still holds.
  */
 class LocalDateTime {
-    handle : i64;
+    millis : i64;
+
+    /**
+     * The instant `millis` since the Unix epoch (UTC).
+     * @param millis  instant, milliseconds since the Unix epoch (UTC)
+     */
+    constructor(millis : i64) {
+        self.millis = millis;
+    }
 
     /** A `LocalDateTime` for the current UTC instant. */
-    pub extern "C" fn now(self) : LocalDateTime;
+    pub static fn now() : LocalDateTime {
+        return new LocalDateTime(instantNow());
+    }
 
     /**
      * A `LocalDateTime` for `millis` since the Unix epoch (UTC).
      * @param millis  instant, milliseconds since the Unix epoch (UTC)
      */
-    pub extern "C" fn fromMillis(self, millis : i64) : LocalDateTime;
+    pub static fn fromMillis(millis : i64) : LocalDateTime {
+        return new LocalDateTime(millis);
+    }
 
     /**
      * A `LocalDateTime` from UTC calendar components.
@@ -149,64 +244,263 @@ class LocalDateTime {
      * @param minute  0..59
      * @param second  0..59
      */
-    pub extern "C" fn fromComponents(
-        self,
+    pub static fn fromComponents(
         year : i32,
         month : i32,
         day : i32,
         hour : i32,
         minute : i32,
         second : i32
-    ) : LocalDateTime;
+    ) : LocalDateTime {
+        return new LocalDateTime(buildEpochMillis(year, month, day, hour, minute, second, 0));
+    }
 
     /** UTC calendar year. */
-    pub extern "C" fn getYear(self) : i32;
+    pub fn getYear(self) : i32 {
+        return yearOf(self.millis);
+    }
 
     /** UTC month, 1..12 (1 = January). */
-    pub extern "C" fn getMonth(self) : i32;
+    pub fn getMonth(self) : i32 {
+        return monthOf(self.millis);
+    }
 
     /** UTC day of month, 1..31. */
-    pub extern "C" fn getDay(self) : i32;
+    pub fn getDay(self) : i32 {
+        return dayOf(self.millis);
+    }
 
     /** UTC hour, 0..23. */
-    pub extern "C" fn getHour(self) : i32;
+    pub fn getHour(self) : i32 {
+        return hourOf(self.millis);
+    }
 
     /** UTC minute, 0..59. */
-    pub extern "C" fn getMinute(self) : i32;
+    pub fn getMinute(self) : i32 {
+        return minuteOf(self.millis);
+    }
 
     /** UTC second, 0..59. */
-    pub extern "C" fn getSecond(self) : i32;
+    pub fn getSecond(self) : i32 {
+        return secondOf(self.millis);
+    }
 
     /** Underlying milliseconds since the Unix epoch. */
-    pub extern "C" fn toMillis(self) : i64;
+    pub fn toMillis(self) : i64 {
+        return self.millis;
+    }
 
     /**
      * A new `LocalDateTime` advanced by `days` (may be negative).
      * @param days  number of days to add (negative shifts backward)
      */
-    pub extern "C" fn plusDays(self, days : i32) : LocalDateTime;
+    pub fn plusDays(self, days : i32) : LocalDateTime {
+        return new LocalDateTime(self.millis + (days as i64) * __dtMsPerDay());
+    }
 
     /**
      * A new `LocalDateTime` advanced by `hours` (may be negative).
      * @param hours  number of hours to add (negative shifts backward)
      */
-    pub extern "C" fn plusHours(self, hours : i32) : LocalDateTime;
+    pub fn plusHours(self, hours : i32) : LocalDateTime {
+        return new LocalDateTime(self.millis + (hours as i64) * __dtMsPerHour());
+    }
 
     /**
      * A new `LocalDateTime` advanced by `minutes` (may be negative).
      * @param minutes  number of minutes to add (negative shifts backward)
      */
-    pub extern "C" fn plusMinutes(self, minutes : i32) : LocalDateTime;
+    pub fn plusMinutes(self, minutes : i32) : LocalDateTime {
+        return new LocalDateTime(self.millis + (minutes as i64) * __dtMsPerMinute());
+    }
 
     /**
      * A new `LocalDateTime` advanced by `seconds` (may be negative).
      * @param seconds  number of seconds to add (negative shifts backward)
      */
-    pub extern "C" fn plusSeconds(self, seconds : i32) : LocalDateTime;
+    pub fn plusSeconds(self, seconds : i32) : LocalDateTime {
+        return new LocalDateTime(self.millis + (seconds as i64) * 1000);
+    }
 
     /** ISO-8601 rendering, e.g. `"2026-05-10T14:23:45.123Z"`. */
-    pub extern "C" fn formatIso(self) : string;
+    pub fn formatIso(self) : string {
+        return __dtFormatIso(self.millis);
+    }
 
     /** Date-only rendering as `"YYYY-MM-DD"`. */
-    pub extern "C" fn formatDate(self) : string;
+    pub fn formatDate(self) : string {
+        return __dtFormatDate(self.millis);
+    }
+}
+
+// ─── Renderers ────────────────────────────────────────────────
+//
+// Shared by the free fns and `LocalDateTime`: a method named like a free fn
+// cannot reach that free fn by its bare name, so both call the renderer.
+
+fn __dtFormatIso(millis : i64) : string {
+    return __dtFormatDate(millis) + "T" + __dtFormatTime(millis) + "."
+        + __dtPad(millisecondOf(millis) as i64, 3) + "Z";
+}
+
+fn __dtFormatDate(millis : i64) : string {
+    let days : i64 = __dtDays(millis);
+    return __dtPad(__dtYearOfDays(days), 4) + "-"
+        + __dtPad(__dtMonthOfDays(days) as i64, 2) + "-"
+        + __dtPad(__dtDayOfDays(days) as i64, 2);
+}
+
+fn __dtFormatTime(millis : i64) : string {
+    return __dtPad(hourOf(millis) as i64, 2) + ":"
+        + __dtPad(minuteOf(millis) as i64, 2) + ":"
+        + __dtPad(secondOf(millis) as i64, 2);
+}
+
+/** Decimal `v` zero-padded to `width` characters, the sign counted in the width. */
+fn __dtPad(v : i64, width : i32) : string {
+    if (v < 0) {
+        return "-" + __dtPad(-v, width - 1);
+    }
+    let text : string = v.toString();
+    let missing : i64 = (width as i64) - text.byteLength;
+    let zeros : string = "";
+    for (i of (0 as i64)..missing) {
+        zeros = zeros + "0";
+    }
+    return zeros + text;
+}
+
+fn __dtDayName(weekday : i32) : string {
+    if (weekday == 0) { return "Sun"; }
+    if (weekday == 1) { return "Mon"; }
+    if (weekday == 2) { return "Tue"; }
+    if (weekday == 3) { return "Wed"; }
+    if (weekday == 4) { return "Thu"; }
+    if (weekday == 5) { return "Fri"; }
+    return "Sat";
+}
+
+fn __dtMonthName(month : i32) : string {
+    if (month == 1) { return "Jan"; }
+    if (month == 2) { return "Feb"; }
+    if (month == 3) { return "Mar"; }
+    if (month == 4) { return "Apr"; }
+    if (month == 5) { return "May"; }
+    if (month == 6) { return "Jun"; }
+    if (month == 7) { return "Jul"; }
+    if (month == 8) { return "Aug"; }
+    if (month == 9) { return "Sep"; }
+    if (month == 10) { return "Oct"; }
+    if (month == 11) { return "Nov"; }
+    return "Dec";
+}
+
+// ─── Parsing helpers ──────────────────────────────────────────
+
+fn __dtZero() : i32 { return 48; }
+
+fn __dtIsDigit(b : i32) : bool {
+    return b >= __dtZero() && b <= __dtZero() + 9;
+}
+
+/** The `count` ASCII digits of `s` from `start` as a number, or -1 on any non-digit. */
+fn __dtDigits(s : string, start : i64, count : i64) : i64 {
+    let value : i64 = 0;
+    for (i of start..(start + count)) {
+        let b : i32 = s.byteAt(i);
+        if (!__dtIsDigit(b)) { return -1; }
+        value = value * 10 + ((b - __dtZero()) as i64);
+    }
+    return value;
+}
+
+fn __dtParseFailure(s : string) : string {
+    return "parseIso8601(\"" + s + "\")";
+}
+
+// ─── Calendar arithmetic (Hinnant) ────────────────────────────
+
+fn __dtMsPerMinute() : i64 { return 60000; }
+fn __dtMsPerHour() : i64 { return 3600000; }
+fn __dtMsPerDay() : i64 { return 86400000; }
+
+/** `a / b` rounded toward negative infinity, for a positive `b`. */
+fn __dtFloorDiv(a : i64, b : i64) : i64 {
+    if (a % b < 0) { return a / b - 1; }
+    return a / b;
+}
+
+/** `a mod b` in `0..b`, for a positive `b`. */
+fn __dtFloorMod(a : i64, b : i64) : i64 {
+    let r : i64 = a % b;
+    if (r < 0) { return r + b; }
+    return r;
+}
+
+/** Whole days from the epoch to the UTC day holding `millis`. */
+fn __dtDays(millis : i64) : i64 {
+    return __dtFloorDiv(millis, __dtMsPerDay());
+}
+
+fn __dtMillisOfDay(millis : i64) : i64 {
+    return __dtFloorMod(millis, __dtMsPerDay());
+}
+
+// The calendar counts from 0000-03-01 so the leap day closes a year: 719468 is
+// that date's distance to the epoch, and an era is 400 years of 146097 days.
+
+fn __dtEra(days : i64) : i64 {
+    return __dtFloorDiv(days + 719468, 146097);
+}
+
+/** Day of the 400-year era, 0..146096. */
+fn __dtDayOfEra(days : i64) : i64 {
+    return days + 719468 - __dtEra(days) * 146097;
+}
+
+/** Year of the era, 0..399. */
+fn __dtYearOfEra(dayOfEra : i64) : i64 {
+    return (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365;
+}
+
+/** Day of the March-based year, 0..365. */
+fn __dtDayOfMarchYear(days : i64) : i64 {
+    let doe : i64 = __dtDayOfEra(days);
+    let yoe : i64 = __dtYearOfEra(doe);
+    return doe - (365 * yoe + yoe / 4 - yoe / 100);
+}
+
+/** Month of the March-based year, 0 = March … 11 = February. */
+fn __dtMarchMonth(dayOfYear : i64) : i64 {
+    return (5 * dayOfYear + 2) / 153;
+}
+
+fn __dtMonthOfDays(days : i64) : i32 {
+    let mp : i64 = __dtMarchMonth(__dtDayOfMarchYear(days));
+    if (mp < 10) { return (mp + 3) as i32; }
+    return (mp - 9) as i32;
+}
+
+fn __dtDayOfDays(days : i64) : i32 {
+    let doy : i64 = __dtDayOfMarchYear(days);
+    return (doy - (153 * __dtMarchMonth(doy) + 2) / 5 + 1) as i32;
+}
+
+fn __dtYearOfDays(days : i64) : i64 {
+    let year : i64 = __dtYearOfEra(__dtDayOfEra(days)) + __dtEra(days) * 400;
+    // January and February close a March-based year, so they belong to the next civil year.
+    if (__dtMonthOfDays(days) <= 2) { return year + 1; }
+    return year;
+}
+
+fn __dtDaysFromCivil(year : i64, month : i64, day : i64) : i64 {
+    let y : i64 = year;
+    if (month <= 2) { y = year - 1; }
+    let era : i64 = __dtFloorDiv(y, 400);
+    let yoe : i64 = y - era * 400;
+    let mp : i64 = month + 9;
+    if (month > 2) { mp = month - 3; }
+    let doy : i64 = (153 * mp + 2) / 5 + day - 1;
+    let doe : i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
 }

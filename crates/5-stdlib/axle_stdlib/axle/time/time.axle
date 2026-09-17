@@ -1,35 +1,48 @@
 /**
  * std/time — Instant / Duration arithmetic.
  *
- * Pure arithmetic over millis / nanos represented as i64, exposed
- * as free functions.
+ * Arithmetic over millis represented as i64, exposed as free functions. Every
+ * result that can leave the i64 range saturates at its bound rather than
+ * wrapping, so a far-future instant stays in the future. The two clocks are
+ * `std/sys`'s own.
  */
+
+use std::sys::now;
+use std::sys::nanoTime;
 
 // ─── Instant — wall-clock millis since the Unix epoch ─────────
 
 /** Current wall-clock time as milliseconds since the Unix epoch. */
-extern "C" fn instantNow() : i64;
+fn instantNow() : i64 {
+    return now();
+}
 
 /**
  * Instant `t` shifted forward by `ms` milliseconds.
  * @param t   base instant, milliseconds since the Unix epoch (UTC)
  * @param ms  offset to add, in milliseconds
  */
-extern "C" fn instantPlusMillis(t : i64, ms : i64) : i64;
+fn instantPlusMillis(t : i64, ms : i64) : i64 {
+    return __saturatingAdd(t, ms);
+}
 
 /**
  * Instant `t` shifted back by `ms` milliseconds.
  * @param t   base instant, milliseconds since the Unix epoch (UTC)
  * @param ms  offset to subtract, in milliseconds
  */
-extern "C" fn instantMinusMillis(t : i64, ms : i64) : i64;
+fn instantMinusMillis(t : i64, ms : i64) : i64 {
+    return __saturatingSub(t, ms);
+}
 
 /**
  * Elapsed milliseconds from `start` to `end` (negative if `end` precedes `start`).
  * @param start  start instant, milliseconds since the Unix epoch (UTC)
  * @param end    end instant, milliseconds since the Unix epoch (UTC)
  */
-extern "C" fn instantUntil(start : i64, end : i64) : i64;
+fn instantUntil(start : i64, end : i64) : i64 {
+    return __saturatingSub(end, start);
+}
 
 // ─── Duration helpers (everything in millis) ──────────────────
 
@@ -37,37 +50,49 @@ extern "C" fn instantUntil(start : i64, end : i64) : i64;
  * Converts `seconds` whole seconds to a duration in milliseconds.
  * @param seconds  duration in whole seconds
  */
-extern "C" fn durationFromSeconds(seconds : i64) : i64;
+fn durationFromSeconds(seconds : i64) : i64 {
+    return __saturatingScale(seconds, 1000);
+}
 
 /**
  * Converts `minutes` whole minutes to a duration in milliseconds.
  * @param minutes  duration in whole minutes
  */
-extern "C" fn durationFromMinutes(minutes : i64) : i64;
+fn durationFromMinutes(minutes : i64) : i64 {
+    return __saturatingScale(minutes, 60000);
+}
 
 /**
  * Converts `hours` whole hours to a duration in milliseconds.
  * @param hours  duration in whole hours
  */
-extern "C" fn durationFromHours(hours : i64) : i64;
+fn durationFromHours(hours : i64) : i64 {
+    return __saturatingScale(hours, 3600000);
+}
 
 /**
  * Whole seconds in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds
  */
-extern "C" fn durationToSeconds(millis : i64) : i64;
+fn durationToSeconds(millis : i64) : i64 {
+    return millis / 1000;
+}
 
 /**
  * Whole minutes in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds
  */
-extern "C" fn durationToMinutes(millis : i64) : i64;
+fn durationToMinutes(millis : i64) : i64 {
+    return millis / 60000;
+}
 
 /**
  * Whole hours in a `millis`-millisecond duration (truncated).
  * @param millis  duration in milliseconds
  */
-extern "C" fn durationToHours(millis : i64) : i64;
+fn durationToHours(millis : i64) : i64 {
+    return millis / 3600000;
+}
 
 // ─── Monotonic clock for benchmarks ───────────────────────────
 
@@ -76,4 +101,45 @@ extern "C" fn durationToHours(millis : i64) : i64;
  * meaningful (the origin is arbitrary); use for elapsed-time measurement,
  * never as a wall-clock timestamp.
  */
-extern "C" fn monotonicNanos() : i64;
+fn monotonicNanos() : i64 {
+    return nanoTime();
+}
+
+// ─── Saturating i64 arithmetic ────────────────────────────────
+
+/** The ceiling a saturating result stops at. */
+fn __timeMax() : i64 {
+    return 9223372036854775807;
+}
+
+/** The floor a saturating result stops at, spelled so no literal overflows. */
+fn __timeMin() : i64 {
+    return (-9223372036854775807) - 1;
+}
+
+/**
+ * `a + b` held at the i64 bounds. Each bound is tested before the sum, since
+ * the sum itself wraps.
+ */
+fn __saturatingAdd(a : i64, b : i64) : i64 {
+    if (b > 0 && a > __timeMax() - b) { return __timeMax(); }
+    if (b < 0 && a < __timeMin() - b) { return __timeMin(); }
+    return a + b;
+}
+
+/** `a - b` held at the i64 bounds, tested before the difference. */
+fn __saturatingSub(a : i64, b : i64) : i64 {
+    if (b < 0 && a > __timeMax() + b) { return __timeMax(); }
+    if (b > 0 && a < __timeMin() + b) { return __timeMin(); }
+    return a - b;
+}
+
+/**
+ * `v * k` for a positive unit factor `k`, held at the i64 bounds. The quotients
+ * truncate toward zero, which keeps every admitted product inside the range.
+ */
+fn __saturatingScale(v : i64, k : i64) : i64 {
+    if (v > __timeMax() / k) { return __timeMax(); }
+    if (v < __timeMin() / k) { return __timeMin(); }
+    return v * k;
+}

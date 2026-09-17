@@ -233,27 +233,24 @@ fn run_pipeline() -> Result<(), BuildError> {
             }
             Ok((hir, throws, rungs)) => compiled.push((m.module_path.clone(), hir, throws, rungs)),
         }
+        // A module's `extern "C" fn`s may be satisfied by symbols in its
+        // direct `.rs` pair OR by any sibling `.rs` in the same group dir. The
+        // FFI namespace (`__axle_stdlib_{stem}_…`) prevents cross-module
+        // collisions, so the broader scan stays safe. A group with no native
+        // directory is checked against no symbols: its `extern "C" fn`s must
+        // all carry `@link_name`, or the link fails in a user program instead.
+        let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
-            // A module's `extern "C" fn`s may be satisfied by symbols in
-            // its direct `.rs` pair OR by any sibling `.rs` in the
-            // same group dir — e.g. generic instantiations for
-            // `axle/collections/collections.axle` live in
-            // `native/collections/generic.rs`. The FFI namespace
-            // (`__axle_stdlib_{stem}_…`) prevents cross-module
-            // collisions, so the broader scan stays safe.
-            let mut rust_symbols = HashMap::new();
-            let to_scan = native_files_for(native);
-            for path in &to_scan {
+            for path in &native_files_for(native) {
                 match native_scan::extract_axle_native_symbols(path) {
                     Ok(syms) => rust_symbols.extend(syms),
                     Err(e) => issues.push(format!("scanning {}: {}", path.display(), e)),
                 }
             }
-            if let Err(e) =
-                native_scan::validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
-            {
-                issues.push(e.0);
-            }
+        }
+        if let Err(e) = native_scan::validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
+        {
+            issues.push(e.0);
         }
     }
 
@@ -1194,6 +1191,8 @@ fn function_export(
         // `false` here is the pre-existing signature inference, so a shallow
         // entry that never reaches a consumer changes nothing.
         returns_borrowed_field: false,
+        // Same supersession: the freshness verdict needs the lowered body.
+        returns_fresh_alloc: false,
     }
 }
 

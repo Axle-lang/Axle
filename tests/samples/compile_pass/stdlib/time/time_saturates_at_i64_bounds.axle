@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 0
+// std/time — every result that can leave the i64 range stops at its bound.
+// Axle's own `+` / `-` / `*` wrap, so a helper that forgot a bound would turn a
+// far-future instant into a date before the epoch.
+use std::time::instantPlusMillis;
+use std::time::instantMinusMillis;
+use std::time::instantUntil;
+use std::time::durationFromSeconds;
+use std::time::durationFromHours;
+use std::time::durationToMinutes;
+
+fn main() : i32 {
+    let max : i64 = 9223372036854775807;
+    let min : i64 = (-9223372036854775807) - 1;
+
+    if (instantPlusMillis(max, 1) != max) { return 1; }
+    if (instantPlusMillis(min, -1) != min) { return 2; }
+    if (instantMinusMillis(min, 1) != min) { return 3; }
+    if (instantMinusMillis(max, -1) != max) { return 4; }
+    if (instantUntil(min, max) != max) { return 5; }
+    if (instantUntil(max, min) != min) { return 6; }
+
+    if (durationFromSeconds(max / 1000 + 1) != max) { return 7; }
+    if (durationFromSeconds(min / 1000 - 1) != min) { return 8; }
+    if (durationFromSeconds(max / 1000) != (max / 1000) * 1000) { return 9; }
+    if (durationFromHours(-3) != -10800000) { return 10; }
+
+    // Division truncates toward zero, like the native it replaced.
+    if (durationToMinutes(-90000) != -1) { return 11; }
+    return 0;
+}
