@@ -248,7 +248,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`Self::typed_load`] under an explicit [`AliasTag`]. Under
     /// [`AliasTag::None`] the type still says how wide the value is and what
     /// range it holds; it no longer claims that an access of another type
-    /// cannot touch these bytes.
+    /// cannot touch these bytes, nor that the address is naturally aligned —
+    /// a reinterpreting access is a byte offset into a buffer, and the two
+    /// promises are made by the same thing or by neither.
     ///
     /// # Errors
     /// Propagates the kernel's builder error.
@@ -259,7 +261,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         label: &str,
         tag: AliasTag,
     ) -> Result<Value<'ctx>, CodegenError> {
-        let loaded = self.ir().load_at(addr, label)?;
+        let loaded = match tag {
+            AliasTag::FromType => self.ir().load_at(addr, label)?,
+            AliasTag::None => self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?,
+        };
         if matches!(tag, AliasTag::FromType) {
             self.mcg.tbaa.attach_load(loaded, hir_ty)?;
         }
@@ -297,8 +302,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.store_with(addr, value, hir_ty, AliasTag::FromType)
     }
 
-    /// [`Self::typed_store`] under an explicit [`AliasTag`]: the same store,
-    /// carrying no alias tag under [`AliasTag::None`].
+    /// [`Self::typed_store`] under an explicit [`AliasTag`]: under
+    /// [`AliasTag::None`] the same store, carrying neither an alias tag nor a
+    /// natural-alignment claim.
     ///
     /// # Errors
     /// Propagates the kernel's builder error.
@@ -309,11 +315,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
         tag: AliasTag,
     ) -> Result<Instruction<'ctx>, CodegenError> {
-        let inst = self.ir().store_at(addr, value)?;
-        if matches!(tag, AliasTag::FromType) {
-            self.mcg.tbaa.attach_store(inst, hir_ty)?;
+        match tag {
+            AliasTag::FromType => {
+                let inst = self.ir().store_at(addr, value)?;
+                self.mcg.tbaa.attach_store(inst, hir_ty)?;
+                Ok(inst)
+            }
+            AliasTag::None => Ok(self.ir().store_unaligned(addr.ptr(), value)?),
         }
-        Ok(inst)
     }
 }
 

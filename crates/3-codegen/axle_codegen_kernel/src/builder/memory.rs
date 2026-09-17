@@ -52,6 +52,10 @@ const LOAD_NOT_AN_INSTRUCTION: &str =
     "load_unaligned: the load folded to a value, not an instruction";
 /// See [`LOAD_NOT_AN_INSTRUCTION`].
 const LOAD_ALIGNMENT_REFUSED: &str = "load_unaligned: the emitted instruction refused an alignment";
+/// [`FnBuilder::store_unaligned`]'s mirror of [`LOAD_ALIGNMENT_REFUSED`]. A
+/// store is always an instruction, so there is no folded case to name.
+const STORE_ALIGNMENT_REFUSED: &str =
+    "store_unaligned: the emitted instruction refused an alignment";
 /// A load or store refused the alignment [`claimable_align`] narrowed it to —
 /// a power of two no larger than the one LLVM had just given it, so a refusal
 /// means the instruction is not the load or store it was emitted as.
@@ -101,6 +105,28 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Value<'ctx>> {
         self.load(addr.holds(), addr.ptr(), name)
+    }
+
+    /// Store `value` at `ptr` with **no alignment guarantee** — the write
+    /// half of [`Self::load_unaligned`], and byte alignment for the same
+    /// reason: the natural alignment is a promise about the address, and an
+    /// address computed as a byte offset into a buffer does not make it.
+    ///
+    /// # Errors
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted store refuses the alignment;
+    /// otherwise propagates an inkwell
+    /// [`BuilderError`](inkwell::builder::BuilderError).
+    pub fn store_unaligned(
+        &self,
+        ptr: Pointer<'ctx>,
+        value: impl Into<Value<'ctx>>,
+    ) -> IrResult<Instruction<'ctx>> {
+        let inst: Instruction<'ctx> =
+            self.emit(|b| b.build_store(ptr.llvm(), value.into().llvm()))?;
+        inst.llvm()
+            .set_alignment(1)
+            .map_err(|_| IrError::shape(STORE_ALIGNMENT_REFUSED))?;
+        Ok(inst)
     }
 
     /// Load what `addr` holds, as an integer.

@@ -59,6 +59,38 @@ fn test_load_unaligned_states_byte_alignment_where_a_plain_load_states_the_natur
     assert_valid!(module);
 }
 
+/// `store_unaligned` is the write half, and the pair is asserted for the same
+/// reason: a wrapper that dropped the `set_alignment` would make it the plain
+/// `store`, and an `align 1` assertion alone would still pass on a target
+/// whose natural alignment happens to be 1.
+#[test]
+fn test_store_unaligned_states_byte_alignment_where_a_plain_store_states_the_natural_one() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let slot = fb.alloca_in_entry(i64t, "s").expect("alloca builds");
+    fb.store(slot, i64t.const_zero())
+        .expect("plain store builds");
+    fb.store_unaligned(slot, i64t.const_bits(7, SignFill::Zeroed))
+        .expect("unaligned store builds");
+    fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
+
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("store i64 7, ptr %s, align 1"),
+        "the unaligned store must state align 1 — anything else is a promise          about the address the caller did not make:
+{ir}"
+    );
+    assert!(
+        !ir.contains("store i64 0, ptr %s, align 1"),
+        "the plain store must not state byte alignment — otherwise the          unaligned form states nothing the plain one does not:
+{ir}"
+    );
+    assert_valid!(module);
+}
+
 /// A lane asks for its width in alignment and allocated storage provides 16, so
 /// a plain load and store of one claim 16 — the cap both doors apply. The `i8`
 /// load is the other half: a cap that raised a claim to 16 would pass the lane

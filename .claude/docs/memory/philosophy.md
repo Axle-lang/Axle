@@ -88,11 +88,13 @@ bytes are owned rather than borrowed across the FFI seam.
 
 **Reinterpretation is what `ptr<T>` is for, and it is honoured.** Writing a
 `u32` through a `ptr<u32>` into an `i8[]` and reading the bytes back is a
-defined thing to do: an access through a raw pointer carries no type-based
-alias claim, so the optimiser may not conclude that a word write and a byte
-read of the same address cannot see each other. What `unsafe` still leaves
-to the author is provenance, alignment and bounds — not the question of
-whether the bytes arrive. The mechanism is
+defined thing to do, and so is writing it at an offset that is not a multiple
+of four: an access through a raw pointer claims neither the type of the bytes
+nor the natural alignment of the address, so the optimiser may not conclude
+that a word write and a byte read of the same address cannot see each other,
+nor that the address's low bits are clear. What `unsafe` still leaves to the
+author is provenance and bounds — not the question of whether the bytes
+arrive. The mechanism is
 [`codegen/optimization/metadata.md`](../codegen/optimization/metadata.md)
 §`!tbaa`.
 

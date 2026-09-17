@@ -240,6 +240,9 @@ mod vector_access_align_ir;
 #[path = "integration/overaligned_storage_align_ir.rs"]
 mod overaligned_storage_align_ir;
 
+#[path = "integration/raw_pointer_access_ir.rs"]
+mod raw_pointer_access_ir;
+
 #[path = "integration/thrown_exception_release_ir.rs"]
 mod thrown_exception_release_ir;
 

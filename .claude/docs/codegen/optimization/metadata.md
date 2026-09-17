@@ -88,6 +88,22 @@ type still says how wide the value is and what it holds, it no longer says
 that nothing else can be there. The plain `*p` load never carried a tag, so
 the flat scheme's one-sidedness was the whole defect.
 
+**The same verdict decides the alignment**, because it is the same kind of
+promise about the same address. A named slot's access claims the pointee
+type's natural alignment, capped at what allocated storage guarantees; an
+access through a raw pointer claims `align 1`, since the address is a byte
+offset the program computed and nothing bounds its low bits. `AliasTag::None`
+therefore routes to the kernel's `load_unaligned` / `store_unaligned` rather
+than to `load_at` / `store_at` — the two doors that exist for exactly this,
+and which `builtins::strings` already used for a word read at a free byte
+offset. On x86-64 the instruction is the same; what changes is that the
+optimiser may no longer assume the low bits are clear, and a strict-align
+target legalises the access instead of faulting on it.
+
+`raw_pointer_access_ir` holds both halves off one sample, with the `i8[]`
+element reads beside them keeping their tag — so a fix applied by disabling
+the metadata everywhere reddens the contrast rather than passing.
+
 **Path-aware struct fields** (clang's struct-path TBAA) — refines a
 genuine `obj.field` access whose parent type and byte offset are exactly
 known. Per user type a struct node
