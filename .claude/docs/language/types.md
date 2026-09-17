@@ -24,8 +24,11 @@ integer with a float is unchanged (`u32 + f64` is `f64`).
 
 `>>` follows the type: it keeps the sign on a signed value and shifts in zeros
 on an unsigned one. `>>>` is the logical shift whatever the operand, which is
-what the second spelling is for. `-x` on an unsigned type is
-[E0038](../errors/codes/types-and-members.md) — use `~x`, or `0 - x`.
+what the second spelling is for. A shift count past the shifted type's width
+wraps into it (`n & 31` on a 32-bit value) rather than yielding an undefined
+result — the rule, and why a literal count is refused instead, is in
+[expressions](expressions-and-control-flow.md#operators). `-x` on an unsigned
+type is [E0038](../errors/codes/types-and-members.md) — use `~x`, or `0 - x`.
 
 There is no literal suffix. A literal takes the type of the slot it flows into
 — a declared type, a call argument, a vector lane, an operand written against a
@@ -34,6 +37,29 @@ typed value — so `n != 4000000000` compares two `u32`s, `xs.add(1)` on an
 outside `[0, 255]`. `-85` is one such literal and not a negation applied to
 `85`, which is what makes `let x : i8 = -85;` and `i64`'s own minimum
 writable.
+
+**A whole expression between literals is one such value too.** `let a : i8 =
+1 + 1;`, `let b : u8 = 200 + 50;`, `let c : u32 = ~0;` and `let d : i64 =
+2147483647 + 1;` all take the declared type, because the slot's type reaches
+every literal under the arithmetic and bitwise operators (a comparison, a
+logical operator and a range are not among them — their result is not the
+operand type, so the slot says nothing about what is under them). A shift is
+the asymmetric one: the slot types the value being shifted, never the count,
+whose window is its own.
+
+The rule stops at the first *typed value*. `g + 100` where `g : i8` still
+promotes to `i32` and yields 200 — the promotion already accepts the literal,
+and typing it `i8` would silently make the answer -56. Making literals usable
+must not re-answer arithmetic that already works.
+
+**A constant expression that does not fit its slot is refused**, while the same
+operation over values wraps at run time: `let x : i8 = 100 + 100;` is
+[E0001](../errors/codes/types-and-members.md) naming the constant expression
+and its value, while `x + y` on two `i8` values holding 100 is -56. The
+asymmetry is the point of a declared type — it is a claim about every
+value that reaches the slot, and a value the compiler computes itself is one it
+can hold to that claim. Only the innermost overflow is reported: in
+`100 * 2 - 1` the 200 is the mistake and the 199 its consequence.
 
 The stdlib generics instantiate over them: `ArrayList<u32>`, `HashMap<u64, V>`,
 `HashSet<u8>`. Each unsigned width has its own ABI dimension rather than

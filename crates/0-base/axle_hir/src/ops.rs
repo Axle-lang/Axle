@@ -62,6 +62,20 @@ pub enum BitOp {
     Ushr,
 }
 
+impl BitOp {
+    /// Is this a shift? A shift's right operand is a **count**: it is not
+    /// joined with the left one, takes neither the promotion nor a declared
+    /// slot's type, and is confined to the shifted width
+    /// (`axle_sema`'s `shift_count`). `& | ^` combine two values of one type
+    /// and none of that applies.
+    pub fn is_shift(self) -> bool {
+        match self {
+            BitOp::Shl | BitOp::Shr | BitOp::Ushr => true,
+            BitOp::And | BitOp::Or | BitOp::Xor => false,
+        }
+    }
+}
+
 /// Unary prefix operators: `-`, `!`, `~`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,

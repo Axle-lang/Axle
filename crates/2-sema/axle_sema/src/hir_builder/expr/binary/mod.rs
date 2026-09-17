@@ -1,4 +1,6 @@
-//! Binary-operator dispatch: arith / bit / cmp / logic / range.
+//! Binary operators: the routing table (`dispatch`) and the thematic
+//! checkers it routes to — arith / bit / cmp / logic / range, plus the shift
+//! count's own window (`shift_count`).
 
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, HirType};
@@ -9,9 +11,12 @@ use crate::hir_builder::expr::literals;
 
 pub mod arith;
 pub mod bit;
+pub mod bit_vector;
 pub mod cmp;
+pub mod dispatch;
 pub mod logic;
 pub mod range;
+pub mod shift_count;
 
 /// Give a bare integer literal written against an unsigned operand that
 /// operand's type, when the value fits it.

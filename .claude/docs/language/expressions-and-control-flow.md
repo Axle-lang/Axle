@@ -21,6 +21,23 @@ is positive. `>>>` makes the canonical rotate `(x << n) | (x >>> (w - n))`
 expressible without a defensive sign-bit mask, which the backend folds
 to a single rotate instruction.
 
+**A shift count is taken modulo the width of the value being shifted.** On an
+`i32` or `u32` the count is `n & 31`, on a 64-bit value `n & 63`, on a byte
+`n & 7`; a count that is negative at run time lands in the same window, so a
+`n` holding -1 shifts by `width - 1`. The rule is Java's, C#'s and
+JavaScript's, and it is what makes the rotate above correct at `n == 0`: the
+second count is the full width and shifts the value by nothing.
+
+A count written as a **literal** is refused instead when it falls outside
+`[0, width)` ([E0001](../errors/codes/types-and-members.md)) — `1 << 32` and
+`1 >> -1` are mistakes an author can be told about, and telling them beats
+re-answering the first as `1 << 0`. So the modulo is what a count the compiler
+cannot read means, not a second answer for one it can.
+
+The count's own type is irrelevant to the window: `x << n` is bounded by `x`'s
+width, not by `n`'s. For an integer-lane vector the lane's width is the one
+that bounds each lane's count.
+
 Integer literals accept hex (`0xFF`), binary (`0b1010`) and octal (`0o17`)
 forms with `_` digit separators. A compound assignment `x op= e` applies
 `op` to `x` and `e` and stores the result back into `x`; the bitwise
