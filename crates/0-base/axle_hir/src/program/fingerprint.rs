@@ -172,11 +172,11 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         layout_repr,
         field_slots,
         inline_fields,
-        tagless_classes,
         requires_zero_init,
         uses_simd,
         uses_hash_key,
         uses_exceptions,
+        has_buffer_realloc,
         program_weak_free,
         is_stdlib_build,
         impl_self_methods,
@@ -251,7 +251,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Layout. Whether a class carries an RTTI header, and whether a fresh
     // allocation of it needs its zero-fill — neither is written anywhere else,
     // and both are what codegen emits.
-    unordered(tagless_classes, h);
     unordered(requires_zero_init, h);
 
     // Where a field sits, and whether its child lives inside the parent. Both
@@ -279,6 +278,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     debug_hash(uses_simd, h);
     debug_hash(uses_hash_key, h);
     debug_hash(uses_exceptions, h);
+    debug_hash(has_buffer_realloc, h);
     debug_hash(program_weak_free, h);
     debug_hash(is_stdlib_build, h);
 }
@@ -325,7 +325,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         intrinsic,
         upsert_role,
         async_frame,
-        async_owned_string_fields,
+        async_frame_drops,
         is_template_body,
         carried_body,
         type_params,
@@ -374,7 +374,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     // pass that changed the program.
     debug_hash(upsert_role, h);
     debug_hash(async_frame, h);
-    ordered(async_owned_string_fields, h);
+    ordered(async_frame_drops, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);
     ordered(type_params, h);
@@ -709,6 +709,7 @@ mod tests {
         moves("uses_simd", |p| p.uses_simd = true);
         moves("uses_hash_key", |p| p.uses_hash_key = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
+        moves("has_buffer_realloc", |p| p.has_buffer_realloc = true);
     }
 
     /// A type added to the program.

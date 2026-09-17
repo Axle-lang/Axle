@@ -99,8 +99,8 @@ pub(crate) struct RunnableCoro {
     pub(crate) resume: extern "C" fn(*mut u8) -> i64,
     pub(crate) frame: *mut u8,
     pub(crate) frame_size: i64,
-    pub(crate) owned_str_offsets: *const i64,
-    pub(crate) owned_str_count: i64,
+    pub(crate) frame_drops: *const u8,
+    pub(crate) frame_drop_count: i64,
     /// Carried so the scheduler can stamp it on the completed `Done` entry
     /// (see [`crate::coro::types::ResultDrop`]).
     pub(crate) result_drop: ResultDrop,
@@ -262,8 +262,8 @@ impl TaskTable {
                         resume: c.resume,
                         frame: c.frame,
                         frame_size: c.frame_size,
-                        owned_str_offsets: c.owned_str_offsets,
-                        owned_str_count: c.owned_str_count,
+                        frame_drops: c.frame_drops,
+                        frame_drop_count: c.frame_drop_count,
                         result_drop: c.result_drop,
                     })
                 }

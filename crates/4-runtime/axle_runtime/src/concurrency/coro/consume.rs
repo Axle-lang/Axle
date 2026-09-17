@@ -271,8 +271,8 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         Some(TaskEntry::Coro(c)) => spawn_args::teardown_coro_frame(
             c.frame,
             c.frame_size,
-            c.owned_str_offsets,
-            c.owned_str_count,
+            c.frame_drops,
+            c.frame_drop_count,
         ),
         Some(TaskEntry::Done {
             result,

@@ -15,6 +15,8 @@ use core::time::Duration;
 use std::cell::Cell;
 use std::os::raw;
 
+use axle_common::abi;
+
 use crate::{exception, marshal, refcount};
 
 /// How to release a coroutine's **result** value when `axle_future_cancel`
@@ -47,6 +49,23 @@ pub(crate) enum ResultDrop {
 }
 
 impl ResultDrop {
+    /// The kind a descriptor's `i64` discriminant names, with the class
+    /// destructor codegen resolved beside it.
+    ///
+    /// The one place the ABI word becomes a kind — read by the frame teardown,
+    /// which walks a descriptor of them, where `axle_coro_create` receives the
+    /// result's pair as two arguments. An unknown discriminant is
+    /// [`Self::None`]: a runtime paired with a newer codegen leaks rather than
+    /// dispatching on a number it cannot interpret.
+    pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
+        match kind {
+            abi::ASYNC_DROP_STRING => Self::String,
+            abi::ASYNC_DROP_SHARED => Self::Shared(dtor),
+            abi::ASYNC_DROP_OWNED => Self::Owned(dtor),
+            _ => Self::None,
+        }
+    }
+
     /// Release `result` (the raw `i64` the resume function returned)
     /// exactly once, dispatching on the classification codegen stamped at
     /// creation. Every branch's underlying primitive is null-safe
@@ -131,8 +150,8 @@ pub struct CoroTask {
     /// Codegen descriptor (rodata): byte-offsets + count of the frame's
     /// owned `AxleString` fields, freed by
     /// [`crate::spawn_args::teardown_coro_frame`] on completion/exception/cancel.
-    pub(crate) owned_str_offsets: *const i64,
-    pub(crate) owned_str_count: i64,
+    pub(crate) frame_drops: *const u8,
+    pub(crate) frame_drop_count: i64,
     /// How this coroutine's *result* (the `i64` its resume fn returns on
     /// completion) must be released — see [`ResultDrop`]. Stamped by
     /// codegen from the async fn's logical return type. Carried into the

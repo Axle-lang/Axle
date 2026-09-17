@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// A coroutine that releases a `Shared<T>` local on one path and returns it on
+// the other. The release is evidence for its own path only: on the returning
+// path the slot still holds the pointer, now the caller's, so a teardown entry
+// for that field would drop the caller's count a second time — a strong-count
+// underflow abort on the first completed call.
+//
+// exit codes:
+//  1 — the returned payload was not the one the coroutine built
+//  2 — an unexpected exception escaped
+class Payload {
+    pub a : i64;
+    pub b : i64;
+    constructor(v : i64) {
+        self.a = v;
+        self.b = v * 2;
+    }
+}
+
+async fn pick(flag : bool, v : i64) : Shared<Payload> {
+    let p : Shared<Payload> = new shared Payload(v);
+    await Async::sleep(1);
+    if (flag) {
+        return p;
+    }
+    return new shared Payload(0);
+}
+
+fn main() : i32 {
+    try {
+        let total : i64 = 0;
+        for (i of 0..64) {
+            let f : Future<Shared<Payload>> = pick(i % 2 == 0, 7);
+            let got : Shared<Payload> = f.timeout(5000);
+            let filler : Shared<Payload> = new shared Payload(1);
+            total = total + got.a + filler.a;
+        }
+        if (total != 32 * 7 + 64) { return 1; }
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 2;
+    }
+}

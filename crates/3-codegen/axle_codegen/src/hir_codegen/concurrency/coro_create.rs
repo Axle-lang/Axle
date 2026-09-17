@@ -9,16 +9,16 @@
 //! `Future<T>` i64 handle.
 
 use axle_common::abi::{
-    symbol, ASYNC_RESULT_DROP_NONE, ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED,
-    ASYNC_RESULT_DROP_STRING, ASYNC_STATE_START,
+    symbol, ASYNC_DROP_NONE, ASYNC_DROP_OWNED, ASYNC_DROP_SHARED, ASYNC_DROP_STRING,
+    ASYNC_STATE_START,
 };
 use axle_common::IntBits;
-use axle_hir::{HirCoroCreate, HirType};
+use axle_hir::{AsyncFrameDrop, HirCoroCreate, HirType};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_kernel::module;
-use axle_codegen_kernel::types::{PointerRepr, StructRepr};
+use axle_codegen_kernel::types::{Packing, PointerRepr, StructRepr};
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::dtor;
@@ -83,13 +83,16 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
     )?;
 
-    // Null the owned-string fields so the frame teardown's free is a no-op
-    // until the body assigns them — `frame_pool` recycles frames, so a
-    // stale pointer here would be double-freed (and a cancel before the
-    // assignment would free garbage). Field indices come from sema.
+    // Null every owned frame field so the teardown's release is a no-op until
+    // the body assigns one — `frame_pool` recycles frames, so a stale pointer
+    // here would be double-freed, and a cancel before the assignment would
+    // release garbage. Which fields those are is sema's answer
+    // (`async_lowering::release_nulling`), which also nulls each at the release
+    // the body performs; this is the same discipline at the other end of the
+    // frame's life.
     let hir_fn = read::function::definition(cg, resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
-    let owned_str_fields = hir_fn.async_owned_string_fields.clone();
+    let frame_drops = hir_fn.async_frame_drops.clone();
     // Cloned (not borrowed) so `hir_fn`'s borrow of `cg.hir` ends here —
     // `result_drop_descriptor` below needs `cg` mutably (to resolve a class
     // destructor), which a still-live `&hir_fn.return_type` would conflict
@@ -106,10 +109,13 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     // still released. The runtime's release primitives are null-safe.
     let (result_kind, result_dtor_ptr) = result_drop_descriptor(cg, &return_ty, ptr_ty)?;
     let null_ptr = ptr_ty.const_null();
-    for &idx in &owned_str_fields {
-        let gep = cg
-            .ir()
-            .struct_gep(frame_st, frame_ptr, idx, &labels::ll_field_gep(idx))?;
+    for drop in &frame_drops {
+        let gep = cg.ir().struct_gep(
+            frame_st,
+            frame_ptr,
+            drop.field,
+            &labels::ll_field_gep(drop.field),
+        )?;
         cg.ir().store_at(gep, null_ptr)?;
     }
 
@@ -123,15 +129,14 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
         cg.ir().store_at(gep, *value)?;
     }
 
-    // Owned-string field-offset descriptor: a static `[i64 x N]` of byte
-    // offsets the runtime walks to free those fields on every frame
-    // teardown (completion / exception / cancel) — see
-    // `axle_coro_create`. One global per frame type (deduped by name).
-    let (offsets_ptr, offsets_len) =
-        owned_string_offsets_global(cg, frame_st, resume, &owned_str_fields)?;
+    // Frame-teardown descriptor: one `{offset, kind, dtor}` entry per owned
+    // frame field, walked by the runtime on every teardown path (completion /
+    // exception / cancel) — see `axle_coro_create`. One global per frame type
+    // (deduped by content).
+    let (drops_ptr, drops_len) = frame_drops_global(cg, frame_st, resume, &frame_drops)?;
 
     // Register the machine:
-    // axle_coro_create(resume, frame, size, owned_str_offsets, n,
+    // axle_coro_create(resume, frame, size, frame_drops, n,
     //                   result_kind, result_dtor).
     let resume_fn = cg
         .mcg
@@ -147,8 +152,8 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
             .and(resume_ptr)
             .and(frame_ptr)
             .and(size)
-            .and(offsets_ptr)
-            .and(offsets_len)
+            .and(drops_ptr)
+            .and(drops_len)
             .and(cg.ir().const_exact(i64_ty, i128::from(result_kind))?)
             .and(result_dtor_ptr),
         labels::LL_CORO_CREATE_CALL,
@@ -159,7 +164,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 /// Classify the async fn's **result** teardown (see the call-site comment
 /// above) into the `(result_kind, result_dtor)` pair `axle_coro_create`
 /// passes to the runtime: the discriminant `axle_future_cancel` switches on
-/// (`ASYNC_RESULT_DROP_*`), plus the class destructor's `FunctionValue`
+/// (`ASYNC_DROP_*`), plus the class destructor's `FunctionValue`
 /// pointer for the `SHARED` / `OWNED` kinds — `ptr_ty.const_null()` when the
 /// class has none (or the kind doesn't use one). Reads the class id straight
 /// off the type (`peel_class_id`) and the destructor through
@@ -170,7 +175,7 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 /// of the same shape.
 ///
 /// Only `String` / `Shared<T>` / `HeapOwned<T>` are covered — an array or
-/// other composite `Future<T>` result classifies as `ASYNC_RESULT_DROP_NONE`
+/// other composite `Future<T>` result classifies as `ASYNC_DROP_NONE`
 /// (a leak on cancel, never a double-free) until it gets the same treatment.
 fn result_drop_descriptor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -179,58 +184,74 @@ fn result_drop_descriptor<'ctx, 'hir>(
 ) -> Result<(i64, Pointer<'ctx>), CodegenError> {
     let peeled = return_ty.peel_nullable();
     let (kind, class_id) = match peeled {
-        HirType::String => (ASYNC_RESULT_DROP_STRING, None),
-        HirType::HeapShared(_) => (ASYNC_RESULT_DROP_SHARED, peeled.peel_class_id()),
-        HirType::HeapOwned(_) => (ASYNC_RESULT_DROP_OWNED, peeled.peel_class_id()),
-        _ => (ASYNC_RESULT_DROP_NONE, None),
+        HirType::String => (ASYNC_DROP_STRING, None),
+        HirType::HeapShared(_) => (ASYNC_DROP_SHARED, peeled.peel_class_id()),
+        HirType::HeapOwned(_) => (ASYNC_DROP_OWNED, peeled.peel_class_id()),
+        _ => (ASYNC_DROP_NONE, None),
     };
     let dtor_ptr = dtor::fn_ptr_or_null(cg, class_id, ptr_ty)?;
     Ok((kind, dtor_ptr))
 }
 
-/// Materialise (or reuse) the static `[i64 x N]` of byte offsets of the
-/// frame's owned-string fields, returning `(ptr-to-array, N)`. Empty list →
-/// `(null, 0)`. One global per frame type, keyed by the resume function id.
-fn owned_string_offsets_global<'ctx, 'hir>(
+/// Materialise (or reuse) the frame-teardown descriptor: one
+/// `{ i64 offset; i64 kind; ptr dtor }` entry per owned frame field, returning
+/// `(ptr-to-array, N)`. No owned field → `(null, 0)`. One global per frame
+/// type, deduped by content.
+///
+/// The entry layout is [`axle_common::abi`]'s, not this file's: the runtime
+/// reads the same bytes with no type to check them against, so a stride the
+/// two sides spell differently reads every entry but the first at the wrong
+/// address — a release of an arbitrary pointer rather than a link error.
+fn frame_drops_global<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     frame_st: StructRepr<'ctx>,
     resume: axle_hir::FunctionId,
-    field_indices: &[u32],
+    drops: &[AsyncFrameDrop],
 ) -> Result<(Pointer<'ctx>, Int<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     let ptr_ty = cg.pointer_type();
-    if field_indices.is_empty() {
+    if drops.is_empty() {
         return Ok((ptr_ty.const_null(), i64_ty.const_zero()));
     }
-    let name = labels::ll_frame_owned_str_offsets(resume.0);
+    let name = labels::ll_frame_drops(resume.0);
     let global = match cg.mcg.module.global(&name) {
         Some(g) => g,
         None => {
-            let layout = cg.abi_layout();
-            let offsets: Vec<Int<'ctx>> = field_indices
-                .iter()
-                .map(|&idx| {
-                    // A `None` offset means `idx` is out of range for the frame
-                    // — offset 0 (the `__state` word) would be catastrophic, so
-                    // fail loudly instead of substituting it.
-                    let off = layout
-                        .offset_of_element(frame_st, idx)
-                        .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
-                    Ok(cg.ir().const_exact(i64_ty, i128::from(off))?)
-                })
-                .collect::<Result<Vec<_>, CodegenError>>()?;
-            let offsets: Vec<Value<'ctx>> = offsets.into_iter().map(Into::into).collect();
+            let mut entries: Vec<Value<'ctx>> = Vec::with_capacity(drops.len());
+            for drop in drops {
+                // A `None` offset means the field is out of range for the frame
+                // — offset 0 (the `__state` word) would be catastrophic, so
+                // fail loudly instead of substituting it.
+                let off = cg
+                    .abi_layout()
+                    .offset_of_element(frame_st, drop.field)
+                    .ok_or_else(|| internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE))?;
+                let dtor = dtor::fn_ptr_or_null(cg, drop.kind.class(), ptr_ty)?;
+                let off = cg.ir().const_exact(i64_ty, i128::from(off))?;
+                let kind = cg
+                    .ir()
+                    .const_exact(i64_ty, i128::from(drop.kind.abi_discriminant()))?;
+                entries.push(
+                    cg.types()
+                        .const_struct(&[off.into(), kind.into(), dtor.into()], Packing::Padded)
+                        .into(),
+                );
+            }
+            let entry_ty = cg.types().struct_of(
+                &[i64_ty.into(), i64_ty.into(), ptr_ty.into()],
+                Packing::Padded,
+            );
             let init = cg
                 .types()
-                .const_array(i64_ty.into(), &offsets)
-                .ok_or_else(|| internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE))?;
+                .const_array(entry_ty.into(), &entries)
+                .ok_or_else(|| internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE))?;
             // Read through, never compared by address, so two coroutines whose
-            // owned-string fields sit at the same offsets share one table.
+            // owned fields tear down identically share one table.
             module::define_content_addressed(&cg.mcg.module, &name, init.into())
         }
     };
     Ok((
         global.address(),
-        cg.ir().const_exact(i64_ty, field_indices.len() as i128)?,
+        cg.ir().const_exact(i64_ty, drops.len() as i128)?,
     ))
 }

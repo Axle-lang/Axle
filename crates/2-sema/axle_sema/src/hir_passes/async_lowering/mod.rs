@@ -22,6 +22,7 @@
 mod extract;
 mod frame;
 mod normalize;
+mod release_nulling;
 mod rewrite;
 mod segments;
 
@@ -131,6 +132,26 @@ fn lower_one(
     // storage that no longer exists.
     rewrite::rewrite_unwind_cleanups(program, &layout, ids, span, &call_site_ids);
 
+    // 3c. Record what the frame owns and null each field at its releases —
+    //     in the body and in the unwind cleanups rewritten in 3b — while a
+    //     release and its null are still adjacent (`release_nulling`'s `//!`).
+    let mut released = release_nulling::run(&mut body, FRAME_PARAM, layout.type_id, ids);
+    released.extend(release_nulling::run_unwind_cleanups(
+        program,
+        &call_site_ids,
+        FRAME_PARAM,
+        layout.type_id,
+        ids,
+        span,
+    ));
+    let handed_on = release_nulling::handed_on_fields(&body, FRAME_PARAM);
+    released.retain(|d| !handed_on.contains(&d.field));
+    // The layout's fields have no release in the body to find.
+    let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
+    frame_drops.extend(released);
+    frame_drops.sort_by_key(|d| d.field);
+    frame_drops.dedup_by_key(|d| d.field);
+
     // 4. Split at the awaits and assemble the dispatch machine.
     let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);
 
@@ -146,7 +167,7 @@ fn lower_one(
     }];
     f.effective_return_type = HirType::I64;
     f.async_frame = Some(layout.type_id);
-    f.async_owned_string_fields = layout.owned_string_fields.clone();
+    f.async_frame_drops = frame_drops;
     layout.type_id
 }
 
@@ -977,11 +998,13 @@ fn main() : i32 {
         );
     }
 
-    /// A local sema flagged `owns_ffi_string` in an async fn must be
-    /// recorded in `async_owned_string_fields` at its frame-field index
-    /// (Audit Finding 5.3). That list is the *sole* contract codegen reads
-    /// to free the libc buffer on cancel / teardown: a missed entry leaks,
-    /// a drifted index frees a non-pointer field (corruption).
+    /// A local sema flagged `owns_ffi_string` in an async fn must reach
+    /// `async_frame_drops` at its frame-field index. The frame teardown is its
+    /// *sole* releaser — nothing in the body frees it — so a missed entry
+    /// leaks and a drifted index releases a non-pointer field (corruption).
+    ///
+    /// It is also the half `release_nulling` cannot find: that walker's
+    /// evidence is a release statement in the body, and this field has none.
     ///
     /// The orchestrator runs `run_ffi_string_ownership` (which sets
     /// `HirLocal::owns_ffi_string`) before `lower_async`, so by frame
@@ -1116,16 +1139,16 @@ fn main() : i32 {
         let f = &p.functions[0];
         // The frame records exactly the `s` local's field index.
         assert_eq!(
-            f.async_owned_string_fields.len(),
+            f.async_frame_drops.len(),
             1,
             "the one owned-string local must be recorded: {:?}",
-            f.async_owned_string_fields
+            f.async_frame_drops
         );
         let tid = f.async_frame.expect("f is async");
         let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct");
         };
-        let idx = f.async_owned_string_fields[0];
+        let idx = f.async_frame_drops[0].field;
         let field = fields
             .get(idx as usize)
             .expect("recorded owned-string field index must be in range");

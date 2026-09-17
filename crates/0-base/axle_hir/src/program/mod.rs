@@ -14,6 +14,7 @@
 mod accessor;
 mod alloc_strategy;
 mod analyses_run;
+mod async_drop;
 mod binding;
 mod binding_queries;
 mod call_resolve;
@@ -38,6 +39,7 @@ use std::collections::{HashMap, HashSet};
 pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
+pub use async_drop::{AsyncDropKind, AsyncFrameDrop};
 pub use binding::{
     ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
     SlotClass, UpsertRole,
@@ -143,9 +145,9 @@ pub struct HirProgram {
     /// value, or namespace). Their ctor/method bodies are compiled once
     /// into the embedded `stdlib.bc` with a **frozen** struct layout, so
     /// codegen must reproduce that exact layout in the user unit — a
-    /// per-program layout optimisation (e.g. `tagless_classes`) would
-    /// diverge from the baked offsets and misread fields across the crate
-    /// boundary. `rtti_layout` reads this to keep every stdlib class's
+    /// per-program layout optimisation (dropping a dead RTTI header, say)
+    /// would diverge from the baked offsets and misread fields across the
+    /// crate boundary. `rtti_layout` reads this to keep every stdlib class's
     /// RTTI header. Populated by `axle_sema::hir_builder::stdlib_class`.
     pub stdlib_classes: HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]) →
@@ -529,18 +531,6 @@ pub struct HirProgram {
     /// `hir_analyses::trait_impl_closure`, run after `trait_box_synth`.
     pub trait_impl_closure: HashMap<TypeId, Vec<TypeId>>,
 
-    /// Classes proven **monomorphic** — never observed through their
-    /// runtime `__type_id` tag (no base, no subclass, no trait, never the
-    /// receiver of an `is` check or trait dispatch). Codegen drops the
-    /// leading RTTI header slot for these, halving the width of a small
-    /// leaf object (e.g. a `{ i32 tag, i64 value }` `Node` becomes
-    /// `{ i64 value }`) and eliding its dead tag store. Stored as the
-    /// **negative** set so the default (empty, analysis un-run) keeps the
-    /// header on every class — the safe, current behaviour. Sole writer:
-    /// sema's `hir_analyses::rtti_layout`; read only through
-    /// `ProgramCodegen::class_has_rtti_header`.
-    pub tagless_classes: HashSet<TypeId>,
-
     /// The layout an author *declared*, for the types that declared one.
     ///
     /// The other exclusions the layout passes make ([`Self::stdlib_classes`],
@@ -569,10 +559,9 @@ pub struct HirProgram {
     /// padding declaration order leaves behind — a `{ i8, i64, i8 }` written as
     /// such costs 24 bytes, of which 14 are padding, and 16 when packed.
     ///
-    /// A **side table keyed by type, not a field on `HirField`**, for the same
-    /// reason [`Self::tagless_classes`] is a set: the default — an absent entry
-    /// — is the identity permutation, so an un-run analysis lays every type out
-    /// exactly as it did before. A layout optimisation must degrade to *no*
+    /// A **side table keyed by type, not a field on `HirField`**: the default
+    /// — an absent entry — is the identity permutation, so an un-run analysis
+    /// lays every type out exactly as it did before. A layout optimisation must degrade to *no*
     /// optimisation, never to a wrong offset.
     ///
     /// A type present here is one sema decided to permute; a type absent from
@@ -652,6 +641,19 @@ pub struct HirProgram {
     /// registry is only consulted by `axle_native_throw` when a catch site
     /// needs the class id, and without any `catch` it is dead weight.
     pub uses_exceptions: bool,
+
+    /// `true` once `realloc_idiom` has stamped at least one
+    /// [`HirMallocArray::supersedes`] — an allocation that grows a buffer and
+    /// rewrites its `[ capacity | length ]` header in place.
+    ///
+    /// Read by codegen to decide whether a dynamic array's length load may
+    /// carry `!invariant.load`. That metadata says the word never changes at
+    /// that address; a grow rewrites exactly that word, so asserting it in a
+    /// program that grows lets LLVM answer a post-grow bounds guard from a
+    /// pre-grow load. Which way the default runs: `false` is the *permissive*
+    /// answer here, so the flag must be set by the pass that creates the
+    /// hazard, never inferred by the consumer.
+    pub has_buffer_realloc: bool,
 
     /// `true` when the whole program provably creates **no** `Weak<T>` — no
     /// `HirExprKind::Downgrade` node and no `HeapWeak` type anywhere (and the

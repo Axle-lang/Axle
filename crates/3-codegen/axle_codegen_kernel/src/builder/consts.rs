@@ -26,7 +26,7 @@ use axle_common::{IntBits, IntKind};
 use super::sealed::Wraps;
 use super::{
     Array, Cond, Float, FloatBits, FnBuilder, FromValue, Int, IntRepr, IntWindow, IrError,
-    IrResult, Pointer, Repr, Value,
+    IrResult, Pointer, Repr, Struct, Value,
 };
 
 /// The value is not one the type's width holds under either reading.
@@ -284,9 +284,16 @@ pub(super) fn const_array_of<'ctx>(
         BasicTypeEnum::FloatType(t) => Some(Array::wrap(
             t.const_array(&constants::<Float>(values, |v| v.is_const())?),
         )),
+        // A run of records, which is what a descriptor a runtime walks is: a
+        // table of fixed-shape entries, folded into one initialiser rather
+        // than stored field by field at startup.
+        BasicTypeEnum::StructType(t) => Some(Array::wrap(
+            t.const_array(&constants::<Struct>(values, |v| v.is_const())?),
+        )),
+        // The kinds no caller folds yet. Named rather than defaulted so
+        // adding one is a decision, and refusing costs only the fold.
         BasicTypeEnum::PointerType(_)
         | BasicTypeEnum::ArrayType(_)
-        | BasicTypeEnum::StructType(_)
         | BasicTypeEnum::VectorType(_)
         | BasicTypeEnum::ScalableVectorType(_) => None,
     }

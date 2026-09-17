@@ -237,6 +237,12 @@ mod narrowing_cast_nsw_ir;
 #[path = "integration/vector_access_align_ir.rs"]
 mod vector_access_align_ir;
 
+#[path = "integration/overaligned_storage_align_ir.rs"]
+mod overaligned_storage_align_ir;
+
+#[path = "integration/thrown_exception_release_ir.rs"]
+mod thrown_exception_release_ir;
+
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
@@ -263,6 +269,30 @@ mod codegen_unit_equivalence;
 
 #[path = "integration/incremental_workspace.rs"]
 mod incremental_workspace;
+
+#[path = "integration/rtti_descendant_set_ir.rs"]
+mod rtti_descendant_set_ir;
+
+#[path = "integration/arena_slow_cursor_seed_ir.rs"]
+mod arena_slow_cursor_seed_ir;
+
+#[path = "integration/arena_slow_refusal_ir.rs"]
+mod arena_slow_refusal_ir;
+
+#[path = "integration/array_length_invariance_ir.rs"]
+mod array_length_invariance_ir;
+
+#[path = "integration/prologue_init_ir.rs"]
+mod prologue_init_ir;
+
+#[path = "integration/vector_reduce_label_ir.rs"]
+mod vector_reduce_label_ir;
+
+#[path = "integration/coro_frame_drop_hir.rs"]
+mod coro_frame_drop_hir;
+
+#[path = "integration/handle_release_hir.rs"]
+mod handle_release_hir;
 
 #[path = "integration/harness_is_wired.rs"]
 mod harness_is_wired;

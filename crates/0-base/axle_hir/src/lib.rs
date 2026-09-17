@@ -113,12 +113,13 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, ClassFacts, ContainerMove, DeclaredKind, FpMode, HirAccessor,
-    HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant, HirField, HirFieldTerm,
-    HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal, HirParameter, HirProgram,
-    HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod, InlineHint, IntrinsicLowering,
-    MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator, ParamAbiAttrs, ParamRcConvention, SlotClass,
-    TraitBoxRow, TraitDefaultImpl, UpsertRole, WhenMethod,
+    duplicate_node_ids, AsyncDropKind, AsyncFrameDrop, ClassFacts, ContainerMove, DeclaredKind,
+    FpMode, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant,
+    HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal,
+    HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod,
+    InlineHint, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator,
+    ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, UpsertRole,
+    WhenMethod,
 };
 pub use query::indices::TypeIndices;
 pub use query::probes::{block_contains_arena_alloc, block_registers_arena_finalizer};

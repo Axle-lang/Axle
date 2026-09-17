@@ -84,8 +84,8 @@ pub(crate) fn run_one_round() -> bool {
                 resume,
                 frame,
                 frame_size,
-                owned_str_offsets,
-                owned_str_count,
+                frame_drops,
+                frame_drop_count,
                 result_drop,
             } = coro;
             // SAFETY: word 0 of a live frame is the `__state` i64 — the
@@ -130,9 +130,7 @@ pub(crate) fn run_one_round() -> bool {
                 // `axle_future_cancel` and a fresh `take_runnable_tasks`
                 // pass skip a running entry — so nothing else can touch this
                 // frame before it is torn down here.
-                unsafe {
-                    teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)
-                };
+                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
                 // Exception path: no valued result, so nothing owned to free.
                 outcomes.push((
                     id,
@@ -151,9 +149,7 @@ pub(crate) fn run_one_round() -> bool {
             if state_after == ASYNC_STATE_DONE {
                 // SAFETY: the frame is torn down exactly once — same running-flag
                 // guard as the exception path above.
-                unsafe {
-                    teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)
-                };
+                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
                 outcomes.push((
                     id,
                     ResumeOutcome::Done {
