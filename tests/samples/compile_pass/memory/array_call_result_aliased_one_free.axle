@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 9
+// ALLOC_BALANCED
+// A buffer handed back by a call, then aliased by a second binding, is freed
+// exactly once. `b`'s initialiser is a call proven to hand its result over, so
+// `b` owns the buffer; `a`'s initialiser is a bare `Local`, an alias, so it
+// registers no release of its own. Freeing both would double-free; the
+// balanced tally proves neither release is missing.
+fn make() : i64[] {
+    let buf : i64[] = malloc<i64>(4);
+    buf[0] = 9;
+    return buf;
+}
+
+fn main() : i32 {
+    let b : i64[] = make();
+    let a : i64[] = b; // aliases the buffer `make` handed over
+    return a[0] as i32;
+}

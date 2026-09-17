@@ -90,22 +90,52 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        for entry in self.entries_to_emit(0, |id| !skip.contains(&id)) {
+        self.emit_decs_from(0, out, skip, span);
+    }
+
+    /// [`Self::emit_exit_decs`] for a `throw`: an exception raised inside a
+    /// `try` body is caught in this frame, so only the bindings that body
+    /// registered are released — the catch reads the rest.
+    pub(super) fn emit_throw_exit_decs(
+        &mut self,
+        out: &mut Vec<HirStmt>,
+        skip: &HashSet<LocalId>,
+        span: Span,
+    ) {
+        self.emit_decs_from(self.unwind_floor(), out, skip, span);
+    }
+
+    /// The decs of scopes `[floor..]`, skipping the bindings in `skip`, until
+    /// one entry leaves the function.
+    fn emit_decs_from(
+        &mut self,
+        floor: usize,
+        out: &mut Vec<HirStmt>,
+        skip: &HashSet<LocalId>,
+        span: Span,
+    ) {
+        for entry in self.entries_to_emit(floor, |id| !skip.contains(&id)) {
             if self.push_entry(out, entry, span) {
                 return;
             }
         }
     }
 
-    /// The scope-exit cleanups active at a call site (the exact list
-    /// `emit_exit_decs` would push on a `Return`/`Throw`, no skips), built
-    /// rather than emitted. Snapshotted so codegen's post-call unwind edge
-    /// can re-run them when an exception propagates out of the frame.
-    /// Each call mints fresh node ids, so two call sites get
+    /// The first scope an exception raised here releases: the innermost
+    /// enclosing `try` body's, or the whole frame when there is none.
+    fn unwind_floor(&self) -> usize {
+        self.try_floors.last().copied().unwrap_or(0)
+    }
+
+    /// The scope-exit cleanups active at a throwing site, down to
+    /// [`Self::unwind_floor`], built rather than emitted. Codegen replays them
+    /// on the post-call unwind edge, which either dispatches into this frame's
+    /// `try` or propagates out of the frame — the floor is what makes the one
+    /// list right for both. Each call mints fresh node ids, so two sites get
     /// independent statement copies.
     fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
         let mut out = Vec::new();
-        for entry in self.entries_to_emit(0, |_| true) {
+        for entry in self.entries_to_emit(self.unwind_floor(), |_| true) {
             if self.push_entry(&mut out, entry, span) {
                 break;
             }
@@ -115,12 +145,15 @@ impl Walker<'_> {
 
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
     /// here (keyed by the call's `HirNodeId`) so codegen's post-call
-    /// unwind edge can re-run them when the call throws past a try-less
-    /// frame. A call with nothing to release stays unstamped.
+    /// unwind edge can re-run them, into this frame's `try` or out of it.
     ///
-    /// Conservative on nesting: a call inside a block-expression is stamped
-    /// with this outer scope, missing that block's own bindings — an
-    /// under-clean (rare leak), never a double-free.
+    /// The first reading of a site decides it, and an empty list is a
+    /// decision too. A value-position block is rewritten before the statement
+    /// holding it, so a call inside `f() catch _ { … }` is read first under its
+    /// `try`'s floor and again as part of the enclosing initialiser. Letting
+    /// the second reading fill an empty first one stamps the call at the
+    /// frame's floor, and the edge into the `catch` releases a local the scope
+    /// exit releases again.
     pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
         let mut collector = CallIdCollector { ids: Vec::new() };
         collector.visit_expr(expr);
@@ -129,9 +162,7 @@ impl Walker<'_> {
                 continue;
             }
             let decs = self.active_unwind_decs(span);
-            if !decs.is_empty() {
-                self.unwind_stamps.insert(id, decs);
-            }
+            self.unwind_stamps.insert(id, decs);
         }
     }
 
@@ -344,22 +375,15 @@ pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use axle_hir::{
         AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
-        HirCallExpr, HirCallTarget, NodeIdAllocator, TypeId,
+        HirCallExpr, HirCallTarget, TypeId,
     };
 
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use axle_sema_kernel::ownership::ReleaseLedger;
-
-    use super::super::returns_fresh::ReturnedStorage;
     use super::super::ScopeSerial;
     use super::*;
-    use crate::error::SemanticError;
-    use crate::hir_passes::drop_insertion::{CleanupScope, ClosureEnvDrop};
-    use crate::hir_passes::LocalMinter;
+    use crate::hir_passes::drop_insertion::test_support::Fixture;
+    use crate::hir_passes::drop_insertion::CleanupScope;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -485,88 +509,26 @@ mod tests {
         );
     }
 
-    /// The program-level tables a bare [`Walker`] borrows, owned by each
-    /// stamp test so the unwind-stamp map can be read back after the
-    /// walker borrow ends.
-    struct Fixture {
-        ids: NodeIdAllocator,
-        errors: Vec<SemanticError>,
-        destructors: HashSet<TypeId>,
-        owning_enums: HashSet<TypeId>,
-        struct_values: HashSet<TypeId>,
-        facts: OwnershipFacts,
-        returns_owned_fresh: Vec<ReturnedStorage>,
-        returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
-        unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
-        handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
-        native_fns: HashSet<u32>,
-        opaque_returns: HashSet<u32>,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            Fixture {
-                ids: NodeIdAllocator::new(0),
-                errors: Vec::new(),
-                destructors: HashSet::new(),
-                owning_enums: HashSet::new(),
-                struct_values: HashSet::new(),
-                facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
-                returns_owned_fresh: Vec::new(),
-                returns_owned_closure: Vec::new(),
-                unwind_stamps: HashMap::new(),
-                handle_teardowns: HashMap::new(),
-                native_fns: HashSet::new(),
-                opaque_returns: HashSet::new(),
-            }
-        }
-
-        fn walker(
-            &mut self,
-            scopes: Vec<Vec<LocalId>>,
-            local_tys: Vec<(LocalId, HirType)>,
-        ) -> Walker<'_> {
-            let scopes: Vec<CleanupScope> = scopes
-                .into_iter()
-                .enumerate()
-                .map(|(i, entries)| CleanupScope {
-                    serial: ScopeSerial(i as u32),
-                    entries: entries.into_iter().map(CleanupEntry::Release).collect(),
-                })
-                .collect();
-            Walker {
-                ids: &mut self.ids,
-                self_param: None,
-                next_scope_serial: ScopeSerial(scopes.len() as u32),
-                adopted_params: HashSet::new(),
-                scopes,
-                local_tys: local_tys.into_iter().collect(),
-                errors: &mut self.errors,
-                fn_span: sp(),
-                loop_scope_depth: Vec::new(),
-                decl_scope: HashMap::new(),
-                handed_on: HashSet::new(),
-                field_aliases: HashMap::new(),
-                handle_teardowns: &self.handle_teardowns,
-                destructors: &self.destructors,
-                rebound_locals: HashSet::new(),
-                dtor_elided_containers: HashSet::new(),
-                minter: LocalMinter::from_seed(0),
-                releases: ReleaseLedger::new(),
-                owning_enums: &self.owning_enums,
-                struct_values: &self.struct_values,
-                sole_use_temps: Default::default(),
-                facts: &self.facts,
-                returns_owned_fresh: &self.returns_owned_fresh,
-                returns_owned_closure: &self.returns_owned_closure,
-                native_fns: &self.native_fns,
-                opaque_returns: &self.opaque_returns,
-                unwind_stamps: &mut self.unwind_stamps,
-                reclaim_locals: HashSet::new(),
-                reclaim_flow_sites: HashSet::new(),
-                sole_object_owners: HashSet::new(),
-            }
-        }
+    /// A walker over `fx` with `scopes` open, innermost last, each owing a
+    /// release for its locals, and `local_tys` typed — the state a throwing
+    /// site is reached in.
+    fn walker_with(
+        fx: &mut Fixture,
+        scopes: Vec<Vec<LocalId>>,
+        local_tys: Vec<(LocalId, HirType)>,
+    ) -> Walker<'_> {
+        let mut w = Fixture::walker(fx);
+        w.scopes = scopes
+            .into_iter()
+            .enumerate()
+            .map(|(i, entries)| CleanupScope {
+                serial: ScopeSerial(i as u32),
+                entries: entries.into_iter().map(CleanupEntry::Release).collect(),
+            })
+            .collect();
+        w.next_scope_serial = ScopeSerial(w.scopes.len() as u32);
+        w.local_tys = local_tys.into_iter().collect();
+        w
     }
 
     /// A `Call` executed while an owned (`Shared`) binding is in scope is
@@ -575,7 +537,8 @@ mod tests {
     #[test]
     fn test_stamp_throwing_calls_stamps_live_owned_cleanup() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(
+        let mut w = walker_with(
+            &mut fx,
             vec![vec![LocalId::new(0)]],
             vec![(LocalId::new(0), shared_ty())],
         );
@@ -593,18 +556,20 @@ mod tests {
         );
     }
 
-    /// A call with nothing to release stays unstamped: an empty dec list
-    /// never enters the unwind map, so codegen's post-call unwind edge
-    /// carries no vacuous entry.
+    /// A call with nothing to release is decided with an empty list, so a
+    /// later reading of the same site from an enclosing statement cannot
+    /// stamp it at a shallower floor. `run` drops the empty entries before the
+    /// map reaches the program.
     #[test]
     fn test_stamp_throwing_calls_without_owned_binding_stamps_nothing() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(vec![Vec::new()], Vec::new());
+        let mut w = walker_with(&mut fx, vec![Vec::new()], Vec::new());
         let call = call_expr(7);
         w.stamp_throwing_calls(&call, sp());
-        assert!(
-            fx.unwind_stamps.is_empty(),
-            "a call with no live owned binding must not be stamped"
+        assert_eq!(
+            fx.unwind_stamps.get(&HirNodeId::new(7)).map(Vec::len),
+            Some(0),
+            "a call with no live owned binding is decided with nothing to release"
         );
     }
 }

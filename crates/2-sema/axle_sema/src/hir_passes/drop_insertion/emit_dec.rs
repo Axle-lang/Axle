@@ -220,23 +220,15 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
-
     use axle_common::Mutability;
     use axle_hir::{
         HirAllocStrategy, HirAllocation, HirBlock, HirExpr, HirFunction, HirLocal, HirNodeId,
-        HirProgram, HirVariableDecl, NodeIdAllocator, TypeId,
+        HirProgram, HirVariableDecl, TypeId,
     };
 
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use axle_sema_kernel::ownership::ReleaseLedger;
-
-    use super::super::ScopeSerial;
     use super::*;
     use crate::hir_passes::drop_insertion;
-    use crate::hir_passes::drop_insertion::returns_fresh::ReturnedStorage;
-    use crate::hir_passes::drop_insertion::ClosureEnvDrop;
-    use crate::hir_passes::LocalMinter;
+    use crate::hir_passes::drop_insertion::test_support::Fixture;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -246,76 +238,11 @@ mod tests {
         HirType::HeapShared(Box::new(HirType::I32))
     }
 
-    /// The program-level tables a bare [`Walker`] borrows. Owned here so
-    /// each test builds a walker over exactly the `local_tys` it needs and
-    /// can read the diagnostics back after the walker borrow ends.
-    struct Fixture {
-        ids: NodeIdAllocator,
-        errors: Vec<SemanticError>,
-        destructors: HashSet<TypeId>,
-        owning_enums: HashSet<TypeId>,
-        struct_values: HashSet<TypeId>,
-        facts: OwnershipFacts,
-        returns_owned_fresh: Vec<ReturnedStorage>,
-        returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
-        unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
-        handle_teardowns: HashMap<TypeId, axle_hir::FunctionId>,
-        native_fns: HashSet<u32>,
-        opaque_returns: HashSet<u32>,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            Fixture {
-                ids: NodeIdAllocator::new(0),
-                errors: Vec::new(),
-                destructors: HashSet::new(),
-                owning_enums: HashSet::new(),
-                struct_values: HashSet::new(),
-                facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
-                returns_owned_fresh: Vec::new(),
-                returns_owned_closure: Vec::new(),
-                unwind_stamps: HashMap::new(),
-                handle_teardowns: HashMap::new(),
-                native_fns: HashSet::new(),
-                opaque_returns: HashSet::new(),
-            }
-        }
-
-        fn walker(&mut self, local_tys: Vec<(LocalId, HirType)>) -> Walker<'_> {
-            Walker {
-                ids: &mut self.ids,
-                self_param: None,
-                next_scope_serial: ScopeSerial(0),
-                adopted_params: HashSet::new(),
-                scopes: Vec::new(),
-                local_tys: local_tys.into_iter().collect(),
-                errors: &mut self.errors,
-                fn_span: sp(),
-                loop_scope_depth: Vec::new(),
-                decl_scope: HashMap::new(),
-                handed_on: HashSet::new(),
-                field_aliases: HashMap::new(),
-                handle_teardowns: &self.handle_teardowns,
-                destructors: &self.destructors,
-                rebound_locals: HashSet::new(),
-                dtor_elided_containers: HashSet::new(),
-                minter: LocalMinter::from_seed(0),
-                releases: ReleaseLedger::new(),
-                owning_enums: &self.owning_enums,
-                struct_values: &self.struct_values,
-                sole_use_temps: Default::default(),
-                facts: &self.facts,
-                returns_owned_fresh: &self.returns_owned_fresh,
-                returns_owned_closure: &self.returns_owned_closure,
-                native_fns: &self.native_fns,
-                opaque_returns: &self.opaque_returns,
-                unwind_stamps: &mut self.unwind_stamps,
-                reclaim_locals: HashSet::new(),
-                reclaim_flow_sites: HashSet::new(),
-                sole_object_owners: HashSet::new(),
-            }
-        }
+    /// A walker over `fx` whose local table holds exactly `local_tys`.
+    fn walker_with_locals(fx: &mut Fixture, local_tys: Vec<(LocalId, HirType)>) -> Walker<'_> {
+        let mut w = Fixture::walker(fx);
+        w.local_tys = local_tys.into_iter().collect();
+        w
     }
 
     /// A `Shared<T>` binding at scope exit releases one strong reference:
@@ -325,7 +252,7 @@ mod tests {
     #[test]
     fn test_mk_dec_stmt_shared_binding_emits_refcount_dec_on_local() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(vec![(LocalId::new(0), shared_ty())]);
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), shared_ty())]);
         let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
         match &stmt.kind {
             HirStmtKind::Expression(e) => match &e.kind {
@@ -353,7 +280,7 @@ mod tests {
     fn test_mk_dec_stmt_owned_object_emits_drop_owned_object() {
         let mut fx = Fixture::new();
         let owned = HirType::HeapOwned(Box::new(HirType::I32));
-        let mut w = fx.walker(vec![(LocalId::new(0), owned)]);
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), owned)]);
         let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
         match &stmt.kind {
             HirStmtKind::DropOwnedObject {
@@ -381,7 +308,7 @@ mod tests {
             size: ArraySize::Dynamic,
             elem: Box::new(HirType::I32),
         };
-        let mut w = fx.walker(vec![(LocalId::new(0), arr)]);
+        let mut w = walker_with_locals(&mut fx, vec![(LocalId::new(0), arr)]);
         let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
         match &stmt.kind {
             HirStmtKind::FreeArray {
@@ -405,7 +332,7 @@ mod tests {
     #[test]
     fn test_mk_dec_stmt_unknown_local_emits_error_stmt_not_dec() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(Vec::new());
+        let mut w = walker_with_locals(&mut fx, Vec::new());
         let stmt = w.mk_dec_stmt(LocalId::new(7), sp());
         assert!(
             matches!(stmt.kind, HirStmtKind::Error),

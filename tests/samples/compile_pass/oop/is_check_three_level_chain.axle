@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// The accept set of `x is C` is `{ C } ∪ descendants_of(C)`, and the
+// descendant half is `ClassFacts::descendants`, stamped by sema's
+// `hir_analyses::subclass_closure` from its inverse-`base` index.
+//
+// One level of inheritance cannot tell a transitive closure from a direct-child
+// scan: both answer `{Base, Derived}`. Three levels can. Against `Root` the set
+// is all three, against `Mid` it is two, against `Leaf` it is one — so a stamp
+// that stopped at direct children would accept `Mid` for `Root` and refuse
+// `Leaf`, and a `Leaf` instance asked `is Root` would answer false.
+//
+// The sibling is the other half. `Other` derives from `Root` too, so it is in
+// `Root`'s set and in neither of the other two: a set built by walking *down*
+// from the target rather than *up* from each candidate would put it in `Mid`'s.
+//
+// Every answer is checked in both directions, because a set that accepted
+// everything would pass a test that only ever asked for `true`.
+
+class Root {
+    pub(file) a : i32;
+    constructor(v : i32) { self.a = v; }
+}
+
+class Mid : Root {
+    pub(file) b : i32;
+    constructor(v : i32) { self.b = v; }
+}
+
+class Leaf : Mid {
+    pub(file) c : i32;
+    constructor(v : i32) { self.c = v; }
+}
+
+class Other : Root {
+    pub(file) d : i32;
+    constructor(v : i32) { self.d = v; }
+}
+
+fn main() : i32 {
+    let root : Root = new Root(1);
+    let mid : Mid = new Mid(2);
+    let leaf : Leaf = new Leaf(3);
+    let other : Other = new Other(4);
+
+    // A `Root` is only a `Root`.
+    if (!(root is Root)) { return 1; }
+    if (root is Mid) { return 2; }
+    if (root is Leaf) { return 3; }
+    if (root is Other) { return 4; }
+
+    // A `Mid` is a `Root` and a `Mid`.
+    if (!(mid is Root)) { return 5; }
+    if (!(mid is Mid)) { return 6; }
+    if (mid is Leaf) { return 7; }
+    if (mid is Other) { return 8; }
+
+    // A `Leaf` is all three of its chain — the transitive step.
+    if (!(leaf is Root)) { return 9; }
+    if (!(leaf is Mid)) { return 10; }
+    if (!(leaf is Leaf)) { return 11; }
+    if (leaf is Other) { return 12; }
+
+    // The sibling shares only the root.
+    if (!(other is Root)) { return 13; }
+    if (other is Mid) { return 14; }
+    if (other is Leaf) { return 15; }
+    if (!(other is Other)) { return 16; }
+
+    return 0;
+}

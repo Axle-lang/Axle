@@ -7,11 +7,20 @@
 //! also gate which expressions are folded — anything `try_eval`
 //! refuses to evaluate stays in the HIR untouched.
 //!
-//! At -O0 LLVM doesn't run the SimplifyCFG / InstCombine passes that
-//! would normally erase `add i32 2, 3` early, so the HIR-level fold
-//! visibly shrinks the emitted IR for debug builds. At -O1+ the pass
-//! is a no-op on the optimiser's behalf — it just keeps the
-//! `--emit=hir` output readable.
+//! # Where the fold is worth having
+//!
+//! Not at the floor: the pass is
+//! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise), so `-O0`
+//! drops it — and from `-O1` up LLVM's own instcombine erases `add i32 2, 3`
+//! whether this ran or not. What the optimiser cannot do is hand a literal to
+//! the rest of **sema**, which is the whole purchase. `hir_analyses::alloc_routing`
+//! picks an allocation's tier from a constant count or fill and runs long before
+//! any IR exists, and `--emit=hir` is where a reader checks a stamp against the
+//! program it was computed from.
+//!
+//! That first reader is also why there are two entry points:
+//! `fold_program_preserving_allocations` is the run for after the drop plan is
+//! drawn, and it must not move a buffer out from under one.
 
 use std::collections::{HashMap, HashSet};
 
@@ -24,13 +33,38 @@ use axle_sema_kernel::pass::Changed;
 
 use crate::hir_builder::int_eval;
 
-/// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
+/// How far the local substitution reaches: to declared `const` bindings only,
+/// or to any `let` the body provably never writes.
 ///
-/// `propagate_let` widens the local substitution from declared `const` bindings
-/// to any `let` the body provably never writes. Off on the editor path: the two
-/// spellings then behave identically for codegen while an IDE still sees the
-/// identifier the user wrote, which is what hover and go-to-definition resolve
-/// against — the same trade the `dce` / `peephole` / `licm` toggles make.
+/// A named pair rather than a `bool`, because both call sites pass it
+/// positionally and `fold_program(p, false)` says nothing about which half of
+/// the language it is answering for (CONV-015).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum LetPropagation {
+    /// Substitute an unwritten `let` for its literal. The codegen path: the two
+    /// spellings mean the same constant, so they should compile to the same
+    /// facts.
+    Substitute,
+    /// Leave the identifier standing, and fold only what the user declared
+    /// `const`. The editor path: a `let` replaced by its literal is a name the
+    /// span index no longer holds, so hover and go-to-definition on it resolve
+    /// to nothing — the same trade the `dce` / `peephole` / `licm` toggles make
+    /// for the LSP.
+    ///
+    /// The default, so a caller that has not thought about it rewrites less
+    /// rather than more.
+    #[default]
+    ConstOnly,
+}
+
+impl LetPropagation {
+    /// Whether a provably-unwritten `let` may stand in for its literal.
+    fn substitutes(self) -> bool {
+        matches!(self, LetPropagation::Substitute)
+    }
+}
+
+/// Fold every literal arithmetic tree in `program` to a single `IntLiteral`.
 ///
 /// # What the returned [`Changed`] means here
 ///
@@ -47,9 +81,9 @@ use crate::hir_builder::int_eval;
 /// `malloc<T>(2 * 4)` into `malloc<T>(8)` can therefore move a buffer from the
 /// heap to the frame, and a drop plan already drawn against the heap then frees a
 /// frame address. Every other fold leaves the tier where it was.
-pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Changed {
+pub(super) fn fold_program(program: &mut HirProgram, lets: LetPropagation) -> Changed {
     let mut folder = ConstFolder {
-        propagate_let,
+        lets,
         freeze_allocations: true,
         ..Default::default()
     };
@@ -71,14 +105,15 @@ pub(super) fn fold_program(program: &mut HirProgram, propagate_let: bool) -> Cha
 /// Refusing that one rewrite is also what makes the row's tier true.
 /// `PassTier::Optimise` means the pass can be left out with no observable
 /// difference (CONV-037), which a pass that relocates a buffer cannot claim.
-/// The cost is a literal in the `--emit=hir` dump at `-O0`; LLVM folds the same
-/// arithmetic, and every reader of a constant count runs after it.
+/// The cost is one unfolded count left standing in the `--emit=hir` dump.
+/// Nothing else pays: LLVM folds the same arithmetic, and every sema reader of
+/// a constant count has already run by the time this row does.
 pub(super) fn fold_program_preserving_allocations(
     program: &mut HirProgram,
-    propagate_let: bool,
+    lets: LetPropagation,
 ) -> Changed {
     let mut folder = ConstFolder {
-        propagate_let,
+        lets,
         freeze_allocations: false,
         ..Default::default()
     };
@@ -138,15 +173,15 @@ struct ConstFolder {
     /// only rewrite this pass performs that a later pass draws a conclusion
     /// from, and therefore the whole of its [`Changed`] verdict.
     froze_an_allocation: bool,
-    /// Whether a provably-unwritten `let` is propagated like a `const`.
-    propagate_let: bool,
+    /// How far the local substitution reaches.
+    lets: LetPropagation,
     /// Whether an allocation's tier-deciding operands may be folded.
     ///
     /// `false` for the run that happens after the drop plan is drawn — see
     /// [`fold_program_preserving_allocations`].
     freeze_allocations: bool,
-    /// The locals the current body writes — empty and unused when
-    /// [`Self::propagate_let`] is off. Recomputed per function / lambda beside
+    /// The locals the current body writes — empty and unused under
+    /// [`LetPropagation::ConstOnly`]. Recomputed per function / lambda beside
     /// [`Self::constants`], so a stale set from a previous body cannot admit a
     /// binding this one reassigns.
     written: HashSet<u32>,
@@ -161,7 +196,7 @@ struct ConstFolder {
 impl HirVisitMut for ConstFolder {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.constants.clear();
-        self.written = if self.propagate_let {
+        self.written = if self.lets.substitutes() {
             written_locals(&function.body)
         } else {
             HashSet::new()
@@ -178,7 +213,7 @@ impl HirVisitMut for ConstFolder {
         self.constants.clear();
         // A lambda body is its own scope, and its writes are its own: a capture
         // the enclosing function never writes may still be written here.
-        self.written = if self.propagate_let {
+        self.written = if self.lets.substitutes() {
             written_locals(&lambda.body)
         } else {
             HashSet::new()
@@ -192,7 +227,7 @@ impl HirVisitMut for ConstFolder {
         // ordering, `const a = 2 + 3; const b = a;` couldn't fold
         // `b` to `5` on the same pass.
         visitor::walk_hir_stmt_mut(self, stmt);
-        let written = self.propagate_let.then_some(&self.written);
+        let written = self.lets.substitutes().then_some(&self.written);
         record_const_local_binding(stmt, written, &mut self.constants);
     }
 
@@ -720,7 +755,10 @@ mod tests {
     #[test]
     fn test_folding_an_allocation_count_reports_changed() {
         let mut program = program_with_array_repeat(add(lit(2), lit(4)));
-        assert_eq!(fold_program(&mut program, false), Changed::Yes);
+        assert_eq!(
+            fold_program(&mut program, LetPropagation::ConstOnly),
+            Changed::Yes
+        );
     }
 
     /// A count that was already a literal is not a transition: `alloc_routing`
@@ -731,7 +769,10 @@ mod tests {
     #[test]
     fn test_an_already_constant_count_reports_unchanged() {
         let mut program = program_with_array_repeat(lit(8));
-        assert_eq!(fold_program(&mut program, false), Changed::No);
+        assert_eq!(
+            fold_program(&mut program, LetPropagation::ConstOnly),
+            Changed::No
+        );
     }
 
     /// And a fold with no allocation in sight reports unchanged, however much it
@@ -753,12 +794,101 @@ mod tests {
             ),
             ..Default::default()
         });
-        assert_eq!(fold_program(&mut program, false), Changed::No);
+        assert_eq!(
+            fold_program(&mut program, LetPropagation::ConstOnly),
+            Changed::No
+        );
         // The fold still happened — otherwise the assertion above would hold for
         // a pass that did nothing at all.
         let HirStmtKind::Return(Some(ret)) = &program.functions[0].body.stmts[0].kind else {
             panic!("expected a return");
         };
         assert_eq!(ret.as_int_literal(), Some(5));
+    }
+
+    /// A program whose body is `let w = 16;` followed by an expression that
+    /// reads `w` — the shape the two propagation modes answer differently.
+    fn program_reading_an_unwritten_let() -> HirProgram {
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: block(vec![stmt_of(local_expr(0))]),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        program
+    }
+
+    /// The statement the folder leaves behind for `w`, as it now reads.
+    fn tail_of(program: &HirProgram) -> &HirExprKind {
+        let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[1].kind else {
+            panic!("the second statement is the read of `w`");
+        };
+        &e.kind
+    }
+
+    /// `Substitute` stands a provably-unwritten `let` in for its literal: the
+    /// two spellings mean the same constant, so they must compile to the same
+    /// facts.
+    #[test]
+    fn test_let_propagation_substitute_replaces_an_unwritten_binding() {
+        let mut program = program_reading_an_unwritten_let();
+        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        assert!(
+            matches!(tail_of(&program), HirExprKind::IntLiteral(16)),
+            "an unwritten `let` is as constant as a declared `const`: {:?}",
+            tail_of(&program)
+        );
+    }
+
+    /// `ConstOnly` leaves the identifier standing. That is the editor's trade,
+    /// not a weaker fold: a `let` replaced by its literal is a name the span
+    /// index no longer holds, so hover and go-to-definition on it resolve to
+    /// nothing.
+    #[test]
+    fn test_let_propagation_const_only_leaves_the_identifier_standing() {
+        let mut program = program_reading_an_unwritten_let();
+        let _ = fold_program(&mut program, LetPropagation::ConstOnly);
+        assert!(
+            matches!(tail_of(&program), HirExprKind::Local(_)),
+            "the editor path must still see the name the user wrote: {:?}",
+            tail_of(&program)
+        );
+    }
+
+    /// The default rewrites less rather than more, so a caller that has not
+    /// thought about which half of the language it is answering for does not
+    /// silently take the name away from the editor.
+    #[test]
+    fn test_let_propagation_defaults_to_const_only() {
+        assert_eq!(LetPropagation::default(), LetPropagation::ConstOnly);
+    }
+
+    /// Neither mode touches a binding the body writes — the soundness half,
+    /// and the one that is the same answer under both.
+    #[test]
+    fn test_no_let_propagation_mode_substitutes_a_written_binding() {
+        for mode in [LetPropagation::Substitute, LetPropagation::ConstOnly] {
+            let mut program = HirProgram::new();
+            program.push_function(HirFunction {
+                id: FunctionId::new(0),
+                name: "f".into(),
+                kind: HirFunctionKind::Free,
+                body: block(vec![assign_to(0), stmt_of(local_expr(0))]),
+                span: Span::dummy(),
+                ..Default::default()
+            });
+            let _ = fold_program(&mut program, mode);
+            let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[2].kind else {
+                panic!("the third statement is the read of `w`");
+            };
+            assert!(
+                matches!(e.kind, HirExprKind::Local(_)),
+                "{mode:?} substituted a binding the body reassigns: {:?}",
+                e.kind
+            );
+        }
     }
 }
