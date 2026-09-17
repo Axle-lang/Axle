@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// A literal takes the type of the slot it flows into, and so does a whole
+// expression between literals. Before, the rule stopped at the first operator:
+// each operand took its own default type, the operation joined them to `i32`,
+// and the assignment was refused for being an `i32` — about a value that fits.
+// `2147483647 + 1` was refused for overflowing `i32` in a slot that holds it.
+//
+// exit codes: 1 narrow signed · 2 narrow unsigned · 3 complement in a u32
+// 4 past the i32 range in an i64 slot · 5 a nested expression
+// 6 the shifted value, not the count, takes the slot · 7 a typed operand keeps
+// the promotion rule
+fn main() : i32 {
+    let a : i8 = 1 + 1;
+    if ((a as i32) != 2) { return 1; }
+
+    let b : u8 = 200 + 50;
+    if ((b as i32) != 250) { return 2; }
+
+    let c : u32 = ~0;
+    if ((c as i64) != 4294967295) { return 3; }
+
+    let d : i64 = 2147483647 + 1;
+    if (d != 2147483648) { return 4; }
+
+    let e : u8 = (2 * 100) + 55;
+    if ((e as i32) != 255) { return 5; }
+
+    let f : i64 = 1 << 40;
+    if (f != 1099511627776) { return 6; }
+
+    // A typed operand among the literals keeps the promotion: `g + 100`
+    // widens to `i32` and yields 200, which is the answer it has always had
+    // and not the -56 an `i8` literal would make of it.
+    let g : i8 = 100;
+    let h : i32 = (g as i32) + 100;
+    if (h != 200) { return 7; }
+    return 0;
+}

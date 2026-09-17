@@ -6,7 +6,7 @@
 //! Operator / operand-type compatibility:
 //! - `Neg`        — accepts any numeric type.
 //! - `LogicalNot` — accepts `Bool` only. `!42` is rejected.
-//! - `BitNot`     — accepts integer types only.
+//! - `BitNot`     — accepts integer types and integer-lane vectors.
 //!
 //! `Unit` / `Error` operands skip the check so already-errored
 //! subtrees don't produce duplicate diagnostics.
@@ -14,7 +14,7 @@
 use axle_ast::expression::UnaryOp as AstUnaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind as AstExprKind};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp};
+use axle_hir::{HirExpr, HirExprKind, HirType, HirUnaryExpr, UnaryOp, VectorShape};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -70,6 +70,21 @@ pub(crate) fn check(
         return literals::float_literal_with_target(ctx, negated, None, span);
     }
     let hir_operand = expr::convert_expression(ctx, operand);
+    apply(ctx, op, hir_operand, span)
+}
+
+/// The operator applied to an operand that is already lowered.
+///
+/// Split from [`check`] because the operand is not always lowered the same
+/// way: a constant integer expression flowing into a declared slot lowers it
+/// with that slot's type ([`super::const_int`]), and the check and the result
+/// type must be the same either way.
+pub(crate) fn apply(
+    ctx: &mut LowerCtx,
+    op: &AstUnaryOp,
+    hir_operand: HirExpr,
+    span: Span,
+) -> HirExpr {
     let hir_op = translate_op(op);
     check_operand_ty(ctx, hir_op, &hir_operand.ty, span);
     // `LogicalNot` always yields `Bool`, even on an invalid operand
@@ -109,7 +124,7 @@ fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
     let ok = match op {
         UnaryOp::Neg => ty.is_numeric(),
         UnaryOp::LogicalNot => matches!(ty, HirType::Bool),
-        UnaryOp::BitNot => ty.is_integer(),
+        UnaryOp::BitNot => ty.is_integer() || is_integer_lane_vector(ty),
     };
     if !ok {
         let ty_p = ctx.pretty_type(ty);
@@ -119,6 +134,12 @@ fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
             span,
         ));
     }
+}
+
+/// `~` complements every lane, which is a bit operation only on integer lanes:
+/// a float lane has no complement LLVM can express.
+fn is_integer_lane_vector(ty: &HirType) -> bool {
+    VectorShape::from_vec_type(ty).is_some_and(|shape| shape.elem.is_integer())
 }
 
 fn op_symbol(op: UnaryOp) -> &'static str {
@@ -307,6 +328,29 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let operand = Expression::new(ExpressionKind::BoolLiteral(true), sp(), NodeId::new(0));
         let _ = check(&mut ctx, &AstUnaryOp::BitNot, &operand, sp());
+        assert!(!ctx.errors.is_empty());
+    }
+
+    /// `~` complements every lane of an integer-lane vector.
+    #[test]
+    fn test_bit_not_on_integer_lane_vector_is_accepted() {
+        let mut ctx = LowerCtx::new();
+        let ty = HirType::Vec {
+            elem: Box::new(HirType::I16),
+            lanes: 16,
+        };
+        check_operand_ty(&mut ctx, UnaryOp::BitNot, &ty, sp());
+        assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
+    }
+
+    #[test]
+    fn test_bit_not_on_float_lane_vector_errors() {
+        let mut ctx = LowerCtx::new();
+        let ty = HirType::Vec {
+            elem: Box::new(HirType::F32),
+            lanes: 8,
+        };
+        check_operand_ty(&mut ctx, UnaryOp::BitNot, &ty, sp());
         assert!(!ctx.errors.is_empty());
     }
 

@@ -12,11 +12,14 @@
 //! 2-complement representation — codegen emits `add` / `sub` / `mul`
 //! without the `nsw` / `nuw` flags, so LLVM is not allowed to assume
 //! no-overflow and the runtime result matches `i64::wrapping_add` &
-//! co. Compile-time literal overflow IS rejected: `eval_const_arith`
-//! routes through `checked_*` and `int_literal_out_of_range`
-//! diagnoses any literal whose folded value escapes the promoted
-//! type's range — including a fold that overflows `i64` itself
-//! (`i64::MAX * 2` typed `i64`), reported against the `i64` bounds.
+//! co. Compile-time overflow IS rejected: `eval_const_arith` routes
+//! through `checked_*` and `const_int_overflow` diagnoses any fold whose
+//! value escapes the target type's range — including a fold that
+//! overflows `i64` itself (`i64::MAX * 2` typed `i64`), reported against
+//! the `i64` bounds. The target is the slot's own type when every leaf is
+//! a literal ([`crate::hir_builder::expr::coerce::const_int`]), so
+//! `let x : i8 = 100 + 100;` is refused for overflowing `i8` and not for
+//! being an `i32`.
 //! Float overflow follows IEEE 754 (saturates to
 //! `±Inf`, never traps).
 
@@ -105,30 +108,22 @@ pub(crate) fn check(
                 }
             }
         }
-        // Fold the literal operation and check the result against the
-        // promoted target's range. Two failure shapes:
-        //  * a folded value that fits `i64` but escapes the (narrower)
-        //    target range → `int_literal_out_of_range` with that value;
-        //  * a fold that overflows `i64` itself (e.g. `i64::MAX * 2` typed
-        //    `i64`) → `const_int_overflow`, since the value can't be
-        //    represented in `i64` and the saturated bound stands in for it.
-        // Either way the module's promise (reject compile-time literal
-        // overflow) now holds even at the `i64` boundary instead of
-        // wrapping silently at runtime.
+        // Fold the operation and report a value the target cannot hold. The
+        // message names a **constant expression**, not a literal: the value is
+        // one this fold computed, and `2147483647 + 1` reported as "integer
+        // literal 2147483648" named a literal the source does not write.
+        //
+        // Only the innermost fold speaks. An operand whose own value already
+        // escapes `ty` has been reported where it is — by the literal path, or
+        // by this same check one level down — and a second message about what
+        // it then produced names a consequence, not the mistake:
+        // `let x : i8 = 100 * 2 - 1;` is one error about the 200.
         if let Some(range) = limits::signed_range_of(&ty) {
-            match eval_const_arith(op, *l, *r) {
-                ConstArith::Value(result) if result < range.0 || result > range.1 => {
-                    ctx.err(SemanticError::int_literal_out_of_range(
-                        result, &ty, range, span,
-                    ));
-                }
-                ConstArith::Overflow(saturated) => {
-                    let ty_pretty = ctx.pretty_type(&ty);
-                    ctx.err(SemanticError::const_int_overflow(
-                        saturated, &ty_pretty, span,
-                    ));
-                }
-                ConstArith::Value(_) | ConstArith::NotFoldable => {}
+            let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);
+            let folded = overflow_of(eval_const_arith(op, *l, *r), range);
+            if let Some(value) = folded.filter(|_| operands_fit) {
+                let ty_pretty = ctx.pretty_type(&ty);
+                ctx.err(SemanticError::const_int_overflow(value, &ty_pretty, span));
             }
         }
     }
@@ -162,6 +157,18 @@ enum ConstArith {
     /// The fold isn't analysable here — a `Div`/`Mod` by zero (diagnosed
     /// separately by the literal-zero guard) or a non-arithmetic op.
     NotFoldable,
+}
+
+/// The value a fold cannot hold in `range`, or `None` when it fits.
+///
+/// An `i64` overflow answers with the saturated bound, which stands in for a
+/// value `i64` cannot represent at all.
+fn overflow_of(folded: ConstArith, range: (i128, i128)) -> Option<i128> {
+    match folded {
+        ConstArith::Value(v) if v < range.0 || v > range.1 => Some(v),
+        ConstArith::Overflow(saturated) => Some(saturated),
+        ConstArith::Value(_) | ConstArith::NotFoldable => None,
+    }
 }
 
 /// Evaluate `lhs op rhs` on `i64` with checked arithmetic, classifying

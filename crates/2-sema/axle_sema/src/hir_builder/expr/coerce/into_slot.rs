@@ -31,10 +31,9 @@ use axle_ast::Expression as AstExpression;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{ArraySize, HirExpr, HirType};
 
-use super::super::convert_expression;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr;
 use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
+use crate::hir_builder::expr::{self, convert_expression};
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
 /// is not one. `HeapOwned` counts: a `T[]` field resolves through the owning
@@ -100,10 +99,15 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
                     Some(v) => {
                         expr::literals::float_literal_with_target(ctx, v, declared_ty, e.span)
                     }
-                    None => expr::convert_expression(ctx, e),
+                    None => const_int_or_value(ctx, e, declared_ty),
                 },
             }
         }
+        // `let a : i8 = 1 + 1;` / `let c : u32 = ~0;` — the slot types a
+        // constant integer expression exactly as it types a single literal,
+        // by reaching every literal in it (`const_int`). An expression with a
+        // typed value in it is not one, and keeps the promotion rule.
+        AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
         // The two array literals answer the same question and must answer it
         // the same way: a value written into a **dynamic** `T[]` slot has to
         // carry the `[capacity|length]` header that slot's free and bounds
@@ -147,6 +151,21 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
         }
         _ => expr::convert_expression(ctx, e),
     }
+}
+
+/// A constant integer expression typed by the slot, or the value's own
+/// lowering when it is not one.
+fn const_int_or_value(
+    ctx: &mut LowerCtx,
+    e: &AstExpression,
+    declared_ty: Option<&HirType>,
+) -> HirExpr {
+    if let Some(declared) = declared_ty {
+        if let Some(typed) = expr::coerce::const_int::lower(ctx, e, declared) {
+            return typed;
+        }
+    }
+    expr::convert_expression(ctx, e)
 }
 
 /// Whether the slot is a **dynamic** `T[]` — the one whose free and bounds
