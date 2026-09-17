@@ -172,6 +172,9 @@ impl Walker<'_> {
         if !ty.is_value_primitive() && self.exit_may_read_adopted() {
             skip.extend(self.adopted_params.iter().copied());
         }
+        // A local in the skip set may only *name* storage another local owns,
+        // which owes that owner the same reprieve a `return` gives it.
+        self.borrow_aliases.expand(&mut skip);
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
         for entry in entries.into_iter().rev() {

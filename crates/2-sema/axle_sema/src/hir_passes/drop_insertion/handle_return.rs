@@ -69,6 +69,10 @@ impl Walker<'_> {
                 // test can see. Keep those bindings (see
                 // [`Walker::exit_may_read_adopted`]).
                 escaping.extend(self.adopted_params.iter().copied());
+                // A local in that set may itself only *name* storage another
+                // local owns (`let d = h.field(); return d;`) — a relation the
+                // declaration carries and this expression cannot show.
+                self.borrow_aliases.expand(&mut escaping);
                 if self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases,
@@ -84,6 +88,7 @@ impl Walker<'_> {
                     // value directly.
                     let mut referenced = collect_locals(&e);
                     referenced.extend(self.adopted_params.iter().copied());
+                    self.borrow_aliases.expand(&mut referenced);
                     if self.has_pending_defer() {
                         // Unless a deferred body is owed here. It is user
                         // code that runs as part of this exit, and a value

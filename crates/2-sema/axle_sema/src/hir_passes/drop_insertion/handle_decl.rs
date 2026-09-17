@@ -19,10 +19,11 @@
 //! `refcount_balance`, not exactly-*once*, so each keeps its own dec and it
 //! registers directly.
 
-use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType};
+use axle_hir::{HirExprKind, HirStmt, HirStmtKind, HirType, LocalId};
 
 use axle_hir_facts::ownership::rc::scope_exit_dec_due;
 
+use super::collectors::collect_exit_escaping_locals;
 use super::release::ReleasePlan;
 use super::{classify_array_buffer_init, is_drop_owned_object, Walker};
 use crate::error::SemanticError;
@@ -47,6 +48,7 @@ impl Walker<'_> {
         // initialiser unwinds them on the synthesized post-call edge.
         if let Some(init) = &decl.init {
             self.stamp_throwing_calls(init, span);
+            self.record_borrow_alias(decl.local, init);
         }
         // Track every binding whose type carries a heap allocation we own.
         // The emit-site looks the type back up to pick the right cleanup
@@ -263,8 +265,9 @@ impl Walker<'_> {
             // release is the **stamp**, never the shape: a confined allocation
             // is a `HeapAlloc` too until the promotion rewrites it, and the
             // promotion is optional and skips an `async fn` body wholesale.
-            // Reading the shape leaks thirteen samples where the promotion did
-            // not run, and double-frees eleven if read the other way.
+            // Reading the shape leaks every confined allocation the promotion
+            // did not rewrite, and double-frees every escaping one if read the
+            // other way.
             if alloc.escape.is_unproven() {
                 self.errors.push(SemanticError::pass_schedule_invalid(
                     "drop_insertion: this allocation carries no escape verdict",
@@ -276,6 +279,48 @@ impl Walker<'_> {
             }
         }
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+    }
+
+    /// Record what a `let`'s initialiser may hand storage back from, so an
+    /// exit reading this binding keeps that storage's owner alive
+    /// ([`super::borrow_alias`]).
+    ///
+    /// The set is the one the exit would compute had the initialiser been
+    /// written inside the `return`, which is the point: the two spellings must
+    /// not answer differently. A fresh allocation names no local and records
+    /// nothing, so the walk over every declaration costs only the shapes that
+    /// do reach one.
+    ///
+    /// Two refusals. A **value primitive** is excluded for the reason the exit
+    /// excludes it — a scalar copy cannot alias freed storage. A call **proven**
+    /// to hand the caller sole ownership is excluded because its result aliases
+    /// nothing that existed before it, and recording against it would keep a
+    /// receiver alive for a buffer it never owned.
+    fn record_borrow_alias(&mut self, local: LocalId, init: &axle_hir::HirExpr) {
+        if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
+            return;
+        }
+        let sources = collect_exit_escaping_locals(init, self.facts)
+            .into_iter()
+            .filter(|source| !self.release_is_a_count(*source))
+            .collect();
+        self.borrow_aliases.record(local, sources);
+    }
+
+    /// Is `local`'s scope-exit release a **count** operation rather than a
+    /// release of the block?
+    ///
+    /// A `Shared<T>` decrements and a `Weak<T>` collapses its slot; the block
+    /// goes back to the allocator only once the count reaches zero, which is
+    /// what already makes an alias of one safe — `refcount_balance` paired it.
+    /// Withholding the decrement would not protect the result, it would keep
+    /// an object alive the program let die: `let w = Shared::downgrade(s);
+    /// return w;` must still drop `s`, or `Weak::upgrade` recovers a payload
+    /// that is supposed to be gone.
+    fn release_is_a_count(&self, local: LocalId) -> bool {
+        self.local_tys
+            .get(&local)
+            .is_some_and(|ty| ty.is_strong_refcounted() || matches!(ty, HirType::HeapWeak(_)))
     }
 }
 
