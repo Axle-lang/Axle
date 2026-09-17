@@ -316,6 +316,18 @@ impl HirTypeDef {
         }
     }
 
+    /// The fields a value of this definition stores, in declaration order — the
+    /// list a field expression's `index` counts into. Empty for trait, enum and
+    /// alias, which declare no storage.
+    pub fn declared_fields(&self) -> &[HirField] {
+        match self {
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. } => fields,
+            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
+        }
+    }
+
     /// The base this definition extends, or `None` for a root or a shape that
     /// cannot extend one. Reads the same field [`Self::class_fields`] reads
     /// its list from, for the same two variants.

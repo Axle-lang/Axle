@@ -225,8 +225,8 @@ pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
 /// Record into `locals` / `params` any *binding* reassignment or address-of
 /// `expr` performs at its own node (`x = …`, `x += …`, `x++`, `&x`). A write
 /// *through* a binding (`obj.f = …`, `arr[i] = …`, `*p = …`) leaves the
-/// binding's own value intact and is ignored; an address-taken local IS a
-/// write, since the pointer may store through it.
+/// binding's own value intact and is ignored; an address-taken local or
+/// parameter IS a write, since the pointer may store through it.
 ///
 /// This is the "binding-write" set — DISTINCT from [`collect_local_writes`],
 /// which tracks only bare `Local` targets (no params, no `AddrOf`). Keep
@@ -254,6 +254,8 @@ pub fn record_binding_write(
     if let HirExprKind::AddrOf(inner) = &expr.kind {
         if let HirExprKind::Local(l) = inner.kind {
             locals.insert(l);
+        } else if let HirExprKind::Param(p) = inner.kind {
+            params.insert(p);
         }
     }
 }
@@ -291,6 +293,18 @@ mod tests {
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I32, kind)
+    }
+
+    /// `&p` hands out the address of a parameter's slot exactly as `&x` does a
+    /// local's, and anything may store through it — so it is a write to `p`.
+    #[test]
+    fn test_record_binding_write_address_of_a_param_is_a_write() {
+        let param = expr(2, HirExprKind::Param(ParamId::new(3)));
+        let addr = expr(1, HirExprKind::AddrOf(Box::new(param)));
+        let (mut locals, mut params) = (HashSet::new(), HashSet::new());
+        record_binding_write(&addr, &mut locals, &mut params);
+        assert!(params.contains(&ParamId::new(3)));
+        assert!(locals.is_empty());
     }
 
     #[test]

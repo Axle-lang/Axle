@@ -23,13 +23,17 @@
 //!   classification (`mono_dimension`, `storage_size_bytes`,
 //!   `int_bit_width`, `array_element`, `peel_hash_key`).
 //! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
-//!   `peel_indexable`, `peel_to_addressable_root`).
+//!   `peel_indexable`, `peel_to_addressable_root`) — all *shape* questions.
+//! - [`ownership`]: what a type says about who may release what it names,
+//!   which is a different answer for the same type and is kept apart for
+//!   exactly that reason.
 
 mod alias;
 mod classify;
 mod dimension;
 mod layout_repr;
 pub mod nullable;
+mod ownership;
 mod peel;
 mod reach;
 mod tier;

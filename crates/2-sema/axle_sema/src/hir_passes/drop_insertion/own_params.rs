@@ -21,19 +21,30 @@
 //! that backing and gets the ledger's answer, whichever of the two it is,
 //! rather than a fresh release nobody refused.
 //!
+//! A solely-owned parameter the body **writes** (`xs = malloc<i64>(4)`) is
+//! retargeted onto its entry binding: every read and store of the parameter
+//! becomes one of the binding, which is mutable. The parameter slot is then read
+//! once, at entry, and each value the name holds is a value of an ordinary local
+//! — the one shape every reclaim already knows how to release.
+//!
 //! Entry invariant: the body is the one the author wrote. Exit invariant: every
-//! `own` parameter of a released type carries a ledger verdict, and a name
-//! reaching one can only get that verdict.
+//! `own` parameter of a released type carries a ledger verdict, a name reaching
+//! one can only get that verdict, and a written one is named only through its
+//! entry binding.
+
+use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
+use axle_hir::visitor::{self, HirVisitMut};
 use axle_hir::{
-    naming, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, HirVariableDecl, NodeBuilder,
-    ParamId,
+    collect_binding_writes, naming, HirBlock, HirExpr, HirExprKind, HirFunction, HirLValue,
+    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, NodeBuilder, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::param::capture::{self, CapturePolicy};
 use axle_sema_kernel::ownership::Origin;
 
+use super::local_reclaim;
 use super::release::{Backed, Withheld};
 use super::{is_drop_owned_object, Walker};
 
@@ -76,6 +87,7 @@ pub(super) fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
             ..CapturePolicy::default()
         },
     );
+    let (_, written) = collect_binding_writes(&f.body);
     f.params
         .iter()
         .filter(|p| p.ownership.retains_argument())
@@ -85,6 +97,7 @@ pub(super) fn owned_param_verdicts(f: &HirFunction) -> Vec<OwnedParam> {
             ty: p.ty.clone(),
             name: p.name.clone(),
             handed_on: captured.contains(&p.id.0),
+            written: written.contains(&p.id),
         })
         .collect()
 }
@@ -97,6 +110,24 @@ pub(super) struct OwnedParam {
     /// The body hands the storage on, so this scope releases nothing — and
     /// neither does any name that reaches it.
     pub(super) handed_on: bool,
+    /// The body stores into the parameter's own slot, so the name holds more
+    /// than the value the caller transferred.
+    pub(super) written: bool,
+}
+
+/// What filing the `own` parameters produced: the entry bindings to splice at
+/// the top of the body, and the written parameters retargeted onto theirs.
+pub(super) struct EntryBindings {
+    pub(super) stmts: Vec<HirStmt>,
+    pub(super) retargeted: Vec<RetargetedParam>,
+}
+
+/// A solely-owned parameter the body writes, and the entry binding that names
+/// it from the top of the body on.
+pub(super) struct RetargetedParam {
+    pub(super) param: ParamId,
+    pub(super) binding: LocalId,
+    pub(super) ty: HirType,
 }
 
 impl Walker<'_> {
@@ -130,8 +161,11 @@ impl Walker<'_> {
     /// release (`let b = xs;`) is written by the pass instead, and every exit
     /// path — returns, fall-through, the unwind edge — carries it without
     /// learning a second kind of name.
-    pub(super) fn file_owned_params(&mut self, params: &[OwnedParam]) -> Vec<HirStmt> {
-        let mut entry = Vec::new();
+    pub(super) fn file_owned_params(&mut self, params: &[OwnedParam]) -> EntryBindings {
+        let mut entry = EntryBindings {
+            stmts: Vec::new(),
+            retargeted: Vec::new(),
+        };
         for p in params {
             if p.handed_on {
                 // Discarded deliberately: this runs before the walk, so no name
@@ -158,17 +192,89 @@ impl Walker<'_> {
             // no cleanup — the release would be owed by a name that emits
             // nothing.
             let init = self.build_expr(span, p.ty.clone(), HirExprKind::Param(p.id));
-            entry.push(HirStmt::new(
+            let mutability = if p.written {
+                entry.retargeted.push(RetargetedParam {
+                    param: p.id,
+                    binding: local,
+                    ty: p.ty.clone(),
+                });
+                Mutability::Mutable
+            } else {
+                Mutability::Const
+            };
+            entry.stmts.push(HirStmt::new(
                 HirStmtKind::VariableDecl(HirVariableDecl {
                     local,
                     name,
                     ty: p.ty.clone(),
                     init: Some(init),
-                    mutability: Mutability::Const,
+                    mutability,
                 }),
                 span,
             ));
         }
         entry
+    }
+
+    /// Hand the entry binding of each written parameter to the reclaim, so every
+    /// value a store supersedes is released at that store and the last one at
+    /// scope exit. Asked once the bindings are spliced into the body, where the
+    /// scan reads their initialisers.
+    pub(super) fn reclaim_retargeted_params(
+        &mut self,
+        f: &HirFunction,
+        moved_out: &HashSet<LocalId>,
+        value_dtors: &HashSet<TypeId>,
+        retargeted: &[RetargetedParam],
+    ) {
+        if retargeted.is_empty() {
+            return;
+        }
+        self.reclaim_locals
+            .extend(local_reclaim::eligible_retargeted_params(
+                f,
+                self.facts,
+                self.returns_owned_fresh,
+                moved_out,
+                value_dtors,
+                retargeted,
+            ));
+        self.rebound_locals
+            .extend(retargeted.iter().map(|r| r.binding.0));
+    }
+}
+
+/// Rewrite every read and store of a retargeted parameter in `body` into one of
+/// its entry binding. Run before the entry bindings are spliced in, so their
+/// own `Param` initialisers are the one reading of the slot left.
+pub(super) fn retarget_written_params(body: &mut HirBlock, retargeted: &[RetargetedParam]) {
+    if retargeted.is_empty() {
+        return;
+    }
+    let onto: HashMap<ParamId, LocalId> = retargeted.iter().map(|r| (r.param, r.binding)).collect();
+    Retarget { onto }.visit_block(body);
+}
+
+struct Retarget {
+    onto: HashMap<ParamId, LocalId>,
+}
+
+impl HirVisitMut for Retarget {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Param(p) = expr.kind {
+            if let Some(local) = self.onto.get(&p) {
+                expr.kind = HirExprKind::Local(*local);
+            }
+        }
+        visitor::walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
+        if let HirLValue::Param(p) = lvalue {
+            if let Some(local) = self.onto.get(p) {
+                *lvalue = HirLValue::Local(*local);
+            }
+        }
+        visitor::walk_hir_lvalue_mut(self, lvalue);
     }
 }

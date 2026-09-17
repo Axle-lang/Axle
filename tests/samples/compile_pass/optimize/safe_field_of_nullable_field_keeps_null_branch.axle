@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 3
+// `h?.leaf` where `leaf` is declared `Leaf | null` reads a slot that holds
+// null here. The `?.` result is `Leaf | null` whether the field was declared
+// `Leaf` or `Leaf | null`, so a load stamp that peeled that result would mark
+// the read never-null, and from `-O2` LLVM would fold `h?.leaf == null` to
+// false and return 7. The stamp reads the field's declaration.
+class Leaf {
+    pub(file) v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+class Holder {
+    pub(file) leaf : Leaf | null;
+    constructor() { self.leaf = null; }
+}
+
+fn pick(h : Holder | null) : i32 {
+    if (h?.leaf == null) { return 3; }
+    return 7;
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    return pick(h);
+}

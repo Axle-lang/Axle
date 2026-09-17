@@ -1,77 +1,128 @@
 //! Scratch fixtures the pass's unit tests are built from.
 //!
-//! A [`Walker`] borrows half a dozen tables, so a test cannot own one — it has
-//! to be handed one inside a closure that outlives them. That construction is
-//! here rather than inside whichever test module needed it first: two modules
-//! now build walkers, and two copies of a fixture that seeds a pass's state is
-//! two models of that state, which drift the way any duplicated fact does.
+//! A [`Walker`] borrows half a dozen tables, so a test cannot own one: the
+//! tables have to outlive it. [`Fixture`] owns them, and every test module in
+//! the pass builds its walker from one — a second copy of this construction is
+//! a second model of the pass's state, and it drifts the way any duplicated
+//! fact does.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirType, LocalId, NodeIdAllocator};
+use axle_hir::{
+    FunctionId, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType, LocalId, NodeIdAllocator, TypeId,
+};
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
+use super::borrow_alias;
+use super::closure_env::ClosureEnvDrop;
+use super::field_plan::FieldPlan;
+use super::field_store::FieldStoreRule;
 use super::returns_fresh::ReturnedStorage;
 use super::{ScopeSerial, Walker};
 use crate::error::SemanticError;
-use crate::hir_passes::drop_insertion::ClosureEnvDrop;
 use crate::hir_passes::LocalMinter;
 
-/// Build a bare walker over owned scratch state, hand it to `body`, and
-/// return whatever diagnostics it recorded. The walker borrows half a
-/// dozen tables, so they have to outlive it — which a closure gives and a
-/// returned walker could not.
+/// The program-level tables a bare [`Walker`] borrows, owned so a test can read
+/// what the walk wrote — its diagnostics, its unwind stamps — once the walker
+/// is gone.
+pub(super) struct Fixture {
+    pub(super) errors: Vec<SemanticError>,
+    pub(super) unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
+    /// The fields the walker is told are single-owner.
+    pub(super) field_plan: FieldPlan,
+    ids: NodeIdAllocator,
+    destructors: HashSet<TypeId>,
+    owning_enums: HashSet<TypeId>,
+    struct_values: HashSet<TypeId>,
+    facts: OwnershipFacts,
+    returns_owned_fresh: Vec<ReturnedStorage>,
+    returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+    handle_teardowns: HashMap<TypeId, FunctionId>,
+    native_fns: HashSet<u32>,
+    opaque_returns: HashSet<u32>,
+}
+
+impl Fixture {
+    /// Empty tables: no destructor, no callee facts, no eligible field.
+    pub(super) fn new() -> Self {
+        Fixture {
+            errors: Vec::new(),
+            unwind_stamps: HashMap::new(),
+            field_plan: FieldPlan::default(),
+            ids: NodeIdAllocator::new(0),
+            destructors: HashSet::new(),
+            owning_enums: HashSet::new(),
+            struct_values: HashSet::new(),
+            facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
+            returns_owned_fresh: Vec::new(),
+            returns_owned_closure: Vec::new(),
+            handle_teardowns: HashMap::new(),
+            native_fns: HashSet::new(),
+            opaque_returns: HashSet::new(),
+        }
+    }
+
+    /// A walker over these tables, with no scope open and no local typed.
+    pub(super) fn walker(&mut self) -> Walker<'_> {
+        Walker {
+            ids: &mut self.ids,
+            self_param: None,
+            adopted_params: HashSet::new(),
+            scopes: Vec::new(),
+            next_scope_serial: ScopeSerial(0),
+            local_tys: HashMap::new(),
+            errors: &mut self.errors,
+            fn_span: Span::new(0, 1),
+            loop_scope_depth: Vec::new(),
+            try_floors: Vec::new(),
+            handed_on: HashSet::new(),
+            decl_scope: HashMap::new(),
+            borrow_aliases: borrow_alias::BorrowAliases::default(),
+            field_aliases: HashMap::new(),
+            field_plan: &self.field_plan,
+            field_stores: FieldStoreRule::General {
+                inlined_containers: HashSet::new(),
+                initialized: HashSet::new(),
+            },
+            handle_teardowns: &self.handle_teardowns,
+            destructors: &self.destructors,
+            rebound_locals: HashSet::new(),
+            dtor_elided_containers: HashSet::new(),
+            owning_enums: &self.owning_enums,
+            struct_values: &self.struct_values,
+            sole_use_temps: Default::default(),
+            minter: LocalMinter::from_seed(0),
+            releases: ReleaseLedger::new(),
+            facts: &self.facts,
+            returns_owned_fresh: &self.returns_owned_fresh,
+            returns_owned_closure: &self.returns_owned_closure,
+            native_fns: &self.native_fns,
+            opaque_returns: &self.opaque_returns,
+            unwind_stamps: &mut self.unwind_stamps,
+            reclaim_locals: HashSet::new(),
+            reclaim_flow_sites: HashSet::new(),
+            sole_object_owners: HashSet::new(),
+        }
+    }
+}
+
+/// Hand `body` a bare walker and return the diagnostics it recorded.
 pub(super) fn with_walker(body: impl FnOnce(&mut Walker<'_>)) -> Vec<SemanticError> {
-    let mut ids = NodeIdAllocator::new(0);
-    let mut errors = Vec::new();
-    let destructors = HashSet::new();
-    let owning_enums = HashSet::new();
-    let struct_values = HashSet::new();
-    let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
-    let returns_owned_fresh: Vec<ReturnedStorage> = Vec::new();
-    let returns_owned_closure: Vec<Option<ClosureEnvDrop>> = Vec::new();
-    let mut unwind_stamps = HashMap::new();
-    let handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId> = HashMap::new();
-    let native_fns: HashSet<u32> = HashSet::new();
-    let opaque_returns: HashSet<u32> = HashSet::new();
-    let mut walker = Walker {
-        self_param: None,
-        next_scope_serial: ScopeSerial(0),
-        adopted_params: HashSet::new(),
-        ids: &mut ids,
-        scopes: Vec::new(),
-        local_tys: HashMap::new(),
-        errors: &mut errors,
-        fn_span: Span::new(0, 1),
-        loop_scope_depth: Vec::new(),
-        decl_scope: HashMap::new(),
-        handed_on: HashSet::new(),
-        field_aliases: HashMap::new(),
-        handle_teardowns: &handle_teardowns,
-        destructors: &destructors,
-        rebound_locals: HashSet::new(),
-        dtor_elided_containers: HashSet::new(),
-        minter: LocalMinter::from_seed(0),
-        releases: ReleaseLedger::new(),
-        owning_enums: &owning_enums,
-        struct_values: &struct_values,
-        sole_use_temps: Default::default(),
-        facts: &facts,
-        returns_owned_fresh: &returns_owned_fresh,
-        returns_owned_closure: &returns_owned_closure,
-        native_fns: &native_fns,
-        opaque_returns: &opaque_returns,
-        unwind_stamps: &mut unwind_stamps,
-        reclaim_locals: HashSet::new(),
-        reclaim_flow_sites: HashSet::new(),
-        sole_object_owners: HashSet::new(),
-    };
-    body(&mut walker);
-    drop(walker);
-    errors
+    with_field_plan(FieldPlan::default(), body)
+}
+
+/// [`with_walker`], over a program whose field eligibility is `field_plan`.
+pub(super) fn with_field_plan(
+    field_plan: FieldPlan,
+    body: impl FnOnce(&mut Walker<'_>),
+) -> Vec<SemanticError> {
+    let mut fx = Fixture::new();
+    fx.field_plan = field_plan;
+    body(&mut fx.walker());
+    fx.errors
 }
 
 /// A `Local` operand, the shape a `free(a)` carries.

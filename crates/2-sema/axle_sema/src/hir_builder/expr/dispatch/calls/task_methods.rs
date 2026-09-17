@@ -7,12 +7,14 @@
 //! in `expr/dispatch/concurrency.rs`.
 
 use axle_ast::Expression as AstExpression;
+use axle_common::lang::exception_name;
 use axle_diagnostics::Span;
 use axle_hir::{AwaitRuntime, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirType};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` for a `Task<T>` / `Future<T>`
 /// receiver.
@@ -67,6 +69,11 @@ pub(super) fn concurrency_method_call(
             let millis = converted
                 .pop()
                 .expect("timeout args: len checked == 1 above");
+            // No Axle signature declares the class this expiry raises, so
+            // nothing else puts it in the program — and `main` registers only
+            // what the program holds. Unregistered, the throw matches no
+            // `catch` at all and aborts.
+            stdlib_class::synthesize(ctx, exception_name::short(exception_name::TIMEOUT), span);
             ctx.make_expr(
                 span,
                 result_ty,

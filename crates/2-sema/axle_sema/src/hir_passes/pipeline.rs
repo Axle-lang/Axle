@@ -13,6 +13,7 @@ use axle_hir::HirProgram;
 use axle_sema_kernel::pass::PassTier;
 
 use super::transforms_schedule::XformInputs;
+use crate::hir_passes::const_fold::LetPropagation;
 use crate::hir_passes::transform::{MandatoryTransform, Transform};
 
 /// Per-pass on/off table. Defaults to "everything off"; the canonical presets
@@ -251,11 +252,12 @@ pub(crate) struct PipelineConfig {
     /// never asked (tests, LSP) — those fall back to the SIMD baseline,
     /// so a wider host never silently changes their emitted shapes.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
-    /// Whether `const_fold` propagates a provably-unwritten `let` like a
-    /// declared `const`. On for codegen — the two spellings mean the same thing
-    /// and should compile to the same facts — and off for the editor, where an
-    /// identifier replaced by its literal is one hover can no longer resolve.
-    pub const_propagate_let: bool,
+    /// How far `const_fold`'s local substitution reaches:
+    /// [`LetPropagation::Substitute`] for codegen — the two spellings mean the
+    /// same thing and should compile to the same facts — and
+    /// [`LetPropagation::ConstOnly`] for the editor, where an identifier
+    /// replaced by its literal is one hover that resolves to nothing.
+    pub lets: LetPropagation,
 }
 
 impl PipelineConfig {
@@ -266,7 +268,7 @@ impl PipelineConfig {
             transforms: TransformsToggle::for_optional(enabled),
             diagnostics: DiagnosticToggle::All,
             simd_capabilities: None,
-            const_propagate_let: true,
+            lets: LetPropagation::Substitute,
         }
     }
 
@@ -276,7 +278,7 @@ impl PipelineConfig {
             simd: self
                 .simd_capabilities
                 .unwrap_or_else(SimdCapabilities::baseline),
-            const_propagate_let: self.const_propagate_let,
+            lets: self.lets,
         }
     }
 
@@ -311,9 +313,9 @@ impl PipelineConfig {
         cfg.transforms.licm = false;
         // A `let` substituted for its literal is an identifier the span index no
         // longer holds, so hover / go-to-definition on it would return nothing.
-        // A declared `const` keeps folding — that is long-standing behaviour and
-        // the user asked for a constant by name.
-        cfg.const_propagate_let = false;
+        // A declared `const` keeps folding: the user asked for a constant by
+        // name, and the name is what they get back.
+        cfg.lets = LetPropagation::ConstOnly;
         // CSE rewrites user expressions into synthesised temporaries —
         // same span-index hazard as dce / peephole.
         cfg.transforms.cse = false;
@@ -459,12 +461,14 @@ mod tests {
     /// `array_idioms` runs in the pre-check half and `uninit_alloc` in the
     /// post-check half — the ordering the array-idioms dead-zero-fill
     /// peephole depends on (it inspects a buffer whose `uninit_ok` is
-    /// still `false` because `uninit_alloc` has not run yet). This pins
-    /// that both passes are enabled at -O0 together; their phase split is
-    /// enforced structurally by `run_pre_check` / `run_post_check`. A move
-    /// of either into the other half must be a deliberate edit, not silent.
+    /// still `false` because `uninit_alloc` has not run yet). Both are
+    /// optional, so the pairing only has to hold in the one preset that runs
+    /// either: this pins that [`TransformsToggle::all`] enables both. Their
+    /// phase split is enforced structurally by `run_pre_check` /
+    /// `run_post_check`. A move of either into the other half must be a
+    /// deliberate edit, not silent.
     #[test]
-    fn array_idioms_and_uninit_alloc_both_enabled_at_o0() {
+    fn test_array_idioms_and_uninit_alloc_are_enabled_by_the_same_preset() {
         let t = TransformsToggle::all();
         // `array_idioms` shares the `peephole` toggle (it is a sibling
         // canonicalisation pass in `run_pre_check`).

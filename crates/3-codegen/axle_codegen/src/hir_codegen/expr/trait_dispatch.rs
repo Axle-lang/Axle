@@ -36,6 +36,11 @@ use crate::labels;
 /// Lower a trait method call. `args[0]` is the receiver (the object
 /// whose `__type_id` selects the body); the remaining args are the
 /// user-visible arguments, already in contract order.
+///
+/// # Errors
+/// [`CodegenError`] when the dispatch table and the type checker disagree —
+/// no implementor for the trait, a missing or non-pointer receiver, or a case
+/// body whose LLVM signature returns void under a non-Unit `result_ty`.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     trait_id: TypeId,
@@ -44,7 +49,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     result_ty: &HirType,
     effect: &CallEffect,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index);
+    let rows = read::class::trait_dispatch_rows(cg, trait_id, method_index)?;
     if rows.is_empty() {
         // Sema accepts a trait call only when at least one concrete
         // class implements it; an empty dispatch table means the
@@ -95,8 +100,20 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
 
         let fn_val = cg.resolve_function(*fid)?;
         let site = cg.ir().call(fn_val, &lowered, labels::LL_CALL)?;
-        if let (Some(slot), Some(v)) = (slot, downcast::call_site_basic(site)) {
-            cg.ir().store_at(slot, v)?;
+        match (slot, downcast::call_site_basic(site)) {
+            (Some(slot), Some(v)) => {
+                cg.ir().store_at(slot, v)?;
+            }
+            // A Unit result funnels through no slot: the merge returns the
+            // placeholder and reads nothing back.
+            (None, _) => {}
+            // The slot exists because `result_ty` is non-Unit, yet this case's
+            // body lowers to a void LLVM function. Storing nothing would leave
+            // the merge reading an uninitialised alloca — `undef`, silently, on
+            // whichever receiver class selects this case. The direct-call path
+            // refuses the same shape (`calls::lower_llvm_call`); so does this
+            // one, rather than letting the drift reach the binary.
+            (Some(_), None) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
         }
     }
     switch.close(&cg.ir(), default_bb)?;

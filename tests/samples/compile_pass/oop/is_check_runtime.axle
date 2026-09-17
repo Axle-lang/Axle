@@ -2,8 +2,8 @@
 // Runtime `is` check — `dog is Animal` reads the trailing
 // `__type_id` slot (appended to every class struct by
 // `decl_types::declare_all`) and compares against the static
-// descendant set `{ Animal, Dog }` collected by
-// `rtti::collect_descendants`. Allocation stamps the slot via
+// descendant set `{ Animal, Dog }` sema stamped on the class
+// (`ClassFacts::descendants`). Allocation stamps the slot via
 // `allocation::stamp_type_id` immediately after the constructor.
 //
 // Hierarchy: Dog : Animal. So:

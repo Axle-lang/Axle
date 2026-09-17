@@ -126,6 +126,7 @@ pub(crate) fn build_stdlib_metadata(
                     generic_body,
                     generic_body_refs,
                     returns_borrowed_field: returns_receiver_field(f),
+                    returns_fresh_alloc: *f.returns_fresh_alloc,
                 }
             })
             .collect();

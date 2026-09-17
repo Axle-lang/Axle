@@ -87,10 +87,14 @@ via the `HirType::is_nonnull_pointer` predicate shared with
 `param_abi_attrs`:
 
 - **Field loads** — `load_attrs.nonnull` on every `HirFieldExpr`
-  (`Field` and `SafeField`). For `SafeField` (`obj?.field` →
-  `expr.ty == Nullable(inner)`), the analysis peels the Nullable wrapper
-  before testing, so the inner load — emitted inside the
-  receiver-non-null branch — gets the correct `!nonnull`.
+  (`Field` and `SafeField`). For `SafeField` (`obj?.field`) the load
+  codegen emits inside the receiver-non-null branch materialises the
+  field's **declared** type, and that is the type tested — never
+  `expr.ty` peeled. `x?.f` is `T | null` whether `f` was declared `T` or
+  already `T | null`, so peeling the result would stamp `!nonnull` on a
+  load that reads a null slot: LLVM then proves the path undefined and
+  deletes it. The declaration is read by `(origin, index)` on the type's own
+  field list, the same lookup codegen's `read::class::field_type` makes.
 - **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
   read carries no access-node payload, so the fact lives on the binding;
   codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`

@@ -39,6 +39,7 @@ use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, is_fresh_owned_al
 use axle_hir_facts::place::alias::peel_transparent;
 use axle_sema_kernel::ownership::Origin;
 
+use super::collectors::peel_to_backed;
 use super::Walker;
 
 /// How this body came to hold the storage a binding reaches.
@@ -78,7 +79,37 @@ impl Walker<'_> {
         if self.adopted_params.contains(&local) {
             return Some(Acquisition::Transferred);
         }
-        let init = init?;
+        self.acquisition_of_value(init?)
+    }
+
+    /// `true` when this frame is the sole owner of what `value` names — the
+    /// stamp [`axle_hir::HirThrowStmt::value_owned`] carries.
+    ///
+    /// A name answers through the ledger, and needs **both** halves: the frame
+    /// must hold the release, and must have [`Origin::Acquired`] it. Holding
+    /// alone is not ownership — `let b = h.exc;` is filed against the field's
+    /// backing so the reclaim can reach it, and the container's destructor
+    /// releases the same object, so a throw that gave it away would free it
+    /// twice. A borrowed parameter and a `catch` binding hold no release at
+    /// all.
+    ///
+    /// A value with no name answers through its own provenance: an allocation
+    /// made here, or a call proven to hand storage over.
+    pub(super) fn thrown_value_is_owned_here(&self, value: &HirExpr) -> bool {
+        match peel_to_backed(value, self.self_param) {
+            Some(name) => {
+                self.releases.holds_release(&name)
+                    && self.releases.origin(&name) == Some(Origin::Acquired)
+            }
+            None => matches!(
+                self.acquisition_of_value(value),
+                Some(Acquisition::Allocated | Acquisition::FreshCall)
+            ),
+        }
+    }
+
+    /// [`Self::acquisition_of`] asked of a value with no name to it.
+    fn acquisition_of_value(&self, init: &HirExpr) -> Option<Acquisition> {
         let leaf = peel_transparent(init);
         if is_fresh_owned_alloc(leaf) {
             return Some(Acquisition::Allocated);
@@ -98,7 +129,7 @@ impl Walker<'_> {
         // so a name from an enclosing scope cannot be claimed through a tail
         // that merely mentions it.
         if let Some(inner) = Self::block_tail_binding_init(init) {
-            return self.acquisition_of(local, Some(inner));
+            return self.acquisition_of_value(inner);
         }
         match &leaf.kind {
             // A stack or arena `new` is an allocation this frame made; the
@@ -192,11 +223,16 @@ impl Walker<'_> {
     /// cannot hand back a borrowed handle; an Axle-bodied stdlib method that
     /// returns one of its receiver's fields is what `stdlib_opaque_returns`
     /// names, and is excluded.
+    ///
+    /// Asked of the **call's** type, which is where a class return carries its
+    /// `own` wrapper: `srv.accept() : Socket` reaches here as `own Socket`
+    /// while the local binding it is declared `Socket`, so the question is
+    /// which class a single holder owns and not how the type is spelled.
     fn native_mints_handle(&self, target: &axle_hir::HirCallTarget, ty: &HirType) -> bool {
-        let HirType::User(id) = ty else {
+        let Some(id) = ty.sole_owned_class_id() else {
             return false;
         };
-        if !self.handle_teardowns.contains_key(id) {
+        if !self.handle_teardowns.contains_key(&id) {
             return false;
         }
         self.facts.resolve(target).is_some_and(|fid| {

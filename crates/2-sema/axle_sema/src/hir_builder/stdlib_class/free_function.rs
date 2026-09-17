@@ -126,6 +126,7 @@ fn push_native_fn(
         // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
         // the name under the consuming module's stem.
         hf.link_name = Some(ffi_symbol);
+        hf.returns_fresh_alloc = export.returns_fresh_alloc_stamp();
         ctx.program.push_function(hf)
     })
 }

@@ -95,7 +95,7 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
     // re-arming an already-in-flight exception).
     let (ptr_val, class_val) = take_exception_into_ssa(cg)?;
     match cg.state.scopes.try_catch_stack.last().copied() {
-        Some(scope) => route_into_try_scope(cg, scope, ptr_val, class_val)?,
+        Some(scope) => route_into_try_scope(cg, scope, unwind_cleanups, ptr_val, class_val)?,
         None => propagate_out_of_frame(cg, unwind_cleanups, ptr_val, class_val)?,
     }
 
@@ -119,9 +119,14 @@ fn weight_unwind_edge(
 
 /// Hand the exception to the enclosing `try`'s dispatch chain — the same shape
 /// a direct in-scope `throw` takes through `TryScope::store_and_branch`.
+///
+/// `unwind_cleanups` are the owned locals the `try` body declared and still
+/// holds at this site. Sema bounded them at the body's first scope, so the
+/// catch keeps everything declared before the `try`.
 fn route_into_try_scope<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     scope: TryScope<'ctx>,
+    unwind_cleanups: &[HirStmt],
     ptr_val: Pointer<'ctx>,
     class_val: Int<'ctx>,
 ) -> Result<(), CodegenError> {
@@ -130,6 +135,10 @@ fn route_into_try_scope<'ctx>(
     // popped. A call in the try body is a no-op here: that finally runs
     // through the dispatch / rethrow blocks instead.
     cg.emit_finallies_above_depth(scope.finally_depth)?;
+    if cg.current_block_is_terminated() {
+        return Ok(());
+    }
+    emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
     if cg.current_block_is_terminated() {
         return Ok(());
     }

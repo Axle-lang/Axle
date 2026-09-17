@@ -305,6 +305,44 @@ the normal-path decs for those same locals are never also reached, and
 the set it re-emits is disjoint from the synchronized / FFI-string /
 arena cleanups handled separately on the same edge.
 
+### When the `try` is in the same frame
+
+An exception caught by a `try` of the **same** function does not leave the
+frame, and the catch still reads every binding declared before the `try`. So
+what an exception releases is bounded, not the whole frame: the walker records
+`scopes.len()` at the entry of each `try` body (`Walker::try_floors`), and both
+the snapshot a throwing site is stamped with and the releases a `throw`
+statement emits (`emit_throw_exit_decs`) start at the innermost floor
+(`unwind_floor`). The catches and the `finally` are not inside the `try` they
+belong to, and see the enclosing floor.
+
+Codegen replays the stamped list on whichever edge it takes. With no enclosing
+`try` it is `propagate_out_of_frame`, and the floor is 0, so the list is the
+whole frame as above. Under a `try` it is `route_into_try_scope`, which runs
+the abandoned `finally`s, then the stamped releases, then the synchronized
+unlocks, then branches to the dispatch — and the list holds only what the `try`
+body declared.
+
+A site is decided by its **first** reading, and an empty list is a decision.
+The `catch` expression is why: `let v = f() catch _ { … };` lowers to a
+value-position block holding the `try`, which `rewrite_value_blocks` rewrites
+before the declaration around it. The call is read once under the `try`'s
+floor, where nothing is live above it, and again as part of the initialiser at
+the frame's floor. Were the second reading allowed to fill the first, the edge
+into the `catch` would release `outer` and the scope exit would release it
+again. `drop_insertion::run` drops the empty entries before the map reaches the
+program, so codegen never reads one.
+
+Each direction of the bound has a sample: a `throw` must leave the locals
+declared before the `try` to the catch
+(`control_flow/throw_caught_in_same_frame_keeps_outer_local.axle`), a call
+throwing into the `try` must release what the body declared
+(`control_flow/call_throws_into_same_frame_try_frees_try_local.axle`), and a
+`catch` expression must leave the frame's locals alone
+(`control_flow/catch_expression_keeps_outer_local.axle`). An exception no catch
+of the frame matches is re-raised past the frame with the locals below the
+floor still held: a leak on that path, never a second release.
+
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs one more step: `drop_insertion` stamped it
 against the pre-lowering body (raw `Local` / `Param` reads, keyed by the

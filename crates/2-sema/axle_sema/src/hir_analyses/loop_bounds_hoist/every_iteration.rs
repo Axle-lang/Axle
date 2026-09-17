@@ -475,6 +475,7 @@ mod tests {
                 HirStmtKind::Throw(axle_hir::HirThrowStmt {
                     value: expr(HirType::I32, HirExprKind::IntLiteral(0)),
                     thrown_class: None,
+                    value_owned: false,
                 }),
                 Span::dummy(),
             ),

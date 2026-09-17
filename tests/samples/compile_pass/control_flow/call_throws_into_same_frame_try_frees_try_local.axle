@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 3
+// A call that throws into a `try` of the same function releases the owned
+// locals the `try` body declared. `b` never reaches the end of its block, so
+// its scope-exit release never runs; the edge from the call into the catch is
+// the only place left to release it.
+fn boom() : i32 ! RuntimeException {
+    throw RuntimeException("x");
+}
+
+fn main() : i32 {
+    try {
+        let b : i64[] = malloc<i64>(4);
+        b[0] = 1;
+        let r : i32 = boom();
+        b[1] = r as i64;
+    } catch e : RuntimeException {
+        return 3;
+    }
+    return 0;
+}

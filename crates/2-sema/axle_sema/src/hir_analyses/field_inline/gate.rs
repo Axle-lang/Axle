@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
+use axle_hir::{HirProgram, HirType, HirTypeDef, RttiLayout, TypeId};
 
 use axle_sema_kernel::dataflow;
 
@@ -114,7 +114,7 @@ fn child_admits(
     frames: &HashSet<TypeId>,
     hierarchical: &HashSet<TypeId>,
 ) -> bool {
-    program.tagless_classes.contains(&id)
+    tag_is_never_read(program, id)
         && !program.class_is_throwable(id)
         && !program.stdlib_classes.contains(&id)
         && !program.stdlib_handle_classes.contains(&id)
@@ -125,14 +125,36 @@ fn child_admits(
         && !program.layout_repr.contains_key(&id)
         && !frames.contains(&id)
         // A class in a hierarchy shares its fields with another layout — see
-        // `hierarchical_classes`. `tagless_classes` is not the same question:
-        // it says the RTTI tag is never *read*, which a base whose subclass is
-        // only ever used concretely can satisfy while still having one.
+        // `hierarchical_classes`. The monomorphism clause above is not the same
+        // question: it says the RTTI tag is never *read*, which a base whose
+        // subclass is only ever used concretely can satisfy while still having
+        // one.
         && !hierarchical.contains(&id)
         // A destructor makes an overwrite a skipped teardown. Without one the
         // child holds nothing to release, so constructing over it is a field
         // overwrite and nothing else.
         && !with_destructor.contains(&id)
+}
+
+/// Whether nothing in the program can read `id`'s runtime tag — the
+/// monomorphism half of [`child_admits`].
+///
+/// Read off [`RttiLayout`], stamped on the class definition by
+/// `hir_analyses::rtti_layout`, which is the reading codegen's layout takes as
+/// well — one fact, one spelling, because two readings of a class's layout are
+/// one refactor away from disagreeing silently, both answers being plausible.
+///
+/// A type carrying no class facts, or a slot still reserved, answers `false`:
+/// the conservative direction here declines an inlining rather than granting
+/// one against a layout nobody has decided yet.
+fn tag_is_never_read(program: &HirProgram, id: TypeId) -> bool {
+    matches!(
+        program
+            .resolved_def(id)
+            .and_then(|def| def.class_facts())
+            .map(|facts| facts.rtti),
+        Some(RttiLayout::Tagless)
+    )
 }
 
 /// The class behind an owned class-typed field, or `None` for anything else —

@@ -829,6 +829,7 @@ mod tests {
             HirStmtKind::Throw(axle_hir::HirThrowStmt {
                 value: int(0),
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         );

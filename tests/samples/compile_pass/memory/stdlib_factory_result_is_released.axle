@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// An object a stdlib factory hands back is released by the caller that binds
+// it. `Json::parse` returns a `Json` it allocated; the stdlib build proves that
+// from its body and stamps it, and every program sees the method as a body-less
+// declaration carrying that stamp. Started unproven, the declaration would leave
+// `j` with no release.
+use std::text::json::Json;
+
+fn main() : i32 {
+    try {
+        let j : Json = Json::parse("{\"a\": 1}");
+        if (!j.has("a")) {
+            return 1;
+        }
+        return 0;
+    } catch e : ParseException {
+        return 3;
+    }
+}

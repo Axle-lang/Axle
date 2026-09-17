@@ -34,11 +34,10 @@ use crate::{marshal, string_cache};
 /// [`throw_native_str`] (name arrives as an already-owned `&str`).
 fn resolve_class_id(class_name: &str) -> u32 {
     registry::id_for_name(class_name).unwrap_or_else(|| {
-        let short = class_name.rsplit_once("::").map_or(class_name, |(_, s)| s);
         diag_eprint(format_args!(
             "axle: native throw of unregistered exception class `{}` — \
              ensure axle_register_exception_class was called for it",
-            short
+            exception_name::short(class_name)
         ));
         NO_CLASS_ID
     })

@@ -91,7 +91,7 @@ pub(in crate::hir_codegen) fn lower_throw<'ctx, 'hir>(
     // this — user-defined exception classes are defined in the
     // user's own program and use the same id on both sides.
     if let Some(name) = stdlib_exception_name(cg, &value.ty) {
-        return emit_native_throw_and_unwind(cg, &name, ptr);
+        return emit_native_throw_and_unwind(cg, &name, ptr, throw.value_owned);
     }
     emit_runtime_throw(cg, ptr, class_id)
 }
@@ -127,10 +127,17 @@ fn stdlib_exception_name<'ctx, 'hir>(
 /// `message` field (offset 0, mirroring `ExceptionPayload { message,
 /// type_id }`) so the catch handler's `e.message` reads back the real
 /// text instead of an empty string.
+///
+/// The one throw lowering that hands no pointer on — the `catch` downstream
+/// binds the runtime's own per-thread placeholder — so this is the last place
+/// the instance can be released, which `value_owned` says the frame may do.
+/// Through `axle_exception_free` rather than a bare free: a re-thrown binding
+/// *is* that placeholder, which the runtime door skips and `free` would corrupt.
 fn emit_native_throw_and_unwind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     class_name: &str,
     value: Pointer<'ctx>,
+    value_owned: bool,
 ) -> Result<(), CodegenError> {
     let name_ptr = intern_cstring(cg, class_name, labels::LL_CSTR)?;
     let ptr_ty = cg.pointer_type();
@@ -139,6 +146,11 @@ fn emit_native_throw_and_unwind<'ctx, 'hir>(
         .arg(name_ptr)
         .arg(message)
         .build(labels::LL_THROW_CALL)?;
+    if value_owned {
+        RuntimeCall::new(cg, symbol::EXCEPTION_FREE)
+            .arg(value)
+            .build(labels::LL_EXCEPTION_FREE_CALL)?;
+    }
     emit_unwind_terminator(cg)
 }
 

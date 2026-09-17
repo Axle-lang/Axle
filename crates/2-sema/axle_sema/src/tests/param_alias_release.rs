@@ -11,38 +11,22 @@
 //! shape that was wrong at some point: a re-bind that double-freed, a parameter
 //! nobody released, a hand-off that released twice.
 
-use axle_hir::visitor::{walk_hir_block, HirVisit};
-use axle_hir::{visitor, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{HirProgram, HirStmtKind};
 
-use super::analyze_code;
+use super::{analyze_code, count_stmts};
 
 /// How many storage releases the named function's body carries — every shape
 /// the ledger emits, so an object and a buffer are counted by one reading.
 fn releases(program: &HirProgram, function: &str) -> usize {
-    #[derive(Default)]
-    struct Count(usize);
-    impl HirVisit for Count {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::FreeArray { .. }
-                    | HirStmtKind::DropArray { .. }
-                    | HirStmtKind::DropOwnedObject { .. }
-                    | HirStmtKind::StackDtor { .. }
-            ) {
-                self.0 += 1;
-            }
-            visitor::walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = program
-        .functions
-        .iter()
-        .find(|f| f.name == function)
-        .unwrap_or_else(|| panic!("no function named {function}"));
-    let mut c = Count::default();
-    walk_hir_block(&mut c, &f.body);
-    c.0
+    count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::StackDtor { .. }
+        )
+    })
 }
 
 const REBIND: &str = "fn borrowed(xs : i64[]) : i64 { let b = xs; return b[0]; }\n\
@@ -91,27 +75,12 @@ fn test_drop_insertion_owned_array_parameter_is_released_exactly_once() {
 /// [`releases`] because a container's teardown is a release too, and the
 /// question "who frees this buffer" is not answered by counting both.
 fn buffer_releases(program: &HirProgram, function: &str) -> usize {
-    #[derive(Default)]
-    struct Count(usize);
-    impl HirVisit for Count {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if matches!(
-                stmt.kind,
-                HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
-            ) {
-                self.0 += 1;
-            }
-            visitor::walk_hir_stmt(self, stmt);
-        }
-    }
-    let f = program
-        .functions
-        .iter()
-        .find(|f| f.name == function)
-        .unwrap_or_else(|| panic!("no function named {function}"));
-    let mut c = Count::default();
-    walk_hir_block(&mut c, &f.body);
-    c.0
+    count_stmts(program, function, |kind| {
+        matches!(
+            kind,
+            HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+        )
+    })
 }
 
 /// The `own` table. Every row is `(function, expected releases)`, and the
@@ -205,6 +174,30 @@ fn test_drop_insertion_own_parameter_parked_in_a_container_is_freed_by_it() {
         releases(&program, "arr_parked"),
         1,
         "and that teardown is the one release this body carries"
+    );
+}
+
+/// **An `own` parameter the body re-binds releases every value it holds.**
+///
+/// The caller's buffer, the buffer each store supersedes, and the one it holds
+/// at the return: three buffers, three releases. The slot being a parameter's
+/// is what hid the stores from the reclaim, which only ever looked at locals —
+/// two of the three leaked.
+#[test]
+fn test_drop_insertion_own_parameter_written_by_the_body_releases_each_value() {
+    let program = analyze_code(
+        "fn churn(own xs : i64[]) : i64 {\n\
+             xs = malloc<i64>(4);\n\
+             xs[0] = 2;\n\
+             xs = malloc<i64>(4);\n\
+             return xs[0];\n\
+         }\n",
+    )
+    .expect("the fixture compiles");
+    assert_eq!(
+        buffer_releases(&program, "churn"),
+        3,
+        "two superseded values, reclaimed at their stores, and the final one at the exit"
     );
 }
 

@@ -234,6 +234,7 @@ mod tests {
                     generic_body: None,
                     generic_body_refs: None,
                     returns_borrowed_field: false,
+                    returns_fresh_alloc: false,
                 }],
                 classes: vec![],
                 traits: vec![HirTraitExport {
@@ -349,6 +350,7 @@ mod tests {
                     generic_body: None,
                     generic_body_refs: None,
                     returns_borrowed_field: false,
+                    returns_fresh_alloc: false,
                 }],
                 classes: vec![],
                 traits: vec![],
@@ -621,6 +623,7 @@ mod tests {
                     generic_body: None,
                     generic_body_refs: None,
                     returns_borrowed_field: false,
+                    returns_fresh_alloc: false,
                 }],
                 ..Default::default()
             },

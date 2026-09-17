@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 31
+// A throw of a stdlib exception class leaves the frame through
+// `axle_native_throw(name, message)`, which carries the message and no
+// pointer: the instance has no owner after it, so the throw site releases what
+// this frame owned. Five shapes, one verdict each — the object built at the
+// throw, a call proven to hand one over, and a local holding one are this
+// frame's; a borrowed parameter is the caller's, and a local bound to a field
+// is the container's, which its destructor releases.
+class Holder {
+    pub(file) exc : RuntimeException;
+    constructor() { self.exc = new RuntimeException("h"); }
+}
+
+fn make() : RuntimeException {
+    return new RuntimeException("m");
+}
+
+fn constructed() : i64 ! RuntimeException {
+    throw RuntimeException("c");
+}
+
+fn handed_over() : i64 ! RuntimeException {
+    throw make();
+}
+
+fn bound() : i64 ! RuntimeException {
+    let e = make();
+    throw e;
+}
+
+fn borrowed(e : RuntimeException) : i64 ! RuntimeException {
+    throw e;
+}
+
+fn from_field(h : Holder) : i64 ! RuntimeException {
+    let b = h.exc;
+    throw b;
+}
+
+fn main() : i32 {
+    let seen : i64 = 0;
+    try { seen = seen + constructed(); } catch e : RuntimeException { seen = seen + 1; }
+    try { seen = seen + handed_over(); } catch e : RuntimeException { seen = seen + 2; }
+    try { seen = seen + bound(); } catch e : RuntimeException { seen = seen + 4; }
+    let held = make();
+    try { seen = seen + borrowed(held); } catch e : RuntimeException { seen = seen + 8; }
+    let holder = new Holder();
+    try { seen = seen + from_field(holder); } catch e : RuntimeException { seen = seen + 16; }
+    return seen as i32;
+}

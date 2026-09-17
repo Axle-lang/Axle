@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::{PassId, Reason, Stamped};
+
 /// Serialize a `HashMap` in **canonical key-sorted order** so the bincode
 /// wire bytes are a pure function of the map's *contents*, not of the
 /// per-instance seed a `std::collections::HashMap` draws from `RandomState`.
@@ -51,7 +53,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 40;
+pub const CURRENT_SCHEMA_VERSION: u32 = 42;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -502,6 +504,31 @@ pub struct HirFunctionExport {
     /// not set it changes nothing.
     #[serde(default)]
     pub returns_borrowed_field: bool,
+    /// `true` when the build that compiled the body stamped
+    /// [`crate::HirFunction::returns_fresh_alloc`]: every return path hands back
+    /// an object allocated on that path, so the caller that binds it owns it.
+    ///
+    /// The consumer receives the method bodiless, so without this bit it cannot
+    /// prove the result fresh and registers no release for what `Json::parse`
+    /// builds. Which way the default runs: `false` leaks, it never frees twice.
+    #[serde(default)]
+    pub returns_fresh_alloc: bool,
+}
+
+impl HirFunctionExport {
+    /// [`Self::returns_fresh_alloc`] as the stamp it was on the body, for the
+    /// bodiless declaration a consumer synthesises from this export.
+    pub fn returns_fresh_alloc_stamp(&self) -> Stamped<bool> {
+        if self.returns_fresh_alloc {
+            Stamped::new(
+                true,
+                PassId::DropInsertion,
+                Reason::EveryReturnPathFreshAlloc,
+            )
+        } else {
+            Stamped::conservative(false)
+        }
+    }
 }
 
 /// Name table for the ids reachable from a [`HirFunctionExport::generic_body`].

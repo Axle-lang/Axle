@@ -251,6 +251,7 @@ mod tests {
             HirStmtKind::Throw(HirThrowStmt {
                 value: dummy_expr(),
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         )

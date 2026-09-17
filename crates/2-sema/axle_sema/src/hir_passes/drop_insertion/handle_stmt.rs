@@ -7,11 +7,9 @@
 //! recurse into their bodies. Split into its own file because the
 //! per-binding ownership reasoning is the densest part of the walker.
 
-use axle_hir::visitor::{self, walk_stmt_rewrite};
-use axle_hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, LocalId};
+use axle_hir::visitor::{self, walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
 
-use super::collectors::lvalue_field_key;
-use super::release::{Backed, ReleasePlan};
 use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
 
@@ -26,6 +24,22 @@ impl Walker<'_> {
             None => self
                 .errors
                 .push(SemanticError::drop_insertion_scope_imbalance(self.fn_span)),
+        }
+    }
+
+    /// Rewrite a `try` with its body's floor recorded, so an exception raised
+    /// inside the body releases only what the body declared: the catch still
+    /// reads everything declared before the `try`. The catches and the finally
+    /// are not inside the try they belong to, and see the enclosing floor.
+    fn rewrite_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
+        self.try_floors.push(self.scopes.len());
+        self.rewrite_block(&mut tc.try_block);
+        self.try_floors.pop();
+        for catch in &mut tc.catches {
+            self.rewrite_block(&mut catch.body);
+        }
+        if let Some(finally_block) = tc.finally_block.as_mut() {
+            self.rewrite_block(finally_block);
         }
     }
 
@@ -91,64 +105,12 @@ impl Walker<'_> {
         }
     }
 
-    /// Hand an abandoned field buffer to the alias that still reaches it.
-    ///
-    /// `self.f = <new>` makes the field name reach fresh storage, and the
-    /// container's destructor will release *that*. The buffer the field held
-    /// is abandoned — nothing releases it — unless a local captured it
-    /// (`let oldBuf = self.f`, recorded in `field_aliases`). So the container's
-    /// filing on the old backing is withdrawn while the field name still
-    /// resolves to it, the field is rebound to its new storage, and the
-    /// abandoned backing is offered to each alias in turn.
-    ///
-    /// Offered, not given: only the first alias's claim is granted. Two locals
-    /// reading the same field before the store (`let a = self.f; let b = self.f;`)
-    /// reach one buffer, and a per-alias promotion list would free it twice.
-    ///
-    /// Complementary to `field_reclaim`, which reclaims the old value directly
-    /// only when it is NOT aliased — so the old buffer is freed by exactly one
-    /// of the two, never both.
-    fn promote_field_aliases(&mut self, e: &HirExpr) {
-        let HirExprKind::Assign(a) = &e.kind else {
-            return;
-        };
-        let Some(key) = lvalue_field_key(&a.target) else {
-            return;
-        };
-        let field = Backed::Field(key.0, key.1);
-        let readers = self.field_aliases.remove(&key).unwrap_or_default();
-        self.releases.withdraw(&field);
-        self.releases.rebind(field);
-        for reader in readers.locals {
-            // The release belongs to the reader's **own** block, not to the one
-            // this store sits in. Offering it to a reader whose block has
-            // already closed would emit the free here — for a binding the
-            // source no longer names, and on the path where that block never
-            // ran, over a slot nothing ever wrote. A closed block declines, and
-            // the abandoned buffer leaks instead, which is the side to be wrong
-            // on.
-            if !self.scope_is_open(reader.scope) {
-                continue;
-            }
-            // An alias that escapes (moved `own` into a callee, returned) is
-            // withheld, and its claim comes back refused — its new owner frees
-            // the buffer.
-            if self
-                .releases
-                .claim(Backed::Local(reader.local), ReleasePlan::ByType)
-                .is_granted()
-            {
-                self.register_cleanup_in(reader.local, reader.scope);
-            }
-        }
-    }
-
     pub(super) fn handle_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         let span = stmt.span;
         match stmt.kind {
             HirStmtKind::VariableDecl(decl) => self.handle_variable_decl(decl, span, out),
             HirStmtKind::Return(expr) => self.handle_return(expr, span, out),
-            HirStmtKind::Throw(throw) => {
+            HirStmtKind::Throw(mut throw) => {
                 // Deliberately more conservative than `handle_return`: the
                 // skip-set is EVERY local the thrown value reads, with no
                 // scratch-freeable hoist (`reads_freeable_owning_binding`).
@@ -160,8 +122,11 @@ impl Walker<'_> {
                 // proven non-aliasing here; keeping the reads alive is the
                 // memory-safe default.
                 self.stamp_throwing_calls(&throw.value, span);
+                // Before the releases below: they are what hands the value on,
+                // and the question is who owned it up to here.
+                throw.value_owned = self.thrown_value_is_owned_here(&throw.value);
                 let referenced = collect_locals(&throw.value);
-                self.emit_exit_decs(out, &referenced, span);
+                self.emit_throw_exit_decs(out, &referenced, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::While(mut s) => {
@@ -238,7 +203,11 @@ impl Walker<'_> {
                 self.emit_loop_exit_decs(out, span);
                 out.push(HirStmt::new(HirStmtKind::Continue, span));
             }
-            // If / Block / TryCatch / Synchronized recurse into their
+            HirStmtKind::TryCatch(mut tc) => {
+                self.rewrite_try_catch(&mut tc);
+                out.push(HirStmt::new(HirStmtKind::TryCatch(tc), span));
+            }
+            // If / Block / Synchronized recurse into their
             // sub-blocks (via the scope-managing `rewrite_block`);
             // TryResources / leaves re-emit verbatim through the
             // exhaustive default walk (`walk_stmt_rewrite`).
@@ -267,7 +236,6 @@ impl Walker<'_> {
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::TryCatch(_)
             | HirStmtKind::TryResources(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::SuperCall(_)
@@ -288,7 +256,7 @@ impl Walker<'_> {
                         self.stamp_throwing_calls(e, span);
                         self.defuse_realiased_assigns(e);
                         self.reclaim_reassigned_local(e, span, out);
-                        self.promote_field_aliases(e);
+                        self.handle_field_store(e, out);
                     }
                     // An `if (g()) { … }` condition runs with the
                     // current owned locals live; the branches are

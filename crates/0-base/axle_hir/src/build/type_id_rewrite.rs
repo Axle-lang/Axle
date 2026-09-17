@@ -798,6 +798,7 @@ mod tests {
             HirStmtKind::Throw(crate::HirThrowStmt {
                 value: dummy_expr(HirType::User(tid(3))),
                 thrown_class: Some(tid(3)),
+                value_owned: false,
             }),
             Span::dummy(),
         );
@@ -817,6 +818,7 @@ mod tests {
             HirStmtKind::Throw(crate::HirThrowStmt {
                 value: dummy_expr(HirType::I32),
                 thrown_class: None,
+                value_owned: false,
             }),
             Span::dummy(),
         );
