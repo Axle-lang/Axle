@@ -11,6 +11,7 @@
 //! for. These stay public for the shapes no engine covers.
 
 use inkwell::basic_block::BasicBlock;
+use inkwell::builder::Builder;
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 use super::block::Block;
@@ -19,7 +20,7 @@ use super::error::{
     TERMINATED_BR, TERMINATED_COND_BR, TERMINATED_UNREACHABLE,
 };
 use super::sealed::Wraps;
-use super::{Cond, FnBuilder, Function, Instruction, Repr, Value};
+use super::{Cond, FnBuilder, Function, Insertion, Instruction, Repr, Value};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Append a fresh basic block named `label` to the current function
@@ -69,6 +70,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Position the builder at the end of `bb`.
     pub fn position(&self, bb: Block<'ctx>) {
         self.builder.position_at_end(bb.llvm());
+        self.note_insertion(Insertion::AtEnd);
     }
 
     /// Emit an unconditional branch to `dst`. Returns the branch
@@ -80,8 +82,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn br(&self, dst: Block<'ctx>) -> IrResult<Instruction<'ctx>> {
-        self.require_open_block(TERMINATED_BR)?;
-        self.emit(|b| b.build_unconditional_branch(dst.llvm()))
+        self.emit_named(TERMINATED_BR, |b| b.build_unconditional_branch(dst.llvm()))
     }
 
     /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
@@ -96,8 +97,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         then_bb: Block<'ctx>,
         else_bb: Block<'ctx>,
     ) -> IrResult<Instruction<'ctx>> {
-        self.require_open_block(TERMINATED_COND_BR)?;
-        self.emit(|b| {
+        self.emit_named(TERMINATED_COND_BR, |b| {
             b.build_conditional_branch(cond.as_int().llvm(), then_bb.llvm(), else_bb.llvm())
         })
     }
@@ -108,8 +108,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn unreachable(&self) -> IrResult<()> {
-        self.require_open_block(TERMINATED_UNREACHABLE)?;
-        self.builder.build_unreachable()?;
+        let _: Instruction<'ctx> =
+            self.emit_named(TERMINATED_UNREACHABLE, Builder::build_unreachable)?;
         Ok(())
     }
 

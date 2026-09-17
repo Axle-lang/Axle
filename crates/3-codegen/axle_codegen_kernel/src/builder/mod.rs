@@ -19,11 +19,18 @@
 //!
 //! Everything the carrier answers with is in the kernel's own vocabulary —
 //! [`Value`], [`Int`], [`Repr`] and their siblings — and the crossing to LLVM
-//! is [`sealed::Wraps`]: `wrap` in, `llvm` out, both crate-private. Every door
-//! below is [`FnBuilder::emit`] or [`FnBuilder::emit_at`] over one LLVM call,
-//! so the crossing is written once rather than at each of them. A type that
-//! claims more than a kind — [`Cond`], [`Addr`] — carries a public `assume`
-//! beside it, which asks a different question and says so.
+//! is [`sealed::Wraps`]: `wrap` in, `llvm` out, both crate-private. A door goes
+//! through [`FnBuilder::emit`], [`FnBuilder::emit_named`] or
+//! [`FnBuilder::emit_at`], so the crossing is written once rather than at each
+//! of them — and so is the block guard all three carry. Three ops stay outside,
+//! each for a reason that is not "it was easier": a φ, emitted at a block's
+//! start and carrying its own three refusals; the raw `alloca`, reachable only
+//! through the entry-block door; and `insert_field`, whose LLVM answer is an
+//! `AggregateValueEnum` no `Wraps` stands for, so it states the guard itself.
+//! A type that claims more than a kind — [`Cond`], [`Addr`] — carries a public
+//! `assume` beside it, which asks a different question and says so.
+
+use std::cell::Cell;
 
 use inkwell::builder::{Builder, BuilderError};
 use inkwell::context::Context;
@@ -39,6 +46,26 @@ use sealed::Wraps;
 pub struct FnBuilder<'ctx, 'a> {
     ctx: &'ctx Context,
     builder: &'a Builder<'ctx>,
+    insertion: Cell<Insertion>,
+}
+
+/// Where in its block a carrier writes.
+///
+/// The hazard the block guard exists for is emitting *after* a terminator, not
+/// *into* a block that has one — the two coincide only at a block's end. A
+/// hoist writing before the first instruction is sound however the block ends,
+/// and the entry block it targets is terminated for the life of a built
+/// function.
+///
+/// Held in a [`Cell`] because the placement is not fixed for a carrier's life:
+/// the moves take `&self`, so each of them restates the answer rather than
+/// leaving the field describing a position the builder has left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Insertion {
+    /// Appending at the end of the insert block.
+    AtEnd,
+    /// Writing before an instruction inside it, on a detached builder.
+    Interior,
 }
 
 mod abi64;
@@ -103,8 +130,8 @@ pub use downcast::{
 pub(crate) use downcast::{expect_aggregate_struct, operand_value};
 pub use error::{IrError, IrResult};
 pub(crate) use error::{
-    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_RET,
-    TERMINATED_SWITCH,
+    PHI_DUPLICATE_PRED, PHI_EMPTY, PHI_TYPE_MISMATCH, TERMINATED_GEP, TERMINATED_INSTRUCTION,
+    TERMINATED_RET, TERMINATED_SWITCH,
 };
 pub use fat_ptr::fat_pointer_type;
 pub use flags::IntWrapFlags;
@@ -139,6 +166,21 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         instruction: impl FnOnce(&'a Builder<'ctx>) -> Result<R::Llvm, BuilderError>,
     ) -> IrResult<R> {
+        self.emit_named(TERMINATED_INSTRUCTION, instruction)
+    }
+
+    /// [`Self::emit`] for a door that can name itself in the refusal.
+    ///
+    /// The ops whose own spelling is the useful half of the message — a `br`,
+    /// a `ret`, a `gep`. The guard is the same one and runs in the same place;
+    /// what `invariant` buys is a reader who learns *which* op was refused
+    /// without reading the backtrace.
+    pub(crate) fn emit_named<R: sealed::Wraps<'ctx>>(
+        &self,
+        invariant: &'static str,
+        instruction: impl FnOnce(&'a Builder<'ctx>) -> Result<R::Llvm, BuilderError>,
+    ) -> IrResult<R> {
+        self.require_open_block(invariant)?;
         Ok(R::wrap(instruction(self.builder)?))
     }
 
@@ -153,6 +195,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         &self,
         instruction: impl FnOnce(&'a Builder<'ctx>) -> Result<BasicValueEnum<'ctx>, BuilderError>,
     ) -> IrResult<T::Value> {
+        self.require_open_block(TERMINATED_INSTRUCTION)?;
         typed::at::<T>(sealed::Wraps::wrap(instruction(self.builder)?))
     }
 
@@ -162,7 +205,33 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Builder::ir`](crate::ir::Builder::ir), so the LLVM pair it is built
     /// over never crosses the crate boundary.
     pub(crate) fn new(ctx: &'ctx Context, builder: &'a Builder<'ctx>) -> Self {
-        Self { ctx, builder }
+        Self {
+            ctx,
+            builder,
+            insertion: Cell::new(Insertion::AtEnd),
+        }
+    }
+
+    /// The same pair for a scratch builder whose placement the caller knows.
+    /// Only the detached path in `position` mints one, and it passes the
+    /// placement's own answer rather than a blanket exemption.
+    pub(crate) fn placed(
+        ctx: &'ctx Context,
+        builder: &'a Builder<'ctx>,
+        insertion: Insertion,
+    ) -> Self {
+        Self {
+            ctx,
+            builder,
+            insertion: Cell::new(insertion),
+        }
+    }
+
+    /// Record where the carrier now writes. The moves in `block_ops` and
+    /// `position` call it, so the guard reads the builder's current placement
+    /// rather than the one it was minted with.
+    pub(crate) fn note_insertion(&self, insertion: Insertion) {
+        self.insertion.set(insertion);
     }
 
     /// The function currently being built, from the insert block's
@@ -196,11 +265,21 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             .is_some()
     }
 
-    /// Guard for the terminator-emitting ops: emitting a second
-    /// terminator produces invalid IR that only `module.verify()` would
-    /// reject downstream, so it is refused here as a typed error in
-    /// every build profile. `invariant` names the refused op.
-    fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
+    /// Guard for everything written at the end of a block: a second terminator,
+    /// and equally an ordinary instruction inkwell would append *after* the
+    /// terminator. Both are invalid IR that still links, so both are refused
+    /// here as a typed error in every build profile. `invariant` names the
+    /// refused op, or [`TERMINATED_INSTRUCTION`] when the emission door answers
+    /// for a family. An [`Insertion::Interior`] carrier is exempt.
+    ///
+    /// Reachable outside the emission doors for the one op whose LLVM answer is
+    /// not a kernel type — `insert_field`, which comes back an
+    /// `AggregateValueEnum` no [`sealed::Wraps`] stands for, so it cannot be
+    /// written as an `emit` and states the guard itself.
+    pub(in crate::builder) fn require_open_block(&self, invariant: &'static str) -> IrResult<()> {
+        if self.insertion.get() == Insertion::Interior {
+            return Ok(());
+        }
         if self.is_terminated() {
             return Err(IrError::shape(invariant));
         }

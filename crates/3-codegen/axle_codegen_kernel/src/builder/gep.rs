@@ -66,12 +66,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[Int<'ctx>],
         name: &str,
     ) -> IrResult<Pointer<'ctx>> {
-        self.require_open_block(TERMINATED_GEP)?;
         let indices = llvm_indices(indices);
         // SAFETY: the in-bounds obligation is the caller's, propagated by this
         // fn being `unsafe`. Nothing is dereferenced here — a GEP is an address
         // computation, so the emission itself cannot fault.
-        self.emit(|b| unsafe {
+        self.emit_named(TERMINATED_GEP, |b| unsafe {
             b.build_in_bounds_gep(pointee_ty.into().llvm(), ptr.llvm(), &indices, name)
         })
     }
@@ -97,11 +96,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         indices: &[Int<'ctx>],
         name: &str,
     ) -> IrResult<Pointer<'ctx>> {
-        self.require_open_block(TERMINATED_GEP)?;
         let indices = llvm_indices(indices);
         // SAFETY: as `gep_in_bounds` — the obligation is the caller's and the
         // emitted instruction only computes an address.
-        self.emit(|b| unsafe { b.build_gep(pointee_ty.into().llvm(), ptr.llvm(), &indices, name) })
+        self.emit_named(TERMINATED_GEP, |b| unsafe {
+            b.build_gep(pointee_ty.into().llvm(), ptr.llvm(), &indices, name)
+        })
     }
 
     /// `getelementptr inbounds i8, ptr, offset` — a byte-granular step from

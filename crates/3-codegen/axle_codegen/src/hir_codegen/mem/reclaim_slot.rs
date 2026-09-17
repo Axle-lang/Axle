@@ -10,6 +10,38 @@
 //! per-slot cleanup emitters verbatim: exactly one iteration of
 //! `alloc::array_free::emit_element_walk` without the loop.
 //!
+//! # The two premises this lowering rests on
+//!
+//! Releasing a slot **before** the store that refills it is only safe under two
+//! facts neither decided nor checkable here. Both are sema's, and both are
+//! silent when they break — the IR stays well-formed and the program reads
+//! freed memory.
+//!
+//! **The store's source may not read the slot.** If the paired
+//! `self.<arr>[slot] = <value>` could evaluate `<value>` out of the very slot
+//! just released, this is a use-after-free. It cannot, because
+//! `hir_builder::stdlib_class::instantiate::element_reclaim` mints a
+//! `ReclaimSlot` only for a store whose source is a bare
+//! `HirExprKind::Param(_)` — a value already on the stack, naming no memory.
+//! The source-spelled `releaseSlot(arr, i)` path
+//! (`hir_builder::stmt::release_slot`) pairs the reclaim with a store of the
+//! empty value instead, which reads nothing either. Widen either gate to an
+//! arbitrary expression and this file must sequence the load of `<value>`
+//! ahead of the release.
+//!
+//! **An unwritten capacity cell must read null.** The null-skip below is what
+//! keeps a walk over sparse capacity from tearing down whatever the allocator
+//! left there, so the backing buffer has to have been zeroed. That is decided
+//! elsewhere — `hir_analyses::alloc_routing::zero_data_for` stamps
+//! `zero_data` on the `malloc<T>(n)`, and it decides from
+//! `ArrayElementCleanup::classify` at the widest ownership, so every element
+//! type reaching a non-`None` disposition here is also a type that buffer was
+//! zeroed for. The two tables are separate (`element_reclaim`'s
+//! `slot_ownership` names this file's dispositions) and both are exhaustive on
+//! `HirType`, so a new element type is answered in each or compiles in
+//! neither — a disposition minted here for a type `classify` calls `None`
+//! would run a teardown over uninitialised bytes.
+//!
 //! Entry invariant: the disposition is already decided by sema (CONV-001) —
 //! codegen re-derives nothing and keeps no `EmitState` mirror (CONV-004).
 //! Exit invariant: the current block continues at `reclaim.cont`, so the

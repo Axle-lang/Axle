@@ -122,6 +122,11 @@ pub(crate) const TERMINATED_SWITCH: &str = "switch on an already-terminated bloc
 /// See [`TERMINATED_BR`]. Shared by the whole `getelementptr` family, whose
 /// members are one op to a reader of the refusal.
 pub(crate) const TERMINATED_GEP: &str = "gep on an already-terminated block";
+/// See [`TERMINATED_BR`]. The catch-all the two emission doors return for every
+/// op that does not name itself above — a store, a load, a call. Not a second
+/// terminator, but an instruction inkwell appends *after* one, which is equally
+/// invalid and equally invisible until `verify()`.
+pub(crate) const TERMINATED_INSTRUCTION: &str = "instruction on an already-terminated block";
 
 /// The three ways a φ-node is malformed, worded once for both φ builders:
 /// the one-shot [`FnBuilder::phi`] and the two-phase

@@ -55,12 +55,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Binary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
-        Ok(T::wrap(instruction(
-            self.builder,
-            lhs.llvm(),
-            rhs.llvm(),
-            name,
-        )?))
+        self.emit(|b| instruction(b, lhs.llvm(), rhs.llvm(), name))
     }
 
     /// [`Self::int_binary`] for the one-operand instructions.
@@ -70,7 +65,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Unary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
-        Ok(T::wrap(instruction(self.builder, value.llvm(), name)?))
+        self.emit(|b| instruction(b, value.llvm(), name))
     }
 
     /// [`Self::int_binary`] for the width casts, which answer at the operand's
@@ -82,12 +77,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Cast<'ctx, T::Llvm, <T::Repr as Wraps<'ctx>>::Llvm>,
     ) -> IrResult<T> {
-        Ok(T::wrap(instruction(
-            self.builder,
-            value.llvm(),
-            ty.llvm(),
-            name,
-        )?))
+        self.emit(|b| instruction(b, value.llvm(), ty.llvm(), name))
     }
 
     /// [`Self::int_binary`] for the floating-point family.
@@ -98,12 +88,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Binary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
-        Ok(T::wrap(instruction(
-            self.builder,
-            lhs.llvm(),
-            rhs.llvm(),
-            name,
-        )?))
+        self.emit(|b| instruction(b, lhs.llvm(), rhs.llvm(), name))
     }
 
     /// [`Self::int_binary`] for two predicates, answering a predicate.
@@ -127,7 +112,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         name: &str,
         instruction: Unary<'ctx, T::Llvm>,
     ) -> IrResult<T> {
-        Ok(T::wrap(instruction(self.builder, value.llvm(), name)?))
+        self.emit(|b| instruction(b, value.llvm(), name))
     }
 
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
@@ -259,16 +244,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
             return Err(IrError::shape("mulhi_signed requires i64 operands"));
         }
         let wide = self.ctx.i128_type();
-        let l128 = self
-            .builder
-            .build_int_s_extend(l.llvm(), wide, MULHI_L128)?;
-        let m128 = self
-            .builder
-            .build_int_s_extend(m.llvm(), wide, MULHI_M128)?;
-        let prod = self.builder.build_int_mul(l128, m128, MULHI_PROD)?;
+        let l128: Int<'ctx> = self.emit(|b| b.build_int_s_extend(l.llvm(), wide, MULHI_L128))?;
+        let m128: Int<'ctx> = self.emit(|b| b.build_int_s_extend(m.llvm(), wide, MULHI_M128))?;
+        let prod: Int<'ctx> =
+            self.emit(|b| b.build_int_mul(l128.llvm(), m128.llvm(), MULHI_PROD))?;
         let sh = wide.const_int(64, false);
-        let hi = self.builder.build_right_shift(prod, sh, true, MULHI_HI)?;
-        self.emit(|b| b.build_int_truncate(hi, self.ctx.i64_type(), name))
+        let hi: Int<'ctx> = self.emit(|b| b.build_right_shift(prod.llvm(), sh, true, MULHI_HI))?;
+        self.emit(|b| b.build_int_truncate(hi.llvm(), self.ctx.i64_type(), name))
     }
 
     /// `cond ? then : els` as an SSA `select` (no branch, both arms already
@@ -283,12 +265,14 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         els: V,
         name: &str,
     ) -> IrResult<V> {
-        typed::same(Value::wrap(self.builder.build_select(
-            cond.as_int().llvm(),
-            then.into().llvm(),
-            els.into().llvm(),
-            name,
-        )?))
+        typed::same(self.emit(|b| {
+            b.build_select(
+                cond.as_int().llvm(),
+                then.into().llvm(),
+                els.into().llvm(),
+                name,
+            )
+        })?)
     }
 
     /// `a || b`, as a predicate.
@@ -343,11 +327,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         els: V,
         name: &str,
     ) -> IrResult<V> {
-        typed::same(Value::wrap(self.builder.build_select(
-            mask.llvm(),
-            then.into().llvm(),
-            els.into().llvm(),
-            name,
-        )?))
+        typed::same(
+            self.emit(|b| {
+                b.build_select(mask.llvm(), then.into().llvm(), els.into().llvm(), name)
+            })?,
+        )
     }
 }
