@@ -155,23 +155,6 @@ fn test_profile_names_the_functions_in_its_call_tree() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stdout}{stderr}");
 
-    // The sampler opens an ETW session, which Windows grants only to an
-    // elevated process. Skipped rather than failed: an ordinary developer
-    // shell is not elevated and never will be, so a hard assertion here
-    // makes the suite red on every machine that runs it the way it is meant
-    // to be run, and a gate that is red for everyone is a gate nobody reads.
-    //
-    // The skip is narrow on purpose. It fires on the profiler's own refusal
-    // and on nothing else: a run that produced no tree for any other reason
-    // still fails, which is what keeps this from becoming a way for the test
-    // to pass by not testing.
-    if stdout.contains("NotAnAdmin") {
-        eprintln!(
-            "test_profile_names_the_functions_in_its_call_tree: SKIPPED, the ETW sampler needs an elevated shell"
-        );
-        return;
-    }
-
     assert!(
         stdout.contains("where the time went"),
         "an instrumented run must report a call tree\n{stdout}"
