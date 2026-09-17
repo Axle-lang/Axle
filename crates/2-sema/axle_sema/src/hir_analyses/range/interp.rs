@@ -10,6 +10,10 @@
 //! elision inside a loop sound. Cap exhaustion falls back to the ⊤
 //! environment (every index stays `Checked`).
 //!
+//! `break` and `continue` hand their environment to the loop that owns their
+//! target (`jumps`); a `catch` or `finally` starts from a state that covers
+//! every point its `try` can leave from.
+//!
 //! A `for-of` over a `lo..hi` range seeds its induction variable to
 //! `[lo, hi-1]` (or `[lo, hi]` when inclusive) — but only when the loop
 //! body never writes that variable, since a body reassignment would
@@ -30,6 +34,8 @@ use axle_sema_kernel::interval::{Interval, NEG_INF, POS_INF};
 use crate::hir_analyses::range::env::{env_get, env_set, join_env, widen_env, Env};
 use crate::hir_analyses::range::eval::eval;
 use crate::hir_analyses::range::eval_pure::eval_pure;
+use crate::hir_analyses::range::jumps::{exec_loop_body, record_jump, BodyExit, Jump};
+use crate::hir_analyses::range::try_catch::exec_try_catch;
 use crate::hir_analyses::range::RangeCtx;
 
 /// Fixpoint round cap. Under the 0-threshold widening each tracked
@@ -134,12 +140,17 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             // The body runs only when the guard holds, so refine the env by it
             // (`while (j < N)` ⇒ the body sees `j <= N-1`).
             narrow_true(c, &mut e, &w.condition);
-            exec_block(c, &mut w.body, e, s)
+            exec_loop_body(c, || exec_block(c, &mut w.body, e, s))
         }),
         HirStmtKind::DoWhile(dw) => run_loop(ctx, env, None, stamp, |c, e, s| {
-            let mut e = exec_block(c, &mut dw.body, e, s);
-            eval(c, &mut e, &mut dw.condition, s);
-            e
+            // A `continue` reaches the guard, so the guard reads the joined state.
+            let body = exec_loop_body(c, || exec_block(c, &mut dw.body, e, s));
+            let mut next_step = body.next_step;
+            eval(c, &mut next_step, &mut dw.condition, s);
+            BodyExit {
+                next_step,
+                broken: body.broken,
+            }
         }),
         HirStmtKind::ForLoop(fl) => {
             // The init runs exactly once, before the loop.
@@ -152,11 +163,16 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
                     eval(c, &mut e, cond, s);
                     narrow_true(c, &mut e, cond);
                 }
-                let mut e = exec_block(c, &mut fl.body, e, s);
+                // A `continue` reaches the update, so the update reads the joined state.
+                let body = exec_loop_body(c, || exec_block(c, &mut fl.body, e, s));
+                let mut next_step = body.next_step;
                 if let Some(u) = &mut fl.update {
-                    eval(c, &mut e, u, s);
+                    eval(c, &mut next_step, u, s);
                 }
-                e
+                BodyExit {
+                    next_step,
+                    broken: body.broken,
+                }
             })
         }
         HirStmtKind::ForOf(fo) => {
@@ -164,26 +180,14 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             let written = axle_hir::collect_binding_writes(&fo.body).0;
             let induction = induction_seed(ctx, &env, &fo.pattern, &fo.iterable, &written);
             run_loop(ctx, env, induction, stamp, |c, e, s| {
-                exec_block(c, &mut fo.body, e, s)
+                exec_loop_body(c, || exec_block(c, &mut fo.body, e, s))
             })
         }
         HirStmtKind::Throw(t) => {
             eval(ctx, &mut env, &mut t.value, stamp);
             env
         }
-        HirStmtKind::TryCatch(tc) => {
-            // A throw can leave the try block at any point, so each catch
-            // handler starts from the pre-try environment (conservative).
-            let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), stamp);
-            for clause in &mut tc.catches {
-                let ce = exec_block(ctx, &mut clause.body, env.clone(), stamp);
-                merged = join_env(&merged, &ce);
-            }
-            if let Some(fb) = &mut tc.finally_block {
-                merged = exec_block(ctx, fb, merged, stamp);
-            }
-            merged
-        }
+        HirStmtKind::TryCatch(tc) => exec_try_catch(ctx, tc, env, stamp),
         HirStmtKind::TryResources(tr) => {
             for r in &mut tr.resources {
                 eval(ctx, &mut env, &mut r.init, stamp);
@@ -222,12 +226,19 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
             eval(ctx, &mut env, place, stamp);
             env
         }
-        // Compiler-inserted releases and control markers carry no
-        // index site of their own and write no tracked scalar local — pass the
-        // env through unchanged.
-        HirStmtKind::Break
-        | HirStmtKind::Continue
-        | HirStmtKind::Free(_)
+        // The statement after a jump is not reached from it, so passing the env
+        // on only widens what follows — sound; the target gets the state.
+        HirStmtKind::Break => {
+            record_jump(ctx, Jump::Break, &env);
+            env
+        }
+        HirStmtKind::Continue => {
+            record_jump(ctx, Jump::Continue, &env);
+            env
+        }
+        // Compiler-inserted releases carry no index site of their own and
+        // write no tracked scalar local — pass the env through unchanged.
+        HirStmtKind::Free(_)
         | HirStmtKind::FreeArray { .. }
         | HirStmtKind::StringFree(_)
         | HirStmtKind::MutexDestroy(_)
@@ -250,7 +261,8 @@ fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, stamp: bool) -> E
 /// environment.
 ///
 /// `induction` seeds a `for-of` counter to its range each round (the loop
-/// control owns it). `transfer` runs one iteration's env effect; it is
+/// control owns it). `transfer` runs one iteration's env effect — what
+/// reaches the next iteration, and what `break` carries out; it is
 /// called dry (`stamp = false`) during the fixpoint and once with the
 /// caller's `stamp` for the final pass. On cap exhaustion the stamping
 /// head is ⊤ (empty env) — sound, no elision.
@@ -268,7 +280,7 @@ fn run_loop<F>(
     mut transfer: F,
 ) -> Env
 where
-    F: FnMut(&RangeCtx, Env, bool) -> Env,
+    F: FnMut(&RangeCtx, Env, bool) -> BodyExit,
 {
     let mut head = entry.clone();
     if let Some((v, iv)) = induction {
@@ -276,7 +288,7 @@ where
     }
     let thresholds = ctx.widen_thresholds();
     let fx = iterate_to_fixpoint(head, WIDEN_ROUND_LIMIT, |head| {
-        let body_exit = transfer(ctx, head.clone(), false);
+        let body_exit = transfer(ctx, head.clone(), false).next_step;
         let mut cand = join_env(head, &body_exit);
         if let Some((v, iv)) = induction {
             env_set(&mut cand, ctx, v, iv);
@@ -289,9 +301,12 @@ where
     }
     let exit = transfer(ctx, stamp_head, stamp);
     // Post-loop: the zero-iteration path (entry) joined with the body
-    // exit; the induction variable leaves scope, so it is unconstrained back
-    // to ⊤ (which `MapLattice::set` drops from the map).
-    let mut post = join_env(&entry, &exit);
+    // exit and every `break`; the induction variable leaves scope, so it is
+    // unconstrained back to ⊤ (which `MapLattice::set` drops from the map).
+    let mut post = join_env(&entry, &exit.next_step);
+    if let Some(broken) = &exit.broken {
+        post = join_env(&post, broken);
+    }
     if let Some((v, _)) = induction {
         post.set(v, Interval::top());
     }
@@ -437,6 +452,7 @@ mod tests {
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
             fn_returns: HashMap::new(),
+            jump_frames: RefCell::new(Vec::new()),
         }
     }
 
@@ -517,7 +533,10 @@ mod tests {
                 .mul(Interval::constant(1103515245))
                 .rem_const(2147483647);
             env_set(&mut e, c, LocalId::new(0), next);
-            e
+            BodyExit {
+                next_step: e,
+                broken: None,
+            }
         });
         let proven = env_get(&result, &ctx, LocalId::new(0));
         assert!(proven.is_nonneg(), "the LCG seed must stay provably >= 0");
@@ -546,7 +565,10 @@ mod tests {
                 _ => Interval::top(),
             };
             env_set(&mut e, c, LocalId::new(0), next);
-            e
+            BodyExit {
+                next_step: e,
+                broken: None,
+            }
         });
         assert_eq!(env_get(&result, &ctx, LocalId::new(0)), Interval::top());
     }

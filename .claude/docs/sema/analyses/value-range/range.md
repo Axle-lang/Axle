@@ -172,6 +172,8 @@ Split across the `range/` submodules:
 | `env.rs` | The abstract state `Env = HashMap<LocalId, Interval>` + `env_get` / `env_set` / `join_env` / `widen_env` |
 | `axle_hir_facts::int::ty_range` | The declared-integer-type value window (`int_type_range`) and the wrap clamp `env_set` confines every stored interval to (`fit_or_top`) |
 | `interp.rs` | Structured statement interpreter (`exec_block` / `exec_stmt`) + the loop fixpoint (`run_loop`) + guard narrowing (`narrow_true`) |
+| `try_catch.rs` | The states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
+| `jumps.rs` | Where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
 
@@ -209,14 +211,52 @@ surface structurally:
 - **`while` / `do-while` / `for` / `for-of`** run to a fixpoint
   (`run_loop`), then stamp the body once with the converged loop-head
   invariant;
-- **`try/catch`** starts each handler from the pre-try env (a throw can
-  leave the try block at any point — conservative), then joins;
+- **`break` / `continue`** record the env into the innermost loop body's
+  jump frame (see [jumps](#where-a-jump-lands));
+- **`try/catch`** starts each handler from the pre-try env **with every
+  local the try block writes forgotten** (a throw can leave the block at any
+  point, and only the locals it never writes are known to hold their pre-try
+  value), then joins; a `finally` is stamped under the fall-through state
+  joined with the pre-try env minus everything the try block *and* the
+  handlers write — the state that covers an uncaught throw, a `return` and a
+  loop jump as well;
 - **`match` / ternary / null-coalesce** clone the env per branch and
   join;
 - **compiler-inserted releases** (`Free`, `DropArray`, `ReclaimSlot`, …)
-  and control markers (`Break`, `Continue`) carry no tracked write and
-  pass the env through unchanged — the arm is exhaustive, so a new
-  `HirStmtKind` breaks the build (CONV-003 discipline).
+  carry no tracked write and pass the env through unchanged — the arm is
+  exhaustive, so a new `HirStmtKind` breaks the build (CONV-003 discipline).
+
+### Where a jump lands
+
+A structured interpreter threads one environment left to right, and a jump
+is the one statement whose state does not go to the statement after it:
+`continue` reaches the loop's next step and `break` the statement after the
+loop. `jumps.rs` gives each loop body a frame; `break` and `continue` join
+the env into the innermost one, and the loop takes it back:
+
+| Jump | Joined into | Before |
+|---|---|---|
+| `continue` in `while` / `for-of` | the state that reaches the loop head | — |
+| `continue` in a C-style `for` | the state the update runs on | the update |
+| `continue` in `do-while` | the state the guard is evaluated on | the guard |
+| `break` | the post-loop state (`run_loop`, with the entry and the body exit) | — |
+
+A `try` with a `finally` opens a frame of its own: a jump that leaves it runs
+the `finally` first, so the frame's jumps are replayed through the `finally`
+body (unstamped) and only then handed to the enclosing loop's frame.
+
+The env still flows past the jump to the next statement, which that
+statement cannot be reached from — a wider state there, never a wrong one.
+The failure the frames close is the other direction: left on the
+fall-through path, a `continue` never reaches the loop head, a local it
+carries past a later assignment keeps the value that assignment gives, and
+the fixpoint converges on an interval the program leaves. That interval
+reaches codegen as an `assume` on a call argument, which every level that
+runs an LLVM pass is entitled to fold the callee against.
+`optimize/range_jump_states_reach_their_target.axle` holds one function per
+row of the table plus the `catch` and `finally` entries, and
+`opt_floor_equivalence` sees each of them differ between `-O0` and `-O2`
+without the frames.
 
 ### Expression evaluation (`eval.rs`)
 
