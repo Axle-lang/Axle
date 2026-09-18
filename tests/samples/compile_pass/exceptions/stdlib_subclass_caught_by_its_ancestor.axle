@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// A stdlib body raises `FileNotFoundException` through a method whose contract
+// declares only its ancestor `IOException`. The catch matches by id, and the
+// id exists only if sema materialised the subclass — no source line names it.
+// Without that closure the raise resolves to no id, escapes the catch, and the
+// program aborts (exit 1).
+//
+// exit codes: 1 — the exception escaped; 2 — the read unexpectedly succeeded
+
+use std::io::path::Path;
+
+fn main() : i32 {
+    try {
+        Path::from("axle_no_such_dir_xyz/f.txt").readText();
+        return 2;
+    } catch e : IOException {
+        return 0;
+    }
+}

@@ -38,6 +38,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `catch` on a stdlib exception now catches its subclasses.** A method
+  declaring `! IOException` can raise a `FileNotFoundException`, and
+  `catch e : IOException` around it did not fire: the subclass had no class id
+  in the program unless a source line named it, so the raise matched no clause
+  and the program aborted instead of running the handler. Naming an exception
+  now brings in every standard-library exception below it, which is what the
+  `catch` already promised.
+
 - **An `async fn` returning a class compiles.** `async fn make() : Payload`
   failed the build with `Attribute 'noalias' applied to incompatible type` —
   the coroutine machine returns a resume code, and a claim about the object it

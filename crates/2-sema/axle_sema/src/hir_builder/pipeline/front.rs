@@ -16,7 +16,7 @@ use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
-use crate::hir_builder::ctx::IdTable;
+use crate::hir_builder::ctx::{IdTable, LowerCtx};
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::{declaration_visitor, passes, synthesis};
 
@@ -29,20 +29,17 @@ impl SemaPipeline<'_> {
     /// build runs the loop once with everything in `local` — byte-for-byte
     /// the legacy path.
     pub(super) fn lower_all_crates(&mut self) {
-        // Stdlib synthesis is shared across crates: route it into `base`.
-        self.set_base(true);
-        synthesis::synthesize_prelude(&mut self.ctx);
-        self.set_base(false);
+        self.synthesising_stdlib(synthesis::synthesize_prelude);
 
         let crates = mem::take(&mut self.crates);
         for cf in &crates {
             self.ctx.enter_crate(cf.id, &cf.deps);
-            // `use` / `extends`-base synthesis pulls in stdlib symbols →
-            // shared `base`; the crate's own names come next in `local`.
-            self.set_base(true);
-            synthesis::synthesize_imports(&mut self.ctx, cf.ast);
-            synthesis::synthesize_user_class_bases(&mut self.ctx, cf.ast);
-            self.set_base(false);
+            // `use` / `extends`-base synthesis pulls in stdlib symbols; the
+            // crate's own names come next, in `local`.
+            self.synthesising_stdlib(|ctx| {
+                synthesis::synthesize_imports(ctx, cf.ast);
+                synthesis::synthesize_user_class_bases(ctx, cf.ast);
+            });
 
             self.register_names(cf.ast);
             if self.multi {
@@ -54,13 +51,22 @@ impl SemaPipeline<'_> {
                 self.ctx.naming.ids.clear_crate_view();
             }
         }
+
+        // After every crate, because it reads what they declared; before the
+        // freeze, because it mints ids.
+        self.synthesising_stdlib(synthesis::close_exception_hierarchy);
     }
 
-    /// Toggle the IdTable's base/local routing — a no-op on the
-    /// single-crate path (everything stays in `local`).
-    fn set_base(&mut self, base: bool) {
+    /// Run a stdlib-synthesis step with its names routed to the shared `base`
+    /// view, so one `IOException` serves every crate. A no-op wrapper on the
+    /// single-crate path.
+    fn synthesising_stdlib(&mut self, step: impl FnOnce(&mut LowerCtx)) {
         if self.multi {
-            self.ctx.naming.ids.set_registering_base(base);
+            self.ctx.naming.ids.set_registering_base(true);
+        }
+        step(&mut self.ctx);
+        if self.multi {
+            self.ctx.naming.ids.set_registering_base(false);
         }
     }
 

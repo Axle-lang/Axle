@@ -1,10 +1,11 @@
-//! Prelude / `use`-directive synthesis pre-passes.
+//! Prelude / `use`-directive synthesis passes.
 //!
-//! Both helpers run before `passes::preregister_ids`, so the stdlib
+//! The three pre-passes run before `passes::preregister_ids`, so the stdlib
 //! ids they inject occupy `program.functions[0..N]` while user ids
 //! reserved later start from `N`. This keeps `functions_by_name`
 //! lookups consistent with the positions `lower_declarations`
-//! pushes to.
+//! pushes to. [`close_exception_hierarchy`] runs at the other end: it asks
+//! what the program already names.
 
 mod referenced_types;
 
@@ -13,6 +14,7 @@ use std::collections::HashSet;
 use axle_ast::{declaration::DeclarationKind, Program};
 use axle_diagnostics::{SourceId, SourceSpan, Span};
 use axle_hir::stdlib_metadata::StdlibKind;
+use axle_hir::HirTypeDef;
 
 use super::ctx::LowerCtx;
 use super::{declaration_visitor, passes, stdlib_class};
@@ -235,6 +237,40 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     builtin_classes.sort_unstable();
     for name in builtin_classes {
         stdlib_class::synthesize(ctx, &name, span);
+    }
+}
+
+/// Materialise every stdlib exception descending from one the program names.
+///
+/// Naming an exception admits its subclasses — `catch e : IOException` accepts
+/// a `FileNotFoundException` — and both the catch closure and `main`'s
+/// class-name registry are built from the exceptions present in the program.
+/// A descendant no source line mentions is in neither, so a stdlib body that
+/// raises it by name resolves to no id and the catch the source wrote never
+/// fires.
+pub(super) fn close_exception_hierarchy(ctx: &mut LowerCtx) {
+    let span = Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 0, 0));
+    // In id order, because a `TypeId` is the class-id the RTTI slot carries and
+    // the mint order has to be the same on every build. One round: `extends` is
+    // transitive, so a grandchild answers under the ancestor expanded here.
+    let named: Vec<String> = ctx
+        .program
+        .types
+        .iter()
+        .filter_map(|(_, def)| match def {
+            HirTypeDef::Exception { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    for ancestor in named {
+        let descendants: Vec<String> = ctx
+            .stdlib_meta
+            .exception_subclasses(&ancestor)
+            .map(str::to_string)
+            .collect();
+        for name in descendants {
+            stdlib_class::synthesize(ctx, &name, span);
+        }
     }
 }
 
