@@ -162,7 +162,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
 | `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
 | `§103` | Le receveur d'une méthode est retenu, faute d'un fait d'indépendance | [`bugs.md`](bugs.md) |
-| `§105` | Deux portes du corpus rendent un verdict faux sous charge | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 
