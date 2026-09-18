@@ -22,7 +22,6 @@ pub struct ClassDecl {
     /// satisfies the listed bounds. Empty for a non-generic class or one
     /// with no `when` block. Sema's bound-verification pass gates them.
     pub when_blocks: Vec<WhenBlock>,
-    pub is_exception: bool,
     /// `extern "C" class Name { … }` — the layout is that ABI's, so nothing
     /// may reorder its fields or fold a child into it. What the marker is to a
     /// call, it is here to a layout: a declaration that the shape belongs to

@@ -118,6 +118,7 @@ impl SemaPipeline<'_> {
                 }
                 DeclarationKind::Struct(_)
                 | DeclarationKind::Class(_)
+                | DeclarationKind::Exception(_)
                 | DeclarationKind::Trait(_)
                 | DeclarationKind::Enum(_)
                 | DeclarationKind::TypeAlias(_) => {

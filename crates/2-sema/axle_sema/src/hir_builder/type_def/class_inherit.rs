@@ -12,7 +12,7 @@
 //! whatever the source declaration order. Exit: a resolved
 //! `(base, traits)` pair, and a field list in base-first offset order.
 
-use axle_ast::declaration::ClassDecl;
+use axle_ast::declaration::ClassBody;
 use axle_diagnostics::Span;
 use axle_hir::{HirField, TypeId};
 
@@ -44,20 +44,16 @@ use crate::hir_builder::stdlib_class;
 /// reports what it can.
 pub(super) fn prepend_base_fields(
     ctx: &mut LowerCtx,
-    decl: &ClassDecl,
+    decl: ClassBody<'_>,
     base_id: TypeId,
     own: (Vec<HirField>, Vec<FieldLayoutEntry>),
     span: Span,
 ) -> (Vec<HirField>, Vec<FieldLayoutEntry>) {
     let (own_fields, own_layout) = own;
     let Some(base_layout) = ctx.naming.sigs.field_layouts.get(&base_id).cloned() else {
-        let base = decl
-            .base_class
-            .as_ref()
-            .and_then(as_named)
-            .unwrap_or_default();
+        let base = decl.base.and_then(as_named).unwrap_or_default();
         ctx.err(SemanticError::base_layout_unavailable(
-            &decl.name, base, span,
+            decl.name, base, span,
         ));
         return (own_fields, own_layout);
     };
@@ -73,15 +69,16 @@ pub(super) fn prepend_base_fields(
 /// preregister; emitting again here would double-report.
 pub(super) fn lower_class_inheritance(
     ctx: &mut LowerCtx,
-    decl: &ClassDecl,
+    decl: ClassBody<'_>,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
-    // An `exception` desugars with its base explicit; a `class`'s `: …`
-    // clause leaves `base_class` None and lists every supertype in
-    // `traits`. In the latter case we classify each: an id flagged a class
-    // in `class_type_ids` (stamped at preregister, so reliable here even
-    // for forward references) is the base, everything else is a trait.
-    if let Some(base_ty) = &decl.base_class {
+    // An `exception` states its base — the parser injects the implicit
+    // `Exception` where the source wrote none — while a `class`'s `: …` clause
+    // leaves the base unset and lists every supertype in `traits`. In the
+    // latter case we classify each: an id flagged a class in `class_type_ids`
+    // (stamped at preregister, so reliable here even for a forward reference)
+    // is the base, everything else is a trait.
+    if let Some(base_ty) = decl.base {
         let base = resolve_inherited_type(ctx, base_ty, span);
         let traits = decl
             .traits
@@ -97,13 +94,13 @@ pub(super) fn lower_class_inheritance(
 
     let mut base: Option<TypeId> = None;
     let mut traits: Vec<TypeId> = Vec::new();
-    for t in &decl.traits {
+    for t in decl.traits {
         let Some(id) = resolve_inherited_type(ctx, t, span) else {
             continue;
         };
         if ctx.naming.sigs.class_type_ids.contains(&id) {
             if base.is_some() {
-                ctx.err(SemanticError::multiple_base_classes(&decl.name, span));
+                ctx.err(SemanticError::multiple_base_classes(decl.name, span));
             } else {
                 base = Some(id);
             }

@@ -29,7 +29,7 @@ mod when_methods;
 use std::collections::HashSet;
 
 pub(in crate::hir_builder) use alias::alias_def;
-pub(in crate::hir_builder) use class::class_def;
+pub(in crate::hir_builder) use class::{class_body, class_def, exception_body, exception_def};
 pub(in crate::hir_builder) use class_methods::{class_methods, Diagnostics};
 pub(in crate::hir_builder) use enum_::enum_def;
 pub(in crate::hir_builder) use struct_::struct_def;

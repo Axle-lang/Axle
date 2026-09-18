@@ -162,33 +162,44 @@ fn call_shape(name: &str, params: usize, receiver: ReceiverKind) -> String {
     format!("{name}({})", vec!["_"; args].join(", "))
 }
 
+/// The names a class body publishes — the type itself, its exported fields, and
+/// the call shape of each method. Shared by the two declarations that have one.
+fn insert_class_body(names: &mut BTreeSet<String>, name: &str, members: &[ClassMember]) {
+    names.insert(name.to_string());
+    for member in members {
+        match member {
+            ClassMember::Field(f) => {
+                // Unmarked state is the port's own: two ports hold different
+                // handles by construction.
+                if f.visibility.is_exported() {
+                    names.insert(format!("{}.{}", name, f.name));
+                }
+            }
+            ClassMember::Method(m) => {
+                names.insert(format!(
+                    "{}.{}",
+                    name,
+                    call_shape(&m.name, m.params.len(), m.receiver_kind())
+                ));
+            }
+            // A constructor is spelled by the type name and a destructor is
+            // never spelled at all.
+            ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
+        }
+    }
+}
+
 fn names_of(program: &Program) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for decl in &program.declarations {
         match &decl.kind {
             DeclarationKind::Class(class) => {
-                names.insert(class.name.clone());
-                for member in &class.members {
-                    match member {
-                        ClassMember::Field(f) => {
-                            // Unmarked state is the port's own: two ports
-                            // hold different handles by construction.
-                            if f.visibility.is_exported() {
-                                names.insert(format!("{}.{}", class.name, f.name));
-                            }
-                        }
-                        ClassMember::Method(m) => {
-                            names.insert(format!(
-                                "{}.{}",
-                                class.name,
-                                call_shape(&m.name, m.params.len(), m.receiver_kind())
-                            ));
-                        }
-                        // A constructor is spelled by the class name and a
-                        // destructor is never spelled at all.
-                        ClassMember::Constructor(_) | ClassMember::Destructor(_) => {}
-                    }
-                }
+                insert_class_body(&mut names, &class.name, &class.members);
+            }
+            // An exception a port declares is part of its surface: the caller
+            // names it in a `catch`, and its `pub` fields are read there.
+            DeclarationKind::Exception(e) => {
+                insert_class_body(&mut names, &e.name, &e.members);
             }
             DeclarationKind::Struct(s) => {
                 names.insert(s.name.clone());

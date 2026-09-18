@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassDecl, ClassMember, DeclarationKind};
+use axle_ast::declaration::{ClassBody, ClassMember};
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
@@ -35,9 +35,9 @@ use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::type_def::{as_named, layout};
 use crate::hir_builder::types::resolve_type_silent;
 
-/// One user class declaration reachable by `TypeId`, with the span the
+/// One user class-body declaration reachable by `TypeId`, with the span the
 /// diagnostic points at.
-type ClassEntry<'a> = (&'a ClassDecl, Span);
+type ClassEntry<'a> = (ClassBody<'a>, Span);
 
 /// Record the flattened field layout of every user class in base-first
 /// order. See the module docs.
@@ -49,13 +49,10 @@ pub(in crate::hir_builder) fn preregister_field_layouts(ctx: &mut LowerCtx, ast:
     let classes: HashMap<TypeId, ClassEntry> = ast
         .declarations
         .iter()
-        .filter_map(|d| match &d.kind {
-            DeclarationKind::Class(c) => ctx
-                .naming
-                .ids
-                .lookup_type(&c.name)
-                .map(|id| (id, (c, d.span))),
-            _ => None,
+        .filter_map(|d| {
+            let body = d.class_body()?;
+            let id = ctx.naming.ids.lookup_type(body.name)?;
+            Some((id, (body, d.span)))
         })
         .collect();
 
@@ -81,7 +78,7 @@ fn ensure_layout(
     if depth > MAX_INHERITANCE_DEPTH || !done.insert(id) {
         return;
     }
-    let base_name = decl.base_class.as_ref().and_then(as_named);
+    let base_name = decl.base.and_then(as_named);
     let base_id = base_name.and_then(|n| ctx.naming.ids.lookup_type(n));
     // A user base must be flattened first; a stdlib base's layout was
     // already written by `stdlib_class::synthesize`, which runs for every
@@ -128,7 +125,7 @@ fn ensure_layout(
             Some(l) => l,
             None => {
                 ctx.err(SemanticError::base_layout_unavailable(
-                    &decl.name, base, span,
+                    decl.name, base, span,
                 ));
                 return;
             }
@@ -167,21 +164,32 @@ mod tests {
         })
     }
 
-    fn class(name: &str, base: Option<&str>, fields: &[&str]) -> ClassDecl {
-        ClassDecl {
+    /// A declaration reduced to what this pass reads: the name, the base, and
+    /// the members. Owned by the caller, since [`ClassBody`] borrows.
+    struct Decl {
+        name: String,
+        base: Option<AxleType>,
+        members: Vec<ClassMember>,
+    }
+
+    fn class(name: &str, base: Option<&str>, fields: &[&str]) -> Decl {
+        Decl {
             name: name.to_string(),
-            base_class: base.map(|b| AxleType::Named {
+            base: base.map(|b| AxleType::Named {
                 name: b.to_string(),
                 generic_args: Vec::new(),
                 is_dyn: false,
             }),
-            traits: Vec::new(),
             members: fields.iter().map(|f| field(f)).collect(),
-            generic_params: Vec::new(),
-            when_blocks: Vec::new(),
-            is_exception: false,
-            extern_abi: None,
-            annotations: Vec::new(),
+        }
+    }
+
+    fn body(d: &Decl) -> ClassBody<'_> {
+        ClassBody {
+            name: &d.name,
+            base: d.base.as_ref(),
+            traits: &[],
+            members: &d.members,
         }
     }
 
@@ -205,7 +213,7 @@ mod tests {
         ensure_layout(
             &mut ctx,
             TypeId::new(1),
-            (&derived, sp()),
+            (body(&derived), sp()),
             &classes,
             &mut done,
             0,
@@ -235,12 +243,12 @@ mod tests {
         let base = class("Base", None, &["a", "b"]);
         let derived = class("Derived", Some("Base"), &["own"]);
         let mut classes = HashMap::new();
-        classes.insert(TypeId::new(0), (&base, sp()));
+        classes.insert(TypeId::new(0), (body(&base), sp()));
         let mut done = HashSet::new();
         ensure_layout(
             &mut ctx,
             TypeId::new(1),
-            (&derived, sp()),
+            (body(&derived), sp()),
             &classes,
             &mut done,
             0,

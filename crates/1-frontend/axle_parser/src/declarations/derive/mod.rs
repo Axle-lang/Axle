@@ -68,13 +68,25 @@ const DERIVABLES: &[Derivable] = &[
 
 impl Parser {
     /// Expand every `@derive(...)` on a freshly-parsed declaration. A no-op
-    /// for anything but a class, and for a class with no derive annotation.
+    /// for anything but a class, and for a class with no derive annotation —
+    /// except on an exception, where the annotation is refused.
     pub(crate) fn expand_derives(
         &mut self,
         kind: &mut DeclarationKind,
         annotations: &[Annotation],
         class_span: Span,
     ) -> Result<(), ParseError> {
+        // An exception is refused rather than skipped: the annotation would
+        // synthesise a trait's methods on a declaration that may implement no
+        // trait (E0609), and a dropped annotation is the silence this whole
+        // expansion exists to avoid.
+        if matches!(kind, DeclarationKind::Exception(_))
+            && !self
+                .collect_derive_traits(annotations, class_span)?
+                .is_empty()
+        {
+            return Err(self.error_at(messages::ERR_DERIVE_ON_EXCEPTION, class_span));
+        }
         let DeclarationKind::Class(class) = kind else {
             return Ok(());
         };

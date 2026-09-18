@@ -29,7 +29,7 @@
 //! evaluate one initialiser twice per construction and undo whatever the base
 //! constructor decided. [`FieldLayoutEntry::declared_by`] is the filter.
 
-use axle_ast::declaration::{ClassDecl, ClassMember, ConstructorDecl};
+use axle_ast::declaration::{ClassMember, ConstructorDecl};
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
 use axle_ast::statement::{Block as AstBlock, Statement, StatementKind};
 use axle_common::NodeId;
@@ -48,15 +48,14 @@ use crate::hir_builder::ctx::LowerCtx;
 /// this one function, because they must agree exactly: a reserved slot nothing
 /// fills leaves a hole in the function table, and a lowering with no reserved
 /// slot has nowhere to write.
-pub(crate) fn needs_synthetic_constructor(decl: &ClassDecl) -> bool {
-    let declares_one = decl
-        .members
+pub(crate) fn needs_synthetic_constructor(members: &[ClassMember]) -> bool {
+    let declares_one = members
         .iter()
         .any(|m| matches!(m, ClassMember::Constructor(_)));
     if declares_one {
         return false;
     }
-    decl.members
+    members
         .iter()
         .any(|m| matches!(m, ClassMember::Field(f) if f.default.is_some() && !f.is_static))
 }

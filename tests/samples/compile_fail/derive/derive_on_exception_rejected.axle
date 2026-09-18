@@ -1,0 +1,14 @@
+// EXPECT_ERROR: PARSE
+// `@derive` synthesises the methods of a trait, and an exception implements
+// none (E0609 — its RTTI tag is trailing, where trait dispatch reads a leading
+// one). The annotation is refused rather than dropped: a silently ignored
+// `@derive` is a class that looks comparable and is not.
+
+@derive(Eq)
+exception Boom {
+    code : i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

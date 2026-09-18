@@ -16,8 +16,8 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
-    ClassDecl, ClassMember, ConstructorDecl, EnumDecl, FunctionDecl, StructDecl, TraitDecl,
-    TypeAliasDecl,
+    ClassBody, ClassDecl, ClassMember, ConstructorDecl, EnumDecl, ExceptionDecl, FunctionDecl,
+    StructDecl, TraitDecl, TypeAliasDecl,
 };
 use axle_ast::statement::Block;
 use axle_diagnostics::Span;
@@ -120,7 +120,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             let def = type_def::class_def(ctx, id, c, span);
             ctx.program.set_type(id, def);
             ctx.stamp_type_declared_here(id);
-            lower_class_members(ctx, c, id, span);
+            lower_class_members(ctx, type_def::class_body(c), id, span);
             // Lower each `when T : Bound { … }` group into a gated method
             // template, recorded off the class's own method table so it is
             // reachable only through an instantiation that satisfies the
@@ -133,6 +133,28 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             // the decision (which to graft) was taken in pass 1.
             type_def::fill_trait_default_bodies(ctx, c, id, traits, span);
         });
+    }
+
+    fn on_exception(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &ExceptionDecl,
+        span: Span,
+    ) {
+        let Some(id) = ctx.naming.ids.lookup_type(&e.name) else {
+            ctx.err(SemanticError::pre_pass_missing(
+                &pre_pass_label::class(&e.name),
+                span,
+            ));
+            return;
+        };
+        // No type-parameter scope and no `when` groups: an exception declares
+        // neither. No trait-default bodies either — it implements no trait.
+        let def = type_def::exception_def(ctx, id, e, span);
+        ctx.program.set_type(id, def);
+        ctx.stamp_type_declared_here(id);
+        lower_class_members(ctx, type_def::exception_body(e), id, span);
     }
 
     fn on_trait(
@@ -234,7 +256,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
 /// destructors have a single name, so they resolve through the IdTable
 /// directly. Each member lowers into a disjoint reserved slot, so methods
 /// and ctor/dtor can be walked in two passes without observable effect.
-fn lower_class_members(ctx: &mut LowerCtx, c: &ClassDecl, id: axle_hir::TypeId, span: Span) {
+fn lower_class_members(ctx: &mut LowerCtx, c: ClassBody<'_>, id: axle_hir::TypeId, span: Span) {
     // Snapshot the `(method, fid)` pairing up front so the iterator's
     // shared borrow of `ctx.naming.sigs` is released before the mutable
     // `convert_method` / `set_function` calls below.
@@ -243,18 +265,18 @@ fn lower_class_members(ctx: &mut LowerCtx, c: &ClassDecl, id: axle_hir::TypeId, 
     for (fd, reserved) in pairs {
         lower_method(ctx, c, id, fd, reserved, span);
     }
-    for m in &c.members {
+    for m in c.members {
         match m {
-            ClassMember::Constructor(ctor) => lower_constructor(ctx, &c.name, ctor, span),
-            ClassMember::Destructor(body) => lower_destructor(ctx, &c.name, body, span),
+            ClassMember::Constructor(ctor) => lower_constructor(ctx, c.name, ctor, span),
+            ClassMember::Destructor(body) => lower_destructor(ctx, c.name, body, span),
             ClassMember::Method(_) | ClassMember::Field(_) => {}
         }
     }
     // The constructor the author did not write, filled by the field defaults.
     // Lowered through `lower_constructor` like any other so the synthesised one
     // and a hand-written empty one cannot diverge.
-    if function::needs_synthetic_constructor(c) {
-        lower_constructor(ctx, &c.name, &function::synthetic_constructor(span), span);
+    if function::needs_synthetic_constructor(c.members) {
+        lower_constructor(ctx, c.name, &function::synthetic_constructor(span), span);
     }
 }
 
@@ -265,14 +287,14 @@ fn lower_class_members(ctx: &mut LowerCtx, c: &ClassDecl, id: axle_hir::TypeId, 
 /// — a compiler bug, surfaced as `pre_pass_missing` rather than a panic.
 fn lower_method(
     ctx: &mut LowerCtx,
-    c: &ClassDecl,
+    c: ClassBody<'_>,
     id: axle_hir::TypeId,
     fd: &FunctionDecl,
     reserved: Option<axle_hir::FunctionId>,
     span: Span,
 ) {
     let Some(reserved) = reserved else {
-        let key = naming::qualify(&c.name, &fd.name);
+        let key = naming::qualify(c.name, &fd.name);
         ctx.err(SemanticError::pre_pass_missing(
             &pre_pass_label::method(&key),
             span,
@@ -282,7 +304,7 @@ fn lower_method(
     let hf = function::convert_method(
         ctx,
         &function::MethodCtx {
-            class_name: &c.name,
+            class_name: c.name,
             class_type_id: id,
         },
         fd,

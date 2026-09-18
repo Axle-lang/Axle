@@ -121,6 +121,22 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                     collect_member_types(memb, decl.span, &push_type, &mut to_resolve);
                 }
             }
+            // The base carries the whole hierarchy here: `exception E : Base`
+            // names a stdlib exception this window must materialise before
+            // any user id is reserved, exactly as a class base does. The
+            // trait entries are pushed too — they are refused later, and the
+            // refusal reads a resolved type.
+            DeclarationKind::Exception(e) => {
+                if let Some(base) = &e.base {
+                    push_type(base, decl.span, &mut to_resolve);
+                }
+                for iface in &e.traits {
+                    push_type(iface, decl.span, &mut to_resolve);
+                }
+                for memb in &e.members {
+                    collect_member_types(memb, decl.span, &push_type, &mut to_resolve);
+                }
+            }
             DeclarationKind::Function(f) => {
                 collect_fn_signature_types(
                     &f.params,

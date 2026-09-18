@@ -94,7 +94,7 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
 }
 
 /// `true` when `name` is a declared type (a user class — including a
-/// desugared `exception` — struct, or enum) or a synthesisable stdlib
+/// an `exception` — struct, or enum) or a synthesisable stdlib
 /// class, i.e. a constructor target rather than a function. A function
 /// and a type never share a name, so this cleanly separates
 /// `throw X(args)` (construct) from `throw f(args)` (call the function).

@@ -97,22 +97,49 @@ fn mentions_target(ast: &Program) -> bool {
     })
 }
 
+/// The three helpers a `class` and an `exception` answer through: they declare
+/// the same members, so what a `@target` does to them is one rule, written once.
+fn member_method_annotations(members: &[ClassMember]) -> Vec<&[Annotation]> {
+    members
+        .iter()
+        .filter_map(|m| match m {
+            ClassMember::Method(f) => Some(f.annotations.as_slice()),
+            ClassMember::Field(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
+                None
+            }
+        })
+        .collect()
+}
+
+fn member_field_annotations(members: &[ClassMember]) -> Vec<&[Annotation]> {
+    members
+        .iter()
+        .filter_map(|m| match m {
+            ClassMember::Field(f) => Some(f.annotations.as_slice()),
+            ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
+                None
+            }
+        })
+        .collect()
+}
+
+fn retain_selected_methods(
+    members: &mut Vec<ClassMember>,
+    facts: &TargetFacts,
+    errors: &mut Vec<SemanticError>,
+) {
+    members.retain(|m| match m {
+        ClassMember::Method(f) => holds(&f.annotations, facts, errors),
+        ClassMember::Field(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => true,
+    });
+}
+
 /// The member annotations this pass **acts** on: a method exists or does
 /// not, exactly like a top-level declaration.
 fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
     let methods: &[axle_ast::FunctionDecl] = match &decl.kind {
-        DeclarationKind::Class(c) => {
-            return c
-                .members
-                .iter()
-                .filter_map(|m| match m {
-                    ClassMember::Method(f) => Some(f.annotations.as_slice()),
-                    ClassMember::Field(_)
-                    | ClassMember::Constructor(_)
-                    | ClassMember::Destructor(_) => None,
-                })
-                .collect()
-        }
+        DeclarationKind::Class(c) => return member_method_annotations(&c.members),
+        DeclarationKind::Exception(e) => return member_method_annotations(&e.members),
         DeclarationKind::Struct(s) => &s.methods,
         DeclarationKind::Enum(e) => &e.methods,
         // A trait's methods carry no annotation list, and nothing else
@@ -131,16 +158,8 @@ fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
 /// does not exist, and it will be answered on purpose or not at all.
 fn field_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
     match &decl.kind {
-        DeclarationKind::Class(c) => c
-            .members
-            .iter()
-            .filter_map(|m| match m {
-                ClassMember::Field(f) => Some(f.annotations.as_slice()),
-                ClassMember::Method(_)
-                | ClassMember::Constructor(_)
-                | ClassMember::Destructor(_) => None,
-            })
-            .collect(),
+        DeclarationKind::Class(c) => member_field_annotations(&c.members),
+        DeclarationKind::Exception(e) => member_field_annotations(&e.members),
         DeclarationKind::Struct(s) => s.fields.iter().map(|f| f.annotations.as_slice()).collect(),
         DeclarationKind::Function(_)
         | DeclarationKind::Variable(_)
@@ -176,12 +195,8 @@ fn refuse_where_unread(decl: &Declaration, errors: &mut Vec<SemanticError>) {
 /// malformed predicate twice.
 fn retain_members(decl: &mut Declaration, facts: &TargetFacts, errors: &mut Vec<SemanticError>) {
     match &mut decl.kind {
-        DeclarationKind::Class(c) => c.members.retain(|m| match m {
-            ClassMember::Method(f) => holds(&f.annotations, facts, errors),
-            ClassMember::Field(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
-                true
-            }
-        }),
+        DeclarationKind::Class(c) => retain_selected_methods(&mut c.members, facts, errors),
+        DeclarationKind::Exception(e) => retain_selected_methods(&mut e.members, facts, errors),
         DeclarationKind::Struct(s) => s.methods.retain(|f| holds(&f.annotations, facts, errors)),
         DeclarationKind::Enum(e) => e.methods.retain(|f| holds(&f.annotations, facts, errors)),
         DeclarationKind::Function(_)

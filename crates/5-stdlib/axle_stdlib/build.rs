@@ -891,11 +891,20 @@ fn prediscover_stdlib_classes(
                 }
                 _ => {}
             }
-            let DeclarationKind::Class(c) = &decl.kind else {
+            // Both kinds that carry a class body are exported: a sibling
+            // module sema'd during this same build must see an exception as an
+            // exception, and the two facts only the keyword gives — the
+            // generic clause and the circuit — are read here beside the body.
+            let (generic_params, is_exception) = match &decl.kind {
+                DeclarationKind::Class(k) => (k.generic_params.as_slice(), false),
+                DeclarationKind::Exception(k) => (k.generic_params.as_slice(), true),
+                _ => continue,
+            };
+            let Some(c) = decl.class_body() else {
                 continue;
             };
-            own.classes.insert(c.name.clone());
-            for memb in &c.members {
+            own.classes.insert(c.name.to_string());
+            for memb in c.members {
                 if let ClassMember::Method(f) = memb {
                     let qualified = format!("{}.{}", c.name, f.name);
                     own.functions.insert(qualified.clone());
@@ -904,7 +913,7 @@ fn prediscover_stdlib_classes(
                     // synthesises this class resolves its methods at this same
                     // build pass — `register_methods` looks each up by the
                     // `Class.method` key via `lookup_function`.
-                    functions.push(function_export(f, qualified, None, Some(&c.name)));
+                    functions.push(function_export(f, qualified, None, Some(c.name)));
                 }
             }
             // The explicit constructor, found once. Everything the export says
@@ -920,8 +929,8 @@ fn prediscover_stdlib_classes(
             // factory). Register its canonical `Class::__ctor` HIR name as
             // own so `build_stdlib_metadata` keeps the lowered ctor — body
             // included — in the functions export.
-            if !c.generic_params.is_empty() && ctor.is_some() {
-                own.functions.insert(naming::ctor_of(&c.name));
+            if !generic_params.is_empty() && ctor.is_some() {
+                own.functions.insert(naming::ctor_of(c.name));
             }
             let fields: Vec<HirFieldExport> = c
                 .members
@@ -995,7 +1004,7 @@ fn prediscover_stdlib_classes(
                 ClassMember::Method(f) => f.is_native_instance_method(),
                 _ => false,
             });
-            if !c.is_exception
+            if !is_exception
                 && has_fields
                 && declares_native_instance_method
                 && !ctor_throws.is_empty()
@@ -1012,7 +1021,7 @@ fn prediscover_stdlib_classes(
                     c.name,
                 );
             }
-            let extends: Vec<String> = match &c.base_class {
+            let extends: Vec<String> = match c.base {
                 Some(AxleType::Named { name, .. }) => vec![name.clone()],
                 _ => Vec::new(),
             };
@@ -1025,7 +1034,7 @@ fn prediscover_stdlib_classes(
                 })
                 .collect();
             classes.push(HirClassExport {
-                name: c.name.clone(),
+                name: c.name.to_string(),
                 fields,
                 methods,
                 extends,
@@ -1034,7 +1043,7 @@ fn prediscover_stdlib_classes(
                 ctor_param_names,
                 ctor_throws,
                 ctor_doc: None,
-                generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
+                generic_params: generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),
                 // Prediscovery is AST-shallow; the lowered slot table is
                 // attached in `build_modules::metadata`.
@@ -1043,7 +1052,7 @@ fn prediscover_stdlib_classes(
                 // The keyword is known at parse time, so a sibling module
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
-                is_exception: c.is_exception,
+                is_exception,
             });
         }
 

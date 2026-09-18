@@ -7,7 +7,9 @@
 //! between top-level items. A member's start offset anchors that
 //! sequencing; the synthetic zero-width span carries only the position.
 
-use axle_ast::{AxleType, ClassDecl, ClassMember, EnumDecl, Span, StructDecl, WhenBlock};
+use axle_ast::{
+    AxleType, ClassDecl, ClassMember, EnumDecl, ExceptionDecl, Span, StructDecl, WhenBlock,
+};
 
 use crate::doc::{concat, indent, text, Doc};
 use crate::lower::decls::generic_params;
@@ -19,11 +21,10 @@ use crate::lower::members::{
 use crate::lower::types::type_str;
 use crate::lower::{lower_seq, lower_seq_spaced, LowerCtx, SeqLevel};
 
-/// Lower a `class` (or desugared `exception`) and its members.
+/// Lower a `class` and its members.
 pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     let head = class_head(c);
     populate_field_align_class(cx, &c.members);
-    let src = cx.src;
     // Keep the field block visually distinct from the methods: a blank line
     // is guaranteed at the field→non-field boundary even when the author
     // glued them together.
@@ -33,17 +34,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     // inside the groups out above them.
     let members_end = c.when_blocks.first().map_or(body_end, |w| w.span.start());
     let inner = cx.indented(|cx| {
-        let members = lower_seq_spaced(
-            cx,
-            &c.members,
-            |m| zero(member_start(src, m)),
-            member_doc,
-            members_end,
-            |prev, cur| {
-                matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_))
-            },
-            SeqLevel::Item,
-        );
+        let members = members_doc(cx, &c.members, members_end);
         let mut parts: Vec<Doc> = Vec::new();
         if !matches!(&members, Doc::Concat(v) if v.is_empty()) {
             parts.push(members);
@@ -62,6 +53,49 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
         concat(parts)
     });
     braced(cx, head, inner)
+}
+
+/// The member sequence a `class` and an `exception` body share: fields first,
+/// with a blank line guaranteed at the field→non-field boundary even when the
+/// author glued them together.
+fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc {
+    let src = cx.src;
+    lower_seq_spaced(
+        cx,
+        members,
+        |m| zero(member_start(src, m)),
+        member_doc,
+        end_pos,
+        |prev, cur| matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)),
+        SeqLevel::Item,
+    )
+}
+
+/// Lower an `exception` and its members. No `when` groups: they gate on a type
+/// parameter, and an exception has none to gate on.
+pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc {
+    let head = exception_head(e);
+    populate_field_align_class(cx, &e.members);
+    let inner = cx.indented(|cx| members_doc(cx, &e.members, body_end));
+    braced(cx, head, inner)
+}
+
+/// The `exception Name : Base, Trait…` head. The implicit `Exception` base
+/// stays implicit — the parser injects it where the source wrote none, and
+/// printing it would add a clause the author did not.
+fn exception_head(e: &ExceptionDecl) -> Doc {
+    let mut s = format!("exception {}{}", e.name, generic_params(&e.generic_params));
+    let mut supertypes: Vec<String> = Vec::new();
+    if let Some(base) = &e.base {
+        if !is_plain_exception(base) {
+            supertypes.push(type_str(base));
+        }
+    }
+    supertypes.extend(e.traits.iter().map(type_str));
+    if !supertypes.is_empty() {
+        s.push_str(&format!(" : {}", supertypes.join(", ")));
+    }
+    text(s)
 }
 
 /// A `when T : A + B { … }` conditional-method group.
@@ -159,15 +193,10 @@ pub fn enum_doc(cx: &mut LowerCtx, e: &EnumDecl, body_end: u32) -> Doc {
     braced(cx, head, inner)
 }
 
-/// The `class …` / `exception …` head, with the unified `: Base, Trait…`
-/// supertype clause. The base (when present) leads the list, followed by
-/// the traits. An `exception`'s implicit `Exception` base is left implicit.
+/// The `class …` head, with the unified `: Base, Trait…` supertype clause.
+/// The base (when present) leads the list, followed by the traits.
 fn class_head(c: &ClassDecl) -> Doc {
-    let keyword = if c.is_exception {
-        "exception ".to_string()
-    } else {
-        "class ".to_string()
-    };
+    let keyword = "class ".to_string();
     // The `extern "C"` marker says the layout belongs to the other side of an
     // ABI boundary, so nothing may reorder its fields. Printed without it, the
     // class re-parses as one the compiler is free to rearrange, and the two
@@ -185,9 +214,7 @@ fn class_head(c: &ClassDecl) -> Doc {
     );
     let mut supertypes: Vec<String> = Vec::new();
     if let Some(base) = &c.base_class {
-        if !(c.is_exception && is_plain_exception(base)) {
-            supertypes.push(type_str(base));
-        }
+        supertypes.push(type_str(base));
     }
     supertypes.extend(c.traits.iter().map(type_str));
     if !supertypes.is_empty() {

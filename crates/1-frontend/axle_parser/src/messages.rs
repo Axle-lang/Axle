@@ -183,6 +183,8 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 // from the registry in `derive::Parser::unknown_trait_msg` (it lists the
 // available set), so it has no constant here.
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
+pub const ERR_DERIVE_ON_EXCEPTION: &str =
+    "@derive synthesises a trait's methods, and an exception implements no trait";
 pub const ERR_DERIVE_EQ_COLLISION: &str = "cannot derive `Eq`: `equals` is already defined";
 pub const ERR_DERIVE_ORD_COLLISION: &str = "cannot derive `Ord`: `compareTo` is already defined";
 pub const ERR_DERIVE_HASHABLE_COLLISION: &str =

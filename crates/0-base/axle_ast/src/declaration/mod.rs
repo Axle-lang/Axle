@@ -10,6 +10,7 @@
 mod annotation;
 mod class;
 mod enum_decl;
+mod exception;
 mod extern_abi;
 mod function;
 mod struct_decl;
@@ -26,6 +27,7 @@ use std::fmt::{self, Display, Formatter};
 pub use annotation::{has_marker, Annotation, AnnotationArg, PACKED};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
+pub use exception::ExceptionDecl;
 pub use extern_abi::{ExternAbi, ExternLink};
 pub use function::{FunctionDecl, GenericParam, Parameter, ReceiverKind, SELF_RECEIVER_NAME};
 pub use struct_decl::{StructDecl, StructField};
@@ -36,6 +38,8 @@ pub use variable::{DestructureBinding, DestructureDecl, Mutability, OwnershipKin
 
 use axle_common::NodeId;
 use axle_diagnostics::Span;
+
+use crate::types::AxleType;
 
 /// How far a declaration reaches.
 ///
@@ -138,6 +142,51 @@ impl Declaration {
             visibility: Visibility::Private,
         }
     }
+
+    /// What this declaration says with a class body, borrowed from whichever
+    /// of the two kinds carries one. `None` for every other kind, which is a
+    /// different answer from an empty body.
+    pub fn class_body(&self) -> Option<ClassBody<'_>> {
+        match &self.kind {
+            DeclarationKind::Class(c) => Some(ClassBody {
+                name: &c.name,
+                base: c.base_class.as_ref(),
+                traits: &c.traits,
+                members: &c.members,
+            }),
+            DeclarationKind::Exception(e) => Some(ClassBody {
+                name: &e.name,
+                base: e.base.as_ref(),
+                traits: &e.traits,
+                members: &e.members,
+            }),
+            DeclarationKind::Function(_)
+            | DeclarationKind::Variable(_)
+            | DeclarationKind::Struct(_)
+            | DeclarationKind::Trait(_)
+            | DeclarationKind::Enum(_)
+            | DeclarationKind::TypeAlias(_)
+            | DeclarationKind::Use(_) => None,
+        }
+    }
+}
+
+/// The parts a `class` and an `exception` declare alike, borrowed from either.
+///
+/// The two share a body grammar and differ in what may surround it, so a pass
+/// whose subject is the body — the field layout, the method table, the
+/// inheritance graph — takes this instead of one of the two nodes. Matching one
+/// variant there is how a pass silently stops seeing the other.
+#[derive(Debug, Clone, Copy)]
+pub struct ClassBody<'a> {
+    pub name: &'a str,
+    /// The declared supertype: a class's base class, an exception's base
+    /// exception. `None` when the declaration names none.
+    pub base: Option<&'a AxleType>,
+    /// Traits written after the base. Always empty in practice on the
+    /// exception side, where sema refuses them (E0609).
+    pub traits: &'a [AxleType],
+    pub members: &'a [ClassMember],
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +202,13 @@ pub enum DeclarationKind {
 
     /// class Name extends Base implements I1, I2 { members }
     Class(ClassDecl),
+
+    /// exception Name : Base { members }
+    ///
+    /// Its own kind, not a flagged class: what a `catch` matches and what a
+    /// method call dispatches on are two circuits, and the keyword is what
+    /// separates them (`exception::ExceptionDecl`).
+    Exception(ExceptionDecl),
 
     /// trait Name<...> : Super { method signatures + defaults }
     Trait(TraitDecl),

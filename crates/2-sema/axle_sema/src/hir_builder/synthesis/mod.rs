@@ -114,6 +114,9 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             DeclarationKind::Class(c) => {
                 local_names.insert(c.name.as_str());
             }
+            DeclarationKind::Exception(e) => {
+                local_names.insert(e.name.as_str());
+            }
             DeclarationKind::Struct(s) => {
                 local_names.insert(s.name.as_str());
             }

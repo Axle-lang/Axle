@@ -19,26 +19,22 @@
 //! The walk runs [`Diagnostics::Silent`] here: it covers the same members on
 //! the same spans as pass 3, which owns those diagnostics.
 
-use axle_ast::declaration::DeclarationKind;
 use axle_ast::Program;
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::type_def::{class_methods, Diagnostics};
 
-/// Install the method table of every user class declared in `ast`.
+/// Install the method table of every user class and exception in `ast`.
 pub(in crate::hir_builder) fn preregister_method_tables(ctx: &mut LowerCtx, ast: &Program) {
     // Collected before the loop: `class_methods` takes `&mut ctx`, and the
     // declarations are borrowed from `ast`, which it does not touch.
     let classes: Vec<_> = ast
         .declarations
         .iter()
-        .filter_map(|d| match &d.kind {
-            DeclarationKind::Class(c) => ctx
-                .naming
-                .ids
-                .lookup_type(&c.name)
-                .map(|id| (id, c, d.span)),
-            _ => None,
+        .filter_map(|d| {
+            let body = d.class_body()?;
+            let id = ctx.naming.ids.lookup_type(body.name)?;
+            Some((id, body, d.span))
         })
         .collect();
 

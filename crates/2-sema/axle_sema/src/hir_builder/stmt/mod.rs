@@ -162,6 +162,7 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         StatementKind::Declaration(decl) => match &decl.kind {
             DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
             DeclarationKind::Class(_)
+            | DeclarationKind::Exception(_)
             | DeclarationKind::Struct(_)
             | DeclarationKind::Enum(_)
             | DeclarationKind::Trait(_)

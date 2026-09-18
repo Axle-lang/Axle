@@ -75,6 +75,7 @@ fn lower_decl_kind(cx: &mut LowerCtx, kind: &DeclarationKind, span: axle_ast::Sp
         DeclarationKind::Variable(v) => var_decl_doc(cx, v, true),
         DeclarationKind::Struct(s) => aggregates::struct_doc(cx, s, body_end),
         DeclarationKind::Class(c) => aggregates::class_doc(cx, c, body_end),
+        DeclarationKind::Exception(e) => aggregates::exception_doc(cx, e, body_end),
         // A `trait` reaches here only through a direct call; `lower_decl`
         // routes it (and `@derive` classes) to the verbatim path first.
         DeclarationKind::Trait(_) => verbatim_decl(cx, span),

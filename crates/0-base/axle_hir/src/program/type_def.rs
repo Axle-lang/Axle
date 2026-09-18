@@ -148,8 +148,10 @@ pub enum HirTypeDef {
     /// `Object`), catch matching rides its own `subclass_closure`, and its
     /// layout keeps the trailing `__type_id` so `message` stays at offset 0
     /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
-    /// `ClassDecl::is_exception`; `HirProgram::class_is_throwable` is the
-    /// single, authoritative test for it. Non-generic by convention.
+    /// `axle_ast::ExceptionDecl`, the declaration the keyword produces;
+    /// `HirProgram::class_is_throwable` is the single, authoritative test for
+    /// it. Non-generic: the declaration carries a `<…>` clause only so sema
+    /// can refuse it.
     Exception {
         name: String,
         /// Parent exception. `None` only for the root `Exception`.

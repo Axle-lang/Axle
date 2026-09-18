@@ -45,7 +45,6 @@ impl Parser {
             members,
             generic_params,
             when_blocks,
-            is_exception: false,
             extern_abi,
             annotations: Vec::new(),
         }))

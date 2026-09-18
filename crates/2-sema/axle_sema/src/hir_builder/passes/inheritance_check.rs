@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassDecl, DeclarationKind};
+use axle_ast::declaration::ClassBody;
 use axle_ast::Program;
 use axle_common::limits::MAX_INHERITANCE_DEPTH;
 use axle_diagnostics::Span;
@@ -39,7 +39,7 @@ use crate::hir_builder::type_def::as_named;
 /// One user class declaration, indexed by its registered `TypeId`,
 /// paired with the `Declaration` span used to attribute its diagnostic.
 struct ClassEntry<'a> {
-    decl: &'a ClassDecl,
+    decl: ClassBody<'a>,
     span: Span,
 }
 
@@ -49,17 +49,16 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
     let classes: HashMap<TypeId, ClassEntry> = ast
         .declarations
         .iter()
-        .filter_map(|d| match &d.kind {
-            DeclarationKind::Class(c) => ctx.naming.ids.lookup_type(&c.name).map(|id| {
-                (
-                    id,
-                    ClassEntry {
-                        decl: c,
-                        span: d.span,
-                    },
-                )
-            }),
-            _ => None,
+        .filter_map(|d| {
+            let body = d.class_body()?;
+            let id = ctx.naming.ids.lookup_type(body.name)?;
+            Some((
+                id,
+                ClassEntry {
+                    decl: body,
+                    span: d.span,
+                },
+            ))
         })
         .collect();
 
@@ -77,7 +76,7 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
             // never multiplied by the tails feeding it.
             ChainVerdict::Cycle(node) if node == id => {
                 diagnostics.push(SemanticError::inheritance_cycle(
-                    &entry.decl.name,
+                    entry.decl.name,
                     entry.span,
                 ));
             }
@@ -91,7 +90,7 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
             // the two happened.
             ChainVerdict::TooDeep => {
                 diagnostics.push(SemanticError::inheritance_too_deep(
-                    &entry.decl.name,
+                    entry.decl.name,
                     MAX_INHERITANCE_DEPTH,
                     entry.span,
                 ));
@@ -108,16 +107,14 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
 /// when there is no base, it is unnamed, or it does not resolve (a
 /// cross-module stdlib base under single-module sema).
 ///
-/// Mirrors `type_def::class`'s classification: an `exception` desugars
-/// with the base explicit in `base_class`, while a `class`'s `: …` clause
-/// lists every supertype in `traits`. In the latter case the base is the
-/// first supertype that resolves to a registered class (`class_type_ids`,
-/// stamped at preregister so reliable even for forward references); the
-/// rest are traits and are ignored here.
-fn base_of(ctx: &LowerCtx, decl: &ClassDecl) -> Option<TypeId> {
+/// Mirrors `type_def::class`'s classification: an `exception` states its base,
+/// while a `class`'s `: …` clause lists every supertype in `traits`. In the
+/// latter case the base is the first supertype that resolves to a registered
+/// class (`class_type_ids`, stamped at preregister so reliable even for
+/// forward references); the rest are traits and are ignored here.
+fn base_of(ctx: &LowerCtx, decl: ClassBody<'_>) -> Option<TypeId> {
     if let Some(base) = decl
-        .base_class
-        .as_ref()
+        .base
         .and_then(as_named)
         .and_then(|n| ctx.naming.ids.lookup_type(n))
     {
@@ -185,7 +182,9 @@ fn chain_ending(
 
 #[cfg(test)]
 mod tests {
-    use axle_ast::declaration::{ClassDecl, ClassMember, Declaration, DeclarationKind};
+    use axle_ast::declaration::{
+        ClassDecl, ClassMember, Declaration, DeclarationKind, ExceptionDecl,
+    };
     use axle_ast::{AxleType, Program};
     use axle_common::NodeId;
 
@@ -208,24 +207,36 @@ mod tests {
         }
     }
 
-    fn class(name: &str, base: Option<&str>, is_exception: bool) -> ClassDecl {
-        ClassDecl {
+    fn class(name: &str, base: Option<&str>) -> DeclarationKind {
+        DeclarationKind::Class(ClassDecl {
             name: name.into(),
             base_class: base.map(named),
             traits: vec![],
             members: Vec::<ClassMember>::new(),
             generic_params: vec![],
             when_blocks: vec![],
-            is_exception,
             extern_abi: None,
             annotations: Vec::new(),
-        }
+        })
     }
 
-    fn program(classes: Vec<ClassDecl>) -> Program {
+    /// The same shape on the throwable circuit: the cycle rule is the graph's,
+    /// not one keyword's, so the walk is exercised on both.
+    fn exception(name: &str, base: Option<&str>) -> DeclarationKind {
+        DeclarationKind::Exception(ExceptionDecl {
+            name: name.into(),
+            base: base.map(named),
+            traits: vec![],
+            members: Vec::<ClassMember>::new(),
+            generic_params: vec![],
+            annotations: Vec::new(),
+        })
+    }
+
+    fn program(classes: Vec<DeclarationKind>) -> Program {
         let declarations = classes
             .into_iter()
-            .map(|c| Declaration::new(DeclarationKind::Class(c), sp(), NodeId::new(0)))
+            .map(|k| Declaration::new(k, sp(), NodeId::new(0)))
             .collect();
         empty_program(declarations)
     }
@@ -234,11 +245,11 @@ mod tests {
     /// the way `preregister_ids` would before this pass runs.
     fn register(ctx: &mut LowerCtx, ast: &Program) {
         for (i, d) in ast.declarations.iter().enumerate() {
-            if let DeclarationKind::Class(c) = &d.kind {
+            if let Some(body) = d.class_body() {
                 let _ = ctx
                     .naming
                     .ids
-                    .try_insert_type(c.name.clone(), TypeId::new(i as u32 + 1));
+                    .try_insert_type(body.name.to_string(), TypeId::new(i as u32 + 1));
             }
         }
     }
@@ -254,9 +265,9 @@ mod tests {
     fn test_check_inheritance_acyclic_chain_reports_nothing() {
         // C extends B extends A — three distinct nodes, no cycle.
         let ast = program(vec![
-            class("A", None, false),
-            class("B", Some("A"), false),
-            class("C", Some("B"), false),
+            class("A", None),
+            class("B", Some("A")),
+            class("C", Some("B")),
         ]);
         assert!(run(&ast).is_empty());
     }
@@ -264,10 +275,7 @@ mod tests {
     #[test]
     fn test_check_inheritance_direct_cycle_emits_e0032() {
         // A extends B / B extends A — a two-node cycle.
-        let ast = program(vec![
-            class("A", Some("B"), false),
-            class("B", Some("A"), false),
-        ]);
+        let ast = program(vec![class("A", Some("B")), class("B", Some("A"))]);
         let errs = run(&ast);
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0032),
@@ -277,7 +285,7 @@ mod tests {
 
     #[test]
     fn test_check_inheritance_self_cycle_emits_e0032() {
-        let ast = program(vec![class("A", Some("A"), false)]);
+        let ast = program(vec![class("A", Some("A"))]);
         let errs = run(&ast);
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0032);
@@ -288,10 +296,7 @@ mod tests {
         // The cycle walk does not care which circuit the nodes belong to:
         // an `exception` that reaches itself is as illegal as a class that
         // does, and this pass is the one that says so before lowering.
-        let ast = program(vec![
-            class("A", Some("B"), true),
-            class("B", Some("A"), true),
-        ]);
+        let ast = program(vec![exception("A", Some("B")), exception("B", Some("A"))]);
         let errs = run(&ast);
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0032),
@@ -304,7 +309,7 @@ mod tests {
         // Circuit crossing is `hir_checks::type_circuit`'s question — it
         // reads the lowered variant, so it also sees a base synthesised
         // from stdlib metadata, which this AST-level walk never can.
-        let ast = program(vec![class("Smuggler", Some("Exception"), false)]);
+        let ast = program(vec![class("Smuggler", Some("Exception"))]);
         let mut ctx = LowerCtx::new();
         register(&mut ctx, &ast);
         let _ = ctx

@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 
 use axle_ast::declaration::{
-    ClassDecl, ClassMember, EnumDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl,
-    TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
+    ClassDecl, ClassMember, EnumDecl, ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl,
+    TraitDecl, TypeAliasDecl, TypePattern, UseDecl, VariableDecl,
 };
 use axle_diagnostics::Span;
 use axle_hir::{naming, DeclaredKind, FunctionId, GlobalId, HirFunction, TypeId};
@@ -65,6 +65,94 @@ impl RegisterVisitor<'_> {
         span: Span,
     ) -> TypeId {
         ctx.program.reserve_type(kind, name, span)
+    }
+
+    /// Reserve the `TypeId` of a declaration with a class body and bind its
+    /// name. `kind` is what puts the name on the class circuit or the
+    /// throwable one, and it is settled here because a later pass reads the
+    /// answer for a type declared below its use.
+    fn reserve_body_type(
+        &mut self,
+        ctx: &mut LowerCtx,
+        kind: DeclaredKind,
+        name: &str,
+        span: Span,
+    ) -> TypeId {
+        let id = self.take_type(ctx, kind, name, span);
+        reg_type(
+            &mut ctx.naming.ids,
+            &mut ctx.errors,
+            name.to_string(),
+            id,
+            span,
+        );
+        // Flag it a reference type now so a later signature sees
+        // `HeapOwned<User>` even for a forward-referenced return type.
+        ctx.naming.sigs.class_type_ids.insert(id);
+        id
+    }
+
+    /// Reserve the ids a single member needs. The bodies live as top-level
+    /// functions, so each one takes a `FunctionId` here and the lowering pass
+    /// fills exactly the slot reserved.
+    fn reserve_member(
+        &mut self,
+        ctx: &mut LowerCtx,
+        owner: &str,
+        id: TypeId,
+        member: &ClassMember,
+        span: Span,
+    ) {
+        match member {
+            ClassMember::Method(meth) => {
+                let qualified = naming::qualify(owner, &meth.name);
+                let fid = self.take_fn(ctx, &qualified, span);
+                // Methods can overload: the IdTable maps `owner::method` to one
+                // fid (last write wins), but the dispatch source of truth is
+                // `class_method_decl_fids`, which keeps each overload's own
+                // per-declaration-position fid.
+                ctx.naming.ids.insert_function(qualified, fid);
+                ctx.naming
+                    .sigs
+                    .class_method_decl_fids
+                    .entry(id)
+                    .or_default()
+                    .push(fid);
+            }
+            ClassMember::Constructor(_) => {
+                let ctor = naming::ctor_of(owner);
+                let fid = self.take_fn(ctx, &ctor, span);
+                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
+            }
+            ClassMember::Destructor(_) => {
+                let dtor = naming::dtor_of(owner);
+                let fid = self.take_fn(ctx, &dtor, span);
+                reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
+            }
+            ClassMember::Field(f) if f.is_static => {
+                class_statics::register(ctx, owner, f);
+            }
+            ClassMember::Field(_) => {}
+        }
+    }
+
+    /// The constructor a declaration with a defaulted field and none of its own
+    /// gets, so the initialiser has a body to run in. Reserved here because ids
+    /// are write-once and frozen before the lowering pass, which asks the same
+    /// predicate and fills this slot.
+    fn reserve_synthetic_ctor(
+        &mut self,
+        ctx: &mut LowerCtx,
+        owner: &str,
+        members: &[ClassMember],
+        span: Span,
+    ) {
+        if !function::needs_synthetic_constructor(members) {
+            return;
+        }
+        let ctor = naming::ctor_of(owner);
+        let fid = self.take_fn(ctx, &ctor, span);
+        reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
     }
 
     /// Reserve a `TypeId` and bind the name — shared pre-registration of
@@ -160,67 +248,29 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         c: &ClassDecl,
         span: Span,
     ) {
-        // An `exception` is a `ClassDecl` carrying `is_exception`, and the two
-        // sit on different circuits: the reservation says which, so
-        // `class_is_throwable` answers for a throwable declared below its use.
-        let kind = match c.is_exception {
-            true => DeclaredKind::Exception,
-            false => DeclaredKind::Class,
-        };
-        let id = self.take_type(ctx, kind, &c.name, span);
-        reg_type(
-            &mut ctx.naming.ids,
-            &mut ctx.errors,
-            c.name.clone(),
-            id,
-            span,
-        );
-        // Flag the class a reference type now so a later signature sees
-        // `HeapOwned<User>` even for a forward-referenced return type.
-        ctx.naming.sigs.class_type_ids.insert(id);
+        let id = self.reserve_body_type(ctx, DeclaredKind::Class, &c.name, span);
         for m in &c.members {
-            match m {
-                ClassMember::Method(meth) => {
-                    let qualified = naming::qualify(&c.name, &meth.name);
-                    let fid = self.take_fn(ctx, &qualified, span);
-                    // Methods can overload: the IdTable maps `class::method`
-                    // to one fid (last write wins), but the dispatch source
-                    // of truth is `class_method_decl_fids`, which keeps each
-                    // overload's own per-declaration-position fid.
-                    ctx.naming.ids.insert_function(qualified, fid);
-                    ctx.naming
-                        .sigs
-                        .class_method_decl_fids
-                        .entry(id)
-                        .or_default()
-                        .push(fid);
-                }
-                ClassMember::Constructor(_) => {
-                    let ctor = naming::ctor_of(&c.name);
-                    let fid = self.take_fn(ctx, &ctor, span);
-                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
-                }
-                ClassMember::Destructor(_) => {
-                    let dtor = naming::dtor_of(&c.name);
-                    let fid = self.take_fn(ctx, &dtor, span);
-                    reg_fn(&mut ctx.naming.ids, &mut ctx.errors, dtor, fid, span);
-                }
-                ClassMember::Field(f) if f.is_static => {
-                    class_statics::register(ctx, &c.name, f);
-                }
-                ClassMember::Field(_) => {}
-            }
+            self.reserve_member(ctx, &c.name, id, m, span);
         }
-        // A class with a defaulted field and no constructor gets one, so the
-        // initialiser has something to run in. The slot is reserved here
-        // because ids are write-once and frozen before pass 3 — the lowering
-        // asks the same predicate and fills exactly this slot.
-        if function::needs_synthetic_constructor(c) {
-            let ctor = naming::ctor_of(&c.name);
-            let fid = self.take_fn(ctx, &ctor, span);
-            reg_fn(&mut ctx.naming.ids, &mut ctx.errors, ctor, fid, span);
-        }
+        self.reserve_synthetic_ctor(ctx, &c.name, &c.members, span);
         type_def::reserve_trait_default_grafts(ctx, c, id, &self.traits, &self.classes, span);
+    }
+
+    fn on_exception(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &ExceptionDecl,
+        span: Span,
+    ) {
+        // The reservation is what says which circuit the name is on, so
+        // `class_is_throwable` answers for a throwable declared below its use.
+        // No trait grafts: an exception implements none (E0609).
+        let id = self.reserve_body_type(ctx, DeclaredKind::Exception, &e.name, span);
+        for m in &e.members {
+            self.reserve_member(ctx, &e.name, id, m, span);
+        }
+        self.reserve_synthetic_ctor(ctx, &e.name, &e.members, span);
     }
 
     fn on_trait(
