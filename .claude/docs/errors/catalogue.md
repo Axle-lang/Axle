@@ -99,7 +99,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0605` | A trait with no implementors anywhere in the program is used as a value type (parameter / field / return / local). Trait dispatch selects the concrete body by the receiver's… | live | `error/msg/oop.rs` |
 | `E0606` | A class satisfies a trait bound `<T: Trait>` only through *structural* conformance (its method shapes match) yet leans on a trait *default* for at least one method it omits,… | live | `error/msg/oop.rs` |
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
-| `E0609` | A throwable class (`extends Exception`, directly or transitively) implements a trait. Throwable classes are dispatched by name + `subclass_closure` and carry their `__type_id`… | live | `error/msg/oop.rs` |
+| `E0609` | An `exception` declaration names a trait after its base. A throwable is matched by `catch` through its `subclass_closure` and keeps its `__type_id` in a trailing slot, where trait dispatch reads a leading one… | live | `error/msg/oop.rs` |
 | `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
 | `E0700` | Lambda / closure not yet implemented — sema rejects with a span before codegen sees the expression. | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and `future.await()` are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |

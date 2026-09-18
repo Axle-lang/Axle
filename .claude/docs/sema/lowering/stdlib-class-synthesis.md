@@ -117,6 +117,35 @@ happens to mention the name: a class with a method declaring `! X` pulls `X` in
 as a side effect, for free and for every user, which is enough to hide a hole in
 one of the paths above.
 
+### Naming an exception admits the ones below it
+
+The triggers above are all *mentions*, and an exception a program never
+mentions is one it can still receive: a method declaring `! IOException` may
+raise a `FileNotFoundException`, and a `catch e : IOException` accepts it. Both
+halves of that acceptance are built from the exceptions present in
+`program.types` — `hir_analyses::subclass_closure` links the ids a catch arm
+compares, and `main`'s prologue registers each one under its name, which is how
+the runtime turns the *name* a stdlib body raises through `axle_native_throw`
+back into an id. A descendant nobody mentioned is in neither: the raise resolves
+to no id, matches no clause, and the program aborts where the source wrote a
+handler.
+
+So the set is closed downward. `synthesis::close_exception_hierarchy` walks the
+exceptions the program holds and materialises every stdlib exception below each
+of them, read off `StdlibMetadata::exception_subclasses` — which answers from
+`HirClassExport::extends`, written transitively by the stdlib build, so a
+grandchild needs no second round.
+
+It runs **after** every crate is lowered and **before** the freeze, and both
+halves are load-bearing. After, because a name the unit declares itself is
+registered by then, so `synthesize` hands back that declaration instead of a
+second one from the metadata — `std/lang`, which declares this very hierarchy,
+is compiled by this same path and would otherwise collide with itself (E0003).
+Before, because the ids it mints still have to land in a table open to them.
+
+The cost is what a handler needs and nothing more: a program that catches
+nothing registers nothing, so its binary is unchanged.
+
 ### Class shapes (handle / exception-heap / regular-heap)
 
 A field-bearing stdlib class is synthesised in one of three shapes:

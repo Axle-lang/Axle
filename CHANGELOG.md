@@ -30,6 +30,12 @@ under **Breaking**.
 
 ### Breaking
 
+- **`@derive` on an `exception` is refused.** It synthesises the methods of a
+  trait, and an exception implements none (E0609 — its runtime type tag sits
+  in a slot trait dispatch does not read), so the annotation was doing nothing
+  an exception could use. Drop it; if the behaviour is wanted, put the trait
+  methods on a plain class and keep the exception as the thrown type.
+
 - **`new LocalDateTime(millis)` takes the instant.** `LocalDateTime` is an
   ordinary class holding its epoch milliseconds, and its constructor takes
   them. A bare `new LocalDateTime()` no longer compiles: write

@@ -423,9 +423,10 @@ Derivable traits:
 
 Restrictions, all rejected at parse time: a collision between a derived
 method and a hand-written method of the same name (`cannot derive Eq:
-equals is already defined`), an unknown derivable name, and a
-non-identifier argument (`@derive("Eq")`). Derivation on a generic class
-is not yet supported.
+equals is already defined`), an unknown derivable name, a non-identifier
+argument (`@derive("Eq")`), and `@derive` on an `exception` — it
+synthesises a trait's methods, and an exception implements no trait.
+Derivation on a generic class is not yet supported.
 
 ## See also
 

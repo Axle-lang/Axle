@@ -25,8 +25,8 @@ them as string literals.
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
-| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. |
-| `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class. |
+| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
+| `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. |
 | `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on a catch handler's normal-completion edge (the catch binding is the caught object's single owner). Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
@@ -46,7 +46,9 @@ the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
 by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
-caches the per-exception transitive subclass list ; the catch chain
+caches the per-exception transitive subclass list — over the exceptions the
+program *holds*, which is why naming one pulls in every stdlib exception below
+it ([`stdlib-class-synthesis.md`](../../sema/lowering/stdlib-class-synthesis.md#naming-an-exception-admits-the-ones-below-it)) ; the catch chain
 reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>`
 query (which returns the closure, or `[expected]` for an unregistered
 id) instead of recomputing the closure per arm or holding a private
