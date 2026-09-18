@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A callee that returns a FIELD of what it was passed hands the caller storage
+// its argument still owns. The caller's exit must keep that argument alive, or
+// it frees the buffer it has just handed back.
+//
+// The exit's pruning used to rest on "a borrowed positional argument cannot be
+// the return — E0513 forbids returning a borrow". E0513 refuses returning the
+// *parameter*; it says nothing about a field of it. So `fieldOf(h)` was pruned,
+// `h` was released at the return, and its buffer went back to the allocator
+// while the caller held it — the next call handed the same block out again and
+// `a` and `b` aliased. No `unsafe`, no diagnostic, a wrong answer.
+//
+// The pruning now asks the callee's own verdict instead of the argument's
+// convention: `fieldOf` proves nothing about its result, so `h` is kept.
+//
+// exit codes: 1 — `a` was recycled under the caller (the use-after-free)
+
+class Holder {
+    pub(file) buf : i8[];
+    constructor(seed : i8) {
+        self.buf = malloc<i8>(64);
+        for (i of 0..64) { self.buf[i] = seed; }
+    }
+}
+
+fn fieldOf(h : Holder) : i8[] {
+    return h.buf;
+}
+
+fn make(seed : i8) : i8[] {
+    let h : Holder = new Holder(seed);
+    return fieldOf(h);
+}
+
+fn main() : i32 {
+    let a : i8[] = make(7);
+    let b : i8[] = make(9);
+    if (a[0] != 7) { return 1; }
+    if (b[0] != 9) { return 1; }
+    return 0;
+}

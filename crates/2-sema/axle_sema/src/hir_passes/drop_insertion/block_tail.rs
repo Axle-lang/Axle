@@ -163,7 +163,7 @@ impl Walker<'_> {
         let mut skip = if ty.is_value_primitive() {
             HashSet::new()
         } else {
-            collect_exit_escaping_locals(&result, self.facts)
+            collect_exit_escaping_locals(&result, self.callee_returns())
         };
         // A non-scalar result may read through an adopted `own` parameter, and
         // no `LocalId`-keyed test can see that (`exit_may_read_adopted`). Keep

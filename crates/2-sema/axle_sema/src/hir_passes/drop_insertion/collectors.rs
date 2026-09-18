@@ -41,6 +41,7 @@ pub(crate) use axle_hir_facts::place::receiver::{
 };
 
 use super::release::Backed;
+use super::returns_fresh::{returns_single_owner, ReturnedStorage};
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -69,28 +70,67 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
     axle_hir::collect_local_reads(expr)
 }
 
-/// Collect the locals that may *alias the value* `expr` produces — the
-/// subset of reads that genuinely escape through a `return expr` and so
-/// must outlive the scope-exit cleanup.
+/// Collect the locals that must outlive the scope-exit cleanup because the
+/// value `expr` produces may name storage they own, or because a callee kept
+/// one past its return.
 ///
-/// The difference from [`collect_locals`]: a local passed as a **borrowed
-/// positional argument to a free function** cannot be the call's return
-/// value (E0513 forbids returning a borrow), so the fresh value can never
-/// alias it — that local is pruned from the escaping set and stays
-/// freeable at the return. Everything else is kept conservatively: a
-/// directly-returned local, a field/index projection, an `own` argument
-/// (the callee may hand it back), and every method / constructor / builtin
-/// argument (a receiver returns `self`; a ctor stores args into fields).
+/// The difference from [`collect_locals`] is the pruning at a call, and what
+/// licenses it is the callee's own verdict — [`ReturnedStorage`], not the
+/// shape of the call. A callee proven to hand the caller sole ownership
+/// returns either an allocation minted on the path or an `own` argument given
+/// back, so no *other* operand's storage can be the result: the receiver and
+/// every borrowed argument are pruned and stay freeable. A callee that proves
+/// nothing — a returned field, a returned receiver, a native body — keeps
+/// every operand, because the result may be any of them.
+///
+/// Pruning a free function's borrowed arguments used to rest on "a borrowed
+/// positional argument cannot be the return — E0513 forbids returning a
+/// borrow". E0513 refuses returning the *parameter*, and says nothing about a
+/// **field** of it: `fn f(h : Holder) : i8[] { return h.buf; }` passes it, and
+/// `return f(h)` then freed `h` — and the buffer the caller had just been
+/// handed — at the exit that pruned it. The callee's own verdict is what the
+/// pruning asks now, inside the domain that verdict covers.
+///
+/// A method keeps every operand regardless, and the reason is worth its line:
+/// the verdict says whether the result *is* an operand's storage, never
+/// whether the result outlives that operand's release. `sock.getInputStream()`
+/// hands back a fresh stream that is not the socket and dies with it.
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
-    facts: &OwnershipFacts,
+    callees: CalleeReturns<'_>,
 ) -> HashSet<LocalId> {
     let mut v = ExitEscapeCollector {
         locals: HashSet::new(),
-        facts,
+        callees,
     };
     v.visit_expr(expr);
     v.locals
+}
+
+/// What the callees reachable from one expression promise: which arguments
+/// they keep past return, and what their result is made of.
+///
+/// The two travel together everywhere this is read — neither answers the
+/// escaping question alone — so they are one carrier rather than two
+/// positionals a caller could pair wrongly.
+#[derive(Clone, Copy)]
+pub(super) struct CalleeReturns<'a> {
+    pub(super) ownership: &'a OwnershipFacts,
+    /// `returns_owned_fresh[fid.0]` — indexed by the position `resolve`
+    /// answers with.
+    pub(super) storage: &'a [ReturnedStorage],
+}
+
+impl CalleeReturns<'_> {
+    /// What a call to `target` leaves the caller holding. An unresolved
+    /// callee — a constructor, a builtin, a trait method, a lambda — answers
+    /// [`ReturnedStorage::Unproven`], which keeps every operand.
+    fn returned_storage(&self, target: &HirCallTarget) -> ReturnedStorage {
+        self.ownership
+            .resolve(target)
+            .and_then(|fid| self.storage.get(fid as usize).copied())
+            .unwrap_or(ReturnedStorage::Unproven)
+    }
 }
 
 /// Collect every local that is the direct operand of an `own ↔
@@ -116,7 +156,7 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
 
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
-    facts: &'a OwnershipFacts,
+    callees: CalleeReturns<'a>,
 }
 
 impl HirVisit for ExitEscapeCollector<'_> {
@@ -125,13 +165,50 @@ impl HirVisit for ExitEscapeCollector<'_> {
             HirExprKind::Local(id) => {
                 self.locals.insert(*id);
             }
-            // A free-function call yields a fresh value (or one of its
-            // `own` args): descend only into the arguments the callee may
-            // hand back. A borrowed positional arg cannot be the return
-            // (E0513), so pruning its subtree keeps that local freeable.
+            // A callee proven to hand the caller sole ownership returns an
+            // allocation minted on its path, or an `own` argument given back
+            // — never anything else it was passed. So only the arguments it
+            // keeps past return are walked: those must outlive the exit
+            // whatever the result is, because the callee parked them. Every
+            // other operand, the receiver included, is pruned and stays
+            // freeable. A callee that proves nothing falls through to the
+            // full walk below.
+            // A **free function** proven to hand the caller sole ownership
+            // returns an allocation minted on its path or an `own` argument
+            // given back, so no borrowed argument can be the result and the
+            // subtree is pruned. One that proves nothing keeps every operand:
+            // it may return a *field* of one.
+            //
+            // The premise this replaced was "a borrowed positional argument
+            // cannot be the return — E0513 forbids returning a borrow".
+            // E0513 refuses returning the **parameter**, and says nothing
+            // about a field of it, so `fn f(h : Holder) : i8[] { return
+            // h.buf; }` passes it and `return f(h)` freed `h` — and the buffer
+            // the caller had just been handed — at the exit that pruned it.
+            //
+            // The verdict answers only inside the domain it covers
+            // ([`returns_single_owner`]); for a `string` it says "not my
+            // question" and the convention answers, as `returns_owned_string`
+            // owns that half.
+            //
+            // A **method** keeps every operand whatever the verdict says. The
+            // verdict tells whether the result *is* an operand's storage, not
+            // whether the result survives that operand's release, and a
+            // receiver is where the difference lives: `sock.getInputStream()`
+            // hands back a fresh stream that is not the socket and stops
+            // working the moment the socket closes.
             HirExprKind::Call(c) if matches!(c.target, HirCallTarget::Function(_)) => {
+                let may_be_any_operand = returns_single_owner(&expr.ty)
+                    && !self
+                        .callees
+                        .returned_storage(&c.target)
+                        .caller_solely_owns();
+                if may_be_any_operand {
+                    walk_hir_expr(self, expr);
+                    return;
+                }
                 for (i, a) in c.args.iter().enumerate() {
-                    if self.facts.retains_arg(&c.target, i) {
+                    if self.callees.ownership.retains_arg(&c.target, i) {
                         self.visit_expr(a);
                     }
                 }
@@ -331,12 +408,15 @@ mod exit_escape_tests {
         )
     }
 
-    /// `f(arg)` calling `FunctionId(0)`; `arg` is its only parameter.
+    /// `f(arg)` calling `FunctionId(0)`; `arg` is its only parameter. Its
+    /// result is a single-owner pointer, the domain the callee verdict
+    /// arbitrates — a `string` result is `returns_owned_string`'s question and
+    /// would exercise the fallback instead.
     fn call_fn0(arg: HirExpr) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(100),
             Span::dummy(),
-            HirType::String,
+            HirType::HeapOwned(Box::new(HirType::I8)),
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::Function(FunctionId::new(0)),
                 args: vec![arg],
@@ -346,28 +426,67 @@ mod exit_escape_tests {
         )
     }
 
-    #[test]
-    fn test_collect_exit_escaping_prunes_borrowed_fn_arg() {
-        // `return f(buf)` where `buf` is a borrowed param: the fresh
-        // `string` can't alias `buf`, so it is pruned (stays freeable).
-        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
-        assert!(!escaping.contains(&LocalId::new(7)));
+    /// The callee's verdict, paired with its parameter conventions.
+    fn callees<'a>(
+        ownership: &'a OwnershipFacts,
+        storage: &'a [ReturnedStorage],
+    ) -> CalleeReturns<'a> {
+        CalleeReturns { ownership, storage }
     }
 
     #[test]
-    fn test_collect_exit_escaping_keeps_own_fn_arg() {
-        // An `own` param may be handed back by the callee — kept.
-        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Owned]], Vec::new());
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
+    fn test_collect_exit_escaping_prunes_borrowed_arg_of_a_proven_callee() {
+        // `return f(buf)` where `f` is proven to mint its result: nothing it
+        // was passed can be that result, so `buf` is pruned and stays
+        // freeable.
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+        let storage = [ReturnedStorage::FreshAlloc];
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), callees(&facts, &storage));
+        assert!(!escaping.contains(&LocalId::new(7)));
+    }
+
+    /// The pruning above is licensed by the verdict and by nothing else. A
+    /// callee that proves nothing may return a **field** of what it was
+    /// passed — `fn f(h : Holder) : i8[] { return h.buf; }` — which E0513
+    /// does not refuse, so pruning on the argument's convention alone freed
+    /// the buffer the caller had just been handed.
+    #[test]
+    fn test_collect_exit_escaping_keeps_borrowed_arg_of_an_unproven_callee() {
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+        let storage = [ReturnedStorage::Unproven];
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), callees(&facts, &storage));
         assert!(escaping.contains(&LocalId::new(7)));
+    }
+
+    #[test]
+    fn test_collect_exit_escaping_keeps_own_arg_a_proven_callee_parks() {
+        // An `own` argument outlives the call whatever the result is: the
+        // callee took ownership of it, so the exit must not release it.
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Owned]], Vec::new());
+        let storage = [ReturnedStorage::FreshAlloc];
+        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), callees(&facts, &storage));
+        assert!(escaping.contains(&LocalId::new(7)));
+    }
+
+    /// Outside the verdict's domain a `string` result is somebody else's
+    /// question, so the argument's own convention answers and a borrowed one
+    /// is pruned — the reading that keeps every `string`-returning stdlib call
+    /// from holding its operands alive.
+    #[test]
+    fn test_collect_exit_escaping_prunes_a_borrowed_arg_of_a_string_returning_callee() {
+        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+        let storage = [ReturnedStorage::Unproven];
+        let mut call = call_fn0(local(7));
+        call.ty = HirType::String;
+        let escaping = collect_exit_escaping_locals(&call, callees(&facts, &storage));
+        assert!(!escaping.contains(&LocalId::new(7)));
     }
 
     #[test]
     fn test_collect_exit_escaping_keeps_directly_returned_local() {
         // `return buf` — the local IS the value, never freeable.
         let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
-        let escaping = collect_exit_escaping_locals(&local(7), &facts);
+        let escaping = collect_exit_escaping_locals(&local(7), callees(&facts, &[]));
         assert!(escaping.contains(&LocalId::new(7)));
     }
 }

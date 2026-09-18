@@ -32,7 +32,7 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 ---
 
 
-### 103. Le receveur d'un getter fuit tant que le retour n'est pas prouvé frais 🟡
+### 103. Le receveur d'une méthode est retenu, faute d'un fait d'indépendance 🟡
 
 ```axle
 class Holder {
@@ -43,39 +43,43 @@ class Holder {
 
 fn viaHolder() : i8[] {
     let h : Holder = new Holder();
-    return h.field();          // `h` et son tampon ne sont jamais libérés
+    return h.field();
 }
 
 fn main() : i32 {
     for (r of 0..3000) { let a : i8[] = viaHolder(); }
-    return 0;                  // --alloc-stats : allocs=6000 frees=3000
+    return 0;                  // --alloc-stats : allocs=3000 frees=0
 }
 ```
 
-Ce qui reste ouvert après la correction de l'usage-après-libération : rendre
-une valeur empruntée à une locale que la fonction possède retient cette
-locale, donc la fuit. `drop_insertion` ne peut pas faire mieux sans savoir si
-`field()` rend une allocation **fraîche** ou un alias du receveur — et
-`returns_fresh` ne le prouve pas ici, parce que `return self.buf` est
-précisément un alias.
+Une sortie ne libère jamais le receveur d'un appel de méthode : elle retient
+`h`, et la rétention est une fuite (~80 octets par appel ; mesuré en écrivant
+un md5, où `return hasher.finish()` perdait le bloc du hasher à chaque appel).
 
-Les deux orthographes (`return h.field();` et `let d = h.field(); return d;`)
-coûtent désormais la même chose, ce qui était le but ; le prix est ~80 octets
-par appel sur le repro ci-dessus. Mesuré en écrivant un programme md5 :
-`return hasher.finish()` perdait le bloc de 64 octets du hasher à chaque
-`md5String`.
+**Pourquoi la preuve de fraîcheur ne suffit pas.** Elle a été essayée et
+retirée. `ReturnedStorage` répond « le résultat *est*-il le stockage de cet
+opérande » ; elle ne répond pas « le résultat survit-il à la libération de cet
+opérande ». Le receveur est précisément l'endroit où les deux divergent :
 
-**Pour le fermer.** Au choix, à trancher dans
-`.claude/docs/memory/ownership/escape-analysis.md` :
-- prouver `returns_fresh` pour la forme « le résultat est une copie », ce qui
-  lève la retenue partout où le getter copie au lieu d'aliaser ;
-- ou refuser le programme : une fonction ne rend pas une valeur empruntée à
-  une locale qu'elle libère (E0513 étendu au site du `return`), ce qui
-  demande de distinguer d'abord les méthodes qui rendent du frais — sinon
-  `return sb.toString()` tombe avec.
+```axle
+let inp : SocketInputStream = sock.getInputStream();
+return new Wire(inp.rawHandle(), false);
+```
 
-Garde : un `compile_pass` marqué pour `alloc_balanced`, rouge aujourd'hui sur
-ce programme.
+`getInputStream` fabrique un flux frais — verdict `FreshAlloc`, le résultat
+n'est pas `sock`. Élaguer `sock` sur ce motif ferme la socket à la sortie, et
+le `Wire` lit un descripteur fermé : `IOException` dans un programme qui n'en
+avait pas (`net/http_loopback_pipelined_two_messages.axle`, intermittent).
+
+**Pour le fermer.** Il faut un fait d'**indépendance** — « le résultat ne
+dépend d'aucun état de cet opérande » — que rien ne calcule aujourd'hui. Un
+`rawHandle()` le viole sans rien aliaser. Les deux pistes : le déduire (un
+constructeur dont aucun argument ne vient du receveur), ou le déclarer sur la
+signature. À trancher dans
+`.claude/docs/memory/ownership/escape-analysis.md`.
+
+Garde : un `compile_pass` marqué `ALLOC_BALANCED` sur le repro ci-dessus,
+rouge aujourd'hui.
 
 ---
 

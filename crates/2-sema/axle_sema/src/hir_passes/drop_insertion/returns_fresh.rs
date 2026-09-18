@@ -188,7 +188,11 @@ impl Ord for ReturnedStorage {
 /// The declared return types a caller may come to solely own — the shapes the
 /// release ledger files. A `string` is not among them (its ownership is
 /// `returns_owned_string`'s), and a refcounted `Shared<T>` is off the ledger.
-fn returns_single_owner(ty: &HirType) -> bool {
+///
+/// So a type outside this set is not "unproven": it is somebody else's
+/// question. A reader gating on [`ReturnedStorage::Unproven`] must ask this
+/// first, or it reads "not my domain" as "may alias".
+pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     matches!(
         ty,
         HirType::HeapOwned(_)

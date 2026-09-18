@@ -616,3 +616,36 @@ gagne une exception nommée (une seconde liaison dont la signature ne diffère q
 par `string` contre `ptr`) et un test qui la fixe ; si elle ne l'est pas, la
 liaison en trop disparaît et la règle s'élargit à `std/ffi` lui-même.
 
+---
+
+### 105. Deux portes du corpus rendent un verdict faux sous charge 🟡
+
+`cargo test -p axle_cli --test integration` a rapporté trois fois dans une
+seule session une divergence que la mesure directe ne reproduit pas :
+
+```
+opt_floor_equivalence : arrays/loop_hoist_bound_traps.axle
+  -O0: exit 1     O1: exit 5
+codegen_unit_equivalence : net/http_loopback_pipelined_two_messages.axle
+  1 unité: exit 4     4 unités: exit 0
+```
+
+Le `5` n'est **aucun chemin** de ce programme — `grep -c "return 5"` répond 0 —
+et les quatre niveaux donnent 1 quand on les construit un par un. Un code de
+sortie qu'aucune branche ne produit vient de la construction, pas de l'exécuté :
+un lien ou une compilation qui échoue sous le parallélisme du harness et dont
+le statut est lu comme le verdict du programme.
+
+**Ce que ça coûte.** Une porte qui crie au loup est une porte qu'on finit par
+ignorer — et ces deux-là gardent la correction des optimisations et le
+découpage en unités, exactement les endroits où un vrai écart doit être cru.
+Pendant cette session, le faux positif a masqué une vraie régression http
+pendant deux passes.
+
+**Pour le fermer** : que le harness distingue « le programme a rendu ce code »
+de « la construction a échoué » — un `Result` sur l'étape de build plutôt
+qu'un code de sortie fourre-tout — et qu'il rejoue une divergence une fois
+avant de la déclarer. Garde : une fixture dont le build échoue
+délibérément, qui doit être rapportée comme échec de build et non comme
+divergence de comportement.
+

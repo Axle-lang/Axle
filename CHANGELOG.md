@@ -44,6 +44,14 @@ under **Breaking**.
 
 ### Fixed
 
+- **A function returning a field of what it was passed no longer hands back
+  freed memory.** `fn fieldOf(h : Holder) : i8[] { return h.buf; }` called as
+  `return fieldOf(h)` released `h` — and the buffer it had just returned — at
+  the caller's exit, so the next allocation handed the same block out again and
+  two live values aliased. Nothing was `unsafe` and nothing was reported; the
+  program simply answered wrongly. The exit now asks the callee what its result
+  is made of instead of guessing from the argument's convention.
+
 - **A `catch` on a stdlib exception now catches its subclasses.** A method
   declaring `! IOException` can raise a `FileNotFoundException`, and
   `catch e : IOException` around it did not fire: the subclass had no class id

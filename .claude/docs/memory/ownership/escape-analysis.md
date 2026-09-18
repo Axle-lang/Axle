@@ -351,6 +351,59 @@ HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
 
 See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
+## What a call's result may be made of
+
+A scope exit has to know which of its locals the returned value may name, and
+the hard case is a **call**: `return f(h)` yields something the callee chose,
+and the caller cannot see the body. `drop_insertion`'s
+`collect_exit_escaping_locals` asks the callee's own verdict — the
+`ReturnedStorage` `returns_fresh` proves per function — instead of reading the
+call's shape.
+
+For a **free function**:
+
+- **Proven to hand over sole ownership.** The result is an allocation minted on
+  the callee's return path, or an `own` argument given back. No borrowed
+  argument can be the result, so its subtree is pruned and the local stays
+  freeable. The arguments the callee *keeps* past return are still held alive,
+  for the other reason: it parked them.
+- **Proven nothing.** The result may be a field of any argument, so all of them
+  are held alive. That is a leak, and it is the direction this pass errs in
+  everywhere else.
+- **Outside the proof's domain.** `returns_single_owner` names the return types
+  this proof reasons about; a `string` is not one — its ownership is
+  `returns_owned_string`'s question, and there the argument's own convention
+  answers. Reading "not my domain" as "may alias" makes every `string`-returning
+  call hold its operands alive, which measured as three extra live allocations
+  in one `stdlib/system` sample.
+
+The premise this replaced was *E0513 forbids returning a borrow*. E0513 refuses
+returning the **parameter**; it says nothing about a **field** of it, and
+`fn fieldOf(h : Holder) : i8[] { return h.buf; }` passes it. `return fieldOf(h)`
+then freed `h` — and the buffer just handed to the caller — at the exit that
+pruned it: a use-after-free with no `unsafe` and no diagnostic.
+
+### Why a method keeps every operand, verdict or not
+
+A **method call** is never pruned, and the reason is a distinction the verdict
+does not draw. `ReturnedStorage` answers *can the result be this operand's
+storage*. It does not answer *does the result outlive this operand's release* —
+and a receiver is exactly where the two come apart:
+
+```axle
+let inp : SocketInputStream = sock.getInputStream();
+return new Wire(inp.rawHandle(), false);
+```
+
+`getInputStream` mints a fresh stream, so the verdict is `FreshAlloc` and the
+result provably is not `sock`. Pruning `sock` on that ground releases the
+socket at the exit, and the `Wire` built from its handle then reads a closed
+descriptor — an `IOException` out of a program that had none. Freshness is not
+independence, and nothing computes independence today.
+
+So the getter-receiver leak stays open ([`bugs.md` §103](../../../roadmap/bugs.md)):
+closing it needs a fact about *dependence*, not a stronger freshness proof.
+
 ## Limits
 
 - Doesn't analyse across call boundaries (no inter-procedural escape) — function-local. A value passed to a function we don't have the source for is considered escaped.

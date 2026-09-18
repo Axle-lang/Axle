@@ -300,7 +300,7 @@ impl Walker<'_> {
         if init.ty.is_value_primitive() || self.call_returns_fresh_owned(Some(init)) {
             return;
         }
-        let sources = collect_exit_escaping_locals(init, self.facts)
+        let sources = collect_exit_escaping_locals(init, self.callee_returns())
             .into_iter()
             .filter(|source| !self.release_is_a_count(*source))
             .collect();
