@@ -32,6 +32,54 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 ---
 
 
+### 106. Un champ rempli avec un emprunt est libéré par le destructeur 🟠
+
+```axle
+class Wrapper {
+    pub(file) w : i8[];
+    constructor(b : i8[]) { self.w = b; }
+}
+
+fn main() : i32 {
+    let mine : i8[] = malloc<i8>(32);
+    mine[0] = 7;
+    {
+        let w : Wrapper = new Wrapper(mine);
+        if (w.w[0] != 7) { return 1; }
+    }
+    let other : i8[] = malloc<i8>(32);   // recycle le bloc de `mine`
+    other[0] = 9;
+    if (mine[0] != 7) { return 2; }      // rend 2
+    return 0;
+}
+```
+
+`hir_builder::synth_dtor::field_cleanup` classe tout champ `T[]` en
+`SlotOwnership::Owned`, sur l'argument qu'un champ n'est rempli que par une
+valeur `own` / `new` — « un emprunt est E0513 ». La prémisse est fausse :
+E0513 refuse de **rendre** un paramètre emprunté, pas d'en stocker un dans un
+champ. Le constructeur ci-dessus passe, et le destructeur synthétisé de
+`Wrapper` libère un tampon que `Wrapper` n'a jamais possédé.
+
+Aucun `unsafe`, aucun diagnostic, mauvaise réponse. La forme se compose : avec
+un appel entre les deux, elle rend au caller un pointeur déjà libéré —
+
+```axle
+fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }
+fn outer(x : Wrapper) : i8[]    { return x.w; }
+fn make() : i8[] { let h : Holder = new Holder(); return outer(inner(h)); }
+```
+
+**Pour le fermer** : la propriété d'un champ doit être *dérivée*, pas affirmée
+— le résumé interprocédural « ce callee prend possession de l'argument » que
+[`refactor.md`](refactor.md) nomme déjà pour la face « éléments » de la même
+preuve. En attendant, refuser le stockage d'un emprunt dans un champ (E0513
+étendu au site du `self.f = …`) rendrait le programme illégal plutôt que faux.
+
+Garde : les deux programmes ci-dessus en `compile_pass`, `EXPECTED_EXIT: 0`.
+
+---
+
 ### 103. Le receveur d'une méthode est retenu, faute d'un fait d'indépendance 🟡
 
 ```axle

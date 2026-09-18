@@ -19,7 +19,7 @@ use axle_hir::{
 
 use axle_hir_facts::cfg::unwind;
 
-use super::collectors::{collect_locals, CalleeReturns};
+use super::collectors::collect_locals;
 use super::{terminates, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
@@ -281,16 +281,6 @@ impl Walker<'_> {
     /// `false`, so its binding is never registered — registering it would
     /// double-free the shared backing (or `libc::free` a stack-promoted
     /// receiver).
-    /// The two callee tables an exit reads, paired once. Both answer about the
-    /// same call and neither is meaningful alone, so the pairing is made here
-    /// rather than at each of the three exits that ask.
-    pub(super) fn callee_returns(&self) -> CalleeReturns<'_> {
-        CalleeReturns {
-            ownership: self.facts,
-            storage: self.returns_owned_fresh,
-        }
-    }
-
     pub(super) fn call_returns_fresh_owned(&self, init: Option<&HirExpr>) -> bool {
         let Some(init) = init else {
             return false;

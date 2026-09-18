@@ -1197,7 +1197,7 @@ nom est donc lu jusqu'à l'AST puis abandonné :
 @fastmath
 fn dot(a : f64, b : f64) : f64 { return a * b; }
 
-fn main() : i32 { return dot(2.0, 3.0) as i32; }
+fn main() : i32 { return dot(2.0, 3.0).truncToInt() as i32; }
 ```
 
 compile sans diagnostic et produit le comportement par défaut — `@fastmath`
