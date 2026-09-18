@@ -665,11 +665,17 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
             DeclarationKind::Function(f) if !f.throws.is_empty() => {
                 map.insert(f.name.clone(), throw_names(&f.throws));
             }
-            DeclarationKind::Class(c) => {
-                for member in &c.members {
+            // Both kinds that carry a class body: an exception's own members
+            // declare error sets like any other, and a contract this table
+            // misses is one the user compilation never learns about.
+            DeclarationKind::Class(_) | DeclarationKind::Exception(_) => {
+                let Some(body) = decl.class_body() else {
+                    continue;
+                };
+                for member in body.members {
                     match member {
                         ClassMember::Method(m) if !m.throws.is_empty() => {
-                            map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
+                            map.insert(format!("{}.{}", body.name, m.name), throw_names(&m.throws));
                         }
                         // Keyed by the constructor's HIR name, not by the
                         // `Class.member` shape the methods use, because that
@@ -679,7 +685,7 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
                         // only does so once the name it travels under is one
                         // the other side looks up.
                         ClassMember::Constructor(ctor) if !ctor.throws.is_empty() => {
-                            map.insert(naming::ctor_of(&c.name), throw_names(&ctor.throws));
+                            map.insert(naming::ctor_of(body.name), throw_names(&ctor.throws));
                         }
                         _ => {}
                     }
@@ -699,18 +705,19 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
 }
 
 /// Every `"Class.method"` in this module, with the rung its declaration
-/// carries. Only class members: a free function's reach is decided by the
-/// module's import surface, not by the member ladder.
+/// carries. Only the members of a class body: a free function's reach is
+/// decided by the module's import surface, not by the member ladder.
 fn collect_member_rungs(program: &axle_ast::Program) -> ModuleRungs {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::ClassMember;
 
     let mut map = ModuleRungs::new();
     for decl in &program.declarations {
-        if let DeclarationKind::Class(c) = &decl.kind {
-            for member in &c.members {
-                if let ClassMember::Method(m) = member {
-                    map.insert(format!("{}.{}", c.name, m.name), m.visibility);
-                }
+        let Some(body) = decl.class_body() else {
+            continue;
+        };
+        for member in body.members {
+            if let ClassMember::Method(m) = member {
+                map.insert(format!("{}.{}", body.name, m.name), m.visibility);
             }
         }
     }

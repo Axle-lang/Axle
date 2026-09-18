@@ -55,6 +55,41 @@ fn test_workspace_cross_crate_use_resolves() {
     assert!(hir.functions.iter().any(|f| f.name == "run"));
 }
 
+/// A `pub exception` is a type a dependent crate can name, like a `pub class`.
+/// The export table is keyed by `type_decl_name`, which answered `None` for
+/// every kind its match did not list — so the throwable was absent from the
+/// table, `use lib::ConfigError` resolved to nothing, and the failure was a
+/// name the dependent crate could not see rather than anything that reported
+/// itself.
+#[test]
+fn test_workspace_cross_crate_exception_is_exported() {
+    let lib = crate_input(
+        0,
+        "libx",
+        &[],
+        // Self-rooted: this fixture's stdlib metadata carries no `Exception`,
+        // and what is under test is the export of the name, not the hierarchy.
+        "pub exception Exception {}
+pub exception ConfigError : Exception {}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("libx", 0)],
+        "use libx::ConfigError;
+fn run() : void ! ConfigError { }
+",
+    );
+    let hir = analyze(vec![lib, app]).expect("workspace should analyze");
+    assert!(
+        hir.types
+            .iter()
+            .any(|(_, d)| matches!(d, axle_hir::HirTypeDef::Exception { name, .. } if name == "ConfigError")),
+        "the dependency's exception must reach the merged program"
+    );
+}
+
 #[test]
 fn test_workspace_cross_crate_qualified_call_resolves() {
     // The qualified form `mathx::triple(..)` resolves without a `use`.
