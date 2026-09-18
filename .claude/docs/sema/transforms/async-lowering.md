@@ -139,7 +139,17 @@ Then the signature mutates in place (FunctionId / symbol preserved):
 params → `__frame : HeapOwned<User(frame_tid)>`, `return_type` stays
 the logical `T`, `effective_return_type = I64` (the resume ABI — the
 `main`-promotion hook), `async_frame = Some(frame_tid)` (the field
-codegen dispatches on). `HirFunction::promote_main_signature` —
+codegen dispatches on), `returns_fresh_alloc` back to its conservative
+`false`. That last one is the freshness proof giving way with the returns
+it was proved over: it described the object a return path mints, the
+machine hands back a resume code in its place, and its reader
+([`codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md))
+stamps `noalias` on the *emitted* slot — an attribute LLVM rejects on an
+`i64`. Nothing is lost at the caller: `drop_insertion` runs
+before this pass and has already read the proof. A stdlib `async fn`
+would export the `false` and leak its awaited result rather than free it
+twice, which is the direction a missing proof must fail in.
+`HirFunction::promote_main_signature` —
 re-run over every function by the later `main_signature` analysis —
 keys on `async_frame.is_some()` to keep this `I64`; without that the
 promoter would reset it to the logical `T`, declaring an `i64`-returning

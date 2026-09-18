@@ -11,7 +11,8 @@
 //! arena use, async main, spawn-of-async). Exit invariant: an async
 //! fn's sole parameter is its heap frame, its body is the
 //! `while(true)` dispatch machine, `effective_return_type` is `I64`
-//! (the resume ABI), `async_frame` carries the frame `TypeId`, and no
+//! (the resume ABI), `async_frame` carries the frame `TypeId`, no claim
+//! about the declared return survives on `returns_fresh_alloc`, and no
 //! plain `Call` to an async fn remains anywhere in the program.
 //!
 //! The pass leans on three precedents: `self_tail_call` (structural
@@ -34,7 +35,7 @@ use axle_hir::naming::ASYNC_FRAME_PARAM_NAME;
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
     FunctionId, HirBlock, HirCallTarget, HirCoroCreate, HirExpr, HirExprKind, HirParameter,
-    HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, TypeId,
+    HirProgram, HirType, HirTypeDef, MethodId, NodeIdAllocator, ParamId, Stamped, TypeId,
 };
 
 use crate::error::SemanticError;
@@ -166,6 +167,11 @@ fn lower_one(
         ..HirParameter::default()
     }];
     f.effective_return_type = HirType::I64;
+    // The freshness proof was about the declared return, and the machine
+    // emits a resume code in its place: kept, it puts `noalias` on an `i64`,
+    // which LLVM rejects. `drop_insertion` read it before this pass ran, so
+    // the caller loses nothing.
+    f.returns_fresh_alloc = Stamped::conservative(false);
     f.async_frame = Some(layout.type_id);
     f.async_frame_drops = frame_drops;
     layout.type_id

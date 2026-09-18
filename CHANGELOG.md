@@ -38,6 +38,11 @@ under **Breaking**.
 
 ### Fixed
 
+- **An `async fn` returning a class compiles.** `async fn make() : Payload`
+  failed the build with `Attribute 'noalias' applied to incompatible type` —
+  the coroutine machine returns a resume code, and a claim about the object it
+  eventually hands back was stamped on that integer.
+
 - **A getter's result held in a local and returned no longer points at freed
   memory.** `let d = h.field(); return d;` freed `h` — and the buffer its field
   held — before returning, so the caller read and wrote a block the allocator
