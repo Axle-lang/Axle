@@ -156,6 +156,14 @@ expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/g
 expect_gate fail check_facade_delegates.sh     "${FIXTURES}/facade_delegates/bad"     'a facade re-declaring its module free fn crossing is rejected'
 expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/good"     'a delegating facade, and a stateful class own crossing, are accepted'
 
+# check_sema_tree_is_current — the module inventory against the tree it
+# inventories. The good fixture's `order.rs` is six lines of which five are a
+# `#[cfg(test)]` module, so its row reads 1: a fixture whose files carried no
+# tests would pass under a gate that counted raw lines, which is the metric the
+# page spent years drifting under.
+expect_gate fail check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/bad"  'an inventory row that disagrees with the tree is rejected'
+expect_gate pass check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/good" 'an inventory generated from the tree is accepted'
+
 # check_no_native_keyword — the retired spelling of the C boundary. The good
 # fixture also plants the word in prose (the Rust shims still live in
 # `native/`), because a gate that greps the bare word would reject every

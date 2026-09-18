@@ -40,6 +40,7 @@ this list exists so nothing is reachable only by `ls`.
 | `axle_internal_lint` `std-in-runtime-leaf` | the runtime leaf names no `std` OS entry point — one undefined `std` symbol in its object pulls `std`'s whole codegen unit into every compiled program, and no size check sees it, because the floor is all-or-nothing |
 | `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
 | `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
+| `check_sema_tree_is_current.sh` | `sema/tree.md`'s module inventory is generated from the tree, and says so in production lines |
 | `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
 | `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists |
