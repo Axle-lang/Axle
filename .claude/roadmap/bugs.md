@@ -31,7 +31,6 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ---
 
-
 ### 106. Un champ rempli avec un emprunt est libéré par le destructeur 🟠
 
 ```axle

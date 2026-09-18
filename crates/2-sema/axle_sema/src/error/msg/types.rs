@@ -102,8 +102,8 @@ impl SemanticError {
     );
     def_error!(array_index_not_integer(found: &str) = E0001, "Array index must be an integer, got {found}");
     def_error!(
-        array_heterogeneous(first: &str, found: &str) = E0001,
-        "Array elements must be homogeneous: first is {first}, found {found}"
+        array_heterogeneous(expected: &str, found: &str) = E0001,
+        "Array elements must be homogeneous: expected {expected}, found {found}"
     );
     def_error!(
         spread_outside_array_literal() = E0735,

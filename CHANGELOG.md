@@ -44,6 +44,16 @@ under **Breaking**.
 
 ### Fixed
 
+- **An array literal's members take the declared element type.**
+  `let a : i64[] = [0, 1, 2];` failed the build with an internal codegen error:
+  the array was typed from its first member, so the members stayed `i32` while
+  their slots held `i64` and the store wrote four bytes into eight. Only
+  `[0 as i64, 1 as i64, 2 as i64]` — a cast on *every* member — compiled. Each
+  member is now lowered into the declared element type, at every width signed
+  and unsigned, in a `let`, a `return`, a field store and a struct literal
+  alike. A member outside that width (`[1, 256]` in a `u8[]`) is now refused
+  at the member, with its own span.
+
 - **A function returning a field of what it was passed no longer hands back
   freed memory.** `fn fieldOf(h : Holder) : i8[] { return h.buf; }` called as
   `return fieldOf(h)` released `h` — and the buffer it had just returned — at

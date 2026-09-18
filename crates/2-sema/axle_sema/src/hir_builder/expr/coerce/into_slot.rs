@@ -36,11 +36,13 @@ use crate::hir_builder::expr::dispatch::calls::wrap_nullable_param;
 use crate::hir_builder::expr::{self, convert_expression};
 
 /// The element type a declared array-ish slot holds, or `None` when the slot
-/// is not one. `HeapOwned` counts: a `T[]` field resolves through the owning
-/// layer, and the element is what an array literal's members must become.
+/// is not one. The owning layer is stepped through rather than counted as the
+/// array: a `T[]` field is written `HeapOwned(Array { T })`, and the element
+/// an array literal's members must become is `T`, not the array.
 pub(crate) fn declared_array_elem(ty: &HirType) -> Option<&HirType> {
     match ty {
-        HirType::Array { elem, .. } | HirType::HeapOwned(elem) => Some(elem),
+        HirType::Array { elem, .. } => Some(elem),
+        HirType::HeapOwned(inner) => declared_array_elem(inner),
         _ => None,
     }
 }

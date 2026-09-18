@@ -117,6 +117,19 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
     up was fine.
 
+    An array literal's **elements** take the same door, one level down.
+    `collections::array_init_with_target` lowers each element into the
+    declared element type rather than converting it and checking after, so the
+    array's element type is the declared one and an untyped member takes the
+    slot's width. A `dyn Trait[]` is the exception it looks like and is not:
+    its elements are *coerced* into the trait slot (boxing a value type),
+    which is the same question answered by the mechanism that fits it. With no
+    declared type the first element is still the answer and the rest must be
+    assignable to it. Before the elements went through, `let a : i64[] =
+    [0, 1, 2]` inferred `i32` from `0`, and the per-slot store wrote four
+    bytes into eight — an internal codegen error, while `[0 as i64, 1 as i64,
+    2 as i64]` compiled.
+
     What this settles, and what it does not, is worth stating because the
     boundary between them is where a hole hides. `lower_into_slot` settles a
     value that has **no type of its own** — the target gives it one, and the

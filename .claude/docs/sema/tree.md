@@ -542,7 +542,7 @@ src/
       mod.rs                                 237
       seed.rs                                264
       stamp.rs                               232
-  hir_builder/                             39580  (222 fichiers)
+  hir_builder/                             39595  (222 fichiers)
     annotation.rs                             65
     declaration_visitor.rs                   109
     exports.rs                               134
@@ -570,7 +570,7 @@ src/
       options.rs                             117
       snapshot.rs                            166
       synthesis_guards.rs                    119
-    expr/                                  15545  (90 fichiers)
+    expr/                                  15560  (90 fichiers)
       layout_query.rs                        154
       mod.rs                                 339
       tests.rs                               321  [test]
@@ -597,11 +597,11 @@ src/
         mod.rs                                73
         range.rs                              84
         shift_count.rs                        92
-      coerce/                               1164  (8 fichiers)
+      coerce/                               1166  (8 fichiers)
         cast_classify.rs                     197
         const_int.rs                          86
         fn_ptr_cast.rs                        63
-        into_slot.rs                         186
+        into_slot.rs                         188
         mod.rs                                14
         string_concat.rs                     148
         type_ops.rs                          310
@@ -665,11 +665,11 @@ src/
         mod.rs                                 8
         scoped_path.rs                       300
         self_expr.rs                          57
-      mem/                                  2003  (8 fichiers)
+      mem/                                  2016  (8 fichiers)
         allocation.rs                        307
         allocation_tests.rs                  113
         array_concat.rs                      346
-        collections.rs                       472
+        collections.rs                       485
         ctor_check.rs                        178
         mod.rs                                15
         owning_array.rs                      174
@@ -850,7 +850,7 @@ src/
           expr.rs                            301
           mod.rs                              95
           stmt.rs                            224
-  hir_passes/                              27961  (128 fichiers)
+  hir_passes/                              27929  (128 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -896,13 +896,13 @@ src/
     ctor_inline/                             472  (2 fichiers)
       mod.rs                                 396
       substitute.rs                           76
-    drop_insertion/                         7862  (36 fichiers)
+    drop_insertion/                         7830  (36 fichiers)
       acquisition.rs                         242
       block_tail.rs                          196
       borrow_alias.rs                         63
       classify.rs                            134
       closure_env.rs                         145
-      collectors.rs                          394
+      collectors.rs                          372
       driver.rs                              379
       elem_ownership.rs                      450
       emit_dec.rs                            220
@@ -931,7 +931,7 @@ src/
       tests.rs                              1378  [test]
       transferred.rs                          86  [test]
       walker.rs                              294
-      walker_ops.rs                          386
+      walker_ops.rs                          376
       withheld.rs                             94
     escape/                                 2516  (14 fichiers)
       mod.rs                                 174
@@ -1014,7 +1014,8 @@ src/
       mod.rs                                 304
       ops.rs                                  45
       stmt.rs                                375
-  tests/                                    7141  (31 fichiers)
+  tests/                                    7367  (32 fichiers)
+    array_literal_element_width.rs           225
     async_handle_move.rs                      88
     enum_payload_coercion.rs                  74
     enumerated_calls.rs                      103
@@ -1023,7 +1024,7 @@ src/
     extern_layout.rs                         157
     field_inline.rs                          349
     invariants.rs                            683
-    mod.rs                                   130
+    mod.rs                                   131
     param_alias_release.rs                   297
     pipeline_gating.rs                        64
     relational_class_invariant_stamp.rs      313

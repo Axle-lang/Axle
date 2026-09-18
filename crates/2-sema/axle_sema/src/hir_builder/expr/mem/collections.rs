@@ -24,9 +24,9 @@ use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access;
-use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::{try_box_coercion, vector_builtins};
 use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::expr::{coerce, convert_expression};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -43,9 +43,11 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
 /// dispatches dynamically off the loaded object's `__type_id`. A
 /// non-implementer element is rejected with the element-type diagnostic.
 ///
-/// Without a trait target the literal stays homogeneous: the element type
-/// is the first element's, and every later element must be assignable to
-/// it (numeric widening allowed).
+/// With any other declared element type the literal stays homogeneous and
+/// the declared type is the element type: every element is lowered into it,
+/// so an untyped literal takes the slot's width rather than its own, and
+/// every element must be assignable to it (numeric widening allowed).
+/// Without a declared type the first element's type is the answer.
 pub(crate) fn array_init_with_target(
     ctx: &mut LowerCtx,
     elements: &[AstExpression],
@@ -73,32 +75,43 @@ pub(crate) fn array_init_with_target(
         return array_concat::build_array_concat(ctx, segments, span);
     }
 
-    let mut hir_elems: Vec<HirExpr> = elements
-        .iter()
-        .map(|e| convert_expression(ctx, e))
-        .collect();
-
     // `dyn Trait[]`: coerce every element into the trait slot and take
     // the array's element type from the trait, not from the first
     // element (a class / struct / enum mix has no common concrete type —
     // the trait is the shared one).
     if let Some(trait_ty) = target_elem.filter(|t| is_trait_object(ctx, t)) {
+        let mut hir_elems: Vec<HirExpr> = elements
+            .iter()
+            .map(|e| convert_expression(ctx, e))
+            .collect();
         coerce_trait_elements(ctx, &mut hir_elems, trait_ty);
         return finish_array(ctx, hir_elems, trait_ty.clone(), dynamic, span);
     }
 
-    let elem_ty = hir_elems
-        .first()
-        .map(|e| e.ty.clone())
+    // Each element is lowered *into* the declared element type, through the
+    // one door a scalar slot takes: a bare `0` in an `i64[]` is an `i64`,
+    // where its own width would be `i32` and the per-slot store would write
+    // four bytes into a slot holding eight.
+    let hir_elems: Vec<HirExpr> = elements
+        .iter()
+        .map(|e| coerce::into_slot::lower_into_slot(ctx, e, target_elem))
+        .collect();
+
+    let elem_ty = target_elem
+        .cloned()
+        .or_else(|| hir_elems.first().map(|e| e.ty.clone()))
         .unwrap_or(HirType::Unit);
-    // Array-literal element-type homogeneity: every element must
-    // share the first element's type. Numeric widening is allowed,
-    // so int literals can sit alongside typed int slots.
-    for e in hir_elems.iter().skip(1) {
+    // Array-literal element-type homogeneity: every element must share the
+    // element type. Numeric widening is allowed, so int literals can sit
+    // alongside typed int slots. A declared type answers for the first
+    // element too; an inferred one *is* the first element.
+    for e in hir_elems.iter().skip(usize::from(target_elem.is_none())) {
         if !ctx.is_assignable_in(&e.ty, &elem_ty, AssignContext::MatchArm) {
-            let first = ctx.pretty_type(&elem_ty);
+            let expected = ctx.pretty_type(&elem_ty);
             let found = ctx.pretty_type(&e.ty);
-            ctx.err(SemanticError::array_heterogeneous(&first, &found, e.span));
+            ctx.err(SemanticError::array_heterogeneous(
+                &expected, &found, e.span,
+            ));
         }
     }
     finish_array(ctx, hir_elems, elem_ty, dynamic, span)
@@ -189,8 +202,8 @@ pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
 /// Coerce each element of a `dyn Trait[]` literal into the trait slot:
 /// box a value type / primitive (§5.11.5), pass a class implementer
 /// through untouched, and reject a non-implementer with the element-type
-/// diagnostic (the same E0001 a heterogeneous literal raises, worded
-/// against the trait rather than the first element).
+/// diagnostic (the same E0001 a heterogeneous literal raises, the expected
+/// type being the trait).
 fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &HirType) {
     for e in elems.iter_mut() {
         // A struct / enum / primitive is boxed into a tagged class-box so

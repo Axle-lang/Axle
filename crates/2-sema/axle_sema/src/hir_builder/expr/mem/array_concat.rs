@@ -77,9 +77,9 @@ pub(crate) fn build_array_concat(
             HirArraySegment::One(_) => ctx.is_assignable_in(seg_ty, &elem, AssignContext::MatchArm),
         };
         if !ok {
-            let first = ctx.pretty_type(&elem);
+            let expected = ctx.pretty_type(&elem);
             let found = ctx.pretty_type(seg_ty);
-            ctx.err(SemanticError::array_heterogeneous(&first, &found, span));
+            ctx.err(SemanticError::array_heterogeneous(&expected, &found, span));
         }
     }
 

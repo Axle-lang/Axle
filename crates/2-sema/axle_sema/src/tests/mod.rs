@@ -106,6 +106,7 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
     analyze_with_opts(&program, AnalyzeOptions::for_stdlib_with(stdlib_metadata()))
 }
 
+mod array_literal_element_width;
 mod async_handle_move;
 mod core;
 mod enum_payload_coercion;
