@@ -18,7 +18,7 @@
 use std::os::raw::c_void;
 use std::ptr;
 
-use super::native_throw::placeholder_addr;
+use super::payload::placeholder_addr;
 
 /// Free a consumed exception object's heap allocation.
 ///
@@ -29,8 +29,8 @@ use super::native_throw::placeholder_addr;
 ///
 /// - `null` — a non-class throw, or an already-taken slot.
 /// - this thread's native-throw **placeholder** — a per-thread `static` cell
-///   ([`super::native_throw`]), never a heap object. Its owned message copy
-///   is released by the [`super::native_throw::MsgBuf`] recycling / drop, not
+///   ([`super::payload`]), never a heap object. Its owned message copy
+///   is released by the [`super::payload::MsgBuf`] recycling / drop, not
 ///   here.
 ///
 /// # Safety

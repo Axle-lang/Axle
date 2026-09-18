@@ -70,6 +70,13 @@ pub(crate) fn id_for_name(name: &str) -> Option<u32> {
         .copied()
 }
 
+/// Whether any class was registered at all. Empty means codegen emitted no
+/// prologue — a program with no `try` / `catch` / `throw` — so a name that
+/// misses is that program rather than a registration gap.
+pub(crate) fn is_empty() -> bool {
+    EXCEPTION_REGISTRY.read().is_empty()
+}
+
 /// Reverse-lookup the registered class name for `id` — used by the
 /// unhandled-exception diagnostic so the user sees `class=IOException`
 /// instead of a bare id. `None` when the id was never registered.

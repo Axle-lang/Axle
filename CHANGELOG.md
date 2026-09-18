@@ -46,6 +46,12 @@ under **Breaking**.
   now brings in every standard-library exception below it, which is what the
   `catch` already promised.
 
+- **An uncaught exception says which one it was.** The final line named the
+  class only when the program happened to hold its id, and never carried the
+  `message`; a stdlib raise in a program with no handler of its own printed a
+  sentinel id and a line addressed to the compiler's authors. It now reads
+  `Axle runtime: unhandled exception FileNotFoundException: <message>`.
+
 - **An `async fn` returning a class compiles.** `async fn make() : Payload`
   failed the build with `Attribute 'noalias' applied to incompatible type` —
   the coroutine machine returns a resume code, and a claim about the object it

@@ -44,7 +44,7 @@
 //! does not reintroduce it, an embedder that spawns its own threads and calls
 //! into Axle from them is outside what this module reclaims.
 
-use crate::exception::native_throw;
+use crate::exception::payload;
 use crate::{arena, coro_scheduler, frame_pool, io_poller, shared_cache, string_cache};
 
 /// Hand back every per-thread cache of the calling thread.
@@ -55,7 +55,7 @@ use crate::{arena, coro_scheduler, frame_pool, io_poller, shared_cache, string_c
 /// last, or they would retain again on the way out.
 pub(crate) fn run() {
     // Releases into the string recycler, so it goes first — see above.
-    native_throw::teardown();
+    payload::teardown();
     // The reactor: its event queue holds an OS descriptor, and the ready
     // set is what the queue fills.
     coro_scheduler::teardown();

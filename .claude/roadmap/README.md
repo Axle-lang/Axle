@@ -163,7 +163,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
 | `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
 | `§103` | Le receveur d'un getter fuit tant que le retour n'est pas prouvé frais | [`bugs.md`](bugs.md) |
-| `§104` | Une exception non attrapée ne sait pas se nommer | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
