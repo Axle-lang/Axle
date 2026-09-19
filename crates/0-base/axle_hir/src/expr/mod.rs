@@ -37,6 +37,7 @@ mod payloads;
 mod predicates;
 mod project;
 mod realloc;
+mod reinterpret;
 mod signedness;
 mod unwind_edge;
 mod vector_op;

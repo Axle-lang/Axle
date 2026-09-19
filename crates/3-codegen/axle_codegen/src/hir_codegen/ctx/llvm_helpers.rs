@@ -246,11 +246,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// [`Self::typed_load`] under an explicit [`AliasTag`]. Under
-    /// [`AliasTag::None`] the type still says how wide the value is and what
-    /// range it holds; it no longer claims that an access of another type
-    /// cannot touch these bytes, nor that the address is naturally aligned —
-    /// a reinterpreting access is a byte offset into a buffer, and the two
-    /// promises are made by the same thing or by neither.
+    /// [`AliasTag::None`] the type says how wide the value is and nothing
+    /// else: not that an access of another type cannot touch these bytes, not
+    /// that the address is naturally aligned, not that the bytes are
+    /// initialised, and not what range they hold. Every one of those is a
+    /// claim about storage the program reached through a raw pointer, which is
+    /// the one address it may point at anything — a `bool` read out of a
+    /// `malloc` buffer is a byte, not a `[0, 2)` the optimiser may fold
+    /// against. They are made together or not at all.
     ///
     /// # Errors
     /// Propagates the kernel's builder error.
@@ -261,13 +264,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         label: &str,
         tag: AliasTag,
     ) -> Result<Value<'ctx>, CodegenError> {
-        let loaded = match tag {
-            AliasTag::FromType => self.ir().load_at(addr, label)?,
-            AliasTag::None => self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?,
-        };
-        if matches!(tag, AliasTag::FromType) {
-            self.mcg.tbaa.attach_load(loaded, hir_ty)?;
+        if matches!(tag, AliasTag::None) {
+            return Ok(self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?);
         }
+        let loaded = self.ir().load_at(addr, label)?;
+        self.mcg.tbaa.attach_load(loaded, hir_ty)?;
         if let Some(inst) = loaded.instruction() {
             // `!noundef` asserts no bit of the loaded value is `undef`.
             // Sound for scalars (int / float / pointer): Axle enforces

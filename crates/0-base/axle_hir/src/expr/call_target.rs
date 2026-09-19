@@ -144,26 +144,6 @@ impl HirLValue {
             None
         }
     }
-
-    /// Does a write here land in bytes the program may read back under
-    /// another type?
-    ///
-    /// True for a raw-pointer access, and only for one: `*p = v` and
-    /// `p[i] = v` are the same reinterpretation spelled two ways. Every named
-    /// place — a binding, a field, an element of a declared array — holds the
-    /// type it was made from. Codegen reads this to decide whether the access
-    /// may carry alias metadata; a `true` answer means it may not.
-    ///
-    /// Enumerated with no `_`, so a new addressing mode is classified here
-    /// rather than inheriting the promise.
-    pub fn reinterprets_bytes(&self) -> bool {
-        match self {
-            HirLValue::Deref(_) => true,
-            HirLValue::Index { receiver, .. } => receiver.ty.is_raw_pointer(),
-            HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Field { .. } => false,
-            HirLValue::Error => false,
-        }
-    }
 }
 
 #[cfg(test)]

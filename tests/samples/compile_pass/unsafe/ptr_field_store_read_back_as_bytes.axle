@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// The field spelling of the same reinterpretation: `(*p).f = v`.
+//
+// `*p` and `p[i]` state nothing about the bytes they touch; a field of the
+// struct the pointer names addresses the very same bytes and stated both —
+// the Axle type of the field (`!tbaa`) and its natural alignment. The tree is
+// flat, so the `i32` store and the `i8` read back were told they could not see
+// each other, and GVN forwarded the buffer's zeroes over the write: `0`
+// instead of `0x0D` at -O2 and -O3, with -O0 right.
+//
+// This is the shape the FFI surface is written in — `extern "C" fn f(v :
+// ptr<Vec3>)` reaches its arguments as `(*v).x` — so it is not an exotic
+// spelling of the rule but the common one.
+//
+// Alone in its own sample on purpose: beside another raw write into the same
+// buffer the optimiser has an aliasing store in the way and forwards nothing,
+// so the defect hides. What makes a guard a guard is that it goes red.
+//
+// exit codes: 1 low field's first byte · 2 high field's last byte
+use std::text::bufferAddr;
+
+struct Pair {
+    pub lo : u32;
+    pub hi : u32;
+}
+
+fn putPair(addr : i64, lo : u32, hi : u32) : void {
+    unsafe {
+        let p : ptr<Pair> = addr as ptr<Pair>;
+        (*p).lo = lo;
+        (*p).hi = hi;
+    }
+}
+
+fn byteAt(buf : i8[], i : i32) : i32 {
+    return (buf[i] as i32) & 0xFF;
+}
+
+fn main() : i32 {
+    let buf : i8[] = malloc<i8>(16);
+    for (i of 0..16) { buf[i] = 0 as i8; }
+    let base : i64 = bufferAddr(buf);
+
+    putPair(base + 4, 0x0A0B0C0D, 0x0E0F1011);
+    if (byteAt(buf, 4) != 0x0D) { return 1; }
+    if (byteAt(buf, 11) != 0x0E) { return 2; }
+    return 0;
+}

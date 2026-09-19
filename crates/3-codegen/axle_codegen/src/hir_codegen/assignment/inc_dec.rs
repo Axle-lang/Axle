@@ -40,11 +40,12 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
     // (sema rejects a non-numeric `++`/`--`), whose storage == map, so
     // this is a no-op today; it keeps the three callers from drifting.
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    // Load through `typed_load` (not a raw `build_load`) so `x++` carries
-    // the same TBAA / `!align` / `!noundef` metadata as the `x += 1`
-    // compound path — the read-modify-write choreography must not drift
-    // between the two callers, and a raw load silently strips the
-    // aliasing info the optimiser uses.
+    // Load through `load_with` (not a raw `build_load`) so `x++` carries the
+    // same TBAA / `!align` / `!noundef` metadata as the `x += 1` compound
+    // path — the read-modify-write choreography must not drift between the two
+    // callers, and a raw load silently strips the aliasing info the optimiser
+    // uses. Under a reinterpreting place the door states none of it, which is
+    // the same answer at both callers.
     let loaded = cg.load_with(
         addr,
         result_ty,

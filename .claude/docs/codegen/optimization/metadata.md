@@ -77,16 +77,44 @@ store `axle_i32` and the read `axle_i8`, and GVN forwarded the buffer's
 earlier contents over a write LLVM had been told could not be there.
 
 `AliasTag` (in `tbaa/tree.rs`) answers which accesses may carry a tag, and it
-answers in refusals only: `None` for a write through a dereferenced raw
-pointer or an element of one, and for the read half of a read-modify-write on
-either; `FromType` for every named slot. The classification itself is one
-question asked of the HIR — `HirLValue::reinterprets_bytes` and
-`HirType::is_raw_pointer`, both in `axle_hir` — so sema and codegen cannot
-answer it differently. `ProgramCodegen::{load_with, store_with}` transcribe
-the verdict, and an untagged load keeps `!noundef`, `!align` and `!range`: the
-type still says how wide the value is and what it holds, it no longer says
-that nothing else can be there. The plain `*p` load never carried a tag, so
-the flat scheme's one-sidedness was the whole defect.
+answers in refusals only: `None` for an access reached through a raw pointer —
+`*p`, `p[i]`, `(*p).f` and an element of any of them, on the write side, on
+the read side and for the read half of a read-modify-write; `FromType` for
+every named slot. The verdict is **the chain's, not the access's**: `(*p).f`
+addresses the bytes `p` names whatever the field was declared as, which is the
+spelling the FFI surface is written in (`extern "C" fn f(v : ptr<Vec3>)`
+reaches its argument as `(*v).x`).
+
+The classification itself is one question asked of the HIR —
+`HirLValue::reinterprets_bytes` for a write, `HirExpr::reinterprets_bytes` for
+the receiver a read projects from, both in `axle_hir`'s `expr/reinterpret.rs`
+— so sema and codegen cannot answer it differently, and neither can the two
+halves of one place. `ProgramCodegen::{load_with, store_with}` transcribe the
+verdict, and a reinterpreting load carries **no metadata at all** — not
+`!tbaa`, not `!range`, not `!noundef`, not `!align`. The type says how wide
+the value is and stops there: every one of those is a claim about storage the
+program reached through a raw pointer, which is the one address it may point
+at anything, and a `bool` read out of a `malloc` buffer is a byte rather than
+a `[0, 2)` the optimiser may fold against. They are stated together or not at
+all. The plain `*p` load never carried a tag, so the flat scheme's
+one-sidedness was the whole defect.
+
+The **stamps a site attaches after the load** — the path-aware refinement
+below, `!nonnull`, `!dereferenceable` — rest on the same premise, that the
+address holds what its declared type says, so they answer the same verdict:
+`after_store.rs` and `mem/field.rs` ask `AliasTag::states_the_bytes` before
+attaching any of them, which is what keeps an access from losing one claim and
+keeping another.
+
+The sites are many and the rule is one, so the contradiction is refused at the
+door rather than asked of each of them. `MdBuilder::stamp_bytes_type` — the
+kernel door a node stating what the bytes hold goes through — rejects any load
+or store that states byte alignment while moving a scalar wider than a byte
+(`Instruction::reinterprets_bytes`), which is the shape the unaligned emitters
+produce and nothing else does. A back end that narrows the alignment and then
+states a type has contradicted itself, and the contradiction is a store the
+optimiser may delete. Which LLVM kind carries the claim stays the back end's to
+name; what the claim *is* is what the kernel door knows (R-09).
 
 **The same verdict decides the alignment**, because it is the same kind of
 promise about the same address. A named slot's access claims the pointee
@@ -100,9 +128,15 @@ offset. On x86-64 the instruction is the same; what changes is that the
 optimiser may no longer assume the low bits are clear, and a strict-align
 target legalises the access instead of faulting on it.
 
-`raw_pointer_access_ir` holds both halves off one sample, with the `i8[]`
-element reads beside them keeping their tag — so a fix applied by disabling
-the metadata everywhere reddens the contrast rather than passing.
+`raw_pointer_access_ir` holds both halves off the two punning samples, with
+the `i8[]` element reads beside them keeping their tag — so a fix applied by
+disabling the metadata everywhere reddens the contrast rather than passing.
+`ptr_field_store_read_back_as_bytes.axle` is alone in its file on purpose:
+beside another raw write into the same buffer the optimiser has an aliasing
+store in the way and forwards nothing, so the defect hides and the guard stops
+being one. The kernel's own refusal is held by
+`tests::md_builder::test_stamp_refuses_an_alias_tag_on_an_access_that_states_byte_alignment`,
+paired with the admission that keeps it from being "no tags at all".
 
 **Path-aware struct fields** (clang's struct-path TBAA) — refines a
 genuine `obj.field` access whose parent type and byte offset are exactly

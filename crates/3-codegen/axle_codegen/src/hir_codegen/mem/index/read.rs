@@ -40,12 +40,15 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // The width comes from the address, which took it from the `ElemGep` the
     // GEP was computed through. Deriving it a second time off `result_ty` here
     // was two answers to one question — they agreed, and nothing said they had
-    // to. `typed_load` still attaches the `!range` implied by the HIR element
-    // type (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`), so this site states
-    // no bound of its own.
+    // to. The `!range` the HIR element type implies (Bool → i8 `[0,2)`, Char →
+    // i32 `[0,0x110000)`) is `load_with`'s to attach, so this site states no
+    // bound of its own — and none is attached at all where the tag says the
+    // bytes may hold anything.
+    //
     // A declared array's element holds the element type; a raw pointer's does
-    // not, `p[i]` being `*(p + i)` written the other way round.
-    let tag = AliasTag::of_receiver(&access.receiver.ty);
+    // not, `p[i]` being `*(p + i)` written the other way round — nor does one
+    // whose receiver is itself reached through a pointer, `(*p).xs[i]`.
+    let tag = AliasTag::of_read(access.receiver);
     let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.

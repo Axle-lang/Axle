@@ -19,15 +19,31 @@ use axle_codegen::OptLevel;
 
 use super::support::{emit_ir, workspace_root};
 
-const SAMPLE: &str = "tests/samples/compile_pass/unsafe/ptr_store_read_back_as_bytes.axle";
+/// The samples that reinterpret memory, one spelling family each. Both are
+/// read, because the rule is about the addressing chain and not about a
+/// keyword: `*p` and `p[i]` name the pointer at the access, `(*p).f` names it
+/// one projection up, and a rule that only looked at the access itself kept
+/// the field store's tag.
+const SAMPLES: [&str; 2] = [
+    "tests/samples/compile_pass/unsafe/ptr_store_read_back_as_bytes.axle",
+    "tests/samples/compile_pass/unsafe/ptr_field_store_read_back_as_bytes.axle",
+];
 
 /// One memory access in the emitted IR.
 struct Access {
     /// The whole instruction line, for a message that shows what was found.
     line: String,
     alignment: Option<u32>,
-    tagged: bool,
+    /// Every claim about the bytes, as one: the alias tag, the value range,
+    /// the definedness. They are stated together or not at all, so they are
+    /// read together — a rule that dropped one and kept another would leave
+    /// the optimiser a premise the reinterpretation denies.
+    claims: Vec<&'static str>,
 }
+
+/// The metadata an access may not carry when it promises nothing about its
+/// address.
+const CLAIMS: [&str; 4] = ["!tbaa", "!range", "!noundef", "!align"];
 
 fn alignment_of(line: &str) -> Option<u32> {
     line.rsplit_once("align ")?
@@ -41,8 +57,9 @@ fn alignment_of(line: &str) -> Option<u32> {
 /// Every load and store whose pointer operand traces to an `inttoptr` — the
 /// shape `addr as ptr<T>` lowers to, and the only way a raw pointer is made.
 ///
-/// The trace is one hop through a `getelementptr`, which is what `p[i]` adds;
-/// anything further would be a pointer the sample does not build.
+/// The trace is one hop through a `getelementptr`, which is what `p[i]` and
+/// `(*p).f` each add; anything further would be a pointer the samples do not
+/// build.
 fn raw_pointer_accesses(ir: &str) -> Vec<Access> {
     let mut raw: Vec<String> = Vec::new();
     let mut out = Vec::new();
@@ -63,7 +80,7 @@ fn raw_pointer_accesses(ir: &str) -> Vec<Access> {
             out.push(Access {
                 line: line.to_string(),
                 alignment: alignment_of(line),
-                tagged: line.contains("!tbaa"),
+                claims: CLAIMS.into_iter().filter(|c| line.contains(c)).collect(),
             });
         }
     }
@@ -72,45 +89,46 @@ fn raw_pointer_accesses(ir: &str) -> Vec<Access> {
 
 #[test]
 fn raw_pointer_access_states_neither_its_type_nor_its_alignment() {
-    let ir = emit_ir(&workspace_root().join(SAMPLE), OptLevel::O1)
-        .expect("O1 emit of the raw-pointer punning sample");
-    let accesses = raw_pointer_accesses(&ir);
+    for sample in SAMPLES {
+        let path = workspace_root().join(sample);
+        let ir = emit_ir(&path, OptLevel::O1)
+            .unwrap_or_else(|e| panic!("O1 emit of {sample} failed: {e:?}"));
+        let accesses = raw_pointer_accesses(&ir);
 
-    assert!(
-        accesses.len() >= 4,
-        "the sample writes a u32, a u64 and an element through a raw pointer and \
-         reads one back, so at least four accesses must trace to an `inttoptr` — \
-         found {}, which means this test is reading nothing:\n{ir}",
-        accesses.len()
-    );
-    for access in &accesses {
-        assert_eq!(
-            access.alignment,
-            Some(1),
-            "an access through a raw pointer is a byte offset into a buffer, so \
-             the natural alignment is a promise nothing makes:\n  {}",
-            access.line
-        );
         assert!(
-            !access.tagged,
-            "a `!tbaa` tag on a reinterpreting access tells LLVM the bytes are \
-             only ever read at this type, which is what the read beside it \
-             contradicts:\n  {}",
-            access.line
+            accesses.len() >= 2,
+            "{sample} writes through a raw pointer, so its accesses must trace              to an `inttoptr` — found {}, which means this test is reading              nothing:
+{ir}",
+            accesses.len()
+        );
+        for access in &accesses {
+            assert_eq!(
+                access.alignment,
+                Some(1),
+                "an access through a raw pointer is a byte offset into a buffer,                  so the natural alignment is a promise nothing makes                  ({sample}):
+  {}",
+                access.line
+            );
+            assert!(
+                access.claims.is_empty(),
+                "an access through a raw pointer states nothing about the bytes                  it touches — it found {:?} on this one ({sample}):
+  {}",
+                access.claims,
+                access.line
+            );
+        }
+
+        // The contrast: the array's own element reads keep their tag, so the
+        // rule is about the raw pointer and not about the metadata as a whole.
+        let tagged_bytes = ir
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.contains(" = load i8,") && l.contains("!tbaa"))
+            .count();
+        assert!(
+            tagged_bytes > 0,
+            "the `i8[]` element reads in {sample} must still carry `!tbaa` —              dropping it everywhere would pass the assertions above and cost              every program that never touches a raw pointer:
+{ir}"
         );
     }
-
-    // The contrast: the array's own element reads keep their tag, so the rule
-    // is about the raw pointer and not about the metadata as a whole.
-    let tagged_bytes = ir
-        .lines()
-        .map(str::trim)
-        .filter(|l| l.contains(" = load i8,") && l.contains("!tbaa"))
-        .count();
-    assert!(
-        tagged_bytes > 0,
-        "the `i8[]` element reads must still carry `!tbaa` — dropping it \
-         everywhere would pass the assertions above and cost every program \
-         that never touches a raw pointer:\n{ir}"
-    );
 }

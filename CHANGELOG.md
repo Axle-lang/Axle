@@ -136,8 +136,10 @@ under **Breaking**.
   different types the compiler had declared disjoint, so the read was answered
   from before the write. Reinterpreting memory through a raw pointer — building
   a binary header in place, writing a digest word by word, punning a `f64` to
-  its bits — now means what it says at every optimisation level. This is also
-  the case for `*p += v`, `(*p)++` and `p[i] = v`.
+  its bits — now means what it says at every optimisation level. This holds for
+  every spelling of the access: `*p`, `*p += v`, `(*p)++`, `p[i] = v`, and
+  `(*p).f = v`, which is the shape the FFI surface is written in — an
+  `extern "C" fn f(v : ptr<Vec3>)` reaches its argument as `(*v).x`.
 
 - **A shift count past the width of what it shifts now wraps into it instead of
   reading an undefined value.** `v >>> n` with `n` at or past the type's width —

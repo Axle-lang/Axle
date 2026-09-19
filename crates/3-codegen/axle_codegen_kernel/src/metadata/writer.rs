@@ -25,8 +25,14 @@ use axle_common::IntKind;
 use crate::builder::int_type_of;
 use crate::builder::sealed::Wraps;
 use crate::context::Context;
-use crate::ir::{Instruction, IrResult};
+use crate::ir::{Instruction, IrError, IrResult};
 use crate::metadata::{branch_weights_node, kind_id, md_node, md_string, set_metadata, MdNode};
+
+/// The refusal a contradicting stamp earns. Named against the *access*: the
+/// node is well-formed and the instruction is the thing that cannot carry it,
+/// so the fix is at the site that decided the access promises nothing.
+const A_TYPE_CLAIM_ON_A_REINTERPRETING_ACCESS: &str =
+    "stamp_bytes_type: an access stating byte alignment may not also state what type its bytes hold";
 
 /// One operand of a metadata node.
 ///
@@ -145,7 +151,11 @@ impl<'ctx> MdBuilder<'ctx> {
 
     /// Attach an already-built `node` to `inst` under `kind` — the door for a
     /// node that is memoised and shared, where rebuilding it would lose the
-    /// identity a consumer keys on (a TBAA tag).
+    /// identity a consumer keys on (a TBAA tag, a loop hint).
+    ///
+    /// A node stating what type the annotated access's bytes hold goes through
+    /// [`Self::stamp_bytes_type`] instead, which refuses the one access that
+    /// may not carry it.
     ///
     /// # Errors
     /// As [`Self::stamp`].
@@ -156,5 +166,41 @@ impl<'ctx> MdBuilder<'ctx> {
         node: MdNode<'ctx>,
     ) -> IrResult<()> {
         set_metadata(inst.llvm(), kind_id(self.ctx, kind), node)
+    }
+
+    /// [`Self::stamp_node`] for a node that states **what type the annotated
+    /// access's bytes hold** — that they are written and read at this type and
+    /// at no other.
+    ///
+    /// Its own door because that claim is the one the assembled IR cannot hold
+    /// beside the opposite: an access emitted through
+    /// [`FnBuilder::store_unaligned`](crate::ir::FnBuilder::store_unaligned)
+    /// or its load half has already stated that nothing bounds its address,
+    /// and a caller that then states what the bytes hold has contradicted
+    /// itself. LLVM believes both, and the contradiction resolves as a store
+    /// the optimiser may delete — no diagnostic, and only under an optimiser
+    /// that exploits it. Refused here rather than asked of each call site,
+    /// because the sites are many and the rule is one
+    /// ([`Instruction::reinterprets_bytes`]).
+    ///
+    /// Which LLVM kind carries the claim is the back end's to name; what the
+    /// claim *is* is what this door knows (R-09).
+    ///
+    /// # Errors
+    /// As [`Self::stamp`], plus [`IrError::Shape`](crate::ir::IrError::Shape)
+    /// on an access that states byte alignment.
+    pub fn stamp_bytes_type(
+        self,
+        inst: Instruction<'ctx>,
+        kind: &str,
+        node: MdNode<'ctx>,
+    ) -> IrResult<()> {
+        if inst.reinterprets_bytes() {
+            return Err(IrError::shape_detail(
+                A_TYPE_CLAIM_ON_A_REINTERPRETING_ACCESS,
+                inst.text(),
+            ));
+        }
+        self.stamp_node(inst, kind, node)
     }
 }

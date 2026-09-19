@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use axle_hir::{AliasClass, HirLValue, HirType};
+use axle_hir::{AliasClass, HirExpr, HirLValue, HirType};
 
 use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_codegen_kernel::ir::{Instruction, Value};
@@ -216,7 +216,7 @@ impl<'ctx> TbaaTree<'ctx> {
             return Ok(());
         };
         let tag = self.tag(key);
-        self.md.stamp_node(inst, llvm_md::KIND_TBAA, tag)?;
+        self.md.stamp_bytes_type(inst, llvm_md::KIND_TBAA, tag)?;
         Ok(())
     }
 
@@ -236,7 +236,8 @@ impl<'ctx> TbaaTree<'ctx> {
             return Ok(());
         }
         let tag = self.tag(key);
-        self.md.stamp_node(store_inst, llvm_md::KIND_TBAA, tag)?;
+        self.md
+            .stamp_bytes_type(store_inst, llvm_md::KIND_TBAA, tag)?;
         Ok(())
     }
 
@@ -258,7 +259,7 @@ impl<'ctx> TbaaTree<'ctx> {
         let Some(tag) = self.field_tag_for(plan) else {
             return Ok(());
         };
-        self.md.stamp_node(inst, llvm_md::KIND_TBAA, tag)?;
+        self.md.stamp_bytes_type(inst, llvm_md::KIND_TBAA, tag)?;
         Ok(())
     }
 
@@ -277,7 +278,8 @@ impl<'ctx> TbaaTree<'ctx> {
         let Some(tag) = self.field_tag_for(plan) else {
             return Ok(());
         };
-        self.md.stamp_node(store_inst, llvm_md::KIND_TBAA, tag)?;
+        self.md
+            .stamp_bytes_type(store_inst, llvm_md::KIND_TBAA, tag)?;
         Ok(())
     }
 }
@@ -309,14 +311,29 @@ impl AliasTag {
         }
     }
 
-    /// The tag an access projecting from a receiver of type `ty` may carry —
-    /// the read side of the same rule, where there is no lvalue to ask.
-    pub(in crate::hir_codegen) fn of_receiver(ty: &HirType) -> AliasTag {
-        if ty.is_raw_pointer() {
+    /// The tag a read projecting from `receiver` may carry — the same rule,
+    /// asked where there is no lvalue. The receiver's own type answers for
+    /// `p[i]`, and the chain under it for `(*p).f`, so the read and the write
+    /// of one place never disagree.
+    pub(in crate::hir_codegen) fn of_read(receiver: &HirExpr) -> AliasTag {
+        if receiver.ty.is_raw_pointer() || receiver.reinterprets_bytes() {
             AliasTag::None
         } else {
             AliasTag::FromType
         }
+    }
+
+    /// Whether this access may state anything at all about the bytes it
+    /// touches: which type they hold, what range is in them, that the pointer
+    /// read out of them is non-null and dereferenceable.
+    ///
+    /// One question for all of them, because they rest on one premise — that
+    /// the address holds what its declared type says. `load_with` answers it
+    /// for the stamps it makes itself; the sites that annotate the load
+    /// *afterwards* ask it here, so an access cannot lose one claim and keep
+    /// another.
+    pub(in crate::hir_codegen) fn states_the_bytes(self) -> bool {
+        matches!(self, AliasTag::FromType)
     }
 }
 

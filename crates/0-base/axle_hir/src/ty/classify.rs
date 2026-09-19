@@ -456,13 +456,6 @@ impl HirType {
         }
     }
 
-    /// `true` for any of the memory-aware pointer variants.
-    ///
-    /// Includes `HeapWeak` (a weak reference *is* a non-null pointer for
-    /// indexing / `nonnull` purposes). The `free()` gate does **not**
-    /// route through here — see [`is_freeable`](Self::is_freeable), which
-    /// excludes `HeapWeak` because a weak view must never be freed.
-    ///
     /// A `ptr<T>` — the one pointer whose pointee type is a *reading* of the
     /// bytes rather than a claim about them.
     ///
@@ -475,6 +468,13 @@ impl HirType {
         matches!(self, HirType::Ptr(_))
     }
 
+    /// `true` for any of the memory-aware pointer variants.
+    ///
+    /// Includes `HeapWeak` (a weak reference *is* a non-null pointer for
+    /// indexing / `nonnull` purposes). The `free()` gate does **not**
+    /// route through here — see [`is_freeable`](Self::is_freeable), which
+    /// excludes `HeapWeak` because a weak view must never be freed.
+    ///
     /// Enumerated (no `matches!`) so a new pointer variant breaks
     /// compilation here and is classified explicitly.
     pub fn is_pointer_like(&self) -> bool {
