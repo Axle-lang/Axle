@@ -163,7 +163,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
 | `§103` | Le receveur d'une méthode est retenu, faute d'un fait d'indépendance | [`bugs.md`](bugs.md) |
 | `§106` | Un tampon cédé à un objet est relu après, sans un mot | [`bugs.md`](bugs.md) |
-| `§107` | Une exception qu'aucune clause n'attrape laisse fuir les locaux d'avant le `try` | [`bugs.md`](bugs.md) |
+| `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée

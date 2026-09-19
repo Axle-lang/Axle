@@ -10,6 +10,7 @@
 use axle_hir::visitor::{self, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{HirStmt, HirStmtKind, HirTryCatchStmt, LocalId};
 
+use super::unwind_reach::{Raised, TryFrame};
 use super::{collect_locals, CleanupEntry, ScopeSerial, Walker};
 use crate::error::SemanticError;
 
@@ -27,14 +28,20 @@ impl Walker<'_> {
         }
     }
 
-    /// Rewrite a `try` with its body's floor recorded, so an exception raised
-    /// inside the body releases only what the body declared: the catch still
-    /// reads everything declared before the `try`. The catches and the finally
-    /// are not inside the try they belong to, and see the enclosing floor.
+    /// Rewrite a `try` with its body's floor recorded **and what it receives**,
+    /// so an exception this `try` handles releases only what the body declared
+    /// — the handler still reads everything declared before the `try` — while
+    /// one no clause accepts reaches the `try` above, or leaves the function
+    /// ([`super::unwind_reach`]). The catches and the finally are not inside
+    /// the try they belong to, and see the enclosing frames.
     fn rewrite_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
-        self.try_floors.push(self.scopes.len());
+        self.try_frames.push(TryFrame::open(
+            self.scopes.len(),
+            &tc.catches,
+            tc.finally_block.is_some(),
+        ));
         self.rewrite_block(&mut tc.try_block);
-        self.try_floors.pop();
+        self.try_frames.pop();
         for catch in &mut tc.catches {
             self.rewrite_block(&mut catch.body);
         }
@@ -126,7 +133,10 @@ impl Walker<'_> {
                 // and the question is who owned it up to here.
                 throw.value_owned = self.thrown_value_is_owned_here(&throw.value);
                 let referenced = collect_locals(&throw.value);
-                self.emit_throw_exit_decs(out, &referenced, span);
+                // The class this `throw` names decides which enclosing `try`
+                // receives it, and therefore how far down the releases reach.
+                let raised = Raised::from_thrown_class(throw.thrown_class);
+                self.emit_throw_exit_decs(out, &referenced, &raised, span);
                 out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
             }
             HirStmtKind::While(mut s) => {

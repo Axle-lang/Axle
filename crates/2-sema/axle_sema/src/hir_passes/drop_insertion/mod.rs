@@ -114,6 +114,8 @@
 //!   hands to a new owner, read off the callee's parameter ownership.
 //! - [`walker_ops`] — the shared cleanup mechanics (loop/exit dec
 //!   emission, the return-value temp minter, the classification hooks).
+//! - [`unwind_reach`] — which enclosing `try` receives what a raising site
+//!   raises, and therefore where that site's releases start.
 
 mod acquisition;
 mod block_tail;
@@ -149,6 +151,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 mod transferred;
+mod unwind_reach;
 mod walker;
 mod walker_ops;
 mod withheld;

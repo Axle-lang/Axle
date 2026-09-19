@@ -339,9 +339,37 @@ declared before the `try` to the catch
 throwing into the `try` must release what the body declared
 (`control_flow/call_throws_into_same_frame_try_frees_try_local.axle`), and a
 `catch` expression must leave the frame's locals alone
-(`control_flow/catch_expression_keeps_outer_local.axle`). An exception no catch
-of the frame matches is re-raised past the frame with the locals below the
-floor still held: a leak on that path, never a second release.
+(`control_flow/catch_expression_keeps_outer_local.axle`).
+
+The floor is the innermost `try` that **receives** what the site raises, not
+merely the innermost `try` (`drop_insertion::unwind_reach`): a clause accepts a
+class and every subclass of it, a `throw` names its class through
+`HirThrowStmt::thrown_class`, and a call names what its callee declares. A site
+no `try` of the frame receives leaves the function, and its floor is 0 — the
+same list a site with no enclosing `try` has always carried.
+
+**The clause relation is read upwards, and that is not a detail.**
+`HirProgram::catch_closure` answers it downwards, as a descendant list per
+clause class, and that is what codegen's dispatch chain is emitted from — but
+the index behind it is stamped in the analyses table, which runs after the
+checks half `drop_insertion` belongs to. Read from here it is empty, and an
+empty descendant list reads exactly like "this clause accepts only the class it
+names": a `catch _` — whose clause names the root of the hierarchy — then
+receives nothing, the buffer the `try` was entered with is released on the edge
+into the handler, and the handler reads it. So the pass walks the **raised**
+class's `base` chain instead (`axle_hir::program::base_chain_walk`, the walk
+the closure itself is built from) and looks for a clause class on it: the same
+relation, asked in the direction whose evidence is final at that point in the
+schedule.
+
+Every ignorance reads as "this `try` receives it", because a floor too low
+releases a binding the handler still reads: an unresolved callee, a callee
+declaring no `throws` at all, a clause whose type names no class, and a `try`
+carrying a `finally` — that last one because a `finally` runs on the way out
+and may read below the floor, while a `throw` statement's releases are ordinary
+statements emitted before it. The call-site edge does not need that last
+reservation (codegen replays its list after the finallies) and pays it anyway;
+`bugs.md` §107 holds what closing that costs.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs one more step: `drop_insertion` stamped it

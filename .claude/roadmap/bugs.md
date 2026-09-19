@@ -127,54 +127,45 @@ sur l'échantillon réseau.
 
 ---
 
-### 107. Une exception qu'aucune clause n'attrape laisse fuir les locaux d'avant le `try` 🟢
+### 107. Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte 🟢
 
 ```axle
-fn boom() : void ! IllegalStateException { throw IllegalStateException("boom"); }
+fn boom() : void ! Bang { throw Bang("raised"); }
 
-fn inner() : i32 ! IllegalStateException {
-    let a : i8[] = malloc<i8>(32);
+fn escapes() : i32 ! Bang {
+    let buf : i8[] = malloc<i8>(32);
     try {
-        boom();                                  // aucune clause ne l'accepte
-    } catch e : IndexOutOfBoundsException {
-        return 1;
+        boom();                      // aucune clause ne l'accepte
+    } catch e : Other {
+        return 0;
+    } finally {
+        buf[1] = buf[0];             // relit `buf` en sortant
     }
-    return 0;
+    return buf[1] as i32;
 }
 ```
 
-`--alloc-stats` sur ce programme : `allocs=2 frees=0` — les 32 octets de `a` ne
-sont rendus sur aucun chemin. Un `throw` écrit directement ne produit pas la
-forme : sema exige alors que la classe soit attrapée ou déclarée. C'est l'appel
-qui la produit, parce que le site d'appel ne nomme pas la classe levée.
+`--alloc-stats` : `frees=0`. Le plancher d'un site levant est désormais le
+`try` le plus proche **qui accepte ce que le site lève**
+(`drop_insertion::unwind_reach`), sauf qu'un `try` portant un `finally` reçoit
+tout : le `finally` s'exécute en sortant et peut relire ce qui est sous le
+plancher.
 
-`drop_insertion` borne les libérations d'un `throw` au **plancher du `try`
-englobant** (`walker_ops::unwind_floor`), sur la prémisse « une exception levée
-dans un corps de `try` est attrapée dans cette frame » : ce qui a été déclaré
-avant le `try`, le `catch` le lit encore, donc le libérer là était un
-use-after-free. La prémisse ne tient que si une clause accepte la classe levée.
-Quand aucune ne l'accepte, l'exception quitte la frame par la chaîne de
-dispatch, et `a` n'est libéré nulle part.
+**C'est volontaire, et c'est trop large.** Les libérations d'un `throw` écrit
+sont des statements posés avant lui, donc avant le `finally` — les relâcher
+donnerait au `finally` de la mémoire libérée. Mais codegen rejoue la liste
+stampée d'un **site d'appel** *après* `emit_finallies_above_depth` : sur cette
+arête-là, un `finally` n'est pas une raison de garder le plancher.
 
-C'est une **fuite, jamais une libération fautive** — le sens dans lequel cette
-passe se trompe partout ailleurs — et elle remplace un use-after-free que le
-plancher a fermé. Elle n'est donc pas une régression : elle est ce que la
-correction coûte tant que le plancher ignore ce que les clauses acceptent.
+**Pour le fermer** : séparer le verdict par arête. `TryFrame::receives` répond
+aujourd'hui une fois pour les deux ; il lui faut savoir si l'appelant est
+`emit_throw_exit_decs` (les statements, avant le `finally`) ou
+`active_unwind_decs` (la liste rejouée, après). Un `finally` ne vaut
+`Caught::Anything` que pour le premier.
 
-**Pour le fermer** : le plancher doit être la question « ce `try` peut-il
-attraper ce que ce site peut lever », pas « y a-t-il un `try` ». Les deux faits
-existent déjà — `subclass_closure` donne l'ensemble des descendants qu'une
-clause accepte, et le `throws` déclaré du callee dit ce qu'un appel peut lever
-(`HirThrowStmt::thrown_class` pour un `throw` écrit, que sema exige déjà
-attrapé ou déclaré). Un site dont aucune classe levable n'est dans la fermeture
-des clauses du `try` le plus proche prend le plancher du `try` d'au-dessus,
-récursivement, et `0` s'il n'en reste aucun. Un site dont **une seule** classe
-y tombe garde le plancher du `try` : la sortie de frame est alors l'autre
-chemin, et c'est la fuite qui reste, jamais une libération de trop.
-
-Garde : le programme ci-dessus marqué `ALLOC_BALANCED`, plus sa variante où la
-clause accepte bien la classe — celle-là doit rester à zéro libération avant le
-`catch`, sinon la correction a rouvert l'use-after-free.
+Garde : `unwind_floor_reach::test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts`
+épingle le `0` et dit à quelle condition il doit devenir `1` — pour l'arête,
+pas pour le `throw`, sinon le `finally` relit un tampon libéré.
 
 ---
 

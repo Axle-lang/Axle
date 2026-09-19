@@ -797,7 +797,7 @@ src/
       mod.rs                                   3
     visibility/                              186  (1 fichiers)
       mod.rs                                 186
-  hir_checks/                               7048  (46 fichiers)
+  hir_checks/                               7076  (46 fichiers)
     aggregate_equality.rs                    164
     async_check.rs                           346
     closeable_check.rs                       304
@@ -835,22 +835,22 @@ src/
         assign_target.rs                      37
         collect.rs                           144
         mod.rs                               434
-    ownership/                              1958  (12 fichiers)
+    ownership/                              1986  (12 fichiers)
       borrow_escape.rs                       338
       mod.rs                                  46
       mutate.rs                               55
       receiver_mut.rs                        150
-      flow/                                 1369  (8 fichiers)
+      flow/                                 1397  (8 fichiers)
         diagnostics.rs                       173
         mod.rs                                96
         state.rs                             254
         tracker.rs                            85
-        walk/                                761  (4 fichiers)
+        walk/                                789  (4 fichiers)
           branches.rs                        141
           expr.rs                            301
           mod.rs                              95
-          stmt.rs                            224
-  hir_passes/                              28010  (128 fichiers)
+          stmt.rs                            252
+  hir_passes/                              28243  (129 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -896,14 +896,14 @@ src/
     ctor_inline/                             472  (2 fichiers)
       mod.rs                                 396
       substitute.rs                           76
-    drop_insertion/                         7911  (36 fichiers)
+    drop_insertion/                         8144  (37 fichiers)
       acquisition.rs                         242
       block_tail.rs                          196
       borrow_alias.rs                         63
       classify.rs                            134
       closure_env.rs                         145
       collectors.rs                          419
-      driver.rs                              392
+      driver.rs                              412
       elem_ownership.rs                      450
       emit_dec.rs                            220
       explicit_free.rs                       153
@@ -912,11 +912,11 @@ src/
       first_store.rs                         143
       handle_decl.rs                         337
       handle_return.rs                       118
-      handle_stmt.rs                         272
+      handle_stmt.rs                         282
       local_cfg.rs                           386
       local_flow.rs                          247
       local_reclaim.rs                       433
-      mod.rs                                 174
+      mod.rs                                 177
       moved_out.rs                           347
       own_params.rs                          280
       owned_object.rs                         43
@@ -927,11 +927,12 @@ src/
       scope.rs                                87
       sole_use_temps.rs                      109
       terminates.rs                           28
-      test_support.rs                        136  [test]
+      test_support.rs                        139  [test]
       tests.rs                              1378  [test]
       transferred.rs                          86  [test]
-      walker.rs                              294
-      walker_ops.rs                          376
+      unwind_reach.rs                        174
+      walker.rs                              304
+      walker_ops.rs                          392
       withheld.rs                            110
     escape/                                 2516  (14 fichiers)
       mod.rs                                 174

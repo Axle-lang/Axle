@@ -23,6 +23,7 @@ use super::field_store::FieldStoreRule;
 use super::returns_fresh::ReturnedStorage;
 use super::{ScopeSerial, Walker};
 use crate::error::SemanticError;
+
 use crate::hir_passes::LocalMinter;
 
 /// The program-level tables a bare [`Walker`] borrows, owned so a test can read
@@ -77,7 +78,9 @@ impl Fixture {
             errors: &mut self.errors,
             fn_span: Span::new(0, 1),
             loop_scope_depth: Vec::new(),
-            try_floors: Vec::new(),
+            try_frames: Vec::new(),
+            declared_throws: &[],
+            types: &[],
             handed_on: HashSet::new(),
             decl_scope: HashMap::new(),
             borrow_aliases: borrow_alias::BorrowAliases::default(),

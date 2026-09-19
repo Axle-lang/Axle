@@ -144,6 +144,9 @@ mod signed_index_widening_ir;
 #[path = "integration/unchecked_dominance_ir.rs"]
 mod unchecked_dominance_ir;
 
+#[path = "integration/unwind_floor_reach.rs"]
+mod unwind_floor_reach;
+
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;
 

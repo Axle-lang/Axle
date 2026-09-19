@@ -38,6 +38,7 @@ use super::field_store::FieldStoreRule;
 use super::moved_out::{collect_moved_out, TeardownFacts};
 use super::returns_fresh::{self, ReturnedStorage};
 use super::scope::ScopeSerial;
+use super::unwind_reach::Raised;
 use super::walker::Walker;
 use super::withheld::{withheld_by_name, withheld_ledger};
 use super::{elem_ownership, first_store, local_reclaim, own_params, sole_use_temps};
@@ -90,6 +91,15 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // The methods that hand a handle's registry index out as a bare `i64`
     // ([`naming::HANDLE_RAW_INDEX_METHOD`]). A body calling one has given the
     // index a holder no name reaches, so the scope withholds the release.
+    // What a call to each function can raise, by `FunctionId.0` — read at a
+    // raising site to ask which enclosing `try` receives it. Derived from the
+    // declared `throws`, which is the only thing a call site can consult: the
+    // callee's body is not this function's to read.
+    let declared_throws: Vec<Raised> = program
+        .functions
+        .iter()
+        .map(|f| Raised::from_declared(&f.throws))
+        .collect();
     let raw_index_fns: HashSet<u32> = program
         .functions
         .iter()
@@ -159,6 +169,8 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         native_fns: &native_fns,
         opaque_returns: &opaque_returns,
         raw_index_fns: &raw_index_fns,
+        declared_throws: &declared_throws,
+        types: &program.types,
         returns_owned_closure: &returns_owned_closure,
         handle_teardowns,
     };
@@ -248,6 +260,12 @@ pub(super) struct ProgramTables<'a> {
     /// `FunctionId.0` of every method that answers a handle's registry index
     /// as a bare `i64` — read by [`withheld_by_name`].
     raw_index_fns: &'a HashSet<u32>,
+    /// What a call to each function can raise, by `FunctionId.0`
+    /// ([`super::unwind_reach::Raised`]).
+    declared_throws: &'a [Raised],
+    /// The program's type table, for the `base` chain that says which `catch`
+    /// clause receives which raised class ([`super::unwind_reach`]).
+    types: &'a [(TypeId, HirTypeDef)],
     /// `FunctionId.0` of every stdlib method whose body hands back a receiver
     /// field ([`HirProgram::stdlib_opaque_returns`]).
     opaque_returns: &'a HashSet<u32>,
@@ -342,7 +360,9 @@ pub(super) fn rewrite_function(
         fn_span: f.span,
         dtor_elided_containers,
         loop_scope_depth: Vec::new(),
-        try_floors: Vec::new(),
+        try_frames: Vec::new(),
+        declared_throws: tables.declared_throws,
+        types: tables.types,
         decl_scope: HashMap::new(),
         handed_on: HashSet::new(),
         borrow_aliases: borrow_alias::BorrowAliases::default(),

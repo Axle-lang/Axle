@@ -24,8 +24,8 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
-    FunctionId, HirBlock, HirNodeId, HirStmt, HirType, LocalId, NodeBuilder, NodeIdAllocator,
-    ParamId, TypeId,
+    FunctionId, HirBlock, HirNodeId, HirStmt, HirType, HirTypeDef, LocalId, NodeBuilder,
+    NodeIdAllocator, ParamId, TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::ownership::ReleaseLedger;
@@ -39,6 +39,7 @@ use super::release::{Backed, FieldReaders, ReleasePlan, Withheld};
 use super::returns_fresh::ReturnedStorage;
 use super::scope::{CleanupScope, ScopeSerial};
 use super::sole_use_temps;
+use super::unwind_reach::{Raised, TryFrame};
 use crate::error::SemanticError;
 use crate::hir_passes::LocalMinter;
 
@@ -82,11 +83,20 @@ pub(super) struct Walker<'a> {
     /// allocation each loop iteration owned releases before the
     /// branch out of the loop.
     pub(super) loop_scope_depth: Vec<usize>,
-    /// Snapshot of `scopes.len()` taken at the entry of each enclosing `try`
-    /// body. An exception raised under the top of this stack is caught in
-    /// this frame, so it releases only the bindings registered above it —
-    /// the catch still reads everything registered below.
-    pub(super) try_floors: Vec<usize>,
+    /// The enclosing `try` bodies, innermost last: where each one's scopes
+    /// start, and which classes it receives. An exception a frame receives is
+    /// handled in this frame, so it releases only the bindings registered
+    /// above that frame's floor — the handler still reads everything below.
+    /// One no frame receives leaves the function and releases all of them
+    /// ([`super::unwind_reach`]).
+    pub(super) try_frames: Vec<TryFrame>,
+    /// Per-`FunctionId.0` declared `throws` classes — what a call to that
+    /// function can raise. Read to ask the question above of a call site,
+    /// where the `throw` statement reads its own stamp instead.
+    pub(super) declared_throws: &'a [Raised],
+    /// The program's type table — read for the `base` chain that says whether
+    /// a `catch` clause receives a raised class ([`super::unwind_reach`]).
+    pub(super) types: &'a [(TypeId, HirTypeDef)],
     /// Stores whose superseded buffer was handed to a name that still reaches
     /// it. The reclaim before such a store stands down: the buffer has a
     /// releaser, and the name that has it reads the buffer below the store.

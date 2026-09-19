@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+//
+// An exception no clause of the enclosing `try` accepts leaves the function
+// through the dispatch chain. Nothing in that `try` reads the bindings
+// declared before it again, so they are released on the way out.
+//
+// Bounding a raising site at the innermost `try` closes a use-after-free — the
+// `catch` still reads what was declared before the `try` — on the premise that
+// the exception is handled in this frame. The premise holds only where a
+// clause accepts the class. Where none does, `buf` below was released nowhere:
+// `--alloc-stats` read `allocs=2 frees=0`.
+//
+// A written `throw` does not produce the shape: sema already requires its
+// class caught or declared. It takes a **call**, whose site does not name the
+// class — the callee's declared `throws` does.
+//
+// The balance is the assertion, and the marked-corpus sweep cannot read it: an
+// exception object is allocated through the redirect and freed by the runtime,
+// so the two counters count different populations. The count is asserted by
+// `unwind_floor_reach` instead, against the matched twin of this shape; what
+// this sample holds is that the program still answers correctly.
+
+exception Bang { }
+exception Other { }
+
+fn boom() : void ! Bang {
+    throw Bang("no clause here accepts this");
+}
+
+/** Raises past a `try` whose only clause accepts an unrelated class. */
+fn escapes() : i32 ! Bang {
+    let buf : i8[] = malloc<i8>(32);
+    buf[0] = 3 as i8;
+    try {
+        boom();
+    } catch e : Other {
+        return 1;
+    }
+    return buf[0] as i32;
+}
+
+/** The same shape with two clauses, neither accepting the raised class. */
+fn escapesPastTwoClauses() : i32 ! Bang {
+    let buf : i8[] = malloc<i8>(16);
+    buf[0] = 4 as i8;
+    try {
+        boom();
+    } catch e : Other {
+        return 1;
+    } catch e2 : IndexOutOfBoundsException {
+        return 2;
+    }
+    return buf[0] as i32;
+}
+
+fn main() : i32 {
+    try {
+        let n : i32 = escapes();
+        return 10 + n;
+    } catch e : Bang {
+    }
+    try {
+        let n : i32 = escapesPastTwoClauses();
+        return 20 + n;
+    } catch e : Bang {
+    }
+    return 0;
+}
