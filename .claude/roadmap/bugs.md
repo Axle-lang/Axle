@@ -31,7 +31,7 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ---
 
-### 106. Un champ rempli avec un emprunt est libéré par le destructeur 🟠
+### 106. Un tampon cédé à un objet est relu après, sans un mot 🟠
 
 ```axle
 class Wrapper {
@@ -53,29 +53,42 @@ fn main() : i32 {
 }
 ```
 
-`hir_builder::synth_dtor::field_cleanup` classe tout champ `T[]` en
-`SlotOwnership::Owned`, sur l'argument qu'un champ n'est rempli que par une
-valeur `own` / `new` — « un emprunt est E0513 ». La prémisse est fausse :
-E0513 refuse de **rendre** un paramètre emprunté, pas d'en stocker un dans un
-champ. Le constructeur ci-dessus passe, et le destructeur synthétisé de
-`Wrapper` libère un tampon que `Wrapper` n'a jamais possédé.
+Aucun `unsafe`, aucun diagnostic, mauvaise réponse. Au HIR : `stack_dtor(w)`
+libère le tampon de `mine` à la fin du bloc, et `main` le relit après. Une
+seule libération, donc aucun double free pour faire du bruit — le programme
+rend 0 tant que l'allocateur ne recycle pas le bloc.
 
-Aucun `unsafe`, aucun diagnostic, mauvaise réponse. La forme se compose : avec
-un appel entre les deux, elle rend au caller un pointeur déjà libéré —
+**Ce n'est pas un champ mal classé.** L'entrée disait que
+`synth_dtor::field_cleanup` affirme à tort `SlotOwnership::Owned` parce que
+« un emprunt est E0513 ». La prémisse est bien fausse — E0513 refuse de
+**rendre** un paramètre emprunté, pas d'en stocker un, et son garde
+`borrow_escape::is_escapable_ref` exclut `Array` explicitement — mais la
+conclusion ne suit pas : `OwnershipFacts::store_away` dérive déjà du corps
+qu'un paramètre garé dans un champ **est retenu**, et `retains_arg` /
+`ctor_retains_arg` le lisent avant la convention. Le transfert est voulu, et
+`memory/array_argument_parked_through_a_factory.axle` le garde. Démoter le
+champ casse quatre échantillons `ALLOC_BALANCED` (mesuré).
 
-```axle
-fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }
-fn outer(x : Wrapper) : i8[]    { return x.w; }
-fn make() : i8[] { let h : Holder = new Holder(); return outer(inner(h)); }
-```
+**Ce qui manque est le use-after-move.** `mine` est cédé à `w`, puis relu. Le
+treillis d'ownership a l'état qu'il faut (`Consumed`, E0501) et ne le pose
+jamais ici : `apply_call_consume` ne consomme que sur `OwnershipKind::Owned` ou
+`ContainerMove::Consumes`, les quatre formes d'allocation ne consomment rien du
+tout, et un `obj.f = local` ne touche pas au treillis.
 
-**Pour le fermer** : la propriété d'un champ doit être *dérivée*, pas affirmée
-— le résumé interprocédural « ce callee prend possession de l'argument » que
-[`refactor.md`](refactor.md) nomme déjà pour la face « éléments » de la même
-preuve. En attendant, refuser le stockage d'un emprunt dans un champ (E0513
-étendu au site du `self.f = …`) rendrait le programme illégal plutôt que faux.
+**Pour le fermer**, et pourquoi c'est plus dur que ça en a l'air : brancher la
+consommation sur `store_away` ne marche pas. Cette table répond « ça survit à
+l'appel », pas « ça consomme », et un champ `Shared<T>` survit aussi sans être
+un transfert — essayé, 100+ faux positifs E0501 sur le corpus (`new shared
+Node(1, ctr)`). C'est la distinction de [§103](#103-le-receveur-dune-méthode-est-retenu-faute-dun-fait-dindépendance-) une
+couche plus bas. Il faut un résumé qui dise *comment* le callee garde
+l'argument — possession exclusive contre co-propriété — soit le même résumé
+interprocédural que [`refactor.md`](refactor.md) nomme pour la face
+« éléments ».
 
-Garde : les deux programmes ci-dessus en `compile_pass`, `EXPECTED_EXIT: 0`.
+Garde : les deux programmes ci-dessus en `compile_fail`, E0501 — la forme
+directe et la composée. Le premier est déjà refusé dès que les allocations
+consomment ; la seconde passe l'argument par `h.buf`, une lecture de champ, et
+demande la même preuve une indirection plus loin.
 
 ---
 
@@ -111,6 +124,57 @@ Garde : `handle_release_hir::test_a_handle_whose_index_is_read_out_is_released_b
 compte les libérations de `ask` — une, pas deux, pas zéro. Une correction qui
 rend la place au bon moment doit faire passer ce compte à deux et rester verte
 sur l'échantillon réseau.
+
+---
+
+### 107. Une exception qu'aucune clause n'attrape laisse fuir les locaux d'avant le `try` 🟢
+
+```axle
+fn boom() : void ! IllegalStateException { throw IllegalStateException("boom"); }
+
+fn inner() : i32 ! IllegalStateException {
+    let a : i8[] = malloc<i8>(32);
+    try {
+        boom();                                  // aucune clause ne l'accepte
+    } catch e : IndexOutOfBoundsException {
+        return 1;
+    }
+    return 0;
+}
+```
+
+`--alloc-stats` sur ce programme : `allocs=2 frees=0` — les 32 octets de `a` ne
+sont rendus sur aucun chemin. Un `throw` écrit directement ne produit pas la
+forme : sema exige alors que la classe soit attrapée ou déclarée. C'est l'appel
+qui la produit, parce que le site d'appel ne nomme pas la classe levée.
+
+`drop_insertion` borne les libérations d'un `throw` au **plancher du `try`
+englobant** (`walker_ops::unwind_floor`), sur la prémisse « une exception levée
+dans un corps de `try` est attrapée dans cette frame » : ce qui a été déclaré
+avant le `try`, le `catch` le lit encore, donc le libérer là était un
+use-after-free. La prémisse ne tient que si une clause accepte la classe levée.
+Quand aucune ne l'accepte, l'exception quitte la frame par la chaîne de
+dispatch, et `a` n'est libéré nulle part.
+
+C'est une **fuite, jamais une libération fautive** — le sens dans lequel cette
+passe se trompe partout ailleurs — et elle remplace un use-after-free que le
+plancher a fermé. Elle n'est donc pas une régression : elle est ce que la
+correction coûte tant que le plancher ignore ce que les clauses acceptent.
+
+**Pour le fermer** : le plancher doit être la question « ce `try` peut-il
+attraper ce que ce site peut lever », pas « y a-t-il un `try` ». Les deux faits
+existent déjà — `subclass_closure` donne l'ensemble des descendants qu'une
+clause accepte, et le `throws` déclaré du callee dit ce qu'un appel peut lever
+(`HirThrowStmt::thrown_class` pour un `throw` écrit, que sema exige déjà
+attrapé ou déclaré). Un site dont aucune classe levable n'est dans la fermeture
+des clauses du `try` le plus proche prend le plancher du `try` d'au-dessus,
+récursivement, et `0` s'il n'en reste aucun. Un site dont **une seule** classe
+y tombe garde le plancher du `try` : la sortie de frame est alors l'autre
+chemin, et c'est la fuite qui reste, jamais une libération de trop.
+
+Garde : le programme ci-dessus marqué `ALLOC_BALANCED`, plus sa variante où la
+clause accepte bien la classe — celle-là doit rester à zéro libération avant le
+`catch`, sinon la correction a rouvert l'use-after-free.
 
 ---
 
