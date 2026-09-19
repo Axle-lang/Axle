@@ -2,6 +2,7 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir::query::control_flow::{block_terminates, stmt_terminates};
 use axle_hir::{HirStmt, HirStmtKind};
 
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
@@ -46,12 +47,39 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             let mut then_state = state.clone();
             walk_scoped_block(t, &i.then_block, &mut then_state);
             let mut else_state = state.clone();
+            let mut else_exits = false;
             if let Some(b) = i.else_block() {
                 walk_scoped_block(t, b, &mut else_state);
+                else_exits = block_terminates(b, false);
             } else if let Some(ei) = i.else_if() {
                 walk_stmt(t, ei, &mut else_state);
+                else_exits = stmt_terminates(ei, false);
             }
-            *state = then_state.meet(&else_state);
+            // A branch that leaves the function is not a path to the statement
+            // after the `if`, so what it did to a binding may not be met into
+            // the state that statement reads. Folding it in anyway is how
+            //
+            //     if (c) { return take(xs); }
+            //     return take(xs);
+            //
+            // — both arms consuming, both returning — reached the second
+            // `take` with `xs` in `MaybeConsumed` and refused a program in
+            // which no path reads a consumed binding.
+            //
+            // Only `return` / `throw` count. A `break` arm does not reach the
+            // statement after the `if` either, but it does reach the loop
+            // exit, and dropping it there would lose a consumption the code
+            // past the loop must still see.
+            //
+            // Relaxing only: dropping a terminating branch from the join can
+            // remove a diagnostic, never raise one.
+            *state = match (block_terminates(&i.then_block, false), else_exits) {
+                (true, false) => else_state,
+                (false, true) => then_state,
+                // Neither leaves, or both do — the meet is the answer either
+                // way, and where both do the statement after is unreachable.
+                _ => then_state.meet(&else_state),
+            };
         }
         HirStmtKind::While(w) => {
             walk_expr(t, &w.condition, state);
