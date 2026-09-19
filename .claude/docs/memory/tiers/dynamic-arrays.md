@@ -461,12 +461,21 @@ to nothing else, and both allocate `payload + ARRAY_HEADER_SIZE` — so a
 `malloc` binding *is* a `T[]` and keeps that type.
 
 An inline `T[N]` constructor is the case that needs routing, because it
-carries no header of its own. A **local** `let x : T[] = T[N]` is safe
-because `promote_array_size` demotes the binding to the headerless
-`HeapOwned<T>` form, whose scope-exit `DropArray` frees at `ptr` (no
-header) — that demotion is what the arm exists for, and it applies to no
-other initialiser. A **field** is never demoted — `self.buf = i32[200]`
-stores the inline constructor's value into a genuine `T[]` slot.
+carries no header of its own — *until a `T[]` slot asks it to*. The slot is
+what decides, and it decides once, in `collections::array_repeat_impl`:
+reaching a dynamic `T[]` (a local's declared type, a field, a parameter) the
+constructor is built `headered`, skips stack promotion, and **is** a `T[]` —
+so `x.length` answers, a `T[]` parameter accepts it, and the scope-exit
+`FreeArray` releases at `ptr - ARRAY_HEADER_SIZE`, which is where the
+allocation starts. Reaching anything else it stays the headerless
+`HeapOwned<T>`, whose `DropArray` frees at `ptr`, and `promote_array_size`
+carries that spelling onto the binding.
+
+The two answers are one decision read twice — the type the node carries and
+the header the allocation gets — and they are taken together for that reason.
+Split, the local was demoted to `HeapOwned<T>` while its buffer was allocated
+with the header: `.length` had nowhere to read from, a `T[]` parameter refused
+the value, and the free base and the allocation base were sixteen bytes apart.
 
 **Unless the local is re-bound.** Every demotion `promote_array_size`
 performs states the slot's shape from the *initialiser*, and that is only

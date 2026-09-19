@@ -11,9 +11,9 @@
 //! to carry the width is the real front end's output, and a hand-built one
 //! would only prove the test agrees with the author's model of it.
 
-use axle_hir::{ArraySize, HirExpr, HirExprKind, HirStmtKind, HirType};
+use axle_hir::{ArraySize, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType};
 
-use crate::tests::{analyze_code, analyze_code_recovering};
+use crate::tests::{analyze_code, analyze_code_recovering, analyze_code_uninlined};
 
 /// The single `let`'s array-literal initialiser.
 fn literal_of(source: &str) -> HirExpr {
@@ -222,4 +222,104 @@ fn test_an_empty_literal_takes_the_declared_element_type() {
             size: ArraySize::Dynamic,
         }
     );
+}
+
+/// A call argument is a declared slot like any other, and an array literal
+/// reaching one is built against it: the members at the parameter's element
+/// width, the array in the shape the parameter holds. Lowered on its own it
+/// was three `i32`s in a headerless inline array, which is neither — and the
+/// call was refused for a mismatch the author never wrote.
+#[test]
+fn test_an_array_literal_argument_is_built_against_the_parameter() {
+    for (name, ty, literal) in widths() {
+        let source = format!(
+            "fn take(v : {name}[]) : i32 {{ return 0; }}\n\
+             fn main() : i32 {{ let a = take({literal}); return a; }}"
+        );
+        let hir = analyze_code_uninlined(&source);
+        let arg = sole_call_argument(&hir);
+        assert_eq!(
+            arg.ty,
+            HirType::Array {
+                elem: Box::new(ty.clone()),
+                size: ArraySize::Dynamic,
+            },
+            "a literal reaching a `{name}[]` parameter takes that parameter's shape"
+        );
+    }
+}
+
+/// A fixed `T[N]` parameter asks for the inline array, at the same width.
+#[test]
+fn test_a_fixed_size_parameter_keeps_the_inline_array() {
+    let hir = analyze_code(
+        "fn take(v : u64[3]) : i32 { return 0; }\n\
+         fn main() : i32 { let a = take([1, 2, 3]); return a; }",
+    )
+    .expect("fixture must analyse");
+    let arg = sole_call_argument(&hir);
+    assert_eq!(
+        arg.ty,
+        HirType::Array {
+            elem: Box::new(HirType::U64),
+            size: ArraySize::Static(3),
+        }
+    );
+    assert!(matches!(arg.kind, HirExprKind::ArrayInit(_)));
+}
+
+/// The parameter types a lambda argument already rode on are the same ones an
+/// array literal now reads, so threading one must not have cost the other.
+#[test]
+fn test_a_lambda_argument_still_infers_its_parameter_types() {
+    let hir = analyze_code(
+        "fn apply(f : (i64) => i64, x : i64) : i64 { return f(x); }\n\
+         fn main() : i32 { return apply((v) => v + 1, 41) as i32; }",
+    )
+    .expect("an untyped lambda parameter must still infer from the slot");
+    let lambda = hir
+        .functions
+        .iter()
+        .find(|f| f.name.contains("lambda"))
+        .expect("the lambda is hoisted to a function");
+    assert_eq!(lambda.params[0].ty, HirType::I64);
+}
+
+/// A `T[N](v)` repeat reaching a `T[]` parameter is the same question: the
+/// fill takes the element type and the buffer takes the slot's headered
+/// shape, so the parameter's `.length` and bounds check have a header to
+/// read.
+#[test]
+fn test_an_array_repeat_argument_is_built_against_the_parameter() {
+    let hir = analyze_code_uninlined(
+        "fn take(v : u64[]) : i32 { return 0; }
+         fn main() : i32 { let a = take(u64[4](7)); return a; }",
+    );
+    assert_eq!(
+        sole_call_argument(&hir).ty,
+        HirType::Array {
+            elem: Box::new(HirType::U64),
+            size: ArraySize::Dynamic,
+        }
+    );
+}
+
+/// The one argument of the one call `main` makes, which every fixture here
+/// writes as `let a = take(<literal>);`.
+fn sole_call_argument(hir: &HirProgram) -> HirExpr {
+    let main = hir
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("the fixture declares a main");
+    for s in &main.body.stmts {
+        let HirStmtKind::VariableDecl(d) = &s.kind else {
+            continue;
+        };
+        let Some(HirExprKind::Call(call)) = d.init.as_ref().map(|v| &v.kind) else {
+            continue;
+        };
+        return call.args[0].clone();
+    }
+    panic!("the fixture binds one call with one argument")
 }

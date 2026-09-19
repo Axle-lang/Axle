@@ -29,7 +29,10 @@ stack-alloca tier and this byte share the precondition (`fill_byte.is_some() &&
 total <= STACK_ALLOC_BYTES_MAX`), so the two decisions cannot disagree. The
 sibling `headered: bool` on the same node records whether the buffer flows into
 a dynamic `T[]` slot (`malloc<T>`-style `[capacity | length]` header) or stays a
-headerless local.
+headerless local. It is not a second decision: the node's own type says the same
+thing — `Array { Dynamic }` when headered, `HeapOwned<T>` when not — because the
+header and the type are what one slot asked for, and a buffer allocated with a
+header that is typed without one is freed sixteen bytes past its start.
 
 Must run **after** the `uninit_alloc` transform so the classifier
 sees the final `ArrayRepeat.uninit_ok`.

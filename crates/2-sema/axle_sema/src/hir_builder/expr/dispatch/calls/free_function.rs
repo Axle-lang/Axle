@@ -13,7 +13,7 @@ use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
 use crate::hir_builder::expr::dispatch::calls::{
-    checked_narrow, lambda_args, named_args, unchecked_index, vector_builtins,
+    arg_slots, checked_narrow, named_args, unchecked_index, vector_builtins,
 };
 use crate::hir_builder::expr::leaves::identifier;
 use crate::hir_builder::{stdlib_class, types};
@@ -91,7 +91,7 @@ pub(crate) fn function_call(
         _ => None,
     };
     let args = stripped.as_deref().unwrap_or(args);
-    let mut hir_args: Vec<HirExpr> = lambda_args::convert_fn_args(ctx, &target, args);
+    let mut hir_args: Vec<HirExpr> = arg_slots::convert_fn_args(ctx, &target, args);
     // Explicit type arguments from a turbofish call `f<T>(…)`. When present
     // they pin the monomorphisation directly, so a free fn whose `T` appears
     // only in the body (uninferrable from the value args) becomes callable.

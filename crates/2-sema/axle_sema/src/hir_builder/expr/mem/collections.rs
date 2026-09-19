@@ -353,14 +353,25 @@ fn array_repeat_impl(
         }
     }
 
-    // Heap-backed fallback: returning `HeapOwned<elem>` lets
-    // indexing flow through the existing `peel_pointer_element`
-    // path. The static count is preserved on the let binding via
-    // `promote_array_size` when the user spells out the array
-    // shape on the LHS.
+    // Heap-backed fallback. A `headered` buffer carries the
+    // `[capacity|length]` header a dynamic `T[]` is defined by, so that is the
+    // type it takes: the same one the literal `[a, b, c]` takes into the same
+    // slot, which is what lets `w.length` answer and a `T[]` parameter accept
+    // it. Headerless, the answer is the owning pointer `HeapOwned<elem>` —
+    // there is no length to read — and indexing flows through
+    // `peel_pointer_element`, the static count preserved on the binding by
+    // `promote_array_size` when the author spelled the shape out on the left.
+    let ty = if headered {
+        HirType::Array {
+            elem: Box::new(elem_ty),
+            size: ArraySize::Dynamic,
+        }
+    } else {
+        HirType::HeapOwned(Box::new(elem_ty))
+    };
     ctx.make_expr(
         span,
-        HirType::HeapOwned(Box::new(elem_ty)),
+        ty,
         HirExprKind::ArrayRepeat {
             value: Box::new(hir_value),
             count: Box::new(hir_count),

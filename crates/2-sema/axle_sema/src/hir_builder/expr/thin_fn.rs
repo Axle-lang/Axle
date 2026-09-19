@@ -81,7 +81,7 @@ pub(crate) fn adopt_thin_fn_type(
     //
     // Refused **before** the "already this type" shortcut below, and that
     // ordering is the whole of the rule. A lambda argument is lowered
-    // against the parameter's declared signature (`calls::lambda_args`), so
+    // against the parameter's declared signature (`calls::arg_slots`), so
     // it arrives already *typed* thin — the type was handed to it, not
     // earned. Shortcutting on the type would let it through, and codegen
     // would put a two-word value in a one-word slot with nothing left to

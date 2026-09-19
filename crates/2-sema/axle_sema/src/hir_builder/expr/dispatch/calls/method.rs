@@ -22,7 +22,7 @@ use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, reso
 use crate::hir_builder::expr::dispatch::calls::signature::check_indirect_signature;
 use crate::hir_builder::expr::dispatch::calls::static_call::is_static_receiver;
 use crate::hir_builder::expr::dispatch::calls::{
-    lambda_args, primitives, task_methods, vector_builtins,
+    arg_slots, primitives, task_methods, vector_builtins,
 };
 use crate::hir_builder::expr::mem::array_concat;
 use crate::hir_builder::expr::{access, convert_expression};
@@ -243,7 +243,7 @@ pub(crate) fn method_call(
         None => (args, &[][..]),
     };
     let user_hir_args =
-        lambda_args::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
+        arg_slots::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
     // The concrete receiver's class id — the instantiation that carries
     // the call-site `type_args`. This, not the *defining* class returned
     // by resolution, drives the generic substitution below: a method

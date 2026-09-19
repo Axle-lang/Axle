@@ -44,6 +44,19 @@ under **Breaking**.
 
 ### Fixed
 
+- **An array literal written at a call site is built against the parameter.**
+  `f([0, 7, 64])` where `f` takes an `i64[]` was refused — "expected i64[],
+  found i32[3]" — and the only way through was a local bound one line above.
+  A parameter is a declared slot like any other: the members take its element
+  width and the array takes its shape. `T[N](v)` in the same position answers
+  the same way.
+
+- **`T[N](v)` in a declared `T[]` slot is a `T[]`.** `let w : u64[] =
+  u64[4](7);` gave `w` a bare owning pointer: `w.length` was "field not found",
+  and passing `w` to a `u64[]` parameter was refused. The buffer already
+  carried the `[capacity|length]` header — only its type denied it, which also
+  put its free sixteen bytes past its start.
+
 - **An array literal's members take the declared element type.**
   `let a : i64[] = [0, 1, 2];` failed the build with an internal codegen error:
   the array was typed from its first member, so the members stayed `i32` while

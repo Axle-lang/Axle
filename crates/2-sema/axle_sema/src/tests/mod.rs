@@ -80,6 +80,18 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
+/// [`analyze_code`] with trivial-function inlining off — the LSP's preset.
+///
+/// A fixture whose call exists only to *have* a parameter loses it otherwise:
+/// a callee small enough to inline is spliced into the caller and the call
+/// node, with the argument the test came to read, is gone.
+pub(super) fn analyze_code_uninlined(source: &str) -> HirProgram {
+    let tokens = tokenize(source).expect("the fixture lexes");
+    let program = parse(tokens).expect("the fixture parses");
+    analyze_with_opts(&program, AnalyzeOptions::for_lsp(stdlib_metadata()))
+        .expect("fixture must analyse")
+}
+
 /// [`analyze_code`] for a program that is expected **not** to compile: the
 /// lowered HIR comes back beside the diagnostics, so a test can read what a
 /// pass wrote into the program on the way to the error.

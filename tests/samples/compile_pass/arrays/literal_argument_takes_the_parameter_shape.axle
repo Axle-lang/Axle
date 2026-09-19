@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 52
+// ALLOC_BALANCED
+// A parameter is a declared slot like a `let` or a field, so an array literal
+// written at a call site is built against it: its members at the parameter's
+// element width, and — for a dynamic `T[]` — the `[capacity|length]` header
+// that parameter's bounds check and free read. Lowered on its own the literal
+// was a headerless inline array of whatever its first member happened to be,
+// and the call was refused for a mismatch the author never wrote, with the
+// only way through being a local bound one line above.
+//
+// `T[N](v)` is the same literal in the other spelling and takes the same
+// shape, in a parameter and in a `let` alike: the element type from the slot
+// (the `u64` in `u64[4](7)` reaches sema only through it) and the header that
+// makes `.length` answerable.
+//
+// 100 + 40 - 98 + 4 + 9 - 3 = 52.
+fn sum(v : i64[]) : i64 {
+    let total : i64 = 0;
+    for (i of 0..v.length) {
+        total = total + v[i];
+    }
+    return total;
+}
+
+fn widest(v : u64[]) : u64 {
+    let best : u64 = 0;
+    for (i of 0..v.length) {
+        if (v[i] > best) {
+            best = v[i];
+        }
+    }
+    return best;
+}
+
+fn third(v : i16[4]) : i16 {
+    return v[2];
+}
+
+fn countOf(v : u64[]) : i64 {
+    return v.length;
+}
+
+fn main() : i32 {
+    let a : i64 = sum([10, 20, 30, 40]);
+    let b : u64 = widest([1, 40, 7]);
+    let c : i16 = third([0, 0, -98, 0]);
+    let d : i64 = countOf(u64[4](7));
+    let e : u64[] = u64[3](9);
+    return (a + (b as i64) + (c as i64) + d + (e[2] as i64) - e.length) as i32;
+}

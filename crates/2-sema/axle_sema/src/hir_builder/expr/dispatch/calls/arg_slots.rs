@@ -1,36 +1,54 @@
-//! Expected-type propagation for lambda arguments.
+//! Expected-type propagation for an argument whose shape has no type of its
+//! own until the parameter gives it one.
 //!
-//! An untyped lambda parameter (`(a, b) => …`) infers its type from the
-//! callee's declared function-type parameter, so a call argument reads like
-//! TS-style `list.sortBy((a, b) => a - b)`. These helpers resolve the
-//! expected `FunctionSig` for each argument slot and stash it on
-//! `ctx.fn_ctx.expected_lambda_sig` right before the matching lambda is
-//! lowered by `ctrl::lambda::check`. The lookup is only paid when a lambda
-//! argument is actually present.
+//! Pipeline role: between resolving a callee and lowering its arguments.
+//! Entry: the resolved target and the AST arguments. Exit: the lowered
+//! arguments, the ones that needed the parameter's type built against it.
+//!
+//! Two shapes need it. An untyped lambda parameter (`(a, b) => …`) infers
+//! from the callee's function-typed parameter, so the call reads
+//! `list.sortBy((a, b) => a - b)`. An array literal takes both its element
+//! type and its *shape* from the parameter: `f([0, 7, 64])` into an `i64[]`
+//! is three `i64`s in a headered heap array, where its own reading is three
+//! `i32`s in a headerless inline one — neither the width the slot stores nor
+//! the header its bounds check reads.
+//!
+//! Only those two pay the lookup, and only when one is present. Everything
+//! else keeps the type it has and meets the parameter at
+//! `signature::coerce_call_args`, which widens and boxes it — retyping a
+//! literal argument that already flows would hand the later passes a
+//! different HIR for the same value.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_hir::{HirCallTarget, HirExpr, HirType, HirTypeDef, TypeId};
 
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr::coerce::into_slot;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::resolution::resolve_method;
 use crate::hir_builder::stdlib_class;
 
-/// `true` when the argument expression is a lambda literal.
-pub(super) fn is_lambda_arg(a: &AstExpression) -> bool {
-    matches!(a.kind, ExpressionKind::Lambda { .. })
+/// `true` when the argument's shape has no type of its own — a lambda, whose
+/// parameters infer, or an array literal, whose element type and header come
+/// from the slot.
+pub(super) fn wants_the_slot_type(a: &AstExpression) -> bool {
+    matches!(
+        a.kind,
+        ExpressionKind::Lambda { .. }
+            | ExpressionKind::ArrayInit(_)
+            | ExpressionKind::ArrayRepeat { .. }
+    )
 }
 
-/// Convert method-call arguments, threading the expected function signature
-/// into a lambda argument so its untyped parameters infer from the
-/// comparator / callback parameter's declared type.
+/// Convert method-call arguments, threading each parameter's declared type
+/// into the arguments that need it.
 pub(super) fn convert_method_args(
     ctx: &mut LowerCtx,
     receiver_class: Option<TypeId>,
     method: &str,
     args: &[AstExpression],
 ) -> Vec<HirExpr> {
-    let expected = if args.iter().any(is_lambda_arg) {
+    let expected = if args.iter().any(wants_the_slot_type) {
         method_param_types(ctx, receiver_class, method, args.len())
     } else {
         Vec::new()
@@ -38,17 +56,21 @@ pub(super) fn convert_method_args(
     convert_with_expected(ctx, args, &expected)
 }
 
-/// Convert free-call arguments, threading the callee's declared function-type
-/// parameter into a lambda argument. Only a direct, non-generic `Function`
-/// target with a lambda argument pays the lookup; a generic callee (whose fid
-/// is not yet monomorphised) falls back to typed lambda parameters.
+/// Convert free-call arguments, threading each parameter's declared type into
+/// the arguments that need it.
+///
+/// Only a direct, non-generic `Function` target pays the lookup, and only when
+/// one of those arguments is present. A generic callee's `fid` is not yet
+/// monomorphised — its parameter types are still the template's — so its
+/// arguments keep their own, and a lambda there falls back to annotated
+/// parameters.
 pub(super) fn convert_fn_args(
     ctx: &mut LowerCtx,
     target: &HirCallTarget,
     args: &[AstExpression],
 ) -> Vec<HirExpr> {
     let expected: Vec<Option<HirType>> = match target {
-        HirCallTarget::Function(fid) if args.iter().any(is_lambda_arg) => {
+        HirCallTarget::Function(fid) if args.iter().any(wants_the_slot_type) => {
             match ctx.program.functions.get(fid.0 as usize) {
                 Some(f) if f.type_params.is_empty() => (0..args.len())
                     .map(|i| f.params.get(i).map(|p| p.ty.clone()))
@@ -61,8 +83,8 @@ pub(super) fn convert_fn_args(
     convert_with_expected(ctx, args, &expected)
 }
 
-/// Lower each argument, stashing the expected `FunctionSig` for a lambda
-/// argument matched against a function-typed slot so its untyped params infer.
+/// Lower each argument, building the two shapes above against their
+/// parameter's type and every other argument as it stands.
 fn convert_with_expected(
     ctx: &mut LowerCtx,
     args: &[AstExpression],
@@ -71,16 +93,23 @@ fn convert_with_expected(
     args.iter()
         .enumerate()
         .map(|(i, a)| {
-            if is_lambda_arg(a) {
-                if let Some(HirType::Function(sig)) = expected.get(i).and_then(|o| o.as_ref()) {
+            let slot = expected.get(i).and_then(|o| o.as_ref());
+            match (&a.kind, slot) {
+                // The array literal goes through the same door a `let`, a
+                // field store and a `return` take, so the four answer alike.
+                (ExpressionKind::ArrayInit(_) | ExpressionKind::ArrayRepeat { .. }, Some(_)) => {
+                    into_slot::lower_into_slot(ctx, a, slot)
+                }
+                (ExpressionKind::Lambda { .. }, Some(HirType::Function(sig))) => {
                     // Consumed immediately by the very next `convert_expression`
                     // — the lambda arg — which reaches `ctrl::lambda::check` and
                     // `.take()`s it before lowering any other argument. So the
                     // signature never leaks from one arg slot into another.
                     ctx.fn_ctx.expected_lambda_sig = Some(sig.clone());
+                    convert_expression(ctx, a)
                 }
+                _ => convert_expression(ctx, a),
             }
-            convert_expression(ctx, a)
         })
         .collect()
 }

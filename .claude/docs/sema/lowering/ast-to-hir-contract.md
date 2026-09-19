@@ -117,6 +117,19 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
     up was fine.
 
+    A **call argument** reaches that door through `calls::arg_slots`, which
+    resolves the callee's parameter types before lowering the arguments and
+    hands each shape that has no type of its own the type of its slot: an
+    untyped lambda parameter, and an array literal in either spelling.
+    `f([0, 7, 64])` into an `i64[]` is three `i64`s in a headered heap array,
+    where the literal's own reading is three `i32`s in a headerless inline one
+    — neither the width the parameter stores nor the header its bounds check
+    reads, and the call was refused for a mismatch the author never wrote.
+    Every other argument keeps the type it has and meets the parameter at
+    `signature::coerce_call_args`, which widens and boxes it: retyping a
+    literal argument that already flows would hand the later passes a
+    different HIR for the same value.
+
     An array literal's **elements** take the same door, one level down.
     `collections::array_init_with_target` lowers each element into the
     declared element type rather than converting it and checking after, so the
