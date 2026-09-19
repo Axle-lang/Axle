@@ -1,0 +1,115 @@
+# Call lowering
+
+`expr/calls.rs` + `expr/args.rs` + `types.rs` (`param_abi_type`, `function_type`)
++ `types_callable.rs` + `optimization/attrs/call_conv.rs` — how a value crosses a
+call boundary: which LLVM shape each parameter and each return takes, and what
+the call site reads off the stamps rather than re-deriving.
+
+`expr/calls.rs` owns the **site** — one lowerer per `HirCallTarget` variant
+behind a dispatcher that emits nothing itself. `expr/args.rs` owns the
+**argument list** — the single place the per-argument convention is decided.
+
+## One decision point: `param_abi_type`
+
+Every parameter shape is decided in one function, and the call site, the
+declaration and the indirect signature all read it. That is what makes a
+declaration and its call sites agree by construction rather than by review.
+
+| HIR parameter type | LLVM parameter | why |
+|---|---|---|
+| scalar, `bool`, `char`, handle | by value | the value *is* the representation |
+| struct (`User(id)`, not a class) | by value, aggregate | no identity, no aliasing to preserve |
+| class or trait (`User(id)`) | pointer to the object's storage | a class instance is reference-typed: it lives in an alloca and travels by the address of that storage, which is also what makes a receiver and an argument the same shape |
+| stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_class_param` excludes it by name |
+| `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
+
+`function_type` applies it per parameter and then answers the return: `Unit` →
+`void`, anything else → `self.map(ty)`. There is **no `sret`** — a class returns
+as a pointer, a struct as an aggregate.
+
+`types_callable.rs` is the same decision read from the other side: it builds the
+LLVM signature of a *callable value* out of the `FunctionSig` sema stamped on
+`HirType::Function`.
+
+## The argument list adapts one shape, not five
+
+`args::lower_args` lowers each argument and appends it. `lower_arg` adapts
+exactly one shape — a static array becomes a pointer to its backing storage —
+and every other argument is lowered as it comes, because the representation the
+callee expects is the one the expression already produces: an enum-typed
+argument already carries the enum's layout (`aggregates::scoped_path`), and a
+`T | null` widening argument arrives in the target shape because sema wrapped it
+in a `NullableWrap` cast.
+
+**The receiver is argument 0, carried in the call's own argument list.** A
+method call is built with `self` in slot 0 (`Box::method#0(local#0)`), so the
+method path and the free-function path lower the same list the same way. Two
+sites thread a receiver separately and use `lower_args_prepended` instead: a
+constructor invocation, whose slot 0 is the freshly allocated pointer
+(`alloc/heap.rs`), and the `super(...)` chain (`expr/super_call.rs`), whose
+slot 0 is the current instance.
+
+## What the call site reads — never re-derives
+
+| Stamp | Read for |
+|---|---|
+| `CallEffect::preserves_caller_locals` | when false, the local load cache is cleared before the call |
+| `CallEffect::arg_range(i)` | the interval proved for argument `i`, announced as an `llvm.assume` bound |
+| `CallEffect::tail_position` | `TailPosition::Tail` marks the site `tail` |
+| `CallEffect::unwind_cleanups()` | what the post-call unwind check runs |
+| callee `may_throw` | when sema proved the callee cannot throw, the post-call poll is skipped |
+| callee `intrinsic` | a libm binding stamped `intrinsic` emits `@llvm.<op>.f64` instead of a call into libm — read off the callee, never off its symbol name |
+
+`announce_arg_range` withholds the `assume` in three cases, all of which would
+turn a proved bound into a stronger false claim: sema proved the bound but
+stamped it inert (`to_announce()` is `None`), the interval is not a
+`Interval::Range`, the value is not an integer, or `lo < 0` — a negative `lo`
+casts to a huge unsigned constant, which makes the `assume` false and silently
+deletes every reachable path below it.
+
+## Indirect calls
+
+There is no `FunctionId` to resolve, so the signature comes from the stamped
+`FunctionSig` and **the callable shape comes from the ABI sema stamped on the
+type, never from the value**: `sig.abi.is_thin()` picks `CallShape::Thin` (the
+value *is* the code pointer) against `CallShape::Fat` (`{code, env}`, split with
+`split_fat_pointer`). Reading the shape off the value would be a runtime
+decision about a compile-time fact.
+
+The post-call unwind check is always emitted here — the conservative arm,
+mirroring `hir_analyses::may_throw`'s `Indirect` arm, which cannot prove a
+callee it cannot name.
+
+## Calling convention
+
+An internal, non-address-taken free callee carries `fastcc` on its declaration
+**and** on every direct call site, both gated by the same `is_fastcc_eligible`
+predicate (`optimization/attrs/call_conv.rs`). One side without the other is
+undefined behaviour, which is why the predicate is the only door and neither
+side has its own rule. An ineligible or unresolved callee stays `ccc`.
+
+## Around the call
+
+- **arena**: `arena_inline::sync_arena_cursor` before the call and
+  `refill_chunk_slots` after. The callee marks the cursor at its own entry, so
+  this frame's pending slot must be flushed first or the callee allocates over
+  live objects; and it may have allocated or rewound, so the cached base/cap
+  pair is stale on return. Both are no-ops outside an arena scope.
+- **exceptions**: `exceptions::emit_post_call_unwind_check` runs the cleanups
+  the stamp names — see [`exceptions.md`](exceptions.md).
+
+## `Foo(args)` as an expression
+
+`HirCallTarget::Constructor` always heap-allocates. The variant is reachable
+only because escape analysis found no stack candidate: a construction it
+promoted is not a call at all, it is a `HirExprKind::StackAlloc`.
+
+## See also
+
+- [`../types/type-mapping.md`](../types/type-mapping.md) — the LLVM type of a
+  value at rest, which `param_abi_type` departs from at the boundary
+- [`../optimization/attrs-param.md`](../optimization/attrs-param.md) — the
+  attributes layered on those parameters
+- [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md)
+- [`../../sema/analyses/lowering-stamps/loops-and-calls.md`](../../sema/analyses/lowering-stamps/loops-and-calls.md)
+- [`memory.md`](memory.md) — allocation, addressing and lifecycle

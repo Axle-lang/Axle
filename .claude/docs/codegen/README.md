@@ -71,7 +71,8 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
 - [`types/`](types/) — type mapping, naming, labels
-- [`lowering/`](lowering/) — control-flow, loops, memory, exceptions, concurrency
+- [`lowering/`](lowering/) — control-flow, loops, memory, calls, exceptions, concurrency
+  - [`lowering/calls.md`](lowering/calls.md) — the call boundary: parameter/return shape, argument adaptation, what the site reads off the stamps
   - [`lowering/memory.md`](lowering/memory.md) → [`lowering/memory/allocation.md`](lowering/memory/allocation.md) + [`lowering/memory/addressing.md`](lowering/memory/addressing.md) + [`lowering/memory/lifecycle.md`](lowering/memory/lifecycle.md)
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
