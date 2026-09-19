@@ -208,6 +208,10 @@ under **Breaking**.
   reuse, and a long-lived one grew without bound. `close()` is unchanged and
   still may be called twice; what was missing is the release the compiler
   emits, which now lands in the scope that owns the handle.
+  One shape keeps its handle open deliberately: a stream whose index the
+  program reads out as a number (`inp.rawHandle()`) has a holder the compiler
+  cannot name — a `Wire` built from it outlives the binding — so the slot is
+  left alone rather than handed back under a live reader.
 
 - **A 256- or 512-bit SIMD value stored in an object, an array or an `async`
   function no longer crashes at `-O2`.** Reading or writing an `f64x4` field, a

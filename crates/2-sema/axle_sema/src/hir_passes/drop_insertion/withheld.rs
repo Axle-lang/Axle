@@ -2,9 +2,10 @@
 //!
 //! # Pipeline role
 //!
-//! Three facts about a body — which bindings it moves out, which it frees by
-//! hand, which an `own ↔ Shared` transition consumes — plus one about its
-//! signature: every parameter the caller still owns. Read off the source and
+//! Four facts about a body — which bindings it moves out, which it frees by
+//! hand, which an `own ↔ Shared` transition consumes, which handle's registry
+//! index it reads out as a number — plus one about its signature: every
+//! parameter the caller still owns. Read off the source and
 //! handed straight to [`axle_sema_kernel::ownership::ReleaseLedger`], which is
 //! what makes withholding order-independent: a claim filed later on a withheld
 //! backing comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so no
@@ -20,14 +21,19 @@ use std::collections::HashSet;
 
 use axle_hir::{HirFunction, LocalId};
 
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
 use axle_sema_kernel::ownership::ReleaseLedger;
 
-use super::collectors::{collect_explicit_freed, collect_transition_consumed};
+use super::collectors::{
+    collect_explicit_freed, collect_handle_index_escapes, collect_transition_consumed,
+};
 use super::release::{Backed, ReleasePlan, Withheld};
 
 /// The locals whose release this body performs somewhere other than a scope
-/// exit, each with the reason — a `free` written by hand, a move into a
-/// callee, an `own ↔ Shared` transition.
+/// exit — or does not perform at all — each with the reason: a `free` written
+/// by hand, a move into a callee, an `own ↔ Shared` transition, a handle whose
+/// registry index left as a number.
 ///
 /// Read off the source, and handed straight to the ledger: it is the ledger
 /// that keeps both indexes of the fact (the storage it closes, and the name it
@@ -36,6 +42,8 @@ use super::release::{Backed, ReleasePlan, Withheld};
 pub(super) fn withheld_by_name(
     f: &HirFunction,
     moved_out: &HashSet<LocalId>,
+    facts: &OwnershipFacts,
+    raw_index_fns: &HashSet<u32>,
 ) -> Vec<(LocalId, Withheld)> {
     let by_hand = collect_explicit_freed(&f.body).into_iter();
     moved_out
@@ -48,13 +56,18 @@ pub(super) fn withheld_by_name(
                 .into_iter()
                 .map(|l| (l, Withheld::TransitionConsumed)),
         )
+        .chain(
+            collect_handle_index_escapes(&f.body, facts, raw_index_fns)
+                .into_iter()
+                .map(|l| (l, Withheld::HandleIndexEscaped)),
+        )
         .collect()
 }
 
 /// The ledger a function starts its walk with: empty of claims, and already
 /// carrying every backing this scope will **not** release.
 ///
-/// The three facts are collected by pre-walks, before any claim exists, and
+/// The four facts are collected by pre-walks, before any claim exists, and
 /// withholding is order-independent — a claim filed later on a withheld
 /// backing comes back [`axle_sema_kernel::ownership::Claim::Withheld`], so the
 /// walk needs no skip test of its own:
@@ -64,6 +77,9 @@ pub(super) fn withheld_by_name(
 /// * **explicitly released** — `free(local)`, or a handle the author
 ///   `free(local)`. A `close()` is not one of them: it releases the
 ///   resource, never the registration, which the compiler owns and stamps;
+/// * **index escaped** — a handle whose `rawHandle()` this body read. The
+///   number it answered has a holder no name in the HIR reaches, so the scope
+///   releases nothing;
 /// * **consumed by a transition** — `Shared::wrap(x)` / `Shared::try_unwrap(s)`
 ///   reclaim the operand's storage in their own lowering;
 /// * **held by the caller** — every parameter whose convention is not `own`.

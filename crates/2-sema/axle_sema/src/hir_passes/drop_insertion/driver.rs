@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite, HirVisitMut};
 use axle_hir::{
-    FunctionId, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt, HirType,
-    HirTypeDef, LocalId, NodeIdAllocator, PassId, Reason, Stamped, TypeId, TypeIndices,
+    naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
+    HirType, HirTypeDef, LocalId, NodeIdAllocator, PassId, Reason, Stamped, TypeId, TypeIndices,
 };
 use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -87,6 +87,15 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .map(|f| f.id.0)
         .collect();
     let opaque_returns: HashSet<u32> = program.stdlib_opaque_returns.iter().map(|f| f.0).collect();
+    // The methods that hand a handle's registry index out as a bare `i64`
+    // ([`naming::HANDLE_RAW_INDEX_METHOD`]). A body calling one has given the
+    // index a holder no name reaches, so the scope withholds the release.
+    let raw_index_fns: HashSet<u32> = program
+        .functions
+        .iter()
+        .filter(|f| f.name == naming::HANDLE_RAW_INDEX_METHOD)
+        .map(|f| f.id.0)
+        .collect();
     // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
     // { return (x)=>x+n; }`) — a caller binding the result owns the env.
     let returns_owned_closure = compute_returns_owned_closure(program);
@@ -149,6 +158,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         returns_owned_fresh: &returns_owned_fresh,
         native_fns: &native_fns,
         opaque_returns: &opaque_returns,
+        raw_index_fns: &raw_index_fns,
         returns_owned_closure: &returns_owned_closure,
         handle_teardowns,
     };
@@ -235,6 +245,9 @@ pub(super) struct ProgramTables<'a> {
     returns_owned_closure: &'a [Option<ClosureEnvDrop>],
     /// `FunctionId.0` of every function with no body in this compilation.
     native_fns: &'a HashSet<u32>,
+    /// `FunctionId.0` of every method that answers a handle's registry index
+    /// as a bare `i64` — read by [`withheld_by_name`].
+    raw_index_fns: &'a HashSet<u32>,
     /// `FunctionId.0` of every stdlib method whose body hands back a receiver
     /// field ([`HirProgram::stdlib_opaque_returns`]).
     opaque_returns: &'a HashSet<u32>,
@@ -308,7 +321,7 @@ pub(super) fn rewrite_function(
     // what makes "the body hands this parameter on" a statement about what the
     // author wrote.
     let owned_params = own_params::owned_param_verdicts(f);
-    let released_by_name = withheld_by_name(f, &moved_out);
+    let released_by_name = withheld_by_name(f, &moved_out, tables.facts, tables.raw_index_fns);
     // Read off the body before a single cleanup is inserted: the walk below
     // asks which appearances the *author* wrote, and a synthesised release
     // naming the buffer is not one of them.

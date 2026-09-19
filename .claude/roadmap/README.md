@@ -163,6 +163,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
 | `§103` | Le receveur d'une méthode est retenu, faute d'un fait d'indépendance | [`bugs.md`](bugs.md) |
 | `§106` | Un champ rempli avec un emprunt est libéré par le destructeur | [`bugs.md`](bugs.md) |
+| `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

@@ -10,9 +10,11 @@
 //! - [`collect_transition_consumed`] — locals consumed by an `own ↔
 //!   Shared<T>` transition (the transition lowering frees them itself).
 //! - [`collect_explicit_freed`] — locals the author released by hand.
+//! - [`collect_handle_index_escapes`] — handle locals whose registry index the
+//!   body read out as a bare `i64`, after which nothing follows it.
 //! - [`collect_owning_enums`] — the enum types whose payload owns a resource.
-//! - [`super::moved_out`] — the fourth, split out because it is the one that
-//!   reasons about a callee rather than about this body alone.
+//! - [`super::moved_out`] — the last of them, split out because it is the one
+//!   that reasons about a callee rather than about this body alone.
 //!
 //! Each is a small `HirVisit` pass over the function body.
 //!
@@ -120,6 +122,66 @@ pub(super) fn collect_explicit_freed(body: &HirBlock) -> HashSet<LocalId> {
     let mut v = ExplicitFreeCollector::default();
     v.visit_block(body);
     v.freed
+}
+
+/// Collect every handle local whose registry index this body reads out as a
+/// bare `i64` (`inp.rawHandle()`).
+///
+/// Past that call the index is a number, and nothing in the HIR follows a
+/// number: `new Wire(inp.rawHandle(), false)` outlives `inp`'s scope and reads
+/// through the slot after it. So the scope releases nothing — the index has an
+/// owner this pass cannot name, which is the same verdict a move out gets and
+/// for the same reason.
+///
+/// Which way it errs: towards leaking. A handle whose index merely *passes*
+/// through an integer and is never stored keeps its slot to the end of the
+/// program, where releasing it under a live reader hands the same `i64` back
+/// twice — `handles::release` reconstructs a `Box`, so that is a double free.
+///
+/// The method is named rather than shaped — `raw_index_fns` is keyed off
+/// [`axle_hir::naming::HANDLE_RAW_INDEX_METHOD`] — because the operation is
+/// defined by what it does to ownership and not by any signature, exactly as
+/// the release method is.
+pub(super) fn collect_handle_index_escapes(
+    body: &HirBlock,
+    facts: &OwnershipFacts,
+    raw_index_fns: &HashSet<u32>,
+) -> HashSet<LocalId> {
+    let mut v = HandleIndexEscapeCollector {
+        escaped: HashSet::new(),
+        facts,
+        raw_index_fns,
+    };
+    v.visit_block(body);
+    v.escaped
+}
+
+struct HandleIndexEscapeCollector<'a> {
+    escaped: HashSet<LocalId>,
+    facts: &'a OwnershipFacts,
+    raw_index_fns: &'a HashSet<u32>,
+}
+
+impl HirVisit for HandleIndexEscapeCollector<'_> {
+    fn visit_expr_post(&mut self, expr: &HirExpr) {
+        let HirExprKind::Call(c) = &expr.kind else {
+            return;
+        };
+        let reads_the_index = self
+            .facts
+            .resolve(&c.target)
+            .is_some_and(|fid| self.raw_index_fns.contains(&fid));
+        if !reads_the_index {
+            return;
+        }
+        // The receiver is the first argument. Only a local is collected: a
+        // borrowed parameter is withheld already (`Withheld::CallerOwned`),
+        // and an `own` one reaches the walk through the entry binding
+        // `own_params` mints, which is a local like any other.
+        if let Some(local) = c.args.first().and_then(peel_to_local) {
+            self.escaped.insert(local);
+        }
+    }
 }
 
 struct ExitEscapeCollector<'a> {

@@ -79,6 +79,41 @@ Garde : les deux programmes ci-dessus en `compile_pass`, `EXPECTED_EXIT: 0`.
 
 ---
 
+### 108. Un handle dont l'index sort en `i64` garde sa place de registre 🟢
+
+```axle
+fn ask(sock : Socket, path : string) : Wire ! IOException {
+    let inp : SocketInputStream = sock.getInputStream();
+    return new Wire(inp.rawHandle(), false);   // l'index survit à `inp`
+}
+```
+
+`rawHandle()` rend l'index du registre comme un `i64`, et rien dans le HIR ne
+suit un nombre : le `Wire` le lit après la sortie de `ask`. `drop_insertion`
+retire donc la libération de `inp` (`Withheld::HandleIndexEscaped`) — la rendre
+à cet endroit, c'est ce que le lecteur relit ensuite, et un index recyclé fait
+reconstruire deux fois la même `Box` (SIGSEGV, mesuré sur
+`net/http_loopback_pipelined_two_messages.axle`).
+
+Le prix est une place de registre par flux, jamais rendue. `std/net/httpxchg`
+construit deux `Wire` par échange, donc deux places par requête servie — c'est
+le comportement d'avant l'auto-fermeture, pas une régression, mais c'est une
+fuite que le reste de la passe sait maintenant éviter.
+
+**Pour le fermer** : que le `Wire` *porte* la propriété au lieu de porter un
+nombre. Deux formes possibles — un `Wire` qui prend le flux lui-même (`own
+SocketInputStream`) et devient le nom que la passe suit, ou un `i64` typé dont
+la construction est un transfert que `moved_out` reconnaît. La première est la
+moins coûteuse : elle n'ajoute aucun fait, elle rend un nom à une valeur qui en
+avait perdu un.
+
+Garde : `handle_release_hir::test_a_handle_whose_index_is_read_out_is_released_by_nobody`
+compte les libérations de `ask` — une, pas deux, pas zéro. Une correction qui
+rend la place au bon moment doit faire passer ce compte à deux et rester verte
+sur l'échantillon réseau.
+
+---
+
 ### 103. Le receveur d'une méthode est retenu, faute d'un fait d'indépendance 🟡
 
 ```axle

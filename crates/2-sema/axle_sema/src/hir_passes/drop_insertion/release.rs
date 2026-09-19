@@ -91,6 +91,11 @@ pub(super) enum Withheld {
     /// `handles::release` on the same `i64` reconstructs a `Box`, so that is a
     /// double free rather than a no-op.
     ReleasedByHand,
+    /// A stdlib handle whose registry index the body read out as a bare `i64`
+    /// (`inp.rawHandle()`). Past that call the index has a holder this pass
+    /// cannot name, so the scope hands nothing back — see
+    /// [`super::collectors::collect_handle_index_escapes`].
+    HandleIndexEscaped,
     /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
     /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
     TransitionConsumed,
