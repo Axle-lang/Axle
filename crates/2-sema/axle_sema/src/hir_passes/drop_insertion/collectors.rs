@@ -74,27 +74,21 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 /// value `expr` produces may name storage they own, or because a callee kept
 /// one past its return.
 ///
-/// The difference from [`collect_locals`] is the pruning at a call, and what
-/// licenses it is the callee's own verdict — [`ReturnedStorage`], not the
-/// shape of the call. A callee proven to hand the caller sole ownership
-/// returns either an allocation minted on the path or an `own` argument given
-/// back, so no *other* operand's storage can be the result: the receiver and
-/// every borrowed argument are pruned and stay freeable. A callee that proves
-/// nothing — a returned field, a returned receiver, a native body — keeps
-/// every operand, because the result may be any of them.
+/// The difference from [`collect_locals`] is the pruning at a call, and the
+/// domain of the result is what decides it. A call whose result is storage the
+/// caller comes to solely own ([`returns_single_owner`]) keeps **every**
+/// operand: nothing here says what is *reachable from* that result, and
+/// reachability is the question — a callee may mint a fresh object whose field
+/// is an argument's buffer. Outside that domain the ownership is another
+/// pass's (`returns_owned_string` owns the `string` half), and only the
+/// arguments the callee keeps past return are walked.
 ///
-/// Pruning a free function's borrowed arguments used to rest on "a borrowed
-/// positional argument cannot be the return — E0513 forbids returning a
-/// borrow". E0513 refuses returning the *parameter*, and says nothing about a
-/// **field** of it: `fn f(h : Holder) : i8[] { return h.buf; }` passes it, and
-/// `return f(h)` then freed `h` — and the buffer the caller had just been
-/// handed — at the exit that pruned it. The callee's own verdict is what the
-/// pruning asks now, inside the domain that verdict covers.
-///
-/// A method keeps every operand regardless, and the reason is worth its line:
-/// the verdict says whether the result *is* an operand's storage, never
-/// whether the result outlives that operand's release. `sock.getInputStream()`
-/// hands back a fresh stream that is not the socket and dies with it.
+/// No verdict about the result's *identity* licenses the pruning, and two
+/// readings that thought one did are why: "a borrowed argument cannot be the
+/// return, E0513 forbids it" — E0513 refuses returning the *parameter* and
+/// says nothing about a field of it; and "the result is a fresh allocation, so
+/// it is not an argument" — which is true of the object and says nothing about
+/// what it points at. Both freed a buffer the caller had just been handed.
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
     facts: &OwnershipFacts,
@@ -139,14 +133,6 @@ impl HirVisit for ExitEscapeCollector<'_> {
             HirExprKind::Local(id) => {
                 self.locals.insert(*id);
             }
-            // A callee proven to hand the caller sole ownership returns an
-            // allocation minted on its path, or an `own` argument given back
-            // — never anything else it was passed. So only the arguments it
-            // keeps past return are walked: those must outlive the exit
-            // whatever the result is, because the callee parked them. Every
-            // other operand, the receiver included, is pruned and stays
-            // freeable. A callee that proves nothing falls through to the
-            // full walk below.
             // A call whose result is a single owner the caller comes to hold
             // keeps every operand. Nothing available here says what is
             // *reachable from* that result, and reachability is the question:
@@ -173,8 +159,7 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // a `string` result belongs to `returns_owned_string`, and there
             // the argument's own convention answers, as it did before. Reading
             // the two as one holds the operands of every string-returning call
-            // alive, which measured as three extra live allocations in one
-            // `stdlib/system` sample.
+            // alive, which leaks them.
             HirExprKind::Call(c) if !returns_single_owner(&expr.ty) => {
                 for (i, a) in c.args.iter().enumerate() {
                     if self.facts.retains_arg(&c.target, i) {

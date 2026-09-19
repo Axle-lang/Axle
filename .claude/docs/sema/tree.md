@@ -850,7 +850,7 @@ src/
           expr.rs                            301
           mod.rs                              95
           stmt.rs                            224
-  hir_passes/                              27929  (128 fichiers)
+  hir_passes/                              27914  (128 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -896,13 +896,13 @@ src/
     ctor_inline/                             472  (2 fichiers)
       mod.rs                                 396
       substitute.rs                           76
-    drop_insertion/                         7830  (36 fichiers)
+    drop_insertion/                         7815  (36 fichiers)
       acquisition.rs                         242
       block_tail.rs                          196
       borrow_alias.rs                         63
       classify.rs                            134
       closure_env.rs                         145
-      collectors.rs                          372
+      collectors.rs                          357
       driver.rs                              379
       elem_ownership.rs                      450
       emit_dec.rs                            220
