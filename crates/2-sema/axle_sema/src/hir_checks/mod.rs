@@ -5,6 +5,8 @@
 //!
 //! - [`aggregate_equality`] — `E0761` `==` on a value no comparison
 //!   lowering can consume (a `struct`, a tuple, a `T[N]`, a vector).
+//! - [`allocation_count`] — `E0762` for an allocation whose constant
+//!   element count is negative or sizes a buffer past `u64`.
 //! - [`closeable_check`] — `E0511` resource leak (a `Closeable`
 //!   local that never observed a `close()` call).
 //! - [`exception_check`] — `E0005` uncaught throw / catch type
@@ -31,6 +33,7 @@
 //!   the class and exception circuits, in either direction.
 
 pub mod aggregate_equality;
+pub mod allocation_count;
 pub mod async_check;
 pub mod closeable_check;
 pub mod closure_capture;

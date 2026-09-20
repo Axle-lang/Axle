@@ -105,8 +105,17 @@ pub const MALLOC_RETURNED_NO_VALUE: &str = "malloc returned no value";
 pub const FPTOSI_SAT_NO_VALUE: &str = "fptosi.sat intrinsic returned no value";
 pub const MALLOC_ARRAY_UNSIZED_ELEMENT: &str =
     "malloc_array: element storage type has no static size for the header byte count";
-pub const MALLOC_ARRAY_SIZE_OVERFLOW: &str =
-    "malloc_array: constant header + count * sizeof(elem) byte size overflows u64";
+/// A constant-count allocation whose `header + count * sizeof(elem)` leaves
+/// `u64`. Carries the three operands: the size is a number the compiler
+/// computed rather than observed, so which count produced it is the whole of
+/// the diagnosis, and a message that omits it sends the reader back to the HIR
+/// to recover what the arithmetic already knew.
+pub fn malloc_array_size_overflow(count: u64, elem_size: u64, header: u64) -> String {
+    format!(
+        "malloc_array: constant byte size overflows u64 — header {header} + \
+         {count} elements * {elem_size} bytes"
+    )
+}
 pub const ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL: &str =
     "array_repeat: sema picked StackAlloca but the lowered fill is not byte-replicable";
 pub const ARRAY_REPEAT_STACK_ALLOCA_FAILED: &str =

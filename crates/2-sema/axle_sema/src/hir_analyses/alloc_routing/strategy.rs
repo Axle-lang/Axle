@@ -317,8 +317,10 @@ pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, Mall
             // Below the threshold, or a `count * elem_size` product that
             // overflows `u64`. The overflow lands on libc deliberately: the huge
             // tier's free needs the exact original size, which is precisely what
-            // an overflowed product does not have, and `malloc_array_core`
-            // rejects the size at run time either way.
+            // an overflowed product does not have. Such a count never reaches
+            // an allocator anyway — `hir_checks::allocation_count` refuses it,
+            // because a total the compiler cannot compute is not one it can
+            // hand to a runtime guard.
             Some(_) | None => HirAllocStrategy::LibcMalloc,
         },
         // A dynamic count or an unsized element: the total is not a

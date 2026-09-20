@@ -8,37 +8,32 @@
 //!
 //! # Direction of conservatism
 //!
-//! `None` says the expression is not one known value. It is not "the value is
-//! unknown", and it asserts nothing about the number — a consumer that refuses
-//! on evidence declines, and a consumer that folds declines. Nothing here ever
-//! answers a value the machine would not hold: every computed node is folded
-//! through [`super::transfers`], whose endpoint arithmetic the domain confines
-//! to the operator's own width — so a product that wraps answers ⊤, never the
-//! mathematical value the register does not hold.
+//! `None` says the expression does not hold exactly one value a register can
+//! carry. It is not "the value is unknown", and it asserts nothing about the
+//! number — a consumer that refuses on evidence declines, and a consumer that
+//! folds declines.
+//!
+//! The value is the machine's, wrap included. Axle emits `add` / `sub` / `mul` /
+//! `shl` with neither `nsw` nor `nuw`, so a result that leaves the operand's
+//! window *is* the wrapped value and not an undefined one, and
+//! [`IntKind::wrap`] is that reduction. Answering the arithmetic instead would
+//! name a number the register never holds — the same miscompile, one step
+//! earlier.
+//!
+//! The three shapes where the machine has no value at all are declined rather
+//! than invented: a division or remainder by zero, a shift count at or past the
+//! operand's width, and the one signed quotient that leaves its window
+//! (`INT_MIN / -1`). Each is faulted or guarded before it executes, so a fold
+//! that answered any of them would describe a run that cannot happen.
 
-use axle_hir::{HirConstValue, HirExpr, HirExprKind, HirGlobal};
-
-use axle_sema_kernel::interval::Interval;
-
-use super::transfers::{arith_binary, bit_binary};
-use super::ty_range::int_type_range;
+use axle_common::IntKind;
+use axle_hir::{ArithOp, BitOp, HirConstValue, HirExpr, HirExprKind, HirGlobal, UnaryOp};
 
 /// The compile-time value of an integer expression, or `None` when the
 /// expression does not name exactly one.
 ///
 /// A global is read at its initialiser because `HirLValue` has no `Global`
 /// variant: a top-level binding is written once, where it is declared.
-///
-/// A cast is followed only while it cannot change the value: a consumer
-/// compares what it derives against what the machine computes, and a narrowing
-/// cast would name a number the destination register never holds.
-///
-/// A computed node is folded through the interval domain's own transfer rather
-/// than evaluated here: `+`, `-`, `*` and `<<` wrap, and `INT_MIN / -1`
-/// overflows, so the exact value the register holds is a question the shared
-/// transfer already answers for every other consumer of a range. A node whose
-/// transfer answers anything wider than one value is refused — bounded is not
-/// known.
 pub fn const_int(globals: &[HirGlobal], e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
@@ -46,41 +41,87 @@ pub fn const_int(globals: &[HirGlobal], e: &HirExpr) -> Option<i128> {
             HirConstValue::Int(n) => Some(n),
             _ => None,
         },
+        // An int-to-int cast keeps the storage and re-reads it: narrowing
+        // truncates, a same-width signedness flip reinterprets, and widening
+        // keeps the value — which is what the destination register holds in
+        // all three, so `wrap` answers all three.
         HirExprKind::Cast(c) => {
             let n = const_int(globals, &c.expr)?;
-            c.to.int_kind()?.contains(n).then_some(n)
+            c.to.int_kind().map(|kind| kind.wrap(n))
         }
+        // The operands were converted to the *unified* type, so that is the
+        // window the operation wraps in — not the node's own.
         HirExprKind::ArithBinary(b) => {
-            let lhs = Interval::constant(const_int(globals, &b.lhs)?);
-            let rhs = Interval::constant(const_int(globals, &b.rhs)?);
-            singleton(arith_binary(b.op, lhs, rhs, int_type_range(&e.ty)))
+            let kind = b.unified_ty.int_kind()?;
+            let lhs = const_int(globals, &b.lhs)?;
+            let rhs = const_int(globals, &b.rhs)?;
+            arith(kind, b.op, lhs, rhs)
         }
         // `2 * N` reaches the HIR as `N << 1`, so a table sized by a product
         // of a power of two is spelled with this node and not the one above.
         HirExprKind::BitBinary(b) => {
-            let lhs = Interval::constant(const_int(globals, &b.lhs)?);
-            let rhs = Interval::constant(const_int(globals, &b.rhs)?);
-            singleton(bit_binary(b, lhs, rhs, int_type_range(&e.ty)))
+            let kind = e.ty.int_kind()?;
+            let lhs = const_int(globals, &b.lhs)?;
+            let rhs = const_int(globals, &b.rhs)?;
+            bit(kind, b.op, lhs, rhs)
+        }
+        HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) => {
+            let n = const_int(globals, &u.operand)?;
+            Some(e.ty.int_kind()?.wrap(n.wrapping_neg()))
         }
         _ => None,
     }
 }
 
-/// The one value an interval holds. `⊥` and a range wider than a point both
-/// answer `None`.
-fn singleton(i: Interval) -> Option<i128> {
-    match i {
-        Interval::Range { lo, hi } if lo == hi => Some(lo),
-        Interval::Range { .. } | Interval::Empty => None,
+/// `l <op> r` in `kind`'s window, or `None` where the machine holds no value.
+fn arith(kind: IntKind, op: ArithOp, l: i128, r: i128) -> Option<i128> {
+    // The wrapping forms, then the reduction: a value that leaves the window is
+    // the low bits of the exact result, which is what the instruction leaves in
+    // the register at every width — including the `i64` operands whose product
+    // does not fit the carrier.
+    match op {
+        ArithOp::Add => Some(kind.wrap(l.wrapping_add(r))),
+        ArithOp::Sub => Some(kind.wrap(l.wrapping_sub(r))),
+        ArithOp::Mul => Some(kind.wrap(l.wrapping_mul(r))),
+        // A zero divisor is diagnosed before it divides, and `INT_MIN / -1` is
+        // the one quotient no two's-complement division can produce.
+        ArithOp::Div => l.checked_div(r).filter(|q| kind.contains(*q)),
+        ArithOp::Mod => l.checked_rem(r),
     }
+}
+
+/// `l <op> r` for a bitwise or shift operation. See [`arith`].
+fn bit(kind: IntKind, op: BitOp, l: i128, r: i128) -> Option<i128> {
+    // A count at or past the width is poison in LLVM, so there is no value to
+    // report for either shift.
+    let shift = u32::try_from(r).ok().filter(|s| *s < kind.bits());
+    match op {
+        BitOp::And => Some(kind.wrap(l & r)),
+        BitOp::Or => Some(kind.wrap(l | r)),
+        BitOp::Xor => Some(kind.wrap(l ^ r)),
+        BitOp::Shl => shift.map(|s| kind.wrap(l << s)),
+        // The sign bit picks the instruction, so it picks the value: `ashr`
+        // shifts the number, `lshr` the bit pattern.
+        BitOp::Shr => shift.map(|s| match kind.is_signed() {
+            true => l >> s,
+            false => pattern(kind, l) >> s,
+        }),
+        BitOp::Ushr => shift.map(|s| kind.wrap(pattern(kind, l) >> s)),
+    }
+}
+
+/// `l` as the non-negative number its bit pattern spells in `kind`'s width —
+/// what the logical shifts read.
+fn pattern(kind: IntKind, l: i128) -> i128 {
+    l & ((1i128 << kind.bits()) - 1)
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CastKind, GlobalId, HirArithBinary, HirCastExpr, HirNodeId, HirType,
-        ScalarSignedness,
+        ArithOp, BitOp, CastKind, GlobalId, HirArithBinary, HirBitBinary, HirCastExpr, HirNodeId,
+        HirType, LocalId,
     };
 
     use super::*;
@@ -94,14 +135,14 @@ mod tests {
         )
     }
 
-    fn arith(ty: HirType, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+    fn arith_node(ty: HirType, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             ty.clone(),
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
-                signedness: ScalarSignedness::default(),
+                signedness: Default::default(),
                 op,
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
@@ -139,6 +180,15 @@ mod tests {
         }
     }
 
+    fn global(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Global(GlobalId::new(id)),
+        )
+    }
+
     #[test]
     fn test_const_int_literal_and_its_negation_fold() {
         // The sign is reattached at lowering, so a negative literal is the
@@ -162,24 +212,25 @@ mod tests {
         assert_eq!(const_int(&[g], &global(0)), None);
     }
 
-    /// A computed node is folded through the interval domain's transfer, and a
-    /// transfer answers a **bound**: `A * B` in `i16` wraps, so `9·10⁸` does not
-    /// fit the operand width and the domain refuses to bound a register that
-    /// holds a different number. The fold declines rather than answering the
-    /// mathematical product — which is the honest reading of `None`: not one
-    /// known value.
+    /// **The wrap is the value.** `30000 * 30000` in `i16` is `-5888` in the
+    /// register — `mul i16` with no `nsw` — so a fold that declined here, or
+    /// that answered `9·10⁸`, would be describing a different program than the
+    /// one that runs.
     #[test]
-    fn test_const_int_product_that_escapes_its_width_declines() {
-        let wrapped = arith(
+    fn test_const_int_product_wraps_to_the_value_the_register_holds() {
+        let product = arith_node(
             HirType::I16,
             ArithOp::Mul,
             lit(HirType::I16, 30000),
             lit(HirType::I16, 30000),
         );
-        assert_eq!(const_int(&[], &wrapped), None);
+        let folded = const_int(&[], &product).expect("a product of two literals folds");
+        assert_eq!(folded, -5888);
+        assert_eq!(folded, i128::from(30000i16.wrapping_mul(30000)));
 
-        // The same operator inside the width is one value.
-        let fits = arith(
+        // The same operator inside the window is the arithmetic value, so the
+        // wrap above is the reduction and not an evaluation policy.
+        let fits = arith_node(
             HirType::I16,
             ArithOp::Mul,
             lit(HirType::I16, 100),
@@ -188,16 +239,101 @@ mod tests {
         assert_eq!(const_int(&[], &fits), Some(30_000));
     }
 
+    /// The sign bit picks the instruction, and so the value: `>>` on an `i16`
+    /// shifts the number, `>>>` the pattern.
     #[test]
-    fn test_const_int_cast_that_keeps_the_value_folds_and_a_narrowing_one_declines() {
-        let wide = lit(HirType::I64, 4096);
-        let to_i32 = cast(wide.clone(), HirType::I32);
-        assert_eq!(const_int(&[], &to_i32), Some(4096));
+    fn test_const_int_arithmetic_and_logical_shift_read_the_sign_bit() {
+        let shr = |op: BitOp, v: i128, by: i128| {
+            let node = HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                HirType::I16,
+                HirExprKind::BitBinary(HirBitBinary {
+                    op,
+                    lhs: Box::new(lit(HirType::I16, v)),
+                    rhs: Box::new(lit(HirType::I16, by)),
+                    signedness: Default::default(),
+                }),
+            );
+            const_int(&[], &node)
+        };
+        assert_eq!(shr(BitOp::Shr, -4, 1), Some(-2));
+        assert_eq!(shr(BitOp::Ushr, -4, 1), Some(32766));
+    }
 
-        // 2^40 does not fit an i32, so the cast changes the number and the
-        // value the destination holds is not the one the operand named.
-        let too_wide = lit(HirType::I64, 1i128 << 40);
-        assert_eq!(const_int(&[], &cast(too_wide, HirType::I32)), None);
+    /// The three shapes the machine has no value for are declined rather than
+    /// answered: there is no division by zero, no quotient for `INT_MIN / -1`,
+    /// and no shift by the operand's own width.
+    #[test]
+    fn test_const_int_division_and_shift_that_cannot_execute_decline() {
+        assert_eq!(
+            const_int(
+                &[],
+                &arith_node(
+                    HirType::I32,
+                    ArithOp::Div,
+                    lit(HirType::I32, 7),
+                    lit(HirType::I32, 0)
+                )
+            ),
+            None
+        );
+        assert_eq!(
+            const_int(
+                &[],
+                &arith_node(
+                    HirType::I16,
+                    ArithOp::Div,
+                    lit(HirType::I16, -32768),
+                    lit(HirType::I16, -1)
+                )
+            ),
+            None
+        );
+        // `-32768 / 1` is ordinary and folds.
+        assert_eq!(
+            const_int(
+                &[],
+                &arith_node(
+                    HirType::I16,
+                    ArithOp::Div,
+                    lit(HirType::I16, -32768),
+                    lit(HirType::I16, 1)
+                )
+            ),
+            Some(-32768)
+        );
+        let shl = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I16,
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shl,
+                lhs: Box::new(lit(HirType::I16, 1)),
+                rhs: Box::new(lit(HirType::I16, 16)),
+                signedness: Default::default(),
+            }),
+        );
+        assert_eq!(const_int(&[], &shl), None);
+    }
+
+    /// A cast re-reads the same storage, so it folds in both directions: a
+    /// widening keeps the value, a narrowing keeps the low bits.
+    #[test]
+    fn test_const_int_cast_keeps_the_low_bits_in_both_directions() {
+        assert_eq!(
+            const_int(&[], &cast(lit(HirType::I64, 4096), HirType::I32)),
+            Some(4096)
+        );
+        // 2^40 keeps no more than its low 32 bits in an `i32` register.
+        assert_eq!(
+            const_int(&[], &cast(lit(HirType::I64, 1i128 << 40), HirType::I32)),
+            Some(0)
+        );
+        assert_eq!(
+            const_int(&[], &cast(lit(HirType::I16, -5888), HirType::I64)),
+            Some(-5888)
+        );
     }
 
     /// A node with a runtime input is not a constant, whatever its operator.
@@ -207,23 +343,14 @@ mod tests {
             HirNodeId::new(0),
             Span::dummy(),
             HirType::I32,
-            HirExprKind::Local(axle_hir::LocalId::new(0)),
+            HirExprKind::Local(LocalId::new(0)),
         );
         assert_eq!(
             const_int(
                 &[],
-                &arith(HirType::I32, ArithOp::Add, local, lit(HirType::I32, 1))
+                &arith_node(HirType::I32, ArithOp::Add, local, lit(HirType::I32, 1))
             ),
             None
         );
-    }
-
-    fn global(id: u32) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I64,
-            HirExprKind::Global(GlobalId::new(id)),
-        )
     }
 }

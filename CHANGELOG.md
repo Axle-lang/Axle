@@ -44,6 +44,17 @@ under **Breaking**.
 
 ### Fixed
 
+- **An allocation count that describes no buffer is now a source error, not an
+  internal one.** `malloc<i32>(-1)` and `malloc<i32>(SIDE * SIDE)` — with `SIDE`
+  an `i16` constant whose product wraps to `-5888` — reached codegen and came
+  back as `error[CODEGEN]: Internal codegen error: malloc_array: constant header
+  + count * sizeof(elem) byte size overflows u64`, with no span pointing at the
+  count. A count known while compiling is now folded and checked before codegen
+  runs: a negative count and a `header + count * sizeof(elem)` total leaving
+  `u64` are refused as **E0762**, at the count's own span, naming the element
+  and its byte size. A count that is only a value at run time is unchanged —
+  the `count >= 0` guard already aborts at the call site.
+
 - **An array literal written at a call site is built against the parameter.**
   `f([0, 7, 64])` where `f` takes an `i64[]` was refused — "expected i64[],
   found i32[3]" — and the only way through was a local bound one line above.

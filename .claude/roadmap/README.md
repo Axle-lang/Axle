@@ -165,7 +165,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
-| `§110` | Un compte d'allocation négatif constant sort en erreur interne | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

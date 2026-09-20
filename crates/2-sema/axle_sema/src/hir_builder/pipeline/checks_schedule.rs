@@ -209,6 +209,7 @@ fn blocking_checks(
         // type's *definition*, and during lowering a type declared later is
         // still a placeholder that answers "struct" for every kind.
         check("aggregate_equality", &[], checks::aggregate_equality::check),
+        check("allocation_count", &[], checks::allocation_count::check),
         CheckEntry {
             gate: gate_main_present,
             ..check("main_present", &[], checks::main_present::check)
@@ -273,6 +274,7 @@ mod tests {
         "extern_layout",
         "unsupported_features",
         "aggregate_equality",
+        "allocation_count",
         "main_present",
     ];
 
