@@ -81,6 +81,7 @@ load (`LL_HEAP_PTR_LOAD`) live here too.
 ```rust
 pub fn ll_field_gep(i: u32) -> String;        // GEP field name
 pub fn ll_string_global(id: u32) -> String;    // string-literal global
+pub fn ll_const_array_global(id: u32) -> String;  // all-constant array-literal global
 pub fn ll_tuple_field(i: usize) -> String;     // tuple-field name
 pub fn ll_user_struct_name(name: &str) -> String;  // user struct (`T.MyClass`)
 pub fn ll_match_arm(i: usize) -> String;       // match arm BB

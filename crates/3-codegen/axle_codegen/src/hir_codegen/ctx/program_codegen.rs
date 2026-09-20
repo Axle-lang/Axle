@@ -127,6 +127,11 @@ pub(crate) struct ModuleCg<'ctx> {
     /// (`__axle_spawn_thunk_<n>`). Bumped by `concurrency::spawn_expr`
     /// every time it emits a thunk.
     pub(crate) thunk_counter: u32,
+    /// Monotonic counter for the read-only globals backing all-constant array
+    /// literals. Each is a distinct symbol even when two hold equal bytes —
+    /// `unnamed_addr` is what licenses the linker to fold them, and numbering is
+    /// what keeps two *unequal* runs from colliding on one name.
+    pub(crate) const_array_counter: u32,
     /// Module-scoped C-string interning: every distinct text body reuses one
     /// `i8*` global, so the format string of a repeated `println(int)` is a
     /// single `@cstr.N` rather than one per call site. Interning at codegen
@@ -225,6 +230,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
                 string_globals: Vec::new(),
                 arena_globals: None,
                 thunk_counter: 0,
+                const_array_counter: 0,
                 cstring_cache: HashMap::new(),
                 tbaa: TbaaTree::new(MdBuilder::new(context)),
             },

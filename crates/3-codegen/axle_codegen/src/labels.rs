@@ -715,6 +715,17 @@ pub fn ll_string_global(id: u32) -> String {
     format!(".str.{}", id)
 }
 
+/// Internal read-only global holding one all-constant array literal's
+/// contents — the source a `T[]`-targeted `[a, b, c]` is filled from, numbered
+/// by its site's ordinal in the module.
+///
+/// Numbered rather than derived from the contents: the global is defined
+/// `private unnamed_addr constant`, so two runs of equal bytes are folded by
+/// the linker regardless of the symbol they were emitted under.
+pub fn ll_const_array_global(id: u32) -> String {
+    format!(".arr.const.{}", id)
+}
+
 /// Internal global holding a coroutine frame's teardown descriptor — one
 /// `{offset, kind, dtor}` entry per owned field, which the runtime releases on
 /// every frame teardown. One per frame type, keyed by the resume function id.
@@ -1305,6 +1316,20 @@ mod tests {
     #[test]
     fn test_ll_string_global_formats_id() {
         assert_eq!(ll_string_global(9), ".str.9");
+    }
+
+    #[test]
+    fn test_ll_const_array_global_formats_id() {
+        assert_eq!(ll_const_array_global(3), ".arr.const.3");
+    }
+
+    /// The two module-scope constant-holding global families are numbered by
+    /// counters of their own, so a string and an array literal emitted at the
+    /// same ordinal must still name two distinct symbols — the prefixes are
+    /// what keep them apart.
+    #[test]
+    fn test_ll_string_global_and_ll_const_array_global_do_not_collide() {
+        assert_ne!(ll_string_global(3), ll_const_array_global(3));
     }
 
     #[test]
