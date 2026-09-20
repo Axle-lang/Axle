@@ -10,8 +10,9 @@
 // while the caller held it — the next call handed the same block out again and
 // `a` and `b` aliased. No `unsafe`, no diagnostic, a wrong answer.
 //
-// The pruning now asks the callee's own verdict instead of the argument's
-// convention: `fieldOf` proves nothing about its result, so `h` is kept.
+// The pruning asks the result's shape rather than the argument's convention: an
+// `i8[]` carries storage, and nothing here proves the callee minted it, so `h`
+// is kept.
 //
 // exit codes: 1 — `a` was recycled under the caller (the use-after-free)
 

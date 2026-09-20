@@ -28,6 +28,7 @@ use axle_hir::{
     NodeIdAllocator, ParamId, TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::borrow_alias;
@@ -195,6 +196,10 @@ pub(super) struct Walker<'a> {
     /// caller frees the environment once at scope exit, and carries the
     /// env-field layout so the teardown releases each co-owned `Shared<T>`.
     pub(super) returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// The callees proven to hand back a fresh owned `string` buffer — the one
+    /// fact that licenses pruning a `string`-returning call's operands at an
+    /// exit ([`super::collectors::collect_exit_escaping_locals`]).
+    pub(super) strings: &'a OwnedStringProducers,
     /// `FunctionId.0` of every bodiless function — a shim, or a stdlib method
     /// compiled into `stdlib.bc`. Read with [`Self::opaque_returns`] by
     /// `acquisition_of` to tell a shim minting a handle from a method handing

@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// A `string` a callee reads out of a container it was handed is storage that
+// container still owns. The caller's exit must keep the container alive, or the
+// exit frees the very bytes it has just handed back.
+//
+// The pruning rested on the argument's own convention — "a borrowed argument
+// cannot be the return", since E0513 refuses returning the parameter. E0513
+// refuses the *parameter*; it says nothing about an element of it. `l.get(0) ??
+// ""` hands back an element the list's buffer holds, so the list was released
+// at the same exit and its payload went back to the allocator while the caller
+// still read it. No `unsafe`, no diagnostic, a wrong answer.
+//
+// The pruning now asks the result: a scalar is its bits, and a `string` only
+// when the callee is proven to mint a buffer of its own. Nothing proves that
+// here, so the container is kept.
+//
+// exit codes: 1 — the receiver's list was recycled under the caller
+//             2 — the argument's list was recycled under the caller
+use std::collections::ArrayList;
+use std::text::StringBuilder;
+
+fn build() : string {
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("AAAA-heap-owned-payload-AAAA");
+    return sb.toString();
+}
+
+/// The container is this frame's own local.
+fn viaReceiver() : string {
+    let l : ArrayList<string> = new ArrayList<string>();
+    l.add(build());
+    return l.get(0) ?? "";
+}
+
+/// The same read, with the container borrowed in from the caller.
+fn firstOf(l : ArrayList<string>) : string {
+    return l.get(0) ?? "";
+}
+
+fn viaArgument() : string {
+    let l : ArrayList<string> = new ArrayList<string>();
+    l.add(build());
+    return firstOf(l);
+}
+
+fn main() : i32 {
+    let a : string = viaReceiver();
+    let b : string = viaArgument();
+    // Same-size allocations after the returns: a payload released at either
+    // exit goes back to the allocator, and the next allocation of that size
+    // lands on it — so a recycled one reads as `churn` below.
+    let sb : StringBuilder = new StringBuilder();
+    sb.append("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
+    let churn : string = sb.toString();
+    if (!a.equals("AAAA-heap-owned-payload-AAAA")) { return 1; }
+    if (!b.equals("AAAA-heap-owned-payload-AAAA")) { return 2; }
+    if (!churn.equals("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")) { return 3; }
+    return 0;
+}

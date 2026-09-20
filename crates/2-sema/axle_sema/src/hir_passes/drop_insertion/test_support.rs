@@ -10,10 +10,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirExpr, HirExprKind, HirNodeId, HirStmt, HirType, LocalId, NodeIdAllocator, TypeId,
+    FunctionId, HirExpr, HirExprKind, HirNodeId, HirProgram, HirStmt, HirType, LocalId,
+    NodeIdAllocator, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_kernel::ownership::ReleaseLedger;
 
 use super::borrow_alias;
@@ -44,6 +46,7 @@ pub(super) struct Fixture {
     handle_teardowns: HashMap<TypeId, FunctionId>,
     native_fns: HashSet<u32>,
     opaque_returns: HashSet<u32>,
+    strings: OwnedStringProducers,
 }
 
 impl Fixture {
@@ -63,6 +66,7 @@ impl Fixture {
             handle_teardowns: HashMap::new(),
             native_fns: HashSet::new(),
             opaque_returns: HashSet::new(),
+            strings: OwnedStringProducers::build(&HirProgram::new()),
         }
     }
 
@@ -104,6 +108,7 @@ impl Fixture {
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
             opaque_returns: &self.opaque_returns,
+            strings: &self.strings,
             unwind_stamps: &mut self.unwind_stamps,
             reclaim_locals: HashSet::new(),
             reclaim_flow_sites: HashSet::new(),

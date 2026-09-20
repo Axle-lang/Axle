@@ -28,6 +28,7 @@ use axle_hir::{
 };
 use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::writes;
 
 use super::borrow_alias;
@@ -109,6 +110,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Which functions hand back a fresh heap-env closure (`make(): (i32)=>i32
     // { return (x)=>x+n; }`) — a caller binding the result owns the env.
     let returns_owned_closure = compute_returns_owned_closure(program);
+    // The callees proven to hand back a fresh owned `string` buffer. Read at an
+    // exit to tell a `string` result the callee minted from one it read out of
+    // an operand — the borrower's operand must outlive the value.
+    let strings = OwnedStringProducers::build(program);
     // Persist the per-function freshness verdict on the HIR so codegen can
     // stamp return-position `noalias` (a freshly-minted owned allocation
     // aliases nothing the caller already holds). Same SSOT the `Call`-init
@@ -172,6 +177,7 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         declared_throws: &declared_throws,
         types: &program.types,
         returns_owned_closure: &returns_owned_closure,
+        strings: &strings,
         handle_teardowns,
     };
     // Per-call-site owned-local cleanup snapshots, collected across the
@@ -255,6 +261,9 @@ pub(super) struct ProgramTables<'a> {
     returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.0]` — see [`compute_returns_owned_closure`].
     returns_owned_closure: &'a [Option<ClosureEnvDrop>],
+    /// The callees proven to hand back a fresh owned `string` buffer — see
+    /// [`Walker::strings`].
+    strings: &'a OwnedStringProducers,
     /// `FunctionId.0` of every function with no body in this compilation.
     native_fns: &'a HashSet<u32>,
     /// `FunctionId.0` of every method that answers a handle's registry index
@@ -386,6 +395,7 @@ pub(super) fn rewrite_function(
         facts: tables.facts,
         returns_owned_fresh: tables.returns_owned_fresh,
         returns_owned_closure: tables.returns_owned_closure,
+        strings: tables.strings,
         native_fns: tables.native_fns,
         opaque_returns: tables.opaque_returns,
         unwind_stamps,

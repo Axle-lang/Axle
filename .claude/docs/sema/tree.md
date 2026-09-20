@@ -850,7 +850,7 @@ src/
           expr.rs                            301
           mod.rs                              95
           stmt.rs                            252
-  hir_passes/                              28243  (129 fichiers)
+  hir_passes/                              28269  (129 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -896,14 +896,14 @@ src/
     ctor_inline/                             472  (2 fichiers)
       mod.rs                                 396
       substitute.rs                           76
-    drop_insertion/                         8144  (37 fichiers)
+    drop_insertion/                         8170  (37 fichiers)
       acquisition.rs                         242
       block_tail.rs                          196
       borrow_alias.rs                         63
       classify.rs                            134
       closure_env.rs                         145
-      collectors.rs                          419
-      driver.rs                              412
+      collectors.rs                          430
+      driver.rs                              422
       elem_ownership.rs                      450
       emit_dec.rs                            220
       explicit_free.rs                       153
@@ -927,11 +927,11 @@ src/
       scope.rs                                87
       sole_use_temps.rs                      109
       terminates.rs                           28
-      test_support.rs                        139  [test]
+      test_support.rs                        144  [test]
       tests.rs                              1378  [test]
       transferred.rs                          86  [test]
       unwind_reach.rs                        174
-      walker.rs                              304
+      walker.rs                              309
       walker_ops.rs                          392
       withheld.rs                            110
     escape/                                 2516  (14 fichiers)

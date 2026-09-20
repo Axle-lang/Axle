@@ -29,11 +29,12 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, HirType,
-    HirTypeDef, LocalId, ParamId, TypeId,
+    HirBlock, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, HirTypeDef, LocalId, ParamId, TypeId,
 };
 
 use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 use axle_hir_facts::place::alias;
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that
@@ -43,7 +44,6 @@ pub(crate) use axle_hir_facts::place::receiver::{
 };
 
 use super::release::Backed;
-use super::returns_fresh::returns_single_owner;
 
 /// Enum `TypeId`s with ≥1 resource-owning payload field (`string` or an
 /// owning object `HeapOwned<User>`) — a local of one gets a scope-exit
@@ -76,28 +76,21 @@ pub(super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
 /// value `expr` produces may name storage they own, or because a callee kept
 /// one past its return.
 ///
-/// The difference from [`collect_locals`] is the pruning at a call, and the
-/// domain of the result is what decides it. A call whose result is storage the
-/// caller comes to solely own ([`returns_single_owner`]) keeps **every**
-/// operand: nothing here says what is *reachable from* that result, and
-/// reachability is the question — a callee may mint a fresh object whose field
-/// is an argument's buffer. Outside that domain the ownership is another
-/// pass's (`returns_owned_string` owns the `string` half), and only the
-/// arguments the callee keeps past return are walked.
-///
-/// No verdict about the result's *identity* licenses the pruning, and two
-/// readings that thought one did are why: "a borrowed argument cannot be the
-/// return, E0513 forbids it" — E0513 refuses returning the *parameter* and
-/// says nothing about a field of it; and "the result is a fresh allocation, so
-/// it is not an argument" — which is true of the object and says nothing about
-/// what it points at. Both freed a buffer the caller had just been handed.
+/// The difference from [`collect_locals`] is the pruning at a call. Every
+/// operand is kept by default, and an operand is dropped only where the result
+/// cannot name what it owns — a scalar, or a `string` of a proven producer
+/// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path,
+/// the operands the callee keeps past its return are kept anyway, for the
+/// other reason: it parked them.
 pub(super) fn collect_exit_escaping_locals(
     expr: &HirExpr,
     facts: &OwnershipFacts,
+    strings: &OwnedStringProducers,
 ) -> HashSet<LocalId> {
     let mut v = ExitEscapeCollector {
         locals: HashSet::new(),
         facts,
+        strings,
     };
     v.visit_expr(expr);
     v.locals
@@ -187,6 +180,9 @@ impl HirVisit for HandleIndexEscapeCollector<'_> {
 struct ExitEscapeCollector<'a> {
     locals: HashSet<LocalId>,
     facts: &'a OwnershipFacts,
+    /// The callees proven to hand back a fresh owned `string` buffer — what
+    /// says a `string` result is minted rather than read out of an operand.
+    strings: &'a OwnedStringProducers,
 }
 
 impl HirVisit for ExitEscapeCollector<'_> {
@@ -195,34 +191,11 @@ impl HirVisit for ExitEscapeCollector<'_> {
             HirExprKind::Local(id) => {
                 self.locals.insert(*id);
             }
-            // A call whose result is a single owner the caller comes to hold
-            // keeps every operand. Nothing available here says what is
-            // *reachable from* that result, and reachability is the question:
-            //
-            //     fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }
-            //     fn outer(x : Wrapper) : i8[]    { return x.w; }
-            //     return outer(inner(h));
-            //
-            // `inner` is proven to mint its result — the `Wrapper` is fresh and
-            // is not `h` — and its field is `h`'s buffer all the same. E0513
-            // refuses returning a borrowed *parameter*, not storing a borrow of
-            // its field into a fresh object. Pruning `h` on the freshness of
-            // the result released the buffer the caller was handed.
-            //
-            // The rule that pruned on the argument's convention instead read
-            // one word too few in the same way: `fn f(h : Holder) : i8[] {
-            // return h.buf; }` passes E0513 and `return f(h)` freed `h`.
-            //
-            // So: hold them. A leak is the direction this pass errs in
-            // everywhere else, and closing it needs a reachability fact —
-            // `bugs.md` §103 — that nothing computes.
-            //
-            // Outside the single-owner domain the question is not this pass's:
-            // a `string` result belongs to `returns_owned_string`, and there
-            // the argument's own convention answers, as it did before. Reading
-            // the two as one holds the operands of every string-returning call
-            // alive, which leaks them.
-            HirExprKind::Call(c) if !returns_single_owner(&expr.ty) => {
+            HirExprKind::Call(c) => {
+                if self.result_may_name_an_operand(c, &expr.ty) {
+                    walk_hir_expr(self, expr);
+                    return;
+                }
                 for (i, a) in c.args.iter().enumerate() {
                     if self.facts.retains_arg(&c.target, i) {
                         self.visit_expr(a);
@@ -268,6 +241,40 @@ impl HirVisit for ExitEscapeCollector<'_> {
             }
             _ => walk_hir_expr(self, expr),
         }
+    }
+}
+
+impl ExitEscapeCollector<'_> {
+    /// `true` when this call's result may name storage one of its own operands
+    /// owns — the only ground on which those operands are withheld from the
+    /// scope-exit release.
+    ///
+    /// Asked of the result, where the evidence is: a scalar is its bits, a
+    /// `Unit` is not even that, and a `string` the callee is proven to mint
+    /// ([`OwnedStringProducers::call_returns_owned`]) reaches none of its
+    /// operands. Every other result holds them — a `string` nothing proved to
+    /// mint, a `T | null`, a `Shared<U>`, a raw pointer, an array, a struct.
+    ///
+    /// Neither verdict the callee carries answers it. Freshness says what the
+    /// result *is*, never what it was built from: a minted `Wrapper` may hold
+    /// its argument's buffer, and E0513 refuses returning a borrowed
+    /// *parameter*, not storing a borrow of its field in a fresh object. The
+    /// argument's own convention says who owns the value that was passed, never
+    /// where the bytes that come back live: `fn firstOf(l : ArrayList<string>)
+    /// : string { return l.get(0) ?? ""; }` hands back an element `l` still
+    /// owns. Both readings freed what the caller had just been handed.
+    ///
+    /// Which way it errs: towards **holding**, so towards leaking. Closing the
+    /// cases that remain needs a fact about *dependence* — what a result is
+    /// made of — which nothing computes.
+    fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
+        if result.is_value_primitive() || matches!(result, HirType::Unit) {
+            return false;
+        }
+        if matches!(result, HirType::String) {
+            return !self.strings.call_returns_owned(&call.target, self.facts);
+        }
+        true
     }
 }
 
@@ -407,13 +414,48 @@ impl HirVisit for AssignPairs {
     }
 }
 
+/// The `OwnedStringProducers` fixtures both exit-escape suites read. One home,
+/// because the fact is one fact: which callees the build reads as minting a
+/// buffer of their own, and which program has none.
+#[cfg(test)]
+mod exit_escape_fixtures {
+    use axle_hir::{HirFunction, HirProgram, HirType};
+
+    use super::*;
+
+    /// No callee of this program is proven to mint a `string`, so a `string`
+    /// result may have been read out of an operand.
+    pub(super) fn no_string_producers() -> OwnedStringProducers {
+        OwnedStringProducers::build(&HirProgram::new())
+    }
+
+    /// A callee that is: a native `string` shim, whose return the build reads
+    /// as a freshly malloc'd buffer.
+    pub(super) fn minting_string_callee() -> OwnedStringProducers {
+        let mut program = HirProgram::new();
+        program.push_function(HirFunction {
+            name: "Text.repeat".into(),
+            is_native: true,
+            return_type: HirType::String,
+            ..Default::default()
+        });
+        OwnedStringProducers::build(&program)
+    }
+}
+
 #[cfg(test)]
 mod exit_escape_tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{CallEffect, FunctionId, HirCallExpr, HirCallTarget, HirNodeId, HirType};
 
+    use super::exit_escape_fixtures::{minting_string_callee, no_string_producers};
     use super::*;
+
+    /// Callee conventions for `FunctionId(0)`: one borrowed parameter.
+    fn one_borrower() -> OwnershipFacts {
+        OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new())
+    }
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -448,8 +490,11 @@ mod exit_escape_tests {
         // `buf` is held, whatever `f` proves about the result's identity.
         // Nothing here says what is *reachable from* that result, and a fresh
         // object with a field pointing into `buf` is the counterexample.
-        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
+        let escaping = collect_exit_escaping_locals(
+            &call_fn0(local(7)),
+            &one_borrower(),
+            &no_string_producers(),
+        );
         assert!(escaping.contains(&LocalId::new(7)));
     }
 
@@ -458,20 +503,36 @@ mod exit_escape_tests {
         // An `own` argument outlives the call whatever the result is: the
         // callee took ownership of it, so the exit must not release it.
         let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Owned]], Vec::new());
-        let escaping = collect_exit_escaping_locals(&call_fn0(local(7)), &facts);
+        let escaping =
+            collect_exit_escaping_locals(&call_fn0(local(7)), &facts, &no_string_producers());
         assert!(escaping.contains(&LocalId::new(7)));
     }
 
-    /// Outside the verdict's domain a `string` result is somebody else's
-    /// question, so the argument's own convention answers and a borrowed one
-    /// is pruned — the reading that keeps every `string`-returning stdlib call
-    /// from holding its operands alive.
+    /// A borrowed argument of a `string`-returning callee nothing proves mints
+    /// is held: the result may be bytes the argument itself owns, and the
+    /// argument's convention says who owns the value that was passed, never
+    /// where the bytes that come back live.
     #[test]
-    fn test_collect_exit_escaping_prunes_a_borrowed_arg_of_a_string_returning_callee() {
-        let facts = OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], Vec::new());
+    fn test_collect_exit_escaping_holds_a_borrowed_arg_of_an_unproven_string_callee() {
         let mut call = call_fn0(local(7));
         call.ty = HirType::String;
-        let escaping = collect_exit_escaping_locals(&call, &facts);
+        let escaping = collect_exit_escaping_locals(&call, &one_borrower(), &no_string_producers());
+        assert!(
+            escaping.contains(&LocalId::new(7)),
+            "nothing proved the callee minted that buffer, so `7` may own it"
+        );
+    }
+
+    /// …and is pruned when the callee *is* proven to mint: a fresh buffer holds
+    /// none of its operands, which is the whole reason the producer fact is
+    /// consulted here rather than every `string` call holding its operands
+    /// alive.
+    #[test]
+    fn test_collect_exit_escaping_prunes_a_borrowed_arg_of_a_proven_string_producer() {
+        let mut call = call_fn0(local(7));
+        call.ty = HirType::String;
+        let escaping =
+            collect_exit_escaping_locals(&call, &one_borrower(), &minting_string_callee());
         assert!(!escaping.contains(&LocalId::new(7)));
     }
 
@@ -479,7 +540,7 @@ mod exit_escape_tests {
     fn test_collect_exit_escaping_keeps_directly_returned_local() {
         // `return buf` — the local IS the value, never freeable.
         let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
-        let escaping = collect_exit_escaping_locals(&local(7), &facts);
+        let escaping = collect_exit_escaping_locals(&local(7), &facts, &no_string_producers());
         assert!(escaping.contains(&LocalId::new(7)));
     }
 }
@@ -579,12 +640,12 @@ mod peel_tests {
 
 /// The exit-escape rule under the shapes that compose it.
 ///
-/// The rule has three independent axes — the callee's verdict, whether the
-/// result type is in the domain that verdict covers, and each argument's own
-/// convention — and the bug it was written for lived in a combination, not in
-/// any one of them. These pin the combinations: a call inside a call, one local
-/// reaching the exit through two operands at once, a target nothing resolves,
-/// and the shapes that are pruned whole.
+/// The rule has four independent axes — the result's shape, how the callee
+/// treats each operand, whether the callee is proven to mint a `string`, and
+/// which of the two pruned arms is reached — and the bug it was written for
+/// lived in a combination, not in any one of them. These pin the combinations:
+/// a call inside a call, one local reaching the exit through two operands at
+/// once, a target nothing resolves, and the shapes that are pruned whole.
 #[cfg(test)]
 mod exit_escape_composition_tests {
     use axle_common::OwnershipKind;
@@ -594,6 +655,7 @@ mod exit_escape_composition_tests {
         HirNodeId, HirType, MethodId, TypeId,
     };
 
+    use super::exit_escape_fixtures::{minting_string_callee, no_string_producers};
     use super::*;
 
     fn owned_i8() -> HirType {
@@ -633,13 +695,21 @@ mod exit_escape_composition_tests {
         OwnershipFacts::from_tables(vec![fn0.to_vec(), fn1.to_vec()], Vec::new())
     }
 
-    fn escaping(expr: &HirExpr, facts: &OwnershipFacts) -> Vec<u32> {
-        let mut v: Vec<u32> = collect_exit_escaping_locals(expr, facts)
+    fn escaping_with(
+        expr: &HirExpr,
+        facts: &OwnershipFacts,
+        strings: &OwnedStringProducers,
+    ) -> Vec<u32> {
+        let mut v: Vec<u32> = collect_exit_escaping_locals(expr, facts, strings)
             .into_iter()
             .map(|l| l.0)
             .collect();
         v.sort_unstable();
         v
+    }
+
+    fn escaping(expr: &HirExpr, facts: &OwnershipFacts) -> Vec<u32> {
+        escaping_with(expr, facts, &no_string_producers())
     }
 
     /// `outer(inner(h))` — the shape that shows why a verdict cannot license
@@ -702,12 +772,13 @@ mod exit_escape_composition_tests {
         assert_eq!(escaping(&e, &facts), vec![7]);
     }
 
-    /// A method keeps its receiver even when the callee is proven to mint its
-    /// result. `sock.getInputStream()` yields a fresh stream that is not the
-    /// socket and stops working the moment the socket closes: the verdict says
-    /// the result is not that operand, never that it survives its release.
+    /// No target kind is privileged: a method with an in-domain result holds its
+    /// receiver exactly as a free function holds its parameter, whatever the
+    /// verdict says the result is. `sock.getInputStream()` yields a fresh
+    /// stream that is not the socket and stops working the moment the socket
+    /// closes — the verdict speaks to identity, never to survival.
     #[test]
-    fn test_a_proven_method_still_keeps_its_receiver() {
+    fn test_an_in_domain_result_holds_a_methods_receiver_as_it_holds_a_parameter() {
         // class 0, method 0 resolves to `FunctionId(0)`.
         let facts =
             OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], vec![vec![0u32]]);
@@ -746,18 +817,94 @@ mod exit_escape_composition_tests {
         assert_eq!(escaping(&e, &facts), Vec::<u32>::new());
     }
 
-    /// Outside the domain the verdict covers, `Unproven` means "not my
-    /// question" — a `string` result belongs to `returns_owned_string` — and
-    /// the argument's own convention answers. A borrowed one is pruned.
+    /// The shape the defect was found in: a `string`-returning callee nothing
+    /// proves mints holds its borrowed argument. Here that argument is the
+    /// receiver —
+    ///
+    ///     fn firstOf(l : ArrayList<string>) : string { return l.get(0) ?? ""; }
+    ///
+    /// — and the result is the element the list's own buffer still holds. The
+    /// convention says the caller keeps `l` alive across the call; it says
+    /// nothing about the bytes that come back, and releasing `l` at the same
+    /// exit frees them.
     #[test]
-    fn test_out_of_domain_result_falls_back_to_the_argument_convention() {
+    fn test_an_unproven_string_callee_keeps_its_borrowed_argument() {
         let facts = conventions(&[OwnershipKind::Borrowed], &[]);
         let e = call(free_fn(0), vec![local(7)], HirType::String);
+        assert_eq!(escaping(&e, &facts), vec![7]);
+    }
+
+    /// …through the receiver rather than a parameter, which no target kind
+    /// excuses: the same callee reached as a method hands back a field of
+    /// `self` just as readily, and a target-kind filter here is what let the
+    /// release through.
+    #[test]
+    fn test_an_unproven_string_method_keeps_its_borrowed_receiver() {
+        let facts =
+            OwnershipFacts::from_tables(vec![vec![OwnershipKind::Borrowed]], vec![vec![0u32]]);
+        let e = call(
+            HirCallTarget::Method {
+                class: TypeId::new(0),
+                method: MethodId::new(0),
+            },
+            vec![local(7)],
+            HirType::String,
+        );
+        assert_eq!(escaping(&e, &facts), vec![7]);
+    }
+
+    /// The one `string` result that is pruned: the callee is proven to hand
+    /// back a buffer it minted, so the result reaches none of its operands.
+    /// Without this the rule would hold every operand of every `string` call —
+    /// a leak for `"a" + b` and everything shaped like it.
+    #[test]
+    fn test_a_proven_string_producer_prunes_its_borrowed_argument() {
+        let facts = conventions(&[OwnershipKind::Borrowed], &[]);
+        let e = call(free_fn(0), vec![local(7)], HirType::String);
+        assert_eq!(
+            escaping_with(&e, &facts, &minting_string_callee()),
+            Vec::<u32>::new()
+        );
+    }
+
+    /// The scalar arm is not "not a `String`" — a nullable `string` carries
+    /// storage and holds its operand too. This is the shape the release was
+    /// observed through: the `??` of a list getter, whose `Nullable(string)`
+    /// result a frame freed the list under.
+    #[test]
+    fn test_an_unproven_nullable_string_result_keeps_its_operand() {
+        let facts = conventions(&[OwnershipKind::Borrowed], &[]);
+        let e = call(
+            free_fn(0),
+            vec![local(7)],
+            HirType::Nullable(Box::new(HirType::String)),
+        );
+        assert_eq!(escaping(&e, &facts), vec![7]);
+    }
+
+    /// A scalar result is its bits: the caller receives a copy, so no operand's
+    /// storage is reachable from it and the borrowed argument stays freeable.
+    /// The pruning that survives, and the reason the rule asks about the
+    /// result's shape rather than holding every operand of every call.
+    #[test]
+    fn test_a_scalar_result_prunes_its_borrowed_argument() {
+        let facts = conventions(&[OwnershipKind::Borrowed], &[]);
+        let e = call(free_fn(0), vec![local(7)], HirType::I64);
         assert_eq!(escaping(&e, &facts), Vec::<u32>::new());
     }
 
-    /// The fallback is that convention, not a blanket prune: an `own`
-    /// argument of a string-returning callee is still held.
+    /// `Unit` names no storage at all, so the operands are freeable again —
+    /// held only where the callee's own convention parks them, which the
+    /// pruned arm still asks.
+    #[test]
+    fn test_a_unit_result_prunes_its_borrowed_argument() {
+        let facts = conventions(&[OwnershipKind::Borrowed], &[]);
+        let e = call(free_fn(0), vec![local(7)], HirType::Unit);
+        assert_eq!(escaping(&e, &facts), Vec::<u32>::new());
+    }
+
+    /// The fallback is still not a blanket prune: an `own` argument of a
+    /// `string`-returning callee is held whatever the result proves.
     #[test]
     fn test_out_of_domain_result_still_keeps_an_own_argument() {
         let facts = conventions(&[OwnershipKind::Owned], &[]);
@@ -765,18 +912,20 @@ mod exit_escape_composition_tests {
         assert_eq!(escaping(&e, &facts), vec![7]);
     }
 
-    /// A shared result is off the release ledger — refcounted, not
-    /// single-owner — so it is outside the domain too, and an unproven callee
-    /// does not hold its borrowed arguments for it.
+    /// A shared result keeps a borrowed argument too. The counted object is off
+    /// the single-owner ledger, so the verdict has no identity claim to make
+    /// about it, and a factory handing back something built over the operand's
+    /// storage is not something this pass can rule out. Held, therefore — the
+    /// leak side, as everywhere in this rule.
     #[test]
-    fn test_a_shared_result_is_outside_the_single_owner_domain() {
+    fn test_a_shared_result_keeps_a_borrowed_argument() {
         let facts = conventions(&[OwnershipKind::Borrowed], &[]);
         let e = call(
             free_fn(0),
             vec![local(7)],
             HirType::HeapShared(Box::new(HirType::I8)),
         );
-        assert_eq!(escaping(&e, &facts), Vec::<u32>::new());
+        assert_eq!(escaping(&e, &facts), vec![7]);
     }
 
     /// A by-value `User` result IS in the domain: a struct or enum the caller

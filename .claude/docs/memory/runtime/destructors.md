@@ -265,7 +265,7 @@ The returned expression is evaluated *after* the exit chain runs, so an owning l
 | Case | Example | What's freed | Why |
 |---|---|---|---|
 | **POD** value reading an owning local | `return buf.length` | hoist the scalar into a temp, free **every** owning local, return the temp | a scalar can't alias freed storage |
-| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a free function in the returned call | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | E0513 forbids returning a borrow, so the fresh result can't alias `buffer` — without this the scratch leaks on every call |
+| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
 | otherwise — the read may alias the result | `return buffer` | skip the free (kept live past the cleanup), return the value directly | freeing would risk returning a dangling pointer |
 
 ## Owned-local cleanup on a propagated exception

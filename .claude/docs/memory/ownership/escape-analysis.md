@@ -356,39 +356,47 @@ See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 A scope exit has to know which of its locals the returned value may name, and
 the hard case is a **call**: `return f(h)` yields something the callee chose,
 and the caller cannot see the body. `drop_insertion`'s
-`collect_exit_escaping_locals` asks the callee's own verdict — the
-`ReturnedStorage` `returns_fresh` proves per function — instead of reading the
-call's shape.
+`collect_exit_escaping_locals` asks the **result**, and withholds every operand
+of the call unless a property of the result proves it reaches no operand's
+storage:
 
-For a **free function**:
+- **A scalar.** `is_value_primitive` (numeric, `Bool`, `Char`) is its bits and
+  the caller receives a copy; `Unit` is not even that. Nothing is reachable
+  through it, so the operands are pruned — bar the ones the callee's own
+  convention parks past its return (`OwnershipFacts::retains_arg`: an `own`
+  argument, a container that retains).
+- **A `string` the callee is proven to mint.** The callees
+  `OwnedStringProducers::call_returns_owned` collects — the native `string`
+  shims, plus the functions every one of whose returns is an owning producer.
+  Each of those shapes is a buffer of the callee's own (or rodata, which
+  nothing frees), so the result names none of the operands.
+- **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
+  `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
+  errs: towards **holding**, so towards leaking — the leak is a whole entry,
+  [`bugs.md` §103](../../../roadmap/bugs.md).
 
-- **Proven to hand over sole ownership.** The result is an allocation minted on
-  the callee's return path, or an `own` argument given back. No borrowed
-  argument can be the result, so its subtree is pruned and the local stays
-  freeable. The arguments the callee *keeps* past return are still held alive,
-  for the other reason: it parked them.
-- **Proven nothing.** The result may be a field of any argument, so all of them
-  are held alive. That is a leak, and it is the direction this pass errs in
-  everywhere else.
-- **Outside the proof's domain.** `returns_single_owner` names the return types
-  this proof reasons about; a `string` is not one — its ownership is
-  `returns_owned_string`'s question, and there the argument's own convention
-  answers. Reading "not my domain" as "may alias" makes every `string`-returning
-  call hold its operands alive, which measured as three extra live allocations
-  in one `stdlib/system` sample.
+Neither verdict the callee carries answers the question, and reading either as
+an answer released storage the caller had just been handed:
 
-The premise this replaced was *E0513 forbids returning a borrow*. E0513 refuses
-returning the **parameter**; it says nothing about a **field** of it, and
-`fn fieldOf(h : Holder) : i8[] { return h.buf; }` passes it. `return fieldOf(h)`
-then freed `h` — and the buffer just handed to the caller — at the exit that
-pruned it: a use-after-free with no `unsafe` and no diagnostic.
+- **Freshness** (`returns_fresh`) says what the result *is* — a freshly minted
+  object is not that operand — and nothing about what it was *built from*:
+  `fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }` proves it mints
+  its result and puts `h`'s buffer inside it. E0513 refuses returning a borrowed
+  **parameter**, not storing a borrow of its field into a fresh object, and
+  `return outer(inner(h))` freed `h`.
+- **The argument's own convention** says who owns the value that was passed,
+  never where the bytes that come back live: `fn firstOf(l : ArrayList<string>)
+  : string { return l.get(0) ?? ""; }` hands back an element `l` still owns, and
+  the exit that pruned `l` freed the payload it had just returned. That premise
+  — *E0513 forbids returning a borrow* — reads one word too few in the same way.
 
-### Why a method keeps every operand, verdict or not
+### Freshness is not independence
 
-A **method call** is never pruned, and the reason is a distinction the verdict
-does not draw. `ReturnedStorage` answers *can the result be this operand's
-storage*. It does not answer *does the result outlive this operand's release* —
-and a receiver is exactly where the two come apart:
+A **method call** gets no special path — the receiver is an operand like any
+other — and the distinction none of the branches above draws is the one the
+remaining leak is made of. `ReturnedStorage` answers *can the result be this
+operand's storage*. It does not answer *does the result outlive this operand's
+release*, and a receiver is exactly where the two come apart:
 
 ```axle
 let inp : SocketInputStream = sock.getInputStream();
@@ -399,10 +407,16 @@ return new Wire(inp.rawHandle(), false);
 result provably is not `sock`. Pruning `sock` on that ground releases the
 socket at the exit, and the `Wire` built from its handle then reads a closed
 descriptor — an `IOException` out of a program that had none. Freshness is not
-independence, and nothing computes independence today.
+independence, and nothing computes independence today; the leak stands as
+[`bugs.md` §103](../../../roadmap/bugs.md).
 
-So the getter-receiver leak stays open ([`bugs.md` §103](../../../roadmap/bugs.md)):
-closing it needs a fact about *dependence*, not a stronger freshness proof.
+The corpus covers the withholding from both sides:
+`tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle`
+(a field of a borrowed argument, which the freshness premise alone let through)
+and
+`tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
+(an element of a container, reached through the receiver and through an
+argument — the exit that pruned it on the argument's convention).
 
 ## Limits
 

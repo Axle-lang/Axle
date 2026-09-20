@@ -63,7 +63,7 @@ impl Walker<'_> {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
-                let mut escaping = collect_exit_escaping_locals(&e, self.facts);
+                let mut escaping = collect_exit_escaping_locals(&e, self.facts, self.strings);
                 // Not a scalar, so the value may carry a pointer read through
                 // an adopted `own` parameter — a relation no `LocalId`-keyed
                 // test can see. Keep those bindings (see
