@@ -19,6 +19,8 @@
 //! unmatched shapes differ by exactly the buffer the unmatched one releases on
 //! its way out.
 
+use axle_common::limits;
+
 use super::alloc_stats::{build_source_and_run, field};
 
 /// The two shapes, sharing everything but the clause's class.
@@ -213,53 +215,70 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
 /// would hand that `finally` freed storage to read. A `try` carrying one
 /// therefore receives every class, and the bindings below it stay.
 ///
-/// What would close it: the two edges are not the same. Codegen replays a
-/// *call site's* stamped list **after** `emit_finallies_above_depth`, so on
-/// that edge alone a `finally` is no reason to keep the floor. Splitting the
-/// verdict by edge is what turns the `0` below into a `1`. Until then this
-/// assertion is what keeps the leak from quietly becoming a use-after-free.
+/// **The floor is required on the call-site edge too**, and the ordering is
+/// what says so: the replayed list rides the edge *into* the dispatch chain,
+/// and the `finally` of the `try` being left runs at the rethrow block that
+/// chain ends in — after it. Only the finallies of constructs *inside* the
+/// target scope are emitted earlier, by the routing itself. Relaxing the
+/// verdict for a call site would therefore release `buf` under a `finally`
+/// that goes on to read it.
+///
+/// The buffer is a **huge** (mmap) one, and that is the assertion's teeth: a
+/// floor that moved makes the `finally` read unmapped pages, so the case
+/// faults instead of quietly reading freed storage. Measured — with the
+/// verdict relaxed for the call-site edge this program takes an
+/// access violation where it answers `0` here.
+///
+/// What would close the leak is a release that runs *after* the `finally` on
+/// the path where the exception leaves the frame. The rethrow block is shared
+/// by every site in the `try` body, so it cannot carry a per-site list; the
+/// release has to be reachable per site, which is a different shape of the
+/// unwind edge than this compiler emits.
 #[test]
 fn test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts() {
-    let source = "exception Bang { }\n\
-         exception Other { }\n\
+    let source = format!(
+        "exception Bang {{ }}\n\
+         exception Other {{ }}\n\
          \n\
-         fn boom() : void ! Bang {\n\
+         fn boom() : void ! Bang {{\n\
          \x20   throw Bang(\"raised\");\n\
-         }\n\
+         }}\n\
          \n\
-         fn escapes() : i32 ! Bang {\n\
-         \x20   let buf : i8[] = malloc<i8>(32);\n\
+         fn escapes() : i32 ! Bang {{\n\
+         \x20   let buf : i8[] = malloc<i8>({huge});\n\
          \x20   buf[0] = 5 as i8;\n\
-         \x20   try {\n\
+         \x20   try {{\n\
          \x20       boom();\n\
-         \x20   } catch e : Other {\n\
+         \x20   }} catch e : Other {{\n\
          \x20       return 0;\n\
-         \x20   } finally {\n\
+         \x20   }} finally {{\n\
          \x20       buf[1] = buf[0];\n\
-         \x20   }\n\
+         \x20   }}\n\
          \x20   return buf[1] as i32;\n\
-         }\n\
+         }}\n\
          \n\
-         fn main() : i32 {\n\
-         \x20   try {\n\
+         fn main() : i32 {{\n\
+         \x20   try {{\n\
          \x20       return escapes() - 5;\n\
-         \x20   } catch e : Bang {\n\
-         \x20   }\n\
+         \x20   }} catch e : Bang {{\n\
+         \x20   }}\n\
          \x20   return 0;\n\
-         }\n";
-    let (code, report) = build_source_and_run(source, true, "unwind_finally");
+         }}\n",
+        huge = limits::HUGE_PAGE_MIN_BYTES
+    );
+    let (code, report) = build_source_and_run(&source, true, "unwind_finally");
     assert_eq!(
         code,
         Some(0),
         "the `finally` reads the buffer on the way out, so it must still be \
-         there:\n{report}"
+         there — a fault here is the floor having moved:\n{report}"
     );
     assert_eq!(
         field(&report, "frees"),
         0,
         "the floor held: with a `finally` in the way the buffer is released \
          nowhere, which is the leak this case pins. A `1` here means the floor \
-         moved — check it moved for the *edge* and not for the `throw`, or the \
-         `finally` is reading freed storage:\n{report}"
+         moved for the call-site edge, which is the edge the `finally` runs \
+         after:\n{report}"
     );
 }
