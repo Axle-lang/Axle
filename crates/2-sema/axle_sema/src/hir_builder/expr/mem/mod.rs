@@ -3,10 +3,10 @@
 //! (array_init / array_repeat / tuple_init).
 
 pub mod allocation;
+mod array_buf_binding;
 pub mod array_concat;
 pub mod collections;
 mod ctor_check;
-mod owning_array;
 pub mod struct_literal;
 
 // `allocation_tests.rs` is included by `allocation.rs` via

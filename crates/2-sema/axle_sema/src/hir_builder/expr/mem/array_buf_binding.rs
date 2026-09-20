@@ -1,5 +1,7 @@
-//! Desugar an owning-element array literal targeting a **dynamic** `T[]`
-//! slot into `malloc<T>(N)` + per-slot stores.
+//! Desugar an array literal targeting a **dynamic** `T[]` slot into
+//! `malloc<T>(N)` + per-slot stores, so the buffer has a *name* from the
+//! moment it exists rather than a value that only materialises once every
+//! element has been evaluated.
 //!
 //! Entry: [`desugar_into_dynamic_slot`], called by
 //! [`super::collections::finish_array`] once it has the lowered element
@@ -8,18 +10,28 @@
 //! __t[0] = e0; …; __t }` typed `T[]`, which the enclosing `let` / field
 //! store accepts into its `T[]` slot by identity.
 //!
-//! Why not the inline `ArrayInit`: a dynamic `T[]` slot's teardown
-//! (`drop_insertion` → `FreeArray`) reads a `[capacity|length]` header at
-//! `ptr - 8` and frees at `ptr - 16`, then walks each slot for its
-//! per-element release (`RefcountDec` for `Shared<U>`, the destructor for
-//! an owned class, the owned-string free). A headerless inline
-//! `[N x elem]` buffer carries no such header, so that walk runs over
-//! garbage — a double-free / OOB crash. The `malloc<T>(N)` buffer carries
-//! the header the free assumes, and the per-slot stores route through the
-//! move/copy-aware ownership machinery (`refcount_balance` co-owns a
+//! **Two shapes want the name**, and either alone justifies the desugar:
+//!
+//! *An owning element.* The slot's teardown (`drop_insertion` → `FreeArray`)
+//! reads a `[capacity|length]` header at `ptr - 8` and frees at `ptr - 16`,
+//! then walks each slot for its per-element release (`RefcountDec` for
+//! `Shared<U>`, the destructor for an owned class, the owned-string free). A
+//! headerless inline `[N x elem]` buffer carries no such header, so that walk
+//! runs over garbage — a double-free / OOB crash. The `malloc<T>(N)` buffer
+//! carries the header the free assumes, and the per-slot stores route through
+//! the move/copy-aware ownership machinery (`refcount_balance` co-owns a
 //! copied `Shared<U>`; a fresh `new shared` / `new` rvalue is a move; the
-//! ownership check rejects a non-shared owned copy), so each referent is
-//! owned exactly once.
+//! ownership check rejects a non-shared owned copy), so each referent is owned
+//! exactly once.
+//!
+//! *A raising element.* An element that may leave the frame before it yields
+//! its value (`axle_hir_facts::cfg::unwind::subtree_unwinds`) takes an exit that
+//! bypasses the enclosing statement list, where the inline `HeapArrayInit` shape
+//! is still an anonymous allocation nothing has bound yet — so no cleanup can
+//! name it and the buffer leaks. Bound first, the buffer is an ordinary owned
+//! local of the block, so the replay list the raising site carries reaches it
+//! and the release is the same slot teardown, reading the same header. One shape
+//! therefore serves both reasons.
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -33,10 +45,10 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// Debug name for the synthesised buffer temp the block binds and yields.
 /// Cosmetic — the `LocalId` is the table key — so one shared name is fine.
-const ARRAY_BUF_TMP_NAME: &str = "__owning_array_buf";
+const ARRAY_BUF_TMP_NAME: &str = "__array_buf";
 
-/// Lower a non-empty owning-element literal `[e0, …, e{N-1}]` targeting a
-/// dynamic `T[]` slot to `{ let __t = malloc<T>(N); __t[i] = e_i; __t }`.
+/// Lower a non-empty literal `[e0, …, e{N-1}]` targeting a dynamic `T[]` slot
+/// to `{ let __t = malloc<T>(N); __t[i] = e_i; __t }`.
 ///
 /// The buffer temp is typed `HeapOwned<T>` to match the `malloc<T>(N)`
 /// init exactly; the block yields it as its tail, so `drop_insertion`

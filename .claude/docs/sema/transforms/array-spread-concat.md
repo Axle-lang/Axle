@@ -245,8 +245,11 @@ Extend the existing lowerer (`hir_builder/expr/mem/collections.rs`):
 
 1. Lower each AST element. Detect `ExpressionKind::Spread(inner)` → a spread
    segment (lower `inner`); otherwise a plain segment.
-2. If **no** element is a spread → unchanged behaviour (`ArrayInit` static, or
-   `HeapArrayInit` when the target is dynamic and the element is heapable).
+2. If **no** element is a spread → one of the fixed shapes below: `ArrayInit`
+   static, or `HeapArrayInit` when the target is dynamic, the element is
+   heapable and no element's subtree can unwind. Failing either of the last
+   two, the literal lowers to a named buffer instead — the mechanism is in
+   [`array-spread-concat/lowering.md`](array-spread-concat/lowering.md).
 3. If **any** element is a spread → build an `ArrayConcat` (always dynamic):
    - Determine the element type `elem`: the first *concrete* segment's element
      type — a `One`'s `ty`, or a `Spread`'s source element type

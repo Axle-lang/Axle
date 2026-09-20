@@ -542,7 +542,7 @@ src/
       mod.rs                                 237
       seed.rs                                264
       stamp.rs                               232
-  hir_builder/                             39636  (222 fichiers)
+  hir_builder/                             39654  (222 fichiers)
     annotation.rs                             65
     declaration_visitor.rs                   109
     exports.rs                               134
@@ -570,7 +570,7 @@ src/
       options.rs                             117
       snapshot.rs                            166
       synthesis_guards.rs                    119
-    expr/                                  15600  (90 fichiers)
+    expr/                                  15618  (90 fichiers)
       layout_query.rs                        154
       mod.rs                                 339
       tests.rs                               321  [test]
@@ -665,14 +665,14 @@ src/
         mod.rs                                 8
         scoped_path.rs                       300
         self_expr.rs                          57
-      mem/                                  2027  (8 fichiers)
+      mem/                                  2045  (8 fichiers)
         allocation.rs                        307
         allocation_tests.rs                  113
+        array_buf_binding.rs                 186
         array_concat.rs                      346
-        collections.rs                       496
+        collections.rs                       502
         ctor_check.rs                        178
         mod.rs                                15
-        owning_array.rs                      174
         struct_literal.rs                    398
     function/                               1433  (10 fichiers)
       builder.rs                             372
@@ -1068,10 +1068,10 @@ src/
     mod.rs                                    19
     param_index.rs                           146
     resolve.rs                               198
-  cfg/                                       512  (3 fichiers)
+  cfg/                                       555  (3 fichiers)
     descent.rs                               391
     mod.rs                                    15
-    unwind.rs                                106
+    unwind.rs                                149
   int/                                       297  (4 fichiers)
     const_eval.rs                            118
     mod.rs                                    38

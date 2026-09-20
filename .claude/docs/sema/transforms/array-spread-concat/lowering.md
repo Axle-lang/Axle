@@ -105,8 +105,10 @@ Extend the existing lowerer (`hir_builder/expr/mem/collections.rs`):
 
 1. Lower each AST element. Detect `ExpressionKind::Spread(inner)` → a spread
    segment (lower `inner`); otherwise a plain segment.
-2. If **no** element is a spread → unchanged behaviour (`ArrayInit` static, or
-   `HeapArrayInit` when the target is dynamic and the element is heapable).
+2. If **no** element is a spread → one of the fixed shapes below: `ArrayInit`
+   static, or `HeapArrayInit` when the target is dynamic, the element is
+   heapable and no element's subtree can unwind. Failing either of the last
+   two, the literal takes the named buffer of the next section instead.
 3. If **any** element is a spread → build an `ArrayConcat` (always dynamic):
    - Determine the element type `elem`: the first *concrete* segment's element
      type — a `One`'s `ty`, or a `Spread`'s source element type
@@ -120,6 +122,40 @@ Extend the existing lowerer (`hir_builder/expr/mem/collections.rs`):
    - **Copy-ownership** — compute `copy_inc` from `elem` (see [ownership.md](ownership.md)).
    - Result type `Array { elem, Dynamic }`; `strategy =
      HirAllocStrategy::default()` (finalised by `alloc_routing`).
+
+### A dynamic literal whose element can leave early — `array_buf_binding`
+
+`HeapArrayInit` allocates its headered buffer **before** it evaluates any
+element, and the binding that owns it is written only once all of them have
+produced their values. On an exit taken from inside an element the buffer has
+no owner at all, and the slot's scope-exit release (`FreeArray` / `DropArray`)
+reads a local that holds nothing. The literal therefore lowers to a named
+buffer whenever
+
+- the element is not heapable (`is_heapable_elem`), or
+- an element's **subtree** can unwind —
+  `axle_hir_facts::cfg::unwind::subtree_unwinds`, the deep reading of the
+  predicate whose top-level form decides which nodes carry a replay list.
+
+The second is the one with a shape to it: `[1, xs[0] + boom(), 3]` has its
+raising site under the element's root, which a reading of the element alone
+calls quiet.
+
+The lowerer (`hir_builder/expr/mem/array_buf_binding.rs`) emits
+`{ let __array_buf : T[] = malloc<T>(N); __array_buf[i] = e_i; __array_buf }`
+— the same buffer, named from the moment it exists. Nothing changes for the
+reader: a fresh local, per-slot `Assign(Index)` with the bounds check elided
+against `HirLenSource::Const`, and the slot's value as the result. What it buys
+is that the kernel's cleanup ledger already accounts the buffer —
+`drop_insertion` files the binding as `ArrayBufferDrop`, so its exit appears in
+the replay list of every raising site in scope, the element's own included,
+exactly as it does for a `malloc<T>(n)` the author wrote. Nothing in codegen
+learns about the literal; it lowers a block like any other.
+
+Which of the two shapes is chosen costs nothing on the common literal:
+`subtree_unwinds` is false for every element of a constant run, so the block
+copy an all-constant literal folds to is never given up for a temporary that
+would only be stored through slot by slot.
 
 ### Concat `+` — `route_add`
 

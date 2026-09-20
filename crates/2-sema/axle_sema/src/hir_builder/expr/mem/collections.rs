@@ -17,8 +17,9 @@ use axle_hir::{
     refresh_subtree_ids, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind,
     HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
 };
+use axle_hir_facts::cfg::unwind;
 
-use super::{array_concat, owning_array};
+use super::{array_buf_binding, array_concat};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
@@ -117,23 +118,29 @@ pub(crate) fn array_init_with_target(
     finish_array(ctx, hir_elems, elem_ty, dynamic, span)
 }
 
-/// Build the array-literal HIR node. The default is the headerless inline
-/// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
-/// **targets a dynamic `T[]` slot** (`dynamic`) it must instead carry the
-/// `[capacity|length]` header the slot's teardown / bounds-check assume, in one
-/// of two shapes by element type:
+/// Build the array-literal HIR node. The headerless inline `ArrayInit` typed
+/// `Array { Static(N) }` is the default, and the only shape a **non-dynamic**
+/// slot (a fixed `T[N]`) can take: under a dynamic slot's teardown it would
+/// double-free or read a bogus length.
 ///
-/// - a scalar or a trait object (no per-slot cleanup) → a heap `HeapArrayInit`
-///   typed `Array { Dynamic }`, freed once off its header at scope exit;
-/// - an owning element (a class with a destructor, `Shared<U>`, an owned
-///   `string`) → a `malloc<T>(N)` buffer filled by per-slot stores (see
-///   [`super::owning_array::desugar_into_dynamic_slot`]), so the slot's
-///   per-element teardown (`FreeArray { RefcountDec / dtor }`) walks a real
-///   header and each referent is owned exactly once.
+/// A literal that **targets a dynamic `T[]` slot** must carry the
+/// `[capacity|length]` header that slot's teardown / bounds-check assume, and
+/// takes one of two shapes:
 ///
-/// A headerless inline `Static` array would double-free / read a bogus length
-/// under either teardown, so it is used only for a **non-dynamic** slot (a
-/// fixed `T[N]`), which carries no such header.
+/// - the anonymous heap `HeapArrayInit` typed `Array { Dynamic }`, freed off
+///   its header at scope exit. Admissible only when the element needs no
+///   per-slot cleanup (a scalar or a trait object) **and** no element can leave
+///   the frame before it yields its value — this node allocates before it
+///   evaluates any element and is bound to a local only once all of them have
+///   produced their values, so an exit taken from inside one leaves the buffer
+///   anonymous and unreleasable;
+/// - the named buffer of
+///   [`super::array_buf_binding::desugar_into_dynamic_slot`], which binds it
+///   first. The only shape an owning element can take, and it serves a raising
+///   element for free.
+///
+/// Both conditions are read off the element, never off the literal's size, so
+/// the all-constant case keeps `HeapArrayInit` and the block copy it folds to.
 fn finish_array(
     ctx: &mut LowerCtx,
     hir_elems: Vec<HirExpr>,
@@ -141,7 +148,12 @@ fn finish_array(
     dynamic: bool,
     span: Span,
 ) -> HirExpr {
-    if dynamic && is_heapable_elem(ctx, &elem_ty) {
+    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
+        let anonymous_ok =
+            is_heapable_elem(ctx, &elem_ty) && !hir_elems.iter().any(unwind::subtree_unwinds);
+        if !anonymous_ok {
+            return array_buf_binding::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
+        }
         let ty = HirType::Array {
             elem: Box::new(elem_ty),
             size: ArraySize::Dynamic,
@@ -155,14 +167,8 @@ fn finish_array(
             },
         );
     }
-    // An owning-element literal (non-heapable: not a scalar, not a trait
-    // object) into a dynamic slot desugars to `malloc<T>(N)` + per-slot
-    // stores so its header matches the slot's free. An empty `[]`
-    // (`Unit` elem) or an already-errored element keeps the inert
-    // `Static` form below — there is nothing to own.
-    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
-        return owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
-    }
+    // An empty `[]` (`Unit` elem) or an already-errored element keeps the inert
+    // `Static` form below — there is nothing to own and nothing to raise.
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),

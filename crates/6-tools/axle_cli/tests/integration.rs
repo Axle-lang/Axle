@@ -300,5 +300,8 @@ mod coro_frame_drop_hir;
 #[path = "integration/handle_release_hir.rs"]
 mod handle_release_hir;
 
+#[path = "integration/literal_buffer_unwind.rs"]
+mod literal_buffer_unwind;
+
 #[path = "integration/harness_is_wired.rs"]
 mod harness_is_wired;

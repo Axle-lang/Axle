@@ -44,6 +44,15 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `T[]` literal whose member raises no longer leaks its buffer.** A literal
+  bound to a `T[]` slot allocates its buffer before it evaluates its members,
+  and the local that owned it was written last — so a member that threw left an
+  allocation nothing in the frame named, once per literal reached. In a loop
+  that runs once per input, that is the heap. The buffer is now bound before
+  the members are evaluated, which is what lets the unwinding path release it;
+  a literal no member can abandon compiles exactly as it did before, down to
+  the single block copy an all-constant one folds to.
+
 - **An allocation count that describes no buffer is now a source error, not an
   internal one.** `malloc<i32>(-1)` and `malloc<i32>(SIDE * SIDE)` — with `SIDE`
   an `i16` constant whose product wraps to `-5888` — reached codegen and came
