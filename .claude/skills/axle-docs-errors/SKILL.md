@@ -1,0 +1,31 @@
+---
+name: axle-docs-errors
+description: "The Axle diagnostic system — the five non-negotiable message rules, the ariadne wire format, `ErrorCode::stable_id`, and the full E0xxx catalogue (types, members, ownership, bounds, concurrency, closures, arrays, SIMD, internal/codegen, unimplemented). Load when minting, wording or looking up a diagnostic, when writing a `compile_fail` sample, or when deciding which code a new rejection deserves."
+---
+
+# Axle — errors and diagnostic codes
+
+Codes are a **closed namespace**: `E0xxx` is checked by `axle_doccheck` and by a
+`compile_fail` sample whenever one exists. A new code is allocated in the
+catalogue, never invented at a site.
+
+## Read first
+
+- @.claude/docs/errors/README.md — the five non-negotiable rules (no jargon, always a hint, always the source, one message = one problem, human language), the ariadne rendering, and where each phase's factories live.
+- @.claude/docs/errors/catalogue.md — every code with its condition, whether it is live, and where it is minted. The `error/code.rs` enum is authoritative; this page is the readable form.
+
+## Codes by subject
+
+- @.claude/docs/errors/codes/types-and-members.md — type and shape mismatches, trait conformance, cross-crate visibility, import paths, class construction/member access, the inheritance graph, enum factories, top-level constants.
+- @.claude/docs/errors/codes/ownership-and-bounds.md — ownership declaration prefixes, index bounds, the consumption flow lattice, `own` / `Shared<T>` transitions, iteration protocol, aliasing.
+- @.claude/docs/errors/codes/concurrency.md — what may be spawned, which verb consumes which handle, handle portability, and the structural gates on an `async fn` body.
+- @.claude/docs/errors/codes/closures-and-arrays.md — lambda capture restrictions, array spread/concat element-ownership rules, the `await all` join surface.
+- @.claude/docs/errors/codes/simd.md — vector builtin dispatch errors and the `@vectorize` width gate.
+- @.claude/docs/errors/codes/internal-and-codegen.md — diagnostics that report a compiler bug rather than a user error, and the `CodegenError` surface.
+- @.claude/docs/errors/codes/unimplemented.md — surface the parser accepts and sema rejects (E0700–E0708), naming the reserved shape and the blocking gap.
+
+## Related
+
+- @.claude/docs/sema/checks/unsupported-features.md — the check that keeps unlowerable HIR shapes out of codegen with a real span.
+- @.claude/docs/language/unimplemented.md — the user-facing view of the same rejections.
+- @.claude/docs/lsp/lints.md — the diagnostics the *editor* adds, which sema itself never emits.

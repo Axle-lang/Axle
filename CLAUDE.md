@@ -143,6 +143,13 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
                    concurrency, errors, runtime, stdlib, lsp, fmt, simd, gpu)
                    + language.md + north-star.md. The design SSOT.
 .claude/rules/     CONVENTIONS.md — the coding constitution.
+.claude/skills/    Routers into `.claude/docs/`, carrying no design content:
+                   they name the pages that answer a question and say what
+                   each holds. Two families, by name prefix — `axle-docs-*`
+                   one per area of the tree, `axle-guide-*` one per task
+                   (feature, optimize, memory, code, clean-code, layers,
+                   build). Discovery is one level deep, so the grouping lives
+                   in the name. The docs stay the SSOT: nothing to sync.
 .claude/agents/    8 specialized agents (routing in §8).
 .claude/roadmap/   The ledger, by theme (bugs / features / perf / refactor /
                    tooling / docs / reference) + optimisations.md +
@@ -159,6 +166,12 @@ Entry points by area:
 - **Memory**: `tiers/overview.md` before any allocation question;
   `runtime/destructors.md` before any teardown question.
 - **Sema**: `analyses/lowering-stamps.md` for what is already stamped.
+
+The skills index the whole tree. `axle-docs-<area>` names every page of an area
+and what it covers — load it rather than listing the folder. `axle-guide-<task>`
+routes a *job* (adding a feature, going faster, debugging a free, writing the
+code, respecting the layers, building) to the doctrine pages, the right area
+routers and the ledger. Both reach the right page in one hop.
 
 Rules of reading:
 1. Read the whole folder when the question spans it. Pages are short and
