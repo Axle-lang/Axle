@@ -54,7 +54,7 @@ pub mod sets;
 mod spec;
 
 pub use forward::{arriving_at, solve_forward, ForwardPlan};
-pub use sets::{grow_worklist, propagate_bounded};
+pub use sets::{grow_worklist, propagate_bounded, propagate_joined};
 pub use spec::{FixpointSpec, Solved};
 
 // `tests` reaches these through `use super::*`, and the solve they exercise is
