@@ -129,16 +129,23 @@ test and the reinterpret work with no special case.
 - No smart-cast on fields (a narrowed field requires an intermediate local).
 - The proof is dropped on any reassignment, not refined by it.
 - A `dyn Trait[]` (or any array) literal **targeting a dynamic `T[]` slot** is
-  materialised on the heap — a `[ capacity | length ]`-headered buffer
-  (`HeapArrayInit`, lowered via `mem::malloc_array`), typed `Array { Dynamic }`
-  — so it flows into a `T[]` parameter / return / field and is bounds-checked
-  and freed off its header. This is gated to **scalar and trait-object**
-  element types (no per-slot cleanup): the buffer frees once with no
-  double-free of the elements (a trait box is conservatively leaked; scalars
-  copy). An owning element type (a class with a destructor, `Shared<U>`, an
-  owned `string`) still needs a per-element teardown the heap-literal free does
-  not emit, so it keeps the headerless inline `Static` form and cannot cross a
-  call.
+  materialised on the heap — a `[ capacity | length ]`-headered buffer typed
+  `Array { Dynamic }` — so it flows into a `T[]` parameter / return / field and
+  is bounds-checked and freed off its header. Two shapes produce that buffer:
+  - `HeapArrayInit`, lowered via `mem::malloc_array`, when the element is
+    **scalar or a trait object** *and* no element's subtree can unwind. The
+    buffer frees once with no per-slot cleanup — no double-free of the elements
+    (a trait box is conservatively leaked; scalars copy) — and an all-constant
+    literal folds to a single block copy.
+  - the named-buffer block of
+    [`transforms/array-spread-concat/lowering.md`](../transforms/array-spread-concat/lowering.md),
+    otherwise: an owning element type (a class with a destructor, `Shared<U>`,
+    an owned `string`) needs a per-element teardown the heap-literal free does
+    not emit, and an element whose subtree can unwind would abandon the buffer
+    before the binding that owns it exists. The literal lowers to
+    `malloc<T>(N)` bound to a local, which is what puts the buffer in the
+    cleanup ledger's hands — so it crosses a call and is torn down slot by slot
+    exactly like one the author wrote.
 
 ## See also
 
