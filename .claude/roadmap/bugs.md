@@ -31,6 +31,57 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ---
 
+### 110. Un compte d'allocation négatif constant sort en erreur interne 🟡
+
+```axle
+fn main() : i32 {
+    let a : i16[] = malloc<i16>(-5);   // ni diagnostic, ni garde
+    return 0;
+}
+```
+
+```
+error[CODEGEN]: Internal codegen error: malloc_array: constant header + count * sizeof(elem) byte size overflows u64
+```
+
+`array_total_bytes` (`crates/3-codegen/axle_codegen/src/hir_codegen/mem/array_size.rs`)
+multiplie le compte par la taille d'élément dans `u64`, en supposant que le
+compte constant qui l'atteint est positif. L'hypothèse est écrite juste
+au-dessus : « a *constant* count reaching here is sema-proven non-negative (a
+negative literal carries the runtime guard, which aborts ahead of this) ». La
+seconde moitié est fausse. Un littéral négatif passe le pliage constant, le
+`as i64` du site d'appel le laisse négatif, et `zero_extended()` en fait
+`18446744073709545728` — le `checked_mul` puis le `checked_add` débordent, et
+`internal_err` remonte une erreur interne là où l'utilisateur attend un
+diagnostic avec un `Span`.
+
+Ce n'est pas qu'une question de message. Rien, sur ce chemin, n'estampille le
+compte : ni sema (aucun fait « ce compte est positif »), ni codegen (qui ne
+garde que le cas `None`, c'est-à-dire le compte dynamique). Le compte constant
+négatif est donc invérifié de bout en bout — et la formule qui décide de la
+taille du bloc est la seule barrière, par accident.
+
+Reproduit sans classe ni champ, donc orthogonal au pliage `field_len`. Forme
+non littérale également : `(A * B) as i64` avec `A`, `B` des `const i16` dont
+le produit dépasse `i16` — le pliage constant replie l'`i16` avec sa propre
+largeur, rend `-5888`, et le même `checked_add` déborde.
+
+**Pour le fermer** : que le compte porte un fait. Deux moitiés, dans l'ordre du
+pipeline — sema stampe sur le nœud d'allocation la plage du compte
+(`Interval` sur `count`), et le refus tombe sur la plage : un compte dont la
+borne haute est négative est une erreur sema avec un `Span`, pas une erreur
+interne. Le cas « inconnu » (compte dynamique) garde la garde runtime qui
+existe déjà. Si le fait n'est pas stampable, l'autre bout est un
+`internal_err` qui *dit* ce qu'il a reçu — au minimum, cesser d'affirmer dans
+le commentaire une garde que le code n'émet pas.
+
+Garde : un `compile_fail` sur `malloc<i16>(-5)` ne suffit pas — l'erreur interne
+fait aussi échouer la compilation. Il faut un test qui lit le *diagnostic*
+(catégorie, code, présence d'un `Span`), sur les deux formes : le littéral
+négatif et le produit de `const` replié en négatif.
+
+---
+
 ### 109. Un transfert que rien ne relit libère deux fois 🟡
 
 ```axle
