@@ -75,6 +75,59 @@ suivi d'une réaffectation du champ, accepté.
 
 ---
 
+### 111. Un littéral `T[]` dont un élément jette laisse son tampon 🟡
+
+```axle
+exception Boom { constructor(message : string) { super(message); } }
+
+fn boom() : i32 ! Boom { throw Boom("x"); }
+
+fn main() : i32 {
+    let r : i32 = 0;
+    let i : i32 = 0;
+    while (i < 20000000) {
+        try {
+            let xs : i32[] = [1, boom(), 3];
+            r = xs[0];
+        } catch e : Boom { r = 7; }
+        i = i + 1;
+    }
+    return r;
+}
+```
+
+`heap_array_init` alloue le tampon à en-tête **avant** d'évaluer les éléments :
+`%malloc.arr` existe dès la première évaluation, et le store qui donne un nom au
+tampon (`store ptr %xs`) vient après le remplissage. La libération que sema pose
+est un `DropArray` de portée qui recharge `xs` — or sur le bord de déroulement
+`xs` ne tient rien. Le tampon n'a donc aucun propriétaire et rien ne le libère.
+
+Rien ne le signale non plus : les blocs `arr.free.*` ne sont atteignables que
+depuis la branche nominale (`idx.bounds.ok`). Le `post_call.unwind` du `@boom()`
+part directement au dispatch du `try`.
+
+Mesuré : 20 000 000 tours, RSS de pointe **900 Mo**. Le même tour avec l'appel
+qui jette **hors** du littéral reste à **4,2 Mo** — l'écart est le tampon. Ce
+n'est pas une régression du pliage en bloc copie : la version d'avant le pliage
+mesure **925 Mo**, le bord de déroulement n'a jamais rien libéré.
+
+**Pour le fermer** : sema doit stampér que le tampon est vivant de l'allocation
+du littéral jusqu'au store dans le local, et `drop_insertion` poser la
+libération sur ce bord — le travail que le bord de post-appel du constructeur
+(`new C(…)`) fait déjà, et dont le littéral n'a pas l'équivalent. Une variante
+moins coûteuse en conception : assigner le local **à l'allocation**, remplir
+ensuite, ce qui fait tomber le cas dans la machinerie existante — à trancher,
+puisque le tampon devient alors visible d'un élément qui jette (les éléments ne
+peuvent pas l'observer, donc l'ordre d'évaluation n'est pas en jeu).
+
+Garde : le programme ci-dessus, avec `// EXPECTED_EXIT: 7` **et**
+`// ALLOC_BALANCED` — le marqueur compte `allocs == frees`, et un seul tour qui
+jette suffit à déséquilibrer, donc le sample est rouge aujourd'hui et vert une
+fois le bord libéré. Le compteur voit ce `malloc`, qui est émis en clair dans le
+module de `main`.
+
+---
+
 ### 108. Un handle dont l'index sort en `i64` garde sa place de registre 🟢
 
 ```axle
