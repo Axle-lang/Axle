@@ -31,64 +31,47 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ---
 
-### 106. Un tampon cédé à un objet est relu après, sans un mot 🟠
+### 109. Un transfert que rien ne relit libère deux fois 🟡
 
 ```axle
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) { self.buf = malloc<i8>(n); }
+}
+
 class Wrapper {
     pub(file) w : i8[];
+
     constructor(b : i8[]) { self.w = b; }
 }
 
 fn main() : i32 {
-    let mine : i8[] = malloc<i8>(32);
-    mine[0] = 7;
-    {
-        let w : Wrapper = new Wrapper(mine);
-        if (w.w[0] != 7) { return 1; }
-    }
-    let other : i8[] = malloc<i8>(32);   // recycle le bloc de `mine`
-    other[0] = 9;
-    if (mine[0] != 7) { return 2; }      // rend 2
-    return 0;
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);   // `h.buf` part chez `w`
+    return 0;                                // les deux teardowns libèrent le bloc
 }
 ```
 
-Aucun `unsafe`, aucun diagnostic, mauvaise réponse. Au HIR : `stack_dtor(w)`
-libère le tampon de `mine` à la fin du bloc, et `main` le relit après. Une
-seule libération, donc aucun double free pour faire du bruit — le programme
-rend 0 tant que l'allocateur ne recycle pas le bloc.
+Le transfert est celui que le treillis refuse déjà — `h.buf` cédé, puis relu —
+mais ici rien ne le relit : la marche d'ownership charge `h` et aucun diagnostic
+ne part, parce que le diagnostic vit sur la **lecture** qui suit. La faute, elle,
+est au teardown : `h` libère encore un bloc que `w` possède.
 
-**Ce n'est pas un champ mal classé.** L'entrée disait que
-`synth_dtor::field_cleanup` affirme à tort `SlotOwnership::Owned` parce que
-« un emprunt est E0513 ». La prémisse est bien fausse — E0513 refuse de
-**rendre** un paramètre emprunté, pas d'en stocker un, et son garde
-`borrow_escape::is_escapable_ref` exclut `Array` explicitement — mais la
-conclusion ne suit pas : `OwnershipFacts::store_away` dérive déjà du corps
-qu'un paramètre garé dans un champ **est retenu**, et `retains_arg` /
-`ctor_retains_arg` le lisent avant la convention. Le transfert est voulu, et
-`memory/array_argument_parked_through_a_factory.axle` le garde. Démoter le
-champ casse quatre échantillons `ALLOC_BALANCED` (mesuré).
+**Pour le fermer** : la faute n'est pas la lecture, c'est le transfert, et elle se
+dit au site du store (ou de l'allocation dont le constructeur a été splicé) — un
+code neuf dans la famille E05xx, ou une face de E0501 qui nomme le lieu vidé
+plutôt que la lecture qui suit. C'est une décision de catalogue avant d'être une
+décision de code : E0502 / E0503 / E0507 sont réservés.
 
-**Ce qui manque est le use-after-move.** `mine` est cédé à `w`, puis relu. Le
-treillis d'ownership a l'état qu'il faut (`Consumed`, E0501) et ne le pose
-jamais ici : `apply_call_consume` ne consomme que sur `OwnershipKind::Owned` ou
-`ContainerMove::Consumes`, les quatre formes d'allocation ne consomment rien du
-tout, et un `obj.f = local` ne touche pas au treillis.
+**La même marche a une imprécision à l'autre bout** : le transfert est chargé au
+binding **racine**, pas au champ, donc un objet re-rempli champ par champ
+(`h.buf = malloc<i8>(8)` après le déplacement) reste chargé et une lecture
+légitime est refusée. Modéliser la vivacité du champ — `(binding, field)` dans
+l'état, effacé par l'écriture du champ — ferme les deux.
 
-**Pour le fermer**, et pourquoi c'est plus dur que ça en a l'air : brancher la
-consommation sur `store_away` ne marche pas. Cette table répond « ça survit à
-l'appel », pas « ça consomme », et un champ `Shared<T>` survit aussi sans être
-un transfert — essayé, 100+ faux positifs E0501 sur le corpus (`new shared
-Node(1, ctr)`). C'est la distinction de [§103](#103-le-receveur-dune-méthode-est-retenu-faute-dun-fait-dindépendance-) une
-couche plus bas. Il faut un résumé qui dise *comment* le callee garde
-l'argument — possession exclusive contre co-propriété — soit le même résumé
-interprocédural que [`refactor.md`](refactor.md) nomme pour la face
-« éléments ».
-
-Garde : les deux programmes ci-dessus en `compile_fail`, E0501 — la forme
-directe et la composée. Le premier est déjà refusé dès que les allocations
-consomment ; la seconde passe l'argument par `h.buf`, une lecture de champ, et
-demande la même preuve une indirection plus loin.
+Garde : le programme ci-dessus, refusé ; et en `compile_pass`, le même transfert
+suivi d'une réaffectation du champ, accepté.
 
 ---
 
@@ -151,25 +134,33 @@ fn escapes() : i32 ! Bang {
 tout : le `finally` s'exécute en sortant et peut relire ce qui est sous le
 plancher.
 
-**C'est volontaire, et c'est trop large.** Les libérations d'un `throw` écrit
-sont des statements posés avant lui, donc avant le `finally` — les relâcher
-donnerait au `finally` de la mémoire libérée. Mais codegen rejoue la liste
-stampée d'un **site d'appel** *après* `emit_finallies_above_depth` : sur cette
-arête-là, un `finally` n'est pas une raison de garder le plancher.
+**C'est requis, et cette entrée disait le contraire.** Elle proposait de séparer
+le verdict par arête : un `finally` ne vaudrait `Caught::Anything` que pour le
+`throw`, la liste rejouée d'un **site d'appel** passant « après
+`emit_finallies_above_depth` ». C'est faux, et c'est mesuré. La liste rejouée
+d'un site d'appel part sur l'arête qui **entre** dans la chaîne de dispatch, et
+le `finally` du `try` qu'on quitte s'exécute dans le bloc de rethrow où cette
+chaîne se termine — donc après elle. Seuls les `finally` des constructions
+*à l'intérieur* de la portée visée sont émis plus tôt, par le routage lui-même.
+Verdict relâché pour l'arête d'appel, le tampon du repro est libéré sous le
+`finally`, qui relit des pages démappées — violation d'accès, mesuré, sur un
+tampon de tier mmap.
 
-**Pour le fermer** : séparer le verdict par arête. `TryFrame::receives` répond
-aujourd'hui une fois pour les deux ; il lui faut savoir si l'appelant est
-`emit_throw_exit_decs` (les statements, avant le `finally`) ou
-`active_unwind_decs` (la liste rejouée, après). Un `finally` ne vaut
-`Caught::Anything` que pour le premier.
+**Pour le fermer** : une libération qui court *après* le `finally`, sur le
+chemin où l'exception quitte la fonction. Le bloc de rethrow est partagé par
+tous les sites du corps du `try`, donc il ne peut pas porter une liste par site :
+la libération doit être atteignable site par site, ce qui demande une autre
+forme d'arête de déroulement que celle que codegen émet aujourd'hui — une
+continuation par site, ou un modèle de landing pad.
 
 Garde : `unwind_floor_reach::test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts`
-épingle le `0` et dit à quelle condition il doit devenir `1` — pour l'arête,
-pas pour le `throw`, sinon le `finally` relit un tampon libéré.
+épingle le `0` avec un tampon **mmap** : un plancher qui bouge fait faulter le
+`finally` au lieu de relire silencieusement de la mémoire libérée. Rouge mesuré
+sous la correction que cette entrée proposait.
 
 ---
 
-### 103. Le receveur d'une méthode est retenu, faute d'un fait d'indépendance 🟡
+### 103. Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre 🟡
 
 ```axle
 class Holder {
@@ -189,14 +180,20 @@ fn main() : i32 {
 }
 ```
 
-Une sortie ne libère jamais le receveur d'un appel de méthode : elle retient
-`h`, et la rétention est une fuite (~80 octets par appel ; mesuré en écrivant
-un md5, où `return hasher.finish()` perdait le bloc du hasher à chaque appel).
+Une sortie retient l'opérande d'un appel sauf quand une propriété du **résultat**
+prouve qu'il n'atteint le stockage d'aucun d'eux : un scalaire, un `Unit`, ou une
+`string` qu'un producteur prouvé (`OwnedStringProducers`) vient d'allouer. Tout le
+reste les retient — `i8[]`, un objet possédé, un `Shared<U>`, un `T | null`, un
+pointeur brut, une `string` non prouvée — et un receveur est un opérande comme un
+autre : `h` est retenu, et la rétention est une fuite (~80 octets par appel ;
+mesuré en écrivant un md5, où `return hasher.finish()` perdait le bloc du hasher à
+chaque appel).
 
-**Pourquoi la preuve de fraîcheur ne suffit pas.** Elle a été essayée et
-retirée. `ReturnedStorage` répond « le résultat *est*-il le stockage de cet
-opérande » ; elle ne répond pas « le résultat survit-il à la libération de cet
-opérande ». Le receveur est précisément l'endroit où les deux divergent :
+**Pourquoi les deux verdicts de l'appelé ne suffisent pas.** La preuve de
+fraîcheur a été essayée et retirée : `ReturnedStorage` répond « le résultat
+*est*-il le stockage de cet opérande » ; elle ne répond pas « le résultat
+survit-il à la libération de cet opérande ». Le receveur est précisément
+l'endroit où les deux divergent :
 
 ```axle
 let inp : SocketInputStream = sock.getInputStream();
@@ -208,15 +205,22 @@ n'est pas `sock`. Élaguer `sock` sur ce motif ferme la socket à la sortie, et
 le `Wire` lit un descripteur fermé : `IOException` dans un programme qui n'en
 avait pas (`net/http_loopback_pipelined_two_messages.axle`, intermittent).
 
-**Pour le fermer.** Il faut un fait d'**indépendance** — « le résultat ne
-dépend d'aucun état de cet opérande » — que rien ne calcule aujourd'hui. Un
-`rawHandle()` le viole sans rien aliaser. Les deux pistes : le déduire (un
-constructeur dont aucun argument ne vient du receveur), ou le déclarer sur la
-signature. À trancher dans
+Et la convention d'argument — « un paramètre emprunté ne peut pas être le
+retour », puisque E0513 le refuse — dit qui possède la valeur passée, jamais où
+vivent les octets qui reviennent : `fn firstOf(l : ArrayList<string>) : string
+{ return l.get(0) ?? ""; }` rend un élément que `l` détient encore. La sortie le
+retient donc désormais : fuite, là où l'élaguer libérait la charge utile sous le
+lecteur.
+
+**Pour le fermer.** Il faut un fait de **dépendance** — ce dont le résultat est
+fait — que rien ne calcule aujourd'hui. Un `rawHandle()` le viole sans rien
+aliaser. Les deux pistes : le déduire (un constructeur dont aucun argument ne
+vient du receveur), ou le déclarer sur la signature. À trancher dans
 `.claude/docs/memory/ownership/escape-analysis.md`.
 
-Garde : un `compile_pass` marqué `ALLOC_BALANCED` sur le repro ci-dessus,
-rouge aujourd'hui.
+Gardes : `tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
+épingle la moitié que la sortie doit tenir (le conteneur reste vivant), et un
+`compile_pass` marqué `ALLOC_BALANCED` sur le repro ci-dessus reste rouge.
 
 ---
 

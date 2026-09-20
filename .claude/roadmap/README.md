@@ -161,10 +161,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§94` | Un symbole étranger lié deux fois, des deux côtés d'une frontière | [`tooling.md`](tooling.md) |
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
 | `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
-| `§103` | Le receveur d'une méthode est retenu, faute d'un fait d'indépendance | [`bugs.md`](bugs.md) |
-| `§106` | Un tampon cédé à un objet est relu après, sans un mot | [`bugs.md`](bugs.md) |
+| `§103` | Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre | [`bugs.md`](bugs.md) |
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
+| `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 
