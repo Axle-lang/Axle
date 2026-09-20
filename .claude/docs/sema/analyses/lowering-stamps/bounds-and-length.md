@@ -167,13 +167,28 @@ disqualifier.
 | Premise | How it is held | What breaks it |
 |---|---|---|
 | every write is seen | a walk of `program.functions` **and** `program.lambdas` (an expression names a lambda body only by its id) — over the program the scan is given, which is the whole program for a user build and **one module** for a stdlib build; under a stdlib build only a `Private` field is keyed, since a `pub` one can be written from a module the scan never sees | a stdlib class with a `pub` array field — excluded by `candidates`, not scanned |
-| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `malloc<T>(N)` / `T[N](v)` / a heap array literal, folding a `const` global and a value-preserving cast | an `op=`, an `++`, a struct literal, or any future `HirLValue` variant — all of which reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time |
+| every write's count is the same constant | only a plain `self.f = <allocation>` is read for a count, from `malloc<T>(N)` / `T[N](v)` / a heap array literal, folding a `const` global, a value-preserving cast, and a computed node whose value the interval domain resolves to a point | an `op=`, an `++`, a struct literal, or any future `HirLValue` variant — all of which reach the scan's `visit_lvalue` and disqualify; `&self.f`, which opens a store channel the scan cannot follow; two writes that disagree; a count that is not compile-time |
 | the field key names one field | `HirFieldExpr::origin` is the receiver's *static* type, so a class with a base, a class that is anyone's base, a generic template or instantiation, a stdlib-synthesised class, and a class **owning a native function** are all excluded outright | — |
 
 The native exclusion is keyed on the property — a function whose `kind.class()`
 is this class and whose body is not in the HIR — rather than on the class's
 `methods` list, which is one spelling of where such a function is registered.
 A constructor, a destructor and a method all answer the same `kind.class()`.
+
+**A count is a value, not only a name.** Real capacities are products —
+`malloc<i32>(BLOCK_VALUES * BATCH_LANES)`, `malloc<i32>(2 * TABLE_SPAN)` — so
+reading only a literal and a named constant would leave every table in a corpus
+stamped `Header`. `count.rs` therefore folds `+`, `-`, `*`, `/`, `%` and the bit
+operators through [`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
+the same operator-to-interval table every other range consumer already reads, and
+accepts the result only when the interval is a single point. The alternative —
+evaluating the arithmetic here — would re-open the question of what `*` does at
+the type's edge, and get it wrong in the direction that un-guards: `+ - * <<`
+wrap, and `INT_MIN / -1` overflows. A count that the transfer answers as a
+*range* is refused for the same reason a narrowing cast is: the allocation is the
+runtime value, and a merely-bounded count names a buffer the allocation never
+had. Lowering strength-reduces `2 * N` to `N << 1`, so the shift arm is not an
+extra: without it the symbol-table shape does not fold at all.
 
 **Direction of conservatism.** A missed write leaves a *stale, larger* count and
 un-guards an overrun. That is why an unrecognised shape has to disqualify rather
