@@ -1,0 +1,40 @@
+// EXPECT_ERROR: E0501
+// The same transfer, on the shape where the constructor is **called** rather
+// than spliced into the caller. `Wrapper` derives from a base, which keeps it
+// out of the inline-at-site transform, so `new Wrapper(mine)` lowers to a real
+// constructor call and the store that parks the buffer lives in another
+// function: the allocation node's argument list is the only place the caller's
+// side of the transfer is still visible.
+//
+// The verdict is the constructor's parameter summary — what its body does with
+// the argument — read at the allocation. A `Shared<T>` parked the same way
+// co-owns and a value-type field is copied, so neither takes the caller's
+// binding and neither is refused.
+class Base {
+    pub(derived) tag : i64,
+
+    constructor() {
+        self.tag = 0;
+    }
+}
+
+class Wrapper : Base {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        super();
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let mine : i8[] = malloc<i8>(32);
+    mine[0] = 7;
+    {
+        let w : Wrapper = new Wrapper(mine);
+        if (w.w[0] != 7) {
+            return 1;
+        }
+    }
+    return mine[0] as i32;
+}

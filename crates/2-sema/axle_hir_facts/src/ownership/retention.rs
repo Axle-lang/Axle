@@ -17,15 +17,18 @@
 //! adds a conservative "any method may retain" rule at its own site), so the
 //! shared part is the tables + resolution, not one merged verdict.
 //!
-//! The E0501 move-into-slot check (`hir_checks::ownership::flow`) reads the
-//! same `container_move` stamp directly off `HirParameter` for its own
-//! Constructor-aware resolution; the [`Self::moves_into_container`] predicate
-//! here is the escape reader of that stamp (resolved through this type's
-//! shared call-target resolution).
+//! The move check (`hir_checks::ownership::flow`) reads
+//! [`Self::consumes_arg`] / [`Self::ctor_consumes_arg`], so the declaration
+//! and the body are consulted once, here, rather than re-derived per check.
+//! The [`Self::moves_into_container`] predicate stays the escape reader of the
+//! `container_move` stamp.
 
 use axle_common::OwnershipKind;
-use axle_hir::{ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirTypeDef};
+use axle_hir::{
+    ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
+};
 
+use crate::ownership::param::keep::{Keep, StoredTypes};
 use crate::ownership::param::store_away;
 
 /// Per-callee argument-ownership facts, indexed by the small integer ids
@@ -50,13 +53,13 @@ pub struct OwnershipFacts {
     /// `HeapAlloc` passed there heap-resident. Stamped by the reclaim
     /// rewrite (`hir_builder::stdlib_class::instantiate::element_ownership`).
     container_move: Vec<Vec<ContainerMove>>,
-    /// `FunctionId.0` → param index → the callee writes this parameter into
-    /// a location that outlives the call (a field, an array element, a slot
-    /// reached through a pointer). Derived from the body by
+    /// `FunctionId.0` → param index → the rung the callee keeps this parameter
+    /// at once it outlives the call (a field, an array element, a slot reached
+    /// through a pointer). Derived from the body by
     /// [`super::param::store_away`], because the declared convention does not
     /// answer it: a `borrowed` parameter stored into a field is retained in
     /// fact while declaring that it is not.
-    store_away: Vec<Vec<bool>>,
+    store_away: Vec<Vec<Keep>>,
     /// The constructor projection of [`Self::store_away`]: `TypeId.0` →
     /// value-param index, with the implicit `self` receiver peeled so it lines
     /// up with [`Self::ctor_ownership`] and with a `new Class(..)` node's
@@ -64,7 +67,14 @@ pub struct OwnershipFacts {
     /// often of all, so leaving the ctor path on the declared convention alone
     /// would answer "not retained" for the commonest shape the body-derived
     /// table exists to catch.
-    ctor_store_away: Vec<Vec<bool>>,
+    ctor_store_away: Vec<Vec<Keep>>,
+    /// `TypeId.0` → the id names a value type — a struct or an enum, copied
+    /// into the slot it is stored in. The definition half of
+    /// [`Keep::of_stored_type`], captured at build time because a later pass
+    /// asks the rung of a *store site* long after the program is out of reach.
+    value_types: Vec<bool>,
+    /// …of those, the ones owning nothing, transitively.
+    inert_value_types: Vec<bool>,
 }
 
 impl OwnershipFacts {
@@ -86,6 +96,8 @@ impl OwnershipFacts {
             ctor_ownership: Vec::new(),
             is_async: Vec::new(),
             container_move: Vec::new(),
+            value_types: Vec::new(),
+            inert_value_types: Vec::new(),
         }
     }
 
@@ -108,7 +120,7 @@ impl OwnershipFacts {
             .collect();
         let store_away = store_away::build(program);
         let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
-        let mut ctor_store_away: Vec<Vec<bool>> = vec![Vec::new(); program.types.len()];
+        let mut ctor_store_away: Vec<Vec<Keep>> = vec![Vec::new(); program.types.len()];
         for (fid, f) in program.functions.iter().enumerate() {
             if let HirFunctionKind::Constructor { class, .. } = f.kind {
                 if let Some(slot) = ctor_ownership.get_mut(class.0 as usize) {
@@ -130,6 +142,16 @@ impl OwnershipFacts {
             .iter()
             .map(|f| f.params.iter().map(|p| p.container_move).collect())
             .collect();
+        let value_types = program
+            .types
+            .iter()
+            .map(|(id, _)| program.is_value_type(*id))
+            .collect();
+        let inert_value_types = program
+            .types
+            .iter()
+            .map(|(id, _)| program.is_inert_value_type(*id))
+            .collect();
         Self {
             param_ownership,
             method_fids,
@@ -138,6 +160,8 @@ impl OwnershipFacts {
             container_move,
             store_away,
             ctor_store_away,
+            value_types,
+            inert_value_types,
         }
     }
 
@@ -175,8 +199,7 @@ impl OwnershipFacts {
             .store_away
             .get(fid as usize)
             .and_then(|p| p.get(i))
-            .copied()
-            .unwrap_or(false)
+            .is_some_and(|keep| keep.retains())
         {
             return true;
         }
@@ -188,6 +211,53 @@ impl OwnershipFacts {
             Some(k) => k.retains_argument(),
             None => true,
         }
+    }
+
+    /// The rung the resolved callee keeps argument `i` at — the refinement
+    /// [`Self::retains_arg`] collapses to a bit.
+    ///
+    /// [`Keep::Nothing`] when the call leaves the caller's binding alone,
+    /// [`Keep::Retained`] when the callee keeps a hold without taking
+    /// possession, [`Keep::Sole`] when it takes the value. Only the last makes
+    /// the binding dead, which is the question a consumer of the boolean cannot
+    /// ask and the reason the ladder exists.
+    ///
+    /// The two sources are **joined**, and the order [`Self::retains_arg`]
+    /// reads them in is what makes that necessary rather than merely tidy: the
+    /// body can raise the rung above what the signature declares — a `borrowed`
+    /// parameter the body parks in a field still takes the value — and it must
+    /// never lower it, because a `own` parameter transfers whatever the body
+    /// then does with the value. Reading the body alone would let a store of a
+    /// copied scalar (`Keep::Nothing`) erase a declared `own`. The two agree by
+    /// construction — `keep_of(t, i).retains() == retains_arg(t, i)` for every
+    /// target and index — so the rung adds a distinction without moving a
+    /// single existing verdict.
+    pub fn keep_of(&self, target: &HirCallTarget, i: usize) -> Keep {
+        let Some(fid) = self.resolve(target) else {
+            return Keep::Retained;
+        };
+        let stored = self
+            .store_away
+            .get(fid as usize)
+            .and_then(|p| p.get(i))
+            .copied()
+            .unwrap_or_default();
+        let declared = match self
+            .param_ownership
+            .get(fid as usize)
+            .and_then(|p| p.get(i))
+        {
+            // `own` transfers the value: the callee may park it in a long-lived
+            // container, so the caller's binding does not survive the call.
+            Some(OwnershipKind::Owned) => Keep::Sole,
+            Some(_) => Keep::Nothing,
+            // No `HirParameter` list to read, so nothing is proven either way.
+            // `Retained` and not `Sole`: it keeps the value alive, which is
+            // what [`Self::retains_arg`] owes its callers, while consuming a
+            // binding on a claim nothing supports rejects valid programs.
+            None => Keep::Retained,
+        };
+        stored.join(declared)
     }
 
     /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee
@@ -223,6 +293,63 @@ impl OwnershipFacts {
         )
     }
 
+    /// `true` when argument `i` of the resolved callee **transfers** — the
+    /// caller's binding does not survive the call.
+    ///
+    /// The disjunction is over two independent stamps and cannot be collapsed
+    /// into either: [`Self::keep_of`] answers the body's verdict on a value the
+    /// callee parks, and [`Self::moves_into_container`] answers a move-in slot
+    /// the reclaim rewrite stamped on the parameter. A `Consumes` slot is a
+    /// transfer the body-derived table cannot see — the container holds the
+    /// value without the callee ever naming it in a store the scan reads — so
+    /// reading `keep_of` alone would narrow consumption and let a use-after-move
+    /// through.
+    pub fn consumes_arg(&self, target: &HirCallTarget, i: usize) -> bool {
+        self.keep_of(target, i) == Keep::Sole || self.moves_into_container(target, i)
+    }
+
+    /// `true` when the resolved callee **declared** argument `i` as `own`.
+    ///
+    /// A question [`Self::consumes_arg`] cannot answer, because the two come
+    /// apart: a body that parks a borrowed parameter in a field takes possession
+    /// of it exactly as an `own` parameter does — the caller's binding is dead
+    /// either way — but only a parameter that *asked* for ownership can be
+    /// refused a borrow. Where the body takes a value the signature said it
+    /// borrows, the callee is the one holding the contradiction, and blaming the
+    /// caller at the call site reports a fault the caller did not commit.
+    pub fn declares_own(&self, target: &HirCallTarget, i: usize) -> bool {
+        self.resolve(target).is_some_and(|fid| {
+            matches!(
+                self.param_ownership
+                    .get(fid as usize)
+                    .and_then(|p| p.get(i)),
+                Some(OwnershipKind::Owned)
+            )
+        })
+    }
+
+    /// The constructor projection of [`Self::declares_own`], for a `new
+    /// Class(..)` allocation, which carries no static call target.
+    pub fn ctor_declares_own(&self, class: u32, i: usize) -> bool {
+        matches!(
+            self.ctor_ownership
+                .get(class as usize)
+                .and_then(|params| params.get(i)),
+            Some(OwnershipKind::Owned)
+        )
+    }
+
+    /// The constructor projection of [`Self::consumes_arg`], for a `new
+    /// Class(..)` allocation, which carries no static call target.
+    ///
+    /// No `container_move` disjunct: that stamp is keyed by `FunctionId` and
+    /// has no constructor projection, so there is nothing to read — and the
+    /// allocation path consumed nothing before this predicate existed, so
+    /// omitting it widens consumption rather than narrowing it.
+    pub fn ctor_consumes_arg(&self, class: u32, i: usize) -> bool {
+        self.ctor_keep_of(class, i) == Keep::Sole
+    }
+
     /// `true` when the constructor of `class` keeps value argument `i` past
     /// return — its value parameter is `own`, or its body parks the parameter
     /// somewhere that outlives the call. A class with no recorded constructor,
@@ -239,28 +366,106 @@ impl OwnershipFacts {
     /// costs one allocation kept on the heap; answering `false` where it is
     /// costs a double free or a dangling read.
     pub fn ctor_retains_arg(&self, class: u32, i: usize) -> bool {
+        self.ctor_keep_of(class, i).retains()
+    }
+
+    /// The rung the constructor of `class` keeps value argument `i` at — the
+    /// refinement [`Self::ctor_retains_arg`] collapses to a bit, and the
+    /// mirror of [`Self::keep_of`] for an allocation, which carries no static
+    /// call target.
+    ///
+    /// A class with no recorded constructor, or an out-of-range index, reads
+    /// `Nothing`: the value is a `borrow` / inline aggregate child that may
+    /// share the container's lifetime, so no binding is taken.
+    ///
+    /// Joined rather than shadowed, for the reason given on [`Self::keep_of`].
+    pub fn ctor_keep_of(&self, class: u32, i: usize) -> Keep {
         let stored = self
             .ctor_store_away
             .get(class as usize)
             .and_then(|params| params.get(i))
             .copied()
-            .unwrap_or(false);
-        stored
-            || self
-                .ctor_ownership
-                .get(class as usize)
-                .and_then(|params| params.get(i))
-                .map(|k| k.retains_argument())
-                .unwrap_or(false)
+            .unwrap_or_default();
+        let declared = match self
+            .ctor_ownership
+            .get(class as usize)
+            .and_then(|params| params.get(i))
+        {
+            Some(OwnershipKind::Owned) => Keep::Sole,
+            _ => Keep::Nothing,
+        };
+        stored.join(declared)
+    }
+
+    /// `true` when a store of a value of type `ty` into a place that outlives
+    /// the binding **moves** it — the binding that held the value is dead once
+    /// the store lands, and reading it afterwards is a use-after-move.
+    ///
+    /// The rung is [`Keep::Sole`] and no other. A co-owning store keeps the
+    /// caller's reference, and a copied value type duplicates no resource, so
+    /// neither takes the binding — consuming on either is what a boolean
+    /// retention fact did, and it rejects every `Shared`-storing store there is.
+    ///
+    /// The rule itself is [`Keep::of_stored_type`], the same one [`store_away`]
+    /// applies to a callee's parameter. Asked of the *value's type* rather than
+    /// of the store site, because what a store does to a value is what the type
+    /// says it does: a site that re-derived it from its own shape would be a
+    /// second opinion on a question already answered.
+    pub fn store_consumes(&self, ty: &HirType) -> bool {
+        Keep::of_stored_type(ty, self) == Keep::Sole
+    }
+}
+
+/// The captured half of [`Keep::of_stored_type`] — the definitions of
+/// [`HirProgram`], read by `TypeId.0`.
+///
+/// An id the table does not reach reads as a value type owning something, which
+/// lands the rung on `Retained` and never on `Sole`. Only a table built from a
+/// program wider than its own type list can be missing an entry; the direction
+/// is chosen for the consumer that asks per store site, where a `Sole` invented
+/// for an unproven id rejects a valid program.
+impl StoredTypes for OwnershipFacts {
+    fn names_value_type(&self, id: TypeId) -> bool {
+        self.value_types.get(id.0 as usize).copied().unwrap_or(true)
+    }
+
+    fn names_inert_value_type(&self, id: TypeId) -> bool {
+        self.inert_value_types
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(false)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::HirTypeDef;
+    use axle_hir::{ArraySize, FunctionId, HirCallTarget, HirProgram, HirType, HirTypeDef, TypeId};
 
     use super::OwnershipFacts;
+    use crate::ownership::param::keep::Keep;
     use crate::test_support::analyze_code;
+
+    /// The call target of the function named `name`, which must exist. Ids are
+    /// minted in `program.functions` order, which is the order
+    /// [`OwnershipFacts`]'s tables are built in.
+    fn target_of(program: &HirProgram, name: &str) -> HirCallTarget {
+        let fid = program
+            .functions
+            .iter()
+            .position(|f| f.name == name)
+            .unwrap_or_else(|| panic!("the guard program declares no `{name}`"));
+        HirCallTarget::Function(FunctionId::new(fid as u32))
+    }
+
+    /// The class id of the class named `name`, which must exist.
+    fn class_of(program: &HirProgram, name: &str) -> u32 {
+        program
+            .types
+            .iter()
+            .find(|(_, def)| matches!(def, HirTypeDef::Class { name: n, .. } if n == name))
+            .map(|(id, _)| id.0)
+            .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
+    }
 
     /// A constructor that parks a *borrowed* value parameter in a field
     /// retains it, whatever the convention says. Reading only
@@ -283,12 +488,7 @@ fn main() : void {
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
-        let holder = hir
-            .types
-            .iter()
-            .find(|(_, def)| matches!(def, HirTypeDef::Class { name, .. } if name == "Holder"))
-            .map(|(id, _)| id.0)
-            .expect("the guard program declares `Holder`");
+        let holder = class_of(&hir, "Holder");
         assert!(
             facts.ctor_retains_arg(holder, 0),
             "`xs` is parked in `self.data`, so the constructor retains it"
@@ -312,12 +512,195 @@ fn main() : void {
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
         let facts = OwnershipFacts::build(&hir);
-        let counter = hir
+        let counter = class_of(&hir, "Counter");
+        assert!(!facts.ctor_retains_arg(counter, 0));
+    }
+
+    /// The distinction the boolean cannot make, on the two constructors that
+    /// differ only in what they park: a buffer parked in a field is **taken**,
+    /// a `Shared` parked in a field is only **co-owned**. Both read `true` from
+    /// `ctor_retains_arg`, and a consumer that consumes on that bit rejects the
+    /// second — every `Shared`-storing constructor there is.
+    #[test]
+    fn test_ctor_keep_of_distinguishes_a_taken_buffer_from_a_co_owned_shared() {
+        let src = "class Holder {
+    pub(file) data : i64[];
+
+    constructor(xs : i64[]) {
+        self.data = xs;
+    }
+}
+class Node {
+    pub(file) next : Shared<Node>;
+
+    constructor(n : Shared<Node>) {
+        self.next = n;
+    }
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+
+        assert_eq!(facts.ctor_keep_of(class_of(&hir, "Holder"), 0), Keep::Sole);
+        assert_eq!(
+            facts.ctor_keep_of(class_of(&hir, "Node"), 0),
+            Keep::Retained
+        );
+    }
+
+    /// A constructor the body settles nothing about reads its declared
+    /// convention: `own` takes the value, and a parameter the body only reads
+    /// takes nothing — which is what keeps an argument promotable.
+    #[test]
+    fn test_ctor_keep_of_falls_back_to_the_declared_convention() {
+        let src = "class Taker {
+    n : i64;
+
+    constructor(own start : i64) {
+        self.n = start;
+    }
+}
+class Counter {
+    n : i64;
+
+    constructor(start : i64) {
+        self.n = start + 1;
+    }
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+
+        assert_eq!(facts.ctor_keep_of(class_of(&hir, "Taker"), 0), Keep::Sole);
+        assert_eq!(
+            facts.ctor_keep_of(class_of(&hir, "Counter"), 0),
+            Keep::Nothing
+        );
+    }
+
+    /// The rung of a declared convention on a plain function, read off the
+    /// signature only where the body settled nothing.
+    #[test]
+    fn test_keep_of_reads_a_declared_own_as_sole_and_a_read_as_nothing() {
+        let src = "fn take(own xs : i64[]) : void {
+    let n : i64 = xs.length;
+}
+fn peek(xs : i64[]) : i64 {
+    return xs.length;
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let facts = OwnershipFacts::build(&hir);
+
+        assert_eq!(
+            facts.keep_of(&target_of(&hir, "take"), 0),
+            Keep::Sole,
+            "`own` transfers the value"
+        );
+        assert_eq!(
+            facts.keep_of(&target_of(&hir, "peek"), 0),
+            Keep::Nothing,
+            "a borrow the body only reads keeps nothing"
+        );
+    }
+
+    /// A target with no `HirParameter` list to read — a constructor reached
+    /// through its allocation node — keeps the value alive without taking it.
+    /// `Sole` here would consume a binding on a claim nothing supports.
+    #[test]
+    fn test_keep_of_reads_an_unresolved_target_as_retained() {
+        let hir = analyze_code("fn f(a : i64) : void {}\n").expect("compiles");
+        let facts = OwnershipFacts::build(&hir);
+        assert_eq!(
+            facts.keep_of(&HirCallTarget::Constructor(TypeId::new(1)), 0),
+            Keep::Retained
+        );
+    }
+
+    /// An index the table does not reach is the same case: nothing is proven,
+    /// so the answer is the retention that keeps the value alive rather than
+    /// the transfer that would consume it.
+    #[test]
+    fn test_keep_of_reads_a_row_the_table_does_not_reach_as_retained() {
+        let hir = analyze_code("fn f(a : i64) : void {}\n").expect("compiles");
+        let facts = OwnershipFacts::build(&hir);
+        let past_the_end = HirCallTarget::Function(FunctionId::new(u32::MAX));
+        assert_eq!(facts.keep_of(&past_the_end, 0), Keep::Retained);
+    }
+
+    /// The type id of the declaration named `name`, whatever kind it is — the
+    /// store question is asked of a `HirType::User`, which spells a class, a
+    /// struct and an enum alike.
+    fn type_of(program: &HirProgram, name: &str) -> TypeId {
+        program
             .types
             .iter()
-            .find(|(_, def)| matches!(def, HirTypeDef::Class { name, .. } if name == "Counter"))
-            .map(|(id, _)| id.0)
-            .expect("the guard program declares `Counter`");
-        assert!(!facts.ctor_retains_arg(counter, 0));
+            .find(|(_, def)| def.name() == name)
+            .map(|(id, _)| *id)
+            .unwrap_or_else(|| panic!("the guard program declares no `{name}`"))
+    }
+
+    /// A program with one of each kind a `User(id)` can name: an inert struct,
+    /// a struct owning a resource, and a class.
+    fn store_types() -> HirProgram {
+        analyze_code(
+            "struct Point { pub x : i32; pub y : i32; }
+struct Label { pub text : string; pub weight : i32; }
+class Box { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
+",
+        )
+        .expect("the guard program must compile")
+    }
+
+    /// A buffer and a class are stored as the thing itself, so a store into a
+    /// field takes the value and the binding that held it is dead.
+    #[test]
+    fn test_store_consumes_reads_a_buffer_and_a_class_as_a_move() {
+        let hir = store_types();
+        let facts = OwnershipFacts::build(&hir);
+        let buffer = HirType::Array {
+            elem: Box::new(HirType::I64),
+            size: ArraySize::Dynamic,
+        };
+        assert!(
+            facts.store_consumes(&buffer),
+            "a buffer is taken by the slot"
+        );
+        assert!(
+            facts.store_consumes(&HirType::User(type_of(&hir, "Box"))),
+            "a class binding is a pointer, and the slot takes it"
+        );
+    }
+
+    /// The two shapes a store leaves alone, and the reason the question is not
+    /// the retention bit: a `Shared` is co-owned, so the slot's reference is
+    /// one more of several, and a value type is **copied**, so the caller's
+    /// binding names an object the slot never touched. Consuming on either
+    /// rejects a program that is correct — every `Shared`-storing store, and
+    /// every call that takes a struct.
+    #[test]
+    fn test_store_consumes_reads_a_co_owned_value_and_a_value_type_as_no_move() {
+        let hir = store_types();
+        let facts = OwnershipFacts::build(&hir);
+        let shared = HirType::HeapShared(Box::new(HirType::User(type_of(&hir, "Box"))));
+        assert!(!facts.store_consumes(&shared), "a co-owned store incs");
+        assert!(
+            !facts.store_consumes(&HirType::User(type_of(&hir, "Point"))),
+            "a copy that owns nothing leaves the source untouched"
+        );
+        assert!(
+            !facts.store_consumes(&HirType::User(type_of(&hir, "Label"))),
+            "a copy that owns a resource is still a copy"
+        );
+    }
+
+    /// An id the captured table does not reach is not proven to name a class,
+    /// so the store does not consume on it. The direction is the one that
+    /// leaves a diagnostic unraised rather than the one that rejects a valid
+    /// program.
+    #[test]
+    fn test_store_consumes_reads_an_id_the_table_does_not_reach_as_no_move() {
+        let facts = OwnershipFacts::from_tables(Vec::new(), Vec::new());
+        assert!(!facts.store_consumes(&HirType::User(TypeId::new(7))));
     }
 }

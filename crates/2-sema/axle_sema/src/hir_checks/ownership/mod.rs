@@ -20,12 +20,16 @@ pub mod mutate;
 pub mod receiver_mut;
 
 use axle_hir::HirProgram;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::harness;
 use crate::error::SemanticError;
 
 /// Entry point — called by `build_with_ctx` after the HIR is built.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
+    // Built once for the whole program: the tables cover every callee, so a
+    // per-function build would re-derive them once per function checked.
+    let facts = OwnershipFacts::build(program);
     harness::for_each_user_function(program, errors, |f, errors| {
         // A carried generic-collection body is stdlib-authored Axle that was
         // already ownership-checked at the stdlib build (on the template); its
@@ -38,7 +42,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             return;
         }
         mutate::check_function(f, errors);
-        flow::check_function(program, f, errors);
+        flow::check_function(&facts, f, errors);
         borrow_escape::check_function(program, f, errors);
         receiver_mut::check_function(program, f, errors);
     });

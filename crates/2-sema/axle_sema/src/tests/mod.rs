@@ -138,6 +138,7 @@ mod relational_whole_program;
 mod relational_write_shape;
 mod same_frame_try_release;
 mod stdlib_factory_release;
+mod store_consume;
 mod strict_errors;
 mod super_call_self_attrs;
 mod workspace;

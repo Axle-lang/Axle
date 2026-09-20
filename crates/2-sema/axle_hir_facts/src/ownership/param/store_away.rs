@@ -29,8 +29,14 @@
 //! forwards a parameter into; those forwardings are edges over
 //! `(function, parameter)` pairs, flattened to node numbers by `ParamIndex` so
 //! the kernel driver never learns what a node stands for (R-09), and the fact
-//! is saturated along them by `dataflow::propagate`. The edge runs from the
-//! callee's parameter to the caller's, because inheritance flows that way.
+//! is saturated along them by `dataflow::propagate_joined`. The edge runs from
+//! the callee's parameter to the caller's, because inheritance flows that way.
+//!
+//! The label that saturation carries is a [`Keep`], not a bit. What a store
+//! does to the caller's binding depends on what it stores — an owned buffer is
+//! taken, a `Shared<T>` is only co-owned — and a consumer that consumes on the
+//! boolean rejects every `Shared`-storing constructor there is (see
+//! [`super::keep`]).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -39,7 +45,7 @@ use axle_hir::{
     FunctionId, HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind, LocalId, ParamId,
 };
 
-use axle_sema_kernel::dataflow::propagate;
+use axle_sema_kernel::dataflow::propagate_joined;
 
 use crate::call::edge::CallEdge;
 use crate::call::param_index::{param_flow_graph, ParamIndex};
@@ -48,9 +54,11 @@ use crate::call::resolve::{
 };
 use crate::place::alias;
 
-/// `FunctionId.0` → parameter index → "this parameter is written into a
-/// location that outlives the call".
-pub(crate) type StoreAwayTable = Vec<Vec<bool>>;
+use super::keep::Keep;
+
+/// `FunctionId.0` → parameter index → the rung of what the callee does with
+/// that parameter once it outlives the call.
+pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 
 /// Derive the table for the whole program.
 ///
@@ -65,15 +73,16 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     let index = ParamIndex::new(program);
     let Ok(mut edges) = param_flow_graph(&index) else {
         // The graph could not hold one node per parameter, so no edge is
-        // trustworthy. Every parameter is reported retained: the caller keeps
-        // every value alive, which leaks rather than double-frees.
+        // trustworthy. Every parameter reads `Retained`: the caller keeps every
+        // value alive, which leaks rather than double-frees — while `Sole` would
+        // consume a binding on a claim nothing supports.
         return program
             .functions
             .iter()
-            .map(|f| vec![true; f.params.len()])
+            .map(|f| vec![Keep::Retained; f.params.len()])
             .collect();
     };
-    let mut seeds: Vec<u32> = Vec::new();
+    let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
         let mut scan = Scan::new(f.params.len(), program, &ctors);
@@ -97,10 +106,10 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
                 break;
             }
         }
-        for (param, &stored) in scan.stored.iter().enumerate() {
-            if stored {
+        for (param, &keep) in scan.stored.iter().enumerate() {
+            if keep.retains() {
                 if let Some(n) = index.of(fid, param) {
-                    seeds.push(n as u32);
+                    seeds.push((n as u32, keep));
                 }
             }
         }
@@ -137,17 +146,24 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
     }
 
     // The kernel owns the propagation: seeds in, inheritance edges walked to
-    // saturation, each node enqueued once. What a node means, and which edge
-    // inherits the fact, stay here.
+    // saturation, each node joined into at most once per ascent of its label.
+    // What a node means, which edge inherits the fact, and what a rung says
+    // stay here.
     let successors = edges.succ();
-    let retained = propagate(seeds, |n| {
-        successors
-            .get(n as usize)
-            .map_or(&[][..], |d| d.as_slice())
-            .iter()
-            .map(|&t| t as u32)
-    });
-    index.explode(&retained)
+    let labels = propagate_joined(
+        index.len(),
+        Keep::Nothing,
+        seeds,
+        |n| {
+            successors
+                .get(n as usize)
+                .map_or(&[][..], |d| d.as_slice())
+                .iter()
+                .map(|&t| t as u32)
+        },
+        |held, incoming| held.join(*incoming),
+    );
+    index.explode_labels(&labels)
 }
 
 /// A frame slot a value can be parked in on its way to the store.
@@ -179,7 +195,7 @@ struct Forward {
 }
 
 struct Scan<'a> {
-    stored: Vec<bool>,
+    stored: Vec<Keep>,
     /// The parameters each frame slot may hold. A binding is the commonest
     /// way a parameter reaches a field without being spelled at the store.
     aliases: HashMap<Slot, BTreeSet<ParamId>>,
@@ -199,7 +215,7 @@ struct Scan<'a> {
 impl<'a> Scan<'a> {
     fn new(params: usize, program: &'a HirProgram, ctors: &'a CtorIndex) -> Self {
         Self {
-            stored: vec![false; params],
+            stored: vec![Keep::Nothing; params],
             aliases: HashMap::new(),
             grew: false,
             forwards: Vec::new(),
@@ -218,12 +234,17 @@ impl<'a> Scan<'a> {
     /// **A site whose callee cannot be named marks its arguments retained on
     /// the spot**, rather than recording no edge. The module's law is that an
     /// unrecognised shape widens the set (see the header), and dropping the
-    /// edge narrows it: the row stays `false`, the caller reads "the callee
+    /// edge narrows it: the row stays `Nothing`, the caller reads "the callee
     /// does not keep this" off a body it never saw, and frees a block that
     /// callee parked in a field. A vtable slot, a call through a function
     /// value, a cross-module import and a resolution that missed are all that
     /// shape. Only [`CallEdge::Intrinsic`] is dropped, because it enters no
     /// Axle body at all — it is lowered inline.
+    ///
+    /// The rung is `Retained` and not `Sole`: an unnameable callee is a
+    /// retention the caller must honour, not a transfer it may act on, and
+    /// consuming a binding on an unproven claim is the direction that rejects
+    /// valid programs.
     fn note_forward(&mut self, edge: CallEdge, args: &[HirExpr], self_offset: usize) {
         if matches!(edge, CallEdge::Intrinsic) {
             return;
@@ -239,23 +260,28 @@ impl<'a> Scan<'a> {
                         callee_param: i + self_offset,
                         ours: p,
                     }),
-                    None => self.mark_stored(p),
+                    None => self.mark_stored(p, Keep::Retained),
                 }
             }
         }
     }
 
-    /// Mark one of *this* body's parameters as retained past the call.
+    /// Raise one of *this* body's parameters to `keep`.
     ///
-    /// Dropping an out-of-range `param` would leave it `false` — the
+    /// The rung is **joined**, not assigned: a parameter parked twice — once as
+    /// a co-owned `Shared` and once as an owned buffer — is consumed by the
+    /// call, and the second store must not lower what the first proved.
+    ///
+    /// Dropping an out-of-range `param` would leave it `Nothing` — the
     /// double-free direction. Unreachable: `stored` is sized `f.params.len()`
     /// and every id here came from a `Param` in that same body. Checked rather
     /// than indexed because the alternative is a panic in a pass with no
     /// diagnostic to raise (CONV-023).
-    fn mark_stored(&mut self, param: ParamId) {
+    fn mark_stored(&mut self, param: ParamId, keep: Keep) {
         if let Some(slot) = self.stored.get_mut(param.0 as usize) {
-            if !*slot {
-                *slot = true;
+            let raised = slot.join(keep);
+            if raised != *slot {
+                *slot = raised;
                 self.grew = true;
             }
         }
@@ -321,13 +347,17 @@ impl<'a> Scan<'a> {
             HirLValue::Param(id) => return self.bind(Slot::Param(*id), value),
             _ => {}
         }
-        if !outlives_the_call(target) {
+        if !outlives_the_binding(target) {
             return;
         }
         let mut carried = BTreeSet::new();
         self.params_carried_by(value, &mut carried);
+        // The rung comes from the **stored** value's type, which is the type the
+        // target receives — not from the peeled form, whose type a cast may have
+        // changed.
+        let keep = Keep::of_stored_type(&value.ty, self.program);
         for p in carried {
-            self.mark_stored(p);
+            self.mark_stored(p, keep);
         }
     }
 }
@@ -374,7 +404,7 @@ impl HirVisit for Scan<'_> {
     }
 }
 
-/// Does a write to this place survive the call?
+/// Does a write to this place survive the binding it took the value from?
 ///
 /// A write to the callee's own `Local` or `Param` slot dies with the frame.
 /// **Everything else is assumed to survive** — a field, an array element, a
@@ -382,7 +412,12 @@ impl HirVisit for Scan<'_> {
 /// default is deliberate: a store shape this function does not recognise
 /// must read as "escapes", because the cost of guessing wrong the other way
 /// is a double free rather than a missed optimisation.
-fn outlives_the_call(target: &HirLValue) -> bool {
+///
+/// Read here, where a parameter parked past the call is what the table exists
+/// for, and by the ownership walk, where the same place makes the store a move
+/// the caller's binding does not survive. One predicate, so the two cannot come
+/// to disagree about which stores outlive a frame.
+pub fn outlives_the_binding(target: &HirLValue) -> bool {
     !matches!(target, HirLValue::Local(_) | HirLValue::Param(_))
 }
 
@@ -399,7 +434,7 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::{HirNodeId, HirType, LocalId, ParamId, TypeId};
+    use axle_hir::{ArraySize, HirNodeId, HirType, LocalId, ParamId, TypeId};
 
     fn param(id: u32) -> HirExpr {
         HirExpr::new(
@@ -419,27 +454,52 @@ mod tests {
     }
 
     #[test]
-    fn test_outlives_the_call_rejects_a_callee_local() {
-        assert!(!outlives_the_call(&HirLValue::Local(LocalId::new(0))));
+    fn test_outlives_the_binding_rejects_a_callee_local() {
+        assert!(!outlives_the_binding(&HirLValue::Local(LocalId::new(0))));
     }
 
     #[test]
-    fn test_outlives_the_call_rejects_a_parameter_slot() {
-        assert!(!outlives_the_call(&HirLValue::Param(ParamId::new(0))));
+    fn test_outlives_the_binding_rejects_a_parameter_slot() {
+        assert!(!outlives_the_binding(&HirLValue::Param(ParamId::new(0))));
     }
 
     #[test]
-    fn test_outlives_the_call_accepts_a_field_store() {
-        assert!(outlives_the_call(&field_target()));
+    fn test_outlives_the_binding_accepts_a_field_store() {
+        assert!(outlives_the_binding(&field_target()));
     }
 
+    /// A field store of a parameter that carries ownership is seen, and at the
+    /// rung its type proves. The contrast is the local store just below, which
+    /// is the same shape reaching a slot the call ends with.
     #[test]
     fn test_scan_marks_a_parameter_written_into_a_field() {
         let program = empty_program();
         let ctors = CtorIndex::build(&program);
         let mut scan = Scan::new(2, &program, &ctors);
+        let buffer = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Array {
+                elem: Box::new(HirType::I8),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Param(ParamId::new(1)),
+        );
+        scan.note(&field_target(), &buffer);
+        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Sole]);
+    }
+
+    /// A field store of a scalar is seen and claims nothing: the callee copies
+    /// a number and holds none of the caller's storage. A rung above `Nothing`
+    /// would shadow the declared convention, so `constructor(own start : i64)
+    /// { self.n = start; }` would stop reading as a transfer.
+    #[test]
+    fn test_scan_reads_a_field_store_of_a_scalar_as_the_bottom_rung() {
+        let program = empty_program();
+        let ctors = CtorIndex::build(&program);
+        let mut scan = Scan::new(2, &program, &ctors);
         scan.note(&field_target(), &param(1));
-        assert_eq!(scan.stored, vec![false, true]);
+        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
 
     #[test]
@@ -448,7 +508,7 @@ mod tests {
         let ctors = CtorIndex::build(&program);
         let mut scan = Scan::new(2, &program, &ctors);
         scan.note(&HirLValue::Local(LocalId::new(0)), &param(1));
-        assert_eq!(scan.stored, vec![false, false]);
+        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
     }
 
     #[test]
@@ -463,7 +523,75 @@ mod tests {
             HirExprKind::Local(LocalId::new(0)),
         );
         scan.note(&field_target(), &local);
-        assert_eq!(scan.stored, vec![false]);
+        assert_eq!(scan.stored, vec![Keep::Nothing]);
+    }
+
+    /// The rung is read off the **stored value's type**, which is the whole
+    /// point of the ladder: the same `bx.data = xs` shape takes a buffer and
+    /// only co-owns a `Shared`.
+    #[test]
+    fn test_scan_reads_the_rung_off_the_stored_value_type() {
+        let program = empty_program();
+        let ctors = CtorIndex::build(&program);
+
+        let buffer = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Array {
+                elem: Box::new(HirType::I8),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Param(ParamId::new(1)),
+        );
+        let shared = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
+            HirExprKind::Param(ParamId::new(1)),
+        );
+
+        let mut takes = Scan::new(2, &program, &ctors);
+        takes.note(&field_target(), &buffer);
+        assert_eq!(takes.stored, vec![Keep::Nothing, Keep::Sole]);
+
+        let mut co_owns = Scan::new(2, &program, &ctors);
+        co_owns.note(&field_target(), &shared);
+        assert_eq!(co_owns.stored, vec![Keep::Nothing, Keep::Retained]);
+    }
+
+    /// A parameter parked twice is read at the strongest rung either store
+    /// proves. Lowering it back to the weaker one is how a call that consumed a
+    /// binding reads as one that did not.
+    #[test]
+    fn test_scan_keeps_the_stronger_rung_when_a_parameter_is_parked_twice() {
+        let program = empty_program();
+        let ctors = CtorIndex::build(&program);
+        let mut scan = Scan::new(2, &program, &ctors);
+
+        let shared = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
+            HirExprKind::Param(ParamId::new(1)),
+        );
+        let buffer = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Array {
+                elem: Box::new(HirType::I8),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Param(ParamId::new(1)),
+        );
+
+        scan.note(&field_target(), &shared);
+        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Retained]);
+        scan.note(&field_target(), &buffer);
+        assert_eq!(
+            scan.stored,
+            vec![Keep::Nothing, Keep::Sole],
+            "one sole store is enough"
+        );
     }
 
     /// The hand-built cases above prove the scan agrees with *this file's*
@@ -505,11 +633,32 @@ fn main() : void {
 }
 ";
         let hir = analyze_code(src).expect("the guard program must compile");
-        let stored = stored_params(&hir, "Holder::__ctor");
+        let stored = stored_keeps(&hir, "Holder::__ctor");
         assert_eq!(
             stored,
-            vec![false, true],
-            "`self` is param 0 and is not itself parked; `xs` is"
+            vec![Keep::Nothing, Keep::Sole],
+            "`self` is param 0 and is not itself parked; `xs` is, and it is taken"
+        );
+    }
+
+    /// The same store with a co-owned value: the constructor keeps a hold
+    /// without taking possession. `Sole` here would consume the caller's
+    /// reference and reject every `Shared`-storing constructor there is.
+    #[test]
+    fn test_build_reads_a_constructor_parameter_parked_as_a_shared() {
+        let src = "class Node {
+    pub(file) next : Shared<Node>;
+
+    constructor(n : Shared<Node>) {
+        self.next = n;
+    }
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        assert_eq!(
+            stored_keeps(&hir, "Node::__ctor"),
+            vec![Keep::Nothing, Keep::Retained],
+            "`n` is stored as a reference, so the caller keeps its own"
         );
     }
 
@@ -744,8 +893,65 @@ fn park(bx : Box, xs : i64[], n : i64) : void {
         );
     }
 
+    /// The rung crosses the interprocedural edge, not just the retention bit.
+    /// `make` stores nothing itself; the constructor it forwards `xs` into
+    /// takes the buffer. A row that only said "retained" would leave the
+    /// caller's binding live after a call that consumed it.
+    #[test]
+    fn test_build_carries_the_sole_rung_along_a_forwarding_edge() {
+        let src = "class Holder {
+    pub(file) data : i64[];
+
+    constructor(xs : i64[]) {
+        self.data = xs;
+    }
+}
+fn make(xs : i64[]) : Holder {
+    return new Holder(xs);
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        assert_eq!(
+            stored_keeps(&hir, "make"),
+            vec![Keep::Sole],
+            "the constructor takes the buffer, and `make` forwards it there"
+        );
+    }
+
+    /// The control half: forwarding does not raise the rung by itself. A
+    /// co-owning callee leaves its caller's parameter `Retained` — reading
+    /// `Sole` here would consume a binding the callee still shares.
+    #[test]
+    fn test_build_keeps_the_retained_rung_along_a_co_owning_edge() {
+        let src = "class Node {
+    pub(file) next : Shared<Node>;
+
+    constructor(n : Shared<Node>) {
+        self.next = n;
+    }
+}
+fn link(n : Shared<Node>) : Node {
+    return new Node(n);
+}
+";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        assert_eq!(
+            stored_keeps(&hir, "link"),
+            vec![Keep::Retained],
+            "the constructor co-owns, so `link` does not take `n`"
+        );
+    }
+
     /// The store-away row of the function named `name`, which must exist.
     fn stored_params(program: &HirProgram, name: &str) -> Vec<bool> {
+        stored_keeps(program, name)
+            .iter()
+            .map(|k| k.retains())
+            .collect()
+    }
+
+    /// The rung of each parameter of the function named `name`.
+    fn stored_keeps(program: &HirProgram, name: &str) -> Vec<Keep> {
         let table = build(program);
         let idx = program
             .functions

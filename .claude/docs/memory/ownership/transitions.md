@@ -90,6 +90,12 @@ The reading matters only for a constructor that is *not* spliced into its caller
 
 That dependence is itself guarded. A sample whose constructor became splicable would keep exiting 0 while exercising none of the constructor reading, so the loss would be silent; `drop_insertion::moved_out`'s `ctor_arg_tests` asserts the sample's `main` still carries an allocation node with its arguments attached, which makes it loud instead.
 
+**A store that outlives the source.** `place = value` is a transfer whenever the place outlives the binding the value came from — the hand-written `h.w = mine` as much as the `self.w = b` a spliced constructor performs. What the store does to the source is read off the **value's type** (`Keep::of_stored_type`, the rung the parameter table also carries): a buffer or an owned object is `Sole` and the store takes it, a `Shared<T>` / `string` is `Retained` and the store only co-owns it, a value type is copied. Only `Sole` moves the binding, and the ownership walk reports the read that follows it (E0501).
+
+Two drivers reach that verdict, each load-bearing for a shape the other cannot see. `apply_store_consume` reads the store itself — all that is left of the transfer once `ctor_inline` has spliced the constructor into the caller. `apply_alloc_consume` reads the allocation node's argument list, which is the caller's whole side of it when the constructor is **not** spliced: a derived class is kept out of that transform, and so is a call whose argument is a projection.
+
+The value may be read out of a **field** rather than held in a binding (`new Wrapper(h.buf)`). The walk charges that transfer to the root binding, because the object it left still releases the value at its own teardown — the read is refused on a program that was already a double free there. An **element** is not that shape and is not charged: a per-slot teardown is emitted only when nothing outside the binding can reach the objects its slots hold, so `dst[0] = src[0]` abandons the object rather than releasing it twice.
+
 ## See also
 
 - [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 detail

@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0501
+// A constructor that parks a value parameter in a field **takes** it: the
+// caller's binding is dead once `new Wrapper(mine)` returns, and `mine[0]`
+// afterwards reads a buffer the wrapper's teardown frees. One release only,
+// so the miscompile is silent — the answer is wrong, not the program.
+//
+// The fact is the *rung* the callee keeps the argument at (exclusive
+// possession against co-ownership), read off the stored value's type: an
+// `i8[]` is stored as the thing itself. A `Shared<T>` parked the same way
+// co-owns, so the caller keeps its reference and no diagnostic belongs there.
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let mine : i8[] = malloc<i8>(32);
+    mine[0] = 7;
+    {
+        let w : Wrapper = new Wrapper(mine);
+        if (w.w[0] != 7) {
+            return 1;
+        }
+    }
+    let other : i8[] = malloc<i8>(32);
+    other[0] = 9;
+    if (mine[0] != 7) {
+        return 2;
+    }
+    return 0;
+}
