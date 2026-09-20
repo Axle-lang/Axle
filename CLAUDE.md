@@ -150,7 +150,9 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
                    (feature, optimize, memory, code, clean-code, layers,
                    build). Discovery is one level deep, so the grouping lives
                    in the name. The docs stay the SSOT: nothing to sync.
-.claude/agents/    8 specialized agents (routing in §8).
+.claude/agents/    23 agents — 11 domain + 5 craft + 6 generalist, one file
+                   each, in craft/ domain/ generalist/, plus the legacy
+                   bug-hunter (routing in §8).
 .claude/roadmap/   The ledger, by theme (bugs / features / perf / refactor /
                    tooling / docs / reference) + optimisations.md +
                    lsp-roadmap.md. Map: README.md.
@@ -355,31 +357,51 @@ Each rule was paid for by a real bug that a green gate, test or comment hid.
 
 ## 8. Agent routing
 
-Eight agents under `.claude/agents/`. Invoke by name (`@dev`, `@reviewer`, …).
-**One agent per task.** Agents cannot call each other — an "escalate to @x" note
-is a hint for *this* session. Every agent loads `CONVENTIONS.md` first and
-returns a structured report. Agents load at **startup**: after editing
+23 agents under `.claude/agents/`, in three families plus one legacy. Invoke by
+name (`@sema`, `@dev`, …). The `name:` field **is** the identity — the folder is
+organisation, not addressing — and it must be unique across the whole tree: a
+duplicate makes one of the two load silently, by read order. **One agent per
+task.** Agents cannot call each other — an "escalate to @x" note is a hint for
+*this* session. Every agent loads `CONVENTIONS.md` first and returns the same
+eight-field report. Agents load at **startup**: after editing
 `.claude/agents/`, restart the session.
 
-| Agent | Use when the task is… |
-|---|---|
-| `@planner` | turning a feature idea into a full spec, lexer→parser→sema→codegen→runtime→tests |
-| `@architect` | designing one feature's mechanics: HIR variant/field, which sema pass stamps it, which codegen lowerer reads it |
-| `@dev` | implementing code under the CONV constitution — compiler Rust, `.axle` stdlib, `tests/samples/` |
-| `@reviewer` | a brutal quality/security review of written code (S1–S4) |
-| `@coherence` | layer placement, dependency direction, circular deps (R-01…R-09) |
-| `@bug-hunter` | proactive sweep for crashes/corruption/miscompiles (surviving `unwrap`/panic, sema↔codegen drift, bare `unsafe`) |
-| `@debugger` | ONE concrete bug — miscompile, wrong/missing diagnostic, segfault, compiler panic, LSP glitch |
-| `@perf` | making a program faster — measure first, read the IR, fix the missing fact in sema (never a codegen hack) |
+**11 domain agents** (Sonnet) — the first question is *which area*, and the agent
+that owns it reads that area's whole perimeter: `@front` (lexer, parser, fmt, LSP)
+· `@sema` (HIR, `hir_passes`, `hir_checks`, the stamps) · `@memory` (tiers,
+ownership, escape) · `@codegen` (dispatchers, lowerers, LLVM) · `@optim` (pass
+tiers, what a missing stamp costs) · `@simd` · `@gpu` · `@concurrency` ·
+`@exceptions` · `@runtime` (the four archives) · `@stdlib` (the `.axle` surface
+and its native half).
 
-A subsystem task (concurrency, SIMD, stdlib surface, LSP, diagnostic wording) is
-not a ninth agent: `@architect` for design, `@dev` for code, both reading the
-area page first.
+**5 craft agents** — one reading surface each, none of which another agent opens:
+`@arch` (the fact table: carrier, single writer, window, freeze, readers) ·
+`@inquiry` (one symptom to its root cause, by reproduction) · `@counter-review`
+(adversarial re-read of a *finished* change, in fresh context) · `@guard` (runs
+one named command, reports it, adjusts nothing) · `@doc` (the three doc surfaces
+and the ledger). `arch`, `inquiry`, `counter-review` are Opus; `guard` and `doc`
+Haiku.
+
+**6 generalists** — the request arrived with no domain attached: `@dev`
+(implement a plan) · `@debugger` (it crashes) · `@perf` (it's slow) · `@reviewer`
+(re-read this diff) · `@planner` (spec it end to end) · `@coherence` (the layer
+law). All Opus except `dev`, which is Sonnet because executing a handed plan is
+what a smaller model does just as well. `@bug-hunter` is the legacy hand-launch
+sweep, kept outside the families.
+
+The protocol a session runs: scope → domain reconnaissance, in parallel → frozen
+checklist → architecture sketch → plan → write on disjoint files → tests that
+fail without the fix → **one** `cargo test` (a red loops back into the *same*
+agent) → diff review against the checklist, counter-read in a fresh context.
+Bash is withheld unless an agent's doctrine is to observe a run — `guard`,
+`inquiry`, `debugger`, `perf`, `doc`, `coherence`; the rest conclude from reading
+a diff or a page.
 
 ```
-@reviewer on crates/2-sema/axle_sema/
-@dev implement the new HirExprKind variant per .claude/docs/sema/…
-@dev add a compile_fail sample that triggers E0501
+@sema  does the new HIR field survive inline_trivial?
+@memory how is an owned local released when its ctor throws?
+@arch  design the fact: which pass stamps it, who freezes it, who reads it
+@guard run cargo test -p axle_cli --test integration -- try_catch_basic
 ```
 
 ---

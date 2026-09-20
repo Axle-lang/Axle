@@ -313,6 +313,16 @@ expect_gate pass check_no_dead_ssot_entry.sh \
     "${FIXTURES}/no_dead_ssot_entry/good" \
     "a const and a factory both named by a lowering are accepted"
 
+expect_gate fail check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/bad_duplicate" \
+    "a name declared by two agent files is rejected — one of them would load, by read order"
+expect_gate fail check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/bad_anonymous" \
+    "an agent file that declares no name is rejected"
+expect_gate pass check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/good" \
+    "distinct names in two different folders are accepted — the scan is recursive, the folders are organisation"
+
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being
 # forgotten. Silence here would read as "every gate is tested".
