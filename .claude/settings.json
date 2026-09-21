@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash tools/hooks/before_done.sh",
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/tools/hooks/before_done.sh",
             "timeout": 90
           }
         ]
