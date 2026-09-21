@@ -10,7 +10,7 @@
 use std::mem;
 
 use axle_ast::declaration::UseDecl;
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_common::abi::crate_symbol;
 use axle_hir::{naming, CrateId};
 
@@ -132,7 +132,7 @@ impl SemaPipeline<'_> {
                                 // `Flags::RESIZABLE`. So it rides with the
                                 // class, or a published constant is one only
                                 // inside the crate that declares it.
-                                let statics = self.public_class_statics(&decl.kind);
+                                let statics = self.public_class_statics(decl);
                                 if !statics.is_empty() {
                                     exports.statics.insert(name.to_string(), statics);
                                 }
@@ -204,20 +204,21 @@ impl SemaPipeline<'_> {
             }
         }
     }
-    /// The `pub static` fields a class declaration publishes, each with the
-    /// global slot `class_statics::register` gave it.
+    /// The `pub static` fields a class-carrying declaration publishes — a
+    /// `class` and an `exception` alike, since both spell a class body and
+    /// both reach `class_statics::register` — each with the global slot that
+    /// registry gave it.
     ///
     /// A field the id table never saw is skipped rather than exported with no
     /// slot: its own declaration already failed, and publishing the name would
     /// turn one error into two.
-    fn public_class_statics(&self, kind: &DeclarationKind) -> Vec<ExportedStatic> {
-        let DeclarationKind::Class(class) = kind else {
+    fn public_class_statics(&self, decl: &Declaration) -> Vec<ExportedStatic> {
+        let Some(body) = decl.class_body() else {
             return Vec::new();
         };
-        class
-            .public_static_fields()
+        body.public_static_fields()
             .filter_map(|f| {
-                let key = naming::static_field_of(&class.name, &f.name);
+                let key = naming::static_field_of(body.name, &f.name);
                 let (id, ty) = self.ctx.naming.ids.lookup_global(&key)?;
                 Some(ExportedStatic {
                     field: f.name.clone(),

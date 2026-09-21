@@ -56,11 +56,10 @@ fn test_workspace_cross_crate_use_resolves() {
 }
 
 /// A `pub exception` is a type a dependent crate can name, like a `pub class`.
-/// The export table is keyed by `type_decl_name`, which answered `None` for
-/// every kind its match did not list — so the throwable was absent from the
-/// table, `use lib::ConfigError` resolved to nothing, and the failure was a
-/// name the dependent crate could not see rather than anything that reported
-/// itself.
+/// The export table is keyed by `type_decl_name`, and an `exception` must be
+/// keyed there too: otherwise `use lib::ConfigError` resolves to nothing, and
+/// the failure reads as a name the dependent crate cannot see rather than as
+/// anything that reports itself.
 #[test]
 fn test_workspace_cross_crate_exception_is_exported() {
     let lib = crate_input(
@@ -233,5 +232,40 @@ fn test_workspace_cross_crate_private_global_import_is_rejected() {
         errs.iter().any(|e| e.code == ErrorCode::E0028),
         "expected E0028 (not public), got {:?}",
         errs.iter().map(|e| e.code).collect::<Vec<_>>()
+    );
+}
+
+/// A `pub static` on a `pub exception` rides with it into a dependent crate,
+/// exactly as the same field on a `pub class` does.
+///
+/// The two spell one class body, so the export walk reads the body rather than
+/// one of the two nodes: keyed on the class variant alone, an exception's
+/// statics were registered in the dependency's own program with real slots and
+/// simply never published, which is a constant readable only by the crate that
+/// declares it and no diagnostic saying so.
+#[test]
+fn test_workspace_cross_crate_exception_static_is_exported() {
+    let lib = crate_input(
+        0,
+        "libx",
+        &[],
+        "pub exception Exception {}
+pub exception ConfigError : Exception {
+    pub static CODE : i32 = 7;
+}
+",
+    );
+    let app = crate_input(
+        1,
+        "app",
+        &[("libx", 0)],
+        "use libx::ConfigError;
+fn run() : i32 { return ConfigError::CODE; }
+",
+    );
+    let hir = analyze(vec![lib, app]).expect("an exception's pub static must be readable");
+    assert!(
+        hir.functions.iter().any(|f| f.name == "run"),
+        "the dependent's function must survive into the merged program"
     );
 }
