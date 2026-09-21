@@ -113,6 +113,6 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 
 ## See also
 
-- [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md) — prerequisites and the definition of done
-- [`../../.claude/rules/CONVENTIONS.md`](../../.claude/rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
+- [`../../../CONTRIBUTING.md`](../../../CONTRIBUTING.md) — prerequisites and the definition of done
+- [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
 - [`watchdogs.md`](watchdogs.md) — the gates a commit must leave green
