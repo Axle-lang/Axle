@@ -1,6 +1,6 @@
 //! The blocking-check table — the ordered check/transform sequence as data.
 //!
-//! Fourteen blocking checks plus five interleaved mutating transforms, run in
+//! Nineteen blocking checks plus five interleaved mutating transforms, run in
 //! declared order by [`axle_sema_kernel::pass::Pipeline`]. The *mechanism*
 //! (declared order, per-step timing, gating, order validation) is the kernel;
 //! the *policy* (which steps, in which order, their `requires` edges and the one

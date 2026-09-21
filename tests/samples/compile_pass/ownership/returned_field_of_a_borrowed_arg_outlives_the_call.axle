@@ -3,16 +3,14 @@
 // its argument still owns. The caller's exit must keep that argument alive, or
 // it frees the buffer it has just handed back.
 //
-// The exit's pruning used to rest on "a borrowed positional argument cannot be
-// the return — E0513 forbids returning a borrow". E0513 refuses returning the
-// *parameter*; it says nothing about a field of it. So `fieldOf(h)` was pruned,
-// `h` was released at the return, and its buffer went back to the allocator
-// while the caller held it — the next call handed the same block out again and
-// `a` and `b` aliased. No `unsafe`, no diagnostic, a wrong answer.
-//
-// The pruning asks the result's shape rather than the argument's convention: an
-// `i8[]` carries storage, and nothing here proves the callee minted it, so `h`
-// is kept.
+// Pruning the argument is sound only when the callee cannot hand back what the
+// argument owns. The argument's convention does not settle it: E0513 refuses
+// returning the borrowed *parameter*, and says nothing about a field of it.
+// The result's shape does — an `i8[]` carries storage, and nothing here proves
+// the callee minted it, so `h` stays live. Prune it and `h` is released at the
+// return while the caller holds its buffer; the next call hands the same block
+// out again and `a` and `b` alias, with no `unsafe`, no diagnostic, a wrong
+// answer.
 //
 // exit codes: 1 — `a` was recycled under the caller (the use-after-free)
 

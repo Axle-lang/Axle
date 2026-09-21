@@ -30,8 +30,8 @@ use super::payload::placeholder_addr;
 /// - `null` — a non-class throw, or an already-taken slot.
 /// - this thread's native-throw **placeholder** — a per-thread `static` cell
 ///   ([`super::payload`]), never a heap object. Its owned message copy
-///   is released by the [`super::payload::MsgBuf`] recycling / drop, not
-///   here.
+///   belongs to the [`super::payload::MsgBuf`], which recycles it across
+///   throws and the thread-body teardown releases; it is not reclaimed here.
 ///
 /// # Safety
 /// `ptr` must be the exact pointer a throw site produced, consumed exactly

@@ -2,7 +2,7 @@
 // A `dyn Draw[]` is a heterogeneous trait-object array: each element is a
 // pointer to a tagged object. A class implementer is stored as its own
 // pointer; a struct / enum implementer is boxed into a tagged class-box
-// (§5.11.5) so its leading `__type_id` drives the same RTTI dispatch. The
+// so its leading `__type_id` drives the same RTTI dispatch. The
 // array literal mixes all three — a class `Widget`, a struct `Panel`, and
 // an enum `Shape` — into one `dyn Draw[]`. Iterating and calling `.f()`
 // per element dispatches dynamically via the per-element RTTI switch, the

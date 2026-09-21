@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Primitive→trait coercion (§5.11.5), escaping case. The boxed primitive
+// Primitive→trait coercion, escaping case. The boxed primitive
 // flows through an `own` parameter into a field of `Holder`, which is
 // returned from `build` — so the value outlives the call that created it.
 // The escape analysis therefore keeps the box on the HEAP (a stack box

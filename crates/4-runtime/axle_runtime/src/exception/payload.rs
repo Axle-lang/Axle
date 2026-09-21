@@ -41,7 +41,7 @@ pub(super) struct ExceptionPayload {
 //
 // Asserts are LP64-only — Axle's LLVM codegen lays out `Exception` as
 // `{ ptr, i32 }` under standard C alignment, giving offsets {0, 8} on
-// 64-bit. The compiler hard-requires a 64-bit host (LLVM 18 + lld + LP64
+// 64-bit. The compiler hard-requires a 64-bit host (lld + an LP64
 // runtime); rather than silently letting a 32-bit cross-compile emit a
 // struct that doesn't match this Rust layout, surface a compile error.
 #[cfg(not(target_pointer_width = "64"))]
@@ -69,8 +69,8 @@ const _: () = assert!(std::mem::align_of::<ExceptionPayload>() == 8);
 const _: () = assert!(NO_CLASS_ID as i32 as u32 == NO_CLASS_ID);
 
 thread_local! {
-    /// Per-thread placeholder for native-thrown exceptions. See the long
-    /// comment in `axle_native_throw` for the layout rationale.
+    /// Per-thread placeholder for native-thrown exceptions. [`ExceptionPayload`]
+    /// carries the layout rationale the two share.
     static PLACEHOLDER: UnsafeCell<ExceptionPayload> = const {
         UnsafeCell::new(ExceptionPayload {
             message: ptr::null(),
@@ -80,8 +80,8 @@ thread_local! {
 
     /// Owned message buffer paired with the placeholder. [`MsgBuf::fill`]
     /// recycles the allocation in place across throws whose message fits
-    /// the existing capacity; the thread-local's own drop frees the last
-    /// buffer at thread exit, so at most one heap-allocated message lives
+    /// the existing capacity; [`teardown`] releases the last buffer at the
+    /// end of the thread body, so at most one heap-allocated message lives
     /// per thread and none leaks.
     ///
     /// No `Drop` on [`MsgBuf`], deliberately: a thread-local whose value
@@ -128,7 +128,7 @@ impl MsgBuf {
     /// fresh buffer sized exactly to `message.len()`. Returns the data
     /// pointer to hand to the exception placeholder, or null on OOM
     /// during a growth allocation (the placeholder message then reads
-    /// back as the empty string — see [`stash_native_throw`]).
+    /// back as the empty string — see [`stash`]).
     fn fill(&mut self, message: &[u8]) -> *const c_char {
         if self.ptr.is_null() || message.len() > self.cap {
             self.release();
@@ -173,14 +173,10 @@ impl MsgBuf {
             // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
             // the allocation starts `STRING_HEADER` bytes before it and spans
             // `cap + STRING_ALLOC_OVERHEAD` — verbatim the total the
-            // allocation asked the pool for.
-            //
-            // This runs from `teardown`, whose position in the thread's
-            // shutdown `thread_teardown::run` fixes — so the recycler this
-            // hands the block back to is still there. The pool's entry point
-            // reaches its cache through `try_with` and falls back to the
-            // global allocator anyway, which releases at the same class
-            // layout because both sides round through one `class_bytes`.
+            // allocation asked the pool for. Both ends key the same size
+            // class: the pool's entry point rounds through one `class_bytes`
+            // and falls back to the global allocator at that same layout, so
+            // the block goes back at the size it was taken at.
             unsafe {
                 string_cache::axle_string_pool_free(
                     self.ptr.sub(STRING_HEADER),
@@ -198,6 +194,13 @@ impl MsgBuf {
 /// Called by [`crate::thread_teardown::run`] — the explicit stand-in for
 /// the `Drop` [`MsgBuf`] deliberately does not have. A thread that never
 /// raised has an empty buffer and this is a no-op.
+///
+/// This is the one caller of [`MsgBuf::release`] whose position matters: the
+/// recycler that block goes back to is still there because
+/// `thread_teardown::run` fixes where this runs. `fill`'s growth path reaches
+/// the same function from live user code, with no such guarantee — which is
+/// why the pool's entry point reaches its cache through `try_with` and falls
+/// back to the global allocator rather than requiring the cache to exist.
 pub(crate) fn teardown() {
     MESSAGE_BUF.with(|cell| cell.borrow_mut().release());
 }
@@ -246,7 +249,10 @@ pub(super) unsafe fn stash(class_id: u32, message: &[u8]) -> *mut u8 {
 ///
 /// # Safety
 /// `ptr` is an exception object — the placeholder or an instance from codegen's
-/// struct malloc — and must outlive the returned slice.
+/// struct malloc — and must outlive the returned slice. The lifetime is free in
+/// the signature because a raw pointer carries none: `'a` is the caller's
+/// promise, not a bound the compiler checks, so naming one longer than the
+/// object lives is exactly the unsoundness this contract forbids.
 pub(crate) unsafe fn message_of<'a>(ptr: *const u8) -> Option<&'a str> {
     if ptr.is_null() {
         return None;

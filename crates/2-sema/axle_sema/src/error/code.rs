@@ -314,8 +314,8 @@ pub enum ErrorCode {
     /// `own` / `shared` onto a `StructField.is_shared` bool sema never
     /// consults), so a class object stored in it would leak — an `own`
     /// field is never freed, a `shared` one never refcount-balanced. A
-    /// boxed value (a primitive / `struct` / `enum` coerced into the trait,
-    /// §5.11.5) is memory-safe and left to compile; only the class case is
+    /// boxed value (a primitive / `struct` / `enum` coerced into the trait)
+    /// is memory-safe and left to compile; only the class case is
     /// rejected, before the silent leak ships. Raised by
     /// `hir_checks::trait_field_gate`; partitioned against E0605 (a trait
     /// with no implementor at all in a value position).

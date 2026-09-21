@@ -32,7 +32,7 @@ type ClassMap = HashMap<String, u32, FxBuildHasher>;
 /// Built at compile time rather than behind a `OnceLock`, which would name
 /// `std::sys::sync::once::futex::Once::call` — an undefined symbol in the
 /// object holding this crate's `extern "C"` entry points, followed by the
-/// linker into `std` in every program (`.claude/roadmap/perf.md` §6.9). An
+/// linker into `std` in every program. An
 /// empty `HashMap` allocates nothing until its first insertion, so the static
 /// costs a lock word and an empty table.
 static EXCEPTION_REGISTRY: RwLock<ClassMap> =

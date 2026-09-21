@@ -9,7 +9,7 @@
 //!
 //! - A **value** coerced into the trait (a primitive / `struct` / `enum`) is
 //!   boxed at the argument / var-init / return / element boundary
-//!   (`calls::trait_box`, §5.11.5) into a header-carrying box class, then
+//!   (`calls::trait_box`) into a header-carrying box class, then
 //!   stored in the field. That box is memory-safe (no double-free, no
 //!   dangle); reached through a trait-typed field it is *conservatively
 //!   leaked*, a documented limitation — but it **works**
@@ -20,8 +20,8 @@
 //!   (the parser collapses `own` / `shared` onto a `StructField.is_shared`
 //!   bool sema never consults), so an `own` field would leak its object and a
 //!   `shared` one is never refcount-balanced — the resource silently leaks
-//!   with no diagnostic. This is the "trait-typed owned field" case tracked in
-//!   the roadmap; rather than ship the leak behind a green build, sema rejects
+//!   with no diagnostic. This is the "trait-typed owned field" case; rather
+//!   than ship the leak behind a green build, sema rejects
 //!   it here with **E0709**.
 //!
 //! The two are told apart by their implementor surface: a synthesised box
@@ -49,7 +49,7 @@ use crate::error::SemanticError;
 /// implementer — the case whose dropped `own` / `shared` ownership would leak.
 /// One E0709 per offending field, pointing at the field's declaration span.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    // Synthesised value→trait box classes (§5.11.5). A trait implemented only
+    // Synthesised value→trait box classes. A trait implemented only
     // through these is the memory-safe boxed-value field case, not gated.
     let box_classes: HashSet<TypeId> = program.trait_box_rows.iter().map(|r| r.box_class).collect();
     // Traits with at least one genuine (non-box) class implementer — the set a

@@ -124,7 +124,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             // Lower each `when T : Bound { … }` group into a gated method
             // template, recorded off the class's own method table so it is
             // reachable only through an instantiation that satisfies the
-            // bound (§5.11.1). Runs after the class's own members so a gated
+            // bound. Runs after the class's own members so a gated
             // method never shadows a declared one.
             type_def::lower_when_methods(ctx, c, id, span);
             // Fill the body of every defaulted trait method the class omits,

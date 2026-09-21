@@ -33,7 +33,9 @@
 //! The rule is on `axle_runtime` alone. `axle_stdlib` embeds its dependencies
 //! and is the archive the linker loads first, so the floor is its too — but its
 //! dependencies still name `std`, and a gate red on arrival is a gate somebody
-//! switches off. Where that list stands is tracked in `.claude/roadmap/perf.md`.
+//! switches off. The seams those dependencies would need are wider than this
+//! rule's subject and are not enumerated, so the rule stops at the crate where
+//! it is green.
 
 use syn::visit::{self, Visit};
 use syn::UseTree;

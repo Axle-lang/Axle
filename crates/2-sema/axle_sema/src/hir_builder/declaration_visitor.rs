@@ -20,6 +20,14 @@ use super::module_key::ModuleKey;
 /// Visitor trait consumed by [`walk_declarations`]. Each method
 /// handles one `DeclarationKind` variant; defaults are no-ops so a
 /// visitor that only cares about functions can leave the rest alone.
+///
+/// An `exception` is dispatched to [`Self::on_exception`], **never** to
+/// [`Self::on_class`]. Both carry a class body, but they are not one case with
+/// two spellings: a class declares type parameters, `when` groups and trait
+/// defaults, an exception declares none, so the two arms do different work and
+/// cannot be collapsed into one hook. Overriding `on_class` alone therefore
+/// covers classes only and skips every exception silently — the default empty
+/// body is what makes that a silence rather than a missing method.
 pub(super) trait DeclarationVisitor {
     fn on_function(
         &mut self,

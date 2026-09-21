@@ -710,11 +710,11 @@ fn test_weak_nested_reassignment_is_reached_by_the_walk() {
 /// [`test_weak_distinct_slots_each_decremented`] with one store added. A
 /// store cannot remove a dec from a slot it never wrote.
 ///
-/// Merging the two names instead — the operation a *declaration* calls for
-/// — absorbed slot 8's whole backing into slot 9's, and slot 8's dec was
-/// superseded: the weak count it raised was never lowered (ledger
-/// §0.0.18). [`test_weak_declaration_alias_decremented_once`] is the other
-/// half of the pair, and the two must not answer the same way.
+/// Merging the two names, which is what a *declaration* calls for, would
+/// absorb slot 8's whole backing into slot 9's and supersede slot 8's dec:
+/// the weak count it raised would never be lowered.
+/// [`test_weak_declaration_alias_decremented_once`] is the other half of the
+/// pair, and the two must not answer the same way.
 #[test]
 fn test_weak_reassignment_leaves_an_unrelated_slot_decremented() {
     let mut prog = HirProgram::new();

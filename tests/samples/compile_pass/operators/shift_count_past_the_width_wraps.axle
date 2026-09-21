@@ -31,7 +31,7 @@ fn main() : i32 {
     // A count that only becomes constant when the callee is inlined.
     if (shrByParam(v, 32) != v) { return 1; }
 
-    // A count the compiler cannot fold at all: 32 + 0 * v.
+    // A count the compiler cannot fold at all: 32 * argc().
     let wide : u32 = (32 as u32) * (argc() as u32);
     if (shrByParam(v, wide) != v) { return 2; }
 

@@ -2,7 +2,7 @@
 //! crate, and not `std`'s default. `RandomState` costs an OS entropy read and
 //! a `Once` at the first map, then SipHash per probe; and `RandomState::new`
 //! reaches `std::sys::random::hashmap_random_keys`, a **link edge** followed
-//! in every program (`.claude/roadmap/perf.md` §6.9).
+//! in every program.
 //!
 //! **What that forfeits, and the condition on using it.** A per-process seed
 //! is what stops an adversary choosing keys that all land in one bucket.

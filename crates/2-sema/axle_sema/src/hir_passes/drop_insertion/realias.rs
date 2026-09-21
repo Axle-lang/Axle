@@ -302,9 +302,9 @@ mod tests {
     /// `let a = m; let b = a; let c = m; a = c;` — `b` still holds the old
     /// buffer's address in machine terms, so the release `a` was carrying
     /// passes to `b` rather than travelling with `a` onto `c`'s storage.
-    /// Merging the two names instead left the old buffer with no releaser at
-    /// all: a leak, and every later question about `b` answered with `c`'s
-    /// facts (ledger §0.0.18).
+    /// Merging the two names, which is what a *declaration* calls for, would
+    /// leave the old buffer with no releaser at all: a leak, and every later
+    /// question about `b` answered with `c`'s facts.
     #[test]
     fn test_reassignment_hands_the_release_to_the_name_that_still_reaches_it() {
         with_walker(|w| {

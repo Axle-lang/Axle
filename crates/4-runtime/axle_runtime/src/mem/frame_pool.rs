@@ -38,7 +38,7 @@
 //! has drop glue makes the compiler emit a TLS teardown callback; the PE's
 //! TLS directory references it, so it is a linker root `/OPT:REF` cannot
 //! drop, and it reaches std's panic printer — in *every* binary the
-//! compiler produces (`.claude/roadmap/perf.md` §6.9). The runtime owns
+//! compiler produces. The runtime owns
 //! every thread it spawns, so it has a point of its own to free at.
 
 use std::alloc::{self, Layout};

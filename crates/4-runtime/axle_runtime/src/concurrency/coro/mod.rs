@@ -3,7 +3,7 @@
 //! ## Surface
 //!
 //! ```text
-//!   axle_coro_create(resume, frame, size, str_offs, n,
+//!   axle_coro_create(resume, frame, size, drops, n,
 //!                     result_kind, result_dtor)      -> i64  register a machine
 //!   axle_coro_await(handle)                -> i64   drive the loop until done
 //!   axle_future_is_done(handle)            -> bool  non-driving readiness peek
@@ -22,10 +22,10 @@
 //! progress the loop parks to the nearest timer deadline.
 //!
 //! Frame ownership transfers to the task table at `create`; freed exactly once
-//! (completion, exception, or cancel). On every such path the frame's owned
-//! `AxleString` fields are freed first via the codegen offset descriptor passed
-//! to `axle_coro_create`, so an owned string built in an `async fn` is never
-//! leaked.
+//! (completion, exception, or cancel). On every such path the frame's drop
+//! slots are released first, through the codegen descriptor passed to
+//! `axle_coro_create`, so an owned payload parked in an `async fn`'s frame is
+//! never leaked.
 //!
 //! ## Sub-modules
 //!
@@ -71,7 +71,7 @@ use crate::thread::{file_into_tasks, next_handle, with_tasks};
 /// until some `await` enters the event loop — once it does, every registered
 /// machine advances.
 ///
-/// `result_kind` is one of the `axle_common::abi::ASYNC_RESULT_DROP_*`
+/// `result_kind` is one of the `axle_common::abi::ASYNC_DROP_*`
 /// discriminants codegen stamps from the async fn's logical return type
 /// (`coro_create.rs::result_drop_descriptor`); `result_dtor` is the resolved
 /// class destructor for the `SHARED`/`OWNED` kinds (null when the class has

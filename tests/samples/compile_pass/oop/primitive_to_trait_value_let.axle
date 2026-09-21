@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 7
-// Primitive→trait coercion (§5.11.5) at a variable-init slot. A primitive
+// Primitive→trait coercion at a variable-init slot. A primitive
 // initialiser flowing into a trait-typed binding (`let x : D = 42;`) is boxed
 // in a one-field class so it carries the `__type_id` RTTI header trait
 // dispatch reads, then `x.d()` dispatches through that box to the `impl Self`

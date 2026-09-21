@@ -8,8 +8,7 @@
 //! linker therefore treats it as a root `/OPT:REF` cannot discard. It
 //! reaches std's TLS teardown, the panic hook, the backtrace printer and
 //! the symbol demangler — in every binary the compiler produces,
-//! including one whose `main` is `return 0`. The measurement is in
-//! `.claude/roadmap/perf.md` §6.9.
+//! including one whose `main` is `return 0`.
 //!
 //! So the teardown is explicit, and this is where it is collected. [`run`]
 //! is called at the end of the body of every thread the runtime spawns

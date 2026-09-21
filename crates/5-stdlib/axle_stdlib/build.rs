@@ -237,8 +237,9 @@ fn run_pipeline() -> Result<(), BuildError> {
         // direct `.rs` pair OR by any sibling `.rs` in the same group dir. The
         // FFI namespace (`__axle_stdlib_{stem}_…`) prevents cross-module
         // collisions, so the broader scan stays safe. A group with no native
-        // directory is checked against no symbols: its `extern "C" fn`s must
-        // all carry `@link_name`, or the link fails in a user program instead.
+        // directory is checked against an empty map: every `extern "C" fn` it
+        // declares without a `@link_name` is reported missing, and the
+        // divergence collected here fails this build.
         let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
             for path in &native_files_for(native) {

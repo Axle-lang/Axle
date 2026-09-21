@@ -16,7 +16,7 @@
 //! 3. Allocate a header-bearing heap buffer through the same
 //!    `malloc_array_core` runtime-count path `malloc<T>(n)` uses (the tier
 //!    is chosen at run time — a spread total is never a compile-time
-//!    constant, §7).
+//!    constant).
 //! 4. Copy each segment in order, threading a write cursor; a `Shared<U>`
 //!    slot is `RefcountInc`-ed as it is copied.
 
@@ -68,8 +68,8 @@ fn emit_copy_inc<'ctx, 'hir>(
 }
 
 /// A pre-evaluated segment: operands are lowered once, in source order,
-/// before the buffer is allocated (single-eval + evaluation-order
-/// correctness — §3.2).
+/// before the buffer is allocated, so a source with a side effect runs once
+/// and in the order the source states.
 enum Prepared<'ctx> {
     /// A plain element value, already widened to the element storage type.
     One(Value<'ctx>),
@@ -114,8 +114,8 @@ pub(in crate::hir_codegen) fn array_concat<'ctx, 'hir>(
     Ok(buffer)
 }
 
-/// Lower every operand once, in source order — single evaluation, and the
-/// evaluation order the source states (§3.2).
+/// Lower every operand once, in source order — single evaluation, in the
+/// evaluation order the source states.
 ///
 /// Nothing is allocated yet: the buffer's size is not known until every spread
 /// has reported its length.

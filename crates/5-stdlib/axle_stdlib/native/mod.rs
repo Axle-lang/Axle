@@ -7,9 +7,9 @@
 //!
 //! ## Group layout
 //!
-//! A group is here only when some module of it needs Rust — see
-//! `.claude/docs/stdlib/README.md` §"When a module needs a Rust native at
-//! all". `core`, `io` and `collections` are pure Axle and have no directory.
+//! A group is here only when some module of it needs a Rust native — a
+//! syscall, an OS handle, a C library, an intrinsic with no Axle spelling.
+//! `core`, `io` and `collections` are pure Axle and have no directory.
 //!
 //! - `text`        — `text`, `json`, `regex`, `uuid`
 //! - `net`         — sockets, DNS, the async socket futures

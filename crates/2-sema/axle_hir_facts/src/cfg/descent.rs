@@ -43,7 +43,7 @@
 //! different thing: the first walks the body twice and pairs the walks by
 //! sequence number, which needs a second phase this descent does not offer; the
 //! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
-//! only one opaque `Synthetic`. Filed as `§22.4` in the refactor ledger.
+//! only one opaque `Synthetic`.
 
 use axle_hir::{
     HirBlock, HirElse, HirExpr, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind,

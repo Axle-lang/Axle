@@ -53,8 +53,8 @@
 //! passed **by value** (a tuple, a `{ ptr code, ptr env }` function value)
 //! is not itself an LLVM pointer yet carries one into memory the callee
 //! reaches, so it is a sibling the lone-pointer rule must see. The two
-//! predicates run in opposite directions and §[`param_carries_pointer`]
-//! names which fault each protects against.
+//! predicates run in opposite directions and [`param_carries_pointer`] names
+//! which fault each protects against.
 //!
 //! Centralising every rule here means codegen reads three booleans per
 //! parameter and never re-inspects `HirType` — "codegen reads, sema

@@ -32,8 +32,7 @@
 //! `array_idioms`: those two rewrite the allocation shape `alloc_routing` and
 //! the drop passes read, so they also declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) and the
-//! divergence is enforced rather than remembered. Full account:
-//! `.claude/docs/sema/transforms/overview.md`.
+//! divergence is enforced rather than remembered.
 
 mod post_check;
 mod pre_check;

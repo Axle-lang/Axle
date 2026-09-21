@@ -494,8 +494,8 @@ class Shape : Area {\n\
         );
     }
 
-    /// KNOWN GAP (reported, not silently patched — see the task's audit
-    /// notes): `ast_class_provides_method`'s doc claims a base class that
+    /// KNOWN GAP, reported rather than silently patched:
+    /// `ast_class_provides_method`'s doc claims a base class that
     /// declares the method makes the derived class's own graft redundant.
     /// That base-chain walk reads `ClassDecl.base_class` off the **AST**,
     /// but `parse_supertypes` (`axle_parser::declarations::structs::mod`)

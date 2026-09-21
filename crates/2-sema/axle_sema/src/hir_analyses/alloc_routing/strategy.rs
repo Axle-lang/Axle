@@ -105,8 +105,8 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
 /// total — can never apply: always the header-bearing libc-heap path. The
 /// actual libc-vs-huge tier is chosen at run time inside
 /// `malloc_array_core`, and the matching free is tier-agnostic (reads the
-/// capacity header). This keeps a runtime-sized concat from bypassing a
-/// static byte-size threshold (§7).
+/// capacity header). This keeps a runtime-sized concat from bypassing the
+/// static byte-size threshold the tier decision rests on.
 pub(super) fn decide_array_concat() -> HirAllocStrategy {
     HirAllocStrategy::LibcMalloc
 }

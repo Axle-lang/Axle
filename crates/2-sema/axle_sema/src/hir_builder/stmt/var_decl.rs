@@ -70,7 +70,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // Explicit `let x : T = init` requires `init.ty` to be assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = init.as_mut() {
-            // Primitive→trait coercion (§5.11.5): a primitive initialiser
+            // Primitive→trait coercion: a primitive initialiser
             // flowing into a trait-typed slot (`let x : D = 42;`) is boxed so
             // it carries the `__type_id` RTTI header trait dispatch needs. The
             // box wrap replaces `init_expr` and stands in for the

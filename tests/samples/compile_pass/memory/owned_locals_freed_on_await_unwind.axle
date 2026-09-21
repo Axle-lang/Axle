@@ -1,6 +1,5 @@
 // EXPECTED_EXIT: 0
-// Regression guard for owned-local cleanup on an `await` unwind edge
-// (sprint-09 audit §6.3).
+// Regression guard for owned-local cleanup on an `await` unwind edge.
 //
 // `r` is an owned object live across the `await risky(0)` that throws.
 // The runtime re-stashes the coroutine's exception; codegen's post-await

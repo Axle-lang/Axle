@@ -5,16 +5,15 @@
 //! entry and writes through the block immediately, so this module never hands
 //! back a null on a positive size — it aborts instead. Exit: the block returns
 //! through [`axle_spawn_args_free`], or through [`teardown_coro_frame`] for a
-//! frame that owns strings, which releases them first. Both delegate to
-//! [`crate::frame_pool`], so a tight spawn/join loop recycles rather than
-//! calling the allocator.
+//! frame that carries a drop descriptor, which releases those slots first. Both
+//! delegate to [`crate::frame_pool`], so a tight spawn/join loop recycles rather
+//! than calling the allocator.
 //!
 //! Separate from `thread`: the thread world decides *who runs*, this module
 //! only owns the memory the two sides pass through, and a coroutine frame
 //! never involves a thread at all.
 
-use std::os::raw;
-use std::{mem, ptr};
+use std::{mem, os::raw, ptr};
 
 use axle_common::abi;
 
@@ -132,7 +131,8 @@ unsafe fn read_word(entry: *const u8, field: u64) -> i64 {
     ptr::read_unaligned(entry.add(field as usize) as *const i64)
 }
 
-/// The class destructor an entry carries, `None` when the slot is null.
+/// The class destructor an entry carries, `None` when the entry's dtor
+/// pointer is null — a drop whose release needs no class `__dtor`.
 ///
 /// # Safety
 /// As [`read_word`].

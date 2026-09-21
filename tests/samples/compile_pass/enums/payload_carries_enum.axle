@@ -10,10 +10,9 @@
 //
 // `Button` is declared **after** `Event` on purpose: whether a payload
 // is admissible is a fact about the type, not about where the author put
-// it, so both orders must give the same answer. (It is read back by
+// it, so both orders must give the same answer. It is read back by
 // equality rather than by an `as` cast, because the cast classifier
-// still asks its question during lowering — `.claude/roadmap/bugs.md`
-// §21.7.)
+// still asks its question during lowering.
 //
 // exit codes:
 //  101 — a payload enum did not survive construction + match

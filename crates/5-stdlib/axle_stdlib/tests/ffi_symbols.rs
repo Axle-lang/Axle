@@ -438,7 +438,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // to any smaller variant does not — while the encoding changed either
         // way. It catches growth, not every schema break, and a new
         // serialisable field still needs its own `#[serde(default)]` on its
-        // own account (the tripwire in CONVENTIONS §"Cross-cutting").
+        // own account: `stdlib_metadata()` panics on a blob missing one.
         ("HirFunction", size_of::<axle_hir::HirFunction>()),
         ("HirType", size_of::<axle_hir::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),

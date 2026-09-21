@@ -5,9 +5,9 @@
 //! the panic — it is the **link edge**: the object holding the runtime's
 //! `extern "C"` entry points names them as undefined symbols, so the linker
 //! pulls `std`'s codegen unit into every program, and with it the panic hook,
-//! the backtrace printer and the symbol demangler. The mechanism, and why no
-//! byte moves until the last such edge is gone, is `.claude/roadmap/perf.md`
-//! §6.9.
+//! the backtrace printer and the symbol demangler. Removing all but the last
+//! such edge buys nothing — that one still drags the unit — which is why each
+//! of them is worth a seam of its own.
 //!
 //! One module rather than a lookup per caller: the runtime reads two
 //! variables from two unrelated places, and a second copy of this seam is a

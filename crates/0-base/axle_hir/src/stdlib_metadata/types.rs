@@ -335,10 +335,10 @@ pub struct HirClassExport {
     #[serde(default)]
     pub method_slots: Vec<String>,
     /// Which type circuit the declaration belongs to: `true` for an
-    /// `exception`, `false` for a `class`. Written from the keyword —
-    /// [`crate::HirTypeDef::Exception`] on the lowered side, `is_exception`
-    /// on the AST side — and read back by synthesis to rebuild the same
-    /// variant on the user-compilation side.
+    /// `exception`, `false` for a `class`. Written from the keyword — a
+    /// [`crate::HirTypeDef::Exception`] on the lowered side, the AST's own
+    /// exception declaration kind on the other — and read back by synthesis to
+    /// rebuild the same variant on the user-compilation side.
     ///
     /// It exists because `HirTypeDef` is not serialized: without it, the
     /// circuit a declaration was stamped into could not cross the crate

@@ -11,7 +11,8 @@
  * Polymorphism is at the trait boundary: a `fn drain(s : InputStream)`
  * accepts any concrete stream above. Streaming only: there is no
  * whole-file `readAll` / `writeAll`, so a large file never has to live in
- * memory at once. Binary modes ("rb"/"wb"/"ab") keep I/O byte-exact.
+ * memory at once. The open mode is one of the `OPEN_READ` / `OPEN_WRITE` /
+ * `OPEN_APPEND` flags, never a text spelling, so I/O stays byte-exact.
  *
  * Entry: the `fs::` libc bindings and `std/text` byte bridges resolve
  *   by cross-module `use`.
@@ -243,8 +244,7 @@ class File : Closeable {
 
 /**
  * Byte-oriented read stream backed by a libc FILE*. Implements
- * `InputStream`, so it can be wrapped by `BufferedInputStream` or read
- * as text via `BufferedReader`.
+ * `InputStream`, so it can be read as text via `BufferedReader`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed). Async reads
  * offload the blocking call to a worker thread.
@@ -365,8 +365,7 @@ class FileInputStream : InputStream {
 
 /**
  * Byte-oriented write stream backed by a libc FILE*. Implements
- * `OutputStream`, so it can be wrapped by `BufferedOutputStream` or
- * written as text via `PrintWriter`.
+ * `OutputStream`, so it can be written as text via `PrintWriter`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed).
  */

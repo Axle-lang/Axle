@@ -34,8 +34,8 @@
 //! That symmetry is the reason this module carries **no** element-type
 //! gate. A cross-buffer move of an owned-class element
 //! (`dst[j] = src[i]`) aliases one object into two owning slots and is
-//! freed twice — in safe checked code, with no `unsafe` in sight
-//! (`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of it would
+//! freed twice — in safe checked code, with no `unsafe` in sight. Refusing
+//! the unchecked spelling of it would
 //! send the user to the spelling that crashes, which is worse than saying
 //! nothing.
 

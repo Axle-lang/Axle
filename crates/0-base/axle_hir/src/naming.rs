@@ -97,7 +97,7 @@ pub fn impl_self_fn(trait_name: &str, idx: usize) -> String {
     format!("{}$impl${}", trait_name, idx)
 }
 
-/// The single field name of a primitive→trait coercion box (§5.11.5). The
+/// The single field name of a primitive→trait coercion box. The
 /// box wraps one primitive value behind the class `__type_id` header.
 pub const TRAIT_BOX_FIELD: &str = "value";
 

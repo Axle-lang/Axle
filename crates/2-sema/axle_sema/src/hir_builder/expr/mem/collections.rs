@@ -38,7 +38,7 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
 ///
 /// When the declared element type is a **trait object** (`dyn Trait[]`),
 /// each element is coerced into the trait slot exactly as a call argument
-/// would be (§5.11.5): a class implementer flows in as its object pointer,
+/// would be: a class implementer flows in as its object pointer,
 /// a struct / enum / primitive is boxed via [`try_box_coercion`]. The
 /// array's element type is then the trait itself, so a later `arr[i].m()`
 /// dispatches dynamically off the loaded object's `__type_id`. A
@@ -206,7 +206,7 @@ pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
 }
 
 /// Coerce each element of a `dyn Trait[]` literal into the trait slot:
-/// box a value type / primitive (§5.11.5), pass a class implementer
+/// box a value type / primitive, pass a class implementer
 /// through untouched, and reject a non-implementer with the element-type
 /// diagnostic (the same E0001 a heterogeneous literal raises, the expected
 /// type being the trait).

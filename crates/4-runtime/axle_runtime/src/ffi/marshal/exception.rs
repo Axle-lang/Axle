@@ -111,8 +111,8 @@ mod last_raised {
     //! Compiled only for the tests that read it. The slot holds two
     //! `String`s, so it has drop glue, and a thread-local with drop glue
     //! makes the compiler emit a TLS teardown callback the linker treats
-    //! as a root — one that reaches std's panic printer and costs tens of
-    //! kilobytes in every shipped binary (`.claude/roadmap/perf.md` §6.9).
+    //! as a root — one that reaches std's panic printer, so the printer
+    //! stays linked into a binary that would otherwise drop it.
     //! A test-only facility must not be that.
     use std::cell::RefCell;
 

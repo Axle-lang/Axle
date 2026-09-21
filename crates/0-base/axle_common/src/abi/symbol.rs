@@ -134,7 +134,15 @@ pub const HUGE_FREE: &str = "__axle_runtime_huge_free";
 pub use crate::limits::HUGE_PAGE_MIN_BYTES;
 
 // Memory/ownership functions
+/// The pre-inline bulk entry point, serving per-chunk through the
+/// chunk's `legacy_cursor`. Codegen emits no call to it: an
+/// `ArenaAlloc` lowers to an inlined bump of the cursor slot, with
+/// only a full chunk dropping to [`ARENA_ALLOC_SLOW`].
 pub const ARENA_ALLOCATE: &str = "axle_arena_allocate";
+/// Whole-pool release — every chunk back to the freelist. Codegen
+/// emits no call to it either: a scope rewind is [`ARENA_RESET_TO_MARK`],
+/// which releases only down to the mark, and thread shutdown is
+/// [`ARENA_FREE_ALL`].
 pub const ARENA_RESET: &str = "axle_arena_reset";
 /// Slow-path entry point — called by the inlined IR fast path
 /// when the active chunk doesn't have room (or hasn't been
@@ -150,10 +158,12 @@ pub const ARENA_ALLOC_SLOW: &str = "axle_arena_alloc_slow";
 /// teardown — unlike `ARENA_RESET` which just recycles chunks
 /// for reuse, this releases the underlying allocations.
 pub const ARENA_FREE_ALL: &str = "axle_arena_free_all";
-/// Snapshot the arena state into an opaque `u64` mark. Codegen
-/// emits a call at the entry of a loop body whose `ArenaAlloc` are
-/// provably iteration-local ; the mark feeds the matching
-/// [`ARENA_RESET_TO_MARK`] at every exit edge of the body.
+/// The arena mark layout, as the runtime twin packs it for its own
+/// callers: `(chunks_len << 48) | (bigs_len << 32) | (cursor & ARENA_MARK_CURSOR_MASK)`.
+/// Codegen emits no call to this symbol — at the entry of a loop body
+/// whose `ArenaAlloc` are provably iteration-local it packs the mark
+/// from the five `@axle_arena_*` globals directly, and the mark feeds
+/// the matching [`ARENA_RESET_TO_MARK`] at every exit edge of the body.
 /// Signature : `u64 axle_arena_mark()`.
 pub const ARENA_MARK: &str = "axle_arena_mark";
 /// Rewind the arena to a previously-taken mark, releasing every

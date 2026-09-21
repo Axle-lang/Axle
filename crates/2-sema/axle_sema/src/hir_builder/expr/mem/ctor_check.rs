@@ -163,7 +163,7 @@ fn check_arity(ctx: &mut LowerCtx, expected: usize, found: usize, span: Span) ->
 /// the single per-argument boundary [`calls::coerce_call_args`] the
 /// regular call sites use, feeding the ctor's user-visible param list (no
 /// implicit receiver) directly, so the `new` path applies the exact same
-/// sequence — primitive→trait boxing (§5.11.5), assignability (E0001),
+/// sequence — primitive→trait boxing, assignability (E0001),
 /// implicit numeric widening, and nullable materialisation — and cannot
 /// drift from it. Two coercions this uniformity guarantees:
 ///

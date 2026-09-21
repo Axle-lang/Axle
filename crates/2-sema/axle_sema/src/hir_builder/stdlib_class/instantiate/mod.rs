@@ -400,7 +400,7 @@ fn try_instantiate_inner(
 
     // Materialise each `when T : Bound` gated method whose bound is satisfied
     // by this instantiation's concrete arguments — added to the instance's
-    // method table so a normal call resolves it (§5.11.1). A non-satisfying
+    // method table so a normal call resolves it. A non-satisfying
     // group is left out, so its call stays an ordinary `E0015`.
     when_materialise::materialise(ctx, &inst);
 

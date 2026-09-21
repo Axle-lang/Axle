@@ -351,7 +351,7 @@ impl LowerCtx {
     /// The *subtype* relation: `true` when `sub` is `sup`, a
     /// (transitive) subclass of a class `sup`, OR a class implementing
     /// a trait `sup`. Does **not** recognise trait →
-    /// super-trait beyond identity (see `features.md` §5.10). Wraps
+    /// super-trait beyond identity. Wraps
     /// [`crate::assignability::is_subclass_of`] so the late-pass
     /// `ReturnTypeChecker` can share the same implementation.
     pub(crate) fn is_subclass_or_same(&self, sub: TypeId, sup: TypeId) -> bool {

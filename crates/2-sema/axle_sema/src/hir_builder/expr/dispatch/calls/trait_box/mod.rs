@@ -1,4 +1,4 @@
-//! Value→trait box coercion (§5.11.5).
+//! Value→trait box coercion.
 //!
 //! A header-less value can *satisfy* a trait bound, but a trait-typed slot
 //! wants a pointer whose leading `__type_id` word selects the concrete body

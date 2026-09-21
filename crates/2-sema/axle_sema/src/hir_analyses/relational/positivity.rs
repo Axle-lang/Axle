@@ -209,7 +209,7 @@ impl<'a> PosCtx<'a> {
 /// every one of whose written values is itself `>= 1`. Anything else is not
 /// proven positive.
 ///
-/// The `>= 1` reasoning is in i128 while Axle's `*`/`<<` **wrap** (§6). An
+/// The `>= 1` reasoning is in i128 while Axle's `*`/`<<` wrap. An
 /// overflowing double would make the new capacity negative/huge, so the domain's
 /// `cap >= 1` would be false at runtime — but this discharge is consumed only
 /// through `mask <= cap - 1 < cap == keys.length`, and that capacity always

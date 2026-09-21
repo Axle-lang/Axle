@@ -3,7 +3,7 @@
 // A heap object that is RETURNED must not be freed by the callee — the
 // return-referenced skip keeps a `DropOwnedObject` off it, so ownership
 // moves to the caller intact. A wrongful free here would make the
-// caller's read a use-after-free (audit anti-double-free tripwire 6).
+// caller's read a use-after-free.
 class Box {
     pub(file) n : i32;
 

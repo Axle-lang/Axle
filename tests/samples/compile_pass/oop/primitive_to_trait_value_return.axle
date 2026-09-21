@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Primitive→trait coercion (§5.11.5) at the function-return slot. A primitive
+// Primitive→trait coercion at the function-return slot. A primitive
 // `return` value flowing into a trait-typed return type (`fn make() : D`) is
 // boxed so it carries the `__type_id` RTTI header trait dispatch reads; the
 // caller dispatches `x.d()` through that box to the `i32` `impl Self` body

@@ -19,7 +19,7 @@ use crate::hir_builder::expr::thin_fn::{self, Adoption};
 pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Span) -> HirStmt {
     let ret_ty = ctx.fn_ctx.current_return_type.clone();
     let mut hir = value.map(|e| convert_return_expr(ctx, e, ret_ty.as_ref()));
-    // Primitive→trait coercion (§5.11.5): a primitive `return` value flowing
+    // Primitive→trait coercion: a primitive `return` value flowing
     // into a trait-typed return slot is boxed so it carries the `__type_id`
     // RTTI header trait dispatch needs. The declared return type is pinned by
     // `HirFunctionBuilder::build`; the late return-type check is box-aware.

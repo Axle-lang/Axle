@@ -137,8 +137,8 @@ impl Registry {
     ///
     /// A `OnceLock` here would name `std::sys::sync::once::futex::Once::call`,
     /// an undefined symbol in the object holding this crate's `extern "C"`
-    /// entry points, which the linker follows into `std` in every program
-    /// (`.claude/roadmap/perf.md` §6.9). Nothing is lost: an empty
+    /// entry points, which the linker follows into `std` in every program.
+    /// Nothing is lost: an empty
     /// `HashMap` allocates nothing until its first insertion, so the static
     /// costs a shard array of empty maps and no first-call branch.
     const fn new() -> Self {

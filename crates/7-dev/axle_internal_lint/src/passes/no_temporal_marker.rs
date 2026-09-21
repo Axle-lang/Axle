@@ -3,8 +3,8 @@
 //! `TODO`, `FIXME`, `for now`, `in this commit`, `a future PR`, an audit tag, a
 //! sprint id. Each rots: the audit is gone in three months, "for now" outlives
 //! whatever it deferred, and a reader has no way to tell a live note from a
-//! dead one. The code describes what **is**. A live note goes in
-//! `.claude/roadmap/`, where it can be closed.
+//! dead one. The code describes what **is**. A live note belongs in the
+//! project's open-work ledger, where it can be closed.
 //!
 //! # A text rule that knows where production is
 //!
@@ -73,8 +73,8 @@ impl Pass for NoTemporalMarker {
                     found: found.to_string(),
                     remedy: "describe the current state as definitive. A live note — a \
                              deadline, a planned follow-up, an audit item — belongs in \
-                             `.claude/roadmap/`, where it can be closed, rather than \
-                             dated into the code (CONV-031)"
+                             the project's open-work ledger, where it can be closed, \
+                             rather than dated into the code (CONV-031)"
                         .to_string(),
                 });
             }

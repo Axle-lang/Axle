@@ -694,7 +694,7 @@ pub struct HirProgram {
     /// instance only when `Arg` satisfies every bound (else a call is `E0015`).
     pub class_when_methods: Vec<WhenMethod>,
 
-    /// Primitive→trait coercion boxes (§5.11.5); `trait_box_synth`
+    /// Primitive→trait coercion boxes; `trait_box_synth`
     /// materialises one `trait_dispatch_rows` row per entry. See [`TraitBoxRow`].
     pub trait_box_rows: Vec<TraitBoxRow>,
 

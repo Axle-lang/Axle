@@ -13,7 +13,7 @@
 //! `uninit_alloc`'s result) are honoured by phase ordering in `orchestrate`, not
 //! expressible here.
 //!
-//! Fifty rows are a [`StampPass`], the adapter for a pass that derives facts and
+//! Most rows are a [`StampPass`], the adapter for a pass that derives facts and
 //! destroys none — its invalidation set is empty by construction, so it has
 //! nothing to declare. The three that **rewrite** (`realloc_idiom`,
 //! `fault_lower`, `trait_box_synth`) are a [`RewritePass`] and declare, each
@@ -72,10 +72,9 @@ macro_rules! analysis {
 
 /// A row that **rewrites** the HIR rather than only deriving onto it.
 ///
-/// Three rows here do, and until the invalidation domain existed they were built
-/// as [`StampPass`] like their fifty neighbours — an adapter whose whole claim is
-/// "only ever adds", which for a rewrite is not true. This one declares instead,
-/// and every use below says why its answer is what it is.
+/// A rewrite is not a [`StampPass`] row: the adapter's whole claim is "only ever
+/// adds", which for a rewrite is not true. This one declares its invalidation set
+/// instead, and every use below says why its answer is what it is.
 macro_rules! rewrite {
     ($label:literal, $run:path, destroys = $facts:expr
      $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {

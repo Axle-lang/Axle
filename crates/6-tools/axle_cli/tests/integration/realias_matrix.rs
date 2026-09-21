@@ -388,7 +388,7 @@ fn main() : i32 {
 /// block's declarations are not walked — so the claim came back `Unproven` and
 /// the buffer was released by nobody. Not a reassignment fault: this program
 /// has no store in it, which is why it is the control the rest of the matrix
-/// needed (ledger §0.0.25).
+/// needed.
 ///
 /// The bound, not the equality: the array's *elements* are a separate question
 /// (`ArrayElementCleanup`), and this case is about the buffer that holds them.

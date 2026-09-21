@@ -8,8 +8,6 @@
 //! lowers its own module rather than splitting a built one. Every unit declares
 //! every signature and defines only its own bodies, so a cross-unit call lowers
 //! against a `declare`.
-//!
-//! Design, costs and hazards: `.claude/docs/codegen/binary/codegen-units.md`.
 
 use std::collections::HashSet;
 use std::sync::Arc;

@@ -83,7 +83,7 @@ pub(crate) fn build_array_concat(
         }
     }
 
-    // Copy-ownership disposition (§3.3) → `copy_inc`.
+    // The element type's copy-ownership disposition decides `copy_inc`.
     let copy_inc = match classify_copy_inc(ctx, &elem) {
         Ok(inc) => inc,
         Err(()) => {

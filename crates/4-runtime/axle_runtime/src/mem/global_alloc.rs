@@ -15,9 +15,9 @@
 //! which the linker then keeps in every binary the compiler produces,
 //! including one whose `main` is `return 0`. Nothing about that is
 //! visible in a profile or a diagnostic. Routed here, the same `Box`
-//! reaches `malloc` and that path is never named. The measurement, and
-//! the reason it is only one piece of the floor, are in
-//! `.claude/roadmap/perf.md` §6.9.
+//! reaches `malloc` and that path is never named. This is one edge of the
+//! floor, not the floor: every other `std`-naming path in this crate is a
+//! root the linker follows on its own.
 //!
 //! **Over-alignment is the part that must not be got wrong.** `malloc`
 //! promises only [`MALLOC_ALIGN`]; a `Layout` may ask for more (a SIMD

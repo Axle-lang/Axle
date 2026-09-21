@@ -1,4 +1,4 @@
-//! `when T : Bound { fn … }` conditional-method group lowering (§5.11.1).
+//! `when T : Bound { fn … }` conditional-method group lowering.
 //!
 //! Pass 3 entry point invoked from `passes::lower_decls::on_class`, inside
 //! the class's type-parameter scope. Each gated method is lowered exactly

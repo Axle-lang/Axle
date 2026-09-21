@@ -4,8 +4,7 @@
 //! Built on raw syscalls rather than on `std::fs` / `std::path` /
 //! `std::env`: an undefined `std` symbol in the object holding this crate's
 //! `extern "C"` entry points is a **link edge** the linker follows in every
-//! program, pulling in the panic hook and the backtrace printer
-//! (`.claude/roadmap/perf.md` §6.9).
+//! program, pulling in the panic hook and the backtrace printer.
 //!
 //! [`path`] is the conversion seam, [`abi`] the entry points and their
 //! return contracts, `sys` the platform calls — **and nowhere else**, the

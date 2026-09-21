@@ -1,4 +1,4 @@
-//! `when T : Bound` conditional-method materialisation (§5.11.1).
+//! `when T : Bound` conditional-method materialisation.
 //!
 //! Invoked from `try_instantiate_inner` once a concrete `Class<Arg…>`
 //! instance exists and its base method table is rebuilt. For each gated

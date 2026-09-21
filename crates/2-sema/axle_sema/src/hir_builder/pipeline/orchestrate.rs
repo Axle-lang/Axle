@@ -419,7 +419,7 @@ impl<'a> SemaPipeline<'a> {
     /// runs. Both read the
     /// analyses' `trait_dispatch_rows` / `trait_box_rows`, so they run here after
     /// `run_analyses`. E0605 covers the zero-implementor field; E0709 the
-    /// class-implementer field (a boxed value field, §5.11.5, is left to
+    /// class-implementer field (a boxed value field is left to
     /// compile). See `hir_checks::{value_trait_use, trait_field_gate}`.
     fn run_value_trait_check(&mut self) {
         if self.ctx.opts.require_main && !self.ctx.opts.is_stdlib_module {

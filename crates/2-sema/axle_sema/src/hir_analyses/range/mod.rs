@@ -807,7 +807,7 @@ mod tests {
         //     let x = arr[seed % 20000];                  // ∈ [0,19999]
         // }                                               // arr : i32[20000]
         // The fixpoint widens `seed` to [0, +inf); `seed % 20000` then
-        // fits [0,20000). This is the master lever from the bench audit.
+        // fits [0,20000). This is the lemma the whole elision rests on.
         let seed_decl = var_decl(0, int_lit(12345));
         let lcg = arith(
             ArithOp::Mod,

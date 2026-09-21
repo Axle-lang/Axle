@@ -17,9 +17,7 @@
 //! already owns. That is the convention stated: one place declares the foreign
 //! surface, everyone else reaches it through a `use`.
 //!
-//! Two shapes are deliberately outside it, and both are filed in
-//! the ledger (§94) with the evidence rather than decided
-//! here:
+//! Two shapes are deliberately outside it, and neither is decided here:
 //!
 //! * **Two bindings of one symbol inside `std/ffi`**, under different Axle
 //!   signatures — `memcpy` as `(ptr, string, i64)` beside `(ptr, ptr, i64)`.

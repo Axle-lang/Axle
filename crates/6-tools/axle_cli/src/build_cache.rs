@@ -61,7 +61,7 @@ const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Directory (relative to the artefact's parent) holding the per-output
-/// stamp files. Kept beside the binary, as the §15.2 design specifies.
+/// stamp files, so a stamp never outlives the artefact it describes.
 const CACHE_DIR: &str = ".axle-cache";
 
 /// Fold `bytes` into an FNV-1a 64 accumulator.
