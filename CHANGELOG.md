@@ -12,19 +12,6 @@ under **Breaking**.
 
 ## [Unreleased]
 
-### Fixed
-
-- **An empty `[]` written into a `T[]` slot is a zero-length array again.**
-  `let a : u64[] = [];` was typed `u64[0]`, a fixed array with no
-  `[capacity|length]` header, so passing `a` to a `u64[]` parameter was refused
-  with "expected u64[], found u64[0]". It is now a zero-length buffer that
-  carries the header, as it was before 0.13.3.
-
-- **A constant `INT_MIN % -1` is no longer folded to `0`.** The division guard
-  aborts on that shape at run time, as it does for `INT_MIN / -1`, but a
-  constant allocation count or capacity computed with it was folded to the
-  mathematical `0` — a value no run produces. It is now left to the guard.
-
 ## [0.13.3] - 2026-09-21
 
 ### Added
@@ -66,7 +53,25 @@ under **Breaking**.
   `Shared<T>` or a `string` stored the same way is co-owned, not given away,
   and is unaffected.
 
+### Changed
+
+- **An element-wise loop that stores into a `T[]` is vectorised.**
+  `for (i of 0..n) { dst[i] = src[i] + k; }` over dynamic arrays was left
+  scalar by the compiler's own vectoriser, which accepted only pointer-typed
+  destinations; it now runs in SIMD lanes with a scalar tail, like the
+  summing loops already did.
+
 ### Fixed
+
+- **A vectorised loop no longer reads or writes past an array whose length it
+  does not know.** A loop the compiler turns into SIMD lanes — a sum such as
+  `total = total + a[i]` over a parameter `a : i32[]`, with a bound `n` from
+  elsewhere — dropped the bounds check on its lanes: `sum(a, 100)` over a
+  four-element `a` read ninety-six elements past it, then reported an index
+  out of bounds from the leftover iterations, or crashed first depending on
+  what the allocator had placed after `a`. The lanes now run behind one check
+  of the whole span against the array's length, which aborts with the usual
+  out-of-bounds error before any lane touches memory.
 
 - **An exception raised inside an `async fn` keeps the class it was raised as.**
   A throw from the runtime parks its message in one per-thread cell and the
