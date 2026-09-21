@@ -52,6 +52,12 @@ are the two folders, spelled. A new skill needs a session restart to appear
 | `axle-guide-clean-code` | writing or reviewing the code itself — comments, naming, imports, file shape, errors |
 | `axle-guide-layers` | a new crate, a dependency edge, or a `use` that looks like it climbs |
 | `axle-guide-build` | a build, link, test or release step fails; or before quoting what ships |
+| `axle-guide-debug` | something is wrong and no stage is named — bisect the pipeline with the `--emit` dumps, then ask the compiler why |
+| `axle-guide-tests` | proving a change — which suite holds which contract, a sample versus a gate, and the definition of done |
+| `axle-guide-diagnostic` | adding, changing or retiring an E0xxx — the factory, the span, the sample and the catalogue row |
+| `axle-guide-stdlib` | changing what a *user* can call — the `.axle` surface, its native half, the prelude and the metadata |
+| `axle-guide-ecosystem` | the tool rather than the language — the CLI, `axle.toml`, projects, ports, fmt, the editor server |
+| `axle-guide-docs` | the documentation duty of a change, a `doccheck` finding, or a ledger entry to add or close |
 
 Rule of thumb: when a task lands in an area, load that area's router first — it
 is the cheapest way to reach the pages that answer *why* a mechanism is the way
