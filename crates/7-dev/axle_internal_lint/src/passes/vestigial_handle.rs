@@ -47,24 +47,45 @@ impl AxlePass for VestigialHandle {
     fn run(&self, corpus: &AxleCorpus, report: &mut Report) {
         for file in corpus.files() {
             for decl in &file.program.declarations {
-                let DeclarationKind::Class(class) = &decl.kind else {
-                    continue;
+                // An `exception` carries a class body too, and can hold a
+                // `handle : i64` field with no operation on it — the same
+                // vestigial surface. Neither exemption reaches it: an
+                // exception declares no `extern "C"` ABI, and no `when` block
+                // absorbs its methods.
+                let (keyword, name, members, extern_abi, when_blocks) = match &decl.kind {
+                    DeclarationKind::Class(c) => (
+                        "class",
+                        &c.name,
+                        &c.members,
+                        c.extern_abi.is_some(),
+                        !c.when_blocks.is_empty(),
+                    ),
+                    DeclarationKind::Exception(e) => {
+                        ("exception", &e.name, &e.members, false, false)
+                    }
+                    DeclarationKind::Function(_)
+                    | DeclarationKind::Variable(_)
+                    | DeclarationKind::Struct(_)
+                    | DeclarationKind::Trait(_)
+                    | DeclarationKind::Enum(_)
+                    | DeclarationKind::TypeAlias(_)
+                    | DeclarationKind::Use(_) => continue,
                 };
-                if class.extern_abi.is_some() {
+                if extern_abi {
                     continue;
                 }
-                let carries_handle = class.members.iter().any(|m| {
+                let carries_handle = members.iter().any(|m| {
                     matches!(m, ClassMember::Field(f)
                         if f.name == HANDLE && f.field_type == AxleType::I64)
                 });
-                let has_a_member = class.members.iter().any(|m| {
+                let has_a_member = members.iter().any(|m| {
                     matches!(
                         m,
                         ClassMember::Method(_)
                             | ClassMember::Constructor(_)
                             | ClassMember::Destructor(_)
                     )
-                }) || !class.when_blocks.is_empty();
+                }) || when_blocks;
                 if !carries_handle || has_a_member {
                     continue;
                 }
@@ -72,11 +93,11 @@ impl AxlePass for VestigialHandle {
                     rule: Rule::VestigialHandle,
                     file: file.path.clone(),
                     line: 0,
-                    found: format!("class {}", class.name),
-                    remedy: "a handle class declares the resource and the operations on \
-                             it; with neither a constructor nor a method there is no way \
-                             to open or release one, so either the surface is missing or \
-                             the class is"
+                    found: format!("{keyword} {name}"),
+                    remedy: "a declaration that carries a handle declares the resource \
+                             and the operations on it; with neither a constructor nor a \
+                             method there is no way to open or release one, so either the \
+                             surface is missing or the field is vestigial"
                         .to_string(),
                 });
             }
