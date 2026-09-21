@@ -195,12 +195,9 @@ impl ArrayElementCleanup {
         if matches!(elem, HirType::String) && matches!(owns.strings, SlotOwnership::Owned) {
             return Self::FreeString;
         }
-        // Exhaustive (CONV-003) where a fall-through would do. `zero_data_for`
-        // turns a non-`None` verdict into the backing's zero-init, which the
-        // null-skip in `codegen`'s `mem::reclaim_slot` then reads: a new owning
-        // type answered `None` here tears down uninitialised bytes. Its twin
-        // `slot_ownership::classify` already breaks on a new `HirType`; this is
-        // the half that did not.
+        // Exhaustive (CONV-003): a new owning type answered `None` here would
+        // skip `zero_data_for`'s zero-init and tear down uninitialised bytes.
+        // Its twin `slot_ownership::classify` breaks on a new `HirType` too.
         match elem {
             // Returned above whatever the evidence says.
             HirType::HeapShared(_) | HirType::HeapWeak(_) => Self::None,

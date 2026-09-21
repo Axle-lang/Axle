@@ -55,31 +55,16 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
                 walk_stmt(t, ei, &mut else_state);
                 else_exits = stmt_terminates(ei, false);
             }
-            // A branch that leaves the function is not a path to the statement
-            // after the `if`, so what it did to a binding may not be met into
-            // the state that statement reads. Folding it in anyway is how
-            //
-            //     if (c) { return take(xs); }
-            //     return take(xs);
-            //
-            // — both arms consuming, both returning — reached the second
-            // `take` with `xs` in `MaybeConsumed` and refused a program in
-            // which no path reads a consumed binding.
-            //
-            // Only `return` / `throw` count. A `break` arm does not reach the
-            // statement after the `if` either, but it does reach the loop
-            // exit, and dropping it there would lose a consumption the code
-            // past the loop must still see.
-            //
-            // Relaxing only: dropping a terminating branch from the join can
-            // remove a diagnostic, never raise one.
-            *state = match (block_terminates(&i.then_block, false), else_exits) {
-                (true, false) => else_state,
-                (false, true) => then_state,
-                // Neither leaves, or both do — the meet is the answer either
-                // way, and where both do the statement after is unreachable.
-                _ => then_state.meet(&else_state),
-            };
+            *state = join_if_arms(
+                IfArm {
+                    state: then_state,
+                    leaves_function: block_terminates(&i.then_block, false),
+                },
+                IfArm {
+                    state: else_state,
+                    leaves_function: else_exits,
+                },
+            );
         }
         HirStmtKind::While(w) => {
             walk_expr(t, &w.condition, state);
@@ -227,6 +212,42 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::DropClosureEnv { .. } => {}
         HirStmtKind::DropArray { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::Error => {} // sema diagnostic already emitted
+    }
+}
+
+/// One arm of an `if`: the state it ends in, and whether it ends by leaving
+/// the function (`return` / `throw`).
+struct IfArm {
+    state: State,
+    leaves_function: bool,
+}
+
+/// The state the statement after an `if` reads.
+///
+/// An arm that leaves the function is not a path to that statement, so what
+/// it did to a binding is not met in. Folding it in anyway is how
+///
+/// ```text
+/// if (c) { return take(xs); }
+/// return take(xs);
+/// ```
+///
+/// — both arms consuming, both returning — reached the second `take` with
+/// `xs` in `MaybeConsumed` and refused a program in which no path reads a
+/// consumed binding.
+///
+/// Only `return` / `throw` count. A `break` arm does not reach the statement
+/// after the `if` either, but it does reach the loop exit, and dropping it
+/// there would lose a consumption the code past the loop must still see.
+///
+/// Relaxing only: dropping a terminating arm from the join can remove a
+/// diagnostic, never raise one. Where both arms leave, the statement after is
+/// unreachable and the meet is as good an answer as any.
+fn join_if_arms(then_arm: IfArm, else_arm: IfArm) -> State {
+    match (then_arm.leaves_function, else_arm.leaves_function) {
+        (true, false) => else_arm.state,
+        (false, true) => then_arm.state,
+        (false, false) | (true, true) => then_arm.state.meet(&else_arm.state),
     }
 }
 

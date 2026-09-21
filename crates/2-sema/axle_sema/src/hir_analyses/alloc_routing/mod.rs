@@ -70,30 +70,27 @@ impl AllocRouter {
     /// how a buffer stops being zeroed for a walk that still runs. The match is
     /// exhaustive so a new cleanup variant has to state its answer here instead
     /// of inheriting silence.
+    ///
+    /// The element is classified under the **widest** ownership any later
+    /// caller could prove. That is not an ownership claim: zeroing a buffer
+    /// whose elements turn out to be borrowed costs a memset and makes an
+    /// unwritten slot read null instead of garbage, while answering `Borrowed`
+    /// would leave the slots uninitialised for the one caller that does prove
+    /// ownership, and its walk would free whatever the allocator left behind.
+    ///
+    /// A `string` element is zeroed although `classify` answers `None` for it:
+    /// `owns_objects()` withholds the string proof, which only `hir_builder`'s
+    /// instantiation stamp holds. The walk still exists — a collection's
+    /// backing `string[]` frees each live slot — and this routing site cannot
+    /// tell which `malloc<string>` feeds a collection, so it zeroes all of
+    /// them; the ownership gate stays in `synth_dtor`.
     fn zero_data_for(&self, elem: &axle_hir::HirType) -> bool {
-        // The widest walk any later caller could ask for. Not an ownership
-        // claim: this decides whether the buffer is *zeroed*, and zeroing a
-        // buffer whose elements turn out to be borrowed costs a memset and
-        // makes an unwritten slot read null instead of garbage. Answering
-        // `Borrowed` would leave the slots uninitialised for the one caller
-        // that does prove ownership, and its walk would free whatever the
-        // allocator left behind.
         let widest = ElementOwnership::owns_objects();
         match ArrayElementCleanup::classify(elem, |c| self.has_dtor.contains(&c), widest) {
             ArrayElementCleanup::RefcountDec(..)
             | ArrayElementCleanup::WeakDec
             | ArrayElementCleanup::DtorThenFree(_)
             | ArrayElementCleanup::FreeString => true,
-            // `owns_objects()` withholds the *string* proof — only
-            // `hir_builder`'s instantiation stamp holds it — so `classify`
-            // cannot name `FreeString` from here however the element reads,
-            // and a `string` element arrives as `None`. The walk still exists:
-            // a collection's backing `string[]` frees each live slot, and an
-            // unwritten slot past the logical length must read null rather
-            // than a garbage pointer. This routing site cannot tell which
-            // `malloc<string>` feeds a collection, and zeroing one that does
-            // not costs a memset and yields a defined null, so it zeroes for
-            // all of them; the ownership gate stays in `synth_dtor`.
             ArrayElementCleanup::None => matches!(elem, HirType::String),
         }
     }

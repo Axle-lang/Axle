@@ -20,8 +20,8 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    FunctionId, HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, HirType, LocalId,
-    TypeId,
+    FunctionId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
+    HirType, LocalId, TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 
@@ -86,6 +86,26 @@ impl MovedOutCollector<'_> {
     fn is_handle_class(&self, ty: &HirType) -> bool {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.teardown.handle_classes.contains_key(&id))
+    }
+
+    /// `true` when the call through `target` keeps argument `index`, of type
+    /// `ty`, past the call: a sync `own` param, or any param of an `async`
+    /// callee — captured by value into the coroutine frame the `Future` owns,
+    /// which is the reading the escape pass takes via `retains_arg_async` and
+    /// which this pass must not diverge from.
+    ///
+    /// Two kinds answer the narrower `retains_arg` instead, because what the
+    /// frame captures is a **copy of a scalar**: the storage behind it gained
+    /// no owner and the caller lost none. A strong-refcounted argument is
+    /// co-owned; a handle class is an `i64` registry index. Reading either as
+    /// moved gives the slot to nobody — the caller withholds, the callee never
+    /// adopts.
+    fn call_keeps_arg(&self, target: &HirCallTarget, index: usize, ty: &HirType) -> bool {
+        if ty.is_strong_refcounted() || self.is_handle_class(ty) {
+            self.facts.retains_arg(target, index)
+        } else {
+            self.facts.retains_arg_async(target, index)
+        }
     }
 }
 
@@ -174,28 +194,9 @@ impl HirVisit for MovedOutCollector<'_> {
             // expression is reached by the descent like any other child.
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(c) => {
-                // Moved when the callee keeps the argument past the call: a
-                // sync `own` param, or ANY param of an `async` callee (captured
-                // by value into the coroutine frame the `Future` owns, past the
-                // dispatch — the reading the escape pass takes via
-                // `retains_arg_async`, which drop_insertion must not diverge
-                // from).
-                //
-                // Two kinds answer the narrower `retains_arg` instead: what
-                // the frame captures is a **copy of a scalar**, so the storage
-                // behind it gained no owner and the caller lost none. A
-                // strong-refcounted argument is co-owned; a handle class is an
-                // `i64` registry index. Reading either as moved gives the slot
-                // to nobody — the caller withholds, the callee never adopts.
                 for (i, a) in c.args.iter().enumerate() {
                     if let HirExprKind::Local(id) = a.kind {
-                        let aliased = a.ty.is_strong_refcounted() || self.is_handle_class(&a.ty);
-                        let moved = if aliased {
-                            self.facts.retains_arg(&c.target, i)
-                        } else {
-                            self.facts.retains_arg_async(&c.target, i)
-                        };
-                        if moved {
+                        if self.call_keeps_arg(&c.target, i, &a.ty) {
                             self.moved.insert(id);
                         }
                     }

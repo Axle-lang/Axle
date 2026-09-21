@@ -192,16 +192,14 @@ pub(crate) fn compile_sample_to_exe_at(
 /// A serial number per build in this process — what makes two scratch paths
 /// distinct.
 ///
-/// The key used to end in a clock reading, and a clock does not separate two
-/// builds that happen within one of its ticks. Four suites walk the whole
+/// A counter rather than a clock reading, because a clock does not separate
+/// two builds that happen within one of its ticks. Four suites walk the whole
 /// corpus concurrently in one process, and three of them build at
 /// `OptLevel::default()` with no codegen-unit override, so
-/// `(stem, opt, units, pid)` is the *same* key for all three: only the nonce
-/// stood between them. When it collided they wrote one file and ran each
-/// other's binary, which surfaced as an exit code no branch of the sample
-/// produces — an `exit 5` from a program whose source holds no `return 5`, a
-/// 1-unit/4-unit divergence that vanishes when the sample is built alone. A
-/// counter cannot collide, so the question does not arise.
+/// `(stem, opt, units, pid)` is the *same* key for all three: only this serial
+/// stands between them. Two builds sharing a path write one file and run each
+/// other's binary, which surfaces as an exit code no branch of the sample
+/// produces — a divergence that vanishes when the sample is built alone.
 static BUILD_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 /// The file name one scratch build takes: the sample, the options that change

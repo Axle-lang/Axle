@@ -89,9 +89,6 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .map(|f| f.id.0)
         .collect();
     let opaque_returns: HashSet<u32> = program.stdlib_opaque_returns.iter().map(|f| f.0).collect();
-    // The methods that hand a handle's registry index out as a bare `i64`
-    // ([`naming::HANDLE_RAW_INDEX_METHOD`]). A body calling one has given the
-    // index a holder no name reaches, so the scope withholds the release.
     // What a call to each function can raise, by `FunctionId.0` — read at a
     // raising site to ask which enclosing `try` receives it. Derived from the
     // declared `throws`, which is the only thing a call site can consult: the
@@ -101,6 +98,9 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .iter()
         .map(|f| Raised::from_declared(&f.throws))
         .collect();
+    // The methods that hand a handle's registry index out as a bare `i64`
+    // ([`naming::HANDLE_RAW_INDEX_METHOD`]). A body calling one has given the
+    // index a holder no name reaches, so the scope withholds the release.
     let raw_index_fns: HashSet<u32> = program
         .functions
         .iter()
