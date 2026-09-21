@@ -56,6 +56,8 @@ NUM_COL=48
 
 # shellcheck source=lib/test_boundary.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/test_boundary.sh"
+# shellcheck source=lib/sema_tree_page.sh
+source "${WATCHDOG_LIB_DIR}/sema_tree_page.sh"
 
 # `production_lines <file>` — total minus every test region.
 production_lines() {
@@ -138,9 +140,8 @@ block_for() {
 }
 
 # Each block is generated into its own file: a NUL-joined string does not
-# survive command substitution, and a here-string plus a here-doc on one
-# `python` call fight over stdin — the block text won that fight and was read
-# as the program.
+# survive command substitution, and handing the page and the blocks to one
+# process on stdin is a fight the block text wins — it is read as the program.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 generated=()
@@ -150,11 +151,12 @@ for c in "${CRATES[@]}"; do
 done
 
 if [ "$MODE" = "--write" ]; then
-  python "$(dirname "${BASH_SOURCE[0]}")/lib/sema_tree_page.py" --write "$PAGE" "${generated[@]}"
+  sema_tree_page_write "$PAGE" "${generated[@]}"
+  echo "rewrote ${#generated[@]} block(s) in $PAGE"
   exit 0
 fi
 
-if ! drift=$(python "$(dirname "${BASH_SOURCE[0]}")/lib/sema_tree_page.py" --check "$PAGE" "${generated[@]}"); then
+if ! drift=$(sema_tree_page_check "$PAGE" "${generated[@]}"); then
   echo "$drift" >&2
   echo "FAIL: .claude/docs/sema/tree.md no longer describes the tree it inventories." >&2
   echo "      Regenerate it: bash tools/watchdogs/check_sema_tree_is_current.sh --write" >&2

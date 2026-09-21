@@ -350,7 +350,7 @@ src/
       tuple.rs                                46
       types.rs                               414
       unsupported.rs                         144
-  hir_analyses/                            31182  (167 fichiers)
+  hir_analyses/                            31181  (167 fichiers)
     address_taken.rs                         214
     arena_usage.rs                            43
     bounds_dom.rs                            368
@@ -387,7 +387,7 @@ src/
     returns_owned_string.rs                  215
     rtti_layout.rs                           180
     scalar_signedness.rs                     117
-    schedule.rs                              670
+    schedule.rs                              669
     shared_weak_usage.rs                      91
     subclass_closure.rs                      174
     tail_call.rs                             129
@@ -543,9 +543,9 @@ src/
       mod.rs                                 237
       seed.rs                                264
       stamp.rs                               232
-  hir_builder/                             39654  (222 fichiers)
+  hir_builder/                             39663  (222 fichiers)
     annotation.rs                             65
-    declaration_visitor.rs                   109
+    declaration_visitor.rs                   117
     exports.rs                               134
     mod.rs                                   399
     module_key.rs                             46
@@ -703,9 +703,9 @@ src/
       target_filter.rs                       329
       use_tree.rs                            129
       xcrate.rs                               79
-    pipeline/                               1100  (6 fichiers)
+    pipeline/                               1101  (6 fichiers)
       checks_schedule.rs                     247
-      front.rs                               257
+      front.rs                               258
       mod.rs                                  14
       orchestrate.rs                         445
       support.rs                              48
@@ -852,7 +852,7 @@ src/
           expr.rs                            309
           mod.rs                              95
           stmt.rs                            252
-  hir_passes/                              28269  (129 fichiers)
+  hir_passes/                              28268  (129 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -987,8 +987,8 @@ src/
     slot_class/                              179  (2 fichiers)
       mod.rs                                  92
       mutation_visitor.rs                     87
-    transforms_schedule/                     571  (3 fichiers)
-      mod.rs                                 235
+    transforms_schedule/                     570  (3 fichiers)
+      mod.rs                                 234
       post_check.rs                          203
       pre_check.rs                           133
     uninit_alloc/                            524  (3 fichiers)
@@ -1017,7 +1017,7 @@ src/
       mod.rs                                 304
       ops.rs                                  45
       stmt.rs                                375
-  tests/                                    7769  (33 fichiers)
+  tests/                                    7803  (33 fichiers)
     array_literal_element_width.rs           325
     async_handle_move.rs                      88
     enum_payload_coercion.rs                  74
@@ -1041,7 +1041,7 @@ src/
     store_consume.rs                         289
     strict_errors.rs                         167
     super_call_self_attrs.rs                  87
-    workspace.rs                             237
+    workspace.rs                             271
     core/                                   2327  (9 fichiers)
       control_flow.rs                        225
       declarations.rs                        442
