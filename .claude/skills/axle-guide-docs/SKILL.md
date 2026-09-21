@@ -10,6 +10,10 @@ arbitrary: **`docs/` is what a user reads, `.claude/docs/` is what the compiler
 decided**, and a page that contradicts the code is a bug in one of them —
 settle which, fix that one, never route around it silently.
 
+This skill covers what a change **owes**. Reading the page before the area is
+touched, and writing one that survives, is the other half and the other skill:
+[`axle-guide-doc-writer`](../axle-guide-doc-writer/SKILL.md).
+
 ## Which surface owes what
 
 - @.claude/docs/README.md — the internal tree's index and its reading order; area → contents, one row each.
