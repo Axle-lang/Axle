@@ -28,8 +28,8 @@ behaviour.
 
 **Before every file edit and before declaring anything done, restate in your
 reasoning the rules that bear on *this* change** — the ones it touches, in your
-own words, not the ten. A rule you have not recalled in the last few tool calls
-is a rule you are about to break.
+own words, not the whole list. A rule you have not recalled in the last few tool
+calls is a rule you are about to break.
 
 1. **Sema decides, codegen transcribes.** Every shape decision (stack or heap?
    loop unrollable? index non-negative? memset needed?) is stamped as a field on
@@ -100,6 +100,15 @@ is a rule you are about to break.
 10. **A test or gate must be seen red without the fix.** Green on broken code
     certifies the breakage. (Full doctrine in §7.)
 
+11. **`cargo test` and `cargo build` run in the `guard` agent, never here.**
+    Hand `@guard` the exact command; it returns the exit code and the lines that
+    carry information, and nothing else. The suite's scrollback is paid for in
+    the context that has to keep the design in mind, and a build log is the same
+    trade one order smaller. `--list` and `--help` are reads, not runs, and stay.
+    So does everything outside those two commands — `cargo fmt`, `cargo clippy`,
+    `cargo run`, a watchdog, a sample. The agent has no `Edit`: a run that comes
+    back red comes back to be fixed, not adjusted away.
+
 `tools/hooks/before_done.sh` runs at the end of every turn that touched a `.rs`
 (wired as a `Stop` hook in `.claude/settings.json`) and reports `cargo fmt` and
 `axle_internal_lint`. It is advisory and never blocks — a hook a mid-refactor
@@ -114,6 +123,10 @@ for s in tools/watchdogs/check_*.sh; do bash "$s"; done
 bash tools/watchdogs/test_watchdogs.sh
 cargo test -p axle_cli --test integration       # compile-AND-run corpus
 ```
+
+Every `cargo test` and `cargo build` above runs in the **`guard`** agent — rule
+11. Nothing enforces that but this sentence, so the routing is the session's to
+hold, and an agent nothing routes to is an agent that does not exist.
 
 ---
 
@@ -385,7 +398,8 @@ and its native half).
 `@arch` (the fact table: carrier, single writer, window, freeze, readers) ·
 `@inquiry` (one symptom to its root cause, by reproduction) · `@counter-review`
 (adversarial re-read of a *finished* change, in fresh context) · `@guard` (runs
-one named command, reports it, adjusts nothing) · `@doc` (the three doc surfaces
+one named command, reports it, adjusts nothing — every `cargo test` and `cargo
+build` reaches the tree through it, rule 11) · `@doc` (the three doc surfaces
 and the ledger). `arch`, `inquiry`, `counter-review` are Opus; `guard` and `doc`
 Haiku.
 

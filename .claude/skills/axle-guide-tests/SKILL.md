@@ -36,6 +36,7 @@ because its pattern assumed one line.
 
 ## The run that can actually fail
 
+- Every `cargo test` and `cargo build` runs in the **`guard`** agent, not the main loop (`CLAUDE.md` §1, rule 11): it returns the exit code and the lines that carry information, and has no `Edit` — a red run comes back to be fixed, not adjusted away. `--list` and `--help` are reads and stay.
 - `cargo test -p axle_cli --test integration` compiles **and runs** the samples: a double-free shows up as a wrong exit code or a SIGSEGV, which no IR-text assertion would catch.
 - The four staticlibs are separate targets — `cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor` — and nothing builds them for you. `RuntimeLibNotFound` means they are missing; tests green against behaviour you removed means an archive from before a toolchain bump.
 - `tools/hooks/before_done.sh` is the advisory `Stop` hook (`cargo fmt` + `axle_internal_lint`). It replaces nothing: it prints and exits 0 by construction.
