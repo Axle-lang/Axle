@@ -13,7 +13,7 @@
 # *passed*, *failed*, and *could not be asked here* — and the third must never
 # be spelled like the first.
 #
-# `AXLE_GATE_STRICT=1` (what CI sets, and what `test_watchdogs.sh` passes) turns
+# `AXLE_GATE_STRICT=1` — which CI sets for the whole `check_*.sh` suite — turns
 # every skip into a failure: on a machine that is supposed to be able to ask the
 # question, not being able to IS the finding. Without it a developer tree says
 # SKIPPED and exits 0, because installing a cross target is not a precondition
@@ -27,6 +27,14 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 HOST="$(rustc -vV | sed -n 's/^host: //p')"
+
+# 1 when a skip must be reported as a failure — see the header. Defined before
+# the first skip it decides, because a `$(…)` naming a function bash has not
+# read yet is a `command not found` under `set -e`, which would spell the third
+# outcome as neither pass nor failure.
+strict_exit() {
+    if [ "${AXLE_GATE_STRICT:-0}" = "1" ]; then echo 1; else echo 0; fi
+}
 
 # The host flags `.cargo/config.toml` sets for the host triple, as a word list.
 #
@@ -79,11 +87,6 @@ fi
 
 CHECKED=()
 MISSING=()
-
-# 1 when a skip must be reported as a failure — see the header.
-strict_exit() {
-    if [ "${AXLE_GATE_STRICT:-0}" = "1" ]; then echo 1; else echo 0; fi
-}
 
 for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     # The host's own target is covered by every ordinary build; asking
