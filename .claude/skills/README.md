@@ -19,8 +19,8 @@ A skill is discovered **only** at `.claude/skills/<name>/SKILL.md`, one level
 deep. A nested directory (`.claude/skills/memory/tiers/SKILL.md`) is never
 loaded, and a skill file at any other depth is invisible. Grouping therefore
 lives in the **name**, not in the folder tree: `axle-docs-…` and `axle-guide-…`
-are the two folders, spelled. A new skill needs a session restart to appear
-(renaming an existing one hot-reloads).
+are the two folders, spelled. A skill added mid-session is picked up on the
+next turn — no restart.
 
 ## `axle-docs-*` — the area routers
 
@@ -58,6 +58,8 @@ are the two folders, spelled. A new skill needs a session restart to appear
 | `axle-guide-stdlib` | changing what a *user* can call — the `.axle` surface, its native half, the prelude and the metadata |
 | `axle-guide-ecosystem` | the tool rather than the language — the CLI, `axle.toml`, projects, ports, fmt, the editor server |
 | `axle-guide-docs` | the documentation duty of a change, a `doccheck` finding, or a ledger entry to add or close |
+| `axle-guide-doc-writer` | the reflex itself — the page read before its area is touched, the page written in the same commit, what a page must be to survive, and how to write one |
+| `axle-guide-commit` | turning a branch into readable history — the commit plan, the split, the branch order, verifying each commit alone |
 
 Rule of thumb: when a task lands in an area, load that area's router first — it
 is the cheapest way to reach the pages that answer *why* a mechanism is the way
