@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 3
+// ALLOC_BALANCED
+// An empty `[]` bound to a `T[]` slot takes the slot's own shape: a
+// zero-length buffer carrying the `[capacity|length]` header that `.length`,
+// the bounds check and the scope-exit free all read. A headerless inline array
+// there would hand them bytes that are not a header.
+fn count(xs : u64[]) : i32 {
+    return xs.length as i32;
+}
+
+fn main() : i32 {
+    let a : u64[] = [];
+    let b : i32[] = [];
+    let c : u64[] = [7, 8, 9];
+    return count(a) + b.length as i32 + count(c);
+}

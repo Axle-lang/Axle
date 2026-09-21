@@ -148,12 +148,9 @@ fn finish_array(
     dynamic: bool,
     span: Span,
 ) -> HirExpr {
-    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
-        let anonymous_ok =
-            is_heapable_elem(ctx, &elem_ty) && !hir_elems.iter().any(unwind::subtree_unwinds);
-        if !anonymous_ok {
-            return array_buf_binding::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
-        }
+    let anonymous_ok =
+        is_heapable_elem(ctx, &elem_ty) && !hir_elems.iter().any(unwind::subtree_unwinds);
+    if dynamic && anonymous_ok {
         let ty = HirType::Array {
             elem: Box::new(elem_ty),
             size: ArraySize::Dynamic,
@@ -167,8 +164,11 @@ fn finish_array(
             },
         );
     }
-    // An empty `[]` (`Unit` elem) or an already-errored element keeps the inert
-    // `Static` form below — there is nothing to own and nothing to raise.
+    // An empty `[]` with no declared element (`Unit`) or an already-errored
+    // element keeps the inert `Static` form — nothing to own, nothing to raise.
+    if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
+        return array_buf_binding::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
+    }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
         size: ArraySize::Static(hir_elems.len() as u64),

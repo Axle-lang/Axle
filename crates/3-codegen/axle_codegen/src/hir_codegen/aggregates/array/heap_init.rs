@@ -24,7 +24,8 @@ use crate::labels;
 
 /// Lower a `HeapArrayInit`. Allocates a header-bearing heap buffer
 /// (`malloc_array_core`, count = element count, no runtime guard — the count is
-/// a positive compile-time constant) and fills it, returning the user pointer
+/// a compile-time constant, zero for a `T[]`-targeted `[]`) and fills it,
+/// returning the user pointer
 /// (past the header) so bounds-checked indexing and the scope-exit free read
 /// the `[ capacity | length ]` header exactly like a `malloc<T>(n)` buffer.
 pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
@@ -53,7 +54,11 @@ pub(in crate::hir_codegen) fn heap_array_init<'ctx, 'hir>(
         values.push(array_storage::widen_to_storage(cg, v_raw, &elem_hir)?);
     }
 
-    if let Some(folded) = cg.ir().const_array(elem_storage_ty, &values) {
+    // An empty `[]` has no run to copy, and a `[0 x T]` global would be one.
+    if let Some(folded) = (slots > 0)
+        .then(|| cg.ir().const_array(elem_storage_ty, &values))
+        .flatten()
+    {
         if let Some(byte_len) = elem_size_bytes(cg, &elem_hir).and_then(|s| s.checked_mul(slots)) {
             fill_from_constant_run(cg, buffer_ptr, folded, &elem_hir, byte_len)?;
             return Ok(buffer);

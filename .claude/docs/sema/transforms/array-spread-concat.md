@@ -154,7 +154,8 @@ and the tier-agnostic free are the ones `malloc<T>(n)` already uses.
 - **Exceptions / async**: `ArrayConcat` is neither a suspension point nor an
   arena allocation, so it is allowed in an `async fn` body (it is in
   `async_check`'s no-gate arm). Its buffer is a frame local like any other.
-- **Empty result**: `[]` stays the existing empty `ArrayInit`;
+- **Empty result**: `[]` with no declared element type stays the empty
+  `ArrayInit`; into a declared `T[]` slot it is a zero-length `HeapArrayInit`.
   `[...empty]` yields a zero-length heap `T[]`.
 
 ## Diagnostics
