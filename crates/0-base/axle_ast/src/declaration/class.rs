@@ -8,7 +8,6 @@ use super::function::{FunctionDecl, GenericParam, Parameter};
 use super::struct_decl::StructField;
 use crate::statement::Block;
 use crate::types::AxleType;
-use crate::Visibility;
 
 #[derive(Debug, Clone)]
 pub struct ClassDecl {
@@ -35,31 +34,6 @@ pub struct ClassDecl {
     /// class is no different from a struct, which has carried its own since the
     /// beginning.
     pub annotations: Vec<Annotation>,
-}
-
-impl ClassDecl {
-    /// The class's `static` fields — class-level storage, one slot for the
-    /// class rather than one per instance, so they are excluded from the
-    /// instance layout and registered as globals named `Class::FIELD`.
-    ///
-    /// A query about the declaration, so it lives on the declaration: every
-    /// consumer that wants them otherwise re-spells the same
-    /// `members.iter().filter_map(…)` over `ClassMember::Field`, and two
-    /// spellings of one question drift the day a member kind is added.
-    pub fn static_fields(&self) -> impl Iterator<Item = &StructField> {
-        self.members.iter().filter_map(|m| match m {
-            ClassMember::Field(f) if f.is_static => Some(f),
-            _ => None,
-        })
-    }
-
-    /// The `static` fields visible outside the class's own file — the ones a
-    /// dependent crate may name. `pub(file)` and the unmarked rung are as
-    /// private across a crate boundary as a `pub(file)` method is.
-    pub fn public_static_fields(&self) -> impl Iterator<Item = &StructField> {
-        self.static_fields()
-            .filter(|f| f.visibility == Visibility::Public)
-    }
 }
 
 /// A `when T: A + B { fn … }` conditional-method group inside a generic

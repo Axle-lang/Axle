@@ -3,9 +3,9 @@
 //! Its own declaration rather than a flagged class. An exception is a distinct
 //! circuit — rooted at `Exception`, never dispatched by reading an RTTI tag,
 //! matched by `catch` through its own closure — and the keyword is the whole of
-//! that fact. Carried as a `bool` on a [`super::ClassDecl`] it left every
-//! consumer of the node to remember which of the two it was holding, and put
-//! four fields on the exception path whose only fate was to be diagnosed.
+//! that fact. A consumer holding [`ExceptionDecl`] knows which circuit it has
+//! without checking, and the exception path carries no field whose only fate is
+//! to be diagnosed.
 //!
 //! The *body* grammar is a class's, which is why the members share
 //! [`ClassMember`]. What differs is what the declaration may say around them.

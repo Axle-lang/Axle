@@ -189,6 +189,31 @@ pub struct ClassBody<'a> {
     pub members: &'a [ClassMember],
 }
 
+impl ClassBody<'_> {
+    /// The body's `static` fields — class-level storage, one slot for the
+    /// class rather than one per instance, so they are excluded from the
+    /// instance layout and registered as globals named `Class::FIELD`.
+    ///
+    /// A query about the body, so it lives on the body: every consumer that
+    /// wants them otherwise re-spells the same `members.iter().filter_map(…)`
+    /// over `ClassMember::Field`, and two spellings of one question drift the
+    /// day a member kind is added.
+    pub fn static_fields(&self) -> impl Iterator<Item = &StructField> {
+        self.members.iter().filter_map(|m| match m {
+            ClassMember::Field(f) if f.is_static => Some(f),
+            _ => None,
+        })
+    }
+
+    /// The `static` fields visible outside the declaring file — the ones a
+    /// dependent crate may name. `pub(file)` and the unmarked rung are as
+    /// private across a crate boundary as a `pub(file)` method is.
+    pub fn public_static_fields(&self) -> impl Iterator<Item = &StructField> {
+        self.static_fields()
+            .filter(|f| f.visibility == Visibility::Public)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum DeclarationKind {
     /// function name(params) : ReturnType throws Exception1, Exception2 { body }

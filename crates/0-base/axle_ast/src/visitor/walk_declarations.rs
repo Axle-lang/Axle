@@ -273,6 +273,9 @@ mod tests {
         fn visit_class(&mut self, class: &ClassDecl) {
             self.events.push(format!("class:{}", class.name));
         }
+        fn visit_exception(&mut self, exception: &ExceptionDecl) {
+            self.events.push(format!("exception:{}", exception.name));
+        }
         fn visit_struct(&mut self, strct: &StructDecl) {
             self.events.push(format!("struct:{}", strct.name));
         }
@@ -677,6 +680,78 @@ mod tests {
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
         assert_eq!(v.events, vec!["class:Empty".to_string()]);
+    }
+
+    /// The exception header carries real type references, exactly as a class's
+    /// does: `exception Boom : Base, Loggable`. This proves the walk descends
+    /// into `base` then each entry of `traits`, in order, before the members —
+    /// deleting either descent in `walk_exception` turns this red.
+    #[test]
+    fn test_walk_exception_visits_base_then_traits_before_members() {
+        let exception = ExceptionDecl {
+            name: "Boom".to_string(),
+            base: Some(AxleType::Named {
+                name: "Base".to_string(),
+                generic_args: vec![],
+                is_dyn: false,
+            }),
+            traits: vec![
+                AxleType::Named {
+                    name: "Loggable".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+                AxleType::Named {
+                    name: "Retryable".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+            ],
+            members: vec![ClassMember::Field(StructField {
+                is_static: false,
+                name: "code".to_string(),
+                field_type: AxleType::I32,
+                annotations: vec![],
+                visibility: Visibility::Private,
+                is_shared: false,
+                mutability: Mutability::Mutable,
+                is_volatile: false,
+                is_readonly: false,
+                default: None,
+                span: Span::new(0, 1),
+            })],
+            generic_params: vec![],
+            annotations: Vec::new(),
+        };
+        let mut v = DeclRecorder::default();
+        walk_exception(&mut v, &exception);
+        assert_eq!(
+            v.events,
+            vec![
+                "exception:Boom".to_string(),
+                "type:Base".to_string(),      // base
+                "type:Loggable".to_string(),  // first trait
+                "type:Retryable".to_string(), // second trait
+                "type:i32".to_string(),       // field member
+            ]
+        );
+    }
+
+    /// An exception that declares nothing but its name visits its marker and
+    /// stops — no header descent to run, no members to walk.
+    #[test]
+    fn test_walk_exception_with_no_header_or_members_visits_marker_only() {
+        let exception = ExceptionDecl {
+            name: "Empty".to_string(),
+            base: None,
+            traits: vec![],
+            members: vec![],
+            generic_params: vec![],
+            annotations: Vec::new(),
+        };
+        let mut v = DeclRecorder::default();
+        walk_exception(&mut v, &exception);
+        assert_eq!(v.events, vec!["exception:Empty".to_string()]);
     }
 
     #[test]
