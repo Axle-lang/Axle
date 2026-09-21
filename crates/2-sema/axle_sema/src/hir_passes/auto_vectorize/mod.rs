@@ -74,6 +74,8 @@
 //!   loop-invariant scalar splats, and `+ - * /`. Integer negation
 //!   (`d[i] = -s[i]`) rides along as `0 - x`, exact under wraparound;
 //!   float negation stays scalar (`0.0 - x` differs from `-x` at `+0.0`).
+//!   The destination is addressed through a pointer — a dynamic `T[]` or an
+//!   owned / borrowed pointer; a fixed `T[N]` stays scalar.
 //! - **Accumulator reduction** ([`reduce`]): `acc = acc + <expr in
 //!   s[i]>` over a scalar accumulator local, lowered to a vector
 //!   accumulator plus a `.sum()` horizontal fold and a seeded scalar
@@ -344,8 +346,11 @@ impl Vectorizer<'_> {
         if !is_local(idx, induction) {
             return None;
         }
+        // A buffer addressed through a pointer: an owned or borrowed pointer, or
+        // a dynamic `T[]`, whose value is the pointer past its header. A fixed
+        // `T[N]` is the storage itself and stays scalar.
         let dst = receiver.as_ref();
-        if !dst.ty.is_pointer_like() {
+        if !(dst.ty.is_pointer_like() || dst.ty.is_dynamic_array()) {
             return None;
         }
         let elem_ty = dst.ty.peel_indexable()?.clone();

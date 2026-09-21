@@ -16,6 +16,9 @@ use super::support::{emit_ir_raw, workspace_root};
 /// The reduction form: `total = total + a[i]`.
 const REDUCTION: &str = "tests/samples/compile_pass/arrays/loop_hoist_bound_traps.axle";
 
+/// The store form: `dst[i] = src[i] + 7`.
+const STORE: &str = "tests/samples/compile_pass/arrays/vectorised_store_bound_traps.axle";
+
 /// The body of `@name` in `ir`.
 fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
     let head = format!("@{name}(");
@@ -51,4 +54,9 @@ fn assert_traps_before_the_first_lane(sample: &str, function: &str) {
 #[test]
 fn test_vectorised_reduction_over_a_guarded_buffer_traps_before_its_first_lane() {
     assert_traps_before_the_first_lane(REDUCTION, "sum_n");
+}
+
+#[test]
+fn test_vectorised_store_over_guarded_buffers_traps_before_its_first_lane() {
+    assert_traps_before_the_first_lane(STORE, "scale");
 }

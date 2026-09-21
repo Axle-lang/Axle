@@ -539,12 +539,12 @@ src/
       counted_for.rs                         234
       loop_class.rs                           80
       mod.rs                                 445
-      tests.rs                               521  [test]
+      tests.rs                               522  [test]
     thread_locality/                         733  (3 fichiers)
       mod.rs                                 237
       seed.rs                                264
       stamp.rs                               232
-  hir_builder/                             39681  (222 fichiers)
+  hir_builder/                             39682  (222 fichiers)
     annotation.rs                             65
     declaration_visitor.rs                   117
     exports.rs                               134
@@ -748,12 +748,12 @@ src/
           mod.rs                             262
           rewrite.rs                         390
           verify.rs                          176
-    stmt/                                   2144  (11 fichiers)
+    stmt/                                   2145  (11 fichiers)
       block.rs                               115
       destructure.rs                         182
       exceptions.rs                          246
       if_stmt.rs                              80
-      loops.rs                               344
+      loops.rs                               345
       misc.rs                                179
       mod.rs                                 222
       release_slot.rs                        135
@@ -853,7 +853,7 @@ src/
           expr.rs                            309
           mod.rs                              95
           stmt.rs                            273
-  hir_passes/                              28280  (129 fichiers)
+  hir_passes/                              28397  (130 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -886,12 +886,13 @@ src/
       release_nulling.rs                     267
       rewrite.rs                             292
       segments.rs                            464
-    auto_vectorize/                         1490  (5 fichiers)
-      emit.rs                                429
-      legality.rs                            148
-      mod.rs                                 412
+    auto_vectorize/                         1607  (6 fichiers)
+      bounds.rs                              124
+      emit.rs                                449
+      legality.rs                             95
+      mod.rs                                 425
       node.rs                                103
-      reduce.rs                              398
+      reduce.rs                              411
     cse/                                     762  (3 fichiers)
       key.rs                                 212
       mod.rs                                 386

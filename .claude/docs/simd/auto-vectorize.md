@@ -21,7 +21,9 @@ Axle vectorises along two complementary paths:
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
      from same-index loads, loop-invariant scalar splats, `+ - *`, integer
      negation, and `/` by a literal divisor that cannot trap (map /
-     zip-map / AXPY);
+     zip-map / AXPY). The destination is a buffer addressed through a
+     pointer — a dynamic `T[]` or an owned / borrowed pointer; a fixed
+     `T[N]` is the storage itself and stays scalar;
    - the **accumulator reduction** form
      `for i of lo..hi { acc = acc + <expr over s_k[i]> }` (`+` only,
      `auto_vectorize/reduce.rs`) — the addend is vectorised into a lane-wise
