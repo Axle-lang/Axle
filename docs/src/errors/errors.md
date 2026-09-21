@@ -221,7 +221,7 @@ fn main() : i32 {
 **Fix:** use `::` for the static access:
 
 ```axle
-class Temp { static fn boiling() : f64 { return 100.0; } }
+class Temp { pub static fn boiling() : f64 { return 100.0; } }
 
 fn main() : i32 {
     let b : f64 = Temp::boiling();  // ✓
@@ -230,7 +230,9 @@ fn main() : i32 {
 ```
 
 The `.` operator is reserved for **instance** members
-(`account.deposit(5)`).
+(`account.deposit(5)`). The `pub` rides along because a static is a
+member like any other: unmarked, it belongs to `Temp` alone and
+`Temp::boiling()` would earn `E0004` instead.
 
 ### E0518 — a `for … of` range must be over integers
 

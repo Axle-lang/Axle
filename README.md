@@ -25,7 +25,7 @@ class Box {
         self.data[0] = v;
         self.n = v;
     }
-    fn peek(self) : i32 { return self.n; }
+    pub fn peek(self) : i32 { return self.n; }
 }
 
 fn forge(v: i32) : Box {

@@ -223,8 +223,7 @@ What it still misses: a handle class whose *entire* instance surface is
 Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
 the metadata could distinguish it — the fact lives in the Rust side's
 `_new` shim, which `HirClassExport` does not carry — and no such class can
-be written today, since a façade needs a native instance method to delegate
-to.
+be written, since a façade needs a native instance method to delegate to.
 
 ### The ctor table key (`"new"` vs `"__ctor"`)
 

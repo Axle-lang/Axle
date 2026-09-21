@@ -33,6 +33,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_dead_ssot_entry.sh` | every `pub` entry of `axle_codegen`'s two SSOT tables — `labels.rs` and `error/msg/` — is named by a call site. They are `pub` items in `pub` modules, so `dead_code` never looks at them: when the last reader goes, the entry stays and the next reader of the table believes it describes a live emission path. A self-test beside the entry does not count as a reader |
 | `check_hash_seed_before_use.sh` | the hash seed is stored in `main`’s prologue, before anything reads it |
 | `check_pass_is_scheduled.sh` | a sema pass is a row of a pass table, not a statement in the driver |
+| `check_agent_names_are_unique.sh` | every agent file under `.claude/agents/` declares a `name:` no other one declares. The name is the identity and the folders are organisation, so a duplicate resolves by read order and one of the two becomes unreachable — silently, because nothing at load time reports it and nothing says which of the two answered |
 | `axle_internal_lint` `visibility-resolved-twice` | one resolver turns a rung into a verdict, so a field and a method cannot answer differently |
 | `axle_internal_lint` `subject-has-no-producer` | every decision `Subject` is filed by at least one pass |
 | `check_release_filed_through_one_door.sh` | a release is granted only against a backing whose origin one door stated |
@@ -73,9 +74,42 @@ forbids, and the fixture is what proves it was. That particular rule left for
 `axle_internal_lint`, where the spelling is not part of the question; the ones
 that stay here are the ones whose subject *is* the text.
 
-Two shared helpers under `tools/watchdogs/lib/`, each documented in its own
+Three shared helpers under `tools/watchdogs/lib/`, each documented in its own
 header: `test_boundary.sh` computes the inline test **regions** a
 line-scanning gate must exclude — regions, not a single "everything below
 the first test module" line, because that model hid 1832 production lines
-across 34 files from every gate at once — and `scan.sh` is the one-grep-per-gate
-walk they ride.
+across 34 files from every gate at once; `scan.sh` is the one-grep-per-gate
+walk they ride; and `signatures.sh` joins each Rust `fn` signature onto one
+line for the gates that read a signature rather than a body — rustfmt is free
+to break a signature across several, so a pattern assuming one line looks for a
+shape the formatter need not emit. That failure mode is the raw-builder gate's,
+and it is why the joining happens before the match rather than in the pattern.
+
+## What surrounds the suite
+
+Not every script under `tools/` is a gate, and the two that are not are the
+ones a reader of this page is most likely to go looking for:
+
+- `tools/hooks/before_done.sh` is the session `Stop` hook. It runs `cargo fmt`
+  and `axle_internal_lint` at the moment a turn is about to call its work
+  finished — cheap checks a session gets wrong silently, timed to land where
+  the claim is made. It is advisory by construction: it prints and exits 0,
+  because a blocking hook a mid-refactor tree cannot satisfy wedges the session
+  instead of correcting it. The corpus-wide suites stay the deliberate act in
+  [`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
+- `tools/ram_scratch.sh` prints a RAM-backed scratch directory for the
+  compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the
+  host has none — which is the normal answer, and how every way the shortcut
+  can go wrong stays a silent fallback rather than a broken corpus: a missing
+  `/dev/shm`, one mounted `noexec`, one too small for the artefacts.
+
+## See also
+
+- [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — §11, the
+  rule-to-mechanism mapping each gate above enforces
+- [`doc-integrity.md`](doc-integrity.md) — `axle_doccheck`, the reading the
+  documentation itself is held to
+- [`../overview/pipeline.md`](pipeline.md) — the passes
+  `check_pass_is_scheduled.sh` holds to a schedule row
+- [`../overview/crate-layout.md`](crate-layout.md) — the layers
+  `check_layers.sh` and `check_layer_declaration.sh` descend

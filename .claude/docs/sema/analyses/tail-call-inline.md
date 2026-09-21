@@ -25,13 +25,28 @@ This analysis is the *hint*; the HIR-side rewriter that turns terminal recursion
 ## `hir_analyses/inline_decision.rs`
 
 Decides whether a function should be inlined at its call sites. A
-three-tier rule (`decide`):
-- `Always` — trivial shapes (single-return-leaf, thin wrapper,
-  branch-then-return).
-- `Hint` — bodies with ≤ `INLINE_HINT_STMT_THRESHOLD` top-level
-  statements that don't qualify for `Always`, **or** any function the
-  source marked `inline fn` (the keyword escalates the hint to ≥ `Hint`).
-- `None` — anything larger, plus `is_native` / `is_async` functions.
+three-tier rule (`verdict`), each tier reading the count its own question
+needs:
+
+- `Always` — the body's **own** statement count is ≤
+  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O0` nothing but
+  `always-inline` runs, so this *is* the decision: no cost model sits behind it
+  to weigh code growth against the call it removes. Excluded: a function on a
+  direct-call cycle (`alwaysinline` on one is an LLVM hard error) and a
+  `uses_arena` body (folding it merges two arena scopes).
+- `Hint` — the body's **expanded** size is ≤ `INLINE_HINT_STMT_THRESHOLD`,
+  **or** the source marked it `inline fn` (which escalates to at least `Hint`
+  whatever the size). Expanded is what the body becomes once its `Always`
+  callees have landed in it, which is the size LLVM's cost model will see.
+- `None` — anything larger.
+
+`is_native` / `is_async` short-circuit to `None` ahead of all three: there is no
+Axle-side body to fold.
+
+There is no shape recognition: a `return <leaf>`, a `return g(args)` wrapper and
+an `if (c) return X; return Y` all measure few enough statements for the
+`Always` budget, which then covers them under the *same* gates a shape test
+would have bypassed.
 
 Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) on the LLVM declaration.
 
@@ -60,7 +75,7 @@ monomorphised in the consuming compilation, which runs this pass itself.
 
 ## Why sema decides rather than LLVM alone
 
-LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — recognising the trivial Axle-specific shapes (single-return-leaf, thin wrapper, branch-then-return; e.g. trivial stdlib ctors) — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving the shape.
+LLVM has its own inliner and inline-hint heuristics, but its decisions are IR-based (LoC, callee complexity). Sema computes the hint at HIR level — where the body budget and the expanded count both live, and where `always-inline` at `-O0` is the only inliner that will run — so codegen stamps `alwaysinline` / `inlinehint` without re-deriving anything.
 
 ## See also
 

@@ -101,13 +101,16 @@ and nothing faults — the program answers wrongly.
 
 ## De-narrowing
 
-The only de-narrowing is frame pop on scope exit. There is no special
-handling for re-assignment or aliasing calls today — the narrowing is
-purely lexical-frame-scoped.
+The only de-narrowing is frame pop on scope exit: there is no special handling
+for re-assignment or an aliasing call, because the narrowing is purely
+lexical-frame-scoped.
+
+## Limits
 
 - No inter-procedural tracking
 - No smart-cast on fields (Kotlin-style) — narrowing a field requires an intermediate local
 - No three-state tracking: a binding is "proven non-null" or "unknown"; there is no explicit "definitely null" state
+
 ## Where the wrap is stamped
 
 A value widening into a `T | null` slot carries a

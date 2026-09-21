@@ -119,13 +119,8 @@ nothing establishes has nothing to weigh against the host's cache, and an index
 array whose length nothing establishes has no bound to clamp the lookahead into;
 the tempting fallback — recover a length from the declaring statement — is a
 second answer to "how long is this buffer", and a second answer is a second
-chance to disagree with the guard that weighs it.
-
-There was such a recovery, for the era when `malloc<T>(n)` was typed
-`HeapOwned<T>` and carried no length in its type. Measured over the whole corpus,
-the samples, the three in-tree programs and eighty bench sources, it fired
-**zero** times, and the prefetch counts in the emitted IR are identical without
-it.
+chance to disagree with the guard that weighs it. There is no such recovery: the
+hint's length comes off the access the hint shadows, or the hint is not emitted.
 
 ## Only what the body runs anyway
 

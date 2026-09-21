@@ -100,6 +100,9 @@ Supported patterns:
   (`E::Mixed(r, g, b)` — GEP the variant struct off the union storage and
   bind each field; see `expr/match_enum.rs`)
 - Struct destructuring (`Point { x: 0 }`)
+- String literals against a `string` scrutinee — `__stringEquals`, with the
+  scrutinee's nullability stamped on the pattern by sema so the null guard is
+  a fact codegen reads rather than one it infers
 - Ranges (`lo..hi` / `lo..=hi`), or-patterns (`a | b`)
 - Constant patterns (`ConstEq`): a pattern name that sema resolved to a
   `const` (local / param / global) — evaluated at the match site and
@@ -107,9 +110,11 @@ Supported patterns:
 - Wildcard (`_`), guards (`pat if cond`)
 
 Enum `match` is checked for exhaustiveness in sema, so a fully-covered
-`match` needs no `_` arm. Tuple patterns and string / float literal
-patterns are unsupported (open work tracked in
-[`../../../roadmap/README.md`](../../../roadmap/README.md)).
+`match` needs no `_` arm. Tuple patterns and float literal patterns do not
+parse into a `Pattern` form at all, so neither reaches this lowering; what
+each one is blocked on — the equality a float match would have to mean, and
+the coverage rule a labelled product would need — is ledger
+[`§112`](../../../roadmap/features.md).
 
 **The tail no arm matched** routes to `axle_panic_msg`, which prints and
 aborts. The two alternatives both lose the program: falling through to the

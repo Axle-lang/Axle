@@ -146,16 +146,23 @@ web/               Marketing + docs sites (SvelteKit → Cloudflare Pages).
 .claude/skills/    Routers into `.claude/docs/`, carrying no design content:
                    they name the pages that answer a question and say what
                    each holds. Two families, by name prefix — `axle-docs-*`
-                   one per area of the tree, `axle-guide-*` one per task
-                   (feature, optimize, memory, code, clean-code, layers,
-                   build). Discovery is one level deep, so the grouping lives
-                   in the name. The docs stay the SSOT: nothing to sync.
+                   one per area of the tree, `axle-guide-*` one per task.
+                   Discovery is one level deep, so the grouping lives in the
+                   name, and the index of both families is that folder's
+                   README. The docs stay the SSOT: nothing to sync.
 .claude/agents/    23 agents — 11 domain + 5 craft + 6 generalist, one file
                    each, in craft/ domain/ generalist/, plus the legacy
                    bug-hunter (routing in §8).
 .claude/roadmap/   The ledger, by theme (bugs / features / perf / refactor /
                    tooling / docs / reference) + optimisations.md +
                    lsp-roadmap.md. Map: README.md.
+.claude/audit/     Dated campaign snapshots, filed by theme, not history to
+                   work from: an open finding belongs in the ledger, and a
+                   finding that lives only in a fiche is a lost one. Holds the
+                   argument a ledger entry cannot carry — why it is a risk,
+                   which test closes it, what was tried and dropped. `reviews/`
+                   → `decisions/` | `design/` | ledger is the path. Map:
+                   README.md.
 ```
 
 ---

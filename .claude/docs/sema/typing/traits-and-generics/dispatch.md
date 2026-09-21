@@ -90,8 +90,8 @@ lower to a guarded opaque pointer — `decl_types` / `types.rs` route
 `User(trait)` through `trait_type_ids`):
 
 - A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
-  at the argument / var-init / return / element boundary (`calls::trait_box`,
-  §5.11.5), stored as a header-carrying box. Reached through a trait-typed
+  at the argument / var-init / return / element boundary (`calls::trait_box`),
+  stored as a header-carrying box. Reached through a trait-typed
   field it is *conservatively leaked* (a documented limitation), but it is
   memory-safe and **compiles**
   (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
@@ -163,7 +163,7 @@ Class elements stay owned by their own locals and are dropped once at scope
 exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
 through the trait-typed array slot is a borrow-view neither `drop_insertion`
 nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
-exactly as an escaping boxed value through any trait-typed binding is today.
+exactly as an escaping boxed value through any trait-typed binding is.
 Single-free of boxed elements awaits the same owned-trait representation.
 
 ## `@derive(...)`

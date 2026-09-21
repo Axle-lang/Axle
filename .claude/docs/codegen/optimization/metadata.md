@@ -210,7 +210,8 @@ in one stdlib module and the classes it answers with in another, so a real
 exchange is what proves a class built in one compiled module reads correctly
 in the next.
 
-Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
+The gain concentrates on array-heavy code, and is largest where the accesses
+are SIMD-able.
 
 ## `!range` (known bounds)
 
@@ -366,3 +367,4 @@ read the encoding instead — no float instruction, nothing for a flag to relax
 - [`overview.md`](overview.md)
 - [`attrs-param.md`](attrs-param.md) — `nonnull` attribute (complement to !nonnull metadata)
 - [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — bounds inference (the interval `!range` would consume once it is published as a persistent load-site field)
+- [`../../sema/analyses/lowering-stamps/signedness.md`](../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, the stamp the `!range` / `!nonnull` story reads

@@ -26,8 +26,11 @@ destructor. `Declaration::class_body` borrows that part out of either as a
 `ClassBody { name, base, traits, members }`, and every pass whose subject *is*
 the body takes the view rather than one of the two nodes — `preregister_ids`
 (through `reserve_member`), the field layouts, the method tables, the
-inheritance graph, the port surface, the stdlib pre-discovery. Matching one
-variant there is precisely how a pass stops seeing the other without a word.
+inheritance graph, the port surface, the stdlib pre-discovery, the `pub static`
+fields `record_exports` publishes to a dependent crate. Matching one variant
+there is precisely how a pass stops seeing the other without a word: the
+statics reader matched `Class` alone, so an exception's published constants
+were visible inside its own crate and nowhere else.
 
 What is not shared has its own door: `type_def::class_def` and
 `type_def::exception_def` both call `lower_shared_body`, then each states what

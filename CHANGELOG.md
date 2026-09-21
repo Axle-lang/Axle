@@ -31,9 +31,9 @@ under **Breaking**.
 ### Breaking
 
 - **`@derive` on an `exception` is refused.** It synthesises the methods of a
-  trait, and an exception implements none (E0609 — its runtime type tag sits
-  in a slot trait dispatch does not read), so the annotation was doing nothing
-  an exception could use. Drop it; if the behaviour is wanted, put the trait
+  trait, and an exception may implement none, so the annotation was doing
+  nothing an exception could use. Rejected at parse time, like any other
+  malformed `@derive`. Drop it; if the behaviour is wanted, put the trait
   methods on a plain class and keep the exception as the thrown type.
 
 - **`new LocalDateTime(millis)` takes the instant.** `LocalDateTime` is an
@@ -43,6 +43,30 @@ under **Breaking**.
   unchanged along with every other method.
 
 ### Fixed
+
+- **An exception raised inside an `async fn` keeps the class it was raised as.**
+  A throw from the runtime parks its message in one per-thread cell and the
+  class name it is reported under in another, and only the message was carried
+  across an `await`. The name was therefore read back from a cell the next
+  native throw on that thread had already overwritten, so a program whose
+  coroutines threw one after another reported the first one's class against the
+  second one's text.
+
+- **A `pub static` on an `exception` is visible outside the crate that declares
+  it.** A class's published constants are handed to each dependent crate by
+  name; an `exception`'s were not, so `ConfigError::CODE` resolved inside its
+  own crate and nowhere else.
+
+- **`axle fmt` keeps an exception's base when a trait follows it.**
+  `exception Boom : Exception, Loggable {}` was printed back as
+  `exception Boom : Loggable {}`. The entry after `:` *is* the base and every
+  later one is a trait, so the reformatted file declared a different hierarchy
+  — and one that stayed stable under a second format, so nothing reported it.
+
+- **`axle new` writes a `[fmt]` block that says what `axle fmt` does.** The
+  commented defaults restated the formatter's values by hand and had already
+  drifted: `single_line_if_max_width` was missing, so uncommenting the block
+  silently kept a value the file never named.
 
 - **A `T[]` literal whose member raises no longer leaks its buffer.** A literal
   bound to a `T[]` slot allocates its buffer before it evaluates its members,

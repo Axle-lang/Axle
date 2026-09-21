@@ -377,8 +377,8 @@ struct `match` still needs a `_` even when a field-binding arm is present.
 enum Direction { North, East, South, West }
 
 class Point {
-    x : i32;
-    y : i32;
+    pub x : i32,
+    pub y : i32,
     constructor(x : i32, y : i32) { self.x = x; self.y = y; }
 }
 

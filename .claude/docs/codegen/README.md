@@ -88,10 +88,11 @@ the only place in `axle_codegen` that may open `cg.hir`.
 
 | File | Facts it answers |
 |---|---|
-| `read/class.rs` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
+| `read/class/` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
 | `read/function.rs` | `self` ABI shape, the parameters the signature carries, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |
+| `read/place.rs` | the `(class, field)` pair a stamped layout decision is keyed on, recovered from the single `HirExpr` a statement lowerer is handed |
 | `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms), and the whole-program premises a piece of LLVM metadata rests on (the array header's write-once claim) |
 
 Each function is a pure read: it borrows `cg`, touches no builder, emits no IR,

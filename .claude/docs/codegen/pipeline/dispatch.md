@@ -9,7 +9,7 @@ compilation until it is handled.
 | Page | Covers |
 |---|---|
 | [`dispatch/routing.md`](dispatch/routing.md) | the complete `HirStmtKind` and `HirExprKind` routing tables, builtin/libm/trait dispatch |
-| [`dispatch/contract.md`](dispatch/contract.md) | CONV-002 whitelist (9 addressing-unpacker files), exhaustiveness invariant, CONV-001 facts read off HIR, add pattern |
+| [`dispatch/contract.md`](dispatch/contract.md) | CONV-002 whitelist (the two routing tables + seven declared variant unpackers), exhaustiveness invariant, CONV-001 facts read off HIR, add pattern |
 
 ## Dispatch flow
 

@@ -66,7 +66,7 @@ emitted IR.
 | Stamp | Concern | Stamped by | Read by | Un-run default |
 |---|---|---|---|---|
 | `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `mem::allocation_strategy` | omit tier decision (error) |
-| `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::realloc_idiom` | codegen `mem::malloc_array` | no fold (lost optimization) |
+| `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_passes::realloc_idiom` | codegen `mem::malloc_array` | no fold (lost optimization) |
 | `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` (conservative) |
 | `len_source` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` (no guard) |
 | `field_len` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` (a load, not a fold) |

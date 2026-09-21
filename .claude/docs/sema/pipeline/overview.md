@@ -24,9 +24,9 @@ rows that move where a binding's storage lives (`escape_promote`, `ctor_inline`,
 declare it destroyed. Applying an invalidation **clears**, it does not recompute,
 so clearing before the producer costs nothing and clearing after it leaves the
 bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
-instead of the program freeing a frame address (ledger §0.0.3).
+instead of the program freeing a frame address.
 
-**The `-O0` floor.** `AnalyzeOptions::run_optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for all 950 runnable samples, built at both levels). The `Lower` transforms today are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
+**The `-O0` floor.** `AnalyzeOptions::run_optional_passes` (threaded from the CLI's `OptLevel::enables_hir_transforms`) decides whether the `Optimise` transforms run at all. `-O0` keeps only what `Transform::tier` classifies `Lower`; `-O1` and above run the full set. Two guards hold the classification to its word: `axle_sema/tests/transform_independence.rs` (identical diagnostics at the floor, over the whole corpus) and `axle_cli`'s `opt_floor_equivalence` (identical exit code + stdout for every runnable sample, built at both levels). The `Lower` transforms are `escape_analyse` (it stamps the escape verdict `drop_insertion` reads — a fact, not a rewrite), `escape_promote`, `ctor_inline`, `factory_inline` and `self_tail_call`, each with its reason at the verdict. The middle three carry a **positional** one: they rewrite the shape the verifiers after them read, and `check_order`'s first tier rule refuses an optional pass in that stretch.
 
 A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::ROOT`; the workspace entry point (`build_workspace_with_opts` → `SemaPipeline::new_workspace`) runs the same loop body over N dependency-ordered crates sharing one id-space.
 
@@ -84,8 +84,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 19 table     │
-│     rows: 14 read-only checks + 5 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 24 table     │
+│     rows: 19 read-only checks + 5 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
@@ -257,7 +257,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: nineteen table rows — fourteen read-only checks plus five interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-four table rows — nineteen read-only checks plus five interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The five interleaved transforms sit inside the check block by design :
 

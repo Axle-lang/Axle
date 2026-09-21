@@ -7,15 +7,59 @@ can read.
 ## Commands
 
 ```bash
-axle new     <NAME> [--lib] [--workspace]   # scaffold a new package / workspace
-axle build   [SOURCE] [--opt-level N] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--incremental] [--timings] [--verbose]
-axle run     [SOURCE] [--opt-level N]
-axle check   [SOURCE]                        # sema only, no codegen
-axle bench   [SOURCE] [--compare cpp,rust,...] [--format text|json] [--warmup N]
-axle profile [SOURCE] [--frequency N] [--output FILE.svg] [--timeout SECS]
+axle new     <NAME> [--lib] [--workspace]   # scaffold a package / workspace
+axle build   [SOURCE] [-O LEVEL] [-o PATH] [--emit KIND] [--target TRIPLE] [--link-lib LIB] [--lib-path DIR] [--incremental] [--timings] [-v]
+axle run     [SOURCE] [-O LEVEL] [--link-lib LIB] [--lib-path DIR] [--pie] [--features NAMES] [-- ARGS]
+axle check   [SOURCE] [--target TRIPLE] [--features NAMES]   # sema only, no codegen
+axle ports   [SOURCE] [--target TRIPLE] [--features NAMES]   # which ports a project declares, and what each owes
+axle fmt     [FILES...] [--check]            # format in place; --check lists and exits non-zero
+axle bench   <SOURCE> [-O LEVEL] [--runs N] [--min-seconds SECS] [--warmup N] [--compare cpp,rust,...] [--format text|json] [--output PATH]
+axle profile [SOURCE] [-O LEVEL] [--frequency N] [-o FILE] [--timeout SECS] [--top N] [--features NAMES] [--sample] [-- ARGS]
 ```
 
-`build`/`run`/`check` accept either a single `.axle` file or a package directory containing `axle.toml` (resolved through `axle_project`). `--emit` stops the build at an intermediate stage (`ast`, `hir`, `llvm`, `bitcode`, `asm`, `object`, `binary`). `bench` / `profile` consume `axle_bench` as a library (no separate binary). Exit codes: `0` success, `1` user error (diagnostics rendered via `ariadne` + `colored` over sema's span/source info).
+`build` takes the whole cross-cutting flag set; `run`, `check` and `ports`
+take the subset that changes what they *analyse* or *execute*, so the port a
+build compiles is the port a check analyses and the listing marks:
+
+| Flag | On | Effect |
+|---|---|---|
+| `--features NAMES` | `build` `run` `check` `ports` | turn features on in the **root** crate (comma-separated or repeated) |
+| `--target TRIPLE` | `build` `check` `ports` | cross-compile; an unrecognised triple is rejected before codegen |
+| `--target-cpu CPU` | `build` | tune for `znver3`, `skylake`, …; overrides the host-tuned default |
+| `--target-features F` | `build` | `+avx2,+fma`; overrides the host-tuned default |
+| `--pie` | `build` `run` | force a position-independent executable, re-enabling ASLR on hardened distros |
+| `--codegen-units N` | `build` | object files to build from, concurrently; `1` is the single-module reference, and every non-`binary` emit uses it regardless |
+| `--alloc-stats` | `build` | count the *program's* allocations and print the tally to its stderr; costs a call and two atomics each, so measure time without it |
+| `--timings` | `build` | per-phase timings on stderr; `-v` is the same plus the rest of the verbose output |
+| `--incremental` | `build` | skip codegen + link on a cache hit (below); `run` never uses it, so a binary about to be executed is always built fresh |
+| `--optimize` | `build` | legacy bool shortcut for `-O 2` |
+
+`new` scaffolds with `--lib` (a `src/lib.axle` library crate) or `--workspace`
+(a root `[workspace]` manifest plus an `app` binary depending on a `core`
+library) — the two are mutually exclusive.
+
+`-O LEVEL` is `0`..`3`: `0` runs **no** optimisation at all — neither the HIR
+transforms nor the LLVM pipeline — and is the level to compile at when the
+question is whether an optimisation is responsible for something; `1` runs every
+HIR transform with no LLVM pipeline behind it; `2` and `3` add LLVM's own. The
+default is `1` for `build` and `run`; `3` for `profile`. `bench` is the one
+command whose absent level means something other than a default value — it
+sweeps the whole `0..3` range in a single invocation. `build` keeps
+`--optimize` as a bool shortcut for `-O 2`, filling the level in only when the
+user named none, so an explicit `-O 1` beside it still means 1.
+
+`--emit KIND` stops the build at an intermediate stage and gives nine kinds:
+`ast`, `hir`, `llvm` (textual IR after the LLVM pass pipeline), `llvm-raw` (the
+IR exactly as codegen emitted it, before any LLVM pass), `bitcode`, `asm`,
+`object`, `header` (a C header declaring the program's `extern "C"` exports) and
+`binary` (the default).
+
+`build`/`run`/`check`/`ports` accept either a single `.axle` file or a package
+directory containing `axle.toml` (resolved through `axle_project` — `ports`
+especially, since a port is declared in a manifest). `bench` / `profile`
+consume `axle_bench` as a library (no separate binary). Exit codes: `0` success,
+`1` user error (diagnostics rendered via `ariadne` + `colored` over sema's
+span/source info).
 
 ## What is here
 
@@ -68,8 +112,9 @@ anything that can change the emitted bytes is folded into the key:
   order are a different program, and because the driver's flat union of link
   libraries does not record which manifest declared one;
 - the request: input path, output path, emit kind, optimisation level, PIE,
-  target triple / CPU / features, link libraries and search paths. Each list is
-  fed length-prefixed, so `["ab"]` and `["a", "b"]` cannot collide.
+  allocation-stats, codegen-unit count, target triple / CPU / features, link
+  libraries and search paths. Each list is fed length-prefixed, so `["ab"]` and
+  `["a", "b"]` cannot collide.
 
 The two key families carry a domain tag apiece, so a single-crate build and a
 workspace build can never read one another's stamp.

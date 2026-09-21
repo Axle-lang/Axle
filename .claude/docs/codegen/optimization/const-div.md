@@ -17,11 +17,12 @@ Three related lowerings that keep integer `/` `%` fast and UB-free:
 Both are called from `ops::arith::arith_int`, the shared integer-op
 lowerer (standalone `x / y` and compound `x /= y` both route through
 it). The array-bounds guard is the parallel case on the memory side —
-[`../lowering/memory.md`](../lowering/memory.md) §"Bounds guard".
+[`../lowering/memory/addressing.md`](../lowering/memory/addressing.md) §"Bounds guard".
 
 ## Why strength-reduce in codegen
 
-A hardware signed `idiv` is ~40–90 cycles on x86-64. At `-O ≥ 2` LLVM's
+A hardware signed `idiv` is a long-latency, poorly pipelined instruction, so
+it dominates any div-heavy loop. At `-O ≥ 2` LLVM's
 own strength reduction replaces a constant-divisor `idiv` with a
 multiply/shift, but below `-O2` only the canonicalisation spec runs
 (`always-inline,mem2reg,sroa,early-cse,simplifycfg`), so the `idiv` survives
@@ -88,8 +89,8 @@ fall through (`None`). Every intermediate goes through the guarded
 
 LLVM strength-reduces only *constant* divisors; a runtime divisor stays a
 hardware `idiv` even at `-O3`. When that divisor is **loop-invariant**, the
-magic prep can be computed once and hoisted, turning a ~40–90-cycle `idiv` per
-iteration into a few-cycle multiply. `magic_div.rs` does exactly this.
+magic prep can be computed once and hoisted, turning a per-iteration `idiv` into
+a multiply. `magic_div.rs` does exactly this.
 
 **Sema decides** (`hir_analyses::loop_invariant_divisor`): it stamps
 `HirProgram::loop_invariant_divisors` with each signed `i64` `/` `%` inside a
@@ -213,6 +214,6 @@ for the value-range interval that backs `div_guard`.
 ## See also
 
 - [`overview.md`](overview.md) — the optimization catalog + pass pipeline
-- [`../lowering/memory.md`](../lowering/memory.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
+- [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md) — the parallel array-bounds guard + `BoundsCheckPolicy` elision
 - [`../pipeline/dispatch.md`](../pipeline/dispatch.md) — the `ArithBinary` routing into `ops::arith`
 - `crates/3-codegen/axle_codegen_kernel/README.md` — `signed_magic_64` (the number theory, R-09)

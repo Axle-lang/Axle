@@ -98,8 +98,8 @@ of it. Here one class is used two ways:
 
 ```axle
 class Point {
-    x : i64,
-    y : i64,
+    pub x : i64,
+    pub y : i64,
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;
@@ -131,8 +131,8 @@ frame pop:
 
 ```axle
 class Point {
-    x : i64,
-    y : i64,
+    pub x : i64,
+    pub y : i64,
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;

@@ -249,12 +249,15 @@ A `throw` inside an `async fn` body lands in the thread's exception slot.
 The scheduler captures it into the `Done { exception }` entry as an *owned*
 value: a user heap exception keeps its independently-owned pointer, while a
 native throw — whose pointer aliases the single per-thread placeholder — is
-snapshotted (an owned copy of its message + class id) at capture time, so a
-later throw in the same scheduler pass cannot overwrite the message a still-
-pending capture would deliver. When the awaiter consumes the handle,
-`axle_coro_await` re-stashes the exception (rebuilding the placeholder from
-the snapshot for a native throw) so the post-call poll fires normally on the
-awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
+captured (a `NativeCapture`: an owned copy of its message *and* of the class
+name the throw was resolved to, `None` when the registry could not place it)
+at capture time, so a later throw in the same scheduler pass cannot overwrite
+either cell a still-pending capture would deliver. A capture that copied only
+the message would re-read the name from the stash and report the later
+throw's class against the earlier one's text. When the awaiter consumes the
+handle, `axle_coro_await` re-stashes the exception (rebuilding the placeholder
+and the name stash from the capture for a native throw) so the post-call poll
+fires normally on the awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
 owned-local cleanup stamp a throwing call gets (drop_insertion's
 `CallIdCollector` includes them), so the unwind edge after the consume
 frees the locals live across the await instead of leaking them (codegen

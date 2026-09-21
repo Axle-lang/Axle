@@ -118,20 +118,20 @@ supported — use traits for cross-cutting capabilities.
 
 ```axle
 class A {
-    x : i32,
+    pub x : i32,
     constructor(x : i32) {
         self.x = x;
     }
 }
 class B : A {
-    y : i32,
+    pub y : i32,
     constructor(x : i32, y : i32) {
         super(x);
         self.y = y;
     }
 }
 class C : B {
-    z : i32,
+    pub z : i32,
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
         self.z = z;
@@ -550,14 +550,14 @@ fn measure(s : Shape) : i32 {
 
 ```axle
 class Animal {
-    legs : i32,
+    pub legs : i32,
     constructor(legs : i32) {
         self.legs = legs;
     }
 }
 
 class Dog : Animal {
-    barks : i32,
+    pub barks : i32,
     constructor(barks : i32) {
         super(4);
         self.barks = barks;

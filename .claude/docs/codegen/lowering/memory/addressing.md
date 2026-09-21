@@ -146,7 +146,7 @@ IR-side form is "no `alloca` survives `mem2reg`", pinned by
 
 ## Bounds guard
 
-The trap block itself is emitted once by `mem::index::gep::emit_bounds_trap`, so
+The trap block itself is emitted once by `mem::index::length::emit_bounds_trap`, so
 every guarded access branches to the same shape.
 
 For an index into a statically-sized inline array `T[N]`, codegen reads the
@@ -218,7 +218,8 @@ for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
-`hir_codegen/aggregates/array/` (not a separate `mem/array_storage.rs`).
+`hir_codegen/aggregates/array/`. (`hir_codegen/array_storage.rs` is a different
+thing — the Bool i8/i1 element-width widening table.)
 
 ### Precheck hoisting
 
@@ -300,3 +301,5 @@ can mean, exactly as for `&42`.
 - [`lifecycle.md`](lifecycle.md) — free paths
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — what sema stamps for codegen to read
+- [`../../../sema/analyses/lowering-stamps/bounds-and-length.md`](../../../sema/analyses/lowering-stamps/bounds-and-length.md) — `HirLenSource`, the classification the length-source section above reads
+- [`../../../sema/analyses/lowering-stamps/signedness.md`](../../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, read by `mem::index`

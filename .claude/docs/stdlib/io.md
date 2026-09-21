@@ -15,8 +15,7 @@ bytes through the process ANSI code page on Windows: a name carrying anything
 outside that page addresses the wrong file, or none. The seam widens the name
 to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
 directory operations already went through — so a name `Path::exists` answers
-`true` for is a name `File` and the streams can open. Before, the two
-disagreed on the same string, and the disagreement was silent.
+`true` for is a name `File` and the streams can open.
 
 The mode does not cross the seam as text either. `axle_rt_file_open` takes an
 `OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` code and the spelling lives in the
@@ -160,7 +159,7 @@ without consuming the byte the next read returns. `nextI32` / `nextI64` /
 
 ## Deferred (pending compiler support)
 
-These await front-end / runtime work and are intentionally absent today:
+These await front-end / runtime work and are intentionally absent:
 
 - **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
   `Future<…>` via the `Offload` worker). The architecture is settled — async
@@ -195,7 +194,3 @@ via the zero-arg ctor.
 | `writeText(content)` / `appendText(content)` | `(string) : void` | `IOException` |
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
-
-> `Path::readText` / `writeText` / `appendText` still load whole-file content
-> into memory — the same anti-pattern `File` shed. Porting them onto the
-> streams is tracked in `roadmap/README.md`.

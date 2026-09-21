@@ -390,3 +390,13 @@ second probe of the disk could have disagreed with the first.
 The integration tests are the ones that matter: the unit tests cannot see
 a CLI that resolves the rule perfectly and then hands it the host target
 on every build.
+
+## See also
+
+- [`../sema/pipeline/overview.md`](../sema/pipeline/overview.md) — `@target`
+  selection runs before name resolution, which is where a port the target does
+  not select stops being a name at all
+- [`crate-layout.md`](crate-layout.md) — `axle_project`'s place, and the
+  feature / dependency edges the workspace rules read
+- [`../../../crates/6-tools/axle_project/README.md`](../../../crates/6-tools/axle_project/README.md)
+  — the crate's own module map

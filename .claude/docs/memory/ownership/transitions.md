@@ -101,4 +101,4 @@ The value may be read out of a **field** rather than held in a binding (`new Wra
 - [`flow-lattice.md`](flow-lattice.md) — E0501-E0508 detail
 - [`keywords.md`](keywords.md) — why `Shared<T>` is a type, not a prefix qualifier
 - [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md) — the 16-byte refcount header layout
-- [`../../errors/catalogue.md`](../../errors/catalogue.md) — the active ownership-flow codes (E0501 / E0504 / E0505 / E0506 / E0508) and the reserved E0520-E0522 range
+- [`../../errors/catalogue.md`](../../errors/catalogue.md) — the active ownership-flow codes (E0501 / E0504 / E0505 / E0506 / E0508) and the reserved E0502 / E0503 / E0507 range — ids held so the live set reads as a range rather than as a sequence with holes

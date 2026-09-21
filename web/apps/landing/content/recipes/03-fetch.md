@@ -12,7 +12,7 @@ use std::text::json::jsonValidate;
 fn main() : i32 {
     let http = new HttpClient();
     try {
-        let body = http.get("https://api.github.com/repos/axle-lang/axle");
+        let body = http.get("https://api.github.com/repos/axle-lang/axle").body();
         if (!jsonValidate(body)) {
             Console::println("not JSON");
             return 1;

@@ -252,3 +252,13 @@ trailing block).
 - **LSP** — `textDocument/formatting` returns a single whole-document
   `TextEdit`. On a formatter error (un-parseable mid-edit) it returns
   `Ok(None)` so the edit never crashes the buffer.
+
+## See also
+
+- [`../overview/crate-layout.md`](../overview/crate-layout.md) — where
+  `axle_fmt` sits, and why it is reached by both drivers
+- [`../lsp/README.md`](../lsp/README.md) — the second driver's side of the
+  `textDocument/formatting` contract, and the source-position model the
+  formatter's re-emission has to preserve
+- [`../../../crates/6-tools/axle_fmt/README.md`](../../../crates/6-tools/axle_fmt/README.md)
+  — the crate's own module map

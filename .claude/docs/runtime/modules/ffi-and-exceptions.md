@@ -222,7 +222,7 @@ Paths cross the boundary as NUL-terminated `i8*`. Bound Axle-side exactly once i
 bounded, NUL-terminated `CPath` on entry, extended and cut back in place so the
 recursive remove walks a tree with a single buffer. `abi.rs` holds the seven
 entry points and the portable policy (the ancestor walk of `mkdirs`, the
-classification and depth bound of the remove). `sys_unix.rs` and
+classification and depth bound of the remove). `sys_unix/` and
 `sys_windows/` hold the platform calls **and nothing else**, the shape
 `os_time` / `os_env` already follow, so `check_platform_cross.sh` can hold the
 line. The separator policy lives there too — `SEPARATOR`, what a child path is

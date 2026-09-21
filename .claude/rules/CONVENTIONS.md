@@ -334,8 +334,10 @@ the major splits already landed.
 **❌**: a file padding past the cap with mixed responsibilities — split
 by language taxonomy instead.
 **Enforcement**: `axle_internal_lint`, rule `file-too-long` (hard cap) +
-`tools/watchdogs/report_large_files.sh` (informational). Organic allowlist:
-`limits.rs`, `labels.rs`, `arena.rs`, etc.
+`tools/watchdogs/report_large_files.sh` (informational). The organic allowlist
+lives in the rule itself, one row per path, each carrying the reason splitting
+it would be arbitrary; it is read from there rather than restated here, so an
+entry added or removed cannot drift out of this page.
 
 ### CONV-018 — 1 file = 1 responsibility; folders by language taxonomy
 **Rule**: a file carries one responsibility; folders follow the taxonomy
@@ -645,7 +647,7 @@ through; in a test a panic IS the assertion.
 `crates/2-sema/axle_sema/tests/invariants.rs` are authoritative on what compiles
 / fails; every change must preserve them.
 **Why**: these are the end-to-end contracts; breaking them = breaking the
-language. The 9 cross-pass invariants lock the pass ordering.
+language. The cross-pass invariants suite locks the pass ordering.
 **✅**: `try_catch_basic.axle` + `try_catch_caught.axle` +
 `try_catch_function_throw.axle` must stay green.
 **❌**: a refactor that flips a `compile_fail` or reddens an invariant

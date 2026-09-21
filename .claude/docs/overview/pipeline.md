@@ -16,8 +16,11 @@
    │
    ▼
 [L3] axle_codegen      : &HirProgram → object file → executable
-                         linked against libaxle_runtime.a + libaxle_stdlib.a
-                         via lld (subprocess)
+                         linked against the four archives —
+                         libaxle_stdlib.a · libaxle_runtime.a ·
+                         libaxle_tls.a · libaxle_reactor.a — through lld,
+                         which is linked into the compiler and called
+                         in-process (R-05)
 ```
 
 Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.md).
@@ -73,7 +76,7 @@ Notes:
   A mismatch in the embedded binary is the "binary is corrupt, reinstall" case.
   Both metadata blobs are `include_bytes!`-baked into `axle_stdlib` / `axle_runtime` by their `build.rs`.
 - `host_simd_capabilities()` is cached inside `axle_codegen` and fed back into sema so the `vectorize` checks reject hints unsupported on the host.
-- The same shared `run_analysis_pipeline` powers `--emit={binary,llvm,bitcode,asm,object,hir,ast}`. Only the final step differs per emit kind.
+- The same shared `run_analysis_pipeline` powers every `--emit` kind — `{binary,llvm,llvm-raw,bitcode,asm,object,hir,ast,header}`. Only the final step differs per emit kind.
 - LSP runs the same lex → parse → sema sequence per edit — debounced per URI and off the async reactor (`dispatch.rs` / `server.rs`).
   Open and save re-analyse immediately. There is no incremental (Salsa) memoisation.
   Sema runs in `for_lsp()` mode — every transform that rewrites the HIR shape is off so hover / signature-help / goto-def land on the user's source bytes.
@@ -193,12 +196,16 @@ The HIR-level passes that run by default:
 | `cse` | Folds a repeated pure-arithmetic subexpression into one temp |
 | `dce` | Dead-code elimination |
 | `inline_trivial` | Trivial-body inlining (runs after the safety walkers) |
-| `escape::promote_stack_allocations` | Promotes non-escaping heap allocs to `alloca` |
-| `escape::promote_arena_allocations` | Routes scope-local allocs to `axle_arena_allocate` |
+| `factory_inline` | Replaces `f(args)` with the allocation `f` returns |
+| `ctor_inline` | Splices a constructor body into the caller at the `new C(...)` site |
+| `escape_analyse` | Stamps the escape verdict (`AllocEscape`) on every allocation and closure — the fact `drop_insertion` reads to decide who owes a scope-exit release |
+| `escape_promote` | Rewrites the allocations stamped *confined* off the heap — to `alloca`, or to the arena for a scope-local one |
 | `slot_class` | Computes per-local storage class |
 | `uninit_alloc` | Skips zero-fill when the next statement fully overwrites the buffer |
 | `monotonic_break` | Rewrites `for { if (!flag) … }` into an early-exit loop |
+| `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
+| `gather_prefetch` | Prepends a statement built out of copies of the table, the index array and the affine index, ending in a `Prefetch` leaf |
 | `abs_idiom` | Recognises hand-written `abs` |
 | `array_idioms` | Recognises common array initialisation / copy patterns |
 | `refcount_balance` | Inserts `RefcountInc` at every alias site of a `Shared<T>` binding (check-interleaved) |

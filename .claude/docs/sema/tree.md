@@ -44,10 +44,10 @@ they are a summary of it and are still written by hand.
 
 | Directory | Lines | Files | Role |
 |---|---:|---:|---|
-| `hir_analyses/` | 31 202 | 167 | Derive-and-stamp passes. Supplies the 53-row analyses table. |
+| `hir_analyses/` | 31 202 | 167 | Derive-and-stamp passes. Supplies the 54-row analyses table. |
 | `hir_passes/` | 27 961 | 128 | HIR-rewriting passes. Supplies the two transform tables, five rows of the check table, one row of the analyses table, and four hand-placed steps. |
 | `hir_builder/` | 39 580 | 222 | AST → HIR lowering, id tables, stdlib synthesis, generic instantiation, **and** the pipeline orchestrator. |
-| `hir_checks/` | 7 048 | 46 | Diagnostic-only walkers. Supplies 14 rows of the check table and 2 post-analyses steps. |
+| `hir_checks/` | 7 048 | 46 | Diagnostic-only walkers. Supplies 19 rows of the check table and 2 post-analyses steps. |
 | `tests/` (in `src/`) | 7 141 | 31 | Crate-internal integration tests, incl. `invariants.rs`. |
 | `error/` | 3 561 | 24 | `SemanticError`, `ErrorCode`, the `msg::*` factories (CONV-008). |
 | `pretty/` | 1 651 | 7 | `pretty_type` (CONV-009) + the HIR dump. |
@@ -90,38 +90,39 @@ by nothing but `check_pass_is_scheduled.sh`, which rejects an eleventh.
 | 2 | `synth_dtor::run` | 1 | hand | ✅ |
 | 3 | `prim_bound_dispatch::run` | 1 | hand | ✅ |
 | 4 | `stamp_crate_symbols` (workspace only) | 1 | hand | ✅ |
-| 5 | pre-check transforms | 6 | `Pipeline` (`transforms_schedule::pre_check_schedule`) | ✅ per row |
+| 5 | pre-check transforms | 8 | `Pipeline` (`transforms_schedule::pre_check_schedule`) | ✅ per row |
 | 6 | `returns_owned_string::compute` | 1 | hand | ✅ |
 | 7 | `upsert_idiom::run` | 1 | hand | ✅ |
 | 8 | `container_acquire::run` | 1 | hand | ✅ |
 | 9 | `materialize_temps::run` | 1 | hand | ✅ |
-| 10 | blocking checks + interleaved transforms | 19 | `Pipeline` (`checks_schedule`) | ✅ per row |
+| 10 | blocking checks + interleaved transforms | 24 | `Pipeline` (`checks_schedule`) | ✅ per row |
 | 11 | `ffi_string_ownership::compute` | 1 | hand | ❌ |
 | 12 | `ffi_string_ownership::compute_array_elems` | 1 | hand | ❌ |
 | 13 | `async_lowering::run` | 1 | hand | ❌ |
-| 14 | post-check transforms | 13 | `Pipeline` (`transforms_schedule::post_check_schedule`) | ✅ per row |
-| 15 | analyses | 53 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
+| 14 | post-check transforms | 14 | `Pipeline` (`transforms_schedule::post_check_schedule`) | ✅ per row |
+| 15 | analyses | 54 | `Pipeline` (`hir_analyses::schedule`) | ✅ per row |
 | 16 | `assert_invariants` (debug) then `value_trait_use` + `trait_field_gate` | 3 | hand | ❌ |
 
 Stages 11–13 and 16 do not appear in `axle build --verbose`; they are the four
 steps of the pipeline with no timing row.
 
-### Stage 10 — blocking checks (19 rows)
+### Stage 10 — blocking checks (24 rows)
 
-14 diagnostic-only checks and 5 HIR-rewriting transforms, interleaved:
+19 diagnostic-only checks and 5 HIR-rewriting transforms, interleaved:
 
 ```
-ownership · ⟂param_rc_convention · ⟂refcount_balance
+ownership · ⟂own_arg_temps · ⟂param_rc_convention · ⟂refcount_balance
 ⟂drop_insertion · exception_check · flow · ctor_field_init · return_type
 ⟂return_widening · range_check · double_await · async_check · closeable_check
-closure_capture · trait_conformance · type_circuit · unsupported_features
+closure_capture · trait_conformance · type_circuit · enum_payload · nullable_repr
+extern_layout · unsupported_features · aggregate_equality · allocation_count
 main_present(gated)
 ```
 
 `⟂` marks a rewriting transform. `drop_insertion` both rewrites and pushes
 errors. `main_present` is the one gated row (`require_main && !is_stdlib_module`).
 
-### Stage 15 — analyses (53 rows)
+### Stage 15 — analyses (54 rows)
 
 ```
 may_throw · tail_call · call_effects · purity · termination · cold_fn
@@ -141,7 +142,7 @@ malloc_check_downgrade · assume_utility · hash_key_usage
 Three rows rewrite the HIR rather than only stamping it — `realloc_idiom` (whose
 body lives in `hir_passes`), `fault_lower`, and `trait_box_synth` — and are built
 from `RewritePass` so they declare what they destroy; all three answer
-`FactSet::NONE`, each for a reason written at its row. The other fifty are a
+`FactSet::NONE`, each for a reason written at its row. The other fifty-one are a
 `StampPass`, whose set is empty by construction and has nothing to declare.
 
 Eighteen rows carry `optional(…)` and are skipped at `-O0`. Flipping an
@@ -162,7 +163,7 @@ Four distinct places, which is why "does this program compile" is not answered b
 
 1. **During lowering** (`hir_builder`) — E0293/E0294 bounds stamps, E0030 trait
    contract, E0719/E0728 verb mismatch, E0707 raw pointer outside `unsafe`.
-2. **The blocking-check table** — the 14 `hir_checks` rows.
+2. **The blocking-check table** — the 19 `hir_checks` rows.
 3. **From a rewriting transform** — `drop_insertion` and `async_lowering` both
    push `SemanticError`s.
 4. **After the analyses** — `value_trait_use` (E0605), `trait_field_gate`
@@ -218,8 +219,8 @@ one sequence — `hir_builder::pipeline::whole_order` concatenates the four tabl
 `OrderSpec`s once per process, which is the scope at which the two tier rules
 mean anything.
 
-The tier is claimed only by the fifteen transforms (`Transform::tier`), where two
-differential guards hold it to its word. The 53 analyses rows are all `Lower`,
+The tier is claimed only by the eighteen transforms (`Transform::tier`), where two
+differential guards hold it to its word. The 54 analyses rows are all `Lower`,
 which is the migration-neutral answer: nothing has proved any of them removable,
 and claiming otherwise wrongly is a `-O0` that miscompiles.
 
@@ -256,8 +257,8 @@ the assertion says so rather than leaving the program to free a frame address.
 | level | HIR transforms | LLVM IR passes |
 |---|---|---|
 | `-O0` | only the `PassTier::Lower` ones | none |
-| `-O1` *(default)* | all fifteen | none |
-| `-O2` / `-O3` | all fifteen | `-O2` / `-O3` |
+| `-O1` *(default)* | all eighteen | none |
+| `-O2` / `-O3` | all eighteen | `-O2` / `-O3` |
 
 `OptLevel::enables_hir_transforms()` is the floor switch, threaded through
 `AnalyzeOptions::run_optional_passes` → `LowerCtx` → `PipelineConfig`. Before
@@ -268,7 +269,7 @@ rewrites and "is an optimisation responsible for this" had no way to be asked.
 level: it names *individual* passes to drop. Its callers are the `axle_mcp`
 `axle_matrix` tool and the diagnostics differential.
 
-The analyses honour the floor too: 18 of the 53 rows carry `optional(…)` and are
+The analyses honour the floor too: 18 of the 54 rows carry `optional(…)` and are
 skipped at `-O0`, each because its own comment states the conservative default
 its absent stamp leaves behind. On `spinning_cube` that takes sema from 64 ms to
 39 ms — `relational` alone is 20 ms of it — which matters less for speed than for

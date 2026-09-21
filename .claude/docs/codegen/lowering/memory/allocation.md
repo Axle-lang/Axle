@@ -55,3 +55,4 @@ ensures the frame-exit destructor runs before the alloca is reclaimed.
 - [`lifecycle.md`](lifecycle.md) — free and transition paths
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../memory/tiers/heap.md`](../../../memory/tiers/heap.md) — tier semantics
+- [`../../../sema/analyses/lowering-stamps/allocation.md`](../../../sema/analyses/lowering-stamps/allocation.md) — the stamp that decides `HirAllocStrategy` and the tier, which this page's dispatch table transcribes

@@ -117,7 +117,7 @@ set never leaves the pass — a set keyed on node ids does not survive the
 inlining and instantiation that renumber what they copy, which is why the
 verdict rides the node like `CtorDisposition` beside it.
 
-### Phase 2: StackPromoter (optional in principle, positional in practice)
+### Phase 2: StackPromoter (a `Lower` pass, by position)
 Mutates the HIR. For each `HeapAlloc` the stamp calls `Confined`, rewrites to
 `StackAlloc`. The `HirAllocation` payload — the stamp included — is preserved
 verbatim, so the verdict is still readable after the rewrite.

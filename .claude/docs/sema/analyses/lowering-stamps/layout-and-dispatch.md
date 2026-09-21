@@ -39,17 +39,20 @@ a class whose objects reach neither never has its tag read and can lay out
 with no header, halving a small leaf (`{ i32 tag, i64 v }` → `{ i64 v }`)
 and eliding its per-allocation tag store.
 
-| Stamps onto | Field |
-|---|---|
-| `HirProgram` | `tagless_classes: HashSet<TypeId>` (the **negative** set) |
+| Stamps onto | Field | Shape |
+|---|---|---|
+| `HirTypeDef::Class` | `ClassFacts::rtti: RttiLayout` | `Tagged` / `Tagless` |
 
 A class is tagless iff it is a non-throwable `Class` that is: not in any
 inheritance relationship (no `base`, not a base), not a trait implementer
 (absent from `trait_dispatch_rows` / `trait_impl_closure`), never the receiver of
 a `TypeCheck`, and **not a stdlib class** (`stdlib_classes` — its layout is
-frozen in `stdlib.bc`, so the user unit must reproduce the header). Stored
-as the negative set so an un-run pass keeps every header (the safe
-default); the pass is a **no-op during the stdlib self-build**
+frozen in `stdlib.bc`, so the user unit must reproduce the header). The
+pass reasons over the *negative* set and writes every class, so an un-run
+pass leaves each one `Tagged` — the safe default, since a class wrongly
+reported tagless would have its first field read as a type id. The
+positive spelling is what consumers read; the pass is a **no-op during the
+stdlib self-build**
 (`is_stdlib_build`) so `stdlib.bc` and every user unit agree on the shared
 layout. Codegen reads it only through `ProgramCodegen::class_has_rtti_header`
 / `class_carries_tag` (`rtti_tag`), which gate the slot, the field-index

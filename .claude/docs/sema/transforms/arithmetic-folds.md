@@ -110,6 +110,8 @@ unsigned integer types).
 | `x + x*c` / `x*c + x` | `x*(c+1)` (then folds to `x << k` when `c+1` is a power of two) |
 | `x - x*c` / `x*c - x` | `x*(1-c)` (same fall-through into the `mul → shl` rewrite) |
 | `x as T` where `T == typeof(x)`, `Reinterpret` | `x` (identity bitcast elided; any type, checked ahead of the integer-width gate) |
+| `x / 2^k`, dividend proven ≥ 0 | `x >>> k` |
+| `x % 2^k`, dividend proven ≥ 0 | `x & (2^k − 1)` |
 
 The negative rewrites are exact because Axle's `*` wraps in two's
 complement — codegen emits a bare `mul`, no `nsw` / `nuw`, no trap — so
@@ -121,11 +123,14 @@ The pass runs **after** `auto_vectorize`: `build_vec` has no `BitBinary`
 arm and codegen's `ops::bit` has no vector path, so reducing `s[i] * 2`
 to `s[i] << 1` upstream would leave the loop scalar.
 
-`Div(x, 2^k)` and `Mod(x, 2^k)` are **intentionally not** rewritten: signed
-division rounds toward zero while `ashr` rounds toward negative infinity, so
-the bit-level form is not equivalent. LLVM's instcombine handles the safe
-sub-cases at `-O1+`; the `(x % k).abs()` shape is covered by codegen's
-`srem_abs_peephole`.
+`Div(x, 2^k)` → `x >>> k` and `Mod(x, 2^k)` → `x & (2^k − 1)` are rewritten
+**only on a dividend proven ≥ 0** — a non-negative literal, or a local in the
+per-body non-negativity set the pass shares with `hir_analyses::index_signedness`.
+The guard is what makes the rewrite exact: signed division rounds toward zero
+while `ashr` rounds toward negative infinity, and the two agree only where the
+dividend cannot be negative. With no such proof the `Div` / `Mod` is left
+standing for LLVM's instcombine; the `(x % k).abs()` shape is covered by
+codegen's `srem_abs_peephole`.
 
 ## Why not all in LLVM
 

@@ -11,7 +11,7 @@ cleanup pad. The polling MVP is
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
-[`.claude/roadmap/README.md`](../../../roadmap/perf.md) §6.1.
+[`roadmap/features.md` §6.12](../../../roadmap/features.md).
 
 ## Runtime ABI symbols
 
@@ -57,7 +57,7 @@ id) instead of recomputing the closure per arm or holding a private
 This id-based capture must stay equivalent to sema's **name-based** coverage
 check (`exception_check.rs`, see
 [`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
-§"Invariant — name-based coverage ≡ id-based catch"): a throw sema accepts as
+§"One model, no exemption, both sides of the stdlib seam"): a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 
 ## The polling

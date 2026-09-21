@@ -782,7 +782,7 @@ front of, so the call site says what each value is:
 struct Colour { r : f64; g : f64; b : f64; }
 
 class Texture {
-    px : i32;
+    pub px : i32,
     constructor(px : i32) { self.px = px; }
     pub static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
         return new Texture(size * cells);
@@ -855,10 +855,14 @@ surface, hard-abort with `std::ffi::runtime::panicMsg`.
 Checked failure is not just for functions *you* mark — stdlib operations
 throw too, and the same rule applies. An out-of-range `ArrayList.set` /
 `removeAt` raises a **checked** `IndexOutOfBoundsException`; ignoring it
-is the same E0005. The inline `catch e { … }` form is the lightest way
-to discharge it — note the **trailing `;`**, since the whole
-`expr catch { … }` is one statement, and the block must do something
-(recover, log, or exit — an empty `{}` is rejected):
+is the same E0005. A `try` statement discharges it, and costs nothing on
+the path that does not throw. Where the call's *value* is what you want,
+the inline `expr catch e { … }` form folds the handler into the
+expression instead — note the **trailing `;`**, since the whole thing is
+one statement, and note that its handler must end on a value of the
+guarded type or leave with `return` / `throw`: a `catch` expression whose
+call yields `void` and whose handler falls through has no value to
+produce, and is refused:
 
 ```axle
 use std::collections::ArrayList;
@@ -866,7 +870,11 @@ use std::collections::ArrayList;
 fn main() : i32 {
     let xs : ArrayList<i32> = new ArrayList<i32>();
     xs.add(10);
-    xs.set(0, 99) catch e { println("index out of range"); };   // ← trailing ;
+    try {
+        xs.set(0, 99);
+    } catch e : IndexOutOfBoundsException {
+        println("index out of range");
+    }
     xs.removeAt(5) catch e { return 1; };            // recovery may also exit the fn
     return xs.get(0) ?? -1;                          // get returns `T | null`, not a throw
 }

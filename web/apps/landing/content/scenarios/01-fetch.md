@@ -18,7 +18,7 @@ notes:
 use std::net::HttpClient;
 
 fn fetch(url : string) : string ! IOException {
-    return HttpClient::get(url);
+    return HttpClient::get(url).body();
 }
 ```
 

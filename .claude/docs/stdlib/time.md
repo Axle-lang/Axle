@@ -53,10 +53,17 @@ A heap class holding one `millis : i64`; every `plus*` returns a new instance.
 |---|---|
 | `constructor(millis)` | `(i64)` |
 | `static now()` / `static fromMillis(millis)` | `() : LocalDateTime` / `(i64) : LocalDateTime` |
-| `fromComponents(year, month, day, hour, minute, second)` | `(i32 × 6) : LocalDateTime` |
+| `static fromComponents(year, month, day, hour, minute, second)` | `(i32 × 6) : LocalDateTime` |
 | `getYear` / `getMonth` / `getDay` / `getHour` / `getMinute` / `getSecond` | `() : i32` |
 | `toMillis` | `() : i64` |
 | `plusDays(days)` / `plusHours(hours)` / `plusMinutes(minutes)` / `plusSeconds(seconds)` | `(i32) : LocalDateTime` |
 | `formatIso` / `formatDate` | `() : string` |
 
 > ❌ Missing: `ZonedDateTime`.
+
+## See also
+
+- [`README.md`](README.md) — the stdlib surface index this module belongs to
+- [`sys.md`](sys.md) — the two clocks underneath: `std/time` saturates what
+  `std/sys` reads, and nothing here caches it
+- [`text.md`](text.md) — `formatIso` / `formatDate` build on the string surface

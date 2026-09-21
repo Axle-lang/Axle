@@ -112,15 +112,16 @@ Routing by family:
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |
 | Lambda | `Lambda(_)` | `stubs::lambda` (`internal_err`, E0700) |
+| Layout query | `LayoutQuery(q)` | `layout_query::lower` |
+| Prefetch | `Prefetch(place)` | `mem::prefetch::lower` |
 | Error | `Error` | `internal_err` |
 
 Sibling files under `expr/`:
 - `leaves/` (literals, locals, globals, string_literal)
-- `control.rs` (ternary, if-expr, ??)
-- `diamond.rs` (reusable phi-merge helpers)
-- `match_expr.rs` + `match_enum.rs` (match expressions)
-- `calls.rs`, `casts.rs`, `logic.rs`, `numeric.rs` (coercion + promote-pair)
-- `range_value.rs`, `rtti.rs`, `trait_dispatch.rs`, `strings.rs`, `super_call.rs`
+- `control.rs` (ternary + the reusable diamond / phi-merge helpers, if-expr, ??)
+- `match_expr.rs` + `match_enum.rs` + `match_pattern.rs` (match expressions, and the one function per `HirPattern` family that decides an arm)
+- `calls.rs`, `casts.rs`, `narrow_guard.rs` (the `narrowChecked<T>` trap shape), `logic.rs`, `numeric.rs` (coercion + promote-pair)
+- `fn_value.rs`, `layout_query.rs`, `range_value.rs`, `rtti.rs`, `trait_dispatch.rs`, `strings.rs`, `super_call.rs`
 - `args.rs` (argument lowering — used by calls and allocators)
 - `stubs.rs` (unimplemented features)
 
@@ -303,8 +304,9 @@ receiver.m(args)
 ```
 
 Case order follows `TypeId` (reproducibility only); the `switch` key is the
-FNV-1a name tag, minted once by `rtti_tag::rtti_tag_value` for both the
-allocation site and this `switch` — never the `TypeId` itself, since the
+FNV-1a name tag as `rtti_tag::rtti_tag_const` mints it — the constant form of
+the number `rtti_tag_value` resolves — so the allocation site and this
+`switch` carry the same number — never the `TypeId` itself, since the
 implementer may have been compiled into a different bitcode blob than the
 call site. `hir_checks::trait_conformance` makes the implementor set
 exhaustive, so the `default` arm is reachable only on a
@@ -341,3 +343,4 @@ and a receiver that did not lower to a pointer.
 - [`contract.md`](contract.md) — CONV-002 whitelist, exhaustiveness, CONV-001 facts
 - [`../overview.md`](../overview.md) — the 3 codegen passes
 - [`../../types/labels.md`](../../types/labels.md) — LLVM labels the lowerers use
+- [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — the stamps every row above reads, and the sema pass that wrote each

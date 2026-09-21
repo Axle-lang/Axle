@@ -301,3 +301,12 @@ program. Code that polls one of these in a loop holds the answer itself.
 
 
 > `totalMemory` / `availableMemory` raise `UnsupportedOperationException` rather than silently returning 0 (no platform-agnostic syscall path without a sysinfo crate dep).
+
+## See also
+
+- [`README.md`](README.md) — the stdlib surface index this module belongs to
+- [`time.md`](time.md) — both clocks are built on `std/sys`'s `now` / `nanoTime`
+- [`io.md`](io.md) — the file and process surface, which reaches the same
+  `ffi/` seam
+- [`../runtime/README.md`](../runtime/README.md) — the `axle_rt_*` shims behind
+  the filesystem and metadata calls

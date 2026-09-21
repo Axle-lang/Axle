@@ -11,15 +11,15 @@ unzipping a release archive anywhere on disk works.
 The per-archive full-path override first, then the relocatable layouts
 around the running executable, then the directory override:
 
-The three archives are resolved **as a set**: the first directory below that
+The four archives are resolved **as a set**: the first directory below that
 holds all of them answers for all of them. Resolved one at a time, a tree
-predating the TLS archive — any dev or install tree built before it — has two
-of three beside the executable and takes the third from `AXLE_LIB_DIR`,
-linking a stdlib and a runtime from one build against a TLS from another, with
-nothing downstream able to tell. The per-archive search below is the fallback
-when no directory holds the set, and it is what produces the diagnostic; a
-full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS`) is a
-deliberate mix and stands the set rule down.
+predating the newest archive — any dev or install tree built before it — has
+three of four beside the executable and takes the fourth from `AXLE_LIB_DIR`,
+linking a stdlib and a runtime from one build against a TLS or a reactor from
+another, with nothing downstream able to tell. The per-archive search below is
+the fallback when no directory holds the set, and it is what produces the
+diagnostic; a full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
+`AXLE_REACTOR`) is a deliberate mix and stands the set rule down.
 
 1. `AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` / `AXLE_REACTOR` env —
    explicit full-path override, one per archive. First, because it is the
@@ -37,14 +37,14 @@ deliberate mix and stands the set rule down.
    the error lists every path tried
 
 ```
-                    resolve {stdlib, runtime, tls} archives
+                resolve {stdlib, runtime, tls, reactor} archives
                               │
-        does one directory among 1..4 hold all three?  ── yes ──▶ that directory
-                              │                                    answers for all three
+        does one directory among 1..4 hold all four?  ── yes ──▶ that directory
+                              │                                    answers for all four
                               │ no
                               ▼
               per-archive fallback (steps 1-6 above, independently
-              for each of stdlib / runtime / tls)
+              for each of stdlib / runtime / tls / reactor)
                               │
               found for this archive?  ── yes ──▶ use it
                               │ no
@@ -52,13 +52,14 @@ deliberate mix and stands the set rule down.
               CodegenError::RuntimeLibNotFound { lib_name, searched }
 ```
 
-A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS`) is a
-deliberate mix and always stands the set rule down for that archive, even
-when the other two were found together as a set.
+A full-path override (`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` /
+`AXLE_REACTOR`) is a deliberate mix and always stands the set rule down for
+that archive, even when the others were found together as a set.
 
 Env var names and the stems come from `axle_common::abi::libraries`
-(`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `STDLIB_PATH_ENV` /
-`RUNTIME_PATH_ENV` / `TLS_PATH_ENV` / `LIB_DIR_ENV`). The same lookup is
+(`STDLIB_STEM` / `RUNTIME_STEM` / `TLS_STEM` / `REACTOR_STEM` /
+`STDLIB_PATH_ENV` / `RUNTIME_PATH_ENV` / `TLS_PATH_ENV` /
+`REACTOR_PATH_ENV` / `LIB_DIR_ENV`). The same lookup is
 exported as `runtime_lib_paths(target)` so the driver's build cache can fold
 the archives it will link against into its key.
 
