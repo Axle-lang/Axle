@@ -121,8 +121,9 @@ pub(crate) fn run_one_round() -> bool {
             coro::RESUMING.with(|r| r.set(prev_resuming));
             coro::PARK_DEP.with(|d| d.set(prev_park_dep));
             // A raise left in the slot becomes the machine's terminal
-            // outcome — captured as an owned exception (native messages
-            // snapshotted) so a later throw can't corrupt it.
+            // outcome — captured as an owned exception (a native throw's
+            // message and class name copied out) so a later throw on this
+            // thread cannot corrupt it.
             if let Some(exc) = capture_pending() {
                 // SAFETY: the frame came from `axle_spawn_args_alloc`; the
                 // table still marks `id` as running (`take_runnable_tasks`

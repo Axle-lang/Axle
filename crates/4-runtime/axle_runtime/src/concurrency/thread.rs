@@ -322,14 +322,14 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
             if let Some(exc) = exception {
                 // SAFETY: re-stash on the joiner thread — mirror of the
                 // coroutine `Done` path in `coro::consume`. A native throw is
-                // rebuilt from its owned message snapshot (the per-thread
-                // placeholder it aliased on the worker is gone); a user heap
-                // exception is re-thrown by its independently-owned pointer.
-                // The await site's post-call poll then routes it to the
-                // enclosing `catch`.
+                // rebuilt from its owned capture (the per-thread placeholder
+                // and name stash it aliased on the worker are gone); a user
+                // heap exception is re-thrown by its independently-owned
+                // pointer. The await site's post-call poll then routes it to
+                // the enclosing `catch`.
                 unsafe {
-                    match &exc.native_message {
-                        Some(bytes) => exception::restash_native(bytes, exc.class_id),
+                    match &exc.native_capture {
+                        Some(capture) => exception::restash_native(capture, exc.class_id),
                         None => exception::__axle_throw(exc.ptr, exc.class_id),
                     }
                 }

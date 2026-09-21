@@ -17,6 +17,7 @@ use std::os::raw;
 
 use axle_common::abi;
 
+use crate::exception::native_throw::NativeCapture;
 use crate::{exception, marshal, refcount};
 
 /// How to release a coroutine's **result** value when `axle_future_cancel`
@@ -147,8 +148,8 @@ pub struct CoroTask {
     pub(crate) frame: *mut u8,
     /// Byte size of the frame, for the paired free.
     pub(crate) frame_size: i64,
-    /// Codegen descriptor (rodata): byte-offsets + count of the frame's
-    /// owned `AxleString` fields, freed by
+    /// Codegen descriptor (rodata): one `{ offset, kind, dtor }` entry per
+    /// owned frame field, walked by
     /// [`crate::spawn_args::teardown_coro_frame`] on completion/exception/cancel.
     pub(crate) frame_drops: *const u8,
     pub(crate) frame_drop_count: i64,
@@ -156,8 +157,8 @@ pub struct CoroTask {
     /// completion) must be released — see [`ResultDrop`]. Stamped by
     /// codegen from the async fn's logical return type. Carried into the
     /// `Done` entry so `axle_future_cancel` can release the result value; a
-    /// normal `await` consumes it instead. Distinct from `owned_str_offsets`,
-    /// which covers the *frame's* string fields, not the result.
+    /// normal `await` consumes it instead. Distinct from `frame_drops`,
+    /// which covers the *frame's* owned fields, not the result.
     pub(crate) result_drop: ResultDrop,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
@@ -176,16 +177,17 @@ unsafe impl Send for CoroTask {}
 /// completion to its awaiter's consumption.
 pub struct StashedException {
     /// The thrown object pointer. Re-thrown verbatim **only** when
-    /// `native_message` is `None` (a user heap exception, independently
+    /// `native_capture` is `None` (a user heap exception, independently
     /// owned). For a native throw it aliases the per-thread placeholder and
-    /// must not be re-thrown directly — `native_message` carries the data.
+    /// must not be re-thrown directly — `native_capture` carries the data.
     pub(crate) ptr: *mut u8,
     pub(crate) class_id: u32,
-    /// `Some(bytes)` when the exception was native-thrown: an owned copy of
-    /// its message, taken at capture so a later native throw on the same
-    /// thread cannot overwrite the shared placeholder this would otherwise
-    /// alias. `None` for a user heap exception (re-thrown via `ptr`).
-    pub(crate) native_message: Option<Vec<u8>>,
+    /// `Some(capture)` when the exception was native-thrown: an owned copy of
+    /// its message and of the class name it was reported under, both taken at
+    /// capture so a later native throw on the same thread cannot overwrite the
+    /// shared per-thread cells this would otherwise alias. `None` for a user
+    /// heap exception (re-thrown via `ptr`).
+    pub(crate) native_capture: Option<NativeCapture>,
 }
 
 impl StashedException {
@@ -194,9 +196,9 @@ impl StashedException {
     /// resolved-with-exception future). This is the single final owner, so it
     /// frees the thrown object exactly once.
     ///
-    /// A user heap exception (`native_message == None`) owns its `ptr`
+    /// A user heap exception (`native_capture == None`) owns its `ptr`
     /// independently and is freed. A native throw's `ptr` aliases the
-    /// per-thread placeholder (never heap) and owns only its `native_message`
+    /// per-thread placeholder (never heap) and owns only its `native_capture`
     /// copy, which drops with `self` — nothing to free.
     ///
     /// # Safety
@@ -205,7 +207,7 @@ impl StashedException {
     /// catch. Calling this on a capture that is also re-stashed would free a
     /// pointer the live exception slot still owns.
     pub(crate) unsafe fn discard(self) {
-        if self.native_message.is_none() {
+        if self.native_capture.is_none() {
             // SAFETY: a heap exception object, independently owned; freed once
             // here as the abandoned capture's sole owner. `free_exception` is
             // additionally null- and placeholder-guarded.
@@ -216,7 +218,9 @@ impl StashedException {
 
 // SAFETY: a `StashedException` is moved (never copied) from the throwing
 // machine's completion to its single awaiter, so no two threads hold it at
-// once. `native_message` is an owned `Vec` (independent of any thread-local);
+// once. `native_capture` is an owned `NativeCapture` — its `message: Vec<u8>`
+// and `class_name: Option<String>` are both copies, independent of any
+// thread-local;
 // `ptr` is only dereferenced on the heap-exception path, where the object is
 // independently owned and outlives the throw→catch window.
 unsafe impl Send for StashedException {}

@@ -142,27 +142,28 @@ pub(crate) fn settle_io(mut io: Box<dyn IoPollable>) -> TaskEntry {
 
 /// Drain a pending raise from this thread's exception slot into an owned
 /// [`StashedException`], or `None` when nothing is pending. A native throw
-/// (whose pointer aliases the per-thread placeholder) is snapshotted here —
-/// at the only safe moment, before the next throw on this thread overwrites
-/// the cell; a user heap exception keeps its independently-owned pointer.
+/// (whose pointer aliases the per-thread placeholder) is captured here — at
+/// the only safe moment, before the next throw on this thread overwrites the
+/// cells it reads; a user heap exception keeps its independently-owned
+/// pointer.
 ///
 /// Shared with [`crate::thread::axle_thread_spawn`]: a spawned worker captures
 /// its pending raise the same way the event loop does for a finished coroutine.
 pub(crate) fn capture_pending() -> Option<StashedException> {
-    // SAFETY: inspects then takes this thread's exception slot; the snapshot
-    // reads the placeholder before the slot is cleared. `take_exception_full`
-    // reads the class id and pointer and clears in one TLS round-trip (vs. the
-    // former class-id-read + take pair), so the snapshot must precede it.
+    // SAFETY: inspects then takes this thread's exception slot; the capture
+    // reads the placeholder and the name stash before the slot is cleared.
+    // `take_exception_full` reads the class id and pointer and clears in one
+    // TLS round-trip, so the capture must precede it.
     unsafe {
         if !exception::axle_has_exception() {
             return None;
         }
-        let native_message = exception::snapshot_if_native();
+        let native_capture = exception::capture_native();
         let slot = exception::take_exception_full();
         Some(StashedException {
             ptr: slot.ptr,
             class_id: slot.class_id,
-            native_message,
+            native_capture,
         })
     }
 }

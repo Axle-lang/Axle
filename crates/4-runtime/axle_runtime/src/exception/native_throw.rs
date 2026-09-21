@@ -141,11 +141,22 @@ pub unsafe extern "C" fn axle_native_throw(
     message_ptr: *const c_char,
 ) {
     let class_id = if class_name_ptr.is_null() {
+        // The stash is cleared, never left alone: it describes the *pending*
+        // throw, and a null name has none to describe. Skipping the clear would
+        // let the terminal report for this throw print the class of an earlier
+        // one on the same thread — a name that belongs to a throw already gone.
+        set_unplaced_class("");
         NO_CLASS_ID
     } else {
         match CStr::from_ptr(class_name_ptr).to_str() {
             Ok(name) => resolve_class_id(name),
-            Err(_) => NO_CLASS_ID,
+            Err(_) => {
+                // Non-UTF-8 is unreachable through a codegen-written literal, so
+                // there is no name to report; the clean is the same obligation as
+                // the null path above.
+                set_unplaced_class("");
+                NO_CLASS_ID
+            }
         }
     };
     // Mirror the diagnostic on stderr only under AXLE_VERBOSE. A caught
@@ -209,23 +220,54 @@ pub unsafe extern "C" fn axle_raise_timeout() {
     marshal::raise(exception_name::TIMEOUT, "operation timed out");
 }
 
-/// Re-stash a previously-snapshotted native exception: rebuild the
-/// message buffer + placeholder from the owned bytes (recycling the
-/// existing buffer in place when it has room), then stash with the
-/// already-known class id (no name→id lookup). Used by the awaiter when it
-/// consumes a coroutine that threw a native exception, so the catch reads
-/// the message that machine threw — not whatever later overwrote the cell.
+/// A pending native throw lifted off this thread's placeholder, together with
+/// the class name it was reported under.
+///
+/// Both halves are copied for one reason: the placeholder and the name stash
+/// are single per-thread cells, and the next native throw on this thread
+/// overwrites what an earlier one left. An awaiter that resumed a machine
+/// several throws later would otherwise report the second throw's class
+/// against the first throw's message.
+pub(crate) struct NativeCapture {
+    message: Vec<u8>,
+    class_name: Option<String>,
+}
+
+/// Take this thread's pending native throw as an owned capture, or `None` when
+/// the pending exception is a user heap object — its pointer is independently
+/// owned and needs no snapshot.
+///
+/// # Safety
+/// [`payload::snapshot_if_native`]'s contract: call before the slot is taken.
+pub(crate) unsafe fn capture_native() -> Option<NativeCapture> {
+    let message = unsafe { payload::snapshot_if_native() }?;
+    Some(NativeCapture {
+        message,
+        class_name: unplaced_class_name(),
+    })
+}
+
+/// Re-stash a captured native throw: rebuild the placeholder and the message
+/// buffer from the owned bytes, then restore the class name the capture took
+/// with it (no name→id lookup — the id is already known).
+///
+/// Used by the awaiter when it consumes a machine that threw a native
+/// exception, so the catch reads the message *that* machine threw.
 ///
 /// # Safety
 /// Touches this thread's exception slot, placeholder and message buffer.
-pub(crate) unsafe fn restash_native(bytes: &[u8], class_id: u32) {
-    stash_native_throw(class_id, bytes);
+pub(crate) unsafe fn restash_native(capture: &NativeCapture, class_id: u32) {
+    match &capture.class_name {
+        Some(name) => set_unplaced_class(name),
+        None => set_unplaced_class(""),
+    }
+    stash_native_throw(class_id, &capture.message);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exception::payload::{snapshot_if_native, ExceptionPayload};
+    use crate::exception::payload::ExceptionPayload;
     use crate::exception::slot;
 
     /// `axle_native_throw` writes the message into the placeholder at the
@@ -367,32 +409,32 @@ mod tests {
         }
     }
 
-    /// A snapshot taken at capture time survives a *second* native throw on
+    /// A capture taken at capture time survives a *second* native throw on
     /// the same thread (which overwrites the placeholder and frees the first
-    /// message buffer). Re-stashing the snapshot reproduces the original
+    /// message buffer). Re-stashing the capture reproduces the original
     /// message and class — the property the coroutine scheduler relies on
     /// when two throwing machines settle in one pass.
     #[test]
-    fn snapshot_survives_second_native_throw_and_restashes() {
+    fn capture_survives_second_native_throw_and_restashes() {
         unsafe {
             slot::reset();
             registry::axle_register_exception_class(c"ProbeA".as_ptr(), 100);
             registry::axle_register_exception_class(c"ProbeB".as_ptr(), 200);
 
-            // Machine A throws; the scheduler snapshots before the next throw.
+            // Machine A throws; the scheduler captures before the next throw.
             axle_native_throw(c"ProbeA".as_ptr(), c"message A".as_ptr());
             let class_a = slot::current_class_id();
-            let snap_a = snapshot_if_native().expect("A is a native throw");
+            let snap_a = capture_native().expect("A is a native throw");
             slot::axle_take_exception();
-            assert_eq!(&snap_a, b"message A");
+            assert_eq!(snap_a.message, b"message A");
 
             // Machine B throws — overwrites the placeholder, frees A's buffer.
             axle_native_throw(c"ProbeB".as_ptr(), c"message B".as_ptr());
-            let snap_b = snapshot_if_native().expect("B is a native throw");
+            let snap_b = capture_native().expect("B is a native throw");
             slot::axle_take_exception();
-            assert_eq!(&snap_b, b"message B");
+            assert_eq!(snap_b.message, b"message B");
 
-            // A's awaiter re-stashes from the owned snapshot: it must read A.
+            // A's awaiter re-stashes from the owned capture: it must read A.
             restash_native(&snap_a, class_a);
             let p = slot::current_exception_ptr() as *const ExceptionPayload;
             assert_eq!(CStr::from_ptr((*p).message).to_str().unwrap(), "message A");
@@ -401,15 +443,42 @@ mod tests {
         }
     }
 
-    /// A user heap exception (pointer ≠ placeholder) is not snapshotted —
-    /// its object is independently owned, so `snapshot_if_native` returns
+    /// A throw the registry cannot place keeps its class name across a
+    /// capture, so the terminal report names the class *this* throw carried
+    /// rather than whatever a later throw on the same thread left in the
+    /// stash.
+    ///
+    /// The message and the name are two per-thread cells with the same
+    /// overwrite hazard; a capture that copied only the first would report
+    /// the second throw's class against the first throw's text.
+    #[test]
+    fn capture_keeps_the_unplaced_class_name_across_a_later_throw() {
+        unsafe {
+            slot::reset();
+
+            axle_native_throw(c"NoSuchClassA".as_ptr(), c"message A".as_ptr());
+            let class_a = slot::current_class_id();
+            let snap_a = capture_native().expect("A is a native throw");
+            slot::axle_take_exception();
+
+            axle_native_throw(c"NoSuchClassB".as_ptr(), c"message B".as_ptr());
+            slot::axle_take_exception();
+
+            restash_native(&snap_a, class_a);
+            assert_eq!(unplaced_class_name().as_deref(), Some("NoSuchClassA"));
+            slot::axle_take_exception();
+        }
+    }
+
+    /// A user heap exception (pointer ≠ placeholder) is not captured —
+    /// its object is independently owned, so `capture_native` returns
     /// `None` and the stash carries the raw pointer.
     #[test]
-    fn heap_exception_is_not_snapshotted() {
+    fn heap_exception_is_not_captured() {
         unsafe {
             slot::reset();
             __axle_throw(0xcafe as *mut u8, 7);
-            assert!(snapshot_if_native().is_none());
+            assert!(capture_native().is_none());
             slot::axle_take_exception();
         }
     }
