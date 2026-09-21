@@ -149,7 +149,7 @@ impl HirVisit for BoundInvariance<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirLValue, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId};
+    use axle_hir::{AccessBytes, HirLValue, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId};
 
     use super::*;
 
@@ -205,6 +205,7 @@ mod tests {
                 idx_signedness: Default::default(),
                 check: Default::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         // Empty `mutated`: the element store is invisible to it, which is

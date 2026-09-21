@@ -344,9 +344,9 @@ impl PurityWalker {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId, ScalarSignedness,
-        TypeId,
+        AccessBytes, ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction,
+        HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -444,6 +444,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }));
         assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
     }

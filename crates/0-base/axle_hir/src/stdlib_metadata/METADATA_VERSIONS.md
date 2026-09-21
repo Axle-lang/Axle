@@ -505,3 +505,25 @@ one leak per throw. The stamp is `true` for the canonical `throw X(args)`,
 where this statement built the object and no other name reaches it, so codegen
 releases it at the throw site; `false` for `throw e` and `throw makeError()`,
 which may have another holder and are left as they were.
+
+## 43 — an access says what it may claim about its bytes
+
+**What changed:** `HirFieldExpr`, `HirIndexExpr`, `HirLValue::Field` and
+`HirLValue::Index` each gained `bytes: AccessBytes`, stamped by
+`hir_analyses::access_bytes` and reachable through
+`HirFunctionExport::generic_body` and `HirTraitMethodExport::default_body`.
+
+**Why the bytes move:** one enum discriminant appended to every field and
+index access inside an embedded body, so everything after the first such
+access shifts by one position.
+
+**What the mis-decode would have cost:** a stale reader would take the
+discriminant as the first byte of whatever follows the access — the next
+expression's kind index, or a field's `load_attrs` — and decode a stdlib
+method body into a different tree, reported by nothing.
+
+**Why the field exists.** Whether an access may carry an alias tag, a value
+range and natural alignment is a property of its whole addressing chain:
+`(*p).f` reads bytes a raw pointer reached, whatever `f` was declared as.
+Codegen answered it by walking the chain at emission; the stamp puts the
+decision in sema and codegen reads it.

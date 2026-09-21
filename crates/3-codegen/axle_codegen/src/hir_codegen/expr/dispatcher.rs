@@ -135,14 +135,10 @@ fn lower_kind<'ctx, 'hir>(
             payload,
         ),
 
-        HirExprKind::Field(f) => {
-            mem::field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
-        }
+        HirExprKind::Field(f) => mem::field(cg, f, &expr.ty),
         // `?.` emits a real null-guard diamond — null → null, else
         // GEP + load. See `mem::safe_field`.
-        HirExprKind::SafeField(f) => {
-            mem::safe_field(cg, &f.receiver, f.index, f.origin, &expr.ty, f.load_attrs)
-        }
+        HirExprKind::SafeField(f) => mem::safe_field(cg, f, &expr.ty),
         HirExprKind::Index(i) => mem::index(
             cg,
             mem::IndexAccess {
@@ -152,6 +148,7 @@ fn lower_kind<'ctx, 'hir>(
                 check: i.check,
                 len_source: i.len_source,
             },
+            i.bytes,
             &expr.ty,
         ),
         HirExprKind::ArrayLen(l) => mem::array_len(cg, l),

@@ -430,8 +430,8 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, stamp: boo
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary, HirLenSource, HirNodeId,
-        HirType, IndexSignedness, LocalId, ScalarSignedness,
+        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, FunctionId, HirArithBinary, HirLenSource,
+        HirNodeId, HirType, IndexSignedness, LocalId, ScalarSignedness,
     };
 
     use axle_sema_kernel::interval;
@@ -542,6 +542,7 @@ mod tests {
                 // pass reads it, so a fixture without one would exercise a
                 // shape sema never produces.
                 len_source: HirLenSource::Const(8),
+                bytes: AccessBytes::default(),
             }),
         );
         eval(&ctx, &mut env, &mut e, true);

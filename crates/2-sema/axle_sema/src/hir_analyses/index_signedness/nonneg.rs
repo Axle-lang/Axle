@@ -107,8 +107,8 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue, HirLenSource,
-        HirNodeId, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirIncDecExpr, HirLValue,
+        HirLenSource, HirNodeId, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
     };
 
     use super::*;
@@ -153,6 +153,7 @@ mod tests {
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }
     }
 

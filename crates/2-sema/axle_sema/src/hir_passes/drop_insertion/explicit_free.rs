@@ -17,7 +17,8 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId, NodeBuilder,
+    AccessBytes, HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
+    NodeBuilder,
 };
 
 use super::collectors::{peel_to_local, projection_field_key, PlaceRoot};
@@ -122,6 +123,7 @@ impl Walker<'_> {
                     receiver: Box::new(receiver),
                     index: slot.index,
                     origin: slot.origin,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(null),
             }),

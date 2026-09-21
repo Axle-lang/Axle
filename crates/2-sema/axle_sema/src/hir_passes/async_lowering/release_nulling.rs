@@ -28,9 +28,9 @@ use std::mem;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirVisit, HirVisitMut};
 use axle_hir::{
-    AsyncDropKind, AsyncFrameDrop, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator, ParamId,
-    TypeId,
+    AccessBytes, AsyncDropKind, AsyncFrameDrop, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+    HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
+    ParamId, TypeId,
 };
 
 /// Record every owned frame field and null it where the body releases it.
@@ -159,6 +159,7 @@ impl Nuller<'_> {
                     receiver: Box::new(frame),
                     index: idx,
                     origin,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(null),
             }),

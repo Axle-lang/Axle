@@ -210,6 +210,7 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
         receiver,
         index,
         origin,
+        ..
     } = target
     else {
         return;
@@ -229,9 +230,9 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        HirType, LocalId, ParamId, TypeId, Visibility,
+        AccessBytes, ArithOp, CompoundOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField,
+        HirFunction, HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, LocalId, ParamId, TypeId, Visibility,
     };
 
     use super::*;
@@ -289,6 +290,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -625,6 +627,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -650,6 +653,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -772,6 +776,7 @@ mod tests {
                     )),
                     index: 1,
                     origin: other,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(lit(2)),
             }),

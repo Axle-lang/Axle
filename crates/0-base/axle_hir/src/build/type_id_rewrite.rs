@@ -1,22 +1,4 @@
-//! `HirTypeIdRewrite` — the shared exhaustive walker that rewrites every
-//! embedded `TypeId` / `HirType` / `FunctionId` / `StringId` annotation a
-//! body carries, and mints a fresh `HirNodeId` per node.
-//!
-//! Two stdlib-instantiation walkers were byte-for-byte structural twins
-//! over this same exhaustive skeleton, differing only in the per-field
-//! mapping op: generic-body **substitution** (`TypeParam(i)→args[i]` +
-//! `User(template)→User(instance)`) and stdlib-body **remap** (id → user
-//! id via prepared maps). Both are expressed here through the mapping
-//! closures — a `template→instance` check *is* `map_tid`, a remap-only
-//! field (a `StringLiteral`, a `FunctionId`) is a no-op under an identity
-//! closure. The exhaustive match (a new HIR variant carrying a type/id
-//! must break the build so its rewrite is considered — CONV-003/028) lives
-//! once instead of drifting across two copies.
-//!
-//! What stays with the caller: substitution's `match type` fold (a
-//! prepass) and the `HirLocal.ty` / signature annotations the visitor walk
-//! doesn't reach (the caller applies `map_ty` to those directly).
-
+//! `HirTypeIdRewrite` — the shared exhaustive walker that rewrites every
 use crate::expr::HirLValue;
 use crate::stmt::{ArrayElementCleanup, HirCatchClause, HirResourceDecl, HirStmtKind};
 use crate::visitor::{self, HirVisitMut};
@@ -355,7 +337,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
+    use crate::expr::{AccessBytes, Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
     use crate::ids::{ArenaId, BuiltinId};
     use crate::ops::CastKind;
     use crate::{
@@ -462,6 +444,7 @@ mod tests {
                 index: 0,
                 origin: tid(3),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )));
         let mut ids = NodeIdAllocator::new(100);
@@ -903,6 +886,7 @@ mod tests {
             receiver: Box::new(dummy_expr(HirType::User(tid(3)))),
             index: 2,
             origin: tid(3),
+            bytes: AccessBytes::default(),
         };
         let mut ids = NodeIdAllocator::new(0);
         with_full_rewrite(&mut ids, false, false, true, |rw| {

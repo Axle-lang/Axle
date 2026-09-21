@@ -638,6 +638,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             assume_utility::run,
             requires = &["range", "nonneg_params"]
         )),
+        // Per-access "may this field / index access say what its bytes hold?"
+        // verdict, read by codegen's alias tag, value range and alignment. After
+        // every row that builds an access; a node it misses keeps the
+        // `Reinterpreted` default, which states nothing.
+        analysis!("access_bytes", access_bytes::run),
         // Whole-program "a `hash_key` call survives" proof — gates the
         // process-random seed draw in `main`'s prologue. Last on purpose:
         // it must observe the *final* bodies, because a call it fails to
@@ -728,6 +733,7 @@ mod tests {
         "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
+        "access_bytes",
         "hash_key_usage",
     ];
 

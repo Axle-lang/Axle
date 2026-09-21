@@ -165,8 +165,8 @@ impl HirVisit for Params {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter, HirStmt,
-        HirStmtKind, LocalId, ParamId, TypeId,
+        AccessBytes, ArithOp, HirBlock, HirFunction, HirIndexExpr, HirNodeId, HirParameter,
+        HirStmt, HirStmtKind, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -206,6 +206,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         let read = ex(
@@ -216,6 +217,7 @@ mod tests {
                 idx_signedness: Default::default(),
                 check: Default::default(),
                 len_source: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         HirStmt::new(HirStmtKind::Return(Some(read)), sp())
@@ -499,6 +501,7 @@ mod tests {
                     index: 0,
                     origin: TypeId::new(1),
                     load_attrs: Default::default(),
+                    bytes: AccessBytes::default(),
                 }),
             );
             let store = ex(
@@ -510,6 +513,7 @@ mod tests {
                         idx_signedness: Default::default(),
                         check: Default::default(),
                         len_source: Default::default(),
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(param_read(2)),
                 }),

@@ -22,7 +22,7 @@ use axle_hir::HirLValue;
 use axle_codegen_kernel::ir::{Addr, Instruction, Pointer, Value};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::optimization::tbaa;
+use crate::hir_codegen::optimization::tbaa::{self, AliasTag};
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 
 /// A write that landed, in the two shapes its readers need.
@@ -76,7 +76,7 @@ fn attach_field_tbaa_store<'ctx, 'hir>(
     target: &HirLValue,
     store_inst: Instruction<'ctx>,
 ) -> Result<(), CodegenError> {
-    if target.reinterprets_bytes() {
+    if !AliasTag::of_place(target).states_the_bytes() {
         return Ok(());
     }
     if let HirLValue::Field { index, origin, .. } = target {
@@ -97,7 +97,7 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     target: &HirLValue,
     loaded: Value<'ctx>,
 ) -> Result<(), CodegenError> {
-    if target.reinterprets_bytes() {
+    if !AliasTag::of_place(target).states_the_bytes() {
         return Ok(());
     }
     if let HirLValue::Field { index, origin, .. } = target {

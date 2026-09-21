@@ -391,8 +391,8 @@ impl HirStmtRewrite for Walker<'_> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_hir::{
-        HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr, HirLocal,
-        HirNodeId, HirParameter, HirVariableDecl, TypeId,
+        AccessBytes, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock, HirFieldExpr,
+        HirLocal, HirNodeId, HirParameter, HirVariableDecl, TypeId,
     };
 
     use super::*;
@@ -566,6 +566,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(2),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         let prog = run_on(
@@ -716,6 +717,7 @@ mod tests {
                     receiver: Box::new(obj),
                     index: 0,
                     origin: TypeId::new(2),
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),

@@ -25,8 +25,8 @@ use axle_ast::expression::FieldInit;
 use axle_ast::{Expression as AstExpression, Mutability};
 use axle_diagnostics::Span;
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit, HirType,
-    HirTypeDef, TypeId,
+    AccessBytes, HirBlock, HirExpr, HirExprKind, HirFieldInit, HirStmt, HirStmtKind, HirStructInit,
+    HirType, HirTypeDef, TypeId,
 };
 
 use crate::assignability::AssignContext;
@@ -348,6 +348,7 @@ fn fill_from_spread(
                 index,
                 origin: ty_id,
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         written[index as usize] = true;

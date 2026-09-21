@@ -6,7 +6,7 @@
 //! makes the call-site / lvalue surface obvious at a glance.
 
 use super::vector_op::{VectorOp, VectorShape};
-use super::{signedness, HirExpr};
+use super::{signedness, AccessBytes, HirExpr};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
 /// Which callable a `Call` resolves to.
@@ -108,6 +108,10 @@ pub enum HirLValue {
         receiver: Box<HirExpr>,
         index: u32,
         origin: TypeId,
+        /// What the store may claim about its bytes — stamped by
+        /// `axle_sema::hir_analyses::access_bytes`.
+        #[serde(default)]
+        bytes: AccessBytes,
     },
     Index {
         receiver: Box<HirExpr>,
@@ -126,6 +130,10 @@ pub enum HirLValue {
         /// same reason.
         #[serde(default)]
         len_source: signedness::HirLenSource,
+        /// What the store may claim about its bytes — stamped by
+        /// `axle_sema::hir_analyses::access_bytes`.
+        #[serde(default)]
+        bytes: AccessBytes,
     },
     Deref(Box<HirExpr>),
     /// Sema emitted a diagnostic; this lvalue is invalid and must not

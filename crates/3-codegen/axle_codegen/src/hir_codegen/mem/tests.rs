@@ -7,9 +7,9 @@ use axle_common::abi::symbol;
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirBlock,
-    HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr, HirLenSource,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
+    AccessBytes, ArithOp, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, HirAllocStrategy,
+    HirBlock, HirExpr, HirExprKind, HirField, HirFieldInit, HirFunction, HirIndexExpr,
+    HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
     IndexSignedness, LoadAbiAttrs, MallocRuntimeCheck, ParamAbiAttrs, ParamId, ScalarSignedness,
     SlotClass, Visibility,
 };
@@ -86,6 +86,7 @@ fn struct_init_and_field_access_compile() {
             index: 0,
             origin: point_id,
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -528,6 +529,7 @@ fn index_array_uses_two_index_gep() {
             // guard reads this and nothing else, so a fixture left at the default
             // would be testing an unguarded access.
             len_source: HirLenSource::Const(4),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -589,6 +591,7 @@ fn static_index_ir(check: axle_hir::BoundsCheckPolicy) -> String {
             idx_signedness: IndexSignedness::default(),
             check,
             len_source: HirLenSource::Const(4),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -697,6 +700,7 @@ fn heap_ptr_load_is_cached_within_block() {
                 // `HeapOwned` type, and the `len_source` analysis folds in the
                 // declaring local's `static_buf_count` — which is this 2.
                 len_source: HirLenSource::Const(2),
+                bytes: AccessBytes::default(),
             }),
         )
     };
@@ -790,6 +794,7 @@ fn checked_dynamic_index_reads_header_length() {
             // `[capacity | length]` header, which is what this test asserts is
             // loaded.
             len_source: HirLenSource::Header,
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -913,6 +918,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
             len_source,
+            bytes: AccessBytes::default(),
         }),
     );
     let stmts = vec![
@@ -986,6 +992,7 @@ fn known_nonneg_index_widens_with_zext() {
             idx_signedness: IndexSignedness::KnownNonNeg,
             check: BoundsCheckPolicy::Elided,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -1059,6 +1066,7 @@ fn reclaim_slot_ir(cleanup: axle_hir::ArrayElementCleanup) -> String {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     );
     let stmts = vec![
@@ -1221,6 +1229,7 @@ fn compile_field_access_ir(field_count: usize, index: u32) -> String {
             index,
             origin: point_id,
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -1290,6 +1299,7 @@ fn safe_field_reads_the_field_only_under_the_null_guard() {
             index: 0,
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -1388,6 +1398,7 @@ fn safe_field_on_a_value_field_builds_the_tagged_pair() {
             index: 0,
             origin: node_id,
             load_attrs: LoadAbiAttrs::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {
@@ -1443,6 +1454,7 @@ fn index_non_indexable_receiver_is_internal_error() {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     );
     let f = HirFunction {

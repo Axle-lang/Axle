@@ -256,6 +256,7 @@ impl HirVisit for OwnExprs {
             check,
             len_source,
             idx_signedness: _,
+            ..
         } = lvalue
         {
             self.note_index(Access {
@@ -273,8 +274,8 @@ impl HirVisit for OwnExprs {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, HirAssignExpr, HirForLoopStmt, HirIfStmt, HirIndexExpr, HirLogicBinary,
-        HirNodeId, HirType, IndexSignedness, LogicOp,
+        AccessBytes, ArraySize, HirAssignExpr, HirForLoopStmt, HirIfStmt, HirIndexExpr,
+        HirLogicBinary, HirNodeId, HirType, IndexSignedness, LogicOp,
     };
 
     use super::*;
@@ -310,6 +311,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Header,
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -433,6 +435,7 @@ mod tests {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
                     len_source: HirLenSource::Header,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(expr(HirType::I32, HirExprKind::IntLiteral(7))),
             }),

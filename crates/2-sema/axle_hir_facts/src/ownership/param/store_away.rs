@@ -434,7 +434,7 @@ mod tests {
         HirProgram::default()
     }
     use axle_diagnostics::Span;
-    use axle_hir::{ArraySize, HirNodeId, HirType, LocalId, ParamId, TypeId};
+    use axle_hir::{AccessBytes, ArraySize, HirNodeId, HirType, LocalId, ParamId, TypeId};
 
     fn param(id: u32) -> HirExpr {
         HirExpr::new(
@@ -450,6 +450,7 @@ mod tests {
             receiver: Box::new(param(0)),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         }
     }
 

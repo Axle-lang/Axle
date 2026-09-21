@@ -251,9 +251,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
-        HirCompoundExpr, HirExpr, HirField, HirFunction, HirFunctionKind, HirLValue, HirLocal,
-        HirType, HirVariableDecl, ParamId, Visibility,
+        AccessBytes, ArithOp, CompoundOp, FunctionId, HirAllocStrategy, HirAllocation,
+        HirAssignExpr, HirCompoundExpr, HirExpr, HirField, HirFunction, HirFunctionKind, HirLValue,
+        HirLocal, HirType, HirVariableDecl, ParamId, Visibility,
     };
 
     use super::*;
@@ -327,6 +327,7 @@ mod tests {
             )),
             index,
             origin: PAIR,
+            bytes: AccessBytes::default(),
         };
         let assign = HirExpr::new(
             HirNodeId::new(child_id),
@@ -352,6 +353,7 @@ mod tests {
             )),
             index,
             origin: PAIR,
+            bytes: AccessBytes::default(),
         };
         let compound = HirExpr::new(
             HirNodeId::new(child_id),

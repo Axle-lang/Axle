@@ -11,7 +11,7 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
-use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
+use axle_hir::{HirFieldExpr, HirType, LoadAbiAttrs};
 
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
@@ -54,17 +54,20 @@ fn attach_dereferenceable<'ctx, 'hir>(
 /// of inspecting `result_ty` shape.
 pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    index: u32,
-    origin: TypeId,
+    access: &HirFieldExpr,
     result_ty: &HirType,
-    load_attrs: LoadAbiAttrs,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let &HirFieldExpr {
+        ref receiver,
+        index,
+        origin,
+        load_attrs,
+        bytes,
+    } = access;
     let st = cg.resolve_struct_type(origin)?;
     // `(*p).f` addresses the bytes `p` names, so the access promises nothing
-    // about their type or their alignment — the same verdict the write side
-    // takes off the lvalue.
-    let tag = AliasTag::of_read(receiver);
+    // about their type or their alignment.
+    let tag = AliasTag::of(bytes);
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     // Build the path-aware TBAA plan from the *logical* index before it
@@ -147,12 +150,16 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
 /// place that wrap is written and a no-op for the pointer shape.
 pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    index: u32,
-    origin: TypeId,
+    access: &HirFieldExpr,
     result_ty: &HirType,
-    load_attrs: LoadAbiAttrs,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let &HirFieldExpr {
+        ref receiver,
+        index,
+        origin,
+        load_attrs,
+        bytes,
+    } = access;
     // What the load reads is the field's **declared** type, asked of the
     // declaration rather than guessed by peeling `result_ty`. The two are not
     // the same question and the peel cannot tell them apart: `x?.f` is
@@ -167,7 +174,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(origin, index)))?;
 
     let st = cg.resolve_struct_type(origin)?;
-    let tag = AliasTag::of_read(receiver);
+    let tag = AliasTag::of(bytes);
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = recv_val
         .as_pointer()

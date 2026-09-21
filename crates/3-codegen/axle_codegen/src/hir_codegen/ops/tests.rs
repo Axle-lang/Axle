@@ -6,9 +6,9 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind, HirLenSource, HirNodeId,
-    HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, ParamAbiAttrs,
-    ParamId, ScalarSignedness, SlotClass, UnaryOp,
+    AccessBytes, ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind, HirLenSource,
+    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness,
+    ParamAbiAttrs, ParamId, ScalarSignedness, SlotClass, UnaryOp,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -267,6 +267,7 @@ fn unary_logical_not_over_bool_index_verifies() {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Elided,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     );
     let not = HirExpr::new(

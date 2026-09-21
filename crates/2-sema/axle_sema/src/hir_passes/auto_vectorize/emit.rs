@@ -431,8 +431,8 @@ impl Vectorizer<'_> {
 mod tests {
     use axle_common::SimdCapabilities;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId, IndexSignedness,
-        NodeIdAllocator, VectorElem, VectorShape,
+        AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
+        IndexSignedness, NodeIdAllocator, VectorElem, VectorShape,
     };
 
     use super::*;
@@ -479,6 +479,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )
     }

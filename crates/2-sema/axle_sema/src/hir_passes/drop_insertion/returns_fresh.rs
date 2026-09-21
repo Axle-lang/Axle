@@ -352,9 +352,9 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind,
-        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, PassId,
-        Reason, Stamped, TypeId,
+        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
+        ParamId, PassId, Reason, Stamped, TypeId,
     };
 
     use super::*;
@@ -791,6 +791,7 @@ mod tests {
                     index: 0,
                     origin: TypeId::new(1),
                     load_attrs: Default::default(),
+                    bytes: AccessBytes::default(),
                 }),
             ))),
             sp(),

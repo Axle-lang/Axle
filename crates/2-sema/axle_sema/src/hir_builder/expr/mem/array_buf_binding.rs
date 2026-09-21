@@ -36,9 +36,9 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-    HirLValue, HirLenSource, HirMallocArray, HirStmt, HirStmtKind, HirType, HirVariableDecl,
-    IndexSignedness, MallocRuntimeCheck,
+    AccessBytes, ArraySize, BoundsCheckPolicy, HirAllocStrategy, HirAssignExpr, HirBlock, HirExpr,
+    HirExprKind, HirLValue, HirLenSource, HirMallocArray, HirStmt, HirStmtKind, HirType,
+    HirVariableDecl, IndexSignedness, MallocRuntimeCheck,
 };
 
 use crate::hir_builder::ctx::LowerCtx;
@@ -178,6 +178,7 @@ fn slot_store(
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Elided,
                 len_source: HirLenSource::Const(buf.count),
+                bytes: AccessBytes::default(),
             },
             value: Box::new(elem),
         }),

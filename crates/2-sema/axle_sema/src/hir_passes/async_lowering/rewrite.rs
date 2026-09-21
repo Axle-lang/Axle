@@ -17,8 +17,8 @@ use axle_hir::visitor::{
     HirVisitMut,
 };
 use axle_hir::{
-    HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
+    AccessBytes, HirAssignExpr, HirBlock, HirCatchClause, HirExpr, HirExprKind, HirFieldExpr,
+    HirLValue, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator,
 };
 
 use axle_hir_facts::cfg::unwind;
@@ -81,6 +81,7 @@ impl RefRewriter<'_> {
                                 receiver: Box::new(recv),
                                 index,
                                 origin,
+                                bytes: AccessBytes::default(),
                             },
                             value: Box::new(init),
                         }),
@@ -133,6 +134,7 @@ impl RefRewriter<'_> {
                     receiver: Box::new(recv),
                     index,
                     origin,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),
@@ -157,6 +159,7 @@ impl RefRewriter<'_> {
                 index,
                 origin,
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -221,6 +224,7 @@ impl HirVisitMut for RefRewriter<'_> {
                 receiver: Box::new(self.frame_receiver(synth(self.current_span))),
                 index,
                 origin: self.layout.type_id,
+                bytes: AccessBytes::default(),
             };
             return;
         }

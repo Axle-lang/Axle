@@ -49,6 +49,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             receiver,
             index,
             origin,
+            ..
         } => field_place_ptr(cg, receiver, *index, origin.0),
         HirLValue::Index {
             receiver,
@@ -56,6 +57,7 @@ pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
             idx_signedness,
             check,
             len_source,
+            ..
         } => index_place_ptr(
             cg,
             mem::IndexAccess {

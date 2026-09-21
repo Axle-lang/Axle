@@ -226,8 +226,8 @@ fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirNodeId, HirProgram, HirType,
-        HirTypeDef, TypeId,
+        AccessBytes, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirNodeId,
+        HirProgram, HirType, HirTypeDef, TypeId,
     };
 
     use super::*;
@@ -247,6 +247,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }

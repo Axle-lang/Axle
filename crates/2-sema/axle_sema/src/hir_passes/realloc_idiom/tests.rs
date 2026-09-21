@@ -7,11 +7,12 @@
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource,
-    HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
+    AccessBytes, ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp,
+    FunctionId, HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr,
+    HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue,
+    HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef,
+    HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId,
+    RefcountAtomicity, TypeId,
 };
 
 use super::*;
@@ -58,6 +59,7 @@ fn self_data_lvalue() -> HirLValue {
         receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
         index: 0,
         origin: TypeId::new(1),
+        bytes: AccessBytes::default(),
     }
 }
 
@@ -158,6 +160,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::default(),
                     len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(expr(
                     HirType::I64,
@@ -167,6 +170,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     }),
                 )),
             }),
@@ -468,6 +472,7 @@ fn test_realloc_idiom_old_buffer_read_elsewhere_is_refused() {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )),
         sp(),
@@ -494,6 +499,7 @@ fn test_realloc_idiom_old_buffer_read_by_the_block_tail_is_refused() {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     )));
     rewrite_block(&mut block);

@@ -115,6 +115,7 @@ impl Walker<'_> {
             receiver,
             index,
             origin,
+            ..
         } = &assign.target
         else {
             return;
@@ -317,7 +318,7 @@ fn inlined_container_locals(block: &HirBlock, sites: &HashSet<HirNodeId>) -> Has
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::{HirAssignExpr, HirFieldExpr, HirType};
+    use axle_hir::{AccessBytes, HirAssignExpr, HirFieldExpr, HirType};
 
     use super::*;
     use crate::hir_builder::synth_dtor::field_cleanup::FieldCleanup;
@@ -360,6 +361,7 @@ mod tests {
                     receiver: Box::new(receiver),
                     index: 0,
                     origin: holder(),
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),

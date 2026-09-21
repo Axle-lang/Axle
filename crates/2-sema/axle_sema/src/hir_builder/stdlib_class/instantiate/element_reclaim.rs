@@ -34,8 +34,9 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunction,
-    HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator, ParamId,
+    AccessBytes, ArrayElementCleanup, ContainerMove, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+    HirFunction, HirIndexExpr, HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder,
+    NodeIdAllocator, ParamId,
 };
 
 use super::slot_ownership::{self, SlotOwnership};
@@ -193,6 +194,7 @@ impl ResolveWalker<'_> {
                     idx_signedness: slot.idx_signedness,
                     check: slot.check,
                     len_source: slot.len_source,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),
@@ -318,6 +320,7 @@ impl ReclaimWalker<'_> {
             idx_signedness,
             check,
             len_source,
+            ..
         } = target
         else {
             return None;
@@ -335,6 +338,7 @@ impl ReclaimWalker<'_> {
                 idx_signedness: *idx_signedness,
                 check: *check,
                 len_source: *len_source,
+                bytes: AccessBytes::default(),
             }),
         );
         Some(HirStmt::new(

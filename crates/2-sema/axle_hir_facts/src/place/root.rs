@@ -62,8 +62,8 @@ pub fn root_binding_of_expr(expr: &HirExpr) -> Option<RootBinding> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, LoadAbiAttrs, LocalId, ParamId, TypeId,
+        AccessBytes, BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, LoadAbiAttrs, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -87,6 +87,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
+                bytes: AccessBytes::default(),
             }),
             HirType::I32,
         )
@@ -100,6 +101,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
             HirType::I32,
         )
@@ -127,6 +129,7 @@ mod tests {
             receiver: Box::new(local(7)),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         };
         assert_eq!(root_binding_of_lvalue(&lv), Some(RootBinding::Local(7)));
     }
@@ -139,6 +142,7 @@ mod tests {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         };
         assert_eq!(root_binding_of_lvalue(&lv), Some(RootBinding::Param(2)));
     }

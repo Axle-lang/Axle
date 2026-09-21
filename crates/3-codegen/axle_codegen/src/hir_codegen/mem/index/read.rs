@@ -3,7 +3,7 @@
 //! per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
-use axle_hir::HirType;
+use axle_hir::{AccessBytes, HirType};
 
 use axle_codegen_kernel::ir::Value;
 
@@ -29,6 +29,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: gep::IndexAccess<'_>,
+    bytes: AccessBytes,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let plan = GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
@@ -44,11 +45,7 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // i32 `[0,0x110000)`) is `load_with`'s to attach, so this site states no
     // bound of its own — and none is attached at all where the tag says the
     // bytes may hold anything.
-    //
-    // A declared array's element holds the element type; a raw pointer's does
-    // not, `p[i]` being `*(p + i)` written the other way round — nor does one
-    // whose receiver is itself reached through a pointer, `(*p).xs[i]`.
-    let tag = AliasTag::of_read(access.receiver);
+    let tag = AliasTag::of(bytes);
     let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.

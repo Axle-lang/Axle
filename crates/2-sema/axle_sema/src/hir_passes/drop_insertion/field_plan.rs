@@ -326,9 +326,9 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirCallExpr,
-        HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter, HirTypeDef,
-        HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
+        AccessBytes, ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr,
+        HirCallExpr, HirCallTarget, HirField, HirFieldExpr, HirFunction, HirNodeId, HirParameter,
+        HirTypeDef, HirVariableDecl, LocalId, MethodId, ParamId, Visibility,
     };
 
     use super::*;
@@ -403,6 +403,7 @@ mod tests {
                     receiver: Box::new(receiver()),
                     index: 0,
                     origin: class,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),

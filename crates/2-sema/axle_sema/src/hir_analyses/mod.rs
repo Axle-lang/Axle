@@ -38,6 +38,7 @@
 //! Within the phase, order is authored as data in [`schedule`] and validated
 //! against each row's `requires` column in every build profile.
 
+pub mod access_bytes;
 pub mod address_taken;
 pub mod alloc_routing;
 pub mod arena_usage;

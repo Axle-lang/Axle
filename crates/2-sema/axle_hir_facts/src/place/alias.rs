@@ -133,7 +133,7 @@ pub fn peel_transparent(expr: &HirExpr) -> &HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{HirBlock, HirFieldExpr, HirNodeId, HirType, LocalId, TypeId};
+    use axle_hir::{AccessBytes, HirBlock, HirFieldExpr, HirNodeId, HirType, LocalId, TypeId};
 
     use super::*;
 
@@ -193,6 +193,7 @@ mod tests {
             index: 0,
             origin: TypeId::new(1),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }));
         assert!(matches!(
             peel_transparent(&field).kind,

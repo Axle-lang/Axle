@@ -7,11 +7,11 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, FunctionId, HirAllocStrategy,
-    HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock, HirConstValue, HirExpr, HirExprKind,
-    HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirGlobal, HirIndexExpr, HirLValue,
-    HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef,
-    LocalId, MallocRuntimeCheck, TypeId, Visibility,
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, FunctionId,
+    HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock, HirConstValue,
+    HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirGlobal,
+    HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
 };
 
 use super::run;
@@ -38,6 +38,7 @@ fn field_read(index: u32) -> HirExpr {
             index,
             origin: CLASS,
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -122,6 +123,7 @@ fn store_field(index: u32, value: HirExpr) -> HirStmt {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
                     index,
                     origin: CLASS,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),
@@ -142,6 +144,7 @@ fn read_element(index: u32) -> HirStmt {
                 idx_signedness: Default::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Header,
+                bytes: AccessBytes::default(),
             }),
         )),
         Span::dummy(),

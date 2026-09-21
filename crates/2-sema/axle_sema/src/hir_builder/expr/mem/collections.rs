@@ -14,8 +14,8 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind,
-    HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
+    refresh_subtree_ids, AccessBytes, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr,
+    HirExprKind, HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
 };
 use axle_hir_facts::cfg::unwind;
 
@@ -496,6 +496,7 @@ pub(crate) fn index_of_lowered(
             idx_signedness: IndexSignedness::default(),
             check: bounds.check,
             len_source: bounds.len_source,
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -572,6 +573,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         assert_eq!(e.ty, HirType::I32);

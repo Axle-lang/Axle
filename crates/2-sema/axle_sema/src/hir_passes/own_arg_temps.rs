@@ -223,7 +223,8 @@ fn is_already_named(e: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId, ParamId, TypeId,
+        AccessBytes, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId,
+        ParamId, TypeId,
     };
 
     use super::*;
@@ -307,6 +308,7 @@ mod tests {
                 idx_signedness: Default::default(),
                 check: Default::default(),
                 len_source: Default::default(),
+                bytes: AccessBytes::default(),
             }),
             HirType::I64,
         );

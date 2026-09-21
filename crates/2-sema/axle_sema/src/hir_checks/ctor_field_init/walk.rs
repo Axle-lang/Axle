@@ -64,6 +64,7 @@ impl<'a> CtorFieldInit<'a> {
             receiver,
             index,
             origin,
+            ..
         } = target
         {
             if *origin == self.class && matches!(receiver.kind, HirExprKind::SelfExpr) {

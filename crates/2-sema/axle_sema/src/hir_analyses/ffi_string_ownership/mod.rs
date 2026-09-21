@@ -191,10 +191,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
-        HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
-        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId,
-        MethodId, ParamId, StringId, TypeId,
+        AccessBytes, AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
+        HirCallTarget, HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
+        HirNodeId, HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef,
+        HirVariableDecl, LocalId, MethodId, ParamId, StringId, TypeId,
     };
 
     use super::*;
@@ -544,6 +544,7 @@ mod tests {
                     )),
                     index: 0,
                     origin: class,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(3),
@@ -885,6 +886,7 @@ mod tests {
                         receiver: Box::new(recv),
                         index: 0,
                         origin: TypeId::new(0),
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),

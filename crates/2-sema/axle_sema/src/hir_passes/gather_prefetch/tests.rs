@@ -62,6 +62,7 @@ fn index_with_len(recv: HirExpr, idx: HirExpr, elem: HirType, len_source: HirLen
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Checked,
             len_source,
+            bytes: AccessBytes::default(),
         }),
     )
 }

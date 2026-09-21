@@ -96,9 +96,9 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
-        HirFunctionKind, HirLValue, HirLenSource, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        HirType, IndexSignedness, ParamId,
+        AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirAssignExpr, HirBlock, HirExpr,
+        HirExprKind, HirFunctionKind, HirLValue, HirLenSource, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, IndexSignedness, ParamId,
     };
 
     use super::*;
@@ -259,6 +259,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         let addr = HirExpr::new(

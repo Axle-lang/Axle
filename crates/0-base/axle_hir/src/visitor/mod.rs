@@ -1,17 +1,4 @@
-//! HIR visitors — `HirVisit` (read-only) and `HirVisitMut` (in-place).
-//!
-//! One exhaustive walker exposed, each pass implements only the
-//! hooks it cares about. Default implementations delegate to free
-//! `walk_hir_*` functions that match exhaustively on every variant;
-//! adding a new `HirExprKind` / `HirStmtKind` variant forces a
-//! compile error in the walker until handled, so passes cannot
-//! silently drop new shapes.
-//!
-//! The immutable half lives in [`visit`], the mutable mirror in
-//! [`visit_mut`]. Both are re-exported here so existing
-//! `use axle_hir::visitor::*` consumers keep working without source
-//! changes.
-
+//! HIR visitors — `HirVisit` (read-only) and `HirVisitMut` (in-place).
 mod rewrite;
 mod visit;
 mod visit_mut;
@@ -38,7 +25,8 @@ mod tests {
 
     use super::*;
     use crate::expr::{
-        HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce, ScalarSignedness,
+        AccessBytes, HirArithBinary, HirAwaitTimeout, HirExpr, HirExprKind, HirNullCoalesce,
+        ScalarSignedness,
     };
     use crate::ids::HirNodeId;
     use crate::ops::ArithOp;
@@ -320,6 +308,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         let mut c = IntCounter::default();

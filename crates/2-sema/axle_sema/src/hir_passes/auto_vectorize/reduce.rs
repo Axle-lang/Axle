@@ -401,8 +401,8 @@ mod tests {
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr, HirLenSource,
-        HirNodeId, IndexSignedness, NodeIdAllocator,
+        AccessBytes, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirIndexExpr,
+        HirLenSource, HirNodeId, IndexSignedness, NodeIdAllocator,
     };
 
     use super::*;
@@ -464,6 +464,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )
     }

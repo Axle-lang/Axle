@@ -6,7 +6,7 @@
 //! (or worse, the reverse) in every guard codegen emits.
 
 use axle_diagnostics::Span;
-use axle_hir::{BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirType, IndexSignedness};
+use axle_hir::{AccessBytes, BoundsCheckPolicy, HirIndexExpr, HirNodeId, HirType, IndexSignedness};
 
 use super::*;
 
@@ -36,6 +36,7 @@ fn index_expr(id: u32, len: HirLenSource) -> HirExpr {
             check: BoundsCheckPolicy::Checked,
             idx_signedness: IndexSignedness::KnownNonNeg,
             len_source: len,
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -136,6 +137,7 @@ fn test_len_source_completion_reaches_a_write_target() {
         check: BoundsCheckPolicy::Checked,
         idx_signedness: IndexSignedness::KnownNonNeg,
         len_source: HirLenSource::Unknown,
+        bytes: AccessBytes::default(),
     };
     pass.visit_lvalue(&mut lv);
     let stamped = match lv {
@@ -145,6 +147,7 @@ fn test_len_source_completion_reaches_a_write_target() {
             check: _,
             idx_signedness: _,
             len_source,
+            ..
         } => len_source,
         _ => HirLenSource::Unknown,
     };

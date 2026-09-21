@@ -187,8 +187,9 @@ fn arg_dominates(arg: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction, HirLValue,
-        HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, LocalId, ParamId, TypeId,
+        AccessBytes, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirFieldExpr, HirFunction,
+        HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        TypeId,
     };
 
     use super::*;
@@ -230,6 +231,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -329,6 +331,7 @@ mod tests {
                     receiver: Box::new(target_recv),
                     index: 0,
                     origin: TypeId::new(1),
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(param_read(0)),
             }),

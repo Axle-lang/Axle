@@ -194,6 +194,7 @@ impl HirVisitMut for Complete {
             check: _,
             idx_signedness: _,
             len_source,
+            ..
         } = lvalue
         {
             self.complete(receiver, len_source);

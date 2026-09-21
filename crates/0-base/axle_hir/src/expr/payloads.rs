@@ -23,7 +23,7 @@ pub struct HirLayoutQuery {
 use axle_diagnostics::Span;
 
 use super::call_target::HirLValue;
-use super::{call_target, signedness, HirExpr};
+use super::{call_target, signedness, AccessBytes, HirExpr};
 use crate::expr::HirReallocSource;
 use crate::ids::{ArenaId, FunctionId, TypeId};
 use crate::ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
@@ -295,6 +295,10 @@ pub struct HirFieldExpr {
     /// `noundef` slot is reserved for when the load site carries the
     /// witness that attribute needs.
     pub load_attrs: LoadAbiAttrs,
+    /// What the load may claim about the bytes it reads — stamped by
+    /// `axle_sema::hir_analyses::access_bytes`.
+    #[serde(default)]
+    pub bytes: AccessBytes,
 }
 
 impl HirFieldExpr {
@@ -307,6 +311,7 @@ impl HirFieldExpr {
             index,
             origin,
             load_attrs: LoadAbiAttrs::default(),
+            bytes: AccessBytes::default(),
         }
     }
 }
@@ -353,6 +358,10 @@ pub struct HirIndexExpr {
     /// distinguishes a static array from a dynamic one.
     #[serde(default)]
     pub len_source: signedness::HirLenSource,
+    /// What the load may claim about the bytes it reads — stamped by
+    /// `axle_sema::hir_analyses::access_bytes`.
+    #[serde(default)]
+    pub bytes: AccessBytes,
 }
 
 /// `receiver.length` payload — the element count of an array place.

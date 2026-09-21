@@ -6,10 +6,10 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CompoundOp, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirLValue, HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt,
-    HirStmtKind, HirType, IncDecOp, IndexSignedness, LocalId, ParamAbiAttrs, ParamId, SlotClass,
-    Visibility,
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, CompoundOp, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirLValue, HirLenSource, HirNodeId, HirParameter, HirProgram,
+    HirStmt, HirStmtKind, HirType, IncDecOp, IndexSignedness, LocalId, ParamAbiAttrs, ParamId,
+    SlotClass, Visibility,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -309,6 +309,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
                     )),
                     index: 0,
                     origin: point_id,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(int(42)),
             }),
@@ -440,6 +441,7 @@ fn field_write_through_value_struct_local_persists() {
                         receiver: Box::new(local_p()),
                         index: 0,
                         origin: point_id,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(int(42)),
                 }),
@@ -456,6 +458,7 @@ fn field_write_through_value_struct_local_persists() {
                     index: 0,
                     origin: point_id,
                     load_attrs: Default::default(),
+                    bytes: AccessBytes::default(),
                 }),
             ))),
             Span::dummy(),
@@ -780,6 +783,7 @@ fn assign_bool_to_array_element_widens_to_i8() {
         idx_signedness: IndexSignedness::default(),
         check: BoundsCheckPolicy::Elided,
         len_source: HirLenSource::Unknown,
+        bytes: AccessBytes::default(),
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -840,6 +844,7 @@ fn compound_add_assign_to_array_element_compiles() {
         idx_signedness: IndexSignedness::default(),
         check: BoundsCheckPolicy::Elided,
         len_source: HirLenSource::Unknown,
+        bytes: AccessBytes::default(),
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(
@@ -901,6 +906,7 @@ fn post_inc_array_element_compiles() {
         idx_signedness: IndexSignedness::default(),
         check: BoundsCheckPolicy::Elided,
         len_source: HirLenSource::Unknown,
+        bytes: AccessBytes::default(),
     };
     let body = vec![HirStmt::new(
         HirStmtKind::Expression(HirExpr::new(

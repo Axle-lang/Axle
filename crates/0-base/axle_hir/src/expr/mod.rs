@@ -29,6 +29,7 @@
 //! their `use axle_hir::expr::HirArithBinary` etc. imports
 //! unchanged.
 
+mod access_bytes;
 mod arg_mem;
 mod call_effect;
 mod call_target;
@@ -37,12 +38,12 @@ mod payloads;
 mod predicates;
 mod project;
 mod realloc;
-mod reinterpret;
 mod signedness;
 mod unwind_edge;
 mod vector_op;
 mod writes;
 
+pub use access_bytes::AccessBytes;
 pub use call_effect::{CallEffect, TailPosition};
 pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{

@@ -449,10 +449,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirBlock, HirExpr,
-        HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue,
-        HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange, RangeSignedness,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr,
+        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr,
+        HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
+        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange, RangeSignedness,
         ScalarSignedness,
     };
 
@@ -489,6 +489,7 @@ mod tests {
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Const(n),
+                bytes: AccessBytes::default(),
             }),
         )
     }

@@ -177,8 +177,8 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, RangeSignedness,
+        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, RangeSignedness,
     };
 
     use super::*;
@@ -239,6 +239,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
             HirType::I32,
         )

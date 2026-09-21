@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_common::abi::llvm_md;
 use axle_common::IntKind;
-use axle_hir::{AliasClass, HirExpr, HirLValue, HirType};
+use axle_hir::{AccessBytes, AliasClass, HirLValue, HirType};
 
 use axle_codegen_kernel::annotate::{MdBuilder, MdNode, MdOperand};
 use axle_codegen_kernel::ir::{Instruction, Value};
@@ -302,25 +302,17 @@ pub(in crate::hir_codegen) enum AliasTag {
 }
 
 impl AliasTag {
-    /// The tag an access through `target` may carry.
-    pub(in crate::hir_codegen) fn of_place(target: &HirLValue) -> AliasTag {
-        if target.reinterprets_bytes() {
-            AliasTag::None
-        } else {
-            AliasTag::FromType
+    /// The tag an access may carry, read off the verdict sema stamped on it.
+    pub(in crate::hir_codegen) fn of(bytes: AccessBytes) -> AliasTag {
+        match bytes {
+            AccessBytes::Declared => AliasTag::FromType,
+            AccessBytes::Reinterpreted => AliasTag::None,
         }
     }
 
-    /// The tag a read projecting from `receiver` may carry — the same rule,
-    /// asked where there is no lvalue. The receiver's own type answers for
-    /// `p[i]`, and the chain under it for `(*p).f`, so the read and the write
-    /// of one place never disagree.
-    pub(in crate::hir_codegen) fn of_read(receiver: &HirExpr) -> AliasTag {
-        if receiver.ty.is_raw_pointer() || receiver.reinterprets_bytes() {
-            AliasTag::None
-        } else {
-            AliasTag::FromType
-        }
+    /// The tag a write through `target` may carry.
+    pub(in crate::hir_codegen) fn of_place(target: &HirLValue) -> AliasTag {
+        AliasTag::of(target.access_bytes())
     }
 
     /// Whether this access may state anything at all about the bytes it

@@ -85,11 +85,14 @@ addresses the bytes `p` names whatever the field was declared as, which is the
 spelling the FFI surface is written in (`extern "C" fn f(v : ptr<Vec3>)`
 reaches its argument as `(*v).x`).
 
-The classification itself is one question asked of the HIR —
-`HirLValue::reinterprets_bytes` for a write, `HirExpr::reinterprets_bytes` for
-the receiver a read projects from, both in `axle_hir`'s `expr/reinterpret.rs`
-— so sema and codegen cannot answer it differently, and neither can the two
-halves of one place. `ProgramCodegen::{load_with, store_with}` transcribe the
+The classification is sema's: `hir_analyses::access_bytes` stamps an
+`AccessBytes` on every field and index access, read and write, walking the
+addressing chain once post-order, and codegen reads the stamp —
+`AliasTag::of(bytes)` on a read, `AliasTag::of_place` (through
+`HirLValue::access_bytes`) on a write. Both halves of one place read the rule
+from one pass, so they cannot answer it differently; a node the pass never
+reached keeps the `Reinterpreted` default, which states nothing.
+`ProgramCodegen::{load_with, store_with}` transcribe the
 verdict, and a reinterpreting load carries **no metadata at all** — not
 `!tbaa`, not `!range`, not `!noundef`, not `!align`. The type says how wide
 the value is and stops there: every one of those is a claim about storage the

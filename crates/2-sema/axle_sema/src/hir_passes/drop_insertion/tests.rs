@@ -17,10 +17,10 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AllocEscape, ArraySize, FunctionId, HirAllocStrategy, HirAllocation, HirAssignExpr, HirBlock,
-    HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId, HirProgram,
-    HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId, PassId, Reason, Stamped,
-    TypeId, UnaryOp,
+    AccessBytes, AllocEscape, ArraySize, FunctionId, HirAllocStrategy, HirAllocation,
+    HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
+    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirType, HirVariableDecl, LocalId, ParamId,
+    PassId, Reason, Stamped, TypeId, UnaryOp,
 };
 
 use super::driver::{run, stamp_node_unwind_cleanups};
@@ -262,6 +262,7 @@ fn test_value_block_owning_binding_gets_one_dec() {
             index: 0,
             origin: TypeId::new(1),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let value_block = HirExpr::new(

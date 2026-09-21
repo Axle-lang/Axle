@@ -172,8 +172,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirIndexExpr,
-        HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
+        HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -228,6 +229,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -337,6 +339,7 @@ mod tests {
                             idx_signedness: IndexSignedness::default(),
                             check: BoundsCheckPolicy::default(),
                             len_source: HirLenSource::Unknown,
+                            bytes: AccessBytes::default(),
                         }),
                     )),
                 }),
@@ -403,6 +406,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         let shift = fill_stmt(0, 1, src_load);

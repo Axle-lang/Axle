@@ -41,6 +41,7 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
         receiver,
         index,
         origin,
+        ..
     } = target
     {
         if class::inlined_child(cg, *origin, *index).is_some() {

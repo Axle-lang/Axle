@@ -110,7 +110,8 @@ fn negate_cmp(op: CmpOp) -> CmpOp {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId, ScalarSignedness,
+        AccessBytes, HirCmpBinary, HirLogicBinary, HirNodeId, HirType, LocalId, ParamId,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -286,6 +287,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         let mut s = NullScope::new();

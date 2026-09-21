@@ -5,9 +5,9 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::expr::HirCallTarget;
 use axle_hir::{
-    ArraySize, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirBlock, HirExpr, HirExprKind,
-    HirFunction, HirFunctionKind, HirLenSource, HirNodeId, HirProgram, HirStmt, HirStmtKind,
-    HirType, IndexSignedness, TypeId,
+    AccessBytes, ArraySize, BoundsCheckPolicy, FunctionId, HirAllocStrategy, HirBlock, HirExpr,
+    HirExprKind, HirFunction, HirFunctionKind, HirLenSource, HirNodeId, HirProgram, HirStmt,
+    HirStmtKind, HirType, IndexSignedness, TypeId,
 };
 
 use super::{promote_stack_allocations, stamp_escapes};
@@ -481,6 +481,7 @@ fn assign_to_index_lvalue_keeps_alloc_on_heap() {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             },
             value: Box::new(alloc),
         }),
@@ -739,6 +740,7 @@ fn program_reassigning_a_projection(field_ty: HirType) -> HirProgram {
             index: 0,
             origin: ty,
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     let assign = HirExpr::new(
