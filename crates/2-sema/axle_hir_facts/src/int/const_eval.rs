@@ -23,7 +23,8 @@
 //! The three shapes where the machine has no value at all are declined rather
 //! than invented: a division or remainder by zero, a shift count at or past the
 //! operand's width, and the one signed quotient that leaves its window
-//! (`INT_MIN / -1`). Each is faulted or guarded before it executes, so a fold
+//! (`INT_MIN / -1`, and `INT_MIN % -1` beside it, which shares its guard).
+//! Each is faulted or guarded before it executes, so a fold
 //! that answered any of them would describe a run that cannot happen.
 
 use axle_common::IntKind;
@@ -83,11 +84,18 @@ fn arith(kind: IntKind, op: ArithOp, l: i128, r: i128) -> Option<i128> {
         ArithOp::Add => Some(kind.wrap(l.wrapping_add(r))),
         ArithOp::Sub => Some(kind.wrap(l.wrapping_sub(r))),
         ArithOp::Mul => Some(kind.wrap(l.wrapping_mul(r))),
-        // A zero divisor is diagnosed before it divides, and `INT_MIN / -1` is
-        // the one quotient no two's-complement division can produce.
-        ArithOp::Div => l.checked_div(r).filter(|q| kind.contains(*q)),
-        ArithOp::Mod => l.checked_rem(r),
+        ArithOp::Div => l.checked_div(r).filter(|_| division_executes(kind, l, r)),
+        ArithOp::Mod => l.checked_rem(r).filter(|_| division_executes(kind, l, r)),
     }
+}
+
+/// Whether `l / r` and `l % r` run at all in `kind`'s window.
+///
+/// A zero divisor and the `INT_MIN / -1` shape both abort in the signed guard
+/// before the instruction executes, and the guard does not tell `/` from `%`:
+/// `INT_MIN % -1` has a mathematical answer, `0`, that no run produces.
+fn division_executes(kind: IntKind, l: i128, r: i128) -> bool {
+    l.checked_div(r).is_some_and(|q| kind.contains(q))
 }
 
 /// `l <op> r` for a bitwise or shift operation. See [`arith`].
@@ -315,6 +323,26 @@ mod tests {
             }),
         );
         assert_eq!(const_int(&[], &shl), None);
+    }
+
+    /// `INT_MIN % -1` aborts in the same guard as `INT_MIN / -1`, so its
+    /// mathematical `0` is a value no run holds; `-32768 % 3` runs and folds.
+    #[test]
+    fn test_const_int_remainder_of_int_min_by_minus_one_declines() {
+        let rem = |l: i128, r: i128| {
+            const_int(
+                &[],
+                &arith_node(
+                    HirType::I16,
+                    ArithOp::Mod,
+                    lit(HirType::I16, l),
+                    lit(HirType::I16, r),
+                ),
+            )
+        };
+        assert_eq!(rem(-32768, -1), None);
+        assert_eq!(rem(7, 0), None);
+        assert_eq!(rem(-32768, 3), Some(-2));
     }
 
     /// A cast re-reads the same storage, so it folds in both directions: a
