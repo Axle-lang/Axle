@@ -12,6 +12,19 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An empty `[]` written into a `T[]` slot is a zero-length array again.**
+  `let a : u64[] = [];` was typed `u64[0]`, a fixed array with no
+  `[capacity|length]` header, so passing `a` to a `u64[]` parameter was refused
+  with "expected u64[], found u64[0]". It is now a zero-length buffer that
+  carries the header, as it was before 0.13.3.
+
+- **A constant `INT_MIN % -1` is no longer folded to `0`.** The division guard
+  aborts on that shape at run time, as it does for `INT_MIN / -1`, but a
+  constant allocation count or capacity computed with it was folded to the
+  mathematical `0` — a value no run produces. It is now left to the guard.
+
 ## [0.13.3] - 2026-09-21
 
 ### Added
@@ -43,6 +56,15 @@ under **Breaking**.
   them. A bare `new LocalDateTime()` no longer compiles: write
   `new LocalDateTime(0)`, or use `LocalDateTime::fromMillis(ms)`, which is
   unchanged along with every other method.
+
+- **Storing an owned buffer into an object gives it away.** `h.w = mine` and
+  `new Holder(mine)` hand `mine`'s buffer to the object, whose teardown frees
+  it, so reading `mine` afterwards read memory the object would free. Such a
+  read is now refused with **E0501**, whether the transfer is a field store, a
+  constructor argument, or a value read out of another object's field. Read
+  the buffer back through the object (`h.w[0]`), or store a copy. A
+  `Shared<T>` or a `string` stored the same way is co-owned, not given away,
+  and is unaffected.
 
 ### Fixed
 
@@ -120,6 +142,21 @@ under **Breaking**.
   two live values aliased. Nothing was `unsafe` and nothing was reported; the
   program simply answered wrongly. The exit now asks the callee what its result
   is made of instead of guessing from the argument's convention.
+  Two more shapes of the same fault are closed: a result that is an element
+  its argument still holds (`return l.get(0) ?? "";` over an `ArrayList`), and
+  a freshly built object that holds a buffer of its argument
+  (`outer(inner(h))`, where `inner` returns `new Wrapper(h.buf)`).
+
+- **A binding consumed in both arms of an `if` that each return is no longer
+  reported as possibly consumed after it.** An arm that ends on `return` or
+  `throw` does not reach the statement after the `if`, but its consumption was
+  still merged into what that statement saw, so a later read was refused with
+  E0505 on a path no execution takes.
+
+- **An exception no `catch` accepts releases what the frame owned below the
+  `try`.** Values declared before a `try` were kept for its `catch` even when
+  no clause accepted the class raised, so the exception left the function and
+  nothing released them.
 
 - **A `catch` on a stdlib exception now catches its subclasses.** A method
   declaring `! IOException` can raise a `FileNotFoundException`, and

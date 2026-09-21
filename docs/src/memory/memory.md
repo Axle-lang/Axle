@@ -308,6 +308,12 @@ differs, and that contract is what lets escape analysis work:
   `own` — storing a user object, enum value, or `Shared<T>` handle
   into a field needs ownership, so a borrowed parameter cannot be
   stored (**E0513**).
+- **Storing an owned buffer into an object moves it.** `h.w = mine`
+  and `new Holder(mine)` give `mine`'s buffer to the object, whose
+  teardown frees it, so reading `mine` afterwards is a compile-time
+  error (**E0501**) — read it back through the object instead. A
+  `Shared<T>` or `string` stored the same way is co-owned, and a
+  value type is copied: neither takes the caller's binding.
 
 `Shared<T>` is a **type wrapper**, not a prefix — it has a real
 runtime cost (atomic refcount, 16-byte header) and composes with
