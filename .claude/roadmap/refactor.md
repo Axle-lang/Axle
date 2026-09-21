@@ -11,11 +11,15 @@
 
 ### 10. Maintenance refactors
 
-#### 10.1 Oversize files (> 400 LoC) — split needed
+#### 10.1 Oversize files (> 450 LoC) — split needed
+
+The cap is `axle_internal_lint` `file-too-long`'s (CONV-017), which scans only
+`.rs`; the rows below are the `.axle` files it cannot see, so this list is read
+off the stdlib rather than derived from the rule.
 
 | Fichier                                       | LoC | Recommandation |
 |-----------------------------------------------|-----|----------------|
-| `axle_stdlib/axle/io/io.axle`                 | 1044 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Not caught by `axle_internal_lint` `file-too-long` (it scans only `.rs`); soft/judgment item. |
+| `axle_stdlib/axle/io/io.axle`                 | 1058 | CONV-018 split: 9 classes in one file (File, File{Input,Output}Stream, ByteArray{Input,Output}Stream, Buffered{Reader,Writer}, PrintWriter, Scanner) → `io/streams/`, `io/buffered/`, `io/scanner.axle`. Soft/judgment item. |
 
 (Track new oversize as they appear.)
 
@@ -79,14 +83,14 @@ removes duplication across passes.
 
 Two low-priority residuals, opportunistic pickup :
 
-- **The 14 remaining `pub fn` in `hir_builder/`**, all in
-  `hir_builder/mod.rs` (the `AnalyzeOptions` builder plus
+- **`hir_builder/mod.rs`'s three free `pub fn`** —
   `build_hir_with_opts` / `build_hir_recovering_with_opts` /
-  `build_workspace_with_opts`). The three `build_*` are reached only
-  through `axle_sema::lib.rs`'s wrappers, so they can drop to
-  `pub(crate)`; the `AnalyzeOptions` presets are consumed by the CLI,
-  the LSP and `axle_stdlib/build.rs` and stay `pub`. A caller-audit
-  must confirm each flip. S4 priority.
+  `build_workspace_with_opts`. All three are reached only through
+  `axle_sema::lib.rs`'s wrappers, so they can drop to `pub(crate)`. The
+  `AnalyzeOptions` builder is the file's other `pub` surface and stays
+  `pub` at every method: its consumers are outside the crate (the CLI, the
+  LSP, `axle_stdlib/build.rs`), which is what a builder's `pub` means.
+  A caller-audit must confirm each of the three flips. S4 priority.
 - **Doc-comments cross-crate audit** — `axle_common::abi::fn_name`
   alone carries dozens of `pub const` with no `///` (a trailing `//`
   comment instead). A line-by-line sweep is needed to size the gap.
@@ -126,7 +130,7 @@ quatre endroits où la même décision est prise plusieurs fois.
 
 ---
 
-#### 6.7 Trois distinctions portées par un nom ou un commentaire, pas par un type
+#### 6.13 Trois distinctions portées par un nom ou un commentaire, pas par un type
 
 Chacune est sûre aujourd'hui parce qu'aucun appelant ne se trompe. Le coût est
 que rien n'empêcherait le prochain, et les trois se ferment de la même façon —
@@ -273,14 +277,15 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   choice gated on the operand's `.kind`. Contract-pure fix: stamp the
   net-zero skip on the `RefcountInc`/`RefcountDec` HIR node (axle_hir +
   sema `refcount_balance`) so codegen reads a bool and drops the `.kind`
-  unpack. Note this `if let` form is invisible to
-  `check_no_kind_match_outside_dispatcher.sh`, whose pattern matches
-  only `match &x.kind` / `matches!(&x.kind`, never
-  `if let … = &x.kind` — a mechanical-enforcement gap: a future
-  fact-deriving `if let … = &e.kind` would evade the gate. Hardening the
-  gate to the `if let` form (with fixtures, per §"a gate is tested or it
-  is decoration") + whitelisting this legit variant-unpacker is the
-  tooling-side companion.
+  unpack. Note this `if let` form is invisible to the lint rule
+  `kind-match-outside-dispatcher` (CONV-002), which asks its question on
+  the variants being matched but only ever from `ExprMatch` and from a
+  `matches!` invocation — an `if let HirExprKind::… = &e.kind` is a third
+  spelling of the same decision and is not visited. A future
+  fact-deriving `if let … = &e.kind` would therefore evade the gate.
+  Hardening the rule to that form, with the reject/accept pair its
+  `tests/passes.rs` cases already carry, and whitelisting this one
+  legitimate variant-unpacker, is the tooling-side companion.
 
 ### 22.4. Deux descentes HIR→CFG ne sont pas passées sur `cfg::descent` 🟢
 
@@ -341,7 +346,7 @@ un paramètre du site appelant. À trancher avant de bouger quoi que ce soit.
 
 ## §32. `HirProgram` porte 39 tables annexes 🟡
 
-52 champs publics, dont 39 collections, dont **10 clées par `HirNodeId`** —
+52 champs publics, dont 45 collections, dont **10 clées par `HirNodeId`** —
 portant notamment un `Interval` et trois `Dbc`, c'est-à-dire de l'état de
 domaine abstrait sur le crate de contrat.
 

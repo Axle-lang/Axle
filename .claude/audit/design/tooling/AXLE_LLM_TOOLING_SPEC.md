@@ -1264,7 +1264,7 @@ lire au lieu d'exiger `--from <fn>`.
 
 ### 9.4 Codes erreur référencés
 
-Le catalogue vivant est [`.claude/docs/errors/catalogue.md`](../../docs/errors/catalogue.md).
+Le catalogue vivant est [`.claude/docs/errors/catalogue.md`](../../../docs/errors/catalogue.md).
 Une copie ici se périmerait — celle qu'elle remplace l'était : elle listait
 `E0281` comme un code vivant, alors que `E0281` et `E0280` ne sont plus que des
 **alias hérités** de `E0502` et `E0501` (`axle_diagnostics::ErrorCode::legacy_name`).

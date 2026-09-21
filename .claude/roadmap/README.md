@@ -1,8 +1,9 @@
 # Ledger — le travail ouvert, par thème
 
-Ce dossier **est** le ledger. Il n'y a plus de `roadmap/README.md` : ses 2 500 lignes
-étaient sept sujets dans un seul fichier, et personne ne lit un fichier de 2 500
-lignes pour savoir ce qui reste sur les exceptions.
+Ce dossier **est** le ledger. Le fichier monolithique qui portait ce nom a été
+scindé en sept sujets : ses 2 500 lignes entremêlaient tout, et personne ne lit
+un fichier de 2 500 lignes pour savoir ce qui reste sur les exceptions. Ce qui
+est ici n'est que l'index — les entrées vivent dans les sept fichiers ci-dessous.
 
 ## Les sept fichiers
 
@@ -30,8 +31,15 @@ savoir ce qui reste est de tout relire.
 
 Les numéros sont des **identifiants stables** : ils ne suivent pas l'ordre du
 document, ne se renumérotent pas, et **ne changent pas** quand une entrée déménage
-d'un fichier à l'autre. C'est ce qui permet à un commentaire de code ou à une fiche
-d'audit de citer `§6.3` sans se périmer au prochain rangement.
+d'un fichier à l'autre. C'est ce qui permet à une entrée du ledger d'en citer une
+autre — `§5.11.5` renvoie au même sujet quel que soit le rangement — et à la table
+ci-dessous de rester la seule à bouger.
+
+Un `§N.M` se cite **dans ce dossier-ci, et nulle part ailleurs** : ni dans un
+commentaire de code, ni dans un test, ni dans un sample. Le fichier bouge, l'entrée
+disparaît quand le travail est fait, et le code, lui, survit aux deux — l'invariant
+va dans le commentaire avec ses propres mots, la référence va dans le message de
+commit (CONV-031).
 
 La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à mettre
 à jour quand une entrée bouge.
@@ -62,7 +70,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§5.11` | Trait / generics surface — residual edges | [`features.md`](features.md) |
 | `§5.12` | Overload resolution — no ambiguity detection | [`features.md`](features.md) |
 | `§6.0` | Métadonnées LLVM — les leviers bloqués côté moteur | [`perf.md`](perf.md) |
-| `§6.1` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
 | `§6.1` | Tier arène — élargir la promotion du graphe possédé (Phase 3) | [`perf.md`](perf.md) |
 | `§6.2` | Sema → HIR enrichment (move decisions out of codegen) | [`perf.md`](perf.md) |
 | `§6.3` | LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS) | [`perf.md`](perf.md) |
@@ -72,6 +79,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.9` | Le plancher d'un binaire : ce qui reste après le sevrage | [`perf.md`](perf.md) |
 | `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
 | `§6.11` | Le LTO inter-langage : inliner le cache d'allocation | [`perf.md`](perf.md) |
+| `§6.12` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
+| `§6.13` | Trois distinctions portées par un nom ou un commentaire, pas par un type | [`refactor.md`](refactor.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -80,7 +89,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§8` | SIMD — follow-ups | [`features.md`](features.md) |
 | `§9` | CLI / tooling | [`tooling.md`](tooling.md) |
 | `§10` | Maintenance refactors | [`refactor.md`](refactor.md) |
-| `§10.1` | Oversize files (> 400 LoC) — split needed | [`refactor.md`](refactor.md) |
+| `§10.1` | Oversize files (> 450 LoC) — split needed | [`refactor.md`](refactor.md) |
 | `§10.2` | Folder re-clustering proposed | [`refactor.md`](refactor.md) |
 | `§10.3` | Architectural rewrites (gros chantiers) | [`refactor.md`](refactor.md) |
 | `§10.4` | Visibility refactor | [`refactor.md`](refactor.md) |
@@ -88,8 +97,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§10.6` | DRY helpers (sprint-01 P3 items) | [`refactor.md`](refactor.md) |
 | `§10.7` | Naming + visibility opportunistic cleanups | [`refactor.md`](refactor.md) |
 | `§10.8` | Runtime — SSOT mémoire | [`refactor.md`](refactor.md) |
-| `§10.9` | Chiffres mesurés survivants dans des commentaires (CONV-038) | [`refactor.md`](refactor.md) |
-| `§10.10` | Un permis du harnais d'intégration n'achète plus un seul thread | [`refactor.md`](refactor.md) |
 | `§11.1` | Conventions consolidées (rappel) | [`reference.md`](reference.md) |
 | `§11.2` | Stdlib modules outstanding | [`features.md`](features.md) |
 | `§11.3` | Open API decisions | [`reference.md`](reference.md) |
@@ -165,6 +172,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
+| `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
+| `§113` | `axle run` sur un fichier seul cherche un `lli` non versionné que l'installation documentée ne pose pas | [`tooling.md`](tooling.md) |
+| `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
+| `§115` | une clé `axle.toml` mal orthographiée est ignorée en silence | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 
@@ -187,4 +198,4 @@ plus dans lequel il est.
 | [`../audit/README.md`](../audit/README.md) | les campagnes d'audit, par thème — l'argument derrière une ligne de ledger |
 | `../docs/` | les specs internes du compilateur (la conception, pas le reste-à-faire) |
 | `../../CLAUDE.md` | navigation, build, test, délégation |
-| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…036) |
+| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…039) |

@@ -250,6 +250,39 @@ hierarchies** for exhaustive catch arms — `match_expr` declines class
 exhaustiveness outright, and there is no `sealed` keyword; it needs RTTI
 dispatch plus a sealed-set closure analysis.
 
+### 112. Un motif de `match` ne couvre ni un tuple ni un littéral flottant 🟢
+
+`axle_ast::pattern::Pattern` porte sept formes — `Variant`, `Literal`,
+`Binding`, `Wildcard`, `Or`, `Range`, `Struct` — et ni un produit à N
+champs ni un flottant n'en fait partie. Un motif de tuple tombe donc dans
+l'arm `_` de `pattern_lower.rs`, un flottant sur l'arm `AstKind::FloatLiteral`
+juste au-dessus, et les deux ressortent en `HirPattern::Unsupported` : le
+message est celui de `NON_LITERAL_EXPR` dans le premier cas, ce qui nomme
+la mauvaise cause.
+
+Ce n'est pas le parsing qui bloque, c'est la sémantique, et les deux moitiés
+ont chacune un obstacle nommé :
+
+- **Flottant** — l'interprétation. `-0.0 == 0.0` est vrai et `NaN == NaN`
+  est faux, donc `match x { 0.0 => … }` ne veut rien dire tant que la
+  question « quelle égalité » n'est pas tranchée. Le stdlib la tranche
+  déjà de deux façons incompatibles : `sortKey` et `compare` ne rangent
+  pas `-0.0` et `+0.0` du même côté. Un motif flottant forcerait à choisir
+  une réponse pour la surface, là où le catalogue d'optimisations a
+  explicitement refusé de le faire pour le tri.
+- **Tuple** — l'exhaustivité. `TupleShape` existe et porte l'arité et les
+  labels (`stmt/destructure.rs`), donc la descente par élément est à
+  portée ; ce qui manque est la règle de couverture d'un produit à labels,
+  et elle n'est pas locale : `HirPattern::EnumVariant` ne compte pour la
+  couverture que par variante, et `missing_enum_variants` n'a pas de
+  pendant « produit ». Poser le motif sans la règle donnerait un `match`
+  exhaustif d'apparence qui retombe sur `axle_panic_msg`.
+
+Le motif de chaîne, lui, **est** supporté — `HirPattern::StringLiteral`,
+avec la nullabilité du scrutinee stampée par sema pour que codegen sache
+s'il garde le `null` avant `__stringEquals` ; il n'est mentionné ici que
+parce que la page codegen le rangeait avec les deux autres.
+
 #### 5.13 Les flux socket sont des handles, et n'ont pas besoin de l'être
 
 L'échec est désormais lisible : E0610 refuse la paire « un trait qu'un appel
@@ -415,7 +448,7 @@ call" error when ≥2 candidates share the minimum score.
 
 ---
 
-#### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
+#### 6.12 LLVM-EH stricte (re-open when inkwell exposes funclets)
 
 Polling MVP for `try`/`catch` is shipped and verified on Windows
 MSVC. LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC
@@ -588,8 +621,8 @@ Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
 from the syntax-coherence sweep.
 
 **⚠ Design decision required before any HIR/codegen work — this
-chantier contradicts the shipped language model.** `docs/language.md`
-(Philosophy + the Exceptions section) now states the settled position:
+chantier contradicts the shipped language model.** `.claude/docs/language.md`
+(the Philosophy section) now states the settled position:
 `Option` is `T | null` and `Result` is `T ! E`, both **surface
 spellings over the polling exception machinery, not first-class value
 types** — "no `Result<T, E>` / `Option<T>` types are synthesised by

@@ -615,3 +615,154 @@ après avoir retiré le `CANONICAL_TREE` / `SUBJECT_CRATE` du filtre de
 gagne une exception nommée (une seconde liaison dont la signature ne diffère que
 par `string` contre `ptr`) et un test qui la fixe ; si elle ne l'est pas, la
 liaison en trop disparaît et la règle s'élargit à `std/ffi` lui-même.
+
+---
+
+## §113 — `axle run` sur un fichier seul cherche un `lli` que l'installation documentée ne pose pas
+
+`axle run` a deux chemins : un répertoire de projet construit un binaire natif
+et l'exécute (`build_project_command` + `Command::new(&bin)`), un fichier `.axle`
+nu passe par le JIT — `commands/run.rs` écrit `module.ll` puis
+`Command::new("lli")`. Le second est le seul qui spawn `lli`, et c'est le nom
+**non versionné**.
+
+Or `docs/src/getting-started/build.md` installe LLVM 21 par le paquet
+versionné : `/usr/bin/lli-21` existe, `lli` non. L'alias non versionné
+appartient au métapaquet `llvm`, que ces instructions ne demandent pas. Un
+utilisateur qui suit la page de build à la lettre obtient donc, au premier
+`axle run fichier.axle` :
+
+```
+error: Failed to run lli: No such file or directory (os error 2)
+```
+
+Le message nomme le symptôme (un binaire absent du `PATH`) et jamais la cause
+« vous n'avez pas de JIT LLVM 21 » — alors que le compilateur, lui, sait
+exactement quelle version il lui faut : c'est celle contre laquelle il a été
+lié.
+
+Le dépôt a déjà résolu ce problème une fois, pour `ld.lld` :
+`axle_codegen/src/binary/linker.rs` porte une liste `LD_LLD_CANDIDATES` et un
+`find_on_path` qui balaie le `PATH`. `axle_cli` n'a aucun équivalent.
+
+**Ce qui rend `lli` différent de `ld.lld`** — et interdit de recopier la liste
+telle quelle : le module `.ll` produit ici est du LLVM **21**. LLD est
+indépendant de la version au niveau ELF, un `ld.lld-18` lie correctement un
+objet émis par LLVM 21 ; un `lli-18` qui lit de l'IR LLVM 21 est un autre
+compilateur, et un `lli-NN` pioché au hasard se tromperait **silencieusement**
+là où l'absence de `lli` échoue au moins franchement. La version n'est donc pas
+un détail de recherche : c'est un fait à respecter.
+
+**Repro** : sur une machine dont LLVM 21 vient du paquet versionné —
+`which lli` ne rend rien, `/usr/bin/lli-21` existe — `axle run hello.axle`
+échoue avec le message ci-dessus. Le chemin `--emit` est intact : le même
+fichier passe par `axle build hello.axle && ./hello`.
+
+**La garde à poser une fois tranché** : résoudre le JIT au lieu de l'espérer,
+dans cet ordre — `$LLVM_SYS_211_PREFIX/bin/lli` (la variable que `build.md`
+fait déjà exporter, et qui nomme la bonne version par construction), puis
+`lli-21`, puis `lli`. Une résolution qui échoue rend un diagnostic nommant
+LLVM 21, jamais le `os error 2` du spawn. Le test qui fixe la règle est un
+`locate_lli` qui, sur un `LLVM_SYS_211_PREFIX` pointant vers un faux
+`bin/lli` temporaire, rend ce chemin-là.
+
+---
+
+## §114 — `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire
+
+`new_workspace_command` (`crates/6-tools/axle_cli/src/commands/new.rs:119`) écrit
+à la racine du projet une seule ligne de manifeste :
+
+```toml
+[workspace]
+members = ["app", "core"]
+```
+
+Or `Manifest` (`crates/6-tools/axle_project/src/manifest.rs:47`) déclare
+`pub package: Package` **sans** `#[serde(default)]` — les six champs qui le
+suivent en portent un, pas lui, et `Package::name` est requis de la même
+façon. Un manifeste sans `[package]` ne se désérialise donc pas.
+
+Le chemin de lecture est court : `load_workspace` →
+`builder::assemble(dir, enable)` → `Builder::load(dir)` →
+`Manifest::load(dir)`, pour le répertoire racine comme pour n'importe quel
+autre. `axle build w` (ou `check`, ou `ports`) sur la racine scaffoldée meurt
+donc sur un message serde brut — `missing field 'package'` — et jamais sur un
+diagnostic du compilateur.
+
+**Ce que ça rend inatteignable** : `crates/6-tools/axle_project/src/workspace/builder.rs:126`
+ne capture `[workspace] members` que sur le **premier** manifeste chargé. Comme
+le seul manifeste racine lisible est celui qui porte *aussi* `[package]`, la
+table `[workspace]` du scaffold ne sert jamais à rien : le flux documenté par
+le scaffold lui-même (`cd w/app && axle run`) ne la lit pas, et le flux qui la
+lirait ne démarre pas. Le membre `core` est compilé dans ce flux parce que
+`app/axle.toml` le demande par son arête
+`[dependencies] core = { path = "../core" }` — pas parce que la racine le
+liste.
+
+**Repro** : `axle new w --workspace`, puis `axle build w`. (Non observé
+directement : le binaire du dépôt est refusé avant par le garde-fou de stdlib
+périmée, `stdlib_guard::ensure_fresh_stdlib`. Le mécanisme ci-dessus est lu
+dans le code, pas déduit d'un symptôme.) Le chemin qui marche est celui que le
+scaffold imprime : `cd w/app && axle run`.
+
+**Deux résolutions possibles, à trancher** — elles ne se valent pas, d'où
+l'entrée plutôt qu'un correctif :
+
+1. **Manifeste racine virtuel.** `package` devient `Option<Package>` et le
+   chargeur accepte une racine agrégatrice. Mais `Workspace` a besoin d'une
+   crate racine (`assemble` rend `finish(order, root_raw)` : c'est elle qui
+   donne le nom de l'artefact), et Axle n'a pas de `-p <membre>` pour la
+   désigner. Sans cette option, « virtuel » veut dire « choisir un membre à la
+   place de l'utilisateur » — une décision, pas une mécanique.
+2. **Racine = la crate binaire.** `--workspace` pose `app` à la racine
+   (`w/src/main.axle`, `[package]` + `[workspace] members = ["core"]`) et
+   `core/` à côté. Le chargeur actuel l'accepte tel quel, et la table
+   `[workspace]` redevient vivante. Coût : le scaffold change de forme, donc
+   `new.rs` et les tests qui décrivent l'arbre, et la phrase du README de
+   `axle_cli` qui décrit le scaffold.
+
+**La garde à poser** : un test qui branche le texte émis par le scaffold sur le
+chargeur au lieu de le laisser à côté — `Manifest::load` sur le manifeste
+racine écrit par `new_workspace_command` dans un répertoire temporaire. Il est
+rouge aujourd'hui quelle que soit la résolution choisie, et il reste la seule
+chose qui empêche la table `[workspace]` du scaffold de redevenir morte la
+prochaine fois qu'un des deux côtés bouge.
+
+---
+
+## §115 — une clé `axle.toml` mal orthographiée est ignorée en silence
+
+Aucune table de `Manifest` ne porte `#[serde(default)]`-deny ni
+`deny_unknown_fields` : serde ignore une clé qu'il ne connaît pas. Une faute
+de frappe dans `axle.toml` n'est donc pas signalée, elle produit simplement un
+réglage qui ne fait rien.
+
+Toutes les fautes ne sont pas également coûteuses, et deux le sont beaucoup :
+
+- `[port.x11]` avec `whe = { os = "linux" }` au lieu de `when` laisse un
+  `when` vide, qui vaut « s'applique partout ». Un port devient actif sur
+  toutes les cibles — ou, avec un second port, `AmbiguousPorts` accuse la
+  mauvaise paire ;
+- `[fmt]` avec `max_line_with` au lieu de `max_line_width` ne formate pas
+  comme demandé, sans un mot.
+
+`dirs` échappe au problème par accident : `PortSection::dirs` vide est refusé
+par R1 (`NoDirectories`), donc une faute sur `dirs` remonte. C'est le seul des
+réglages dont l'absence est déjà une erreur.
+
+Cargo traite le même cas en avertissant (`unused manifest key`), ce qui est le
+comportement à viser : signaler sans refuser, puisqu'un manifeste écrit pour
+une version future doit rester lisible par celle-ci.
+
+**Repro** : un `axle.toml` dont une clé est mal orthographiée se charge sans
+diagnostic — `axle build` réussit, la clé n'a simplement aucun effet.
+
+**La garde à poser** : `deny_unknown_fields` sur les tables qui ne sont pas
+des `#[serde(untagged)]` — `Package`, `WorkspaceSection`, `LinkSection`,
+`FmtSection`, `PortSection`, `WhenSection`. Jamais sur `Manifest` ni sur
+`Dependency` : un `deny` sur une énumération non étiquetée fait rendre à serde
+un « data did not match any variant » qui ne nomme plus la clé fautive, ce qui
+perd exactement l'information qu'on veut gagner. Le test qui fixe la règle est
+un `Manifest::load` sur un manifeste portant `max_line_with`, attendant une
+erreur nommant la clé.
