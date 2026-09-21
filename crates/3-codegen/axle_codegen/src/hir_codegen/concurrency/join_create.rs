@@ -15,7 +15,7 @@
 //! it registers (a suspending state machine, not a blocking drive) is
 //! synthesised by [`super::join_resume::build_join_resume`].
 
-use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_common::abi::{symbol, ASYNC_DROP_NONE, ASYNC_STATE_START};
 use axle_common::IntBits;
 use axle_hir::HirJoinCreate;
 
@@ -89,10 +89,10 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let resume_ptr = resume_fn.address();
-    // `ASYNC_RESULT_DROP_NONE`: the join's result is a boxed `Array`, not a
-    // classified release shape (never a raw `AxleString` pointer, so never
-    // `ASYNC_RESULT_DROP_STRING`), and the `result_dtor` after it is null.
-    let result_kind_none = i64_ty.const_zero();
+    // `ASYNC_DROP_NONE`: the join's result is a boxed `Array`, not a classified
+    // release shape (never a raw `AxleString` pointer, so never
+    // `ASYNC_DROP_STRING`), and the `result_dtor` after it is null.
+    let result_kind_none = cg.ir().const_i64(ASYNC_DROP_NONE);
     let call = cg.ir().call(
         create_fn,
         &CallArgs::new()
