@@ -39,19 +39,18 @@ fn main() : i32 {
 }
 "#;
 
-/// The same literal with one element a call supplies. The callee prints, so
-/// sema's trivial-function fold cannot answer the call and the run stays mixed
-/// however good that fold gets — a pure callee folding to a constant would
-/// leave this case indistinguishable from the one above.
+/// The same literal with one element a loop's induction variable supplies: a
+/// value only the run knows, so no fold can make the run constant. Not a call —
+/// a call may raise, and a literal with a raising element binds its buffer to a
+/// name before filling it, which is a different shape from the one pinned here.
 const MIXED_RUN: &str = r#"
-fn pick() : i32 {
-    println(7);
-    return 22;
-}
-
 fn main() : i32 {
-    let xs : i32[] = [11, pick(), 33, 44, 55];
-    return xs[0] + xs[4];
+    let total : i32 = 0;
+    for (i of 0..3) {
+        let xs : i32[] = [11, i, 33, 44, 55];
+        total = total + xs[1] + xs[4];
+    }
+    return total;
 }
 "#;
 
