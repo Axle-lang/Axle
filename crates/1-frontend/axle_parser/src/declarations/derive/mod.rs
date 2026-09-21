@@ -244,4 +244,12 @@ mod tests {
             "derivation on a generic class is deferred and must be rejected"
         );
     }
+
+    #[test]
+    fn test_derive_on_exception_is_error() {
+        assert!(
+            parse("@derive(Eq) exception Boom { code : i32, }").is_err(),
+            "an exception implements no trait, so its @derive must be refused"
+        );
+    }
 }
