@@ -145,6 +145,7 @@ pub(crate) fn for_loop(
             update: update_hir,
             body: body_hir,
             meta: HirLoopMeta::from_source_hint(vectorize_hint),
+            bounds_prechecks: Vec::new(),
         }),
         span,
     )

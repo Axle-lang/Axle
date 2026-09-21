@@ -441,6 +441,7 @@ mod tests {
             update,
             body: HirBlock::new(vec![], sp()),
             meta: Default::default(),
+            bounds_prechecks: Vec::new(),
         }
     }
 

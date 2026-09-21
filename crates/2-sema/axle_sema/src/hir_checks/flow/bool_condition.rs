@@ -187,6 +187,7 @@ mod tests {
                 update: None,
                 body: HirBlock::new(vec![], sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             sp(),
         );
@@ -206,6 +207,7 @@ mod tests {
                 update: None,
                 body: HirBlock::new(vec![], sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             sp(),
         );

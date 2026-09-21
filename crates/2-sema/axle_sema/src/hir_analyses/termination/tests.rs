@@ -99,6 +99,7 @@ fn counted_for(bound: HirExpr, update: HirExpr, body: Vec<HirStmt>) -> HirForLoo
         update: Some(update),
         body: HirBlock::new(body, sp()),
         meta: HirLoopMeta::default(),
+        bounds_prechecks: Vec::new(),
     }
 }
 

@@ -240,6 +240,12 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once, after `init` and before the
+    /// first test — the guard an access the body makes unchecked stands on.
+    /// Written by `hir_passes::auto_vectorize` for the vector main loop, whose
+    /// lane loads and stores carry no per-access guard. Empty otherwise.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }

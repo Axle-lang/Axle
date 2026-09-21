@@ -499,6 +499,7 @@ mod tests {
                 update: Some(indexed()),
                 body: block(Vec::new()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             Span::dummy(),
         );

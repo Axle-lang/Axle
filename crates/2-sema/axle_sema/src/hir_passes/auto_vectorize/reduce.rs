@@ -53,10 +53,9 @@ use axle_hir::{
     VectorShape,
 };
 
+use crate::hir_passes::auto_vectorize::bounds::{owed_prechecks, LaneSpan, OwedPrecheck};
 use crate::hir_passes::auto_vectorize::emit::AUTOVEC_IV_NAME;
-use crate::hir_passes::auto_vectorize::legality::{
-    self, index_bounds_proven_safe, is_pure_bound, select_lanes,
-};
+use crate::hir_passes::auto_vectorize::legality::{self, is_pure_bound, select_lanes};
 use crate::hir_passes::auto_vectorize::{is_local, single_index_assign, VecCtx, Vectorizer};
 
 /// One vectorisable integer reduction, fully classified: the induction and
@@ -76,6 +75,8 @@ pub(super) struct ReducePlan {
     /// The non-accumulator operand of the `+`, vectorised into the lanes.
     addend: HirExpr,
     shape: VectorShape,
+    /// The guards the vector main loop restates as prechecks.
+    prechecks: Vec<OwedPrecheck>,
     body: HirBlock,
     span: axle_diagnostics::Span,
 }
@@ -159,15 +160,17 @@ impl Vectorizer<'_> {
             shape,
         };
         let build = self.build_vec(addend, &check_ctx)?;
-        // Every source load is emitted `Elided`; only vectorise when each
-        // scalar load would also have been `Elided` (no dropped guard). The
-        // buffers proven here are the ones the rebuild actually read, so no
-        // admitted shape can bypass the proof.
-        for src in build.index_receivers {
-            if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
-                return None;
-            }
-        }
+        // The buffers are the ones the rebuild actually read, so no admitted
+        // shape can bypass the rule.
+        let prechecks = owed_prechecks(
+            &build.buffers,
+            LaneSpan {
+                lo: &range.lo,
+                hi: &range.hi,
+                inclusive: range.inclusive,
+            },
+            self.locals,
+        )?;
         Some(ReducePlan {
             induction,
             iv_ty,
@@ -179,6 +182,7 @@ impl Vectorizer<'_> {
             elem_ty,
             addend: addend.clone(),
             shape,
+            prechecks,
             body: body.clone(),
             span: stmt.span,
         })
@@ -291,6 +295,14 @@ impl Vectorizer<'_> {
         let step = self.arith(ArithOp::Add, iv_ref2, w, &ty, span);
         let update = self.assign_local(iv, step, span);
 
+        // Each owed guard, restated against the end of the span the lanes
+        // cover (`super::bounds`).
+        let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
+        for owed in &plan.prechecks {
+            let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+            bounds_prechecks.push(owed.against(end));
+        }
+
         let vacc_ref = self.local_ref(vacc, &vec_ty, span);
         let acc = self.arith(ArithOp::Add, vacc_ref, vec_addend, &vec_ty, span);
         let store = self.assign_local(vacc, acc, span);
@@ -305,6 +317,7 @@ impl Vectorizer<'_> {
                 update: Some(update),
                 body,
                 meta: Default::default(),
+                bounds_prechecks,
             }),
             span,
         )

@@ -291,6 +291,8 @@ mod array_length_invariance_ir;
 #[path = "integration/prologue_init_ir.rs"]
 mod prologue_init_ir;
 
+#[path = "integration/autovec_bounds_precheck_ir.rs"]
+mod autovec_bounds_precheck_ir;
 #[path = "integration/vector_reduce_label_ir.rs"]
 mod vector_reduce_label_ir;
 

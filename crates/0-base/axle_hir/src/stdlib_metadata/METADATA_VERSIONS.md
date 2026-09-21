@@ -527,3 +527,21 @@ range and natural alignment is a property of its whole addressing chain:
 `(*p).f` reads bytes a raw pointer reached, whatever `f` was declared as.
 Codegen answered it by walking the chain at emission; the stamp puts the
 decision in sema and codegen reads it.
+
+## 44 — a C-style `for` carries bounds prechecks
+
+**What changed:** `HirForLoopStmt` gained `bounds_prechecks:
+Vec<HirBoundsPrecheck>`, written by `hir_passes::auto_vectorize` on the vector
+main loop and reachable through any embedded body holding a C-style `for`.
+
+**Why the bytes move:** a length-prefixed vector is inserted between `body`
+and `meta` in every `ForLoop` statement, so everything after the first one
+shifts.
+
+**What the mis-decode would have cost:** a stale reader would take the empty
+vector's length as the first byte of `meta` — a loop's vectorize hint or its
+arena flags read from the wrong bytes.
+
+**Why the field exists.** The vector lanes of an auto-vectorised loop carry no
+per-access guard. A buffer whose scalar access was guarded is restated as a
+precheck on the loop that replaced it, instead of the guard being dropped.

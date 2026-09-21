@@ -267,6 +267,7 @@ mod tests {
                 update: Some(update),
                 body: HirBlock::new(body, sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             sp(),
         )

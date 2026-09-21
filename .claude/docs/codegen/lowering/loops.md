@@ -47,8 +47,11 @@ flips those guards to `Elided`. `precheck::emit_bounds_prechecks` transcribes
 each into the **preheader**: `if (bound sgt arr.length) axle_panic_oob(bound,
 length)` — a **signed** compare so an empty / negative bound never traps. It
 is called by both `HirLoopBuilder::build` (while / for) and `for_of_range`,
-so one trap covers both loop shapes. Codegen makes no shape decision — it
-reads the stamped list (CONV-001).
+so one trap covers both loop shapes. A C-style `for` carries the list too:
+`hir_passes::auto_vectorize` writes it on the vector main loop, whose lane
+loads and stores carry no per-access guard, and the builder emits it after
+the loop's `init` has seeded the induction. Codegen makes no shape decision
+— it reads the stamped list (CONV-001).
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering

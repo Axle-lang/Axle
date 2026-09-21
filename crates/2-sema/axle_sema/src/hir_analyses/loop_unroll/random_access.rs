@@ -526,6 +526,7 @@ mod tests {
                 update: None,
                 body: HirBlock::new(vec![inner], Span::dummy()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             Span::dummy(),
         );

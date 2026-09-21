@@ -140,6 +140,10 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             if let Some(s) = &mut fl.init {
                 v.visit_stmt(s);
             }
+            for pc in &mut fl.bounds_prechecks {
+                v.visit_expr(&mut pc.receiver);
+                v.visit_expr(&mut pc.bound);
+            }
             if let Some(c) = &mut fl.condition {
                 v.visit_expr(c);
             }

@@ -247,6 +247,7 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
             fl.meta.arena_per_iteration,
             fl.meta.arena_finalizers_per_iteration,
         )
+        .with_bounds_prechecks(&fl.bounds_prechecks)
         .with_trip_count(fl.meta.trip_count);
     if let Some(i) = fl.init.as_deref() {
         b = b.with_init(i);

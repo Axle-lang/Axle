@@ -152,6 +152,7 @@ mod tests {
                 update: Some(increment(7)),
                 body: block_of(Vec::new()),
                 meta: HirLoopMeta::default(),
+                bounds_prechecks: Vec::new(),
             }),
             Span::dummy(),
         )]);

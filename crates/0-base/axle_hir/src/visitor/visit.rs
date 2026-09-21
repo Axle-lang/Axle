@@ -152,6 +152,10 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             if let Some(s) = &fl.init {
                 v.visit_stmt(s);
             }
+            for pc in &fl.bounds_prechecks {
+                v.visit_expr(&pc.receiver);
+                v.visit_expr(&pc.bound);
+            }
             if let Some(c) = &fl.condition {
                 v.visit_expr(c);
             }
