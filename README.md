@@ -7,7 +7,7 @@
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Corpus](https://img.shields.io/badge/corpus-1400%2B%20sample%20programs-brightgreen.svg)](tests/samples/)
-[![Version](https://img.shields.io/badge/version-0.13.2-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.13.3-informational.svg)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](.claude/roadmap/README.md)
 
 [Quick start](#-quick-start) · [Why Axle?](#-why-axle) · [Language tour](#-a-taste-of-axle) · [Memory](#-memory-without-a-gc--and-without-lifetime-annotations) · [Performance](#-performance-is-a-design-goal-not-an-afterthought) · [Concurrency](#-concurrency-two-worlds) · [Errors](#-errors-typed-and-never-silent) · [Stdlib](#-standard-library) · [Tooling](#-tooling) · [Architecture](ARCHITECTURE.md) · [Docs](#-documentation)

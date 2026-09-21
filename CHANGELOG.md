@@ -12,6 +12,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-09-21
+
 ### Added
 
 - **Bitwise and shift operators on integer SIMD vectors.** `&`, `|`, `^`, `~`,
