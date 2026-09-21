@@ -14,6 +14,12 @@
 //! list would not know, and the rule would report OK over the very drift it
 //! exists to catch.
 //!
+//! A method with an `&self` receiver in an `impl HirExpr` block is collected
+//! too: the receiver *is* the `&HirExpr` parameter, spelled so that a
+//! signature scan reading only the typed arguments never sees it.
+//! `HirExpr::reinterprets_bytes` was exactly that - a walk down the addressing
+//! chain, called from codegen to decide whether an access carried an alias tag.
+//!
 //! A helper taking `&HirType` is deliberately not collected - a type is data
 //! codegen must read to choose its LLVM types. That is the line CONV-001
 //! draws, and it is drawn on the parameter.
@@ -28,7 +34,7 @@
 use std::collections::BTreeSet;
 
 use syn::visit::{self, Visit};
-use syn::{Expr, FnArg, ImplItem, Item, Type, Visibility};
+use syn::{Expr, FnArg, ImplItem, Item, ReceiverKind, Type, Visibility};
 
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
@@ -84,7 +90,8 @@ impl Pass for HirFactCallInCodegen {
 }
 
 /// Every `pub fn` in this file whose parameters include a reference to an
-/// `HirExpr`, at any path spelling and through any lifetime.
+/// `HirExpr`, at any path spelling and through any lifetime — the `&self` of
+/// an `impl HirExpr` method included.
 fn collect_shape_fns(file: &syn::File, out: &mut BTreeSet<String>) {
     walk_items(&file.items, out);
 }
@@ -106,9 +113,12 @@ fn walk_items(items: &[syn::Item], out: &mut BTreeSet<String>) {
                 }
             }
             Item::Impl(i) => {
+                let on_hir_expr = names_hir_expr(&i.self_ty);
                 for it in &i.items {
                     if let ImplItem::Fn(f) = it {
-                        if matches!(f.vis, Visibility::Public(_)) && takes_hir_expr(&f.sig) {
+                        let asks_the_node =
+                            takes_hir_expr(&f.sig) || (on_hir_expr && borrows_self(&f.sig));
+                        if matches!(f.vis, Visibility::Public(_)) && asks_the_node {
                             out.insert(f.sig.ident.to_string());
                         }
                     }
@@ -129,11 +139,27 @@ fn takes_hir_expr(sig: &syn::Signature) -> bool {
 fn references_hir_expr(ty: &syn::Type) -> bool {
     match ty {
         Type::Reference(r) => match &*r.elem {
-            Type::Path(p) => p.path.segments.last().is_some_and(|s| s.ident == "HirExpr"),
+            Type::Path(_) => names_hir_expr(&r.elem),
             other => references_hir_expr(other),
         },
         _ => false,
     }
+}
+
+/// Whether `ty` is the `HirExpr` path itself, at any spelling.
+fn names_hir_expr(ty: &syn::Type) -> bool {
+    match ty {
+        Type::Path(p) => p.path.segments.last().is_some_and(|s| s.ident == "HirExpr"),
+        _ => false,
+    }
+}
+
+/// Whether the method takes its receiver by reference (`&self` / `&mut self`).
+fn borrows_self(sig: &syn::Signature) -> bool {
+    sig.inputs.iter().any(|a| match a {
+        FnArg::Receiver(r) => matches!(r.kind, ReceiverKind::Reference(..)),
+        FnArg::Typed(_) => false,
+    })
 }
 
 struct Walk<'a> {

@@ -60,7 +60,8 @@ deriving a fact from HIR shape when codegen calls it —
 `PointerNullability::of_operand` was exactly that, deciding at emission whether
 a refcount decrement keeps its null guard. The forbidden names are **derived**
 from `axle_hir`'s own signatures rather than carried as a list, since a list
-would not know about the next such helper. A `&HirType` parameter is not
+would not know about the next such helper — and an `&self` method on
+`HirExpr` is one of them, its receiver being the `&HirExpr` parameter. A `&HirType` parameter is not
 collected: a type is data codegen must read to choose its LLVM types, and that
 is the line CONV-001 draws).
 

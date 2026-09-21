@@ -684,6 +684,39 @@ pub fn keeps_null_guard(inner: &HirExpr) -> Result<bool, String> {
     assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
 }
 
+/// A method on `HirExpr` takes the node as `&self`, which a scan of the typed
+/// parameters alone never sees. `reinterprets_bytes` walked the addressing
+/// chain and was called from codegen to decide an access's alias tag.
+#[test]
+fn test_hir_expr_method_call_from_codegen_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+impl HirExpr {
+    /// A fact about the node's shape, asked of the node itself.
+    pub fn reinterprets_bytes(&self) -> bool {
+        false
+    }
+}
+"#,
+        ),
+        (
+            &cg("mem/field.rs"),
+            r#"
+use axle_hir::HirExpr;
+
+pub fn tag(receiver: &HirExpr) -> Result<bool, String> {
+    Ok(receiver.reinterprets_bytes())
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
+}
+
 /// A helper taking `&HirType` is not collected: a type is data codegen must
 /// read to choose its LLVM types. That is the line CONV-001 draws, and it is
 /// drawn on the parameter.
