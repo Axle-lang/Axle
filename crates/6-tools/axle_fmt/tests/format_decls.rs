@@ -550,3 +550,22 @@ fn test_statement_match_type_takes_no_terminator() {
     );
     assert_eq!(fmt(&out), out, "the terminator-free form is idempotent");
 }
+
+/// An `exception` whose implicit base carries a trait keeps that base written.
+///
+/// The parser reads the *first* `:` entry as the base and every later one as a
+/// trait, so a head printed as `: Loggable` re-parses with `Loggable` promoted
+/// into the base slot — a different declaration, and one that stays stable
+/// under a second format, so idempotency alone never sees it.
+#[test]
+fn test_exception_base_is_printed_when_a_trait_follows_it() {
+    let src = "exception Boom : Exception, Loggable {}\n";
+    assert_formats(src, src);
+}
+
+/// The other half: with no trait behind it the base stays unwritten, so the
+/// clause above does not put `Exception` back into every head.
+#[test]
+fn test_exception_implicit_base_stays_unwritten_alone() {
+    assert_formats("exception Boom : Exception {}\n", "exception Boom {}\n");
+}

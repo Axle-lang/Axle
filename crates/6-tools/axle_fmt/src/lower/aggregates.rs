@@ -82,12 +82,14 @@ pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc
 
 /// The `exception Name : Base, Trait…` head. The implicit `Exception` base
 /// stays implicit — the parser injects it where the source wrote none, and
-/// printing it would add a clause the author did not.
+/// printing it would add a clause the author did not. It is printed anyway
+/// when a trait follows, because the parser reads the *first* `:` entry as the
+/// base: dropping it there would promote the first trait into the base slot.
 fn exception_head(e: &ExceptionDecl) -> Doc {
     let mut s = format!("exception {}{}", e.name, generic_params(&e.generic_params));
     let mut supertypes: Vec<String> = Vec::new();
     if let Some(base) = &e.base {
-        if !is_plain_exception(base) {
+        if !is_plain_exception(base) || !e.traits.is_empty() {
             supertypes.push(type_str(base));
         }
     }
