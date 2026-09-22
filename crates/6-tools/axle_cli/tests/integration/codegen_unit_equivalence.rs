@@ -17,12 +17,13 @@
 //! comparison and the same exclusion of stderr as
 //! [`opt_floor_equivalence`](super::opt_floor_equivalence).
 
-use std::time::{Duration, Instant};
-use std::{env, fs, process, thread};
+use std::time::Duration;
+use std::{env, fs, process};
 
 use axle_cli::pipeline::PipelineOptions;
 
-use crate::parallel::{parallel_map_weighted, worker_count};
+use crate::parallel::{parallel_map_self_bounded, worker_count};
+use crate::run::{run_under_watchdog, RunOutcome};
 use crate::scratch::ScratchExe;
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_with, expected_exit_code, live_log,
@@ -61,8 +62,6 @@ struct Observed {
 /// a split that turns a terminating program into a hanging one is a difference
 /// rather than a hung suite.
 fn observe(t: &Target, units: usize) -> Observed {
-    use std::process::{Command, Stdio};
-
     let exe = compile_sample_to_exe_with(
         &t.name,
         &t.source,
@@ -72,38 +71,15 @@ fn observe(t: &Target, units: usize) -> Observed {
             ..PipelineOptions::default()
         },
     );
-    let mut child = match Command::new(exe.path())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => panic!("failed to spawn {} at {} units: {}", t.name, units, e),
-    };
-    let deadline = Instant::now() + RUN_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Observed {
-                        exit: None,
-                        stdout: Vec::new(),
-                    };
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => panic!("wait {} at {} units: {}", t.name, units, e),
-        }
-    }
-    let out = child
-        .wait_with_output()
-        .unwrap_or_else(|e| panic!("wait_with_output {} at {} units: {}", t.name, units, e));
-    Observed {
-        exit: normalize_exit_code(out.status.code()),
-        stdout: out.stdout,
+    match run_under_watchdog(exe.path(), RUN_TIMEOUT) {
+        RunOutcome::TimedOut => Observed {
+            exit: None,
+            stdout: Vec::new(),
+        },
+        RunOutcome::Exited { code, stdout, .. } => Observed {
+            exit: normalize_exit_code(code),
+            stdout,
+        },
     }
 }
 
@@ -156,9 +132,7 @@ fn test_codegen_units_split_build_matches_the_single_module_build() {
         worker_count()
     ));
 
-    // `SPLIT_UNITS` permits, not one: the split half of this comparison runs
-    // that many LLVM contexts at once, and the pool's ceiling is threads.
-    let differences: Vec<String> = parallel_map_weighted(&targets, SPLIT_UNITS, |t| {
+    let differences: Vec<String> = parallel_map_self_bounded(&targets, |t| {
         let single = observe(t, 1);
         let split = observe(t, SPLIT_UNITS);
         if single.exit == split.exit && single.stdout == split.stdout {

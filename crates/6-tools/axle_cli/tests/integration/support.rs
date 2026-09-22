@@ -13,6 +13,7 @@ use std::{env, process};
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
 
+use crate::parallel::PermitGuard;
 use crate::scratch::ScratchExe;
 
 pub(crate) fn workspace_root() -> PathBuf {
@@ -248,6 +249,11 @@ pub(crate) fn compile_sample_to_exe_with(
     let _ = fs::create_dir_all(&out_dir);
     let exe = ScratchExe::new(out_dir.join(scratch_exe_name(&stem, &opts)));
     let out_str = exe.path().to_string_lossy().to_string();
+    // The build runs one LLVM context per unit at once, so it takes that many
+    // of the pool's heavy threads — see [`crate::parallel`]. Charged here, where
+    // the contexts are started, so no caller can forget it and none can hold a
+    // permit of its own while asking for these.
+    let _build = PermitGuard::weighted(opts.codegen_units.unwrap_or(1));
     compile_to_binary_with_opts(source, source_path, &out_str, opts)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {} at {:?}", name, opt));
     exe

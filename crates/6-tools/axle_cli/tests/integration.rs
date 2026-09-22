@@ -77,6 +77,9 @@ mod scratch;
 #[path = "integration/parallel.rs"]
 mod parallel;
 
+#[path = "integration/run.rs"]
+mod run;
+
 #[path = "integration/samples.rs"]
 mod samples;
 
