@@ -122,6 +122,8 @@ mod legality;
 mod node;
 mod reduce;
 
+use std::collections::HashMap;
+
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
@@ -131,6 +133,7 @@ use axle_hir::{
     HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
     VectorElem, VectorShape,
 };
+use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use crate::hir_passes;
 use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
@@ -148,9 +151,14 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
     for f in &mut program.functions {
         let next_local = hir_passes::mint_seed(f);
         let fp_mode = f.fp_mode;
+        // Read off the *pre-rewrite* body: the counts a binding may be trusted
+        // with are a question about the source function, and the rewrite adds
+        // only locals of its own.
+        let counts = trusted_buf_counts(&f.body, &f.locals);
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
+            counts,
             next_local,
             caps,
             fp_mode,
@@ -165,6 +173,11 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
 struct Vectorizer<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// The `static_buf_count`s this pass may read as a length — the map
+    /// [`trusted_buf_counts`] builds over the bindings the body never re-binds.
+    /// Fixed at entry: the analysis that clears a re-bound local's count runs
+    /// later, so the raw field cannot stand in for it here.
+    counts: HashMap<LocalId, u64>,
     /// Next free `LocalId.0` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto
     /// `HirFunction::next_local_id` when the walk ends.
@@ -387,7 +400,7 @@ impl Vectorizer<'_> {
                 hi: &range.hi,
                 inclusive: range.inclusive,
             },
-            self.locals,
+            &self.counts,
         )?;
         Some(VectorPlan {
             induction,

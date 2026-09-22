@@ -106,7 +106,7 @@ shorter list than the others.
 
 ### `place/` — what an expression names, and what writes to one
 
-Four questions that look like syntax and are not.
+Five questions that look like syntax and are not.
 
 - `alias::peel_transparent` strips the wrappers that name the *same* place — a
   cast, a reference, a value-position block whose tail is the place — and
@@ -123,6 +123,11 @@ Four questions that look like syntax and are not.
 - `writes::written_locals` is the set of locals a body writes by any means,
   including through an address it handed out. The complement is the set a
   binding may be treated as fixed over.
+- `counts::trusted_buf_counts` applies that complement to
+  `HirLocal::static_buf_count`, whose stale value names a buffer a local has
+  since been re-bound away from. The analysis that clears the field runs after
+  every transform, so a transform proving a range against a count reads this
+  map instead of the field.
 
 ### `ownership/` — who owns a value, who keeps it, who may release it
 

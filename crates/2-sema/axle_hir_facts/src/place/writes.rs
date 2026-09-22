@@ -1,20 +1,25 @@
 //! The one scan of "which locals does this body write" — the complement of the
 //! set a binding may be treated as fixed over.
 //!
-//! Two passes rest on it and must agree exactly, because they fail the same way:
+//! The passes that rest on it must agree exactly, because they fail the same
+//! way. What the scan rules out, per reader:
 //!
-//! - `axle_sema::hir_passes::const_fold` propagates an immutable `let`
-//!   like the `const` it means, but only for a local nothing writes.
-//! - `axle_sema::hir_analyses::len_source` folds a buffer's
-//!   compile-time element count into an access's length source, but only for a
-//!   local nothing re-binds — a local re-bound to a *smaller* buffer keeps the
-//!   first initialiser's count on `HirLocal::static_buf_count`, and nothing
-//!   invalidates it.
+//! - `axle_sema::hir_passes::const_fold` propagates an immutable `let` like the
+//!   `const` it means, but only for a local nothing writes.
+//! - `axle_sema::hir_analyses::len_source` folds a buffer's compile-time element
+//!   count into an access's length source, but only for a local nothing
+//!   re-binds; `axle_sema::hir_analyses::buf_count` then clears that field on
+//!   exactly the locals this scan reports, so the fold and the repair read one
+//!   verdict.
+//! - `axle_sema::hir_passes::drop_insertion` asks whether a body re-binds a
+//!   local before it treats a binding as fixed.
+//! - [`crate::place::counts::trusted_buf_counts`] projects that same verdict
+//!   onto `HirLocal::static_buf_count`, for the transforms that prove a range
+//!   with it *before* `buf_count` has run.
 //!
-//! Both under-reports are the same out-of-bounds access: a value substituted or
-//! a length assumed that the running program does not hold. So the scan lives
-//! here once rather than in each pass, and every unclassified shape counts as a
-//! write.
+//! Every under-report is the same out-of-bounds access: a value substituted or a
+//! length assumed that the running program does not hold. So the scan lives here
+//! once rather than in each pass, and every unclassified shape counts as a write.
 
 use std::collections::HashSet;
 

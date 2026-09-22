@@ -169,7 +169,7 @@ impl Vectorizer<'_> {
                 hi: &range.hi,
                 inclusive: range.inclusive,
             },
-            self.locals,
+            &self.counts,
         )?;
         Some(ReducePlan {
             induction,
@@ -411,6 +411,8 @@ fn expr_reads_local(e: &HirExpr, target: LocalId) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axle_common::SimdCapabilities;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -439,6 +441,9 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            // Hand-built receivers with no `HirLocal` table behind them, so no
+            // count is ever consulted.
+            counts: HashMap::new(),
             next_local: 100,
             caps: SimdCapabilities::baseline(),
             fp_mode,

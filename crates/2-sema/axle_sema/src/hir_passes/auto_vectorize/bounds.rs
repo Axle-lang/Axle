@@ -9,7 +9,8 @@
 //!
 //! - **nothing owed** — the scalar access emitted no guard either: sema proved
 //!   the index in range (`Elided`), the author waived it (`Waived`), or `hi`
-//!   is a literal within the buffer's constant `malloc<T>(N)` count;
+//!   is a literal within the constant `malloc<T>(N)` count of a local the body
+//!   never re-binds (see `counts`);
 //! - **a precheck** — the vector main loop carries a `HirBoundsPrecheck`
 //!   against the buffer's length, emitted once after its induction is seeded.
 //!   It traps when the span the vector loop covers leaves the buffer, which is
@@ -21,9 +22,9 @@
 //! the span cannot start below zero: `lo` must be a non-negative literal.
 //! Anything else leaves the loop scalar.
 
-use axle_hir::{
-    BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLenSource, HirLocal,
-};
+use std::collections::HashMap;
+
+use axle_hir::{BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLenSource, LocalId};
 
 /// One buffer an indexed read or write of the loop goes through, with the
 /// guard policy and length source its scalar access was stamped with.
@@ -64,14 +65,24 @@ impl OwedPrecheck {
 
 /// The prechecks vectorising `buffers` across `span` owes, or `None` when the
 /// loop must stay scalar — a guard is owed and `lo` could be negative.
+///
+/// `counts` is the map [`axle_hir_facts::place::counts::trusted_buf_counts`]
+/// builds for this function: the constant counts of the bindings the body never
+/// re-binds. The raw field cannot stand in for it — `HirLocal::static_buf_count`
+/// names the **declaring** buffer, and the analysis that clears it on a local
+/// the body re-binds (`hir_analyses::buf_count`) runs after every transform, so
+/// a local now holding a smaller buffer still advertises the first one's count.
+/// Read raw, it makes a literal span look covered, drops the precheck the scalar
+/// access still owes, and the lanes write past the buffer where the scalar loop
+/// would have trapped.
 pub(super) fn owed_prechecks(
     buffers: &[IndexedBuffer<'_>],
     span: LaneSpan<'_>,
-    locals: &[HirLocal],
+    counts: &HashMap<LocalId, u64>,
 ) -> Option<Vec<OwedPrecheck>> {
     let owed: Vec<OwedPrecheck> = buffers
         .iter()
-        .filter(|b| owes_a_guard(b, span, locals))
+        .filter(|b| owes_a_guard(b, span, counts))
         .map(|b| OwedPrecheck {
             receiver: b.receiver.clone(),
             len_source: b.len_source,
@@ -86,25 +97,29 @@ pub(super) fn owed_prechecks(
 
 /// Whether the scalar access to `buffer` emitted a guard the vector lanes
 /// would drop.
-fn owes_a_guard(buffer: &IndexedBuffer<'_>, span: LaneSpan<'_>, locals: &[HirLocal]) -> bool {
+fn owes_a_guard(
+    buffer: &IndexedBuffer<'_>,
+    span: LaneSpan<'_>,
+    counts: &HashMap<LocalId, u64>,
+) -> bool {
     match buffer.check {
         BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
-        BoundsCheckPolicy::Checked => !constant_count_covers(buffer.receiver, span, locals),
+        BoundsCheckPolicy::Checked => !constant_count_covers(buffer.receiver, span, counts),
     }
 }
 
 /// `true` when `receiver` is a local with a constant `malloc<T>(N)` count and
 /// the span is literal and inside `[0, N)` — the access lowering would have
 /// left unguarded had it asked.
-fn constant_count_covers(receiver: &HirExpr, span: LaneSpan<'_>, locals: &[HirLocal]) -> bool {
+fn constant_count_covers(
+    receiver: &HirExpr,
+    span: LaneSpan<'_>,
+    counts: &HashMap<LocalId, u64>,
+) -> bool {
     let HirExprKind::Local(id) = &receiver.kind else {
         return false;
     };
-    let Some(count) = locals
-        .iter()
-        .find(|l| l.id == *id)
-        .and_then(|l| l.static_buf_count)
-    else {
+    let Some(count) = counts.get(id).copied() else {
         return false;
     };
     let Some(hi) = span.hi.as_int_literal().and_then(|h| u64::try_from(h).ok()) else {
@@ -125,7 +140,12 @@ fn non_negative_literal(e: &HirExpr) -> bool {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{ArraySize, HirNodeId, HirType, LocalId, ParamId};
+    use axle_hir::{
+        ArraySize, HirAssignExpr, HirBlock, HirLValue, HirLocal, HirNodeId, HirStmt, HirStmtKind,
+        HirType, LocalId, ParamId,
+    };
+
+    use axle_hir_facts::place::counts::trusted_buf_counts;
 
     use super::*;
 
@@ -158,6 +178,28 @@ mod tests {
         }
     }
 
+    /// The counts of a body that writes nothing — the single-assignment case.
+    fn counts_of(locals: &[HirLocal]) -> HashMap<LocalId, u64> {
+        trusted_buf_counts(&HirBlock::new(Vec::new(), Span::dummy()), locals)
+    }
+
+    /// A body that re-binds local `id`.
+    fn rebinding(id: u32) -> HirBlock {
+        let assign = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(id)),
+                value: Box::new(lit(0)),
+            }),
+        );
+        HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(assign), Span::dummy())],
+            Span::dummy(),
+        )
+    }
+
     fn buffer(receiver: &HirExpr, check: BoundsCheckPolicy) -> IndexedBuffer<'_> {
         IndexedBuffer {
             receiver,
@@ -186,7 +228,7 @@ mod tests {
         let owed = owed_prechecks(
             &[buffer(&a, BoundsCheckPolicy::Checked)],
             span(&zero, &n),
-            &[],
+            &counts_of(&[]),
         )
         .expect("a literal-zero start admits a precheck");
         assert_eq!(owed.len(), 1);
@@ -201,7 +243,7 @@ mod tests {
         let owed = owed_prechecks(
             &[buffer(&a, BoundsCheckPolicy::Checked)],
             span(&zero, &hi),
-            &locals,
+            &counts_of(&locals),
         )
         .expect("a literal-zero start admits a precheck");
         assert_eq!(owed.len(), 1);
@@ -213,17 +255,40 @@ mod tests {
     fn test_owed_prechecks_constant_count_covers_a_literal_span() {
         let a = array(HirExprKind::Local(LocalId::new(0)));
         let locals = [local_with_count(0, Some(8))];
+        let counts = counts_of(&locals);
         let zero = lit(0);
         let within = [buffer(&a, BoundsCheckPolicy::Checked)];
         let (eight, ten) = (lit(8), lit(10));
-        assert!(owed_prechecks(&within, span(&zero, &eight), &locals).is_some_and(|o| o.is_empty()));
-        assert!(owed_prechecks(&within, span(&zero, &ten), &locals).is_some_and(|o| o.len() == 1));
+        assert!(owed_prechecks(&within, span(&zero, &eight), &counts).is_some_and(|o| o.is_empty()));
+        assert!(owed_prechecks(&within, span(&zero, &ten), &counts).is_some_and(|o| o.len() == 1));
         let inclusive = LaneSpan {
             lo: &zero,
             hi: &eight,
             inclusive: true,
         };
-        assert!(owed_prechecks(&within, inclusive, &locals).is_some_and(|o| o.len() == 1));
+        assert!(owed_prechecks(&within, inclusive, &counts).is_some_and(|o| o.len() == 1));
+    }
+
+    /// A local the body re-binds keeps the *declaring* buffer's count on the
+    /// field: the repair that clears it is an analysis, and every transform
+    /// runs before every analysis. Trusting it here reads a literal span as
+    /// covered by a buffer the local no longer names and drops the precheck —
+    /// the vector lanes then write past the shorter buffer, where the scalar
+    /// access still traps against its header.
+    #[test]
+    fn test_owed_prechecks_rebound_local_owes_a_precheck() {
+        let a = array(HirExprKind::Local(LocalId::new(0)));
+        let locals = [local_with_count(0, Some(64))];
+        let counts = trusted_buf_counts(&rebinding(0), &locals);
+        assert_eq!(counts.get(&LocalId::new(0)), None);
+        let (zero, hi) = (lit(0), lit(32));
+        let owed = owed_prechecks(
+            &[buffer(&a, BoundsCheckPolicy::Checked)],
+            span(&zero, &hi),
+            &counts,
+        )
+        .expect("a literal-zero start admits a precheck");
+        assert_eq!(owed.len(), 1);
     }
 
     /// A guard sema already proved away, or one the author waived, is not owed.
@@ -232,8 +297,10 @@ mod tests {
         let a = array(HirExprKind::Param(ParamId::new(0)));
         let n = array(HirExprKind::Param(ParamId::new(1)));
         for check in [BoundsCheckPolicy::Elided, BoundsCheckPolicy::Waived] {
-            assert!(owed_prechecks(&[buffer(&a, check)], span(&n, &n), &[])
-                .is_some_and(|o| o.is_empty()));
+            assert!(
+                owed_prechecks(&[buffer(&a, check)], span(&n, &n), &counts_of(&[]))
+                    .is_some_and(|o| o.is_empty())
+            );
         }
     }
 
@@ -247,7 +314,7 @@ mod tests {
         assert!(owed_prechecks(
             &[buffer(&a, BoundsCheckPolicy::Checked)],
             span(&lo, &hi),
-            &[]
+            &counts_of(&[])
         )
         .is_none());
     }

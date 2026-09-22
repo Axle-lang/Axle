@@ -102,9 +102,9 @@ use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
 };
 use axle_hir::{
-    HirBlock, HirExpr, HirExprKind, HirForPattern, HirLocal, HirProgram, HirStmt, HirStmtKind,
-    LocalId,
+    HirBlock, HirExpr, HirExprKind, HirForPattern, HirProgram, HirStmt, HirStmtKind, LocalId,
 };
+use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use alias::AliasMap;
 
@@ -113,7 +113,11 @@ pub(super) fn run(program: &mut HirProgram) {
     // fresh `AliasMap` is built for each function and each top-level
     // lambda before its block is rewritten.
     for f in &mut program.functions {
-        let buf_counts = buffer_counts(&f.locals);
+        // The matchers prove a range in range with these, so they are the
+        // counts of the bindings this body never re-binds — never the raw
+        // field, which still holds the declaring buffer's count until
+        // `hir_analyses::buf_count` clears it, long after this transform.
+        let buf_counts = trusted_buf_counts(&f.body, &f.locals);
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&f.body),
             buf_counts,
@@ -130,18 +134,6 @@ pub(super) fn run(program: &mut HirProgram) {
         };
         p.rewrite_block(&mut lambda.body);
     }
-}
-
-/// Project the `static_buf_count` sema stamped on each declaring local
-/// into a `LocalId → element-count` map — the in-range proof source the
-/// fill/copy/move matchers read (CONV-001). Only locals with a constant
-/// count (a `T[N]` / `malloc<T>(N)` binding) appear; every other buffer
-/// is absent and so never proven in range.
-fn buffer_counts(locals: &[HirLocal]) -> HashMap<LocalId, u64> {
-    locals
-        .iter()
-        .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
-        .collect()
 }
 
 struct ArrayIdioms {
@@ -274,9 +266,9 @@ mod tests {
     }
 
     /// A `LocalId → element-count` proof map covering every buffer local
-    /// these tests use (0 and 3) over the `0..8` ranges they build, as
-    /// `buffer_counts` projects from the declaring locals'
-    /// `static_buf_count`.
+    /// these tests use (0 and 3) over the `0..8` ranges they build, shaped
+    /// like the one `axle_hir_facts::place::counts::trusted_buf_counts`
+    /// builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 8u64), (3, 8)]
             .into_iter()

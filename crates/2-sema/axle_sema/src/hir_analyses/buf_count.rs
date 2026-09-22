@@ -21,9 +21,13 @@
 //! length — so every one of those turns into an unguarded access past the end,
 //! and the GEP's `inbounds` makes it UB rather than a trap.
 //!
-//! The field is repaired here, once, rather than gated at each consumer: a
-//! fifth reader would otherwise inherit the hazard by default, which is how
-//! this one reached four.
+//! The field is repaired here, once, rather than gated at each consumer, so a
+//! reader added from here on inherits the repair rather than the hazard. The
+//! line runs the other way for a pass that reads the field *earlier*: the
+//! transforms run before every analysis, so one that proves a range with this
+//! count cannot wait for the repair and must take the same scan itself —
+//! [`axle_hir_facts::place::counts::trusted_buf_counts`] is that scan, and
+//! `hir_passes::{auto_vectorize, array_idioms}` both read it.
 //!
 //! # Direction of conservatism
 //!
@@ -34,9 +38,9 @@
 //! [`axle_hir_facts::place::writes::written_locals`] scan, whose `HirLValue`
 //! match is exhaustive so a new place kind breaks this build.
 //!
-//! Entry: bodies are final (this runs before every consumer — see
-//! `hir_analyses::schedule`). Exit: a surviving `static_buf_count` names a
-//! single-assignment binding.
+//! Entry: bodies are final for the analyses (`hir_analyses::schedule`). Exit: a
+//! `static_buf_count` surviving to an **analysis** names a single-assignment
+//! binding.
 
 use axle_hir::HirProgram;
 

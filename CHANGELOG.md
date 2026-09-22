@@ -85,6 +85,17 @@ under **Breaking**.
   of the whole span against the array's length, which aborts with the usual
   out-of-bounds error before any lane touches memory.
 
+- **A re-assigned buffer no longer keeps the length of the one it replaced.**
+  `let a : i32[] = malloc<i32>(64); a = malloc<i32>(4);` left the compiler
+  believing `a` still held sixty-four elements, because the length a buffer
+  declaration records was never revised when the name was re-bound. A loop
+  over `a` the compiler collapses into one `memset` / `memcpy` — or turns
+  into SIMD lanes — read that stale length as its proof of safety and could
+  write past the four elements the buffer now holds, where the element-wise
+  loop would have trapped. The length is now read from the bindings the body
+  never re-binds, so a re-assigned buffer counts as unknown and keeps its
+  per-iteration bounds check.
+
 - **An exception raised inside an `async fn` keeps the class it was raised as.**
   A throw from the runtime parks its message in one per-thread cell and the
   class name it is reported under in another, and only the message was carried

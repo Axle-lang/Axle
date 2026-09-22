@@ -449,6 +449,8 @@ impl Vectorizer<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axle_common::SimdCapabilities;
     use axle_hir::{
         AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
@@ -534,6 +536,9 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            // The `build_vec` tests build their receivers by hand and assert
+            // lane-independent shapes, so no count is ever consulted.
+            counts: HashMap::new(),
             next_local,
             // The `build_vec` tests assert lane-independent shapes; the
             // baseline keeps them pinned to the 128-bit `f32x4` context,
@@ -554,6 +559,7 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            counts: HashMap::new(),
             next_local: 100,
             caps,
             fp_mode,

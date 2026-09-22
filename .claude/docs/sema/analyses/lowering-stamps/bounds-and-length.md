@@ -260,6 +260,24 @@ default — which is how this one reached four. Repairing the field once means t
 invariant is carried by the data: **a surviving `static_buf_count` names a
 single-assignment binding.**
 
+**The readers that run before the repair.** `hir_passes::auto_vectorize` and
+`hir_passes::array_idioms` are transforms, and every transform runs before every
+analysis, so neither can wait for this pass. They ask the same question
+themselves, through `axle_hir_facts::place::counts::trusted_buf_counts` — the
+projection of the field over the locals the same `written_locals` scan does not
+report — and consult it wherever a range is measured against a constant count.
+Their absence from the table above is the point of the rule: the repair covers
+the readers scheduled after it, and a reader scheduled before must take the
+scan. Without it, a re-bound local's stale count reads a literal span as
+covered. In `auto_vectorize` that drops the bounds precheck the vector lanes owe,
+and the lanes write past the smaller buffer where the scalar loop still trapped.
+In `array_idioms` the count is the proof that settles a fill, a copy or a
+same-array move — each of which collapses the whole loop into one `@llvm.memset`
+/ `memcpy` / `memmove` with no per-iteration guard left in it — so a count read
+as covering a span it does not cover is a memory-safety fault rather than a
+missed optimisation; every one of those rewrites also requires a pointer-like
+receiver, which is the only shape whose count the idiom ever consults.
+
 **Direction of conservatism.** Dropping a count that was in fact stable costs a
 compile-time length: the access falls back to the header load it would have used
 anyway, and the GEP to the flat `T [i]` shape. Keeping a stale one un-guards a

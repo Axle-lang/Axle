@@ -1,6 +1,6 @@
 //! Places: which one an expression names, and what writes to one.
 //!
-//! Four questions that look like syntax and are not. Each has one answer, and
+//! Five questions that look like syntax and are not. Each has one answer, and
 //! each has already been answered twice by two consumers that then disagreed.
 //!
 //! - [`alias`] — peel the wrappers that name the *same* place (a cast, a
@@ -16,6 +16,9 @@
 //!   the access whose serial dependence an unroll factor exists to overlap.
 //! - [`writes`] — which locals a body writes, by any means. The complement of
 //!   the set a binding may be treated as fixed over.
+//! - [`counts`] — that complement applied to `HirLocal::static_buf_count`: the
+//!   element counts a pass running *before* the analysis that clears the field
+//!   may still prove a range with.
 //!
 //! # Direction of conservatism
 //!
@@ -29,6 +32,7 @@
 
 pub mod addr_taken;
 pub mod alias;
+pub mod counts;
 pub mod index;
 pub mod receiver;
 pub mod root;
