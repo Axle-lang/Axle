@@ -717,6 +717,142 @@ pub fn tag(receiver: &HirExpr) -> Result<bool, String> {
     assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
 }
 
+/// A derivation handed out through a door the receiver test does not spell is
+/// still a derivation. `alias` takes no `&HirExpr` of its own — its receiver is
+/// a `HirLValue` — so a signature scan sees nothing; it is reached because the
+/// body calls the helper that does take the node. This is the shape a rule
+/// keyed on the receiver alone would report OK over, and the private helper
+/// that computes the fact carries no finding of its own: codegen cannot name
+/// it.
+#[test]
+fn test_hir_fact_reached_through_another_node_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+/// The derivation: it takes the node and answers about it.
+fn reaches_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub struct HirLValue;
+
+impl HirLValue {
+    /// The same answer, handed out through a node the receiver test does not
+    /// spell.
+    pub fn alias(&self) -> bool {
+        reaches_bytes(&HirExpr)
+    }
+}
+"#,
+        ),
+        (
+            &cg("optimization/metadata/tbaa/tree.rs"),
+            r#"
+use axle_hir::HirLValue;
+
+pub fn tag(target: &HirLValue) -> Result<bool, String> {
+    Ok(target.alias())
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
+}
+
+/// A projection over a stamped field is not collected, and the test would be
+/// wrong to collect it: it reads the stamp sema left and returns the constant
+/// the variant fixes, so there is no fact of the program's shape to re-derive —
+/// and the alternative, stamping a constant the variant already determines, is
+/// a field for nothing.
+#[test]
+fn test_hir_stamped_projection_call_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/access_bytes.rs",
+            r#"
+pub enum AccessBytes {
+    Declared,
+    Reinterpreted,
+}
+
+pub struct HirLValue;
+
+impl HirLValue {
+    pub fn access_bytes(&self) -> AccessBytes {
+        AccessBytes::Reinterpreted
+    }
+}
+"#,
+        ),
+        (
+            &cg("optimization/metadata/tbaa/tree.rs"),
+            r#"
+use axle_hir::{AccessBytes, HirLValue};
+
+pub fn tag(target: &HirLValue) -> AccessBytes {
+    target.access_bytes()
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
+/// Reachability is a property of a declaration, not of its name. A public
+/// `classify` taking a `&HirType` answers for itself, however many private
+/// helpers elsewhere in L0 share the name — and it is the `&HirType` that says
+/// so, a type being data rather than a node.
+#[test]
+fn test_hir_fact_name_collision_across_files_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/local_collect.rs",
+            r#"
+pub struct HirExpr;
+
+pub struct LocalCollector;
+
+impl LocalCollector {
+    fn classify(&self, expr: &HirExpr) -> u32 {
+        let _ = expr;
+        0
+    }
+}
+"#,
+        ),
+        (
+            "crates/0-base/axle_hir/src/element_cleanup.rs",
+            r#"
+pub struct HirType;
+
+pub struct ElementCleanup;
+
+impl ElementCleanup {
+    pub fn classify(ty: &HirType) -> u32 {
+        let _ = ty;
+        0
+    }
+}
+"#,
+        ),
+        (
+            &cg("stmt/drop_enum.rs"),
+            r#"
+use axle_hir::{ElementCleanup, HirType};
+
+pub fn cleanup(ty: &HirType) -> Result<u32, String> {
+    Ok(ElementCleanup::classify(ty))
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
 /// A helper taking `&HirType` is not collected: a type is data codegen must
 /// read to choose its LLVM types. That is the line CONV-001 draws, and it is
 /// drawn on the parameter.
@@ -777,6 +913,111 @@ pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
         ),
     ]);
     assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
+/// An argument is a call, not an escape. `is_some_and(leaves_via_jump)` hands
+/// the helper to a combinator that invokes it in the same expression; reading
+/// that as the derivation leaving the graph refuses idiomatic Rust over a
+/// derivation that never left — `arm_leaves_join` in `query/control_flow.rs` is
+/// exactly this shape.
+#[test]
+fn test_hir_fact_passed_to_a_combinator_is_accepted() {
+    let t = tree_at(&[(
+        "crates/0-base/axle_hir/src/query/control_flow.rs",
+        r#"
+pub struct HirExpr;
+pub struct HirStmt {
+    pub expr: HirExpr,
+}
+pub struct HirBlock {
+    pub stmts: Vec<HirStmt>,
+}
+
+fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+fn leaves_via_jump(stmt: &HirStmt) -> bool {
+    walks_bytes(&stmt.expr)
+}
+
+pub fn arm_leaves_join(block: &HirBlock) -> bool {
+    block.stmts.last().is_some_and(leaves_via_jump)
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::HirFactCallInCodegen);
+    assert!(
+        f.is_empty(),
+        "the combinator invokes the helper in the same expression: {f:?}"
+    );
+}
+
+/// A helper **bound** rather than called leaves the call graph, and codegen can
+/// then reach the derivation through the binding — a value the call-site test
+/// has no name for. A gate that cannot decide refuses, here, at the line that
+/// holds it.
+#[test]
+fn test_hir_fact_bound_to_a_local_is_rejected() {
+    let t = tree_at(&[(
+        "crates/0-base/axle_hir/src/facts.rs",
+        r#"
+pub struct HirExpr;
+
+pub fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub fn tag(expr: &HirExpr) -> bool {
+    let f = walks_bytes;
+    f(expr)
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::HirFactCallInCodegen);
+    assert_eq!(f.len(), 1, "the binding must be reported: {f:?}");
+    assert!(f[0].0.ends_with("facts.rs"));
+}
+
+/// A macro body is raw tokens rather than a call expression, so a derivation
+/// reached only from inside one is invisible to a walk over call expressions —
+/// and the caller that holds it is then never joined, which loses the reach
+/// rather than the finding.
+#[test]
+fn test_hir_fact_called_only_in_a_macro_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+pub struct HirBlock;
+
+pub fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub fn terminates(block: &HirBlock) -> bool {
+    debug_assert!(walks_bytes(&HirExpr));
+    let _ = block;
+    true
+}
+"#,
+        ),
+        (
+            &cg("stmt/terminates.rs"),
+            r#"
+use axle_hir::{facts::terminates, HirBlock};
+
+pub fn arm_done(block: &HirBlock) -> Result<bool, String> {
+    Ok(terminates(block))
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
 }
 
 // ── CONV-024 / CONV-025 / CONV-012 / CONV-005 / CONV-006 — the SSOT lot ────

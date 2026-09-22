@@ -311,6 +311,11 @@ impl AliasTag {
     }
 
     /// The tag a write through `target` may carry.
+    ///
+    /// The verdict comes from [`HirLValue::access_bytes`]: a projection reads
+    /// the stamp sema left on it, a deref target states nothing and a named
+    /// slot holds its declared type — the last two being answers the variant
+    /// fixes, which is why the analysis stamps neither.
     pub(in crate::hir_codegen) fn of_place(target: &HirLValue) -> AliasTag {
         AliasTag::of(target.access_bytes())
     }

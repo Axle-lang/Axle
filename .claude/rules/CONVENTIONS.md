@@ -60,10 +60,25 @@ deriving a fact from HIR shape when codegen calls it —
 `PointerNullability::of_operand` was exactly that, deciding at emission whether
 a refcount decrement keeps its null guard. The forbidden names are **derived**
 from `axle_hir`'s own signatures rather than carried as a list, since a list
-would not know about the next such helper — and an `&self` method on
-`HirExpr` is one of them, its receiver being the `&HirExpr` parameter. A `&HirType` parameter is not
-collected: a type is data codegen must read to choose its LLVM types, and that
-is the line CONV-001 draws).
+would not know about the next such helper — an `&self` method on `HirExpr` is
+one of them, its receiver being the `&HirExpr` parameter — and membership
+spreads along the calls a helper's body makes, so a derivation handed out
+through a door the signature test does not spell (`HirLValue::alias`, a method
+on a node the receiver test does not name) is caught at that door. Only a `pub`
+reached name is reportable, the private helper carrying membership and never a
+finding. Read over `axle_hir`, the one crate of the back end that can name
+`HirExpr`: there is nowhere else for a helper to live. A body that **binds** a
+reached helper rather than calling it — a local, a return, a field — takes the
+derivation out of the call graph, and is reported where it is bound, a gate that
+cannot decide refusing rather than passing in silence. An **argument** is not
+that shape and refusing it would be crying wolf: the callee is named, so the
+closure follows it by that name, and a foreign combinator (`is_some_and`, `map`)
+invokes its argument in the same expression. A macro body, raw tokens rather
+than a call expression, is read as calls for the same reason. Two things are
+deliberately not collected: a `&HirType` parameter, a
+type being data codegen must read to choose its LLVM types, and a projection
+over a stamped field (`HirLValue::access_bytes`), which reads what a pass wrote
+instead of re-deriving it — both are the line CONV-001 draws).
 
 ### CONV-002 — `match &expr.kind` / `match &stmt.kind` is banned outside declared dispatchers
 **Rule**: matching on `HirExprKind` / `HirStmtKind` is allowed only in
