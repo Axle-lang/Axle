@@ -12,25 +12,7 @@ under **Breaking**.
 
 ## [Unreleased]
 
-### Fixed
-
-- **A directory is no longer opened as if it were a file.** On Unix the open
-  itself succeeded — `fopen(path, "rb")` opens a directory and leaves the
-  `EISDIR` for the first `read` — so the "path is a directory" diagnostic the
-  stream classes document never fired there. A directory is now refused at the
-  open, for the read mode; the write modes were already refused. What a caller
-  sees change:
-  - `new FileInputStream(dir)` raises `FileNotFoundException` naming the
-    directory.
-  - `Path::readText()` on a directory raises, instead of reading from a stream
-    that was never a file.
-  - `Path::size()` on a directory raises `IOException` instead of answering
-    `0`.
-  - `File::exists()` answers `false` for a directory, which is what its own
-    contract already said. `Path::exists()` and `Path::isDirectory()` are
-    unchanged, and `File::length()` still answers `0`.
-
-## [0.13.3] - 2026-09-21
+## [0.13.3] - 2026-09-22
 
 ### Added
 
@@ -92,6 +74,22 @@ under **Breaking**.
   summing loops already did.
 
 ### Fixed
+
+- **A directory is no longer opened as if it were a file.** On Unix the open
+  itself succeeded — `fopen(path, "rb")` opens a directory and leaves the
+  `EISDIR` for the first `read` — so the "path is a directory" diagnostic the
+  stream classes document never fired there. A directory is now refused at the
+  open, for the read mode; the write modes were already refused. What a caller
+  sees change:
+  - `new FileInputStream(dir)` raises `FileNotFoundException` naming the
+    directory.
+  - `Path::readText()` on a directory raises, instead of reading from a stream
+    that was never a file.
+  - `Path::size()` on a directory raises `IOException` instead of answering
+    `0`.
+  - `File::exists()` and `File::length()` are unchanged: both ask the path
+    rather than opening a stream, so a directory still answers `true` and `0`.
+    `Path::exists()` and `Path::isDirectory()` are unchanged too.
 
 - **A vectorised loop no longer reads or writes past an array whose length it
   does not know.** A loop the compiler turns into SIMD lanes — a sum such as
