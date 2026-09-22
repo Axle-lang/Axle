@@ -258,10 +258,10 @@ class FileInputStream : InputStream {
          * @param path  filesystem path to open
          * @throws FileNotFoundException if the path names no readable file.
          *         A **directory** is reported by that same exception with its
-         *         own message: the open fails the same way, and "file not
-         *         found" about a path that is right there sends the caller
-         *         looking for the wrong thing. The kind is asked only on the
-         *         failure path, so a successful open costs nothing.
+         *         own message: the open fails for either, and "file not found"
+         *         about a path that is right there sends the caller looking
+         *         for the wrong thing. The kind is asked only when the open
+         *         failed.
          */
         let stream : ptr = fileOpen(path, OPEN_READ);
         self.handle = streamHandle(stream);

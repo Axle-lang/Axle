@@ -3,46 +3,24 @@
 //!
 //! Failures are read off each call's own return value, never off an errno
 //! slot whose spelling is per-platform. What that costs is stated at
-//! [`read_dir`], the one place it bites.
+//! [`read_dir_in`], the one place it bites.
 //!
-//! [`process_path`] holds the two paths that describe the process rather than
-//! a file; everything else is here.
+//! [`open`] opens a file and [`process_path`] holds the two paths that
+//! describe the process rather than a file; the rest of the seam — what exists
+//! at a path, the entry mutations, the pinned descent — is here.
 
 use std::mem::MaybeUninit;
-use std::os::raw::{c_char, c_void};
+use std::os::raw::c_char;
 use std::ptr;
 
 use crate::fs_shims::path::CPath;
-use crate::fs_shims::{Kind, OpenMode};
+use crate::fs_shims::Kind;
 
+mod open;
 mod process_path;
 
+pub(super) use open::open_file;
 pub(super) use process_path::{current_dir, current_exe, set_current_dir};
-
-/// Open `path` in `mode`, or null when the platform refused it.
-///
-/// Plain `fopen`: a unix path is bytes and the C library takes them as they
-/// are, so there is nothing to widen. The seam exists for the Windows half,
-/// where the narrow entry point renders its argument through a code page —
-/// and both halves answer through one door so the Axle side reads one
-/// contract.
-pub(super) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_void {
-    let spelling: &[u8] = match mode {
-        OpenMode::Read => b"rb\0",
-        OpenMode::Write => b"wb\0",
-        OpenMode::Append => b"ab\0",
-    };
-    // SAFETY: both arguments are NUL-terminated and live across the call —
-    // `as_c_bytes` includes the terminator, and the mode is a literal in this
-    // module. A null return is the documented failure and is passed on.
-    unsafe {
-        libc::fopen(
-            path.as_c_bytes().as_ptr() as *const c_char,
-            spelling.as_ptr() as *const c_char,
-        )
-    }
-    .cast()
-}
 
 /// Mode bits for a created directory, before the process umask narrows them.
 /// `mkdir(1)`'s own value, so the environment decides rather than this
@@ -89,8 +67,8 @@ fn stat_at(path: &CPath, links: Links) -> Option<libc::stat> {
     Some(unsafe { raw.assume_init() })
 }
 
-/// The file-type bits of a `stat`, as this module's four states.
-fn kind_of(raw: &libc::stat) -> Kind {
+/// The file-type bits of a `stat`, as [`Kind`]'s four states.
+pub(in crate::fs_shims::sys) fn kind_of(raw: &libc::stat) -> Kind {
     match raw.st_mode & libc::S_IFMT {
         libc::S_IFREG => Kind::File,
         libc::S_IFDIR => Kind::Directory,
@@ -290,7 +268,7 @@ pub(super) fn read_dir_in(dir: &DirHandle, visit: &mut dyn FnMut(&[u8]) -> bool)
         if entry.is_null() {
             break;
         }
-        // SAFETY: as in the byte-copy below `read_dir`'s own loop — POSIX
+        // SAFETY: as in the byte-copy below `read_dir_in`'s own loop — POSIX
         // guarantees `d_name` is NUL-terminated within the record.
         let raw = unsafe { ptr::addr_of!((*entry).d_name) } as *const u8;
         // SAFETY: `raw` is the live record's `d_name`, NUL-terminated within

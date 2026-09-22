@@ -12,6 +12,24 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A directory is no longer opened as if it were a file.** On Unix the open
+  itself succeeded — `fopen(path, "rb")` opens a directory and leaves the
+  `EISDIR` for the first `read` — so the "path is a directory" diagnostic the
+  stream classes document never fired there. A directory is now refused at the
+  open, for the read mode; the write modes were already refused. What a caller
+  sees change:
+  - `new FileInputStream(dir)` raises `FileNotFoundException` naming the
+    directory.
+  - `Path::readText()` on a directory raises, instead of reading from a stream
+    that was never a file.
+  - `Path::size()` on a directory raises `IOException` instead of answering
+    `0`.
+  - `File::exists()` answers `false` for a directory, which is what its own
+    contract already said. `Path::exists()` and `Path::isDirectory()` are
+    unchanged, and `File::length()` still answers `0`.
+
 ## [0.13.3] - 2026-09-21
 
 ### Added

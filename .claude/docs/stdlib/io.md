@@ -14,8 +14,9 @@ accepts any concrete stream).
 bytes through the process ANSI code page on Windows: a name carrying anything
 outside that page addresses the wrong file, or none. The seam widens the name
 to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
-directory operations already went through — so a name `Path::exists` answers
-`true` for is a name `File` and the streams can open.
+directory operations already went through — so a name `Path` can reach is a
+name `File` and the streams can address. A name is all that carries; what is
+*at* it is a second question, answered below.
 
 The mode does not cross the seam as text either. `axle_rt_file_open` takes an
 `OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` code and the spelling lives in the
@@ -25,10 +26,13 @@ directly; nothing in `std/io` or `std/io/path` does.
 
 Two consequences worth stating. A path longer than `MAX_PATH` opens, because
 the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a
-**directory** given to `FileInputStream` raises
-`FileNotFoundException` with a message naming the directory rather than
-"file not found": the open fails the same way `fopen` fails, and the kind is
-asked only on the failure path, so a successful open costs nothing.
+**directory** given to `FileInputStream` raises `FileNotFoundException` with a
+message naming the directory rather than "file not found": the seam answers
+null for a directory in the read mode, and the stream class asks the path's
+kind on that failure to tell the two apart. `fopen` alone would not refuse it
+— it opens a directory and leaves the `EISDIR` for the first `read` — so the
+refusal is the seam's own, made by asking the kind of the descriptor it just
+opened.
 
 ## `trait InputStream : Closeable`
 
