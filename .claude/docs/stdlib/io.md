@@ -29,10 +29,10 @@ the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a
 **directory** given to `FileInputStream` raises `FileNotFoundException` with a
 message naming the directory rather than "file not found": the seam answers
 null for a directory in the read mode, and the stream class asks the path's
-kind on that failure to tell the two apart. `fopen` alone would not refuse it
-— it opens a directory and leaves the `EISDIR` for the first `read` — so the
-refusal is the seam's own, made by asking the kind of the descriptor it just
-opened.
+kind on that failure to tell the two apart. The C library does not promise to
+refuse it — a `fopen` that opens a directory leaves the `EISDIR` for the first
+`read` — so the refusal is the seam's own, made by asking the kind of the
+object it just opened, on both platforms.
 
 ## `trait InputStream : Closeable`
 
@@ -61,7 +61,10 @@ polymorphic `stream.close()` dispatches against `InputStream`'s own row.
 
 A path wrapper that owns no open handle; it hands back open streams the
 caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
-`openAppend`.
+`openAppend`. `exists` asks the path's kind, so a **directory** counts — the
+same answer `Path::exists` gives to that path — while `length` answers 0,
+a directory being no file. Whether the thing at the path can be *read* is
+`openRead`'s question, not `exists`'.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -80,7 +83,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path)` | `(string)` — throws if libc returns NULL | `FileNotFoundException` |
+| `constructor(path)` | `(string)` — opens through `axle_rt_file_open`; a null answer throws | `FileNotFoundException` |
 | `static fromFile(file)` | `(File) : FileInputStream` | `FileNotFoundException` |
 | `read` / `readBytes` / `skip` / `available` / `close` | (the `InputStream` contract) | `IOException` |
 
@@ -90,7 +93,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path, mode)` | `(string, FileOpenMode)` — `APPEND` → `"ab"`, else `"wb"` | `IOException` |
+| `constructor(path, mode)` | `(string, FileOpenMode)` — the variant selects the open code | `IOException` |
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
@@ -180,10 +183,11 @@ These await front-end / runtime work and are intentionally absent:
 ## `std/io/path` — `class Path`
 
 Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops
-accept `/` and `\` (plus `X:` drive roots) and emit `/`; file I/O rides
-`std/ffi/libc/fs`, stat / mkdir / recursive delete / cwd / exe ride the
-`axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories desugar
-via the zero-arg ctor.
+accept `/` and `\` (plus `X:` drive roots) and emit `/`; opening rides
+`std/ffi/runtime`'s `fileOpen`, the reads and writes on the stream it hands
+back ride `std/ffi/libc/fs`, and stat / mkdir / recursive delete / cwd / exe
+ride the `axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories
+desugar via the zero-arg ctor.
 
 | Method | Signature | Throws |
 |---|---|---|

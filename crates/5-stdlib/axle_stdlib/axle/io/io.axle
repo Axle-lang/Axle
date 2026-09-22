@@ -20,7 +20,7 @@
  */
 
 use std::ffi::libc::fs; // fs::fread / fs::fseek / fs::fclose / ... + fs::SEEK_* / fs::EOF
-use std::ffi::runtime::{fileOpen, pathKind, OPEN_APPEND, OPEN_READ, OPEN_WRITE, PATH_IS_DIRECTORY};
+use std::ffi::runtime::{fileOpen, pathKind, OPEN_APPEND, OPEN_READ, OPEN_WRITE, PATH_IS_ABSENT, PATH_IS_DIRECTORY};
 use std::ffi::libc::cstr::strByteLen;
 use std::text::{bytesToString, bufferAddr, spanFits, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
@@ -171,17 +171,22 @@ class File : Closeable {
         self.path = path;
     }
 
-    /** Whether the file can be opened for reading. */
+    /**
+     * Whether anything at all (file or directory) exists at this path — the
+     * answer `Path::exists` gives to the same path.
+     *
+     * Asked of the path's kind rather than by opening it: whether the path
+     * names something is a question about the path, and a directory answers
+     * it yes. Whether that something can be *read* is a later question, asked
+     * by `openRead`.
+     */
     pub fn exists(self) : bool {
-        let stream : ptr = fileOpen(self.path, OPEN_READ);
-        if (streamHandle(stream) == 0) { return false; }
-        fs::fclose(stream);
-        return true;
+        return pathKind(self.path) != PATH_IS_ABSENT;
     }
 
     /**
      * Size of the file in bytes; 0 if it cannot be opened or is
-     * non-seekable.
+     * non-seekable. A directory is not a file and answers 0.
      */
     pub fn length(self) : i64 {
         let stream : ptr = fileOpen(self.path, OPEN_READ);

@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A directory is something, and `File.exists` answers about existence: it
+// must agree with `Path.exists` on the same path rather than report a
+// directory as absent because no read stream opens on it.
+use std::io::path::Path;
+use std::io::File;
+
+const DIR : string = "axle_sample_dir_exists";
+const ABSENT : string = "axle_sample_dir_exists-absent";
+
+fn check() : i32 ! IOException {
+    let dir : Path = Path::from(DIR);
+    dir.mkdir();
+
+    let f : File = new File(DIR);
+    let seen : bool = f.exists();
+    let size : i64 = f.length();
+    f.close();
+    if (!seen) { return 1; }
+    if (!Path::from(DIR).exists()) { return 2; }
+    if (size != 0) { return 3; }
+
+    let gone : File = new File(ABSENT);
+    let absent : bool = gone.exists();
+    gone.close();
+    if (absent) { return 4; }
+
+    dir.delete();
+    return 0;
+}
+
+fn main() : i32 {
+    let code : i32 = 5;
+    try {
+        code = check();
+    } catch e : IOException {
+        code = 5;
+    }
+    return code;
+}
