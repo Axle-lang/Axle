@@ -1,11 +1,27 @@
-//! LLVM value and basic-block label constants.
+//! Every name codegen hands to LLVM that is not a runtime ABI symbol.
 //!
-//! All string literals that appear as `name` arguments to kernel builder
-//! calls are centralised here.  This avoids ad-hoc spellings scattered
-//! across 10+ files and makes batch renames a single-line edit.
+//! Three kinds live here, and the difference matters to a reader chasing one:
 //!
-//! Convention: constants are named `LL_<CONTEXT>` (no dots in Rust idents —
-//! the dots are preserved inside the string value for readability in `.ll`).
+//! * **Value and basic-block labels** — the `name` argument of a kernel
+//!   builder call. Cosmetic to the linker, load-bearing to a reader of an
+//!   `--emit=llvm` dump and to the IR-shape guards that assert on it, which
+//!   is why two guards must never share a spelling (LLVM renames the second).
+//! * **`llvm.*` intrinsic symbols** — resolved by LLVM itself, so a
+//!   misspelling is an undefined symbol rather than an ugly dump. The
+//!   width-parametric ones are *stems*: the call site's width is joined on by
+//!   `axle_codegen_kernel::intrinsics::int_intrinsic_symbol`.
+//! * **ELF section names** — read by the linker's `--gc-sections`.
+//!
+//! Runtime ABI symbols (`__axle_*`, `axle_*`) are **not** here: they are
+//! `axle_common::abi`'s, because the runtime and the compiler must agree on
+//! them (CONV-005). This file is the compiler's own vocabulary, which nothing
+//! outside the back end reads.
+//!
+//! Sections below follow the language taxonomy `hir_codegen/`'s folders use
+//! (allocation, control flow, aggregates, loops, exceptions, concurrency, …),
+//! so a subsystem's labels are found by the construct they lower, not by
+//! scanning. Constants are named `LL_<CONTEXT>` — no dots in a Rust ident, so
+//! the dots survive only inside the string, where a `.ll` dump reads them.
 
 use axle_common::abi::llvm_md;
 
@@ -60,6 +76,12 @@ pub const LL_ARENA_BASE_LOAD: &str = "arena.base";
 pub const LL_ARENA_BASE_NONNULL: &str = "arena.base.nonnull";
 pub const LL_ARENA_FAST_PTR: &str = "arena.fast.ptr";
 pub const LL_ARENA_SLOW_PTR: &str = "arena.slow.ptr";
+// The slow path's refusal check (`alloc::arena_alloc::ARENA_REFUSAL`): the
+// null compare, the aborting block, the continuation, the abort call.
+pub const LL_ARENA_SLOW_NULL: &str = "arena.slow.null";
+pub const LL_ARENA_SLOW_NULL_PANIC: &str = "arena.slow.null.panic";
+pub const LL_ARENA_SLOW_NULL_OK: &str = "arena.slow.null.ok";
+pub const LL_ARENA_SLOW_NULL_ABORT: &str = "arena.slow.null.abort";
 pub const LL_ARENA_PHI: &str = "arena.alloc";
 pub const LL_MALLOC_ARR: &str = "malloc.arr";
 /// Empty label for void-returning runtime hint calls (THP advice,
@@ -198,7 +220,11 @@ pub const LL_TUPLE_ALLOCA: &str = "tuple";
 pub const LL_ARRAY_ALLOCA: &str = "arr";
 
 // ── Synchronized ─────────────────────────────────────────────────────────────
+/// The lock operand, spilled to a slot when it is not already addressable.
 pub const LL_SYNC_LOCK: &str = "sync.lock";
+/// The `axle_mutex_{lock,unlock}` call — on the body's entry edge and on
+/// every exit edge the cleanup dispatcher walks, so one name covers both.
+pub const LL_SYNC_CALL: &str = "sync.call";
 
 // ── Field / receiver ─────────────────────────────────────────────────────────
 pub const LL_RECV_TMP: &str = "recv.tmp";
@@ -465,7 +491,7 @@ pub const LL_REFCOUNT_END_BB: &str = "rc.end";
 pub const LL_REFCOUNT_DTOR_CALL: &str = "rc.dtor.call";
 pub const LL_REFCOUNT_FREE_CALL: &str = "rc.shared.free";
 
-// ── inlined strong-count atomicrmw (alloc/refcount.rs) ───────────────────────
+// ── inlined strong-count atomicrmw (alloc/refcount/) ───────────────────────
 // The `strong` field sits at offset 0 of the shared header, so the header
 // pointer (`user_ptr - SHARED_HEADER_SIZE`) IS the i32 strong-field pointer.
 pub const LL_REFCOUNT_STRONG_GEP: &str = "rc.strong.gep";
@@ -636,6 +662,9 @@ pub const LL_HANDLE_PTR_AS_INT: &str = "handle.ptr.as.int";
 pub const LL_HASH_SEED_LO: &str = "axle_hash_seed_lo";
 pub const LL_HASH_SEED_HI: &str = "axle_hash_seed_hi";
 
+/// The abort `sortKey` emits for an operand type with no radix key.
+pub const LL_SORT_KEY_NON_RADIX_ABORT: &str = "sortkey.nonradix.abort";
+
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Indexed label format strings centralised here so the spelling
 // convention ("match.arm0", "match.guard1", …) is enforced in one place.
@@ -686,11 +715,22 @@ pub fn ll_string_global(id: u32) -> String {
     format!(".str.{}", id)
 }
 
-/// Internal global holding the byte-offsets of a coroutine frame's
-/// owned-string fields (the runtime frees them on frame teardown).
-/// One per frame type, keyed by the resume function id.
-pub fn ll_frame_owned_str_offsets(resume_fid: u32) -> String {
-    format!("axle.frame.owned_str_offsets.{}", resume_fid)
+/// Internal read-only global holding one all-constant array literal's
+/// contents — the source a `T[]`-targeted `[a, b, c]` is filled from, numbered
+/// by its site's ordinal in the module.
+///
+/// Numbered rather than derived from the contents: the global is defined
+/// `private unnamed_addr constant`, so two runs of equal bytes are folded by
+/// the linker regardless of the symbol they were emitted under.
+pub fn ll_const_array_global(id: u32) -> String {
+    format!(".arr.const.{}", id)
+}
+
+/// Internal global holding a coroutine frame's teardown descriptor — one
+/// `{offset, kind, dtor}` entry per owned field, which the runtime releases on
+/// every frame teardown. One per frame type, keyed by the resume function id.
+pub fn ll_frame_drops(resume_fid: u32) -> String {
+    format!("axle.frame.drops.{}", resume_fid)
 }
 
 /// LLVM struct name for a user-defined type: `T.{name}`. Sema
@@ -987,9 +1027,17 @@ pub const LL_VEC_REDUCE_IN: &str = "vec.reduce.in";
 pub const LL_VEC_REDUCE_OUT: &str = "vec.reduce.out";
 pub const LL_VEC_REDUCE_FMAX: &str = "vec.reduce.fmax";
 pub const LL_VEC_REDUCE_FMIN: &str = "vec.reduce.fmin";
+/// Integer horizontal min/max reduction results, for the reason
+/// `LL_VEC_REDUCE_IADD` exists: an `i32x4.max()` lowers to
+/// `llvm.vector.reduce.smax` (or `umax`), and naming its result
+/// `%vec.reduce.fmax` tells a dump reader the lane is a float.
+pub const LL_VEC_REDUCE_IMAX: &str = "vec.reduce.imax";
+pub const LL_VEC_REDUCE_IMIN: &str = "vec.reduce.imin";
 pub const LL_VEC_SELECT: &str = "vec.select";
 pub const LL_VEC_SHUFFLE: &str = "vec.shuffle";
 pub const LL_VEC_EQ: &str = "vec.eq";
+pub const LL_VEC_LT: &str = "vec.lt";
+pub const LL_VEC_GT: &str = "vec.gt";
 pub const LL_VEC_MOVEMASK: &str = "vec.movemask";
 pub const LL_VEC_EQ_MOVEMASK: &str = "vec.eq.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
@@ -1002,9 +1050,6 @@ pub const LL_VEC_INSERT: &str = "vec.insert";
 /// (which is a HIR builtin key, not an LLVM label).
 pub const LL_PRINT_CALL: &str = "print";
 pub const LL_CSTR: &str = "cstr";
-
-// ── Synchronized ─────────────────────────────────────────────────────────────
-pub const LL_SYNC_CALL: &str = "sync.call";
 
 // ── FFI string ownership cleanup ─────────────────────────────────────────────
 pub const LL_FFI_STR_PTR: &str = "ffi_str.ptr";
@@ -1274,11 +1319,22 @@ mod tests {
     }
 
     #[test]
-    fn test_ll_frame_owned_str_offsets_formats_id() {
-        assert_eq!(
-            ll_frame_owned_str_offsets(3),
-            "axle.frame.owned_str_offsets.3"
-        );
+    fn test_ll_const_array_global_formats_id() {
+        assert_eq!(ll_const_array_global(3), ".arr.const.3");
+    }
+
+    /// The two module-scope constant-holding global families are numbered by
+    /// counters of their own, so a string and an array literal emitted at the
+    /// same ordinal must still name two distinct symbols — the prefixes are
+    /// what keep them apart.
+    #[test]
+    fn test_ll_string_global_and_ll_const_array_global_do_not_collide() {
+        assert_ne!(ll_string_global(3), ll_const_array_global(3));
+    }
+
+    #[test]
+    fn test_ll_frame_drops_formats_id() {
+        assert_eq!(ll_frame_drops(3), "axle.frame.drops.3");
     }
 
     #[test]

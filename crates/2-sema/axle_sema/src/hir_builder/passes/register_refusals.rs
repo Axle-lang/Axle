@@ -95,7 +95,7 @@ pub(super) fn stdlib_path_holds(
 /// than silently shadowed at each call. The stdlib itself is allowed: the
 /// prelude lives inside it.
 pub(crate) fn reject_reserved_fn_name(ctx: &mut LowerCtx, name: &str, span: Span) {
-    if ctx.is_stdlib_module {
+    if ctx.opts.is_stdlib_module {
         return;
     }
     // One declaration, one diagnostic. A name in both sets is refused for the

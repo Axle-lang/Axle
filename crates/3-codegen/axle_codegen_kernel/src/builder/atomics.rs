@@ -106,11 +106,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         ordering: Ordering,
         name: &str,
     ) -> IrResult<Int<'ctx>> {
-        let old =
-            self.builder
-                .build_atomicrmw(op.llvm(), ptr.llvm(), value.llvm(), ordering.llvm())?;
-        old.set_name(name);
-        Ok(Int::wrap(old))
+        let old: Int<'ctx> =
+            self.emit(|b| b.build_atomicrmw(op.llvm(), ptr.llvm(), value.llvm(), ordering.llvm()))?;
+        old.llvm().set_name(name);
+        Ok(old)
     }
 
     /// Emit a `fence` with the given ordering and synchronisation scope.

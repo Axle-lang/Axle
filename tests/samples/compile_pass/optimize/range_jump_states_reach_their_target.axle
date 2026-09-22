@@ -1,0 +1,121 @@
+// EXPECTED_EXIT: 0
+// A local's value survives every way control leaves a statement without
+// falling through, and the range analysis must see it where it lands:
+// `continue` at the loop's next step (a C-style `for` runs its update first,
+// a `do-while` its guard), `break` after the loop, `throw` in the handler,
+// and a jump out of a `try` only after its `finally` has run. Each function
+// hands the carried value to `countUp`, whose argument gets `assume`d bounds
+// from the proven interval: a state left on the fall-through path proves a
+// bound the program leaves, and from `-O2` on the loop in `countUp` folds to
+// that bound. Exit 1..6 names the path that lost its state.
+
+exception Stop : ParseException {
+    constructor(message : string) {
+        super(message);
+    }
+}
+
+fn countUp(n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        s = s + 1;
+    }
+    return s;
+}
+
+fn continueInForOf() : i32 {
+    let bits : i32 = 0;
+    let total : i32 = 0;
+    for (k of 0..10) {
+        if (k < 3) {
+            bits = bits + 1;
+            continue;
+        }
+        total = total + countUp(bits);
+        bits = 0;
+    }
+    return total;
+}
+
+fn continueInCStyleFor() : i32 {
+    let bits : i32 = 0;
+    let total : i32 = 0;
+    for (let k : i32 = 0; k < 6; k = k + countUp(bits)) {
+        if (k == 0) {
+            bits = 2;
+            continue;
+        }
+        bits = 1;
+        total = total + 1;
+    }
+    return total;
+}
+
+fn continueInDoWhile() : i32 {
+    let bits : i32 = 0;
+    let rounds : i32 = 0;
+    do {
+        rounds = rounds + 1;
+        if (rounds == 1) {
+            bits = 5;
+            continue;
+        }
+        bits = 0;
+    } while (countUp(bits) > 0);
+    return rounds;
+}
+
+fn breakOutOfLoop() : i32 {
+    let bits : i32 = 0;
+    for (k of 0..10) {
+        bits = 4;
+        if (k == 2) {
+            break;
+        }
+        bits = 0;
+    }
+    return countUp(bits);
+}
+
+fn throwIntoCatch() : i32 {
+    let bits : i32 = 0;
+    let total : i32 = 0;
+    try {
+        bits = 5;
+        if (argc() > 0) {
+            throw Stop("stop");
+        }
+        bits = 0;
+    } catch e : ParseException {
+        total = countUp(bits);
+    }
+    return total;
+}
+
+fn continueThroughFinally() : i32 {
+    let bits : i32 = 0;
+    let total : i32 = 0;
+    for (k of 0..4) {
+        total = total + countUp(bits);
+        bits = 0;
+        try {
+            if (k < 3) {
+                continue;
+            }
+        } finally {
+            bits = 9;
+        }
+        bits = 0;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    if (continueInForOf() != 3) { return 1; }
+    if (continueInCStyleFor() != 4) { return 2; }
+    if (continueInDoWhile() != 2) { return 3; }
+    if (breakOutOfLoop() != 4) { return 4; }
+    if (throwIntoCatch() != 5) { return 5; }
+    if (continueThroughFinally() != 27) { return 6; }
+    return 0;
+}

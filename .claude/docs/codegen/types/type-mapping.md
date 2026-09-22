@@ -154,7 +154,7 @@ that answers true for the wrong class.
 
 A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
 one carries it trailing, and a class sema proved monomorphic
-(`tagless_classes`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
+(`ClassFacts::rtti` is `Tagless`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
 placement, its **width** and its value, so the allocation that stamps it and
 every reader (`x is T`, trait dispatch) cannot drift.
 

@@ -81,6 +81,12 @@ pub(crate) const FLAG_PROFILE_HOOKS: &str = "--profile-hooks";
 /// Where an instrumented run writes its call tree.
 pub(crate) const ENV_PROFILE_OUT: &str = "AXLE_PROFILE_OUT";
 
+/// What the report names as the backend, when the hooks are the profiler.
+pub(crate) const INSTRUMENTED_BACKEND: &str = "compiler instrumentation";
+
+/// Extension of the function table the build writes beside its artefact.
+pub(crate) const PROFILE_MAP_EXTENSION: &str = "axlemap";
+
 pub(crate) const PROFILED_BIN_NAME: &str = "profiled_bin";
 pub(crate) const PROFILED_BIN_NAME_WIN: &str = "profiled_bin.exe";
 pub(crate) const BENCH_BIN_SUFFIX_UNIX: &str = "_bench";

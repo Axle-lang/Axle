@@ -16,6 +16,8 @@ use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
+use axle_common::lang::exception_name;
+
 use crate::hash::FxBuildHasher;
 use crate::sync::RwLock;
 
@@ -30,7 +32,7 @@ type ClassMap = HashMap<String, u32, FxBuildHasher>;
 /// Built at compile time rather than behind a `OnceLock`, which would name
 /// `std::sys::sync::once::futex::Once::call` — an undefined symbol in the
 /// object holding this crate's `extern "C"` entry points, followed by the
-/// linker into `std` in every program (`.claude/roadmap/perf.md` §6.9). An
+/// linker into `std` in every program. An
 /// empty `HashMap` allocates nothing until its first insertion, so the static
 /// costs a lock word and an empty table.
 static EXCEPTION_REGISTRY: RwLock<ClassMap> =
@@ -57,13 +59,22 @@ pub unsafe extern "C" fn axle_register_exception_class(name_ptr: *const c_char, 
 }
 
 /// Look up the class id for a (possibly module-qualified) class name.
-/// The stdlib uses fully-qualified names like `"std/lang::IOException"`
-/// but codegen registers each class under its short name
-/// (`"IOException"`), so strip everything up to and including the last
-/// `::` before the lookup. Returns `None` on a registry miss.
+/// The stdlib uses fully-qualified names like `"std/lang::IOException"` but
+/// codegen registers each class under its short name (`"IOException"`), so the
+/// lookup goes through [`exception_name::short`] — the one statement of that
+/// rule, shared with the compiler side. Returns `None` on a registry miss.
 pub(crate) fn id_for_name(name: &str) -> Option<u32> {
-    let short = name.rsplit_once("::").map_or(name, |(_, s)| s);
-    EXCEPTION_REGISTRY.read().get(short).copied()
+    EXCEPTION_REGISTRY
+        .read()
+        .get(exception_name::short(name))
+        .copied()
+}
+
+/// Whether any class was registered at all. Empty means codegen emitted no
+/// prologue — a program with no `try` / `catch` / `throw` — so a name that
+/// misses is that program rather than a registration gap.
+pub(crate) fn is_empty() -> bool {
+    EXCEPTION_REGISTRY.read().is_empty()
 }
 
 /// Reverse-lookup the registered class name for `id` — used by the

@@ -22,7 +22,7 @@ use crate::sync::Mutex;
 /// `OnceLock` is the wrong one — it names
 /// `std::sys::sync::once::futex::Once::call`, an undefined symbol in the object
 /// holding this crate's `extern "C"` entry points, which the linker follows
-/// into `std` in every program (`.claude/roadmap/perf.md` §6.9).
+/// into `std` in every program.
 /// [`crate::sync::Mutex`] is const-constructible and needs no gate of its own.
 ///
 /// [`start_once`] holds the lock **across** `Pool::start`, which is what makes

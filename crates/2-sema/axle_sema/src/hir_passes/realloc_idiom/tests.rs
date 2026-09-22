@@ -7,11 +7,12 @@
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr, HirCallTarget,
-    HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource,
-    HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef, HirVariableDecl,
-    HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
+    AccessBytes, ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp,
+    FunctionId, HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr,
+    HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue,
+    HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef,
+    HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId,
+    RefcountAtomicity, TypeId,
 };
 
 use super::*;
@@ -58,6 +59,7 @@ fn self_data_lvalue() -> HirLValue {
         receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
         index: 0,
         origin: TypeId::new(1),
+        bytes: AccessBytes::default(),
     }
 }
 
@@ -158,6 +160,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::default(),
                     len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(expr(
                     HirType::I64,
@@ -167,6 +170,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     }),
                 )),
             }),
@@ -468,6 +472,7 @@ fn test_realloc_idiom_old_buffer_read_elsewhere_is_refused() {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )),
         sp(),
@@ -494,6 +499,7 @@ fn test_realloc_idiom_old_buffer_read_by_the_block_tail_is_refused() {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     )));
     rewrite_block(&mut block);
@@ -774,6 +780,49 @@ fn test_realloc_idiom_stdlib_build_concrete_class_method_is_folded() {
     assert!(
         stamp_of(&program.functions[0].body).is_some(),
         "a concrete stdlib class's grow is folded in the build that lowers it"
+    );
+}
+
+/// The whole-program fact codegen reads before it may call a dynamic array's
+/// length load invariant: a `realloc` rewrites the `[ capacity | length ]`
+/// header in the block it grew, so a program holding one grow can answer no
+/// bounds guard from a length loaded earlier.
+///
+/// Both directions, because the flag's value is the whole claim: a pass that
+/// scanned a body and refused it must leave the answer where it found it.
+#[test]
+fn test_realloc_idiom_records_whether_the_program_grows_a_buffer() {
+    let mut grows = HirProgram::new();
+    grows.push_function(axle_hir::HirFunction {
+        name: "ArrayList<i64>.__growTo".into(),
+        body: idiom(bulk_copy()),
+        span: sp(),
+        ..Default::default()
+    });
+    run(&mut grows);
+    assert!(
+        grows.has_buffer_realloc,
+        "a stamped allocation rewrites a live header"
+    );
+
+    let mut flat = HirProgram::new();
+    flat.push_function(axle_hir::HirFunction {
+        name: "replace".into(),
+        body: HirBlock::new(
+            vec![
+                decl_old(),
+                alloc_stmt(HirAllocStrategy::LibcMalloc, false),
+                free_old(ArrayElementCleanup::None),
+            ],
+            sp(),
+        ),
+        span: sp(),
+        ..Default::default()
+    });
+    run(&mut flat);
+    assert!(
+        !flat.has_buffer_realloc,
+        "a body the pass scanned and refused leaves every header write-once"
     );
 }
 

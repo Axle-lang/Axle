@@ -50,8 +50,15 @@ excluded as above) and lets codegen reconcile the representation.
 
 ### Heap variants
 - `HeapOwned<T>` vs `HeapShared<T>` vs `Borrow<T>` vs `ArenaRef<T>`: all addressable as `T` behind a pointer, but assignment between them carries strict ownership rules. See [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md).
-- **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]` — so the byte-buffer exception that used to carry it is gone. What such a rule would carry today is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
-- `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. (Because of this `VariableInit`-only rule a single `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`; that is a pre-existing imprecision, distinct from the `i8`-only argument rule above.)
+- **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
+- `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. Being `VariableInit`-only, the rule also admits shapes it was not aimed at: a bare `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`, a different imprecision from the argument-position rule above.
+
+### Arrays
+
+`Array → Array` is admitted in **`VariableInit` only** (`rules.rs::array_compatible_for_init`), on two conditions:
+
+- **the two elements are identical.** An array is shared by pointer, so a wider element is a different GEP stride and indexing the slot reads out of bounds. Element *width* is not this rule's business — it is settled upstream, when the initialiser is lowered into the slot's element type, so `let a : i8[4] = i32[4](1)` is an `i8[4]` value by the time the rule sees it.
+- **two `Static` extents must be equal.** A `Dynamic` on either side is the interchange this context exists for: a `T[]` slot carries its extent in the `[ capacity | length ]` header its bounds check and `.length` read, so any static count may initialise one, and a `T[N]` slot may take a dynamic value. Two static extents have nothing to reconcile them — the slot is sized by its annotation while the value keeps its own `[N x T]` — so `let a : i32[8] = i32[4](42)` is refused with E0001 rather than reaching codegen as a store whose value and address have different types. A reassignment is answered by the same rule, `AssignContext::VariableInit` being the single init/reassign context.
 
 ### Dynamic-array decay (`as ptr`)
 
@@ -71,7 +78,7 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 
 ### Class hierarchy
 - `Subclass → Superclass`: allowed (upcast)
-- `Superclass → Subclass`: requires explicit `as Subclass` (downcast, runtime check via RTTI — not wired today)
+- `Superclass → Subclass`: only where an `is` test has already proven the type in the enclosing block — `if (x is Child) { … }`. Inside that block the value is seen as the subclass, so `as Child` is an explicit, zero-cost narrowing rather than a runtime check; a downcast with no `is` proof is E0001 (`downcast_without_is_proof`), and codegen refuses a `Downcast` cast node outright.
 - Traits: `Concrete → Trait` allowed if `: Trait` declared
 
 ### Generic instantiation
@@ -94,17 +101,21 @@ The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It f
 | `Return` | absorbed (a `void` fn's bare `return`) | refused, so `fn f(): void { return 42; }` is diagnosed |
 | `TernaryBranch` | no absorb — each branch must be real | no absorb |
 
-The `VariableInit` row used to read "absorbed", on the stated grounds that a
-`Unit` there meant a diagnostic had already fired. It did not: `HirType::Error`
-carries its own unconditional absorption higher up, so the rule only ever let a
-genuine `void` through — `let n : i32 = println("x")` built, and
-`let s : string = println()` escaped sema into a codegen internal error.
+The `VariableInit` cell is `refused`, and `HirType::Error` cannot change that
+at this row: an error type is absorbed unconditionally higher up, so a rule
+that absorbed here would only ever let a genuine `void` through —
+`let n : i32 = println("x")` would build, and `let s : string = println()`
+would escape sema into a codegen internal error.
 
-One site read the old row as its own policy and now states one:
-`catch_expr::finalize_handler` accepts a `void`-typed handler tail
-(`… catch e { exit(101); }`) because such a handler yields nothing and is
-expected not to return. The divergence is not provable at lowering, so the
-obligation stays with the author — a residual the ledger names.
+One site bypasses the table deliberately. `catch_expr::finalize_handler`
+accepts a `void`-typed handler tail (`… catch e { exit(101); }`), which yields
+no value at all: what makes such a handler well-formed is that it does not
+return, so `__catch_tmp` is never read on that path — and to a type checker that
+shape and an ill-formed one are identical. The question is settled at lowering
+rather than left as an obligation on the author: `never_returns_call` reads the
+one `axle_common::abi` list that also stamps LLVM's `noreturn`, so `exit` is
+known here without a termination analysis and without a second list to keep
+true. A `void` tail that is anything else earns `catch_expr_no_value`.
 
 ## Numeric promotion
 

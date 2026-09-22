@@ -62,29 +62,29 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram,
-    HirStmt, HirStmtKind, HirType,
+    collect_binding_writes, visitor, ArraySize, HirCallTarget, HirExpr, HirExprKind, HirFunction,
+    HirProgram, HirStmt, HirStmtKind, HirType, LocalId,
 };
 
 use axle_hir_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::place::alias::peel_transparent;
 
-use super::collectors::peel_to_backed;
-use super::release::Backed;
+use super::transferred::Transferred;
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
-/// A monotone fixpoint: every function starts `Unproven`, and one climbs when
-/// every return path is proven under the verdicts so far — a call on a path
-/// reads its callee's current verdict, so a chain of hand-backs is proven
-/// link by link and a cycle nobody breaks stays at the bottom. Verdicts only
-/// strengthen, so the loop terminates.
+/// A monotone fixpoint: every function starts at [`imported_verdict`], and one
+/// climbs when every return path is proven under the verdicts so far — a call
+/// on a path reads its callee's current verdict, so a chain of hand-backs is
+/// proven link by link and a cycle nobody breaks stays at the bottom. Verdicts
+/// only strengthen, so the loop terminates.
 pub(in crate::hir_passes) fn compute(
     program: &HirProgram,
     facts: &OwnershipFacts,
 ) -> Vec<ReturnedStorage> {
-    let mut verdicts = vec![ReturnedStorage::Unproven; program.functions.len()];
+    let mut verdicts: Vec<ReturnedStorage> =
+        program.functions.iter().map(imported_verdict).collect();
     let resolve = |target: &HirCallTarget| facts.resolve(target);
     loop {
         let mut changed = false;
@@ -98,6 +98,22 @@ pub(in crate::hir_passes) fn compute(
         if !changed {
             return verdicts;
         }
+    }
+}
+
+/// Where a function starts: what its own compilation proved, when this one
+/// cannot see its body.
+///
+/// A stdlib method is compiled with its body once, by the stdlib build, and
+/// reaches every program as a body-less declaration whose `returns_fresh_alloc`
+/// stamp is that build's verdict. Started at `Unproven`, its result would have
+/// no release at the caller. A body this pass reads, or a foreign function
+/// nobody stamped, starts at the bottom and earns its verdict here.
+fn imported_verdict(f: &HirFunction) -> ReturnedStorage {
+    if f.is_native && *f.returns_fresh_alloc {
+        ReturnedStorage::FreshAlloc
+    } else {
+        ReturnedStorage::Unproven
     }
 }
 
@@ -172,7 +188,11 @@ impl Ord for ReturnedStorage {
 /// The declared return types a caller may come to solely own — the shapes the
 /// release ledger files. A `string` is not among them (its ownership is
 /// `returns_owned_string`'s), and a refcounted `Shared<T>` is off the ledger.
-fn returns_single_owner(ty: &HirType) -> bool {
+///
+/// So a type outside this set is not "unproven": it is somebody else's
+/// question. A reader gating on [`ReturnedStorage::Unproven`] must ask this
+/// first, or it reads "not my domain" as "may alias".
+pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     matches!(
         ty,
         HirType::HeapOwned(_)
@@ -197,17 +217,13 @@ fn returned_storage_under(
     if !returns_single_owner(&f.return_type) {
         return ReturnedStorage::Unproven;
     }
-    let transferred = Transferred::of(f);
-    let written = {
-        let mut w = WrittenSlots::default();
-        visitor::walk_hir_block(&mut w, &f.body);
-        w
-    };
+    let (written_locals, written_params) = collect_binding_writes(&f.body);
+    let transferred = Transferred::of(f, &written_locals, &written_params);
     let mut ctx = PathCtx {
         proven,
         resolve,
         transferred: &transferred,
-        written: &written.locals,
+        written: &written_locals,
         fresh_locals: HashMap::new(),
     };
     // The locals that hold a proven value: declared from one and never
@@ -241,7 +257,7 @@ struct PathCtx<'a> {
     proven: &'a [ReturnedStorage],
     resolve: &'a dyn Fn(&HirCallTarget) -> Option<u32>,
     transferred: &'a Transferred,
-    written: &'a HashSet<u32>,
+    written: &'a HashSet<LocalId>,
     /// `LocalId.0` → the verdict of the value it was declared from.
     fresh_locals: HashMap<u32, ReturnedStorage>,
 }
@@ -297,112 +313,10 @@ impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = &d.init {
-                if !self.ctx.written.contains(&d.local.0) {
+                if !self.ctx.written.contains(&d.local) {
                     let v = path_storage(init, self.ctx);
                     if v.caller_solely_owns() {
                         self.ctx.fresh_locals.insert(d.local.0, v);
-                    }
-                }
-            }
-        }
-        walk_hir_stmt(self, stmt);
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// The names in one body that hold storage the **caller** transferred to it.
-///
-/// Two sets rather than one predicate, because the second is derived from the
-/// first: an `own` parameter, and a local whose declaration binds one
-/// (`let c = n; … return c;`). Both are reached through the same peeler the
-/// release ledger uses ([`peel_to_backed`]), so "which name is this" cannot mean
-/// one thing here and another where the release is filed.
-///
-/// A name written after it was bound is excluded from both. A parameter slot
-/// (`n = other;`) or a local slot may be made to hold something else entirely,
-/// and the transfer proved nothing about *that*. The exclusion is flow-
-/// insensitive — a write anywhere in the body disqualifies the name everywhere —
-/// which loses a release and never invents one.
-#[derive(Default)]
-struct Transferred {
-    /// `ParamId.0` of every `own` parameter never written through its own slot.
-    params: HashSet<u32>,
-    /// `LocalId.0` of every never-reassigned local declared from one of them.
-    locals: HashSet<u32>,
-}
-
-impl Transferred {
-    fn of(f: &HirFunction) -> Self {
-        let mut written = WrittenSlots::default();
-        visitor::walk_hir_block(&mut written, &f.body);
-
-        let self_param = f.receiver_param();
-        let params: HashSet<u32> = f
-            .params
-            .iter()
-            // The receiver is never transferred: `self` is `Borrowed`, so a
-            // returned `this` stays the alias it always was.
-            .filter(|p| Some(p.id) != self_param)
-            .filter(|p| p.ownership.retains_argument())
-            .map(|p| p.id.0)
-            .filter(|id| !written.params.contains(id))
-            .collect();
-
-        let mut binder = TransferredLocals {
-            self_param,
-            params: &params,
-            written: &written.locals,
-            locals: HashSet::new(),
-        };
-        visitor::walk_hir_block(&mut binder, &f.body);
-        let locals = binder.locals;
-        Self { params, locals }
-    }
-}
-
-/// Every slot the body writes after its binding — a parameter slot or a local
-/// slot. A name that can be made to hold something else proves nothing about
-/// what it holds at the `return`.
-#[derive(Default)]
-struct WrittenSlots {
-    params: HashSet<u32>,
-    locals: HashSet<u32>,
-}
-
-impl HirVisit for WrittenSlots {
-    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
-        match lvalue {
-            HirLValue::Param(id) => {
-                self.params.insert(id.0);
-            }
-            HirLValue::Local(id) => {
-                self.locals.insert(id.0);
-            }
-            // A write *through* a place does not rebind the name itself.
-            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {}
-            HirLValue::Error => {}
-        }
-    }
-}
-
-/// The locals declared from a transferred parameter — `let c = n;`.
-struct TransferredLocals<'a> {
-    self_param: Option<axle_hir::ParamId>,
-    params: &'a HashSet<u32>,
-    written: &'a HashSet<u32>,
-    locals: HashSet<u32>,
-}
-
-impl HirVisit for TransferredLocals<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = &d.init {
-                if let Some(Backed::Param(p)) = peel_to_backed(init, self.self_param) {
-                    if self.params.contains(&p.0) && !self.written.contains(&d.local.0) {
-                        self.locals.insert(d.local.0);
                     }
                 }
             }
@@ -438,8 +352,9 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirFunctionKind,
-        HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId, ParamId, TypeId,
+        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+        HirFunctionKind, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirVariableDecl, LocalId,
+        ParamId, PassId, Reason, Stamped, TypeId,
     };
 
     use super::*;
@@ -876,6 +791,7 @@ mod tests {
                     index: 0,
                     origin: TypeId::new(1),
                     load_attrs: Default::default(),
+                    bytes: AccessBytes::default(),
                 }),
             ))),
             sp(),
@@ -1007,5 +923,83 @@ mod tests {
         let facts = OwnershipFacts::build(&p);
         let verdicts = compute(&p, &facts);
         assert_eq!(verdicts, vec![ReturnedStorage::Unproven; 2]);
+    }
+
+    // ── the body-less declaration a stdlib factory reaches a program as ─────
+
+    /// A `native` declaration returning an owned object, stamped the way the
+    /// stdlib build leaves it.
+    fn native_factory(id: u32, stamped_fresh: bool) -> HirFunction {
+        HirFunction {
+            id: FunctionId::new(id),
+            name: format!("factory{id}"),
+            kind: HirFunctionKind::Free,
+            return_type: box_ty(),
+            is_native: true,
+            returns_fresh_alloc: if stamped_fresh {
+                Stamped::new(
+                    true,
+                    PassId::DropInsertion,
+                    Reason::EveryReturnPathFreshAlloc,
+                )
+            } else {
+                Stamped::conservative(false)
+            },
+            span: sp(),
+            ..Default::default()
+        }
+    }
+
+    /// **A stdlib factory keeps the verdict its own build proved.**
+    ///
+    /// Its body is not in this program, so no return path can be read here —
+    /// and starting it at `Unproven` is what left every object `Json::parse`
+    /// handed back unreleased at the caller.
+    #[test]
+    fn test_returns_fresh_stamped_native_factory_starts_fresh() {
+        let mut p = HirProgram::new();
+        p.push_function(native_factory(0, true));
+        let facts = OwnershipFacts::build(&p);
+        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::FreshAlloc]);
+    }
+
+    /// The control: a body-less function nobody stamped — a foreign `extern`
+    /// — proves nothing, so its result is never taken as the caller's.
+    #[test]
+    fn test_returns_fresh_unstamped_native_stays_unproven() {
+        let mut p = HirProgram::new();
+        p.push_function(native_factory(0, false));
+        let facts = OwnershipFacts::build(&p);
+        assert_eq!(compute(&p, &facts), vec![ReturnedStorage::Unproven]);
+    }
+
+    /// And the seed feeds the fixpoint: a wrapper returning the factory's result
+    /// is proven through it, link by link like any other chain.
+    #[test]
+    fn test_returns_fresh_wrapper_of_a_stamped_native_is_proven() {
+        let mut p = HirProgram::new();
+        p.push_function(native_factory(0, true));
+        p.push_function(HirFunction {
+            id: FunctionId::new(1),
+            name: "wrap".into(),
+            kind: HirFunctionKind::Free,
+            return_type: box_ty(),
+            body: HirBlock::new(
+                vec![HirStmt::new(
+                    HirStmtKind::Return(Some(call_to(0, box_ty()))),
+                    sp(),
+                )],
+                sp(),
+            ),
+            span: sp(),
+            ..Default::default()
+        });
+        let facts = OwnershipFacts::build(&p);
+        let verdicts = compute(&p, &facts);
+        assert_eq!(
+            verdicts[1],
+            ReturnedStorage::FreshAlloc,
+            "the wrapper hands back what the factory handed it"
+        );
     }
 }

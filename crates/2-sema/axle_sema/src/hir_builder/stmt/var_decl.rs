@@ -70,7 +70,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // Explicit `let x : T = init` requires `init.ty` to be assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = init.as_mut() {
-            // Primitive→trait coercion (§5.11.5): a primitive initialiser
+            // Primitive→trait coercion: a primitive initialiser
             // flowing into a trait-typed slot (`let x : D = 42;`) is boxed so
             // it carries the `__type_id` RTTI header trait dispatch needs. The
             // box wrap replaces `init_expr` and stands in for the
@@ -233,11 +233,21 @@ fn check_assignability(
 }
 
 /// Detect `let x : iN = constant_expression` where the folded value
-/// overflows `iN`'s range. Single integer literals are already
-/// caught by `int_literal_with_target` at literal-lowering time;
-/// this check fires for arithmetic over literals — `100 + 100` on
-/// an `i8` slot, etc. — which the literal path never sees.
+/// overflows `iN`'s range.
+///
+/// Two shapes are already checked against the slot before this runs — a bare
+/// literal by `int_literal_with_target`, an arithmetic fold by
+/// `binary::arith::check` — so they are skipped rather than reported a second
+/// time with the same value, type and span. What is left is the **bitwise**
+/// constant expression: `let x : i8 = 5 << 5;` is 160 and no bitwise lowering
+/// folds.
 fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &HirType) {
+    if matches!(
+        init.kind,
+        axle_hir::HirExprKind::IntLiteral(_) | axle_hir::HirExprKind::ArithBinary(_)
+    ) {
+        return;
+    }
     let Some(value) = int_eval::try_eval(init) else {
         return;
     };

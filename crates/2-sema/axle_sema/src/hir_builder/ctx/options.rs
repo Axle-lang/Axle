@@ -1,0 +1,117 @@
+//! [`LoweringOptions`] — the caller's [`AnalyzeOptions`] request, carried on
+//! [`LowerCtx`] for the whole AST→HIR run.
+//!
+//! Pipeline role: written once by [`LoweringOptions::from_analyze`] when the
+//! context is built, read everywhere afterwards. Nothing in lowering writes a
+//! knob back, so every reader in the phase sees the caller's request unchanged
+//! — CONV-027's write-once discipline applied to configuration rather than to
+//! an id table.
+//!
+//! Entry invariant: the struct arrives whole or not at all, and that is what
+//! the grouping buys. Copied onto the context a field at a time — once per
+//! entry point, single-crate and workspace — a knob added to
+//! [`AnalyzeOptions`] with no matching copy line is silently the default on one
+//! of the two paths, a configuration the caller never asked for with nothing
+//! red. A knob added to this struct is a compile error until
+//! [`LoweringOptions::from_analyze`] answers for it.
+
+use axle_common::target::TargetFacts;
+use axle_common::SimdCapabilities;
+
+use crate::hir_builder::AnalyzeOptions;
+use crate::Transform;
+
+/// The configuration half of [`LowerCtx`](super::LowerCtx): what the caller
+/// asked this run to do, as opposed to what the run has built so far.
+#[derive(Clone)]
+pub(crate) struct LoweringOptions {
+    /// True when the current compilation target is a stdlib `.axle` file.
+    /// Stdlib sources may reference `__`-prefixed identifiers and declare free
+    /// functions with prelude names; user code may not.
+    pub is_stdlib_module: bool,
+
+    /// The module path this source declares its types under (`"std/net"`), or
+    /// `None` when the compilation carries no module identity.
+    ///
+    /// Stamped onto every type declared here
+    /// ([`HirProgram::type_modules`](axle_hir::HirProgram::type_modules)), so a
+    /// name minted into LLVM metadata still names one type after the stdlib's
+    /// per-module blobs are merged. Only the stdlib build sets it: a user
+    /// program is one compilation, where a bare name cannot collide.
+    pub module_path: Option<String>,
+
+    /// `true` when the trivial-function HIR-level inliner should run after
+    /// lowering. LSP / IDE callers set this to `false` so `Call` shapes survive
+    /// for hover / signature-help.
+    pub inline_trivial: bool,
+
+    /// Transforms to run without — see
+    /// [`AnalyzeOptions::disabled_transforms`]. Owned, because the context
+    /// outlives the caller's slice.
+    pub disabled_transforms: Vec<Transform>,
+
+    /// `true` when the optional HIR transforms run at all — see
+    /// [`AnalyzeOptions::run_optional_passes`]. `false` is the `-O0` floor.
+    pub run_optional_passes: bool,
+
+    /// `true` when the post-pipeline `main_present` checker should emit `E0001`
+    /// for programs lacking an entry point. CLI / codegen turn this on; LSP /
+    /// partial-edit analysis flips it off so mid-edit sources don't spam
+    /// diagnostics.
+    pub require_main: bool,
+
+    /// SIMD capability snapshot of the compilation target. Sema's
+    /// `@vectorize(width: N)` validation reads this to reject requests the host
+    /// can't satisfy (E0292). `None` means no capability info was supplied —
+    /// fall back to the SSE2 / NEON baseline through
+    /// [`SimdCapabilities::baseline`].
+    pub simd_capabilities: Option<SimdCapabilities>,
+
+    /// What this build is compiling for.
+    ///
+    /// Read by `target::os` / `target::arch`, which lower to a constant of it.
+    /// The same value `@target(…)` filtered the declarations with — one
+    /// fallback, applied in `build_facts`, because an annotation that kept one
+    /// body and a constant that named another target would be a program with no
+    /// reading at all.
+    pub target_facts: TargetFacts,
+}
+
+impl LoweringOptions {
+    /// Copy the caller's request onto the shape lowering reads.
+    ///
+    /// The single point where [`AnalyzeOptions`] crosses into the context, so
+    /// the single-crate and workspace entry points cannot answer a knob
+    /// differently. `stdlib_meta` is deliberately not among the fields: it is a
+    /// table, not a knob, and it reaches the context through
+    /// [`LowerCtx::with_stdlib_metadata`](super::LowerCtx::with_stdlib_metadata).
+    pub(crate) fn from_analyze(opts: &AnalyzeOptions<'_>) -> Self {
+        Self {
+            is_stdlib_module: opts.is_stdlib_module,
+            module_path: opts.module_path.map(str::to_string),
+            inline_trivial: opts.inline_trivial,
+            disabled_transforms: opts.disabled_transforms.to_vec(),
+            run_optional_passes: opts.run_optional_passes,
+            require_main: opts.require_main,
+            simd_capabilities: opts.simd_capabilities,
+            target_facts: opts.target_facts(),
+        }
+    }
+}
+
+impl Default for LoweringOptions {
+    /// The answer for a caller that asked nothing: a user program, compiled
+    /// for the host, with every optional pass on and an entry point required.
+    fn default() -> Self {
+        Self {
+            is_stdlib_module: false,
+            module_path: None,
+            inline_trivial: true,
+            disabled_transforms: Vec::new(),
+            run_optional_passes: true,
+            require_main: true,
+            simd_capabilities: None,
+            target_facts: TargetFacts::host(),
+        }
+    }
+}

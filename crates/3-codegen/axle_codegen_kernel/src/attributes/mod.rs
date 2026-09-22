@@ -17,7 +17,8 @@ mod declare;
 mod effects;
 mod kind;
 
-pub(crate) use align::{align_is_representable, ERR_ALIGN_DOMAIN};
+pub use align::MAX_CLAIMABLE_ALIGN;
+pub(crate) use align::{align_is_representable, claimable_align, ERR_ALIGN_DOMAIN};
 pub use call_site::{apply_call_param_align, set_call_site_conv};
 pub(crate) use call_site::{apply_call_return_align, apply_call_return_dereferenceable_or_null};
 pub(crate) use declare::{

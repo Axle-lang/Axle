@@ -18,6 +18,7 @@ use axle_hir::{HirExpr, TypeId};
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::types::Repr;
 
+use super::VariantSelector;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -27,30 +28,28 @@ use crate::labels;
 pub(in crate::hir_codegen) fn enum_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
-    variant_index: u32,
-    discriminant: i64,
+    variant: VariantSelector,
     payload: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     let mut values = Vec::with_capacity(payload.len());
     for arg in payload {
         values.push(cg.lower_expr(arg)?);
     }
-    build_enum_value(cg, enum_ty, variant_index, discriminant, &values)
+    build_enum_value(cg, enum_ty, variant, &values)
 }
 
-/// Build a `{ tag, storage }` enum value with the given discriminant and
-/// already-lowered payload field values. Shared by `EnumCtor` and the
-/// nullary-variant leaf of a payload-bearing enum (empty `payload`).
+/// Build a `{ tag, storage }` enum value from the already-lowered payload
+/// field values. A nullary variant of a payload-bearing enum arrives here with
+/// an empty `payload` and writes only the tag.
 ///
-/// `variant_index` is the sema-stamped selector for the union layout — the
-/// same index the read path (`expr::match_enum`) uses — so the write and
-/// read sides of the inline union agree by construction. `discriminant` is
+/// `variant` is the sema-stamped selector — the same type and the same pair
+/// the read path (`expr::match_enum`) matches on, so the write and read sides
+/// of the inline union name one variant by construction. Its `discriminant` is
 /// the real tag value written into the tag field, not a re-derivation key.
-pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
+fn build_enum_value<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     enum_ty: TypeId,
-    variant_index: u32,
-    discriminant: i64,
+    variant: VariantSelector,
     payload: &[Value<'ctx>],
 ) -> Result<Value<'ctx>, CodegenError> {
     let enum_st = cg
@@ -73,9 +72,18 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot.ptr(), 0, labels::LL_ENUM_TAG_GEP)?;
+    // `const_exact` refuses a discriminant the backing width cannot hold rather
+    // than truncating it: this is the side that decides what the tag word
+    // *contains*, so a sema/layout disagreement about the width has to surface
+    // here or nowhere. The read path (`expr::match_enum`) builds its comparison
+    // constant through `const_bits(.., SignFill::Zeroed)` instead — a different
+    // door for a different question. It is not deciding the value, it is
+    // reproducing the bit pattern this store left, and `discriminant as u64` is
+    // already that pattern in full two's complement.
     cg.ir().store_at(
         tag_ptr,
-        cg.ir().const_exact(tag_ty, i128::from(discriminant))?,
+        cg.ir()
+            .const_exact(tag_ty, i128::from(variant.discriminant))?,
     )?;
 
     if !payload.is_empty() {
@@ -89,7 +97,7 @@ pub(in crate::hir_codegen) fn build_enum_value<'ctx, 'hir>(
         // declared field's LLVM type (sema type-checked the operand), so it
         // stores into the slot the read path loads back from without a width
         // coercion.
-        let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant_index)?;
+        let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant.index)?;
         for (i, v) in payload.iter().enumerate() {
             let f_ptr = cg.ir().struct_gep(
                 variant_st,

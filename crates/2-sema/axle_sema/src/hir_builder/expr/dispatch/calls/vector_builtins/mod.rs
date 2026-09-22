@@ -27,7 +27,8 @@
 //!
 //! Ops with no sub-module are validated inline in
 //! [`dispatch_vec_instance`]: the reductions `Sum` / `Max` / `Min`, the
-//! lane-wise comparison `Eq` (`a.eq(b)`, via `check_vec_operands`), and
+//! lane-wise comparisons `Eq` / `Lt` / `Gt` (`a.eq(b)`, `a.lt(b)`,
+//! `a.gt(b)`, via `check_vec_operands`), and
 //! `Movemask` (shape check delegated to [`mask`]).
 //!
 //! # Diagnostics
@@ -50,6 +51,7 @@ use helpers::{
     rec_err,
 };
 pub(crate) use lane::build_lane_extract;
+pub(crate) use splat::splat_lane_scalar;
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
@@ -141,6 +143,8 @@ fn dispatch_method(
         | VectorOp::Min
         | VectorOp::Shuffle
         | VectorOp::Eq
+        | VectorOp::Lt
+        | VectorOp::Gt
         | VectorOp::Movemask
         | VectorOp::Extract
         | VectorOp::Insert => {
@@ -194,6 +198,8 @@ fn method_to_op(method: &str) -> Option<VectorOp> {
         "select" => VectorOp::Select,
         "shuffle" => VectorOp::Shuffle,
         "eq" => VectorOp::Eq,
+        "lt" => VectorOp::Lt,
+        "gt" => VectorOp::Gt,
         "movemask" => VectorOp::Movemask,
         "lane" => VectorOp::Extract,
         "withLane" => VectorOp::Insert,
@@ -319,8 +325,9 @@ pub(crate) fn dispatch_vec_instance(
             }
             vec![recv]
         }
-        // a.eq(b) — receiver is operand 0, one more vector operand
-        VectorOp::Eq => {
+        // a.eq(b) / a.lt(b) / a.gt(b) — receiver is operand 0, one more
+        // vector operand of the receiver's exact shape
+        VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => {
             if !expect_arity(ctx, shape, op, &extra, 1, span) {
                 return rec_err(ctx, shape, op, span);
             }

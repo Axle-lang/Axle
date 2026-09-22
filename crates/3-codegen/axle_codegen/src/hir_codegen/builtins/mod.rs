@@ -39,6 +39,7 @@ use bits::lower_bit_intrinsic as bit;
 pub(in crate::hir_codegen) use hash::{
     define_shared_seed as define_shared_hash_seed, emit_hash_seed_init,
 };
+use print::{LineEnding, PrintStream};
 
 use axle_common::abi::fn_name;
 use axle_hir::{builtins, BuiltinId, HirExpr};
@@ -110,13 +111,14 @@ pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinR
 }
 
 /// `print(a, b, …)` — variadic, no trailing newline, stdout. A thin free fn
-/// so the variadic `print::lower_print` (which also takes an `append` flag
-/// and a `PrintStream`) fits the dispatcher's `fn(&mut C, &[A])` shape.
+/// so the variadic `print::lower_print` (which also takes a [`LineEnding`] and
+/// a [`PrintStream`]) fits the dispatcher's `fn(&mut C, &[A])` shape; its three
+/// siblings below are the other three corners of the same pair of axes.
 fn lower_print<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    print::lower_print(cg, args, false, print::PrintStream::Stdout)
+    print::lower_print(cg, args, LineEnding::None, PrintStream::Stdout)
 }
 
 /// `println(a, b, …)` — variadic, appends a trailing newline, stdout.
@@ -124,7 +126,7 @@ fn lower_println<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    print::lower_print(cg, args, true, print::PrintStream::Stdout)
+    print::lower_print(cg, args, LineEnding::Newline, PrintStream::Stdout)
 }
 
 /// `eprint(a, b, …)` — variadic, no trailing newline, stderr.
@@ -132,7 +134,7 @@ fn lower_eprint<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    print::lower_print(cg, args, false, print::PrintStream::Stderr)
+    print::lower_print(cg, args, LineEnding::None, PrintStream::Stderr)
 }
 
 /// `eprintln(a, b, …)` — variadic, appends a trailing newline, stderr.
@@ -140,7 +142,7 @@ fn lower_eprintln<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    print::lower_print(cg, args, true, print::PrintStream::Stderr)
+    print::lower_print(cg, args, LineEnding::Newline, PrintStream::Stderr)
 }
 
 /// Map the L1 spec-table arity onto the kernel's own `Arity`. The two

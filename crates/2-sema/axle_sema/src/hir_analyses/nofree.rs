@@ -7,9 +7,15 @@
 //! [`super::arena_usage`] already run. Exit: `program.purity[f].no_free`
 //! set `true` for every proven-`nofree` user function (the same field
 //! [`super::purity`] fills for its strict body-local classification and
-//! codegen reads through `functions::declare`'s `with_purity`). This pass
-//! only ever *raises* `no_free` — it never clears one purity set, so the
-//! two writers compose.
+//! codegen reads through `functions::declare`'s `with_purity`).
+//!
+//! The verdict is computed here and **written through
+//! [`super::purity::raise_no_free`]**, which is the purity table's only other
+//! write window. Two derivations of one field are a design; two writers of one
+//! field are a drift channel, and the difference is that this pass hands its
+//! answer to the module that owns the table instead of reaching into it. That
+//! door only ever raises — it never clears a field [`super::purity`] set — so
+//! the two derivations compose in either order.
 //!
 //! ## What frees
 //!
@@ -53,6 +59,8 @@ use axle_hir::{FunctionId, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKin
 
 use axle_hir_facts::call::from_hir::{self, TraitPolicy};
 use axle_sema_kernel::dataflow;
+
+use crate::hir_analyses::purity;
 
 /// Raise `no_free` on every user function whose transitive callee set
 /// never frees. Run once, after `purity` (whose native whitelist this
@@ -139,9 +147,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         .filter(|f| !may_free.contains(&f.id))
         .map(|f| f.id)
         .collect();
-    for id in nofree_ids {
-        program.purity.entry(id).or_default().no_free = true;
-    }
+    // Handed to the module that owns the table rather than written here: the
+    // purity summary has two derivations and must not have two writers, or the
+    // question "what can put a `no_free` on a function" has no single answer to
+    // read.
+    purity::raise_no_free(program, nofree_ids);
 }
 
 /// The frees a body performs itself, independent of who it calls.

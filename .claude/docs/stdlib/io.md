@@ -7,6 +7,33 @@ large file never has to live in memory at once. Every stream satisfies
 `Closeable`; polymorphism is at the trait boundary (`fn f(s : InputStream)`
 accepts any concrete stream).
 
+## What a path is worth
+
+**Every open in this module goes through `axle_rt_file_open`, never libc's
+`fopen`.** A path is UTF-8 bytes, and the narrow C entry point renders those
+bytes through the process ANSI code page on Windows: a name carrying anything
+outside that page addresses the wrong file, or none. The seam widens the name
+to UTF-16 and calls `_wfopen`, which is the same conversion `Path`'s stat and
+directory operations already went through — so a name `Path` can reach is a
+name `File` and the streams can address. A name is all that carries; what is
+*at* it is a second question, answered below.
+
+The mode does not cross the seam as text either. `axle_rt_file_open` takes an
+`OPEN_READ` / `OPEN_WRITE` / `OPEN_APPEND` code and the spelling lives in the
+runtime, so the `b` that keeps a stream byte-exact cannot be left out of a
+call. `std/ffi/libc/fs` still binds `fopen` for a caller that wants ISO C
+directly; nothing in `std/io` or `std/io/path` does.
+
+Two consequences worth stating. A path longer than `MAX_PATH` opens, because
+the seam hands `_wfopen` the same verbatim form the Win32 calls get. And a
+**directory** given to `FileInputStream` raises `FileNotFoundException` with a
+message naming the directory rather than "file not found": the seam answers
+null for a directory in the read mode, and the stream class asks the path's
+kind on that failure to tell the two apart. The C library does not promise to
+refuse it — a `fopen` that opens a directory leaves the `EISDIR` for the first
+`read` — so the refusal is the seam's own, made by asking the kind of the
+object it just opened, on both platforms.
+
 ## `trait InputStream : Closeable`
 
 | Method | Signature | Throws |
@@ -34,7 +61,10 @@ polymorphic `stream.close()` dispatches against `InputStream`'s own row.
 
 A path wrapper that owns no open handle; it hands back open streams the
 caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
-`openAppend`.
+`openAppend`. `exists` asks the path's kind, so a **directory** counts — the
+same answer `Path::exists` gives to that path — while `length` answers 0,
+a directory being no file. Whether the thing at the path can be *read* is
+`openRead`'s question, not `exists`'.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -53,7 +83,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path)` | `(string)` — throws if libc returns NULL | `FileNotFoundException` |
+| `constructor(path)` | `(string)` — opens through `axle_rt_file_open`; a null answer throws | `FileNotFoundException` |
 | `static fromFile(file)` | `(File) : FileInputStream` | `FileNotFoundException` |
 | `read` / `readBytes` / `skip` / `available` / `close` | (the `InputStream` contract) | `IOException` |
 
@@ -63,7 +93,7 @@ caller closes. No whole-file shortcut — use `openRead` / `openWrite` /
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(path, mode)` | `(string, FileOpenMode)` — `APPEND` → `"ab"`, else `"wb"` | `IOException` |
+| `constructor(path, mode)` | `(string, FileOpenMode)` — the variant selects the open code | `IOException` |
 | `static fromFile(file)` | `(File) : FileOutputStream` (truncate) | `IOException` |
 | `write` / `writeBytes` / `flush` / `close` | (the `OutputStream` contract) | `IOException` |
 
@@ -136,13 +166,15 @@ without consuming the byte the next read returns. `nextI32` / `nextI64` /
 
 ## Deferred (pending compiler support)
 
-These await front-end / runtime work and are intentionally absent today:
+These await front-end / runtime work and are intentionally absent:
 
 - **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
   `Future<…>` via the `Offload` worker). The architecture is settled — async
-  lives on the concrete file streams, never on `File` — but the offload path
-  segfaults at runtime when an `i8[]` buffer is marshalled to an instance
-  `extern "C" fn`. Tracked in `roadmap/README.md`.
+  lives on the concrete file streams, never on `File` — and no implementation
+  exists: neither the `.axle` methods nor their native shims were ever written.
+  The one open question is marshalling an `i8[]` buffer to an instance
+  `extern "C" fn` on a handle class, a shape the network async path (scalars and
+  strings only) has not exercised. Ledger `§89`.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on codegen support for
   `own` / `shared` trait-typed fields, which parse but have no codegen
@@ -151,10 +183,11 @@ These await front-end / runtime work and are intentionally absent today:
 ## `std/io/path` — `class Path`
 
 Pure-Axle FS path: a regular heap class around `repr : string`. Lexical ops
-accept `/` and `\` (plus `X:` drive roots) and emit `/`; file I/O rides
-`std/ffi/libc/fs`, stat / mkdir / recursive delete / cwd / exe ride the
-`axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories desugar
-via the zero-arg ctor.
+accept `/` and `\` (plus `X:` drive roots) and emit `/`; opening rides
+`std/ffi/runtime`'s `fileOpen`, the reads and writes on the stream it hands
+back ride `std/ffi/libc/fs`, and stat / mkdir / recursive delete / cwd / exe
+ride the `axle_rt_*` runtime shims (`std/ffi/runtime`). Static-style factories
+desugar via the zero-arg ctor.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -169,7 +202,3 @@ via the zero-arg ctor.
 | `writeText(content)` / `appendText(content)` | `(string) : void` | `IOException` |
 | `mkdir` / `mkdirs` / `delete` | `() : void` | `IOException` |
 | `rename(to)` / `copy(to)` | `(string) : void` | `IOException` |
-
-> `Path::readText` / `writeText` / `appendText` still load whole-file content
-> into memory — the same anti-pattern `File` shed. Porting them onto the
-> streams is tracked in `roadmap/README.md`.

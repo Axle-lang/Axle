@@ -198,7 +198,7 @@ impl From<&str> for BuildError {
     }
 }
 
-/// One `(axle/io.axle, native/io.rs)` pairing discovered by the
+/// One `(axle/time/time.axle, native/time/time.rs)` pairing discovered by the
 /// enumerator.
 #[derive(Debug)]
 struct ModuleSource {
@@ -233,27 +233,25 @@ fn run_pipeline() -> Result<(), BuildError> {
             }
             Ok((hir, throws, rungs)) => compiled.push((m.module_path.clone(), hir, throws, rungs)),
         }
+        // A module's `extern "C" fn`s may be satisfied by symbols in its
+        // direct `.rs` pair OR by any sibling `.rs` in the same group dir. The
+        // FFI namespace (`__axle_stdlib_{stem}_…`) prevents cross-module
+        // collisions, so the broader scan stays safe. A group with no native
+        // directory is checked against an empty map: every `extern "C" fn` it
+        // declares without a `@link_name` is reported missing, and the
+        // divergence collected here fails this build.
+        let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
-            // A module's `extern "C" fn`s may be satisfied by symbols in
-            // its direct `.rs` pair OR by any sibling `.rs` in the
-            // same group dir — e.g. generic instantiations for
-            // `axle/collections/collections.axle` live in
-            // `native/collections/generic.rs`. The FFI namespace
-            // (`__axle_stdlib_{stem}_…`) prevents cross-module
-            // collisions, so the broader scan stays safe.
-            let mut rust_symbols = HashMap::new();
-            let to_scan = native_files_for(native);
-            for path in &to_scan {
+            for path in &native_files_for(native) {
                 match native_scan::extract_axle_native_symbols(path) {
                     Ok(syms) => rust_symbols.extend(syms),
                     Err(e) => issues.push(format!("scanning {}: {}", path.display(), e)),
                 }
             }
-            if let Err(e) =
-                native_scan::validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
-            {
-                issues.push(e.0);
-            }
+        }
+        if let Err(e) = native_scan::validate_coherence(&m.module_path, &m.axle_file, &rust_symbols)
+        {
+            issues.push(e.0);
         }
     }
 
@@ -668,11 +666,17 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
             DeclarationKind::Function(f) if !f.throws.is_empty() => {
                 map.insert(f.name.clone(), throw_names(&f.throws));
             }
-            DeclarationKind::Class(c) => {
-                for member in &c.members {
+            // Both kinds that carry a class body: an exception's own members
+            // declare error sets like any other, and a contract this table
+            // misses is one the user compilation never learns about.
+            DeclarationKind::Class(_) | DeclarationKind::Exception(_) => {
+                let Some(body) = decl.class_body() else {
+                    continue;
+                };
+                for member in body.members {
                     match member {
                         ClassMember::Method(m) if !m.throws.is_empty() => {
-                            map.insert(format!("{}.{}", c.name, m.name), throw_names(&m.throws));
+                            map.insert(format!("{}.{}", body.name, m.name), throw_names(&m.throws));
                         }
                         // Keyed by the constructor's HIR name, not by the
                         // `Class.member` shape the methods use, because that
@@ -682,7 +686,7 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
                         // only does so once the name it travels under is one
                         // the other side looks up.
                         ClassMember::Constructor(ctor) if !ctor.throws.is_empty() => {
-                            map.insert(naming::ctor_of(&c.name), throw_names(&ctor.throws));
+                            map.insert(naming::ctor_of(body.name), throw_names(&ctor.throws));
                         }
                         _ => {}
                     }
@@ -702,18 +706,19 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
 }
 
 /// Every `"Class.method"` in this module, with the rung its declaration
-/// carries. Only class members: a free function's reach is decided by the
-/// module's import surface, not by the member ladder.
+/// carries. Only the members of a class body: a free function's reach is
+/// decided by the module's import surface, not by the member ladder.
 fn collect_member_rungs(program: &axle_ast::Program) -> ModuleRungs {
-    use axle_ast::{ClassMember, DeclarationKind};
+    use axle_ast::ClassMember;
 
     let mut map = ModuleRungs::new();
     for decl in &program.declarations {
-        if let DeclarationKind::Class(c) = &decl.kind {
-            for member in &c.members {
-                if let ClassMember::Method(m) = member {
-                    map.insert(format!("{}.{}", c.name, m.name), m.visibility);
-                }
+        let Some(body) = decl.class_body() else {
+            continue;
+        };
+        for member in body.members {
+            if let ClassMember::Method(m) = member {
+                map.insert(format!("{}.{}", body.name, m.name), m.visibility);
             }
         }
     }
@@ -894,11 +899,20 @@ fn prediscover_stdlib_classes(
                 }
                 _ => {}
             }
-            let DeclarationKind::Class(c) = &decl.kind else {
+            // Both kinds that carry a class body are exported: a sibling
+            // module sema'd during this same build must see an exception as an
+            // exception, and the two facts only the keyword gives — the
+            // generic clause and the circuit — are read here beside the body.
+            let (generic_params, is_exception) = match &decl.kind {
+                DeclarationKind::Class(k) => (k.generic_params.as_slice(), false),
+                DeclarationKind::Exception(k) => (k.generic_params.as_slice(), true),
+                _ => continue,
+            };
+            let Some(c) = decl.class_body() else {
                 continue;
             };
-            own.classes.insert(c.name.clone());
-            for memb in &c.members {
+            own.classes.insert(c.name.to_string());
+            for memb in c.members {
                 if let ClassMember::Method(f) = memb {
                     let qualified = format!("{}.{}", c.name, f.name);
                     own.functions.insert(qualified.clone());
@@ -907,7 +921,7 @@ fn prediscover_stdlib_classes(
                     // synthesises this class resolves its methods at this same
                     // build pass — `register_methods` looks each up by the
                     // `Class.method` key via `lookup_function`.
-                    functions.push(function_export(f, qualified, None, Some(&c.name)));
+                    functions.push(function_export(f, qualified, None, Some(c.name)));
                 }
             }
             // The explicit constructor, found once. Everything the export says
@@ -923,8 +937,8 @@ fn prediscover_stdlib_classes(
             // factory). Register its canonical `Class::__ctor` HIR name as
             // own so `build_stdlib_metadata` keeps the lowered ctor — body
             // included — in the functions export.
-            if !c.generic_params.is_empty() && ctor.is_some() {
-                own.functions.insert(naming::ctor_of(&c.name));
+            if !generic_params.is_empty() && ctor.is_some() {
+                own.functions.insert(naming::ctor_of(c.name));
             }
             let fields: Vec<HirFieldExport> = c
                 .members
@@ -998,7 +1012,7 @@ fn prediscover_stdlib_classes(
                 ClassMember::Method(f) => f.is_native_instance_method(),
                 _ => false,
             });
-            if !c.is_exception
+            if !is_exception
                 && has_fields
                 && declares_native_instance_method
                 && !ctor_throws.is_empty()
@@ -1015,7 +1029,7 @@ fn prediscover_stdlib_classes(
                     c.name,
                 );
             }
-            let extends: Vec<String> = match &c.base_class {
+            let extends: Vec<String> = match c.base {
                 Some(AxleType::Named { name, .. }) => vec![name.clone()],
                 _ => Vec::new(),
             };
@@ -1028,7 +1042,7 @@ fn prediscover_stdlib_classes(
                 })
                 .collect();
             classes.push(HirClassExport {
-                name: c.name.clone(),
+                name: c.name.to_string(),
                 fields,
                 methods,
                 extends,
@@ -1037,7 +1051,7 @@ fn prediscover_stdlib_classes(
                 ctor_param_names,
                 ctor_throws,
                 ctor_doc: None,
-                generic_params: c.generic_params.iter().map(|g| g.name.clone()).collect(),
+                generic_params: generic_params.iter().map(|g| g.name.clone()).collect(),
                 method_docs: Vec::new(),
                 // Prediscovery is AST-shallow; the lowered slot table is
                 // attached in `build_modules::metadata`.
@@ -1046,7 +1060,7 @@ fn prediscover_stdlib_classes(
                 // The keyword is known at parse time, so a sibling module
                 // sema'd during the stdlib's own build sees an exception as
                 // an exception rather than as a plain class.
-                is_exception: c.is_exception,
+                is_exception,
             });
         }
 
@@ -1194,6 +1208,8 @@ fn function_export(
         // `false` here is the pre-existing signature inference, so a shallow
         // entry that never reaches a consumer changes nothing.
         returns_borrowed_field: false,
+        // Same supersession: the freshness verdict needs the lowered body.
+        returns_fresh_alloc: false,
     }
 }
 

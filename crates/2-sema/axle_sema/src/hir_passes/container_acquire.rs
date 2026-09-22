@@ -6,8 +6,8 @@
 //! only if the payload has no other owner — the question the *callee* cannot
 //! answer, because it cannot see whether the caller's source was aliased. Two
 //! attempts to answer it inside the callee — storing the key on the duplicate
-//! path, and a `__release` builtin — each closed a 17.3 MB-per-500 000-overwrite
-//! leak and each produced a use-after-free, because `pool[0]` is an array slot
+//! path, and a `__release` builtin — each closed the overwrite leak and each
+//! produced a use-after-free in its place, because `pool[0]` is an array slot
 //! rather than a binding and the pointer is still there after the call.
 //!
 //! This pass answers it where the answer lives. At every such call site whose

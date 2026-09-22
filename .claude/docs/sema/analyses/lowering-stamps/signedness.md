@@ -63,12 +63,15 @@ one — an out-of-bounds access with no diagnostic.
 
 The scalar mirror of `index_signedness`: it stamps a `signedness:
 ScalarSignedness` (`Signed` / `Unsigned`) on every `HirArithBinary`,
-`HirCmpBinary`, and `HirCastExpr`, so codegen picks the signed vs unsigned
-integer instruction (`sdiv`/`udiv`, the `S*`/`U*` compare predicates,
-`sext`/`zext`, `sitofp`/`uitofp`) by reading the field rather than hard-coding
-the signed form. The witness is the pure `HirType::scalar_signedness` (the
-single producer): arithmetic and comparison read their `unified_ty`, a **cast**
-reads its *source* operand type. Rides the canonical `HirVisitMut`, and runs
+`HirCmpBinary`, `HirBitBinary` and `HirCastExpr`, so codegen picks the signed vs
+unsigned integer instruction (`sdiv`/`udiv`, the `S*`/`U*` compare predicates,
+`ashr`/`lshr`, `sext`/`zext`, `sitofp`/`uitofp`) by reading the field rather
+than hard-coding the signed form. The witness is the pure
+`HirType::scalar_signedness` (the single producer): arithmetic and comparison
+read their `unified_ty`, a bitwise node its **left** operand (a shift count
+does not join), a **cast** its *source* operand type. The producer answers a
+SIMD `Vec` by its lane, so `u32x8 >> n` is stamped `Unsigned` exactly as
+`u32 >> n` is. Rides the canonical `HirVisitMut`, and runs
 late in the analyses phase — after every transform that synthesises an
 arithmetic / comparison / cast node (`const_fold`, `cse`, `licm`,
 `auto_vectorize`, …) — so those nodes are stamped too. The three-way peephole

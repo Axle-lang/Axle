@@ -141,7 +141,7 @@ let r: f64 = unsafe {
   `fn lower(cg, inputs, body, result_ty, expr_id) -> Result<BasicValueEnum, CodegenError>`:
   1. map each `input.ty` and `result_ty` via `HirTypeMapper::map`
      (`hir_codegen/types.rs`), reading stamped fields only. The lowerer
-     must not reach `cg.hir` — `check_hir_read_is_confined.sh` confines
+     must not reach `cg.hir` — `axle_internal_lint` `hir-read-outside-reading-surface` confines
      that to `hir_codegen/read/`;
   2. build the wrapper module text:
      `define <ret> @<name>(<typed params>) #0 { <body> }` +
@@ -172,7 +172,7 @@ let r: f64 = unsafe {
   `mcg.functions` table (FunctionId-indexed), so CONV-027 holds — note
   this in the module `//!`.
 - Keep each new file under the 450 production lines
-  `check_file_lengths.sh` enforces (CONV-017), with a module `//!` stating
+  `axle_internal_lint` `file-too-long` enforces (CONV-017), with a module `//!` stating
   its pipeline role and entry/exit invariants (CONV-030).
 
 ### Tests (`tests/samples/`, `crates/2-sema/axle_sema/tests`)

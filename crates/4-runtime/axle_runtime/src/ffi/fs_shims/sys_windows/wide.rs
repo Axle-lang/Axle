@@ -1,6 +1,6 @@
 //! UTF-8 ↔ UTF-16 for the Windows half of the seam, in fixed buffers: an
 //! `OsString` round trip would allocate and would reach `std`'s WTF-8
-//! machinery (`.claude/roadmap/perf.md` §6.9).
+//! machinery.
 //!
 //! **Both directions refuse what they cannot represent** — non-UTF-8 does not
 //! widen, an unpaired surrogate does not narrow — rather than substituting

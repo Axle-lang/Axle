@@ -107,8 +107,7 @@ static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 /// assertion is `LocalKey::with`'s own, and it is a `std` entry point: whenever
 /// `R` carries a niche the optimiser cannot prove impossible — an enum, an
 /// `io::Result`, a pointer — the unreachable arm survives as a call, and the
-/// linker follows that edge into `std` in every program the compiler produces
-/// (`.claude/roadmap/perf.md` §6.9).
+/// linker follows that edge into `std` in every program the compiler produces.
 ///
 /// So each caller names the answer it gives with no table, and the direction
 /// each one runs is written at the call site. A caller that only *files*
@@ -210,7 +209,7 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
         // glue emits a TLS teardown callback the PE's TLS directory makes
         // a linker root — one that reaches std's panic printer, in every
         // binary the compiler produces, because the edge is followed at
-        // link time (`.claude/roadmap/perf.md` §6.9). The runtime creates this
+        // link time. The runtime creates this
         // thread, so it has a point of its own to free at; the main
         // thread needs none, since process exit reclaims the same memory.
         thread_teardown::run();
@@ -322,14 +321,14 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
             if let Some(exc) = exception {
                 // SAFETY: re-stash on the joiner thread — mirror of the
                 // coroutine `Done` path in `coro::consume`. A native throw is
-                // rebuilt from its owned message snapshot (the per-thread
-                // placeholder it aliased on the worker is gone); a user heap
-                // exception is re-thrown by its independently-owned pointer.
-                // The await site's post-call poll then routes it to the
-                // enclosing `catch`.
+                // rebuilt from its owned capture (the per-thread placeholder
+                // and name stash it aliased on the worker are gone); a user
+                // heap exception is re-thrown by its independently-owned
+                // pointer. The await site's post-call poll then routes it to
+                // the enclosing `catch`.
                 unsafe {
-                    match &exc.native_message {
-                        Some(bytes) => exception::restash_native(bytes, exc.class_id),
+                    match &exc.native_capture {
+                        Some(capture) => exception::restash_native(capture, exc.class_id),
                         None => exception::__axle_throw(exc.ptr, exc.class_id),
                     }
                 }

@@ -106,7 +106,7 @@ taken, its value is mutated in place (`+=`, `++`), it is captured into a closure
 environment or a lambda is present at all (both bodies live outside the block), or
 it has no initialised declaration. The two channels that hand a local's storage to
 unreadable code — taking its address and capturing it — are refused
-*structurally*, not by reasoning about which `CaptureMode`s exist today. Locked by
+*structurally*, not by reasoning about which `CaptureMode`s exist. Locked by
 `relational_growfactor_ir` against `relational_growfactor_local_{covered,zero}`,
 where the control's `factor = 0` branch is *unreachable at runtime*: what the
 pair separates is what can be proven, never what is computed.

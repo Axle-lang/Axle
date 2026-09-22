@@ -5,7 +5,7 @@
 // `Printable` — so the bound holds, the gated method is materialised on the
 // instance's method table, and `h.boosted()` resolves and runs. Sema
 // materialises the gated method as an ordinary instance method of the
-// `Holder<Label>` instantiation; codegen sees a normal method (§5.11.1).
+// `Holder<Label>` instantiation; codegen sees a normal method.
 //
 // The gated method reads only the non-gated `count` field (never storing a
 // class instance in an `own` field), so the instantiation is double-free

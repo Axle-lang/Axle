@@ -568,8 +568,8 @@ fn write_conditional(out: &mut String, program: &HirProgram, c: &HirConditional)
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BoundsCheckPolicy, HirBlock, HirLenSource, HirNodeId, HirType, IndexSignedness,
-        LambdaId, LocalId, ScalarSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirBlock, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, LambdaId, LocalId, ScalarSignedness,
     };
 
     use super::*;
@@ -639,6 +639,7 @@ mod tests {
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         };
         write_lvalue(&mut out, &prog(), &lv);
         assert_eq!(out, "local#1[2]");

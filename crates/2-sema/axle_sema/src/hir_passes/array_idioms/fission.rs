@@ -172,8 +172,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr, HirIndexExpr,
-        HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, HirAllocStrategy, HirArithBinary, HirAssignExpr,
+        HirIndexExpr, HirLenSource, HirNodeId, HirType, HirVariableDecl, IndexSignedness,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -186,7 +187,7 @@ mod tests {
     /// these tests use (0 and 4), sized generously (16) so both the
     /// `0..8` fills and the `a[i] = a[i + 1]` shift — whose source reaches
     /// index 8 — are provably in range. Mirrors what
-    /// `mod.rs::buffer_counts` projects from `static_buf_count`.
+    /// `axle_hir_facts::place::counts::trusted_buf_counts` builds.
     fn counts() -> HashMap<LocalId, u64> {
         [(0u32, 16u64), (4, 16)]
             .into_iter()
@@ -228,6 +229,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -337,6 +339,7 @@ mod tests {
                             idx_signedness: IndexSignedness::default(),
                             check: BoundsCheckPolicy::default(),
                             len_source: HirLenSource::Unknown,
+                            bytes: AccessBytes::default(),
                         }),
                     )),
                 }),
@@ -403,6 +406,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         let shift = fill_stmt(0, 1, src_load);

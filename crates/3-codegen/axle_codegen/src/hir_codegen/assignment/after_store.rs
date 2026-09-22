@@ -13,7 +13,7 @@
 //! ([`attach_field_tbaa_load`]) is separate because it belongs to the load of a
 //! read-modify-write, not to its store.
 //!
-//! That is the same lesson `check_memory_writer_invalidates.sh` was written
+//! That is the same lesson `axle_internal_lint` `bulk-write-outside-facade` was written
 //! for one layer down: an invalidation that is a *duty* is an invalidation
 //! somebody eventually does not discharge. It belongs to the operation.
 
@@ -22,7 +22,7 @@ use axle_hir::HirLValue;
 use axle_codegen_kernel::ir::{Addr, Instruction, Pointer, Value};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::optimization::tbaa;
+use crate::hir_codegen::optimization::tbaa::{self, AliasTag};
 use crate::hir_codegen::{HeapPtrSlot, ProgramCodegen};
 
 /// A write that landed, in the two shapes its readers need.
@@ -66,13 +66,19 @@ pub(super) fn after_store<'ctx, 'hir>(
 /// `obj.y` (distinct fields of the same struct) and reorder / vectorise
 /// across it. No-op for a non-`Field` target or a struct that is not
 /// fully describable as single-slot scalar/pointer fields — the flat
-/// tag `typed_store` already stamped stands, staying conservatively
+/// tag `store_with` already stamped stands, staying conservatively
 /// sound. Shared by `assign` / `compound` / `super::inc_dec`.
+///
+/// A reinterpreting target gets nothing: `(*p).f = v` may not say what its
+/// bytes hold, and this refinement is that claim made sharper, not weaker.
 fn attach_field_tbaa_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     store_inst: Instruction<'ctx>,
 ) -> Result<(), CodegenError> {
+    if !AliasTag::of_place(target).states_the_bytes() {
+        return Ok(());
+    }
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
             cg.mcg.tbaa.attach_field_store(store_inst, &plan)?;
@@ -84,12 +90,16 @@ fn attach_field_tbaa_store<'ctx, 'hir>(
 /// Read-side counterpart of [`attach_field_tbaa_store`]: refine the flat
 /// `!tbaa` on a field load (the read half of a `+=` / `++` RMW on
 /// `obj.field`) into its path-aware field tag. Same describability
-/// guard, same conservative fallback.
+/// guard, same conservative fallback, same refusal on a reinterpreting
+/// target.
 pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
     loaded: Value<'ctx>,
 ) -> Result<(), CodegenError> {
+    if !AliasTag::of_place(target).states_the_bytes() {
+        return Ok(());
+    }
     if let HirLValue::Field { index, origin, .. } = target {
         if let Some(plan) = tbaa::field_tbaa_plan(cg, *origin, *index) {
             cg.mcg.tbaa.attach_field_load(loaded, &plan)?;

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 4
+// A 256-bit lane asks for 32-byte alignment, and a heap object is 16-aligned.
+//
+// `P` holds an `f64x4`, and the array of three objects keeps them heap-resident.
+// Reading `arr[0].v` claims the lane's own alignment about a `malloc` block; from
+// `-O2` LLVM lowers that claim to an aligned move, which faults on the block every
+// allocator actually hands back. The exit code is the sum's residue, so a load
+// that ran at the wrong address fails it rather than passing by accident.
+class P {
+    pub(file) v : f64x4;
+
+    constructor(x : f64) {
+        self.v = f64x4(x, x, x, x);
+    }
+}
+
+fn work(k : f64) : f64 {
+    let arr : P[] = [new P(k), new P(k + 1.0), new P(k + 2.0)];
+    let s : f64x4 = arr[0].v + arr[1].v + arr[2].v;
+    return s[0] + s[3];
+}
+
+fn main() : i32 {
+    let t : f64 = 0.0;
+    for (i of 0..100) {
+        t = t + work(i as f64);
+    }
+    return (t.truncToInt() % 7) as i32;
+}

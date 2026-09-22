@@ -1,0 +1,103 @@
+//! A coroutine frame's owned fields, and the null that pairs with each
+//! release.
+//!
+//! The two halves are useless apart and dangerous apart, which is why they are
+//! asserted together. Without the descriptor a frame cancelled mid-suspend
+//! abandons its payloads. Without the null the *same* descriptor, walked on the
+//! completion path where the body already released everything, frees it all a
+//! second time.
+//!
+//! The null is read off the HIR because that is where it is decided — in the IR
+//! it is a store among stores, with nothing to say which release it belongs to.
+//! The descriptor is read off the IR because that is the form the runtime
+//! walks.
+
+use axle_codegen::OptLevel;
+
+use super::support::{emit_hir, emit_ir_raw, workspace_root};
+
+/// How `HirStmtKind::DropOwnedObject` prints.
+const RELEASE: &str = "drop_owned";
+
+const SAMPLE: &str =
+    "tests/samples/compile_pass/concurrency/async_cancel_releases_owned_frame_field.axle";
+
+/// The body of the named function in an HIR dump.
+fn coroutine_body(name: &str) -> String {
+    let path = workspace_root().join(SAMPLE);
+    let hir = emit_hir(&path).unwrap_or_else(|e| panic!("{SAMPLE} must compile: {e}"));
+    let header = format!(" {name} {{");
+    let body: String = hir
+        .lines()
+        .skip_while(|l| !l.ends_with(&header))
+        .take_while(|l| !l.starts_with("    },"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!body.is_empty(), "no `{name}` in the HIR:\n{hir}");
+    body
+}
+
+/// The frame field a release statement names, as the dump spells it
+/// (`param#0.field#3`).
+fn released_field(line: &str) -> &str {
+    let inside = line
+        .rsplit_once('(')
+        .map(|(_, rest)| rest)
+        .unwrap_or_else(|| panic!("a release takes an operand: {line}"));
+    inside
+        .split_once(')')
+        .map(|(f, _)| f)
+        .unwrap_or_else(|| panic!("a release takes an operand: {line}"))
+}
+
+/// Every release of an owned frame field is followed by a null store to that
+/// same field.
+///
+/// Asserted as adjacency, not as presence: a null somewhere else in the body
+/// would satisfy a "does it appear" test while leaving a window in which the
+/// slot still holds a pointer the body has already freed — and a teardown
+/// landing in that window frees it twice.
+#[test]
+fn test_a_released_frame_field_is_nulled_at_the_release() {
+    let body = coroutine_body("async holds");
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+
+    let releases: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.starts_with(RELEASE))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        !releases.is_empty(),
+        "the sample must release an owned frame field — body was:\n{body}"
+    );
+    for i in releases {
+        let expected = format!("{} = null;", released_field(lines[i]));
+        assert_eq!(
+            lines.get(i + 1).copied(),
+            Some(expected.as_str()),
+            "the release on line {i} must be followed by its own null store — \
+             body was:\n{body}"
+        );
+    }
+}
+
+/// The other half: the field reaches the teardown descriptor codegen hands the
+/// runtime, so a cancel releases what the body never got to.
+///
+/// The control for the test above — a body that nulls a field nothing records
+/// would pass that one and still leak on every cancel.
+#[test]
+fn test_the_owned_frame_field_reaches_the_teardown_descriptor() {
+    let path = workspace_root().join(SAMPLE);
+    let ir = emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("{SAMPLE}: {e}"));
+    assert!(
+        ir.contains("@axle.frame.drops."),
+        "the frame's owned fields must reach codegen's descriptor — IR:\n{ir}"
+    );
+    assert!(
+        ir.contains("x { i64, i64, ptr }"),
+        "the descriptor entries carry an offset, a kind and a destructor — IR:\n{ir}"
+    );
+}

@@ -36,7 +36,7 @@ Every other rule in [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.m
 - **Lexer** (`logos`) turns source bytes into `Vec<SpannedToken>`.
 - **Parser** (recursive descent + Pratt) builds the AST.
 - **Sema** lowers AST → HIR and runs the analysis walkers, stamping every shape decision.
-- **Codegen** lowers HIR → LLVM IR via `inkwell`, emits an object file, and links with `lld`.
+- **Codegen** lowers HIR → LLVM IR through the `axle_codegen_kernel` builder (`inkwell`), emits an object file, and links with `lld`.
 - **Runtime** (`libaxle_runtime.a`) provides the C-ABI primitives the emitted code calls: arena, refcount, mutex, exception machinery, FFI.
 
 Exceptions, strings, and generics are **not** separate phases — they are HIR variants handled by focused codegen lowerers.
@@ -82,7 +82,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | | [`axle_sema`](crates/2-sema/axle_sema/) | AST → HIR + ownership / exception / type / escape analysis |
 | **L3** back-end | [`axle_project`](crates/6-tools/axle_project/) | `axle.toml` + import-graph resolution, shared by CLI & LSP |
 | | [`axle_fmt`](crates/6-tools/axle_fmt/) | Source formatter (tokenize + parse → Doc → text) |
-| | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (`inkwell`) → object → binary (`lld`) |
+| | [`axle_codegen`](crates/3-codegen/axle_codegen/) | HIR → LLVM IR (through `axle_codegen_kernel`) → object → binary (`lld`) |
 | | [`axle_runtime`](crates/4-runtime/axle_runtime/) | `libaxle_runtime.a`: arena, refcount, locks, exception, FFI |
 | | [`axle_reactor`](crates/4-runtime/axle_reactor/) | `libaxle_reactor.a`: the IO readiness queue, reached from the runtime by C symbol so that `polling` — and through it `std` — stays out of the runtime's dependency graph |
 | | [`axle_stdlib`](crates/5-stdlib/axle_stdlib/) | Standard library (`.axle` modules + `#[axle_native]` shims) |

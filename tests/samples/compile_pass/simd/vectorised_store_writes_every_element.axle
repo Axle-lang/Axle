@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// An element-wise store loop over `T[]` buffers, rewritten into vector lanes
+// plus a scalar tail, writes every element exactly as the scalar loop would.
+// `n = 37` is not a multiple of any lane count, so both halves run, and the
+// bound is a parameter, so the vector loop carries its bounds precheck.
+fn shift(dst : i32[], src : i32[], n : i32) : i32 {
+    for (i of 0..n) {
+        dst[i] = src[i] + 7;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let n : i32 = 37;
+    let src : i32[] = malloc<i32>(37);
+    let dst : i32[] = malloc<i32>(37);
+    for (i of 0..n) {
+        src[i] = i * 3;
+    }
+    shift(dst, src, n);
+    let bad : i32 = 0;
+    for (i of 0..n) {
+        if (dst[i] != i * 3 + 7) {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}

@@ -8,8 +8,6 @@
 //! lowers its own module rather than splitting a built one. Every unit declares
 //! every signature and defines only its own bodies, so a cross-unit call lowers
 //! against a `declare`.
-//!
-//! Design, costs and hazards: `.claude/docs/codegen/binary/codegen-units.md`.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -56,16 +54,6 @@ impl EmittedSet {
     /// Whether the function at `idx` has a body this build emits.
     fn contains(&self, idx: usize) -> bool {
         self.emitted.get(idx).copied().unwrap_or(false)
-    }
-
-    /// How many bodies are in the set.
-    pub fn len(&self) -> usize {
-        self.emitted.iter().filter(|e| **e).count()
-    }
-
-    /// Whether the set is empty.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 }
 
@@ -222,16 +210,17 @@ pub fn plan(hir: &HirProgram, count: usize, emitted: &EmittedSet) -> Vec<UnitPla
 }
 
 /// Index of the least-loaded unit, earliest index on a tie.
+///
+/// The tie rule is `min_by_key`'s own — it answers the first of several equal
+/// minima — and it is half of [`plan`]'s determinism: equal weights are common
+/// among small functions, so a rule that picked an arbitrary one of them would
+/// partition the same program two ways.
 fn lightest_unit(load: &[u64]) -> usize {
-    let mut best = 0;
-    for (i, l) in load.iter().enumerate() {
-        if let Some(cur) = load.get(best) {
-            if l < cur {
-                best = i;
-            }
-        }
-    }
-    best
+    load.iter()
+        .enumerate()
+        .min_by_key(|(_, l)| **l)
+        .map(|(i, _)| i)
+        .unwrap_or(0)
 }
 
 /// Whether a function is emitted in every unit rather than one.
@@ -473,5 +462,30 @@ mod tests {
         let plans = plan(&one, 4, &emitted);
         assert_eq!(plans.len(), 1);
         assert!(plans[0].is_whole_program());
+    }
+
+    /// The tie rule is half of [`plan`]'s determinism: equal weights are
+    /// common among small functions, so a rule that picked an arbitrary one of
+    /// several equal minima would partition the same program two ways between
+    /// builds.
+    #[test]
+    fn test_lightest_unit_answers_the_earliest_of_several_equal_minima() {
+        assert_eq!(lightest_unit(&[5, 5, 5]), 0);
+        assert_eq!(lightest_unit(&[9, 2, 2, 7]), 1);
+        assert_eq!(lightest_unit(&[9, 7, 2]), 2);
+    }
+
+    /// A single unit is the whole answer, and no unit at all is index 0 rather
+    /// than a panic — the shape a driver asking for zero units would hand over.
+    #[test]
+    fn test_lightest_unit_degenerate_loads() {
+        assert_eq!(lightest_unit(&[4]), 0);
+        assert_eq!(lightest_unit(&[]), 0);
+    }
+
+    /// Strictly lighter wins, so the scan is a minimum and not a first-fit.
+    #[test]
+    fn test_lightest_unit_prefers_a_strictly_lighter_unit_however_late() {
+        assert_eq!(lightest_unit(&[3, 3, 3, 1]), 3);
     }
 }

@@ -36,10 +36,11 @@
 //! * **The field is an owned class.** `Shared<T>` and `Weak<T>` are refcounted
 //!   handles to a block others may hold; inlining one would make a co-owner's
 //!   reference point into a parent it does not own.
-//! * **The child is monomorphic.** Read off `tagless_classes` — the set
-//!   `rtti_layout` proves can never have its RTTI tag read, i.e. can never flow
-//!   into an `is` check or a trait dispatch. A polymorphic child could be
-//!   addressed as a base whose layout the parent does not have.
+//! * **The child is monomorphic.** Read off [`axle_hir::RttiLayout`], stamped
+//!   on the class by `rtti_layout` and the same reading codegen's layout takes:
+//!   `Tagless` is the proof that the RTTI tag can never be read, i.e. that the
+//!   class can never flow into an `is` check or a trait dispatch. A polymorphic
+//!   child could be addressed as a base whose layout the parent does not have.
 //! * **Neither side is stdlib, throwable, an async frame, or `extern "C"`.**
 //!   Layouts frozen in `stdlib.bc`, the runtime's `ExceptionPayload` ABI, the
 //!   coroutine frame's, and the C one an author declared — the same exclusions

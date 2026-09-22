@@ -6,12 +6,37 @@ Six sequential walkers over the AST, before any body is fully lowered. Avoids de
 
 | Pass | Role |
 |---|---|
-| `preregister_ids` | Allocate `TypeId` for each struct/class/trait/enum/alias and `FunctionId` for each fn (incl. mangled class, **struct, and enum** body methods — each reserved slot is recorded per declaration position in `class_method_decl_fids`). Bodies untouched. |
+| `preregister_ids` | Allocate `TypeId` for each struct/class/**exception**/trait/enum/alias and `FunctionId` for each fn (incl. mangled class, **struct, and enum** body methods — each reserved slot is recorded per declaration position in `class_method_decl_fids`). Bodies untouched. |
 | `preregister_signatures` | Resolve parameter / return types so call-site type checks have signatures available before bodies are walked. A `static fn` records **no** implicit `self` (mirrors `convert_method`); the `self` it does record for instance methods is the canonical `HeapOwned<User(class)>` pointer form `HirParameter::self_param` emits. It also records the **`HirFunctionKind`** — see below. |
-| `preregister_field_layouts` | Compute the flattened, base-first field layout for each user class (`class B : A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
-| `preregister_method_tables` | Install each user class's method table — name → overloads, with the `MethodId` / `FunctionId` / rung of each. Built by the same walk `class_def` runs (`type_def::class_methods`, with diagnostics silenced here, since pass 3 covers the same members on the same spans). Without it a class's table appeared only while that class was lowered, so a call written **above** the declaration it names found no table and was refused with `E0015 Method \`m\` not found on type \`C\`` — the type resolved, the method denied beside it. It struck a static body, an instance body and a free function alike, on a static callee or an instance one. |
-| `check_inheritance` | Validate the inheritance graph once every class id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
+| `preregister_field_layouts` | Compute the flattened, base-first field layout of every user declaration with a class body — a `class` or an `exception`, reached through `Declaration::class_body` (`class B : A` stores `[A's fields…, B's own…]`); `field.index` is the real layout offset every later pass and codegen GEP reads. |
+| `preregister_method_tables` | Install the method table of every declaration with a class body — name → overloads, with the `MethodId` / `FunctionId` / rung of each. Built by the same walk `class_def` runs (`type_def::class_methods`, with diagnostics silenced here, since pass 3 covers the same members on the same spans). Without it a class's table appeared only while that class was lowered, so a call written **above** the declaration it names found no table and was refused with `E0015 Method \`m\` not found on type \`C\`` — the type resolved, the method denied beside it. It struck a static body, an instance body and a free function alike, on a static callee or an instance one. |
+| `check_inheritance` | Validate the inheritance graph of both circuits once every type id is registered — order-independent. Rejects a user `class` extending `Exception` transitively (E0001) and any inheritance cycle (E0032). The guard lives here, not in per-class body lowering, because a forward-referenced base is still a placeholder during `lower_declarations`. |
 | `lower_declarations` | Walks bodies. Builds `HirFunction` / `HirTypeDef` payloads in the reserved slots. |
+
+## A `class` and an `exception` are two declarations, one body grammar
+
+`exception E : Base { … }` is [`axle_ast::ExceptionDecl`](../../../../crates/0-base/axle_ast/src/declaration/exception.rs),
+its own `DeclarationKind`, not a `ClassDecl` carrying a flag. It declares a
+name, a base, the traits it may not have, its members and its annotations —
+and nothing else: no type parameters it would only be refused for, no `when`
+groups, no `extern` layout.
+
+What the two share is the **body**: fields, methods, a constructor, a
+destructor. `Declaration::class_body` borrows that part out of either as a
+`ClassBody { name, base, traits, members }`, and every pass whose subject *is*
+the body takes the view rather than one of the two nodes — `preregister_ids`
+(through `reserve_member`), the field layouts, the method tables, the
+inheritance graph, the port surface, the stdlib pre-discovery, the `pub static`
+fields `record_exports` publishes to a dependent crate. Matching one variant
+there is precisely how a pass stops seeing the other without a word: the
+statics reader matched `Class` alone, so an exception's published constants
+were visible inside its own crate and nowhere else.
+
+What is not shared has its own door: `type_def::class_def` and
+`type_def::exception_def` both call `lower_shared_body`, then each states what
+only it can — a class's type parameters and their bounds, an exception's
+refusal of the clause it may not write (E0001) and its distinct
+`HirTypeDef::Exception` circuit.
 
 ## What pass 1 reserves, and why the kind is part of it too
 

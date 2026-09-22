@@ -93,9 +93,8 @@ exercises it end-to-end. The blocker for Axle-pur collections is
 The "no language extension needed" tranche is fully migrated:
 `core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
 hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
-`.axle`; `native/core/` and `native/io/` each hold only their `mod.rs` —
-`std/io` is pure Axle over `std/ffi/libc/fs` plus the `axle_libc_stdin`
-runtime shim, declaring no `#[axle_native]` symbols of its own. Async
+`.axle` with no `native/` directory — `std/io` is pure Axle over
+`std/ffi/libc/fs` plus the `axle_libc_stdin` runtime shim. Async
 socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
 acceptAsync`) lives in `native/net/async_io.rs`; there is no async
 *file* IO (`readFileAsync` / `writeFileAsync` are not implemented).
@@ -107,7 +106,6 @@ Remaining native surface (~285 `#[axle_native]` exports across 29 files) and why
   on the §3.4 syscall layer for cleanup, not migration.
 - `native/sys/` (process, env, cli, sys, sysinfo) and its sibling
   `native/system/log.rs` — OS boundary.
-- `native/time/` (time, datetime) — clock syscalls + tz database.
 - `native/numeric/` (math shims, random) — libm transcendentals ride
   `ffi/libm.axle`; the RNG stream is native state.
 - `native/text/` (regex, text, uuid) — `json`'s validator migrated to
@@ -231,7 +229,7 @@ The owned-**local** reassignment reclaim is flow-sensitive (a per-slot
 `Unique`/`Aliased` lattice on the kernel engine
 `axle_sema_kernel::dataflow::forward_dataflow` over a HIR→CFG,
 `drop_insertion::local_cfg` / `local_flow`). Two follow-ups remain:
-- The **field** reclaim (`hir_passes::field_reclaim`) is still
+- The **field** reclaim (`drop_insertion::field_plan`) is still
   flow-insensitive (whole-program disqualification). A flow-sensitive field
   version could ride the same `forward_dataflow` + a whole-program CFG.
 - The ownership `flow` walker (`hir_checks/ownership/flow/walk/`), which
@@ -251,6 +249,39 @@ extra obligation (`match_expr::missing_enum_variants`), and payload-binding
 hierarchies** for exhaustive catch arms — `match_expr` declines class
 exhaustiveness outright, and there is no `sealed` keyword; it needs RTTI
 dispatch plus a sealed-set closure analysis.
+
+### 112. Un motif de `match` ne couvre ni un tuple ni un littéral flottant 🟢
+
+`axle_ast::pattern::Pattern` porte sept formes — `Variant`, `Literal`,
+`Binding`, `Wildcard`, `Or`, `Range`, `Struct` — et ni un produit à N
+champs ni un flottant n'en fait partie. Un motif de tuple tombe donc dans
+l'arm `_` de `pattern_lower.rs`, un flottant sur l'arm `AstKind::FloatLiteral`
+juste au-dessus, et les deux ressortent en `HirPattern::Unsupported` : le
+message est celui de `NON_LITERAL_EXPR` dans le premier cas, ce qui nomme
+la mauvaise cause.
+
+Ce n'est pas le parsing qui bloque, c'est la sémantique, et les deux moitiés
+ont chacune un obstacle nommé :
+
+- **Flottant** — l'interprétation. `-0.0 == 0.0` est vrai et `NaN == NaN`
+  est faux, donc `match x { 0.0 => … }` ne veut rien dire tant que la
+  question « quelle égalité » n'est pas tranchée. Le stdlib la tranche
+  déjà de deux façons incompatibles : `sortKey` et `compare` ne rangent
+  pas `-0.0` et `+0.0` du même côté. Un motif flottant forcerait à choisir
+  une réponse pour la surface, là où le catalogue d'optimisations a
+  explicitement refusé de le faire pour le tri.
+- **Tuple** — l'exhaustivité. `TupleShape` existe et porte l'arité et les
+  labels (`stmt/destructure.rs`), donc la descente par élément est à
+  portée ; ce qui manque est la règle de couverture d'un produit à labels,
+  et elle n'est pas locale : `HirPattern::EnumVariant` ne compte pour la
+  couverture que par variante, et `missing_enum_variants` n'a pas de
+  pendant « produit ». Poser le motif sans la règle donnerait un `match`
+  exhaustif d'apparence qui retombe sur `axle_panic_msg`.
+
+Le motif de chaîne, lui, **est** supporté — `HirPattern::StringLiteral`,
+avec la nullabilité du scrutinee stampée par sema pour que codegen sache
+s'il garde le `null` avant `__stringEquals` ; il n'est mentionné ici que
+parce que la page codegen le rangeait avec les deux autres.
 
 #### 5.13 Les flux socket sont des handles, et n'ont pas besoin de l'être
 
@@ -417,7 +448,7 @@ call" error when ≥2 candidates share the minimum score.
 
 ---
 
-#### 6.1 LLVM-EH stricte (re-open when inkwell exposes funclets)
+#### 6.12 LLVM-EH stricte (re-open when inkwell exposes funclets)
 
 Polling MVP for `try`/`catch` is shipped and verified on Windows
 MSVC. LLVM-EH stricte (`invoke` / `landingpad` / `resume` + MSVC
@@ -497,6 +528,18 @@ génériques). Ce qui manque est de la stdlib et de la perf :
 - **Constantes nommées** — `axle/numeric/math.axle` livre `i32Max()` / `i64Max()`
   / `i32Min()` / `i64Min()` ; rien d'équivalent pour `u32` / `u64`. Le maximum
   s'écrit `4294967295`, ou `~(0 as u32)`.
+- **Une constante non signée au niveau fichier est refusée** — `const SEED : u32 = 7;`
+  écrit hors de toute fonction lève E0001 « Top-level global `SEED` is declared
+  `value` but its initializer is `integer` », pour `u8`, `u32` et `u64` (vérifié ;
+  `i64` passe). Le même `const` local est accepté. Cause :
+  `eval_int_literal` (`crates/2-sema/axle_sema/src/hir_builder/passes/global_const_eval.rs`)
+  n'a de bras entier que pour `I8` / `I16` / `I32` / `I64`, et `ty_name` ne sait
+  nommer aucun non signé — d'où le `value` du message. Repro : les trois lignes
+  ci-dessus plus un `fn main` qui lit `SEED`. Garde à écrire : un `compile_pass`
+  qui déclare au niveau fichier les quatre largeurs non signées à leurs bornes
+  (`255`, `65535`, `4294967295`, `18446744073709551615`) et un `compile_fail` pour
+  `const X : u8 = 256;`. Rencontré en écrivant le bench d'un programme md5, dont la
+  graine xorshift est pour cette raison un `const` local.
 - **`nuw`** — `IntWrapFlags::NUW`
   (`axle_codegen_kernel/src/builder/flags.rs`) n'a de consommateur que ses
   propres tests ; le seul site de production passe `NSW`
@@ -578,8 +621,8 @@ Gated on PROP-045 (enums with data) and PROP-047 (sub-patterns)
 from the syntax-coherence sweep.
 
 **⚠ Design decision required before any HIR/codegen work — this
-chantier contradicts the shipped language model.** `docs/language.md`
-(Philosophy + the Exceptions section) now states the settled position:
+chantier contradicts the shipped language model.** `.claude/docs/language.md`
+(the Philosophy section) now states the settled position:
 `Option` is `T | null` and `Result` is `T ! E`, both **surface
 spellings over the polling exception machinery, not first-class value
 types** — "no `Result<T, E>` / `Option<T>` types are synthesised by
@@ -732,20 +775,29 @@ state machines (`hir_passes/async_lowering`, runtime pump in
 
 #### 15.5 Syntax coherence sweep — résidu
 
-Source : `.claude/audit/decisions/SYNTAX_COHERENCE_18_06_2026.md`
+Source : [`../audit/design/language/syntax-propositions-ouvertes.md`](../audit/design/language/syntax-propositions-ouvertes.md)
 §9 catalogue. PROP-068 (async lambda parsing) stays gated on closures.
 Le nullable a été **tranché dans l'autre sens** que PROP-002 : il reste
 `T | null`, cf.
 [`../audit/decisions/axle-syntax-coherence-audit.md`](../audit/decisions/axle-syntax-coherence-audit.md)
 §2.
 
-Ce qui reste ouvert du catalogue :
+Le catalogue a été vérifié proposition par proposition contre l'arbre le
+14 septembre 2026 ; quatorze des dix-neuf étaient closes et sont parties.
+Ce qui reste ouvert, chacune reproduite :
 
 - PROP-049 : `?.` sur un **index**. `SafeMethodCall` et `SafeFieldAccess`
   existent (`axle_ast::expression`, construits dans
   `axle_parser::expressions::postfix`) ; `SafeIndexAccess` n'existe pas —
   `Token::SafeNav` ne branche que sur `(` ou un identifiant.
-- Les autres propositions du catalogue n'ont pas été re-vérifiées une par une.
+- PROP-047 : un sous-motif littéral dans un variant. `Some(x)` lie, `Some(0)`
+  est une erreur de parse.
+- PROP-029 : `parse_field_separator` accepte toujours indifféremment `,`, `;`
+  ou rien entre deux champs — le corpus a été normalisé, pas la grammaire.
+- PROP-057 : `use std::math;` puis `math::sqrt(…)` — « Undefined function ».
+  Seul l'import item-par-item résout.
+- PROP-012 : `volatile` parsé puis ignoré, bloqué faute de canal de warning
+  (cf. [`reference.md`](reference.md) §11.2).
 
 Each proposition is independent unless marked otherwise ; the
 audit table includes the suggested prompt and tests to touch.
@@ -973,3 +1025,221 @@ bibliothèque, avec son argument. Le rouvrir demande d'écrire pourquoi cette
 position change, pas seulement d'ajouter une syntaxe. L'issue intermédiaire — un
 `axle ports --check` qui vérifie la propriété sans nouvelle syntaxe de
 visibilité — ne contredit rien et se livre seule.
+
+---
+
+*Décisions de langage en attente : aucune n'est un défaut du compilateur, chacune
+change ce qu'un programme a le droit d'écrire, et se tranche avec un
+`compile_fail` qui fixe la réponse.*
+
+## §27 — La confidentialité des champs s'arrête au seuil du stdlib
+
+`is_field_visible_here`
+([`access.rs`](../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs))
+rend `true` pour tous les barreaux quand `ctx.is_stdlib_module`. Le
+drapeau n'est posé que si la **source compilée** est un module du stdlib,
+donc il n'accorde rien au code utilisateur — mais à l'intérieur du
+stdlib, un champ ne protège personne : les 44 fichiers ne portent aucun
+marqueur et un module en lit librement un autre.
+
+Ce n'est pas un trou de sûreté, c'est une dette d'hygiène : le jour où le
+stdlib est annoté, le court-circuit se retire et la règle vaut partout.
+La marche à suivre pour vérifier que l'annotation est complète est de
+retirer l'estampille et de constater que le stdlib compile encore — un
+échantillon qui passe **avec** le court-circuit ne prouve rien.
+
+## §28 — Un littéral de struct initialise un champ que le site ne voit pas
+
+`S { champ: … }` n'est pas passé par `lookup_field` : le littéral
+construit la valeur entière et pose chaque champ par son nom, sans
+consulter le barreau. L'**écriture** à travers une valeur existante est
+refusée, la **construction** ne l'est pas.
+
+Refuser la construction mettrait la migration sur le geste le plus
+courant du corpus, pour un gain faible : le littéral pose une valeur
+neuve, il ne franchit pas une encapsulation déjà établie. À décider
+volontairement, pas par omission — d'où cette entrée.
+
+## §29 — `&param` ne compte pas comme une mutation pour E0281 🟢
+
+`hir_checks/ownership/mutate.rs:42` lit `lvalue_write_target`, qui rend une
+*destination* et jamais un `ExprWrite::AddrOf` — livrer une adresse nomme un
+opérande, pas une destination. Donc `&p` sur un paramètre `borrowed` ne déclenche
+pas E0281, alors qu'un store à travers ce pointeur mute exactement ce que le
+diagnostic protège.
+
+Ce n'est pas un trou de solidité : la couche mémoire ne s'appuie pas dessus, et
+tout ce qui en dépend (LICM, CSE, l'élision de bornes, la preuve de terminaison,
+la propriété des `String` FFI, les idiomes tableau) lit `axle_hir_facts::place::addr_taken`.
+C'est une question de **complétude de diagnostic**, et donc de langage : élargir
+E0281 rejette des programmes acceptés aujourd'hui. À trancher volontairement, avec
+un `compile_fail` qui fixe la réponse — pas en effet de bord d'un refactor.
+
+## §21.8 — `T | null` sur un type valeur **possédant une ressource** 🟢
+
+La représentation taguée `{ i1 present, T value }` couvre maintenant les
+types valeur, mais seulement ceux qui ne possèdent rien
+(`HirProgram::is_inert_value_type`). Un `struct` portant une `string`, un
+objet, un handle `Shared`/`Weak` ou un tableau est refusé par
+`hir_checks::nullable_repr` avec un message qui nomme la raison.
+
+Ce qui bloque : la libération devrait être **conditionnée au drapeau
+`present`**, et `drop_insertion` n'a pas de forme pour un teardown
+conditionnel — il émet la libération d'un local possédant, pas « libère si
+le flag est vrai ». Tant que cette forme n'existe pas, accepter le type
+échangerait un diagnostic clair contre une fuite silencieuse.
+
+Le jour où elle existe : le refus est une seule fonction
+(`hir_checks/nullable_repr.rs`), et la représentation est déjà là.
+
+## §0.07 — Narrowing casts — what the proof does not reach yet 🟡
+
+`as` is refused when sema proves no value of the target's width is the
+operand (`type_ops::report_provable_truncation`). One shape it cannot reach:
+
+- **An unprovable narrowing is silent, and that is the deliberate half.**
+  `(c - first) as i8` with `first` unbounded truncates: refusing it would
+  reject every masked and bounded narrowing. The opt-in is
+  `narrowChecked<T>(x)`, which traps instead. What is still missing is the
+  *warning* — a way to be told which `as` in a file the compiler could not
+  prove, without changing any of them. Sema has no warning channel
+  (`SemanticError` is always an error; the `W0xxx` codes in
+  `axle_diagnostics` have no producer), so that is the work: a severity on
+  the diagnostic, a CLI flag to raise it, and a decision about which
+  unprovable narrowings are worth naming. Shares its mechanism with §75.
+
+## §83 — Un champ typé trait ne porte pas de propriété 🟡
+
+`source : own InputStream` parse, mais le qualificatif est perdu au lowering : le
+parser rabat `own` et `shared` sur le seul booléen `StructField.is_shared`
+(`axle_parser/src/declarations/structs/class.rs`), et `type_def::lower_field`
+ne lit ni l'un ni l'autre — il construit `HirField { name, ty, span,
+visibility }`. Le cas dangereux est refusé plutôt que miscompilé : un champ
+dont le trait a un implémenteur de classe réel est rejeté par
+`hir_checks::trait_field_gate` (E0709), un champ sans implémenteur par E0605,
+un champ à valeur boxée (§5.11.5) est autorisé — memory-safe, fuite
+conservatrice — et `compile_pass/oop/primitive_to_trait_value_escaping.axle`
+est le garde de ce dernier partitionnement.
+
+**Reste à faire** — la tranche champ possédé / emprunté qui débloque
+`BufferedInputStream` / `BufferedOutputStream` (§11.2) :
+(1) AST/parser : porter une propriété à trois valeurs sur le champ (`own` /
+emprunt simple / `shared`) ; (2) sema `lower_field` : envelopper le type du
+champ par tier (`own`→`HeapOwned(User(trait))`, `shared`→`HeapShared(...)`,
+simple→`Borrow(...)`), pour que la machinerie champ-pointeur / refcount / drop
+existante le transcrive ; (3) brancher `calls::trait_box::try_box_coercion` au
+site de store de champ (`expr/assignment/mod.rs::assign`, entre le lowering du
+rhs et `check_assignable`, miroir de `var_decl.rs`) ; (4) le single-free d'un
+champ `own` demande la **représentation trait possédée** différée (libérer un
+`HeapOwned(User(trait))` exige un destructeur dispatché par RTTI — le même trou
+que §5.11.5 diffère), donc la tranche vue-empruntée (fuite acceptée,
+memory-safe) passe d'abord et la tranche possédante suit. En attendant,
+`std/io` garde ses enveloppes texte fichier-seulement (`BufferedReader` /
+`BufferedWriter` / `PrintWriter` sur un `FileInputStream` /
+`FileOutputStream`, vol de handle).
+
+## §84 — Modernisation des enums : ce qui bloque encore 🟡
+
+Le cast `enum as <int>` et le motif façade (livré pour `LogLevel`) modernisent
+proprement un module à fonctions natives, mais deux cas restent bloqués :
+
+- **Méthode builder typée enum sur une classe handle native** (ex.
+  `HttpRequest.setMethod(HttpMethod)`). Le discriminant côté synthèse est réglé :
+  `stdlib_class::synthesize` choisit « tas régulier vs handle natif `i64` » sur la
+  **surface d'instance native** de la classe
+  (`declares_native_instance_method` — tout `extern "C" fn m(self, …)`), qui est
+  l'ABI du receveur handle elle-même et reste stable quand on ajoute une façade.
+  Ce qui bloque encore `HttpMethod` est une couche plus bas : le corps de la
+  façade est compilé dans `stdlib.bc` par le build du stdlib, où la classe est
+  déclarée localement et `self` est un pointeur de struct — tandis que l'appelant
+  utilisateur passe le handle `i64`. Débloquer demande que le lowering côté
+  déclaration (`hir_builder::type_def::class`) stampe le même verdict pour que le
+  corps de façade compile avec le receveur handle. Cela touche toute classe
+  portant un `extern "C" fn`, classes utilisateur comprises — un arbitrage
+  @architect, pas un correctif local.
+- **DayOfWeek** (datetime) différé — faible valeur face à la façade int→enum à
+  sept branches plus le renommage des shims natifs.
+- **Chemin de variante module-qualifié** (`fs::SeekOrigin::END`, où l'espace de
+  noms est `fs::SeekOrigin` et non un `SeekOrigin` nu ou importé) : non résolu —
+  `scoped_path` (`hir_builder/expr/leaves/scoped_path.rs`) le refuse avec un
+  diagnostic qui nomme la forme. Contournement : `use …::SeekOrigin;` puis
+  `SeekOrigin::END` nu.
+
+## §85 — `ThreadPoolExecutor` : le callback `Runnable` n'a pas d'ABI 🟡
+
+`execute(task : Runnable)` et `Thread.start()` sont déclarés et lèvent
+`UnsupportedOperationException` : router une fermeture Axle à travers un
+trampoline Rust n'est pas fait. Gaté sur les lambdas (§3.5).
+
+## §86 — `axle_mutex_destroy` n'a pas de producteur 🟢
+
+La FFI runtime, le variant `HirStmtKind::MutexDestroy` et son lowering codegen
+existent ; le côté producteur (reconnaître une liaison dont la durée de vie
+possède un slot de mutex) est le crochet ouvert. Aucune surface utilisateur ne
+produit de telle liaison aujourd'hui — `synchronized (lock)` opère sur des
+globales stables ou des champs — donc le registre runtime ne grossit pas. À
+câbler le jour où une API utilisateur `Mutex<T>` arrive.
+
+## §4.1 — Des handles dans une classe utilisateur : tag ou génération d'abord 🟢
+
+Un handle de classe stdlib est l'adresse brute d'un `Box` Rust, élargie en
+`i64`, sans marque en bande. Pour le stdlib, ce modèle est sain par
+construction :
+
+- **Pas de mauvais `T`** : codegen émet le symbole FFI typé par le type
+  *statique* du receveur, donc un handle `HashMap` n'atteint jamais une méthode
+  d'une autre classe.
+- **Pas de double `close` fatal** : `close()` libère la ressource et jamais
+  l'enregistrement — il est idempotent, et la libération de la ressource est un
+  devoir de l'auteur tenu par E0511 (`hir_checks/closeable_check.rs`).
+- **Un seul destructeur du `Box`** : chaque appel de production à
+  `handles::release` est un shim `__release`, que `drop_insertion` insère à la
+  sortie de portée de l'unique propriétaire. Un handle passé à `spawn`, stocké ou
+  rendu est retiré de ce propriétaire.
+
+**Ce qui le bloque** : rien aujourd'hui — aucune surface n'expose un handle à une
+classe utilisateur. Le jour où il y en a une, les deux premières garanties ne
+tiennent plus (le symbole n'est plus émis par le compilateur), et il faut choisir
+avant : un `struct Handle { tag: u16, generation: u16, ptr }` packé dans 64 bits
+(un masque par accès, et la détection d'un use-after-free), ou un ensemble
+process des handles vivants consulté dans `with` / `with_mut`.
+
+## §89 — Des flux fichiers asynchrones (`readAsync` / `writeAsync`) 🟡
+
+`FileInputStream.readAsync` / `FileOutputStream.writeAsync`, rendant un
+`Future<…>` résolu par le worker `Offload` sur le modèle de `Socket.readAsync`.
+L'architecture est tranchée — l'async vit sur les flux fichiers concrets, jamais
+sur `File` — et rien n'est écrit : ni les méthodes `.axle`, ni les shims natifs.
+Aucun commit de l'historique ne les contient.
+
+**Ce qui le bloque** : une question à vérifier avant d'écrire le shim, pas un
+défaut constaté. Le chemin async réseau ne passe que des scalaires et des
+chaînes à ses `extern "C" fn` d'instance ; un flux fichier doit y passer un
+buffer `i8[]`, forme que ce chemin n'a jamais exercée. Le premier pas est un
+sample qui passe un `i8[]` à un `extern "C" fn` d'instance d'une classe handle
+et relit le buffer après la résolution du `Future`.
+
+## §97 — Une annotation de déclaration mal orthographiée est ignorée sans un mot 🟡
+
+Le parseur accepte n'importe quel `@name(…)` sur une déclaration ; sema ne lit
+que les noms de `crates/2-sema/axle_sema/src/hir_builder/annotation.rs` (`target`, `link_name`, `fast`,
+`strict`, `upsert`, `packed`) et le HIR n'a aucun stockage d'attribut. Tout autre
+nom est donc lu jusqu'à l'AST puis abandonné :
+
+```axle
+@fastmath
+fn dot(a : f64, b : f64) : f64 { return a * b; }
+
+fn main() : i32 { return dot(2.0, 3.0).truncToInt() as i32; }
+```
+
+compile sans diagnostic et produit le comportement par défaut — `@fastmath`
+se lit exactement comme un `@fast` honoré.
+
+**Ce que ça demande** : un vocabulaire fermé vérifié en sema (un `E0xxx` sur un
+nom de déclaration inconnu, avec la suggestion la plus proche), ou un stockage
+d'attribut sur le HIR pour les consommateurs futurs. Le premier suffit tant
+qu'aucun outil tiers ne lit d'annotation.
+
+**Garde qui le tiendrait fermé** : ce programme en `compile_fail`, qui attend le
+nouveau code.

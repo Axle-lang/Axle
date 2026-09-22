@@ -1,0 +1,40 @@
+// A capacity is a value, not only a name: the same struct-of-arrays shape as
+// `field_len_const_capacity.axle`, with each buffer sized by a *computed*
+// constant instead of a bare `const` read.
+//
+// Three spellings, because they reach the count fold as three different nodes:
+// a product, a product lowering strength-reduces to a shift (`2 * TABLE_SPAN`
+// becomes `TABLE_SPAN << 1`), and a literal. All three must fold, and all three
+// must agree on 64 for `bounds_dom` to share one guard across the row.
+//
+// The paired control is `field_len_runtime_capacity.axle`: same class, capacity
+// arriving as a constructor argument.
+
+const LANES : i32 = 8;
+const BLOCK : i32 = 8;
+const TABLE_SPAN : i32 = 32;
+const CAP : i32 = 64;
+
+class Rows {
+    a : i32[],
+    b : i32[],
+    c : i32[],
+
+    constructor() {
+        self.a = malloc<i32>((LANES * BLOCK) as i64);
+        self.b = malloc<i32>((2 * TABLE_SPAN) as i64);
+        self.c = malloc<i32>(CAP as i64);
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.a[i] = 1;
+        self.b[i] = 2;
+        self.c[i] = 3;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows();
+    r.fill(7);
+    return 0;
+}

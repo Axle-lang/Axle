@@ -38,12 +38,13 @@
 //! missing the case both levels get identically wrong — which the differential
 //! is not the right instrument for anyway.
 
-use std::time::{Duration, Instant};
-use std::{fs, thread};
+use std::fs;
+use std::time::Duration;
 
 use axle_codegen::OptLevel;
 
-use crate::parallel::{parallel_map, worker_count};
+use crate::parallel::{parallel_map_self_bounded, worker_count};
+use crate::run::{run_under_watchdog, RunOutcome};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe_at, expected_exit_code, live_log,
     normalize_exit_code, workspace_root,
@@ -83,41 +84,16 @@ struct Observed {
 /// a transform that turns a terminating program into a hanging one (or the
 /// reverse) is a difference rather than a hung suite.
 fn observe(t: &Target, opt: OptLevel) -> Observed {
-    use std::process::{Command, Stdio};
-
     let exe = compile_sample_to_exe_at(&t.name, &t.source, &t.source_path, opt);
-    let mut child = match Command::new(exe.path())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => panic!("failed to spawn {} at {:?}: {}", t.name, opt, e),
-    };
-    let deadline = Instant::now() + RUN_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Observed {
-                        exit: None,
-                        stdout: Vec::new(),
-                    };
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => panic!("wait {} at {:?}: {}", t.name, opt, e),
-        }
-    }
-    let out = child
-        .wait_with_output()
-        .unwrap_or_else(|e| panic!("wait_with_output {} at {:?}: {}", t.name, opt, e));
-    Observed {
-        exit: normalize_exit_code(out.status.code()),
-        stdout: out.stdout,
+    match run_under_watchdog(exe.path(), RUN_TIMEOUT) {
+        RunOutcome::TimedOut => Observed {
+            exit: None,
+            stdout: Vec::new(),
+        },
+        RunOutcome::Exited { code, stdout, .. } => Observed {
+            exit: normalize_exit_code(code),
+            stdout,
+        },
     }
 }
 
@@ -170,7 +146,7 @@ fn every_level_and_the_floor_produce_the_same_behaviour() {
         worker_count()
     ));
 
-    let differences: Vec<String> = parallel_map(&targets, |t| {
+    let differences: Vec<String> = parallel_map_self_bounded(&targets, |t| {
         let floor = observe(t, OptLevel::O0);
         // Every level is compared against the **floor**, not against the one
         // below it: a chain of pairwise comparisons reports the first step that

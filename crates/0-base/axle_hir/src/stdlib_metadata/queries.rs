@@ -337,4 +337,21 @@ impl StdlibMetadata {
         let c = m.hir.classes.get(ci)?;
         Some((m.path.as_str(), c))
     }
+
+    /// Every exported exception whose ancestry names `class_name`.
+    ///
+    /// [`HirClassExport::extends`] is transitive, so a grandchild answers here
+    /// too. Declaration order, not the class index's: the caller mints a
+    /// `TypeId` per answer and a hash order would renumber a program's types
+    /// between builds.
+    pub fn exception_subclasses<'a>(
+        &'a self,
+        class_name: &'a str,
+    ) -> impl Iterator<Item = &'a str> {
+        self.modules
+            .iter()
+            .flat_map(|m| m.hir.classes.iter())
+            .filter(move |c| c.is_exception && c.extends.iter().any(|a| a == class_name))
+            .map(|c| c.name.as_str())
+    }
 }

@@ -7,11 +7,12 @@
 //! edit and grep stays useful. Prefer `msg::struct_layout_missing(id)`
 //! to inline `format!("struct layout for TypeId({}) missing", ty.0)`.
 //!
-//! Grouped by topic across eight sub-files; the top-level module
-//! flat-re-exports everything so call sites can stay on the short
-//! `error::msg::FOO` path without naming the sub-file.
+//! Grouped by the question a message answers, not by when it was added;
+//! the top-level module flat-re-exports everything so call sites stay on
+//! the short `error::msg::FOO` path without naming the sub-module.
 //!
-//! * [`layout`]     — id-table / struct-layout lookup misses.
+//! * [`layout`]     — id-table / struct-layout lookup misses: sema should
+//!                    have populated the entry and did not.
 //! * [`runtime`]    — runtime / ABI / `super` / `self` failures.
 //! * [`cast`]       — cast / coercion / category-mismatch.
 //! * [`builtin`]    — builtin / system / printf / spawn / await
@@ -20,10 +21,16 @@
 //!                    / diamond-merge.
 //! * [`linker`]     — LLVM PassManager / linker / bitcode /
 //!                    object-emit / temp-dir.
-//! * [`invariants`] — sema↔codegen invariant violations + the
-//!                    `Unsupported`-feature constants.
+//! * [`invariants`] — a compiler fault: sema and codegen stopped agreeing
+//!                    on a fact one of them stamped. Split again by the
+//!                    subsystem whose contract broke — see its own index.
 //! * [`gate_violations`] — HIR shapes a sema gate should have rejected
 //!                    + `super` / `spawn` lowering preconditions.
+//!
+//! [`layout`] and [`invariants`] sit next to each other and answer opposite
+//! questions: a lookup that found nothing, against a table that was found and
+//! is internally wrong. The fix differs — one is a missing registration, the
+//! other two passes that drifted.
 
 mod builtin;
 mod cast;

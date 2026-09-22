@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 4
+// A dynamic array's elements start 16 bytes past a 16-aligned base, and an
+// `f64x4` element asks for 32.
+//
+// `make` returns the buffer, so it is a heap `f64x4[]` rather than a stack
+// literal, and `a[0]` loads a lane through the element GEP. The exit code is the
+// sum's residue, as in `overaligned_lane_field_on_heap_objects.axle`.
+fn make(k : f64) : f64x4[] {
+    return [f64x4(k, k, k, k), f64x4(k + 1.0, k, k, k + 1.0), f64x4(k + 2.0, k, k, k + 2.0)];
+}
+
+fn work(k : f64) : f64 {
+    let a : f64x4[] = make(k);
+    let s : f64x4 = a[0] + a[1] + a[2];
+    return s[0] + s[3];
+}
+
+fn main() : i32 {
+    let t : f64 = 0.0;
+    for (i of 0..100) {
+        t = t + work(i as f64);
+    }
+    return (t.truncToInt() % 7) as i32;
+}

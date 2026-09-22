@@ -6,13 +6,14 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{self, SystemTime};
 use std::{env, process};
 
 use axle_cli::pipeline::{compile_emit_with_opts, AnalysisOutcome, EmitKind, PipelineOptions};
 use axle_codegen::OptLevel;
 
+use crate::parallel::PermitGuard;
 use crate::scratch::ScratchExe;
 
 pub(crate) fn workspace_root() -> PathBuf {
@@ -189,10 +190,48 @@ pub(crate) fn compile_sample_to_exe_at(
     )
 }
 
+/// A serial number per build in this process — what makes two scratch paths
+/// distinct.
+///
+/// A counter rather than a clock reading, because a clock does not separate
+/// two builds that happen within one of its ticks. Four suites walk the whole
+/// corpus concurrently in one process, and three of them build at
+/// `OptLevel::default()` with no codegen-unit override, so
+/// `(stem, opt, units, pid)` is the *same* key for all three: only this serial
+/// stands between them. Two builds sharing a path write one file and run each
+/// other's binary, which surfaces as an exit code no branch of the sample
+/// produces — a divergence that vanishes when the sample is built alone.
+static BUILD_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// The file name one scratch build takes: the sample, the options that change
+/// the artefact, this process, and [`BUILD_SERIAL`].
+///
+/// The serial is what makes two names different, and it is the whole guarantee:
+/// every other component is shared by builds that happen at once.
+fn scratch_exe_name(stem: &str, opts: &PipelineOptions) -> String {
+    let exe_stem = format!(
+        "{}_{:?}_cu{}_{}_{}",
+        stem,
+        opts.opt_level,
+        opts.codegen_units.unwrap_or(0),
+        process::id(),
+        BUILD_SERIAL.fetch_add(1, Ordering::Relaxed)
+    );
+    // `.exe` only matters on Windows; on Unix the executable carries no
+    // extension.
+    if cfg!(windows) {
+        format!("{exe_stem}.exe")
+    } else {
+        exe_stem
+    }
+}
+
 /// [`compile_sample_to_exe`] with the whole option set chosen by the caller.
 ///
 /// The scratch path is keyed on the options that change the artefact (level and
-/// codegen units), so a caller building one sample two ways never races itself.
+/// codegen units) plus [`BUILD_SERIAL`], so no two builds share a path —
+/// neither one caller compiling a sample two ways, nor two suites compiling it
+/// the same way at once.
 pub(crate) fn compile_sample_to_exe_with(
     name: &str,
     source: &str,
@@ -208,29 +247,13 @@ pub(crate) fn compile_sample_to_exe_with(
         .replace(['/', '\\'], "_");
     let out_dir = env::temp_dir().join("axle_samples_exec").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    // The level joins the stem so the two builds of one sample never race for
-    // the same path when a caller compiles both.
-    let exe_stem = format!(
-        "{}_{:?}_cu{}_{}_{}",
-        stem,
-        opt,
-        opts.codegen_units.unwrap_or(0),
-        process::id(),
-        nonce
-    );
-    // `.exe` only matters on Windows; on Unix the executable carries
-    // no extension.
-    let exe_name = if cfg!(windows) {
-        format!("{}.exe", exe_stem)
-    } else {
-        exe_stem
-    };
-    let exe = ScratchExe::new(out_dir.join(exe_name));
+    let exe = ScratchExe::new(out_dir.join(scratch_exe_name(&stem, &opts)));
     let out_str = exe.path().to_string_lossy().to_string();
+    // The build runs one LLVM context per unit at once, so it takes that many
+    // of the pool's heavy threads — see [`crate::parallel`]. Charged here, where
+    // the contexts are started, so no caller can forget it and none can hold a
+    // permit of its own while asking for these.
+    let _build = PermitGuard::weighted(opts.codegen_units.unwrap_or(1));
     compile_to_binary_with_opts(source, source_path, &out_str, opts)
         .unwrap_or_else(|_| panic!("compile_to_binary failed for {} at {:?}", name, opt));
     exe
@@ -274,10 +297,10 @@ fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, 
         fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
     let out_dir = env::temp_dir().join("axle_emit_ir");
     let _ = fs::create_dir_all(&out_dir);
-    let nonce = SystemTime::now()
-        .duration_since(time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    // The same serial the binary path takes, and for the same reason: two IR
+    // guards emitting one sample at one level inside a clock tick wrote the
+    // same scratch file and read each other's module.
+    let nonce = BUILD_SERIAL.fetch_add(1, Ordering::Relaxed);
     let stem = sample.file_stem().and_then(|s| s.to_str()).unwrap_or("s");
     let out = out_dir.join(format!(
         "{stem}_{opt:?}_{kind:?}_{}_{nonce}.ll",
@@ -374,4 +397,32 @@ pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
     let rest = &ir[start..];
     let end = rest.find("\n}\n").map(|i| i + 2).unwrap_or(rest.len());
     &rest[..end]
+}
+
+#[cfg(test)]
+mod scratch_path_tests {
+    use super::*;
+
+    /// Four suites walk the corpus at once in this one process, and three of
+    /// them build at `OptLevel::default()` with no codegen-unit override — so
+    /// every component of a scratch name but the serial is the same for all
+    /// three. When the serial was a clock reading, two builds inside one tick
+    /// took one path: they wrote the same file and ran each other's binary,
+    /// reported as an exit code no branch of the sample produces.
+    ///
+    /// A loop rather than one pair, because that is what a clock survives: two
+    /// calls separated by a whole compile rarely land in one tick, and a tight
+    /// run always does.
+    #[test]
+    fn test_two_scratch_builds_of_one_sample_never_share_a_path() {
+        let opts = PipelineOptions::default();
+        let names: std::collections::HashSet<String> =
+            (0..64).map(|_| scratch_exe_name("probe", &opts)).collect();
+        assert_eq!(
+            names.len(),
+            64,
+            "each build must take its own scratch path; a shared one has two \
+             writers and whichever finishes last is what runs"
+        );
+    }
 }

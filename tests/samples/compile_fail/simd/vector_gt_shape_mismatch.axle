@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0716
+// Both sides of a lane-wise comparison share one shape, signedness included:
+// `i32x8.gt(u32x8)` would have to pick one ordering for lanes that disagree
+// on it, so it is refused.
+
+fn main() : i32 {
+    let a : i32x8 = i32x8.splat(1);
+    let b : u32x8 = u32x8.splat(1);
+    let m : i32x8 = a.gt(b);
+    return 0;
+}

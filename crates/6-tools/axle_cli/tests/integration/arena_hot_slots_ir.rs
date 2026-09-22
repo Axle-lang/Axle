@@ -68,8 +68,9 @@ fn arena_fast_path_reads_the_chunk_slots_not_the_globals() {
 
     // The discriminating half: the loads still exist, on the cold edge that
     // needs them. An implementation that simply stopped reading the globals
-    // would pass the assertions above and allocate out of a stale chunk.
-    let slow = block_with(&ir, "@axle_arena_alloc_slow");
+    // would pass the assertions above and allocate out of a stale chunk. They
+    // sit past the slow call's refusal check, in the block it continues into.
+    let slow = block_with(&ir, "arena.slow.null.ok:");
     assert!(
         slow.contains("@axle_arena_chunk_base") && slow.contains("@axle_arena_chunk_end"),
         "the slow path must refill both slots after the runtime swapped the \

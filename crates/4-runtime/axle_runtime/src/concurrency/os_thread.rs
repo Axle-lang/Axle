@@ -10,8 +10,7 @@
 //! printer and the symbol demangler. A `staticlib` fuses its codegen
 //! units into one object, so naming `std::thread::spawn` anywhere in this
 //! crate puts all of that in *every* binary the compiler produces,
-//! including one whose `main` is `return 0`. The measurement is in
-//! `.claude/roadmap/perf.md` §6.9. Test code may still name it: `#[cfg(test)]`
+//! including one whose `main` is `return 0`. Test code may still name it: `#[cfg(test)]`
 //! items are not in the shipped archive.
 //!
 //! What is reproduced here is exactly what the runtime used of

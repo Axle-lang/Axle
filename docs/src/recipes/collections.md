@@ -58,24 +58,31 @@ API surface :
 
 `set` and `removeAt` are the two throwing members — a bad index is an
 `IndexOutOfBoundsException`, not a silent no-op. The example above lists
-it in `main`'s `!` set so the throw propagates. When you'd rather handle
-it right at the call, use the inline `catch` form — note the trailing
-`;`, because `expr catch e { … }` is an *expression* and the statement
-still needs its terminator :
+it in `main`'s `!` set so the throw propagates. To handle it right at the
+call, the `try` statement covers a call whose value you drop :
 
 ```axle
 use std::collections::ArrayList;
 
 fn demo(list : ArrayList<i32>) : i32 {
-    list.set(1, 200) catch e {
+    try {
+        list.set(1, 200);
+    } catch e : IndexOutOfBoundsException {
         println("set: index out of range");
-    };
+    }
     let removed : i32 = list.removeAt(0) catch e {
         return -1;                    // the catch block supplies the value on the throw path
     };
     return removed;
 }
 ```
+
+When the call *does* produce the value you want, `expr catch e { … }`
+folds the handler into the expression instead. Note the trailing `;` —
+`expr catch e { … }` is an *expression*, and the statement still needs
+its terminator. Its handler must either end on a value of the guarded
+type or leave with `return` / `throw`; it cannot simply fall through,
+because the value it would have produced is the one the binding reads.
 
 `get(i)` never throws — it returns `T | null` and yields `null` past the
 end — so it needs neither a `!` clause nor a `catch`.
@@ -335,12 +342,18 @@ class Session {
 }
 
 fn main() : i32 {
-    let cache : HashMap<i64, Session> = new HashMap<i64, Session>();
-    cache.put(7, new Session("abc"));
+    let cache : HashMap<i64, Shared<Session>> = new HashMap<i64, Shared<Session>>();
+    cache.put(7, new shared Session("abc"));
     if (cache.containsKey(7)) { return 0; }
     return 1;
 }
 ```
+
+`Session` owns a heap `string`, so `HashMap<i64, Session>` is refused with
+`E0604` : a by-value owned element has no per-element store increment, and
+the map would leak it. Wrapping the element in `Shared<U>` makes the
+co-ownership explicit — the map increments on every store and the map's
+destructor decrements every live slot.
 
 ## `HashSet<T>` — unique values
 
@@ -411,14 +424,17 @@ insert `name + ""`, not the borrowed `name` itself.
 ## Collections of user classes
 
 A collection of a user class type stores each element as a reference
-to the instance :
+to the instance. The element must be `Shared<T>` : a by-value owned
+element declares a destructor, which a carried-body collection has no
+per-element store increment for, so `ArrayList<Task>` is refused with
+`E0604` and `ArrayList<Shared<Task>>` is what compiles.
 
 ```axle
 use std::collections::ArrayList;
 
 class Task {
-    id   : i32,
-    body : string,
+    pub id   : i32,
+    pub body : string,
     constructor(id : i32, body : string) {
         self.id = id;
         self.body = body;
@@ -426,19 +442,20 @@ class Task {
 }
 
 fn main() : i32 {
-    let tasks : ArrayList<Task> = new ArrayList<Task>();
-    tasks.add(new Task(1, "first"));
-    tasks.add(new Task(2, "second"));
+    let tasks : ArrayList<Shared<Task>> = new ArrayList<Shared<Task>>();
+    tasks.add(new shared Task(1, "first"));
+    tasks.add(new shared Task(2, "second"));
 
-    let t : Task | null = tasks.get(0);
-    if (t != null) { return t.id; }              // narrowed to Task here
+    let t : Shared<Task> | null = tasks.get(0);
+    if (t != null) { return t.id; }              // narrowed to Shared<Task> here
     return -1;                                    // absent
 }
 ```
 
-Lifetime : the `ArrayList` keeps a strong reference (heap or shared
-depending on construction) ; entries stay alive until the list is
-cleared, the entry is removed, or the list itself is dropped.
+Lifetime : the `ArrayList` co-owns each element — the store increments
+the count and the list's destructor decrements every live slot — so an
+entry stays alive while the list holds it and is freed at the last
+release, whether that is the list or a handle you kept.
 
 ## Building a small index
 

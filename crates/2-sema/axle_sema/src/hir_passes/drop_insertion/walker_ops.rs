@@ -13,13 +13,15 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    build, naming, HirBlock, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind, HirType,
-    HirVariableDecl, LocalId,
+    build, naming, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind,
+    HirType, HirVariableDecl, LocalId,
 };
 
 use axle_hir_facts::cfg::unwind;
 
-use super::{collectors::collect_locals, terminates, CleanupEntry, Walker};
+use super::collectors::collect_locals;
+use super::unwind_reach::{self, Raised};
+use super::{terminates, CleanupEntry, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
@@ -90,22 +92,50 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        for entry in self.entries_to_emit(0, |id| !skip.contains(&id)) {
+        self.emit_decs_from(0, out, skip, span);
+    }
+
+    /// [`Self::emit_exit_decs`] for a `throw`: an exception a `try` in this
+    /// frame receives is handled here, so only the bindings that body
+    /// registered are released — the handler reads the rest. One no `try`
+    /// receives leaves the function, and every binding goes.
+    pub(super) fn emit_throw_exit_decs(
+        &mut self,
+        out: &mut Vec<HirStmt>,
+        skip: &HashSet<LocalId>,
+        raised: &Raised,
+        span: Span,
+    ) {
+        let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
+        self.emit_decs_from(floor, out, skip, span);
+    }
+
+    /// The decs of scopes `[floor..]`, skipping the bindings in `skip`, until
+    /// one entry leaves the function.
+    fn emit_decs_from(
+        &mut self,
+        floor: usize,
+        out: &mut Vec<HirStmt>,
+        skip: &HashSet<LocalId>,
+        span: Span,
+    ) {
+        for entry in self.entries_to_emit(floor, |id| !skip.contains(&id)) {
             if self.push_entry(out, entry, span) {
                 return;
             }
         }
     }
 
-    /// The scope-exit cleanups active at a call site (the exact list
-    /// `emit_exit_decs` would push on a `Return`/`Throw`, no skips), built
-    /// rather than emitted. Snapshotted so codegen's post-call unwind edge
-    /// can re-run them when an exception propagates out of the frame.
-    /// Each call mints fresh node ids, so two call sites get
-    /// independent statement copies.
-    fn active_unwind_decs(&mut self, span: Span) -> Vec<HirStmt> {
+    /// The scope-exit cleanups active at a site raising `raised`, down to the
+    /// floor [`super::unwind_reach::floor_for`] gives it, built rather than
+    /// emitted. Codegen replays them on the post-call unwind edge, which
+    /// either dispatches into a `try` of this frame or propagates out of it —
+    /// the floor is what makes the one list right for both. Each call mints
+    /// fresh node ids, so two sites get independent statement copies.
+    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> Vec<HirStmt> {
+        let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
         let mut out = Vec::new();
-        for entry in self.entries_to_emit(0, |_| true) {
+        for entry in self.entries_to_emit(floor, |_| true) {
             if self.push_entry(&mut out, entry, span) {
                 break;
             }
@@ -115,24 +145,36 @@ impl Walker<'_> {
 
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
     /// here (keyed by the call's `HirNodeId`) so codegen's post-call
-    /// unwind edge can re-run them when the call throws past a try-less
-    /// frame. A call with nothing to release stays unstamped.
+    /// unwind edge can re-run them, into this frame's `try` or out of it.
     ///
-    /// Conservative on nesting: a call inside a block-expression is stamped
-    /// with this outer scope, missing that block's own bindings — an
-    /// under-clean (rare leak), never a double-free.
+    /// The first reading of a site decides it, and an empty list is a
+    /// decision too. A value-position block is rewritten before the statement
+    /// holding it, so a call inside `f() catch _ { … }` is read first under its
+    /// `try`'s floor and again as part of the enclosing initialiser. Letting
+    /// the second reading fill an empty first one stamps the call at the
+    /// frame's floor, and the edge into the `catch` releases a local the scope
+    /// exit releases again.
     pub(super) fn stamp_throwing_calls(&mut self, expr: &HirExpr, span: Span) {
         let mut collector = CallIdCollector { ids: Vec::new() };
         collector.visit_expr(expr);
-        for id in collector.ids {
+        for (id, raised) in collector.ids {
             if self.unwind_stamps.contains_key(&id) {
                 continue;
             }
-            let decs = self.active_unwind_decs(span);
-            if !decs.is_empty() {
-                self.unwind_stamps.insert(id, decs);
-            }
+            let raised = self.raised_at(raised);
+            let decs = self.active_unwind_decs(&raised, span);
+            self.unwind_stamps.insert(id, decs);
         }
+    }
+
+    /// What a collected site can raise: a call's callee declares it, and every
+    /// other raising shape — a constructor, an `await` — names nothing.
+    fn raised_at(&self, target: Option<HirCallTarget>) -> Raised {
+        target
+            .and_then(|t| self.facts.resolve(&t))
+            .and_then(|fid| self.declared_throws.get(fid as usize))
+            .cloned()
+            .unwrap_or(Raised::Unknown)
     }
 
     /// Walk a loop body : push the current scope depth so any
@@ -297,7 +339,9 @@ impl Walker<'_> {
 /// at worst carries an outer-scope cleanup list (a leak, never a
 /// double-free; see `stamp_throwing_calls`).
 struct CallIdCollector {
-    ids: Vec<HirNodeId>,
+    /// Each site, with the call target that names what it raises — `None` for
+    /// the raising shapes that name nothing (a constructor, an `await`).
+    ids: Vec<(HirNodeId, Option<HirCallTarget>)>,
 }
 
 impl HirVisit for CallIdCollector {
@@ -314,7 +358,11 @@ impl HirVisit for CallIdCollector {
         // `axle_hir_facts::cfg::unwind` names, so the table's keys and
         // the node-borne carriers can never cover different sites.
         if unwind::carries_unwind_edge(expr) {
-            self.ids.push(expr.id);
+            let target = match &expr.kind {
+                HirExprKind::Call(c) => Some(c.target.clone()),
+                _ => None,
+            };
+            self.ids.push((expr.id, target));
         }
         walk_hir_expr(self, expr);
     }
@@ -339,27 +387,20 @@ impl HirVisit for CallIdCollector {
 pub(crate) fn collect_throwing_site_ids(block: &HirBlock) -> HashSet<HirNodeId> {
     let mut collector = CallIdCollector { ids: Vec::new() };
     collector.visit_block(block);
-    collector.ids.into_iter().collect()
+    collector.ids.into_iter().map(|(id, _)| id).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use axle_hir::{
         AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation, HirAwait,
-        HirCallExpr, HirCallTarget, NodeIdAllocator, TypeId,
+        HirCallExpr, HirCallTarget, TypeId,
     };
 
-    use axle_hir_facts::ownership::retention::OwnershipFacts;
-    use axle_sema_kernel::ownership::ReleaseLedger;
-
-    use super::super::returns_fresh::ReturnedStorage;
     use super::super::ScopeSerial;
     use super::*;
-    use crate::error::SemanticError;
-    use crate::hir_passes::drop_insertion::{CleanupScope, ClosureEnvDrop};
-    use crate::hir_passes::LocalMinter;
+    use crate::hir_passes::drop_insertion::test_support::Fixture;
+    use crate::hir_passes::drop_insertion::CleanupScope;
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -419,7 +460,7 @@ mod tests {
         let call = call_expr(7);
         let mut c = CallIdCollector { ids: Vec::new() };
         c.visit_expr(&call);
-        assert_eq!(c.ids, vec![HirNodeId::new(7)]);
+        assert_eq!(collected_ids(&c), vec![HirNodeId::new(7)]);
     }
 
     /// A `HeapAlloc` invokes a constructor, so a throwing ctor unwinds
@@ -429,7 +470,7 @@ mod tests {
         let alloc = heap_alloc_expr(3);
         let mut c = CallIdCollector { ids: Vec::new() };
         c.visit_expr(&alloc);
-        assert_eq!(c.ids, vec![HirNodeId::new(3)]);
+        assert_eq!(collected_ids(&c), vec![HirNodeId::new(3)]);
     }
 
     /// An `Await` polls for a coroutine throw after the runtime consume,
@@ -440,9 +481,46 @@ mod tests {
         let awaited = await_expr(4, call_expr(9));
         let mut c = CallIdCollector { ids: Vec::new() };
         c.visit_expr(&awaited);
-        assert_eq!(c.ids.len(), 2, "both the await and the nested call sites");
-        assert!(c.ids.contains(&HirNodeId::new(4)));
-        assert!(c.ids.contains(&HirNodeId::new(9)));
+        let ids = collected_ids(&c);
+        assert_eq!(ids.len(), 2, "both the await and the nested call sites");
+        assert!(ids.contains(&HirNodeId::new(4)));
+        assert!(ids.contains(&HirNodeId::new(9)));
+    }
+
+    /// The node ids a collector gathered, dropping the targets.
+    fn collected_ids(c: &CallIdCollector) -> Vec<HirNodeId> {
+        c.ids.iter().map(|(id, _)| *id).collect()
+    }
+
+    /// A call carries the target that names what it raises; every other
+    /// raising shape carries none.
+    ///
+    /// The distinction is what lets a site ask which enclosing `try` receives
+    /// it: a callee's declared `throws` answers for a call, and a constructor
+    /// or an `await` names nothing, which reads as "every `try` receives it" —
+    /// the leaking direction. Collecting the id alone would make every site
+    /// the second kind, and the floor would never move.
+    #[test]
+    fn test_call_id_collector_carries_the_target_only_for_a_call() {
+        let mut c = CallIdCollector { ids: Vec::new() };
+        c.visit_expr(&call_expr(7));
+        c.visit_expr(&heap_alloc_expr(3));
+        c.visit_expr(&await_expr(
+            4,
+            HirExpr::new(
+                HirNodeId::new(5),
+                sp(),
+                HirType::I64,
+                HirExprKind::IntLiteral(0),
+            ),
+        ));
+
+        let targets: Vec<bool> = c.ids.iter().map(|(_, t)| t.is_some()).collect();
+        assert_eq!(
+            targets,
+            vec![true, false, false],
+            "the call names its callee; the allocation and the await do not"
+        );
     }
 
     /// `collect_throwing_site_ids` — the read-only driver
@@ -485,88 +563,26 @@ mod tests {
         );
     }
 
-    /// The program-level tables a bare [`Walker`] borrows, owned by each
-    /// stamp test so the unwind-stamp map can be read back after the
-    /// walker borrow ends.
-    struct Fixture {
-        ids: NodeIdAllocator,
-        errors: Vec<SemanticError>,
-        destructors: HashSet<TypeId>,
-        owning_enums: HashSet<TypeId>,
-        struct_values: HashSet<TypeId>,
-        facts: OwnershipFacts,
-        returns_owned_fresh: Vec<ReturnedStorage>,
-        returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
-        unwind_stamps: HashMap<HirNodeId, Vec<HirStmt>>,
-        handle_teardowns: HashMap<axle_hir::TypeId, axle_hir::FunctionId>,
-        native_fns: HashSet<u32>,
-        opaque_returns: HashSet<u32>,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            Fixture {
-                ids: NodeIdAllocator::new(0),
-                errors: Vec::new(),
-                destructors: HashSet::new(),
-                owning_enums: HashSet::new(),
-                struct_values: HashSet::new(),
-                facts: OwnershipFacts::from_tables(Vec::new(), Vec::new()),
-                returns_owned_fresh: Vec::new(),
-                returns_owned_closure: Vec::new(),
-                unwind_stamps: HashMap::new(),
-                handle_teardowns: HashMap::new(),
-                native_fns: HashSet::new(),
-                opaque_returns: HashSet::new(),
-            }
-        }
-
-        fn walker(
-            &mut self,
-            scopes: Vec<Vec<LocalId>>,
-            local_tys: Vec<(LocalId, HirType)>,
-        ) -> Walker<'_> {
-            let scopes: Vec<CleanupScope> = scopes
-                .into_iter()
-                .enumerate()
-                .map(|(i, entries)| CleanupScope {
-                    serial: ScopeSerial(i as u32),
-                    entries: entries.into_iter().map(CleanupEntry::Release).collect(),
-                })
-                .collect();
-            Walker {
-                ids: &mut self.ids,
-                self_param: None,
-                next_scope_serial: ScopeSerial(scopes.len() as u32),
-                adopted_params: HashSet::new(),
-                scopes,
-                local_tys: local_tys.into_iter().collect(),
-                errors: &mut self.errors,
-                fn_span: sp(),
-                loop_scope_depth: Vec::new(),
-                decl_scope: HashMap::new(),
-                handed_on: HashSet::new(),
-                field_aliases: HashMap::new(),
-                handle_teardowns: &self.handle_teardowns,
-                destructors: &self.destructors,
-                rebound_locals: HashSet::new(),
-                dtor_elided_containers: HashSet::new(),
-                minter: LocalMinter::from_seed(0),
-                releases: ReleaseLedger::new(),
-                owning_enums: &self.owning_enums,
-                struct_values: &self.struct_values,
-                sole_use_temps: Default::default(),
-                facts: &self.facts,
-                returns_owned_fresh: &self.returns_owned_fresh,
-                returns_owned_closure: &self.returns_owned_closure,
-                native_fns: &self.native_fns,
-                opaque_returns: &self.opaque_returns,
-                unwind_stamps: &mut self.unwind_stamps,
-                reclaim_locals: HashSet::new(),
-                reclaim_flow_sites: HashSet::new(),
-                sole_object_owners: HashSet::new(),
-            }
-        }
+    /// A walker over `fx` with `scopes` open, innermost last, each owing a
+    /// release for its locals, and `local_tys` typed — the state a throwing
+    /// site is reached in.
+    fn walker_with(
+        fx: &mut Fixture,
+        scopes: Vec<Vec<LocalId>>,
+        local_tys: Vec<(LocalId, HirType)>,
+    ) -> Walker<'_> {
+        let mut w = Fixture::walker(fx);
+        w.scopes = scopes
+            .into_iter()
+            .enumerate()
+            .map(|(i, entries)| CleanupScope {
+                serial: ScopeSerial(i as u32),
+                entries: entries.into_iter().map(CleanupEntry::Release).collect(),
+            })
+            .collect();
+        w.next_scope_serial = ScopeSerial(w.scopes.len() as u32);
+        w.local_tys = local_tys.into_iter().collect();
+        w
     }
 
     /// A `Call` executed while an owned (`Shared`) binding is in scope is
@@ -575,7 +591,8 @@ mod tests {
     #[test]
     fn test_stamp_throwing_calls_stamps_live_owned_cleanup() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(
+        let mut w = walker_with(
+            &mut fx,
             vec![vec![LocalId::new(0)]],
             vec![(LocalId::new(0), shared_ty())],
         );
@@ -593,18 +610,20 @@ mod tests {
         );
     }
 
-    /// A call with nothing to release stays unstamped: an empty dec list
-    /// never enters the unwind map, so codegen's post-call unwind edge
-    /// carries no vacuous entry.
+    /// A call with nothing to release is decided with an empty list, so a
+    /// later reading of the same site from an enclosing statement cannot
+    /// stamp it at a shallower floor. `run` drops the empty entries before the
+    /// map reaches the program.
     #[test]
     fn test_stamp_throwing_calls_without_owned_binding_stamps_nothing() {
         let mut fx = Fixture::new();
-        let mut w = fx.walker(vec![Vec::new()], Vec::new());
+        let mut w = walker_with(&mut fx, vec![Vec::new()], Vec::new());
         let call = call_expr(7);
         w.stamp_throwing_calls(&call, sp());
-        assert!(
-            fx.unwind_stamps.is_empty(),
-            "a call with no live owned binding must not be stamped"
+        assert_eq!(
+            fx.unwind_stamps.get(&HirNodeId::new(7)).map(Vec::len),
+            Some(0),
+            "a call with no live owned binding is decided with nothing to release"
         );
     }
 }

@@ -87,10 +87,14 @@ via the `HirType::is_nonnull_pointer` predicate shared with
 `param_abi_attrs`:
 
 - **Field loads** — `load_attrs.nonnull` on every `HirFieldExpr`
-  (`Field` and `SafeField`). For `SafeField` (`obj?.field` →
-  `expr.ty == Nullable(inner)`), the analysis peels the Nullable wrapper
-  before testing, so the inner load — emitted inside the
-  receiver-non-null branch — gets the correct `!nonnull`.
+  (`Field` and `SafeField`). For `SafeField` (`obj?.field`) the load
+  codegen emits inside the receiver-non-null branch materialises the
+  field's **declared** type, and that is the type tested — never
+  `expr.ty` peeled. `x?.f` is `T | null` whether `f` was declared `T` or
+  already `T | null`, so peeling the result would stamp `!nonnull` on a
+  load that reads a null slot: LLVM then proves the path undefined and
+  deletes it. The declaration is read by `(origin, index)` on the type's own
+  field list, the same lookup codegen's `read::class::field_type` makes.
 - **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
   read carries no access-node payload, so the fact lives on the binding;
   codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
@@ -108,6 +112,29 @@ and codegen cannot drift on an over-stated `N` (which would be a UB
 speculative read). Codegen attaches `!nonnull` / `!dereferenceable(N)`
 from the stamps instead of testing the HIR type. The `noundef` slot
 still needs a witness the load site doesn't always carry.
+
+## `access_bytes`
+
+Stamps an `AccessBytes` on every field and index access, read and write:
+`HirFieldExpr.bytes` (`Field` and `SafeField`), `HirIndexExpr.bytes`, and the
+`bytes` of `HirLValue::Field` / `HirLValue::Index`. `Reinterpreted` says the
+access reached its bytes through a raw pointer — `*p`, `p[i]`, `(*p).f`, and
+any projection whose receiver's own stamp says so — and may state nothing
+about them; `Declared` says the address holds the type the access names.
+
+The verdict belongs to the addressing chain, not the leaf, so the walk is
+post-order: a receiver's stamp is already the answer for everything beneath
+it, and one pass decides the read and the write of one place alike. `*p = v`
+carries no stamp of its own: `HirLValue::access_bytes` answers
+`Reinterpreted` for it whatever `p` is, the direction that only costs an
+optimisation.
+
+Codegen reads the stamp through `AliasTag` — no `!tbaa`, no `!range`, no
+`!nonnull` and byte alignment under `Reinterpreted`. The default is
+`Reinterpreted`, so a node the pass never reached states nothing. The row
+runs after every transform and analysis that builds an access; see
+[`../../../codegen/optimization/metadata.md`](../../../codegen/optimization/metadata.md)
+for the miscompile the rule exists for.
 
 ## `call_effects`
 

@@ -6,8 +6,7 @@
 //! linker follows it into `alloc` and `std` in every program — including one
 //! whose `main` is `return 0`. The edge is followed at link time whether or not
 //! the call is ever reached at run time, so a `#[cold]` wrapper or a runtime
-//! guard buys nothing; only not naming the symbol does. The whole edge list is
-//! `.claude/roadmap/perf.md` §6.9.
+//! guard buys nothing; only not naming the symbol does.
 //!
 //! Entry: any `core::fmt` argument list, through `write!`. Exit: a `&str` of at
 //! most `N` bytes, cut on a character boundary, plus whether the cut happened.

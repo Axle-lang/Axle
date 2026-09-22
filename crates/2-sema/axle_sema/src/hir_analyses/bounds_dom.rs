@@ -371,9 +371,9 @@ mod tests {
     use axle_ast::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr, HirCmpBinary,
-        HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId, HirType,
-        HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ScalarSignedness, TypeId,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirAssignExpr,
+        HirCmpBinary, HirFieldExpr, HirIfStmt, HirIndexExpr, HirLenSource, HirLoopMeta, HirNodeId,
+        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -411,6 +411,7 @@ mod tests {
                 origin: TypeId::new(1),
                 index: 0,
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -456,6 +457,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source,
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -473,6 +475,7 @@ mod tests {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
                     len_source,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),
@@ -797,6 +800,7 @@ mod tests {
                     receiver: Box::new(node(HirType::Unit, HirExprKind::SelfExpr)),
                     origin: TypeId::new(1),
                     index: 0,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(local(2, dyn_arr_ty())),
             }),

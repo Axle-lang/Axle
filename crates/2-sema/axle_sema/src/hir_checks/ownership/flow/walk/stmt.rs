@@ -2,6 +2,7 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
+use axle_hir::query::control_flow::{block_terminates, stmt_terminates};
 use axle_hir::{HirStmt, HirStmtKind};
 
 use super::branches::{collect_block_locals, walk_loop_body_fixpoint};
@@ -46,12 +47,24 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             let mut then_state = state.clone();
             walk_scoped_block(t, &i.then_block, &mut then_state);
             let mut else_state = state.clone();
+            let mut else_exits = false;
             if let Some(b) = i.else_block() {
                 walk_scoped_block(t, b, &mut else_state);
+                else_exits = block_terminates(b, false);
             } else if let Some(ei) = i.else_if() {
                 walk_stmt(t, ei, &mut else_state);
+                else_exits = stmt_terminates(ei, false);
             }
-            *state = then_state.meet(&else_state);
+            *state = join_if_arms(
+                IfArm {
+                    state: then_state,
+                    leaves_function: block_terminates(&i.then_block, false),
+                },
+                IfArm {
+                    state: else_state,
+                    leaves_function: else_exits,
+                },
+            );
         }
         HirStmtKind::While(w) => {
             walk_expr(t, &w.condition, state);
@@ -199,6 +212,42 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         HirStmtKind::DropClosureEnv { .. } => {}
         HirStmtKind::DropArray { ptr, .. } => walk_expr(t, ptr, state),
         HirStmtKind::Error => {} // sema diagnostic already emitted
+    }
+}
+
+/// One arm of an `if`: the state it ends in, and whether it ends by leaving
+/// the function (`return` / `throw`).
+struct IfArm {
+    state: State,
+    leaves_function: bool,
+}
+
+/// The state the statement after an `if` reads.
+///
+/// An arm that leaves the function is not a path to that statement, so what
+/// it did to a binding is not met in. Folding it in anyway is how
+///
+/// ```text
+/// if (c) { return take(xs); }
+/// return take(xs);
+/// ```
+///
+/// — both arms consuming, both returning — reached the second `take` with
+/// `xs` in `MaybeConsumed` and refused a program in which no path reads a
+/// consumed binding.
+///
+/// Only `return` / `throw` count. A `break` arm does not reach the statement
+/// after the `if` either, but it does reach the loop exit, and dropping it
+/// there would lose a consumption the code past the loop must still see.
+///
+/// Relaxing only: dropping a terminating arm from the join can remove a
+/// diagnostic, never raise one. Where both arms leave, the statement after is
+/// unreachable and the meet is as good an answer as any.
+fn join_if_arms(then_arm: IfArm, else_arm: IfArm) -> State {
+    match (then_arm.leaves_function, else_arm.leaves_function) {
+        (true, false) => else_arm.state,
+        (false, true) => then_arm.state,
+        (false, false) | (true, true) => then_arm.state.meet(&else_arm.state),
     }
 }
 

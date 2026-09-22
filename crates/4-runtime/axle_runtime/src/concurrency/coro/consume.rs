@@ -110,7 +110,7 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
     };
     if let Some((class, message)) = outcome.error {
         // `marshal::raise` arms this thread's exception slot; `capture_pending`
-        // immediately snapshots it into an owned `StashedException` — the same
+        // immediately takes it into an owned `StashedException` — the same
         // capture the scheduler uses for a coroutine's own throw.
         marshal::raise(&class, &message);
         return match capture_pending() {
@@ -137,12 +137,12 @@ pub(super) fn try_consume_raw(handle: i64) -> ConsumeRaw {
 /// relied on inline.
 pub(super) unsafe fn restash_exception(exc: StashedException) {
     // SAFETY: re-stash on the consuming thread. A native throw is rebuilt
-    // from its owned message snapshot (the placeholder it aliased may have
-    // been overwritten since capture); a heap exception object is
+    // from its owned capture (the placeholder and the name stash it aliased
+    // may have been overwritten since); a heap exception object is
     // independently owned and re-thrown as-is.
     unsafe {
-        match &exc.native_message {
-            Some(bytes) => exception::restash_native(bytes, exc.class_id),
+        match &exc.native_capture {
+            Some(capture) => exception::restash_native(capture, exc.class_id),
             None => exception::__axle_throw(exc.ptr, exc.class_id),
         }
     }
@@ -226,10 +226,12 @@ pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
     }
 }
 
-/// Drop an unfinished future: the entry is removed and a coroutine's frame
-/// shell is freed (field contents are not destructed — the documented
-/// cancellation limitation). Consuming the handle afterwards raises like any
-/// double-consume. No-op on a missing handle.
+/// Drop an unfinished future: the entry is removed and a coroutine's frame is
+/// torn down — the shell plus every owned field its `frame_drops` descriptor
+/// names. An owned `T[]` field carries no descriptor entry and leaks: that is
+/// the remaining cancellation limitation, and what a caller must not "fix" by
+/// freeing the frame themselves. Consuming the handle afterwards raises like
+/// any double-consume. No-op on a missing handle.
 ///
 /// # Safety
 ///
@@ -271,8 +273,8 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
         Some(TaskEntry::Coro(c)) => spawn_args::teardown_coro_frame(
             c.frame,
             c.frame_size,
-            c.owned_str_offsets,
-            c.owned_str_count,
+            c.frame_drops,
+            c.frame_drop_count,
         ),
         Some(TaskEntry::Done {
             result,

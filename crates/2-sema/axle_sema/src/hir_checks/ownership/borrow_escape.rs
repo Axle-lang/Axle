@@ -340,8 +340,8 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirBlock, HirConditional, HirFunctionKind, HirLenSource, HirNodeId,
-        HirParameter, HirProgram, HirTypeDef, LocalId, ParamId, TypeId,
+        AccessBytes, FunctionId, HirBlock, HirConditional, HirFunctionKind, HirLenSource,
+        HirNodeId, HirParameter, HirProgram, HirTypeDef, LocalId, ParamId, TypeId,
     };
 
     use super::*;
@@ -539,6 +539,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         };
         let f = borrow_fn(vec![assign_stmt(target, read_borrow_param())], None);
         let mut errors = Vec::new();

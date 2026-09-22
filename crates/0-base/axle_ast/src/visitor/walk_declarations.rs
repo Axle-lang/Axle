@@ -1,7 +1,7 @@
 use super::{walk_block, walk_expression, walk_type, AstVisitor};
 use crate::declaration::{
     Annotation, AnnotationArg, ClassDecl, ClassMember, Declaration, DeclarationKind, EnumDecl,
-    FunctionDecl, ImplSelfBody, StructDecl, TraitDecl, TypePattern,
+    ExceptionDecl, FunctionDecl, ImplSelfBody, StructDecl, TraitDecl, TypePattern,
 };
 use crate::program::Program;
 
@@ -17,6 +17,7 @@ pub fn walk_declaration(visitor: &mut dyn AstVisitor, decl: &Declaration) {
     match &decl.kind {
         DeclarationKind::Function(f) => walk_function(visitor, f),
         DeclarationKind::Class(c) => walk_class(visitor, c),
+        DeclarationKind::Exception(e) => walk_exception(visitor, e),
         DeclarationKind::Struct(s) => walk_struct(visitor, s),
         DeclarationKind::Trait(t) => walk_trait(visitor, t),
         DeclarationKind::Enum(e) => walk_enum(visitor, e),
@@ -47,19 +48,10 @@ pub fn walk_function(visitor: &mut dyn AstVisitor, func: &FunctionDecl) {
     walk_block(visitor, &func.body);
 }
 
-pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
-    visitor.visit_class(class);
-    // The class header's type references — `class Foo : Base implements A, B`
-    // — are real type mentions any pass collecting every type reference (an
-    // LSP hover / bound-verification walk) must see. Skipping them drops the
-    // base-class and trait type subtrees from the walk entirely.
-    if let Some(base_class) = &class.base_class {
-        walk_type(visitor, base_class);
-    }
-    for trait_ref in &class.traits {
-        walk_type(visitor, trait_ref);
-    }
-    for member in &class.members {
+/// The member bodies a `class` and an `exception` declare alike — the body
+/// grammar the two share, walked once so neither can drift from the other.
+fn walk_class_members(visitor: &mut dyn AstVisitor, members: &[ClassMember]) {
+    for member in members {
         match member {
             ClassMember::Field(field) => {
                 walk_type(visitor, &field.field_type);
@@ -78,6 +70,36 @@ pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
             }
         }
     }
+}
+
+pub fn walk_exception(visitor: &mut dyn AstVisitor, exception: &ExceptionDecl) {
+    visitor.visit_exception(exception);
+    // The header's type references, for the same reason a class's are walked:
+    // `exception E : Base, Trait` names real types, and a pass collecting every
+    // mention (LSP hover, a bound walk) must see them — the trait entries
+    // included, since the refusal that meets them needs their spans.
+    if let Some(base) = &exception.base {
+        walk_type(visitor, base);
+    }
+    for trait_ref in &exception.traits {
+        walk_type(visitor, trait_ref);
+    }
+    walk_class_members(visitor, &exception.members);
+}
+
+pub fn walk_class(visitor: &mut dyn AstVisitor, class: &ClassDecl) {
+    visitor.visit_class(class);
+    // The class header's type references — `class Foo : Base implements A, B`
+    // — are real type mentions any pass collecting every type reference (an
+    // LSP hover / bound-verification walk) must see. Skipping them drops the
+    // base-class and trait type subtrees from the walk entirely.
+    if let Some(base_class) = &class.base_class {
+        walk_type(visitor, base_class);
+    }
+    for trait_ref in &class.traits {
+        walk_type(visitor, trait_ref);
+    }
+    walk_class_members(visitor, &class.members);
     // `when T: … { fn … }` conditional methods are real bodies gated on a
     // bound; a walk that skipped them would silently miss their parameter
     // / return types and statements (e.g. an LSP or bound-verification
@@ -235,6 +257,7 @@ mod tests {
             let tag = match &decl.kind {
                 DeclarationKind::Function(f) => format!("decl_fn:{}", f.name),
                 DeclarationKind::Class(c) => format!("decl_class:{}", c.name),
+                DeclarationKind::Exception(e) => format!("decl_exception:{}", e.name),
                 DeclarationKind::Struct(s) => format!("decl_struct:{}", s.name),
                 DeclarationKind::Trait(t) => format!("decl_trait:{}", t.name),
                 DeclarationKind::Enum(e) => format!("decl_enum:{}", e.name),
@@ -249,6 +272,9 @@ mod tests {
         }
         fn visit_class(&mut self, class: &ClassDecl) {
             self.events.push(format!("class:{}", class.name));
+        }
+        fn visit_exception(&mut self, exception: &ExceptionDecl) {
+            self.events.push(format!("exception:{}", exception.name));
         }
         fn visit_struct(&mut self, strct: &StructDecl) {
             self.events.push(format!("struct:{}", strct.name));
@@ -521,7 +547,6 @@ mod tests {
             ],
             generic_params: vec![],
             when_blocks: vec![],
-            is_exception: false,
             extern_abi: None,
             annotations: Vec::new(),
         };
@@ -567,7 +592,6 @@ mod tests {
                 methods: vec![empty_function("compare")],
                 span: Span::new(0, 1),
             }],
-            is_exception: false,
             extern_abi: None,
             annotations: Vec::new(),
         };
@@ -624,7 +648,6 @@ mod tests {
             })],
             generic_params: vec![],
             when_blocks: vec![],
-            is_exception: false,
             extern_abi: None,
             annotations: Vec::new(),
         };
@@ -651,13 +674,84 @@ mod tests {
             members: vec![],
             generic_params: vec![],
             when_blocks: vec![],
-            is_exception: false,
             extern_abi: None,
             annotations: Vec::new(),
         };
         let mut v = DeclRecorder::default();
         walk_class(&mut v, &class);
         assert_eq!(v.events, vec!["class:Empty".to_string()]);
+    }
+
+    /// The exception header carries real type references, exactly as a class's
+    /// does: `exception Boom : Base, Loggable`. This proves the walk descends
+    /// into `base` then each entry of `traits`, in order, before the members —
+    /// deleting either descent in `walk_exception` turns this red.
+    #[test]
+    fn test_walk_exception_visits_base_then_traits_before_members() {
+        let exception = ExceptionDecl {
+            name: "Boom".to_string(),
+            base: Some(AxleType::Named {
+                name: "Base".to_string(),
+                generic_args: vec![],
+                is_dyn: false,
+            }),
+            traits: vec![
+                AxleType::Named {
+                    name: "Loggable".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+                AxleType::Named {
+                    name: "Retryable".to_string(),
+                    generic_args: vec![],
+                    is_dyn: false,
+                },
+            ],
+            members: vec![ClassMember::Field(StructField {
+                is_static: false,
+                name: "code".to_string(),
+                field_type: AxleType::I32,
+                annotations: vec![],
+                visibility: Visibility::Private,
+                is_shared: false,
+                mutability: Mutability::Mutable,
+                is_volatile: false,
+                is_readonly: false,
+                default: None,
+                span: Span::new(0, 1),
+            })],
+            generic_params: vec![],
+            annotations: Vec::new(),
+        };
+        let mut v = DeclRecorder::default();
+        walk_exception(&mut v, &exception);
+        assert_eq!(
+            v.events,
+            vec![
+                "exception:Boom".to_string(),
+                "type:Base".to_string(),      // base
+                "type:Loggable".to_string(),  // first trait
+                "type:Retryable".to_string(), // second trait
+                "type:i32".to_string(),       // field member
+            ]
+        );
+    }
+
+    /// An exception that declares nothing but its name visits its marker and
+    /// stops — no header descent to run, no members to walk.
+    #[test]
+    fn test_walk_exception_with_no_header_or_members_visits_marker_only() {
+        let exception = ExceptionDecl {
+            name: "Empty".to_string(),
+            base: None,
+            traits: vec![],
+            members: vec![],
+            generic_params: vec![],
+            annotations: Vec::new(),
+        };
+        let mut v = DeclRecorder::default();
+        walk_exception(&mut v, &exception);
+        assert_eq!(v.events, vec!["exception:Empty".to_string()]);
     }
 
     #[test]

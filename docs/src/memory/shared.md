@@ -23,7 +23,7 @@ exactly where you want them.
 
 ```axle
 class Cell {
-    n : i32,
+    pub n : i32,
     constructor(v : i32) {
         self.n = v;
     }
@@ -44,6 +44,11 @@ Three things to remember:
    (fields, return types, generic args).
 3. **Drop** is automatic — the compiler inserts the decrement
    at every scope exit; the runtime frees on the last drop.
+
+(The `pub` on every field below is what makes `Cell`'s state readable from
+`main`. An unmarked class field belongs to the declaring class alone, so
+the examples say what they mean — see
+[Visibility and member modifiers](../language/tour.md#visibility-and-member-modifiers).)
 
 ---
 
@@ -167,7 +172,7 @@ follow from that, and they shape how you write shared code:
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() { self.hits = 0; }
 }
 
@@ -203,14 +208,14 @@ use case is one object with several long-lived owners:
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() {
         self.hits = 0;
     }
 }
 
 class Service {
-    cache : Shared<Cache>,
+    pub cache : Shared<Cache>,
 
     constructor(own c : Shared<Cache>) {
         self.cache = c;
@@ -266,12 +271,12 @@ lock, never injected automatically:
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() { self.hits = 0; }
 }
 
 class Guard {
-    tag : i32,
+    pub tag : i32,
     constructor() { self.tag = 0; }
 }
 
@@ -284,7 +289,7 @@ fn record_hit_locked(c : Shared<Cache>, lock : Shared<Guard>) : void {
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() { self.hits = 0; }
 }
 
@@ -327,7 +332,7 @@ inherits the existing count.
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() { self.hits = 0; }
 }
 
@@ -369,7 +374,7 @@ field. You never write the cleanup, and you cannot forget it:
 
 ```axle
 class Holder {
-    data : i32[],                       // owned heap buffer
+    pub data : i32[],                   // owned heap buffer
 
     constructor(n : i32) {
         self.data = malloc<i32>(n);
@@ -402,7 +407,7 @@ ownership back.
 
 ```axle
 class Cache {
-    hits : i32,
+    pub hits : i32,
     constructor() {
         self.hits = 0;
     }
@@ -455,7 +460,7 @@ scope-exit decrements free the object exactly once.
 
 ```axle
 class Cell {
-    n : i32,
+    pub n : i32,
     constructor(v : i32) {
         self.n = v;
     }
@@ -481,7 +486,7 @@ pipeline fires correctly.
 
 ```axle
 class Cell {
-    n : i32,
+    pub n : i32,
     constructor(v : i32) {
         self.n = v;
     }
@@ -501,7 +506,7 @@ fn main() : i32 {
 
 ```axle
 class Cell {
-    n : i32,
+    pub n : i32,
     constructor(v : i32) {
         self.n = v;
     }
@@ -563,7 +568,7 @@ payload is still alive:
 
 ```axle
 class Cell {
-    n : i32,
+    pub n : i32,
     constructor(v : i32) {
         self.n = v;
     }
@@ -598,13 +603,13 @@ weak slot does not keep the payload alive:
 
 ```axle
 class Cell {
-    n : i64,
+    pub n : i64,
     constructor(v : i64) { self.n = v; }
 }
 
 // A back-reference that does NOT keep the Cell alive.
 class Observer {
-    watch : Weak<Cell>,
+    pub watch : Weak<Cell>,
     constructor(c : Shared<Cell>) {
         self.watch = Shared::downgrade(c);   // store a weak edge in a field
     }
@@ -627,8 +632,8 @@ The forward strong link is a nullable `Shared<T>` field, which accepts a
 
 ```axle
 class Node {
-    v : i64,
-    next : Shared<Node> | null,
+    pub v : i64,
+    pub next : Shared<Node> | null,
     constructor(val : i64) { self.v = val; self.next = null; }
 }
 

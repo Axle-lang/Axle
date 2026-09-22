@@ -19,8 +19,8 @@ use std::mem;
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 use axle_hir::{
-    visitor, ArraySize, FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirNodeId,
-    HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
+    visitor, AccessBytes, ArraySize, FunctionId, HirExpr, HirExprKind, HirFieldExpr, HirLValue,
+    HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, NodeBuilder,
 };
 
 use super::{Half, Plan};
@@ -287,6 +287,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
                     idx_signedness,
                     check,
                     len_source,
+                    ..
                 } = target
                 {
                     let mut recv = receiver;
@@ -302,12 +303,14 @@ impl HirVisitMut for Rewrite<'_, '_> {
                             idx_signedness,
                             check,
                             len_source,
+                            bytes: AccessBytes::default(),
                         }),
                     );
                     a.target = HirLValue::Field {
                         receiver: Box::new(indexed),
                         index: half.field_index(),
                         origin: self.plan.entry_ty,
+                        bytes: AccessBytes::default(),
                     };
                 }
                 let mut value = mem::replace(

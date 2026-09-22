@@ -34,8 +34,8 @@
 //! That symmetry is the reason this module carries **no** element-type
 //! gate. A cross-buffer move of an owned-class element
 //! (`dst[j] = src[i]`) aliases one object into two owning slots and is
-//! freed twice — in safe checked code, with no `unsafe` in sight
-//! (`roadmap/bugs.md` §0.08). Refusing the unchecked spelling of it would
+//! freed twice — in safe checked code, with no `unsafe` in sight. Refusing
+//! the unchecked spelling of it would
 //! send the user to the spelling that crashes, which is worse than saying
 //! nothing.
 
@@ -43,8 +43,8 @@ use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::build::NodeBuilder;
 use axle_hir::{
-    BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue, HirLenSource,
-    HirType, IndexSignedness,
+    AccessBytes, BoundsCheckPolicy, HirAssignExpr, HirExpr, HirExprKind, HirIndexExpr, HirLValue,
+    HirLenSource, HirType, IndexSignedness,
 };
 
 use crate::assignability::AssignContext;
@@ -152,6 +152,7 @@ fn lower_unchecked_get(
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Waived,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -186,6 +187,7 @@ fn lower_unchecked_set(
         // An `unsafe` unchecked store: the guard is gone by the caller's own
         // assertion, so there is no length for anything to read.
         len_source: HirLenSource::Unknown,
+        bytes: AccessBytes::default(),
     };
     // Typed from the **element**, as a checked `arr[i] = v` is typed from its
     // lvalue (`expr::assignment::lower`). Codegen hands this type to `typed_store`

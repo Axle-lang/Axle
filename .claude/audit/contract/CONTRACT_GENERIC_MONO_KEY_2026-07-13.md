@@ -76,6 +76,15 @@ pour un `TypeParam` fuité qui, contrairement à `Error`, ne lève aucune erreur
 
 ## Findings
 
+> **Revérifié le 14 septembre 2026.** F3 change de sens : la table de types est
+> bien un `push` nu sans `freeze`, mais l'imiter sur la table de fonctions est
+> désormais **contre** une décision documentée — CONV-027 pose les vecteurs
+> indexés par id comme append-only par construction (« `push_*` mints the id
+> from the table length and an append moves no id already handed out »), et
+> `check_program_tables_pushed_through_one_door.sh` en tient la moitié porte
+> unique. Ce qui survit est le constat, pas la recommandation.
+
+
 ### [S3] F1 — L'unicité d'instance repose sur l'injectivité du `Debug` dérivé de `HirType`, non sur un `Eq`/`Hash`
 
 **Problème.** La clé de dédup est `format!("{args:?}")` — la sérialisation

@@ -12,9 +12,9 @@
 //! [`Duration`] stays: it is `core`'s, pure arithmetic over two integers, and
 //! names no symbol the linker has to go and find.
 //!
-//! The measurement is in `.claude/roadmap/perf.md` §6.9, and the mechanism is
-//! why this module exists rather than a `#[cold]` wrapper: an edge is followed
-//! at link time whether or not the call is ever reached at run time.
+//! The mechanism is why this module exists rather than a `#[cold]` wrapper: an
+//! edge is followed at link time whether or not the call is ever reached at run
+//! time.
 //!
 //! **The platform lives in the `sys` blocks at the bottom** and nowhere else —
 //! the shape [`crate::os_thread`] and `io_poller`'s raw-handle trio already

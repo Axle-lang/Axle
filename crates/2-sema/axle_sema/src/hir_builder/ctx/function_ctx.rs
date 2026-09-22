@@ -80,7 +80,7 @@ pub(crate) struct FunctionCtx {
     /// by `HirFunctionBuilder::build` around the body walk. `None` outside a
     /// body (or for the rare builder path that doesn't set it). Read by
     /// `stmt::return_stmt` to box a primitive `return` value flowing into a
-    /// trait-typed return slot (primitive→trait coercion, §5.11.5).
+    /// trait-typed return slot (primitive→trait coercion).
     pub(crate) current_return_type: Option<HirType>,
     /// Lexical nesting depth of `unsafe { … }` blocks in the function
     /// currently being lowered. `> 0` means raw-pointer operations

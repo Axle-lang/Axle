@@ -22,8 +22,8 @@ use std::os::raw::{c_char, c_int};
 /// What `String::from_utf8_lossy` answers, spelled out over `core::str`
 /// because the `CStr` form of it — `alloc::ffi::c_str::to_string_lossy` — is an
 /// undefined symbol in the object holding this crate's `extern "C"` entry
-/// points, and the linker follows it into `alloc` and `std` in every program
-/// (`.claude/roadmap/perf.md` §6.9). The substitution is preserved exactly:
+/// points, and the linker follows it into `alloc` and `std` in every program.
+/// The substitution is preserved exactly:
 /// this is the path a `println` of arbitrary bytes takes, and printing a valid
 /// prefix and stopping would silently drop the rest of a line.
 fn push_lossy(output: &mut String, bytes: &[u8]) {
@@ -229,7 +229,7 @@ fn write_stream(stream: Stream, output: &str) -> c_int {
     // dropped makes the compiler emit a TLS teardown callback the linker
     // keeps as a root — one that reaches the panic printer, in every binary,
     // because the edge is followed at link time whether or not the callback
-    // ever runs (`.claude/roadmap/perf.md` §6.9). Naming it in a `println` is
+    // ever runs. Naming it in a `println` is
     // enough, and every Axle program has one.
     //
     // Nothing is lost: the process leaves through libc's `exit`

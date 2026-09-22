@@ -12,6 +12,403 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A directory is no longer opened as if it were a file.** On Unix the open
+  itself succeeded — `fopen(path, "rb")` opens a directory and leaves the
+  `EISDIR` for the first `read` — so the "path is a directory" diagnostic the
+  stream classes document never fired there. A directory is now refused at the
+  open, for the read mode; the write modes were already refused. What a caller
+  sees change:
+  - `new FileInputStream(dir)` raises `FileNotFoundException` naming the
+    directory.
+  - `Path::readText()` on a directory raises, instead of reading from a stream
+    that was never a file.
+  - `Path::size()` on a directory raises `IOException` instead of answering
+    `0`.
+  - `File::exists()` answers `false` for a directory, which is what its own
+    contract already said. `Path::exists()` and `Path::isDirectory()` are
+    unchanged, and `File::length()` still answers `0`.
+
+## [0.13.3] - 2026-09-21
+
+### Added
+
+- **Bitwise and shift operators on integer SIMD vectors.** `&`, `|`, `^`, `~`,
+  `<<`, `>>` and `>>>` — and `&=`, `|=`, `^=`, `<<=`, `>>=`, `>>>=` — work lane
+  by lane on `i8x16`, `u32x8`, `i32x16` and every other integer-lane shape.
+  - Both operands have the same shape, as for `+`; a shift count may also be a
+    single scalar of the lane type, applied to every lane (`v >> 3`).
+  - `>>` keeps the sign on signed lanes and shifts in zeros on unsigned ones;
+    `>>>` always shifts in zeros.
+  - A literal shift count outside `0..width` is a compile error.
+
+- **Lane-wise ordered comparisons on SIMD vectors: `a.lt(b)` and `a.gt(b)`.**
+  They return the same `-1` / `0` mask as `a.eq(b)`, ready for `select` and
+  `movemask` — `i32x8.select(a.lt(b), a, b)` is a branch-free lane-wise minimum.
+  Unsigned lanes compare unsigned, and a NaN lane compares false.
+
+### Breaking
+
+- **An array value no longer initialises a slot of a different static length.**
+  `let a : i32[8] = i32[4](42);` was accepted, and failed afterwards in the
+  backend with an internal codegen error — the slot is sized by its annotation
+  while the value keeps its own length, and no store reconciles the two. It is
+  now refused where the author wrote it, with **E0001**, naming the declared
+  length and the initialiser's. The rule compares the *static* length only: a
+  `T[N]` value still initialises a `T[]` slot and the reverse, the dynamic slot
+  recording its length in the header its bounds check reads, and the element
+  still takes the declared width, so `let a : i8[4] = i32[4](1)` is unchanged.
+  A reassignment is answered by the same rule. Write the count the slot
+  declares (`i32[8](42)`), or declare the slot as `i32[]`.
+
+- **`@derive` on an `exception` is refused.** It synthesises the methods of a
+  trait, and an exception may implement none, so the annotation was doing
+  nothing an exception could use. Rejected at parse time, like any other
+  malformed `@derive`. Drop it; if the behaviour is wanted, put the trait
+  methods on a plain class and keep the exception as the thrown type.
+
+- **`new LocalDateTime(millis)` takes the instant.** `LocalDateTime` is an
+  ordinary class holding its epoch milliseconds, and its constructor takes
+  them. A bare `new LocalDateTime()` no longer compiles: write
+  `new LocalDateTime(0)`, or use `LocalDateTime::fromMillis(ms)`, which is
+  unchanged along with every other method.
+
+- **Storing an owned buffer into an object gives it away.** `h.w = mine` and
+  `new Holder(mine)` hand `mine`'s buffer to the object, whose teardown frees
+  it, so reading `mine` afterwards read memory the object would free. Such a
+  read is now refused with **E0501**, whether the transfer is a field store, a
+  constructor argument, or a value read out of another object's field. Read
+  the buffer back through the object (`h.w[0]`), or store a copy. A
+  `Shared<T>` or a `string` stored the same way is co-owned, not given away,
+  and is unaffected.
+
+### Changed
+
+- **An element-wise loop that stores into a `T[]` is vectorised.**
+  `for (i of 0..n) { dst[i] = src[i] + k; }` over dynamic arrays was left
+  scalar by the compiler's own vectoriser, which accepted only pointer-typed
+  destinations; it now runs in SIMD lanes with a scalar tail, like the
+  summing loops already did.
+
+### Fixed
+
+- **A vectorised loop no longer reads or writes past an array whose length it
+  does not know.** A loop the compiler turns into SIMD lanes — a sum such as
+  `total = total + a[i]` over a parameter `a : i32[]`, with a bound `n` from
+  elsewhere — dropped the bounds check on its lanes: `sum(a, 100)` over a
+  four-element `a` read ninety-six elements past it, then reported an index
+  out of bounds from the leftover iterations, or crashed first depending on
+  what the allocator had placed after `a`. The lanes now run behind one check
+  of the whole span against the array's length, which aborts with the usual
+  out-of-bounds error before any lane touches memory.
+
+- **A re-assigned buffer no longer keeps the length of the one it replaced.**
+  `let a : i32[] = malloc<i32>(64); a = malloc<i32>(4);` left the compiler
+  believing `a` still held sixty-four elements, because the length a buffer
+  declaration records was never revised when the name was re-bound. A loop
+  over `a` the compiler collapses into one `memset` / `memcpy` — or turns
+  into SIMD lanes — read that stale length as its proof of safety and could
+  write past the four elements the buffer now holds, where the element-wise
+  loop would have trapped. The length is now read from the bindings the body
+  never re-binds, so a re-assigned buffer counts as unknown and keeps its
+  per-iteration bounds check.
+
+- **An exception raised inside an `async fn` keeps the class it was raised as.**
+  A throw from the runtime parks its message in one per-thread cell and the
+  class name it is reported under in another, and only the message was carried
+  across an `await`. The name was therefore read back from a cell the next
+  native throw on that thread had already overwritten, so a program whose
+  coroutines threw one after another reported the first one's class against the
+  second one's text.
+
+- **A `pub static` on an `exception` is visible outside the crate that declares
+  it.** A class's published constants are handed to each dependent crate by
+  name; an `exception`'s were not, so `ConfigError::CODE` resolved inside its
+  own crate and nowhere else.
+
+- **`axle fmt` keeps an exception's base when a trait follows it.**
+  `exception Boom : Exception, Loggable {}` was printed back as
+  `exception Boom : Loggable {}`. The entry after `:` *is* the base and every
+  later one is a trait, so the reformatted file declared a different hierarchy
+  — and one that stayed stable under a second format, so nothing reported it.
+
+- **`axle new` writes a `[fmt]` block that says what `axle fmt` does.** The
+  commented defaults restated the formatter's values by hand and had already
+  drifted: `single_line_if_max_width` was missing, so uncommenting the block
+  silently kept a value the file never named.
+
+- **A `T[]` literal whose member raises no longer leaks its buffer.** A literal
+  bound to a `T[]` slot allocates its buffer before it evaluates its members,
+  and the local that owned it was written last — so a member that threw left an
+  allocation nothing in the frame named, once per literal reached. In a loop
+  that runs once per input, that is the heap. The buffer is now bound before
+  the members are evaluated, which is what lets the unwinding path release it;
+  a literal no member can abandon compiles exactly as it did before, down to
+  the single block copy an all-constant one folds to.
+
+- **An allocation count that describes no buffer is now a source error, not an
+  internal one.** `malloc<i32>(-1)` and `malloc<i32>(SIDE * SIDE)` — with `SIDE`
+  an `i16` constant whose product wraps to `-5888` — reached codegen and came
+  back as `error[CODEGEN]: Internal codegen error: malloc_array: constant header
+  + count * sizeof(elem) byte size overflows u64`, with no span pointing at the
+  count. A count known while compiling is now folded and checked before codegen
+  runs: a negative count and a `header + count * sizeof(elem)` total leaving
+  `u64` are refused as **E0762**, at the count's own span, naming the element
+  and its byte size. A count that is only a value at run time is unchanged —
+  the `count >= 0` guard already aborts at the call site.
+
+- **An array literal written at a call site is built against the parameter.**
+  `f([0, 7, 64])` where `f` takes an `i64[]` was refused — "expected i64[],
+  found i32[3]" — and the only way through was a local bound one line above.
+  A parameter is a declared slot like any other: the members take its element
+  width and the array takes its shape. `T[N](v)` in the same position answers
+  the same way.
+
+- **`T[N](v)` in a declared `T[]` slot is a `T[]`.** `let w : u64[] =
+  u64[4](7);` gave `w` a bare owning pointer: `w.length` was "field not found",
+  and passing `w` to a `u64[]` parameter was refused. The buffer already
+  carried the `[capacity|length]` header — only its type denied it, which also
+  put its free sixteen bytes past its start.
+
+- **An array literal's members take the declared element type.**
+  `let a : i64[] = [0, 1, 2];` failed the build with an internal codegen error:
+  the array was typed from its first member, so the members stayed `i32` while
+  their slots held `i64` and the store wrote four bytes into eight. Only
+  `[0 as i64, 1 as i64, 2 as i64]` — a cast on *every* member — compiled. Each
+  member is now lowered into the declared element type, at every width signed
+  and unsigned, in a `let`, a `return`, a field store and a struct literal
+  alike. A member outside that width (`[1, 256]` in a `u8[]`) is now refused
+  at the member, with its own span.
+
+- **A function returning a field of what it was passed no longer hands back
+  freed memory.** `fn fieldOf(h : Holder) : i8[] { return h.buf; }` called as
+  `return fieldOf(h)` released `h` — and the buffer it had just returned — at
+  the caller's exit, so the next allocation handed the same block out again and
+  two live values aliased. Nothing was `unsafe` and nothing was reported; the
+  program simply answered wrongly. The exit now asks the callee what its result
+  is made of instead of guessing from the argument's convention.
+  Two more shapes of the same fault are closed: a result that is an element
+  its argument still holds (`return l.get(0) ?? "";` over an `ArrayList`), and
+  a freshly built object that holds a buffer of its argument
+  (`outer(inner(h))`, where `inner` returns `new Wrapper(h.buf)`).
+
+- **A binding consumed in both arms of an `if` that each return is no longer
+  reported as possibly consumed after it.** An arm that ends on `return` or
+  `throw` does not reach the statement after the `if`, but its consumption was
+  still merged into what that statement saw, so a later read was refused with
+  E0505 on a path no execution takes.
+
+- **An exception no `catch` accepts releases what the frame owned below the
+  `try`.** Values declared before a `try` were kept for its `catch` even when
+  no clause accepted the class raised, so the exception left the function and
+  nothing released them.
+
+- **A `catch` on a stdlib exception now catches its subclasses.** A method
+  declaring `! IOException` can raise a `FileNotFoundException`, and
+  `catch e : IOException` around it did not fire: the subclass had no class id
+  in the program unless a source line named it, so the raise matched no clause
+  and the program aborted instead of running the handler. Naming an exception
+  now brings in every standard-library exception below it, which is what the
+  `catch` already promised.
+
+- **An uncaught exception says which one it was.** The final line named the
+  class only when the program happened to hold its id, and never carried the
+  `message`; a stdlib raise in a program with no handler of its own printed a
+  sentinel id and a line addressed to the compiler's authors. It now reads
+  `Axle runtime: unhandled exception FileNotFoundException: <message>`.
+
+- **An `async fn` returning a class compiles.** `async fn make() : Payload`
+  failed the build with `Attribute 'noalias' applied to incompatible type` —
+  the coroutine machine returns a resume code, and a claim about the object it
+  eventually hands back was stamped on that integer.
+
+- **A getter's result held in a local and returned no longer points at freed
+  memory.** `let d = h.field(); return d;` freed `h` — and the buffer its field
+  held — before returning, so the caller read and wrote a block the allocator
+  had already handed to the next allocation: wrong values, a corrupted heap, no
+  `unsafe` anywhere and nothing reported. Written `return h.field();` the same
+  program was safe, and the two spellings now agree. The owner is kept alive
+  instead, which leaks it until the callee's return is proven to be a fresh
+  allocation — a leak where there was a use-after-free.
+
+- **On Windows, a file whose name is not ASCII opens.** `File`, `FileInputStream`,
+  `FileOutputStream`, `Path::readText` and `Path::copy` all went through libc's
+  narrow `fopen`, which renders its argument through the process ANSI code page:
+  a name carrying an accent or any non-ASCII character could not be opened at
+  all, while `Path::exists` on the very same string answered `true` — it already
+  went through a runtime seam that widens the name. Every open in `std/io` and
+  `std/io/path` now goes through that seam, so the two agree, and a path longer
+  than `MAX_PATH` opens as well. A **directory** handed to `FileInputStream` now
+  says so instead of reporting "file not found" about a path that is there.
+
+- **A whole expression between literals now takes the declared type of the slot
+  it is written into.** `let a : i8 = 1 + 1;`, `let b : u8 = 200 + 50;`,
+  `let c : u32 = ~0;` and `let d : i64 = 2147483647 + 1;` were all rejected —
+  each operand took its own default type, the operation joined them to `i32`,
+  and the assignment was refused for a type mismatch about a value that fits
+  (or, for the last one, for overflowing an `i32` the program never asked for).
+  The rule a single literal has always followed now reaches every literal under
+  an arithmetic or bitwise operator. An expression with a *typed value* in it is
+  unchanged: `g + 100` on an `i8` still promotes and still yields 200.
+- **A constant expression that overflows its slot is named as one.**
+  `let x : i8 = 100 + 100;` reported "integer literal `200`", a literal the
+  source does not write; it now reads "Constant expression evaluates to 200
+  which overflows type i8", is checked against the declared type rather than
+  against `i32`, and is reported once at the innermost overflow instead of
+  twice.
+
+- **A value written through a `ptr<T>` and read back under another type is no
+  longer dropped by the optimiser.** Writing a `u32` or a `u64` through a raw
+  pointer into an `i8[]` and reading the bytes back gave `0` at `-O2` and
+  `-O3` while `-O0` was right: the write and the read were tagged with
+  different types the compiler had declared disjoint, so the read was answered
+  from before the write. Reinterpreting memory through a raw pointer — building
+  a binary header in place, writing a digest word by word, punning a `f64` to
+  its bits — now means what it says at every optimisation level. This holds for
+  every spelling of the access: `*p`, `*p += v`, `(*p)++`, `p[i] = v`, and
+  `(*p).f = v`, which is the shape the FFI surface is written in — an
+  `extern "C" fn f(v : ptr<Vec3>)` reaches its argument as `(*v).x`.
+
+- **A shift count past the width of what it shifts now wraps into it instead of
+  reading an undefined value.** `v >>> n` with `n` at or past the type's width —
+  a count arriving through a parameter or computed at run time, with no `unsafe`
+  anywhere — produced a value the optimiser was entitled to treat as
+  unreachable: the program printed a wrong number at every level, and at `-O3`
+  could drop the code after it. The count is now taken modulo the width
+  (`n & 31` on a 32-bit value, `n & 63` on a 64-bit one), the rule Java, C# and
+  JavaScript state, on scalars and on SIMD lanes, and for `x <<= n` as for
+  `x << n`. A *literal* count out of range is still refused at compile time.
+  This makes the rotation idiom `(v << s) | (v >>> (w - s))` correct at
+  `s == 0`, which it was not.
+
+- **`continue`, `break` and `catch` no longer lose a variable's value in an
+  optimised build.** The compiler could decide what a variable holds at a call from
+  the paths that fall through to it, missing the value a `continue` carries
+  back to the top of the loop, a `break` carries out of it, or a `throw`
+  carries into its `catch` (or a jump through a `finally`). The optimiser then
+  folded the callee against that wrong value: a counter incremented before a
+  `continue` read as zero in the callee, and a program could print a wrong
+  result, throw an exception its `catch` did not see, or crash. `-O0` was not
+  affected.
+
+- **`Thread.start()` and `ThreadPoolExecutor.execute()` throw a catchable
+  `UnsupportedOperationException`, and the rest of both classes answers.**
+  - The refusal of `start()` and `execute()` was not caught by a
+    `catch e : UnsupportedOperationException`.
+  - `join`, `joinWithTimeout`, `isDaemon`, `setDaemon`, `waitForTermination`
+    and `waitForTerminationWithTimeout` raised as well.
+  - Now a thread that never started joins at once and keeps the daemon flag
+    it is given, and a pool that never accepted a task reports itself drained.
+
+- **`parseIso8601` refuses what is not a timestamp.** A field with a sign
+  (`"+024-01-01T00:00:00"`) and text after the trailing `Z`
+  (`"2024-01-01T00:00:00Zjunk"`) were both accepted. Both now throw
+  `ParseException`.
+
+- **`AXLE_STDLIB` / `AXLE_RUNTIME` / `AXLE_TLS` / `AXLE_REACTOR` are honoured
+  when archives also sit beside `axle`.** The per-archive path overrides were
+  consulted only after the directories around the executable, so in a tree that
+  had archives there — any source build — they were silently ignored and the
+  program linked the neighbouring archives instead.
+
+- **A timeout is caught by `catch e : Exception`.** `f.timeout(ms)` raises a
+  `TimeoutException`, but unless the source happened to name that class
+  somewhere, the program aborted as "unhandled" instead of entering a `catch`
+  that plainly accepts it. Naming the class in any catch clause was what made
+  it work; it now works either way.
+
+- **A cancelled `async fn` releases what its frame still holds.** A coroutine
+  torn down mid-suspend — a `.timeout(ms)` deadline expiring, say — never
+  reaches the releases in its own body, so an owned object, a `Shared<T>` or an
+  owned `string` still live at that moment was abandoned. It is now released on
+  every teardown path, so a program that cancels futures in a loop no longer
+  grows without bound. `T[]` fields are the remaining exception and still leak
+  on cancel. Completion and exception paths are unchanged: each release nulls
+  the slot it released, so nothing is freed twice.
+
+- **A stdlib handle — a `Socket`, a `ServerSocket`, a socket stream — is
+  released once it goes out of scope.** Two shapes left one behind for the life
+  of the process: a handle obtained from a call rather than from `new`
+  (`srv.accept()`, `socket.getInputStream()`), and a handle passed to an
+  `async fn`, which the caller stopped accounting for and the coroutine never
+  took over. A server leaked one registration per connection — around 144 bytes
+  each, so a run serving 100 000 connections held roughly 15 MB it could not
+  reuse, and a long-lived one grew without bound. `close()` is unchanged and
+  still may be called twice; what was missing is the release the compiler
+  emits, which now lands in the scope that owns the handle.
+  One shape keeps its handle open deliberately: a stream whose index the
+  program reads out as a number (`inp.rawHandle()`) has a holder the compiler
+  cannot name — a `Wire` built from it outlives the binding — so the slot is
+  left alone rather than handed back under a live reader.
+
+- **A 256- or 512-bit SIMD value stored in an object, an array or an `async`
+  function no longer crashes at `-O2`.** Reading or writing an `f64x4` field, a
+  `f64x4[]` element or an `f64x4` local kept across an `await` claimed the
+  lane's own 32-byte alignment, but every allocator hands back 16-byte-aligned
+  storage, so from `-O2` the aligned move faulted — an access violation on
+  Windows, a segfault elsewhere. No access claims more than the storage has.
+
+- **`axle profile` on Windows reports a call tree from an ordinary shell.** The
+  instrumented profile is the default, and it needs no privilege — but on
+  Windows the command ignored that and opened an ETW kernel session, which only
+  an elevated process may do, so it printed timings and no tree. It now builds
+  with the profiling hooks and reads the tree they write, as on Linux; ETW is
+  used only for `--sample`.
+
+- **`axle-lsp` warns when its standard library is out of date.** A server built
+  before the stdlib sources changed kept answering hover, completion and
+  diagnostics from the old signatures and `throws` lists without a word. It now
+  tells the editor once at startup, as `axle` and `axle-mcp` already did.
+
+- **`obj?.field` on a field declared `T | null` no longer takes the wrong
+  branch at `-O2` and above.** The load inside the `?.` was marked as never
+  producing null whenever the field held an object, including a field whose
+  own declaration allows null — so `if (h?.leaf == null)` was folded to
+  `false` and the program ran the other branch. The marking now reads the
+  field's declaration.
+
+- **A `T[]` local declared without a value and assigned one later is freed.**
+  `let a : i64[];` followed by `a = malloc<i64>(4);` leaked the buffer: the
+  compiler decided ownership from the declaration, which had nothing to decide
+  from. Such a declaration now owns the value of the first statement that
+  stores into it.
+
+- **An exception caught in the same function no longer frees the variables
+  declared before the `try`.** A `throw` released every owned value of the
+  function before jumping to the `catch`, so a buffer declared above the `try`
+  and used in the `catch` or after it was read after being freed, then freed a
+  second time when it went out of scope. Only what the `try` block itself
+  declared is released now.
+
+- **A call that throws into a `try` of the same function releases what the
+  `try` block declared.** An owned value declared inside the `try` and still
+  held when a call inside it threw was never released.
+
+- **An object returned by a standard-library factory is released.** The value
+  `Json::parse` and similar stdlib functions return was never freed by the
+  caller: the compiler proved the stdlib body returns a fresh object, then
+  forgot the proof when the program called it. The binding that holds the result
+  now releases it at the end of its scope.
+
+- **A program that grows a buffer no longer reads a stale length.** The
+  compiler told LLVM a dynamic array's length header is written once and never
+  changes, so a bounds check could reuse a length loaded before the array grew.
+  The claim is now made only where nothing can rewrite that header.
+
+- **A thrown exception object is no longer leaked once per `throw`.**
+  `throw RuntimeException("...")` — and every other standard-library exception
+  — allocated the exception and abandoned it: the throw carried only its
+  message out of the function, so nothing ever freed it. A throw now releases
+  the object when the throwing function owned it, whether it built it at the
+  `throw`, got it from a call, or held it in a variable. An exception the
+  caller still owns is left alone.
+
+- **An `own` parameter the function reassigns releases every value it held.**
+  `fn f(own xs : i64[]) { xs = malloc<i64>(4); … }` freed only the buffer the
+  caller passed in; each buffer a later assignment replaced, and the one the
+  parameter held at the return, leaked. All of them are now released.
+
 ## [0.13.2] - 2026-09-13
 
 ### Changed

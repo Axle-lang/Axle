@@ -1,45 +1,24 @@
 #!/usr/bin/env bash
-# The platform-bearing crates must COMPILE for the platform you are not on.
+# R-06 — the OS-specific seams compile for every supported target.
 #
-# `axle_runtime` (threads, allocator, event loop, reactor park) and
-# `axle_stdlib` (async IO natives, process, ffi) keep every OS specific
-# behind a single seam —
-# `os_thread`'s two `sys` blocks, `global_alloc`'s aligned pair,
-# `net/async_io_sys.rs`, `io_poller`'s add_raw/modify_raw/delete_raw trio.
-# A unix-only import outside such a seam breaks the other platform
-# silently until someone cross-builds, and a Windows-only one breaks it
-# just as silently in the other direction.
+# `axle_runtime` and `axle_stdlib` carry every `#[cfg(windows)]` / `#[cfg(unix)]`
+# branch in the workspace. A branch is only compiled on the platform it names,
+# so a Windows arm broken on a Linux machine is broken silently until somebody
+# builds for Windows — which is what a cross `cargo check` is for.
 #
-# Both directions, deliberately: a gate that only cross-checked Windows
-# left every unix seam uncompiled on a Windows host, which is the half
-# that had no gate at all — and the half that was broken (`pthread_create`
-# takes a *safe* `extern "C"` pointer, and the seam handed it an
-# `unsafe fn`).
+# # Why this one refuses to skip quietly
 #
-# `axle_tls` is deliberately NOT here: `ring`'s build script compiles C and
-# assembly, so cross-checking it needs a cross `cc` and not just the
-# target's rust-std. Its platform surface is `std::net` and `std::io`,
-# which carry no `cfg` of their own; CI's real cross *build* covers it.
+# It cannot answer from a parse: it runs the compiler at a target, so it needs
+# that target's std installed. The honest shapes are therefore three, not two —
+# *passed*, *failed*, and *could not be asked here* — and the third must never
+# be spelled like the first.
 #
-# `axle_runtime` is checked with `--all-targets`, because its test modules are
-# half its platform surface. Without it this gate compiled the library and
-# nothing else, so every `#[cfg(windows)]` test in `fs_shims` was code no
-# machine ever built: three `.is_none()` calls on a `Result` sat in
-# `sys_windows/wide.rs` while the gate reported OK, and `cargo test` on a
-# Windows host did not compile. Green because blind, not because clean — the
-# same failure the raw-builder rule was paid for, in the other direction.
-#
-# `axle_stdlib` is checked without it, and that is a bound rather than an
-# oversight: its dev-dependencies pull `inkwell`, so `--all-targets` would
-# want a cross `cc` for LLVM — the very thing this gate stays clear of, and
-# the reason `axle_tls` is left out entirely. Its `#[cfg]` surface therefore
-# has the library half gated here and the test half only on a real host.
-#
-# `cargo check` needs only the target's rust-std (no linker):
-#   rustup target add x86_64-pc-windows-gnu
-#   rustup target add x86_64-unknown-linux-gnu
-# Skips a target loudly (exit 0) when it isn't installed so local
-# environments without it don't hard-fail; CI installs both.
+# `AXLE_GATE_STRICT=1` — which CI sets for the whole `check_*.sh` suite — turns
+# every skip into a failure: on a machine that is supposed to be able to ask the
+# question, not being able to IS the finding. Without it a developer tree says
+# SKIPPED and exits 0, because installing a cross target is not a precondition
+# for touching this repository.
+
 set -euo pipefail
 # The repository root — two levels up from `tools/watchdogs/`, and the
 # directory `.cargo/config.toml` is read from below. `cargo` itself walks up to
@@ -48,6 +27,14 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 HOST="$(rustc -vV | sed -n 's/^host: //p')"
+
+# 1 when a skip must be reported as a failure — see the header. Defined before
+# the first skip it decides, because a `$(…)` naming a function bash has not
+# read yet is a `command not found` under `set -e`, which would spell the third
+# outcome as neither pass nor failure.
+strict_exit() {
+    if [ "${AXLE_GATE_STRICT:-0}" = "1" ]; then echo 1; else echo 0; fi
+}
 
 # The host flags `.cargo/config.toml` sets for the host triple, as a word list.
 #
@@ -87,7 +74,7 @@ if [ ${#HOST_FLAGS[@]} -gt 0 ]; then
         echo "check_platform_cross: SKIPPED — ${HOST} sets rustflags that only"
         echo "  -Zhost-config carries to host build scripts, and ${TOOLCHAIN} is"
         echo "  not installed. Install it (tools/build-libs.sh needs it too)."
-        exit 0
+        exit "$(strict_exit)"
     fi
     QUOTED=""
     for f in "${HOST_FLAGS[@]}"; do
@@ -99,6 +86,7 @@ if [ ${#HOST_FLAGS[@]} -gt 0 ]; then
 fi
 
 CHECKED=()
+MISSING=()
 
 for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     # The host's own target is covered by every ordinary build; asking
@@ -108,6 +96,7 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     fi
     if ! rustup target list --installed 2>/dev/null | grep -q "^${TARGET}$"; then
         echo "check_platform_cross: SKIPPED ${TARGET} — rustup target not installed"
+        MISSING+=("${TARGET}")
         continue
     fi
     # Library + tests for the runtime; library only for the stdlib (see header).
@@ -118,6 +107,18 @@ done
 
 if [ ${#CHECKED[@]} -eq 0 ]; then
     echo "check_platform_cross: SKIPPED — no cross target installed"
-    exit 0
+    if [ "${AXLE_GATE_STRICT:-0}" = "1" ]; then
+        echo
+        echo "Under AXLE_GATE_STRICT this is a failure: the OS-specific arms of"
+        echo "axle_runtime and axle_stdlib were compiled for no target but this"
+        echo "host, so every #[cfg] branch naming another one is unread. Install"
+        echo "the target (rustup target add x86_64-pc-windows-gnu) or drop the"
+        echo "strict flag on a tree that is not expected to answer."
+    fi
+    exit "$(strict_exit)"
+fi
+if [ ${#MISSING[@]} -gt 0 ] && [ "${AXLE_GATE_STRICT:-0}" = "1" ]; then
+    echo "check_platform_cross: ${MISSING[*]} was skipped and this run is strict"
+    exit 1
 fi
 echo "check_platform_cross: OK (axle_runtime + axle_stdlib compile for ${CHECKED[*]})"

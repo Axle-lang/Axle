@@ -33,10 +33,14 @@ sprint-11. Les faits :
 4. **Écriture et lecture partagent le même dériveur de layout de variant**
    (`variant_payload_struct`, `enum_layout.rs:35`) appelé et par `enum_ctor`
    (`:90`) et par `match_enum` (`:70`).
-5. **Complétude gérée en amont.** Les payloads non supportés (Shared/weak,
-   arrays dynamiques, aggregats) sont **rejetés par sema** avant codegen
-   (`enum_.rs:61-67`, `is_supported_payload`) ; discriminants dupliqués /
-   hors-plage / non-const également (`enum_.rs:70-88`).
+5. **Complétude gérée en amont.** Le jeu accepté s'est élargi depuis :
+   `HirProgram::is_supported_enum_payload` accepte les quatre formes
+   possédantes que `HirType::enum_payload_drop` classe — `string`, objet
+   possédé, handle `Shared`/`Weak`, tableau dynamique — relâchées par le
+   `DropEnumPayload` clé sur le tag. Restent dehors les `T[N]` statiques, les
+   tuples, les vecteurs et les enums à payload. La porte a migré de `enum_.rs`
+   vers `hir_checks/enum_payload.rs` ; discriminants dupliqués / hors-plage /
+   non-const restent rejetés (`enum_.rs`).
 
 Aucun **S1/S2**. Les findings sont trois **couplages implicites** vérifiés
 sains mais non cross-checkés côté codegen (S3/S4), plus une **politique de
@@ -58,6 +62,16 @@ largeur documentée** (S4). Verdict **APPROVED**.
 ---
 
 ## Findings
+
+> **Revérifié le 14 septembre 2026.** F2 change de forme : les deux côtés ne
+> passent plus par la même porte (`const_exact` à l'écriture, `const_bits` à la
+> lecture, `SignFill` différents), mais la conclusion tient et le kernel
+> l'énonce (`builder/consts.rs` : « `value as u64` is the full two's-complement
+> pattern »). Ce qui reste vivant de F2 est le commentaire de
+> `stmt/drop_enum.rs`, qui affirme « sema assigns discriminants in
+> `[0, 2^width)` » là où `enum_.rs` accepte une plage signée — `Red = -1` sur un
+> backing `i32` passe.
+
 
 ### [S3] F1 — Dualité `variant_index` / `discriminant` : deux champs du même stamp, non cross-checkés en codegen
 

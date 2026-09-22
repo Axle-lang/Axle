@@ -70,6 +70,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0032` | Inheritance cycle — a class's `extends` chain reaches itself | live | `error/msg/oop.rs` |
 | `E0033` | Multiple base classes in a `:` supertype list (single inheritance only) | live | `error/msg/oop.rs` |
 | `E0034` | Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot | live | `error/msg/oop.rs` |
+| `E0035` | retired — was: a `use dep::NAME` reaching a non-`pub` global. The export table now carries the global's slot, so binding it succeeds and a non-`pub` one reads as private (E0028) like any other item | retired | — |
 | `E0036` | Cross-crate item does not exist in the named dependency | live | `error/msg/name.rs` |
 | `E0037` | Signed and unsigned integers mixed in one operation — the join is refused rather than resolved, because picking a side would silently decide the answer | live | `error/msg/arith.rs` |
 | `E0038` | Unary `-` applied to an unsigned integer — the operation wraps and has an answer, which is why it is refused: the spelling says one thing and the value says another | live | `error/msg/arith.rs` |
@@ -99,7 +100,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0605` | A trait with no implementors anywhere in the program is used as a value type (parameter / field / return / local). Trait dispatch selects the concrete body by the receiver's… | live | `error/msg/oop.rs` |
 | `E0606` | A class satisfies a trait bound `<T: Trait>` only through *structural* conformance (its method shapes match) yet leans on a trait *default* for at least one method it omits,… | live | `error/msg/oop.rs` |
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
-| `E0609` | A throwable class (`extends Exception`, directly or transitively) implements a trait. Throwable classes are dispatched by name + `subclass_closure` and carry their `__type_id`… | live | `error/msg/oop.rs` |
+| `E0609` | An `exception` declaration names a trait after its base. A throwable is matched by `catch` through its `subclass_closure` and keeps its `__type_id` in a trailing slot, where trait dispatch reads a leading one… | live | `error/msg/oop.rs` |
 | `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
 | `E0700` | Lambda / closure not yet implemented — sema rejects with a span before codegen sees the expression. | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and `future.await()` are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
@@ -160,6 +161,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0759` | `Template::method(…)` on a generic class given no type arguments — only an instantiation carries bodies, so the call named a symbol nothing defines and LLVM refused the module with no span. `Template<Arg>::method(…)` is the form that writes | live | `error/msg/oop.rs` |
 | `E0760` | A `struct` field default that the expression alone does not settle — a name, a call. The default is lowered at each literal's site, so one reading `g` takes whatever `g` means there. An array literal is accepted: it is settled by its spelling, each construction allocates its own buffer, and the struct's synthesised destructor releases it. A class field is unaffected: its default runs in the constructor | live | `error/msg/oop.rs` |
 | `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T | null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. Sema accepted the pair and codegen's scalar core reported an internal error instead | live | `error/msg/types.rs` |
+| `E0762` | An allocation whose compile-time element count describes no buffer: negative, or a count whose `header + count * sizeof(elem)` total leaves `u64`. A constant count is folded while compiling, so no runtime guard can be in front of it — `count * sizeof(elem)` on a negative count reads the count's `i64` as an unsigned byte count and overflows into codegen's internal error. Two messages: the negative count names itself, the oversized one names the element and its byte size | live | `error/msg/bounds.rs` |
 
 ## Numbers that are not slots
 

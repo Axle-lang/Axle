@@ -10,8 +10,9 @@ use axle_ast::declaration::Annotation;
 use axle_diagnostics::Span;
 use axle_hir::FpMode;
 
-use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
+use crate::hir_builder::annotation::{FAST, STRICT};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Resolve the `@fast` / `@strict` annotations to an [`FpMode`]. Neither
 /// present → `Contract` (the safe default); both present → a conflict
@@ -25,8 +26,8 @@ pub(super) fn resolve_fp_mode(
     let mut strict = false;
     for a in annotations {
         match a.name.as_str() {
-            "fast" => fast = true,
-            "strict" => strict = true,
+            FAST => fast = true,
+            STRICT => strict = true,
             _ => {}
         }
     }

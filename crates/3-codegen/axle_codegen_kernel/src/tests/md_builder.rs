@@ -138,3 +138,123 @@ fn test_stamp_attaches_the_node_under_the_kind_it_was_given() {
         "the instruction must carry the named kind; got:\n{ir}"
     );
 }
+
+/// The LLVM kind a type claim rides on is the back end's to name, so the tests
+/// name their own: what is under test is the door, not the spelling.
+const PROBE_TYPE_KIND: &str = "axle.probe.bytes_type";
+
+/// The door refuses the one stamp the assembled IR cannot survive: an alias
+/// tag on an access that has just stated it knows nothing about its address.
+///
+/// Both halves, because either alone passes on a wrong door. The plain store
+/// takes the tag — otherwise the rule has been written as "no tags", which
+/// costs every program that never touches a raw pointer — and the unaligned
+/// one is refused with the instruction in the message, which is what points a
+/// reader at the site that decided the access promises nothing.
+#[test]
+fn test_stamp_refuses_an_alias_tag_on_an_access_that_states_byte_alignment() {
+    let ctx = Context::new();
+    let module = ctx.open_module("tbaa_door");
+    let builder = ctx.open_builder();
+    let i32_ty = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("w", FnParams::new().fn_type(i32_ty), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+
+    let slot = ir.alloca_in_entry(i32_ty, "s").expect("alloca builds");
+    let plain = ir
+        .store(slot, i32_ty.const_zero())
+        .expect("plain store builds");
+    let loose = ir
+        .store_unaligned(slot, i32_ty.const_bits(7, SignFill::Zeroed))
+        .expect("unaligned store builds");
+    ir.ret(Some(i32_ty.const_zero().into()))
+        .expect("ret builds");
+
+    let md = MdBuilder::new(&ctx);
+    let tag = md.node(&[md.string("axle.probe.leaf")]);
+    md.stamp_bytes_type(plain, PROBE_TYPE_KIND, tag)
+        .expect("an access at its natural alignment may state what it holds");
+
+    let refused = md
+        .stamp_bytes_type(loose, PROBE_TYPE_KIND, tag)
+        .expect_err("an access at byte alignment may not state what it holds");
+    let message = format!("{refused:?}");
+    assert!(
+        message.contains("align 1") || message.contains("store i32"),
+        "the refusal must name the instruction it is about, or a reader has \
+         nowhere to go from it: {message}"
+    );
+}
+
+/// The load half of the same refusal.
+///
+/// Its own test because the two opcodes reach the moved value differently — a
+/// store's is its first operand, a load's is the instruction itself — so a
+/// reading that answered for one and not the other would leave every
+/// reinterpreting *read* free to state what its bytes hold, with the store
+/// test still green.
+#[test]
+fn test_stamp_refuses_an_alias_tag_on_a_load_that_states_byte_alignment() {
+    let ctx = Context::new();
+    let module = ctx.open_module("tbaa_door_load");
+    let builder = ctx.open_builder();
+    let i32_ty = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("r", FnParams::new().fn_type(i32_ty), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+
+    let slot = ir.alloca_in_entry(i32_ty, "s").expect("alloca builds");
+    ir.store(slot, i32_ty.const_zero()).expect("store builds");
+    let natural = ir.load(i32_ty, slot, "nat").expect("plain load builds");
+    let loose = ir
+        .load_unaligned(i32_ty, slot, "loose")
+        .expect("unaligned load builds");
+    let sum = ir.int_add(natural, loose, "out").expect("add builds");
+    ir.ret(Some(sum.into())).expect("ret builds");
+
+    let md = MdBuilder::new(&ctx);
+    let tag = md.node(&[md.string("axle.probe.leaf")]);
+    md.stamp_bytes_type(
+        natural.instruction().expect("a load is an instruction"),
+        PROBE_TYPE_KIND,
+        tag,
+    )
+    .expect("a load at its natural alignment may state what it holds");
+
+    md.stamp_bytes_type(
+        loose.instruction().expect("a load is an instruction"),
+        PROBE_TYPE_KIND,
+        tag,
+    )
+    .expect_err("a load at byte alignment may not state what it holds");
+}
+
+/// The refusal is about the contradiction, not about the kind: the other
+/// stamps an unaligned access legitimately carries still land on it. A door
+/// that turned away every stamp would pass the test above and cost the raw
+/// accesses their `!noundef` and their `!range`.
+#[test]
+fn test_stamp_admits_a_non_alias_kind_on_an_access_that_states_byte_alignment() {
+    let ctx = Context::new();
+    let module = ctx.open_module("tbaa_door_other_kind");
+    let builder = ctx.open_builder();
+    let i32_ty = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("r", FnParams::new().fn_type(i32_ty), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+
+    let slot = ir.alloca_in_entry(i32_ty, "s").expect("alloca builds");
+    ir.store(slot, i32_ty.const_zero()).expect("store builds");
+    let loaded = ir
+        .load_unaligned(i32_ty, slot, "loose")
+        .expect("unaligned load builds");
+    let inst = loaded
+        .instruction()
+        .expect("an unaligned load is an instruction");
+    ir.ret(Some(loaded.into())).expect("ret builds");
+
+    MdBuilder::new(&ctx)
+        .stamp(inst, "axle.probe.defined", &[])
+        .expect("a reinterpreting access still holds a defined value");
+}

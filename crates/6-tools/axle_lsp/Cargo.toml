@@ -26,6 +26,9 @@ axle_sema.workspace = true
 # The LSP only reads `STDLIB_METADATA` (a `&'static [u8]` constant baked
 # by `axle_stdlib/build.rs`).
 axle_stdlib.workspace = true
+# Compares the embedded stdlib against the sources on disk at startup, so a
+# stale server says so instead of answering from contracts that moved.
+axle_stdlib_drift.workspace = true
 # Carries the runtime modules' metadata (`Console`, the exception
 # hierarchy) so the LSP surface includes them — they're compiled in
 # `axle_runtime`, not `axle_stdlib`.

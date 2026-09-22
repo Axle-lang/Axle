@@ -49,8 +49,8 @@ A verdict about a whole function (inlining) names the function instead, and the
 ## Two tiers, and why neither subsumes the other
 
 Instrumenting a pass costs a hook at each decision point, so it will always
-cover the passes someone bothered to instrument. Seventeen carry hooks today,
-picked by what a silent refusal costs rather than by where the code was easy:
+cover the passes someone bothered to instrument. Seventeen carry hooks, picked
+by what a silent refusal costs rather than by where the code was easy:
 `escape_promote` (stack or heap — the flagship question of a language with no
 GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `loop_bounds_hoist` (the bounds chain, premise to verdict), `thread_locality`

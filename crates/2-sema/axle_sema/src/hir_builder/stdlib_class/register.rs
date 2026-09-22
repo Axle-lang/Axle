@@ -15,7 +15,7 @@ use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
 use axle_hir::naming::{ctor_of, CTOR_NAME};
 use axle_hir::stdlib_metadata::{HirClassExport, HirTypeRef};
-use axle_hir::{FunctionId, HirParameter, HirType, MethodId, TypeId};
+use axle_hir::{AccessBytes, FunctionId, HirParameter, HirType, MethodId, TypeId};
 
 use super::ctor_shape::{ctor_self_abi, ctor_self_param, ctor_table_key, push_ctor_arg_params};
 use super::free_function::{build_native_hir_function, with_saved_fn_counters};
@@ -150,6 +150,7 @@ pub(super) fn register_exception_ctor(
             receiver: Box::new(receiver),
             index: message_field_index,
             origin: class_id,
+            bytes: AccessBytes::default(),
         };
         let value = HirExpr::new(
             ctx.alloc_hir_node_id(),

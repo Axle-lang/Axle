@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 7
+// A `throw` caught by a `try` in the same function releases only what the
+// `try` body declared. `a` is declared before the `try` and read after the
+// catch, so it is still live when the exception is dispatched: a release at
+// the throw would free the buffer the catch and the return read, and scope
+// exit would free it a second time.
+fn main() : i32 {
+    let a : i64[] = malloc<i64>(4);
+    a[0] = 7;
+    try {
+        throw RuntimeException("x");
+    } catch e : RuntimeException {
+        a[1] = 1;
+    }
+    return a[0] as i32;
+}

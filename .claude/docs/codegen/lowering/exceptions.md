@@ -11,7 +11,7 @@ cleanup pad. The polling MVP is
 simpler and **Windows MSVC-compatible out-of-the-box** (no SEH).
 
 Tracking for the move to strict LLVM-EH:
-[`.claude/roadmap/README.md`](../../../roadmap/perf.md) §6.1.
+[`roadmap/features.md` §6.12](../../../roadmap/features.md).
 
 ## Runtime ABI symbols
 
@@ -25,9 +25,9 @@ them as string literals.
 | `symbol::HAS_EXCEPTION` | `axle_has_exception` | `i1` poll, emitted after every call inside a may-throw function. |
 | `symbol::TAKE_EXCEPTION` | `axle_take_exception` | Consume the thread-local exception slot; returns the `ptr` payload (clears both `ptr` and `class_id`). |
 | `symbol::CURRENT_EXCEPTION_CLASS_ID` | `axle_current_exception_class_id` | Read the stashed `class_id` without clearing the slot — feeds the dispatch chain's `i32 == expected_id` compare. |
-| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. |
-| `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class. |
-| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on a catch handler's normal-completion edge (the catch binding is the caught object's single owner). Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed (§11.4). |
+| `symbol::UNHANDLED_EXCEPTION` | `axle_unhandled_exception` | Terminal abort: print the class and its `message`, free the arena, `exit(1)`. Emitted by `emit_unwind_terminator` in `main`. The class comes from the registry by id, or — for a native raise the registry could not place — from the name kept at the throw. |
+| `symbol::REGISTER_EXCEPTION_CLASS` | `axle_register_exception_class` | `(class_name_ptr, class_id) → void` — emitted at `main`'s prologue for every user-visible exception class, and only for a program `uses_exceptions` marks as handling them. |
+| `symbol::EXCEPTION_FREE` | `axle_exception_free` | `(ptr) → void` — free a consumed exception object. Emitted on a catch handler's normal-completion edge (the catch binding is the caught object's single owner). Null- and native-placeholder-safe: a non-class throw or a cross-call stdlib (placeholder) catch is a no-op. libc-frees by pointer alone, so a subclass instance larger than the base it was caught as is fully reclaimed. |
 
 There is **no** `axle_is_subclass` or `axle_get_exception_class_id`
 runtime helper. The static class id of the thrown value is known to
@@ -46,7 +46,9 @@ the absence as "doesn't match any catch".
 
 `program.subclass_closure: HashMap<TypeId, Vec<TypeId>>` (populated
 by [`hir_analyses::subclass_closure`](../../sema/analyses/lowering-stamps.md))
-caches the per-exception transitive subclass list ; the catch chain
+caches the per-exception transitive subclass list — over the exceptions the
+program *holds*, which is why naming one pulls in every stdlib exception below
+it ([`stdlib-class-synthesis.md`](../../sema/lowering/stdlib-class-synthesis.md#naming-an-exception-admits-the-ones-below-it)) ; the catch chain
 reads it through the `HirProgram::catch_closure(expected) -> Vec<TypeId>`
 query (which returns the closure, or `[expected]` for an unregistered
 id) instead of recomputing the closure per arm or holding a private
@@ -55,7 +57,7 @@ id) instead of recomputing the closure per arm or holding a private
 This id-based capture must stay equivalent to sema's **name-based** coverage
 check (`exception_check.rs`, see
 [`sema/checks/exception-and-return.md`](../../sema/checks/exception-and-return.md)
-§"Invariant — name-based coverage ≡ id-based catch"): a throw sema accepts as
+§"One model, no exemption, both sides of the stdlib seam"): a throw sema accepts as
 covered must be captured by the matching catch here, and vice versa.
 
 ## The polling
@@ -82,6 +84,19 @@ miss; canonicalising through the runtime's name→id registry (populated
 by `main`'s class prologue) makes the catch match by **name** regardless
 of the emitting module. User-defined exception classes keep the
 raw-`class_id` path (same id on both sides).
+
+This is the one throw lowering that hands **no pointer** on: the runtime gets
+the message and the `catch` downstream binds the per-thread placeholder, so the
+thrown instance has no later owner. `emit_native_throw_and_unwind` releases it
+there, gated on `HirThrowStmt::value_owned` — `drop_insertion`'s verdict on
+whether the throwing frame was that object's sole owner, read off its ledger:
+an allocation made in the frame, a call proven to hand storage over, or a name
+the frame both holds the release for and **acquired**. Holding alone is not
+ownership: `let b = h.exc; throw b;` files `b` against the field's backing so
+the reclaim can reach it, and `Holder`'s destructor releases the same object —
+giving it away there frees it twice. A borrowed parameter and a `catch` binding
+hold no release at all. All three stay `false`, which leaks on this path rather
+than freeing what another owner still has.
 
 ### Post-call check
 
@@ -256,8 +271,10 @@ exception whose base chain reaches it.
 
 #### Catch-binding ownership (freeing the caught object)
 
-The thrown object is `libc::malloc`'d at the `throw` site and has exactly one
-owner: the `catch` clause that binds it. On a handler's **normal-completion**
+The thrown object is `libc::malloc`'d at the `throw` site, and who owns it is
+decided by which lowering the throw took: the native path releases it at the
+throw (above), and every other path hands the pointer to the runtime, where the
+`catch` clause that binds it is its one owner. On a handler's **normal-completion**
 edge (`dispatch.rs::emit_catch_handlers`) codegen emits
 `axle_exception_free(e)` — the single free the exception model had been
 missing (without it every `throw` leaks its object, caught or not). The free

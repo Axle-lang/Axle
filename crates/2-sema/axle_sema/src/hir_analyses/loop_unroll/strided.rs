@@ -151,7 +151,8 @@ fn is_const_literal(e: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
+        AccessBytes, BoundsCheckPolicy, HirLenSource, HirNodeId, HirType, IndexSignedness,
+        ScalarSignedness,
     };
 
     use super::*;
@@ -177,6 +178,7 @@ mod tests {
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             },
             value: Box::new(value),
         }));

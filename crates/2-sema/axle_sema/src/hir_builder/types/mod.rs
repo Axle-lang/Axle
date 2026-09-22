@@ -92,7 +92,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             continue;
         }
         if let Some((module_path, _)) = ctx.stdlib_meta.find_class_any_module(&name) {
-            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.opts.is_stdlib_module {
                 // Non-prelude library type — require explicit `use`.
                 // Synthesise anyway to suppress cascading diagnostics.
                 let module_path = module_path.to_owned();
@@ -110,7 +110,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             // param type. A locally-declared trait is already
             // registered by `preregister_ids`, so the `lookup_type` guard
             // above short-circuits it here — no second copy shadows it.
-            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.is_stdlib_module {
+            if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.opts.is_stdlib_module {
                 // Non-prelude library type — require explicit `use`.
                 let module_path = module_path.to_owned();
                 ctx.err(SemanticError::stdlib_type_needs_use(

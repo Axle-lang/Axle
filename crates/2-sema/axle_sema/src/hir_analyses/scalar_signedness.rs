@@ -245,6 +245,34 @@ mod tests {
         }
     }
 
+    /// A vector shift reads its lane: `u32x8 >> n` is logical exactly as
+    /// `u32 >> n` is, so the stamp on an unsigned-lane left operand is
+    /// `Unsigned`.
+    #[test]
+    fn test_stamp_bit_on_unsigned_lane_vector_is_unsigned() {
+        let ty = HirType::Vec {
+            elem: Box::new(HirType::U32),
+            lanes: 8,
+        };
+        let mut e = expr(
+            ty.clone(),
+            HirExprKind::BitBinary(HirBitBinary {
+                op: BitOp::Shr,
+                lhs: Box::new(expr(
+                    ty.clone(),
+                    HirExprKind::Local(axle_hir::LocalId::new(0)),
+                )),
+                rhs: Box::new(expr(ty, HirExprKind::Local(axle_hir::LocalId::new(1)))),
+                signedness: ScalarSignedness::Signed,
+            }),
+        );
+        stamper().visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::BitBinary(b) => assert_eq!(b.signedness, ScalarSignedness::Unsigned),
+            _ => panic!("expected BitBinary"),
+        }
+    }
+
     /// A `FloatToInt` has no signedness on its source — a float's is the inert
     /// default — so its witness comes from the **target**, which is what picks
     /// `fptosi` against `fptoui`.

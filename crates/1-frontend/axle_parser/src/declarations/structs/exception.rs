@@ -1,17 +1,15 @@
 //! `exception Name [: Base [, Trait…]] { body }` declarations.
 //!
-//! An `exception` is parsed with the exact same grammar as a `class`
-//! body (fields, methods, an explicit `constructor`), differing only by
-//! the keyword and an implicit `Exception` base when no explicit one is
-//! given. There is no `(params)` shorthand — fields and the constructor
-//! are declared in the body like any class. Desugaring to `ClassDecl`
-//! carries the keyword as `is_exception`, which sema reads to stamp the
-//! `HirTypeDef::Exception` circuit — the throwable fact is the keyword,
-//! never the name. In the `: …` clause the first supertype is the base
-//! exception (an exception always derives an exception); any entries
-//! after the first comma are traits.
+//! An `exception` uses the exact same body grammar as a `class` (fields,
+//! methods, an explicit `constructor`), and differs by the keyword and an
+//! implicit `Exception` base when no explicit one is given. There is no
+//! `(params)` shorthand. The keyword produces its own [`ExceptionDecl`], which
+//! sema lowers to the `HirTypeDef::Exception` circuit — the throwable fact is
+//! the keyword, and the node is what carries it. In the `: …` clause the first
+//! supertype is the base exception (an exception always derives an exception);
+//! any entries after the first comma are traits.
 
-use axle_ast::{AxleType, ClassDecl, DeclarationKind};
+use axle_ast::{AxleType, DeclarationKind, ExceptionDecl};
 use axle_common::lang::exception_name;
 
 use axle_lexer::Token;
@@ -20,9 +18,9 @@ use crate::error::ParseError;
 use crate::parser::Parser;
 
 impl Parser {
-    /// Parse an `exception` declaration and desugar it to a `ClassDecl`
-    /// deriving `Exception` (or the explicit `: Base` target). The body
-    /// uses the same grammar as a `class` body (`parse_class_body`).
+    /// Parse an `exception` declaration, deriving `Exception` (or the
+    /// explicit `: Base` target). The body uses the same grammar as a class
+    /// body (`parse_class_body`).
     pub(crate) fn parse_exception_decl(&mut self) -> Result<DeclarationKind, ParseError> {
         self.expect(Token::Exception)?;
         let name = self.expect_identifier()?;
@@ -30,13 +28,13 @@ impl Parser {
 
         // A `: Base [, Trait…]` clause names the base exception first (an
         // exception always derives an exception) and any trailing traits;
-        // with no clause the class implicitly derives `exception_name::BASE`.
+        // with no clause it implicitly derives `exception_name::BASE`.
         // The root is the one declaration that cannot: a type never derives
         // itself, so `exception Exception { … }` is base-less — which is
         // exactly what `HirTypeDef::Exception { base: None }` models. The
         // injected name and the guard read the same constant, so the root
         // is identified by self-reference, never by a list of names.
-        let (base_class, traits) = if self.match_token(&Token::Colon) {
+        let (base, traits) = if self.match_token(&Token::Colon) {
             let base = Some(self.parse_type()?);
             let mut traits = vec![];
             while self.match_token(&Token::Comma) {
@@ -56,24 +54,16 @@ impl Parser {
             )
         };
 
-        // Exceptions are classes too, but `when T: Bound` conditional
-        // groups are meaningless on a (non-generic-by-convention)
-        // exception — collected by the shared body parser, ignored here.
+        // `when T : Bound` groups gate on a type parameter; an exception has
+        // none to gate on. Collected by the shared body parser, dropped here.
         let (members, _when_blocks) = self.parse_class_body()?;
 
-        Ok(DeclarationKind::Class(ClassDecl {
+        Ok(DeclarationKind::Exception(ExceptionDecl {
             name,
-            base_class,
+            base,
             traits,
             members,
             generic_params,
-            when_blocks: vec![],
-            is_exception: true,
-            // An exception's layout is already the runtime's
-            // `ExceptionPayload` ABI, frozen by every pass that could move a
-            // field. There is nothing for `extern` to add and no spelling to
-            // reach this with.
-            extern_abi: None,
             annotations: Vec::new(),
         }))
     }
@@ -94,17 +84,17 @@ mod tests {
     }
 
     #[test]
-    fn test_exception_decl_desugars_to_class_extending_exception() {
-        let DeclarationKind::Class(c) = parse_decl(
+    fn test_exception_decl_keeps_its_body_and_derives_exception() {
+        let DeclarationKind::Exception(c) = parse_decl(
             "exception NotFound { code : i32, msg : string, \
              constructor(code : i32, msg : string) { self.code = code; self.msg = msg; } \
              fn tag() : i32 { return 1; } }",
         ) else {
-            panic!("expected a desugared class");
+            panic!("expected an exception declaration");
         };
         assert_eq!(c.name, "NotFound");
         assert!(
-            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "Exception"),
+            matches!(c.base, Some(AxleType::Named { ref name, .. }) if name == "Exception"),
             "implicit `Exception` base"
         );
         let fields = c
@@ -133,35 +123,34 @@ mod tests {
         // implicit base cannot be injected into — it would derive itself
         // and form a one-node cycle (E0032). Base-less here is what
         // `HirTypeDef::Exception { base: None }` models downstream.
-        let DeclarationKind::Class(c) = parse_decl("exception Exception { message : string }")
+        let DeclarationKind::Exception(c) = parse_decl("exception Exception { message : string }")
         else {
-            panic!("expected a desugared class");
+            panic!("expected an exception declaration");
         };
         assert_eq!(c.name, "Exception");
         assert!(
-            c.base_class.is_none(),
+            c.base.is_none(),
             "the root derives nothing — a type never derives itself"
         );
-        assert!(c.is_exception, "it is still on the throwable circuit");
     }
 
     #[test]
     fn test_exception_decl_explicit_base() {
-        let DeclarationKind::Class(c) = parse_decl("exception BadInput : AppError {}") else {
-            panic!("expected a desugared class");
+        let DeclarationKind::Exception(c) = parse_decl("exception BadInput : AppError {}") else {
+            panic!("expected an exception declaration");
         };
         assert!(
-            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "AppError"),
+            matches!(c.base, Some(AxleType::Named { ref name, .. }) if name == "AppError"),
             "explicit `: AppError` base"
         );
     }
 
     #[test]
     fn test_exception_body_constructor_kept() {
-        let DeclarationKind::Class(c) = parse_decl(
+        let DeclarationKind::Exception(c) = parse_decl(
             "exception BadInput : AppError { constructor(message : string) { self.message = message; } }",
         ) else {
-            panic!("expected a desugared class");
+            panic!("expected an exception declaration");
         };
         let ctors = c
             .members
@@ -201,12 +190,13 @@ mod tests {
 
     #[test]
     fn test_exception_no_parens_parses_with_base() {
-        let DeclarationKind::Class(c) = parse_decl("exception Foo : RuntimeException {}") else {
-            panic!("expected a desugared class");
+        let DeclarationKind::Exception(c) = parse_decl("exception Foo : RuntimeException {}")
+        else {
+            panic!("expected an exception declaration");
         };
         assert_eq!(c.name, "Foo");
         assert!(
-            matches!(c.base_class, Some(AxleType::Named { ref name, .. }) if name == "RuntimeException"),
+            matches!(c.base, Some(AxleType::Named { ref name, .. }) if name == "RuntimeException"),
             "no-paren exception keeps its explicit `: RuntimeException` base"
         );
     }

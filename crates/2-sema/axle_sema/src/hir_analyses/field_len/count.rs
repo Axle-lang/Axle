@@ -6,7 +6,9 @@
 //! — a parameter, a call, another field, `null` — reads as `None`, and `None`
 //! disqualifies the field rather than being skipped.
 
-use axle_hir::{HirConstValue, HirExpr, HirExprKind, HirGlobal};
+use axle_hir::{HirExpr, HirExprKind, HirGlobal};
+
+use axle_hir_facts::int::const_eval::const_int;
 
 /// The element count an allocation expression writes into its buffer's header,
 /// or `None` when the value is not an allocation with a compile-time count.
@@ -26,28 +28,4 @@ pub(super) fn allocation_count(globals: &[HirGlobal], value: &HirExpr) -> Option
     u64::try_from(n)
         .ok()
         .filter(|n| *n > 0 && *n <= u64::from(u32::MAX))
-}
-
-/// The compile-time value of an integer count expression.
-///
-/// A global is read at its initialiser because `HirLValue` has no `Global`
-/// variant: a top-level binding is written once, where it is declared.
-///
-/// A cast is followed only while it cannot change the value: codegen allocates
-/// the *runtime* result of `count`, so folding a narrowing cast would name a
-/// buffer larger than the one allocated — the direction that un-guards an
-/// overrun.
-fn const_int(globals: &[HirGlobal], e: &HirExpr) -> Option<i128> {
-    match &e.kind {
-        HirExprKind::IntLiteral(n) => Some(*n),
-        HirExprKind::Global(id) => match globals.get(id.0 as usize)?.init {
-            HirConstValue::Int(n) => Some(n),
-            _ => None,
-        },
-        HirExprKind::Cast(c) => {
-            let n = const_int(globals, &c.expr)?;
-            c.to.int_kind()?.contains(n).then_some(n)
-        }
-        _ => None,
-    }
 }

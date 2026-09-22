@@ -74,9 +74,9 @@ pub(super) fn declare_all<'ctx, 'hir>(
 /// against the wrong layout. So it is checked rather than assumed, once, over
 /// the classes this program actually declares.
 ///
-/// Only classes that **carry** a tag are compared: a monomorphic class
-/// (`tagless_classes`) has no slot, so it answers to no tag and cannot
-/// collide with anything.
+/// Only classes that **carry** a tag are compared: a class stamped
+/// [`axle_hir::RttiLayout::Tagless`] has no slot, so it answers to no tag and
+/// cannot collide with anything.
 ///
 /// The two tagged families — normal classes keyed by name, throwable ones
 /// keyed by `TypeId` — are pooled into one comparison rather than checked
@@ -298,7 +298,7 @@ fn body_field_types<'ctx>(
                 // name-derived tag.
                 tys.push(tag_slot(cg, abi::EXCEPTION_CLASS_ID_KIND));
             }
-            // Otherwise a monomorphic class (`tagless_classes`): its tag is
+            // Otherwise a class stamped `RttiLayout::Tagless`: its tag is
             // never read, so it carries no slot — fields map 1:1.
             tys
         }

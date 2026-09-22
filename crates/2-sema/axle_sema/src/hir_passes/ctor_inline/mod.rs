@@ -263,6 +263,7 @@ fn assign_field_init(
         receiver,
         index,
         origin,
+        ..
     } = &a.target
     else {
         return None;
@@ -399,8 +400,8 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField, HirLValue,
-        HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
+        AccessBytes, FunctionId, HirAllocation, HirAssignExpr, HirBlock, HirExpr, HirField,
+        HirLValue, HirNodeId, HirParameter, HirStmt, HirVariableDecl, LocalId, ParamId, Visibility,
     };
 
     use super::*;
@@ -423,6 +424,7 @@ mod tests {
             )),
             index,
             origin: pair,
+            bytes: AccessBytes::default(),
         };
         let value = expr(
             200 + index,

@@ -4,7 +4,8 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
-    apply_call_consume, apply_lvalue_write, check_readable, key_of,
+    apply_alloc_consume, apply_call_consume, apply_lvalue_write, apply_store_consume,
+    check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -47,6 +48,7 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
         HirExprKind::Assign(a) => {
             walk_expr(t, &a.value, state);
+            apply_store_consume(t, &a.target, &a.value, expr.span, state);
             apply_lvalue_write(&a.target, state);
         }
         HirExprKind::Compound(c) => {
@@ -165,15 +167,21 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, p, state);
             }
         }
+        // `new T(args)` runs a constructor without being a `Call`, so the
+        // transfer its parameters perform has to be applied here. Walking the
+        // args first keeps a read of an already-dead binding reported at the
+        // read, not at the allocation that follows it.
         HirExprKind::StackAlloc(a) | HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) => {
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
+            apply_alloc_consume(t, a.ty, &a.args, expr.span, state);
         }
         HirExprKind::ArenaAlloc(a) => {
             for arg in &a.args {
                 walk_expr(t, arg, state);
             }
+            apply_alloc_consume(t, a.ty, &a.args, expr.span, state);
         }
         HirExprKind::MallocArray(m) => walk_expr(t, &m.count, state),
         HirExprKind::StructInit(s) => {
@@ -309,7 +317,7 @@ mod tests {
     };
 
     use crate::error::ErrorCode;
-    use crate::hir_checks::ownership::flow::check_function;
+    use crate::hir_checks::ownership::flow::run;
     use crate::hir_checks::test_support::fn_with_locals;
 
     fn sp() -> Span {
@@ -367,8 +375,7 @@ mod tests {
             HirStmt::new(HirStmtKind::Expression(compound), sp()),
         ];
         let f = fn_with_locals(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
     }
@@ -390,8 +397,7 @@ mod tests {
             HirStmt::new(HirStmtKind::Expression(incdec), sp()),
         ];
         let f = fn_with_locals(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(e0506, 1, "expected one E0506, got: {:?}", errors);
     }
@@ -412,8 +418,7 @@ mod tests {
         );
         let stmts = vec![HirStmt::new(HirStmtKind::Expression(compound), sp())];
         let f = fn_with_locals(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 }

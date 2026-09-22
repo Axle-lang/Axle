@@ -195,7 +195,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        CastKind, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
+        AccessBytes, CastKind, FunctionId, HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr,
         HirIndexExpr, HirLValue, HirNodeId, HirStmt, HirStmtKind, HirSuperCall, HirType, LocalId,
         ParamId, TypeId,
     };
@@ -224,6 +224,7 @@ mod tests {
             index: 0,
             origin: TypeId::new(1),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }))
     }
 
@@ -232,6 +233,7 @@ mod tests {
             receiver: Box::new(recv),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         }
     }
 
@@ -342,6 +344,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: Default::default(),
+            bytes: AccessBytes::default(),
         }))
     }
 

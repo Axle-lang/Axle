@@ -13,7 +13,7 @@
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
 
-use super::align::require_representable_align;
+use super::align::{claimable_align, require_representable_align};
 use super::kind::{valued_attr, SPELL_ALIGN, SPELL_DEREFERENCEABLE_OR_NULL};
 use crate::builder::sealed::Wraps;
 use crate::builder::{CallSite, IrResult, Types};
@@ -24,7 +24,7 @@ use crate::builder::{CallSite, IrResult, Types};
 pub(crate) fn apply_call_return_align<'ctx>(context: &'ctx Context, site: CallSite<'ctx>, n: u32) {
     site.llvm().add_attribute(
         AttributeLoc::Return,
-        valued_attr(context, SPELL_ALIGN, u64::from(n)),
+        valued_attr(context, SPELL_ALIGN, u64::from(claimable_align(n))),
     );
 }
 
@@ -68,7 +68,7 @@ pub fn apply_call_param_align<'ctx>(
     require_representable_align(n)?;
     site.llvm().add_attribute(
         AttributeLoc::Param(param_idx),
-        valued_attr(types.context(), SPELL_ALIGN, n),
+        valued_attr(types.context(), SPELL_ALIGN, claimable_align(n)),
     );
     Ok(())
 }

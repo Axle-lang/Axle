@@ -57,14 +57,23 @@ fn main() -> ExitCode {
     }
 
     if outcome.files == 0 {
-        eprintln!("axle_internal_lint: no source read under {} — a clean report over an empty corpus is not a clean repository", args.repo);
+        eprintln!("axle_internal_lint: no Rust source read under {} — a clean report over an empty corpus is not a clean repository", args.repo);
+        return ExitCode::FAILURE;
+    }
+
+    // The same reading for the `.axle` half, and the same refusal. The two
+    // corpora fail independently: a tree carrying every `.rs` and no stdlib
+    // answers clean for the `.axle` rules over nothing.
+    if outcome.axle_files == 0 {
+        eprintln!("axle_internal_lint: no `.axle` source read under {} — the stdlib and runtime surfaces are where the `.axle` rules look", args.repo);
         return ExitCode::FAILURE;
     }
 
     if outcome.report.is_empty() && outcome.unparsed.is_empty() {
         println!(
-            "axle_internal_lint — {} files, {} rules: OK",
+            "axle_internal_lint — {} Rust + {} axle files, {} rules: OK",
             outcome.files,
+            outcome.axle_files,
             if cfg.only.is_empty() {
                 Rule::ALL.len()
             } else {

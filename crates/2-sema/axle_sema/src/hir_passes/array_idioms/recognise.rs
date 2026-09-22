@@ -96,7 +96,9 @@ pub(super) fn recognise_assign(
     // `Checked` store traps a genuine out-of-bounds access through
     // `axle_panic_oob`. The per-iteration guard's own `BoundsCheckPolicy`
     // is not yet stamped at this pre-check pass, so the proof reads the
-    // buffer's declared `static_buf_count` directly (CONV-001).
+    // buffer's proven element count — the projection of `static_buf_count`
+    // over the bindings this body never re-binds, collected into
+    // `buf_counts` (CONV-001).
     let dst_count = proven_buffer_count(receiver, buf_counts)?;
     if !range_within_buffer(range, dst_count) {
         return None;
@@ -231,11 +233,12 @@ fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap)
 /// The proven element count of the buffer `receiver` denotes, or `None`
 /// when its size is not statically known at this pass — a runtime-sized
 /// `malloc<T>(n)`, a borrowed / parameter / field array, or a local whose
-/// declaration carried no constant count. The count is
-/// [`axle_hir::HirLocal::static_buf_count`], stamped at HIR-build time for
-/// a `T[N]` / `malloc<T>(N)` binding with a constant `N`, collected into
-/// `buf_counts` and keyed here by the buffer's root local
-/// ([`super::alias::peel_local`] peels a `Cast` / rebind).
+/// declaration carried no constant count or which this body re-binds. The
+/// count is `HirLocal::static_buf_count` — stamped at HIR-build time for a
+/// `T[N]` / `malloc<T>(N)` binding with a constant `N` — projected over the
+/// bindings the body never re-binds, collected into `buf_counts` and keyed
+/// here by the buffer's root local ([`super::alias::peel_local`] peels a
+/// `Cast` / rebind).
 pub(super) fn proven_buffer_count(
     receiver: &HirExpr,
     buf_counts: &HashMap<LocalId, u64>,

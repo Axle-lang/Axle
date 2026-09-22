@@ -42,6 +42,19 @@ pub(super) fn build_splat(
     make_vec_call(ctx, shape, op, vec![arg], span)
 }
 
+/// Broadcast an already-lowered lane scalar to every lane: the node a vector
+/// shift builds from a scalar count. The caller has checked `value` against
+/// the lane type; minting the call through [`make_vec_call`] is what keeps it
+/// the same node `Tx<L>.splat(v)` produces.
+pub(crate) fn splat_lane_scalar(
+    ctx: &mut LowerCtx,
+    shape: VectorShape,
+    value: HirExpr,
+    span: Span,
+) -> HirExpr {
+    make_vec_call(ctx, shape, VectorOp::Splat, vec![value], span)
+}
+
 /// `Tx<L>(v0, v1, …, v{L-1})` — literal-list constructor. Exactly
 /// `lanes` args, each of the lane scalar type.
 pub(super) fn build_literal_construct(

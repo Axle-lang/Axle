@@ -28,22 +28,34 @@ All take a single codepoint as `i32`. Non-ASCII (≥ 128) → false.
 Shared byte-level primitives for the pure-Axle stdlib — the low-level
 toolbox the hand-rolled scanners / encoders / parsers (`version`, `url`,
 `escape`, `csv`, `json`, `encoding`, …) reuse instead of rewriting the
-same loop. Buffers are `libc_malloc` allocations addressed as an `i64`;
-a `string`'s bytes are read with `byteAt`, bounded by `byteLength`. Single-character
+same loop. Buffers are `libc_malloc` allocations addressed as a `ptr<i8>`;
+`getByte` / `putByte` index it. A `string`'s bytes are read with the
+`byteAt` builtin, bounded by `byteLength` — which counts **codepoints**,
+so a walk over bytes uses the string's byte length instead. Single-character
 classification and case / hex-digit conversion live in `std/core/ascii`.
+
+The buffer travels as a pointer rather than an `i64` so every access keeps
+the provenance of the allocation it came from: an address carried as an
+integer forces `(buffer + offset) as ptr<i8>` at each access, and the
+resulting `inttoptr` is a pointer alias analysis must treat as pointing
+anywhere. `bytePtrFromAddr` is the single confined adapter, for the
+routines whose scratch space is a stack `i32[N]` array — the one shape
+that cannot decay to a pointer.
 
 | fn | sig | role |
 |---|---|---|
-| `putByte(buffer, offset, value)` | `(i64, i64, i32) : void` | scratch-buffer write |
-| `getByte(buffer, offset)` | `(i64, i64) : i32` | scratch-buffer read |
-| `putStr(buffer, offset, lit)` | `(i64, i64, string) : i64` | copy a literal's bytes; returns the next offset |
+| `bytePtrFromAddr(addr)` | `(i64) : ptr<i8>` | the confined adapter from a raw address to an indexable byte pointer |
+| `putByte(buffer, offset, value)` | `(ptr<i8>, i64, i32) : void` | scratch-buffer write |
+| `getByte(buffer, offset)` | `(ptr<i8>, i64) : i32` | scratch-buffer read |
+| `putStr(buffer, offset, lit)` | `(ptr<i8>, i64, string) : i64` | copy a literal's bytes; returns the next offset |
+| `putStrLen(buffer, offset, lit, litLen)` | `(ptr<i8>, i64, string, i64) : i64` | as `putStr`, with the byte length supplied — skips the `strByteLen` call |
 | `findByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | first index of `target` in `[start, end)`, −1 if absent |
 | `rfindByte(s, start, end, target)` | `(string, i64, i64, i32) : i64` | last index, −1 if absent |
 | `findFirstOf3(s, start, end, a, b, c)` | `(string, i64, i64, i32, i32, i32) : i64` | first index of any of three bytes |
 | `bytesMatchAt(s, sub, subl, at)` | `(string, string, i64, i64) : bool` | substring byte-match at a position |
 | `byteRangeCompare(a, aStart, aEnd, b, bStart, bEnd)` | `(…) : i32` | lexicographic compare of two byte ranges |
-| `putUtf8(buffer, offset, codepoint)` | `(i64, i64, i32) : i64` | UTF-8 encode a scalar; returns the next offset |
-| `utf8Valid(buffer, len)` | `(i64, i64) : bool` | strict UTF-8 validation |
+| `putUtf8(buffer, offset, codepoint)` | `(ptr<i8>, i64, i32) : i64` | UTF-8 encode a scalar; returns the next offset |
+| `utf8Valid(buffer, len)` | `(ptr<i8>, i64) : bool` | strict UTF-8 validation |
 
 ## `std/core/checks`
 
@@ -87,3 +99,11 @@ Method: `constructor(a: A, b: B)`.
 | `orElse(fallback)` | `(T) : T` |
 
 > ❌ Missing: `map(fn)`, `filter(fn)`, `ifPresent(fn)` — gated on lambdas.
+
+## See also
+
+- [`README.md`](README.md) — the stdlib surface index this module belongs to
+- [`numeric.md`](numeric.md) — the arithmetic and conversion surface, which the
+  `byte` / `bit` helpers here feed
+- [`../codegen/pipeline/dispatch/routing.md`](../codegen/pipeline/dispatch/routing.md)
+  — the bit intrinsics these wrappers call, and the one lowering they share

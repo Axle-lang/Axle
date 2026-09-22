@@ -87,7 +87,7 @@ pub(super) fn try_bound_param_method(
     span: Span,
 ) -> Option<HirExpr> {
     let class = ctx.fn_ctx.current_class?;
-    let bounds = ctx.class_param_bounds.get(&class)?.get(idx)?.clone();
+    let bounds = ctx.generics.param_bounds.get(&class)?.get(idx)?.clone();
     let trait_id = bounds.into_iter().find(|&tid| {
         let mut closure = Vec::new();
         collect_trait_closure(&ctx.program, tid, &mut closure);

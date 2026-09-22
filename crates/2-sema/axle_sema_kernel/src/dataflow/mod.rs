@@ -61,7 +61,8 @@ pub use gfp::{refine_greatest_fixpoint, refine_greatest_fixpoint_batch};
 pub use loop_invariant::assume_verify_loop_invariants;
 pub use ordered::{walk_ordered, Order};
 pub use worklist::{
-    arriving_at, grow_worklist, propagate_bounded, solve_forward, FixpointSpec, ForwardPlan, Solved,
+    arriving_at, grow_worklist, propagate_bounded, propagate_joined, solve_forward, FixpointSpec,
+    ForwardPlan, Solved,
 };
 
 /// Least fixpoint of a monotone set-membership relation over `u32` node

@@ -9,7 +9,7 @@
 // (A *user-class* type argument additionally needs the deferred
 // store-into-collection ownership work — `put` would store a borrow into
 // the collection's heap array, which escape analysis rejects with E0513.
-// That is the §3.2 / §4.1 chantier, independent of this one.)
+// That is a separate piece of work, independent of this one.)
 use std::collections::HashMap;
 
 fn main() : i32 {

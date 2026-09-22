@@ -31,6 +31,38 @@ Sema decides by folding `(hi - lo) * sizeof(elem)` against
 
 Codegen GEPs with negative offset to access the header (`arr.length`).
 
+## Filling a literal
+
+A `[a, b, c]` literal reaching a `T[]` slot (`aggregates/array/heap_init.rs`)
+allocates that header-bearing buffer and fills it one of two ways. The choice
+is codegen's, not a stamp: there is no sema fact to carry, since the elements
+either fold to a constant run or they do not.
+
+- **Every element constant** — the run *is* one `[N x T]` value, so it lands
+  in a read-only global and the buffer is filled by one `@llvm.memcpy` out of
+  it. The global goes through `module::define_content_addressed`, which is what
+  gives it `private`, `constant` and `unnamed_addr` together — the last being
+  the one that lets the linker fold two runs of equal bytes.
+- **Any element not constant** — the slot loop: one element GEP off the user
+  pointer and one store per slot.
+
+The fold is an optimisation and never a correctness gate, so a refusal falls
+through to the slot loop: `const_array` declines an element kind it will not
+fold (a pointer, an array or a vector), and a composite whose extent is not a
+literal at the site declines too. What the fold buys is the *default* shape —
+a literal spelled `[0, 0, 2, 0x7d]` in the source otherwise costs one address
+computation and one store per element in every caller of the function that
+builds it.
+
+Runs are numbered (`.arr.const.<n>`) rather than named from their contents:
+two unequal runs must not collide on one symbol, and equal ones are folded by
+the linker anyway.
+
+A `T[N]`-targeted literal folds the same way and further — `array/init.rs`
+returns the constant array itself, so no buffer is materialised at all.
+`crates/3-codegen/axle_codegen/tests/const_array_literal_fill.rs` pins both
+shapes on the pre-pipeline module.
+
 ## Array free — `alloc/array_free.rs`
 
 Every dynamic-array backing buffer is released through the single tier-correct

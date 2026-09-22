@@ -1,15 +1,9 @@
-//! `x = v`, `x += v`, `x |= v`, `x &&= v`, `x++`, `++x`, `x--`, `--x`.
+//! `x = v`, `x++`, `++x`, `x--`, `--x` — and the wiring for the `op=`
+//! family, which lives in [`compound`].
 //!
-//! Each builds on [`lvalue::convert`](super::lvalue::convert) to
-//! lower the target, then emits the matching HIR variant. Compound
-//! assignment supports three families: arithmetic (`+=`, `-=`, `*=`,
-//! `/=`, `%=`) and bitwise (`|=`, `&=`, `^=`, `<<=`, `>>=`) share the
-//! [`HirCompoundExpr`] read-modify-write variant so codegen evaluates
-//! the target's index / field path exactly once; the short-circuit
-//! family (`&&=`, `||=`, `??=`) instead desugars to
-//! `Assign(target, target OP value)` — RMW would defeat the
-//! short-circuit — and is therefore gated to side-effect-free targets
-//! (see [`logical_compound`]). The AST value expression is walked once.
+//! Each builds on [`lvalue::convert`](super::lvalue::convert) to lower the
+//! target, then emits the matching HIR variant. The `op=` families live in
+//! [`compound`]; what stays here is the plain `=` and the increments.
 //!
 //! A plain `=` whose value re-spells its own indexed target
 //! (`a[e] = a[e] OP v`) is that same read-modify-write written out
@@ -19,25 +13,25 @@
 //! invisible — and the shapes it must decline, starting with a
 //! side-effecting index — are stated in that module.
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
 use axle_hir::{
-    BitOp, CompoundOp, HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr,
-    HirLValue, HirType, IncDecOp, LogicOp, PlaceRef,
+    HirAssignExpr, HirCompoundExpr, HirExpr, HirExprKind, HirIncDecExpr, HirLValue, HirType,
+    IncDecOp,
 };
 
 use super::coerce::into_slot;
-use super::{convert_expression, logic_binary, lvalue, thin_fn};
+use super::{convert_expression, lvalue, thin_fn};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
 mod classify;
+mod compound;
 mod narrowing;
 mod rmw;
-use classify::{classify_arith, classify_bit, classify_logical, LogicalCompound};
-use narrowing::{invalidate_narrowing, invalidate_null_narrowing, invalidate_type_narrowing};
+pub(crate) use compound::lower as compound;
+use narrowing::invalidate_narrowing;
 
 pub(crate) fn assign(
     ctx: &mut LowerCtx,
@@ -154,176 +148,6 @@ fn check_assignable(ctx: &mut LowerCtx, found: &HirType, target: &HirType, span:
     }
 }
 
-pub(crate) fn compound(
-    ctx: &mut LowerCtx,
-    target: &AstExpression,
-    op: &AstBinaryOp,
-    value: &AstExpression,
-    span: Span,
-) -> HirExpr {
-    let lv = lvalue::convert(ctx, target);
-    let rhs = convert_expression(ctx, value);
-
-    // Upstream already diagnosed an invalid target. Its type maps to
-    // `Unit`, which the arith / bit assignability gates below would
-    // misread as a mismatch and report a spurious second diagnostic.
-    if matches!(lv, HirLValue::Error) {
-        return ctx.make_error(span, HirType::Unit);
-    }
-
-    if let Some(arith) = classify_arith(op) {
-        // Same target-type rule as plain `assign` — `x += y`
-        // reports `x`'s type, not `y`'s.
-        let ty = lvalue_type(ctx, &lv);
-        // Mirror `assign`'s assignability gate so e.g. `s += 42`
-        // where `s : String` is rejected.
-        check_assignable(ctx, &rhs.ty, &ty, span);
-        invalidate_narrowing(ctx, &lv, Some(&rhs));
-        return ctx.make_expr(
-            span,
-            ty,
-            HirExprKind::Compound(HirCompoundExpr {
-                op: CompoundOp::Arith(arith),
-                target: lv,
-                value: Box::new(rhs),
-            }),
-        );
-    }
-
-    if let Some(bit) = classify_bit(op) {
-        // Bitwise compound (`x |= v`, `x &= v`, …): emit a real
-        // `Compound` variant rather than desugaring to
-        // `Assign(BitBinary(read(target), rhs))`. The desugar form
-        // re-evaluated any side-effecting subexpression in the target
-        // (e.g. `arr[f()] |= 1` would call `f()` twice — once for the
-        // read, once for the write).
-        let ty = lvalue_type(ctx, &lv);
-        // Mirror the stand-alone bitwise operator's integrity gate
-        // (`binary::bit::check`): both the target and the RHS must be
-        // integer. A float / bool compound bit (`f &= g`, `b ^= c`) is
-        // rejected here with the same E0001 so codegen's `apply_bit_op`
-        // (which assumes `into_int_value()`) is never reached on a
-        // non-integer operand. Already-errored subtrees (`Unit` /
-        // `Error`) pass through without a duplicate diagnostic.
-        if !(ty.is_integer() || ty.is_deferred()) || !(rhs.ty.is_integer() || rhs.ty.is_deferred())
-        {
-            let lv_p = ctx.pretty_type(&ty);
-            let rhs_p = ctx.pretty_type(&rhs.ty);
-            ctx.err(SemanticError::bitwise_non_integer(&lv_p, &rhs_p, span));
-        }
-        // A shift count is not assigned into the slot — `x >>= n` shifts by
-        // `n`, it does not store it — so it is exempt from the assignability
-        // gate exactly as `x >> n` is exempt from the join. Without the
-        // exemption `c >>= 1` on a `u32` reports "cannot assign i32 to a slot
-        // of type u32", about a value that never reaches the slot.
-        //
-        // `& | ^` do combine with the slot's value, so they keep the gate.
-        if !matches!(bit, BitOp::Shl | BitOp::Shr | BitOp::Ushr) {
-            check_assignable(ctx, &rhs.ty, &ty, span);
-        }
-        invalidate_narrowing(ctx, &lv, Some(&rhs));
-        return ctx.make_expr(
-            span,
-            ty,
-            HirExprKind::Compound(HirCompoundExpr {
-                op: CompoundOp::Bit(bit),
-                target: lv,
-                value: Box::new(rhs),
-            }),
-        );
-    }
-
-    if let Some(logical) = classify_logical(op) {
-        return logical_compound(ctx, lv, logical, target, value, span);
-    }
-
-    // An operator the three `classify_*` tables don't recognise is a
-    // parser↔sema drift: `compound_to_binary_op` only ever produces
-    // operators those tables cover. Diagnose the desync rather than
-    // returning a mute `HirExpr::Error` that would swallow the fault
-    // and surface as an unexplained downstream cascade.
-    ctx.err(SemanticError::invalid_compound_operator(span));
-    ctx.make_error(span, HirType::Unit)
-}
-
-/// `a &&= b` / `a ||= b` / `a ??= b` — short-circuit compounds.
-///
-/// Unlike the arith / bit families these cannot ride
-/// `HirCompoundExpr`: a read-modify-write always evaluates the RHS,
-/// but the whole point of the logical forms is that `b` runs only
-/// when the assignment actually happens. The lowering reuses the
-/// canonical short-circuit binaries instead — `a = a && b` shape —
-/// with the target read converted independently of the write lvalue.
-///
-/// Reading the target twice (once as the binary's LHS, once as the
-/// assignment address) is sound only when the target has no
-/// side-effecting subexpression, so the form is gated to plain
-/// variables and field chains; an `Index` / `Deref` target (whose
-/// receiver or index could call) is rejected with a typed hint.
-fn logical_compound(
-    ctx: &mut LowerCtx,
-    lv: HirLValue,
-    op: LogicalCompound,
-    target: &AstExpression,
-    value: &AstExpression,
-    span: Span,
-) -> HirExpr {
-    // `lv` is guaranteed non-`Error` here: `compound` short-circuits on
-    // `HirLValue::Error` before routing into this path, so no second
-    // diagnostic can stack on an already-diagnosed target.
-    let ty = lvalue_type(ctx, &lv);
-    if !lvalue_is_pure(&lv) {
-        ctx.err(SemanticError::logical_compound_target_impure(span));
-        return ctx.make_error(span, HirType::Unit);
-    }
-
-    // Pure target ⇒ re-converting the AST read is observationally a
-    // single evaluation. The canonical binary checkers own the typing
-    // rules (bool operands for `&&` / `||`, nullable peel for `??`)
-    // and produce the short-circuiting HIR shape codegen already
-    // lowers.
-    let read = convert_expression(ctx, target);
-    let rhs = convert_expression(ctx, value);
-    let combined = match op {
-        LogicalCompound::And => logic_binary::check(ctx, LogicOp::And, read, rhs, span),
-        LogicalCompound::Or => logic_binary::check(ctx, LogicOp::Or, read, rhs, span),
-        LogicalCompound::Coalesce => super::check_null_coalesce(ctx, read, rhs, span),
-    };
-
-    check_assignable(ctx, &combined.ty, &ty, span);
-    invalidate_null_narrowing(ctx, &lv, &combined);
-    invalidate_type_narrowing(ctx, &lv);
-    ctx.make_expr(
-        span,
-        ty,
-        HirExprKind::Assign(HirAssignExpr {
-            target: lv,
-            value: Box::new(combined),
-        }),
-    )
-}
-
-/// `true` when re-evaluating the lvalue's read form cannot observe a
-/// side effect: a plain binding, or a field chain whose every link is
-/// a binding / `self` / another field. An `Index` / `Deref` link (or
-/// any other expression kind in the chain) may run user code, so the
-/// `a = a OP b` desugar would execute it twice.
-fn lvalue_is_pure(lv: &HirLValue) -> bool {
-    match lv {
-        HirLValue::Local(_) | HirLValue::Param(_) => true,
-        HirLValue::Field { receiver, .. } => receiver.as_place().is_some_and(expr_is_pure_chain),
-        HirLValue::Index { .. } | HirLValue::Deref(_) | HirLValue::Error => false,
-    }
-}
-
-fn expr_is_pure_chain(place: PlaceRef) -> bool {
-    match place {
-        PlaceRef::Local(_) | PlaceRef::Param(_) | PlaceRef::SelfExpr => true,
-        PlaceRef::Field(f) => f.receiver.as_place().is_some_and(expr_is_pure_chain),
-        _ => false,
-    }
-}
-
 pub(crate) fn inc_dec(
     ctx: &mut LowerCtx,
     target: &AstExpression,
@@ -414,8 +238,9 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
 
 #[cfg(test)]
 mod tests {
+    use axle_ast::expression::BinaryOp as AstBinaryOp;
     use axle_ast::{Expression, ExpressionKind, Mutability, NodeId};
-    use axle_hir::{ArithOp, ArraySize, BitOp, HirType, LocalId};
+    use axle_hir::{ArithOp, ArraySize, BitOp, CompoundOp, HirType, LocalId};
 
     use super::*;
     use crate::error::ErrorCode;

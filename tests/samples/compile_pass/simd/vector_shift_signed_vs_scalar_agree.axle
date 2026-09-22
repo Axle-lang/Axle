@@ -1,0 +1,102 @@
+// EXPECTED_EXIT: 0
+// Shifts on signed `i32x8` lanes against the scalar operator on the same values.
+//
+// `>>` keeps each lane's sign, `>>>` fills with zeros, `<<` wraps — lane by lane,
+// exactly as the scalar does. The values reach both ends of the range (INT_MIN,
+// -1, 0, INT_MAX); the counts include 0 and width - 1. A count is written four
+// ways — a scalar literal, a scalar local, a per-lane vector, and through the
+// compound `>>=` / `<<=` — because each spelling reaches the lowering by its
+// own route.
+//
+// exit codes: base + k, where k is the first lane that disagrees
+//  10 `v >> 7`    20 `v >>> 7`    30 `v << 7`      40 `v >> 31`
+//  50 `v << 0`    60 `v >> c`     70 `v >>> c`     80 `v << c`
+//  90 `v >>> n`  100 `w >>= c`   110 `w <<= 1`
+//  200 lane 0 of `v >> 31` is not -1 (both sides wrong the same way)
+
+fn firstMismatch(got : i32[8], want : i32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let xs : i32[8] = [-2147483648, -1, 0, 2147483647, -123456789, 123456789, -8, 8];
+    let counts : i32[8] = [0, 31, 1, 30, 7, 15, 3, 31];
+    let v : i32x8 = i32x8.load(xs, 0);
+    let c : i32x8 = i32x8.load(counts, 0);
+    let got : i32[8] = i32[8];
+    let want : i32[8] = i32[8];
+
+    let sra : i32x8 = v >> 7;
+    sra.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> 7; }
+    let bad : i32 = firstMismatch(got, want, 10);
+    if (bad != 0) { return bad; }
+
+    let srl : i32x8 = v >>> 7;
+    srl.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >>> 7; }
+    bad = firstMismatch(got, want, 20);
+    if (bad != 0) { return bad; }
+
+    let sll : i32x8 = v << 7;
+    sll.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] << 7; }
+    bad = firstMismatch(got, want, 30);
+    if (bad != 0) { return bad; }
+
+    let widest : i32x8 = v >> 31;
+    widest.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> 31; }
+    bad = firstMismatch(got, want, 40);
+    if (bad != 0) { return bad; }
+    if (got[0] != -1) { return 200; }
+
+    let none : i32x8 = v << 0;
+    none.store(got, 0);
+    bad = firstMismatch(got, xs, 50);
+    if (bad != 0) { return bad; }
+
+    let sraLanes : i32x8 = v >> c;
+    sraLanes.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> counts[k]; }
+    bad = firstMismatch(got, want, 60);
+    if (bad != 0) { return bad; }
+
+    let srlLanes : i32x8 = v >>> c;
+    srlLanes.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >>> counts[k]; }
+    bad = firstMismatch(got, want, 70);
+    if (bad != 0) { return bad; }
+
+    let sllLanes : i32x8 = v << c;
+    sllLanes.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] << counts[k]; }
+    bad = firstMismatch(got, want, 80);
+    if (bad != 0) { return bad; }
+
+    let n : i32 = 31;
+    let srlLocal : i32x8 = v >>> n;
+    srlLocal.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >>> n; }
+    bad = firstMismatch(got, want, 90);
+    if (bad != 0) { return bad; }
+
+    let w : i32x8 = v;
+    w >>= c;
+    w.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> counts[k]; }
+    bad = firstMismatch(got, want, 100);
+    if (bad != 0) { return bad; }
+
+    let s : i32x8 = v;
+    s <<= 1;
+    s.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] << 1; }
+    bad = firstMismatch(got, want, 110);
+    if (bad != 0) { return bad; }
+
+    return 0;
+}

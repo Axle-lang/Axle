@@ -498,6 +498,7 @@ mod arena_mark {
     #[test]
     fn test_arena_align_matches_shared_alloc_align() {
         assert_eq!(symbol::ARENA_ALIGN, limits::SHARED_ALLOC_ALIGN as u64);
+        assert_eq!(symbol::ARENA_ALIGN, u64::from(limits::ALLOCATION_ALIGN));
         assert_eq!(symbol::ARENA_ALIGN, 16);
         assert!(is_pow2_u64(symbol::ARENA_ALIGN));
     }
@@ -742,19 +743,42 @@ mod protocol_sentinels {
     }
 
     #[test]
-    fn test_async_result_drop_kinds_are_a_contiguous_distinct_set() {
+    fn test_async_drop_kinds_are_a_contiguous_distinct_set() {
         let kinds = [
-            abi::ASYNC_RESULT_DROP_NONE,
-            abi::ASYNC_RESULT_DROP_STRING,
-            abi::ASYNC_RESULT_DROP_SHARED,
-            abi::ASYNC_RESULT_DROP_OWNED,
+            abi::ASYNC_DROP_NONE,
+            abi::ASYNC_DROP_STRING,
+            abi::ASYNC_DROP_SHARED,
+            abi::ASYNC_DROP_OWNED,
         ];
         assert_eq!(kinds, [0, 1, 2, 3]);
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {
-                assert_ne!(a, b, "async result-drop kinds must be distinct");
+                assert_ne!(a, b, "async drop kinds must be distinct");
             }
         }
+    }
+
+    /// The frame-teardown descriptor's three fields must tile its stride
+    /// exactly: a gap reads padding as a value, an overlap reads one field as
+    /// two. Neither side can check this at link time — the entries are plain
+    /// bytes — so the arithmetic is asserted where the layout is stated.
+    #[test]
+    fn test_async_frame_drop_entry_fields_tile_its_stride() {
+        let word = 8;
+        assert_eq!(abi::ASYNC_FRAME_DROP_OFFSET, 0);
+        assert_eq!(
+            abi::ASYNC_FRAME_DROP_KIND,
+            abi::ASYNC_FRAME_DROP_OFFSET + word
+        );
+        assert_eq!(
+            abi::ASYNC_FRAME_DROP_DTOR,
+            abi::ASYNC_FRAME_DROP_KIND + word
+        );
+        assert_eq!(
+            abi::ASYNC_FRAME_DROP_STRIDE,
+            abi::ASYNC_FRAME_DROP_DTOR + word,
+            "the stride must cover every field and no more"
+        );
     }
 
     #[test]
@@ -780,6 +804,8 @@ mod protocol_sentinels {
             abi::ARRAY_ALLOC_SIZE_OVERFLOW_MSG,
             abi::ARRAY_ALLOC_COUNT_NEGATIVE_MSG,
             abi::ARRAY_ALLOC_OUT_OF_MEMORY_MSG,
+            abi::ARENA_ALLOC_OUT_OF_MEMORY_MSG,
+            abi::SORT_KEY_NON_RADIX_MSG,
             abi::REFCOUNT_INC_OVERFLOW_MSG,
             abi::REFCOUNT_DEC_UNDERFLOW_MSG,
         ] {

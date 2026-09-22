@@ -35,6 +35,55 @@ pub enum BinaryOp {
     NullCoalesce,
 }
 
+impl BinaryOp {
+    /// Is this operator's result the type of its operands?
+    ///
+    /// The arithmetic and bitwise families are; a comparison, a logical
+    /// operator and a range are not. The distinction is what lets a declared
+    /// slot type reach the literals under an operator (`let a : i8 = 1 + 1`):
+    /// where the answer is `false` the slot's type describes the result and
+    /// says nothing about what is below it.
+    ///
+    /// Enumerated with no `_`, so a new operator is classified here rather
+    /// than defaulting into either family.
+    pub fn keeps_operand_type(&self) -> bool {
+        match self {
+            BinaryOp::Add
+            | BinaryOp::Sub
+            | BinaryOp::Mul
+            | BinaryOp::Div
+            | BinaryOp::Mod
+            | BinaryOp::BitAnd
+            | BinaryOp::BitOr
+            | BinaryOp::BitXor
+            | BinaryOp::ShiftLeft
+            | BinaryOp::ShiftRight
+            | BinaryOp::UShiftRight => true,
+            BinaryOp::Eq
+            | BinaryOp::NotEq
+            | BinaryOp::Less
+            | BinaryOp::LessEq
+            | BinaryOp::Greater
+            | BinaryOp::GreaterEq
+            | BinaryOp::And
+            | BinaryOp::Or
+            | BinaryOp::Range
+            | BinaryOp::RangeInclusive
+            | BinaryOp::NullCoalesce => false,
+        }
+    }
+
+    /// Is this operator a shift? A shift's right operand is a **count**, not a
+    /// value joined with the left one, which is why it takes neither the
+    /// promotion nor the slot's type.
+    pub fn is_shift(&self) -> bool {
+        matches!(
+            self,
+            BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::UShiftRight
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnaryOp {
     Negate,     // -x

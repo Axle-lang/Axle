@@ -17,13 +17,22 @@
 //! # The tier here answers a different question from `Transform::tier`
 //!
 //! A row's [`PassTier`] says what it may do **at this position**;
-//! `Transform::tier` says whether the pass is **removable**. They coincide across
-//! the post-check half and diverge across the pre-check half, where three
-//! removable passes have a position that is not — `drop_insertion` reads the
-//! allocation shape they rewrite. Those three declare
-//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) so the
-//! divergence is enforced rather than remembered. Full account:
-//! `.claude/docs/sema/transforms/overview.md`.
+//! `Transform::tier` says whether the pass is **removable**. Across the
+//! post-check half the two must agree, because nothing verifies after it: with
+//! no position to defend, a row's tier is exactly its removability, and the two
+//! declarations disagreeing there is a bug in one of them.
+//!
+//! Across the pre-check half they diverge by design: every row there is `Lower`
+//! whatever its toggle says, since `check_order`'s first tier rule refuses an
+//! optional row upstream of a verifier — a diagnostic that moved with the
+//! optimisation level would be one no report could explain.
+//!
+//! Position is the whole of that argument for `peephole` and `abs_idiom`, which
+//! carry no fact past themselves. It is not the whole of it for `const_fold` and
+//! `array_idioms`: those two rewrite the allocation shape `alloc_routing` and
+//! the drop passes read, so they also declare
+//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) and the
+//! divergence is enforced rather than remembered.
 
 mod post_check;
 mod pre_check;
@@ -37,11 +46,12 @@ use axle_sema_kernel::pass::{
     ScheduledPass,
 };
 
+use super::const_fold::{self, LetPropagation};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, const_fold, cse, ctor_inline, dce, escape,
-    factory_inline, gather_prefetch, inline_trivial, licm, monotonic_break, peephole,
-    safe_field_narrow, self_tail_call, slot_class, strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, auto_vectorize, cse, ctor_inline, dce, escape, factory_inline,
+    gather_prefetch, inline_trivial, licm, monotonic_break, peephole, safe_field_narrow,
+    self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
@@ -57,11 +67,8 @@ pub(crate) struct XformInputs {
     /// What the target CPU executes natively — read by `auto_vectorize`
     /// to pick a lane count.
     pub(crate) simd: SimdCapabilities,
-    /// Whether `const_fold` may propagate a provably-unwritten `let` the way it
-    /// propagates a declared `const`. Off on the editor path, where an
-    /// identifier substituted for its literal is one hover and go-to-definition
-    /// can no longer resolve.
-    pub(crate) const_propagate_let: bool,
+    /// How far `const_fold`'s local substitution reaches.
+    pub(crate) lets: LetPropagation,
 }
 
 type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, FactSet>;
@@ -234,6 +241,69 @@ mod tests {
     };
 
     use super::*;
+    use crate::hir_passes::transform::Transform;
+
+    /// Nothing verifies after the post-check half, so a row there has no
+    /// position to defend and its tier IS its removability — the same question
+    /// `Transform::tier` answers. The two must give the same answer.
+    ///
+    /// Held mechanically because a disagreement is invisible from either side:
+    /// the row's tier is read by `check_order`, `Transform::tier` by
+    /// `TransformsToggle::floor` and `try_disable`, and neither reader can see
+    /// the other's. `self_tail_call` is the one that slipped — declared
+    /// removable by its row while the floor enabled it at `-O0`, because a
+    /// self-recursive tail call left as a call exhausts the stack.
+    #[test]
+    fn test_post_check_row_tiers_agree_with_the_transform_verdict() {
+        let table = post_check_schedule().expect("the authored post-check table is well-ordered");
+        let mut compared = 0;
+        for spec in table.order_specs() {
+            let Some(transform) = Transform::from_label(spec.label) else {
+                panic!("post-check row `{}` names no `Transform`", spec.label);
+            };
+            assert_eq!(
+                spec.tier,
+                transform.tier(),
+                "post-check row `{}` declares {:?} while `Transform::tier` says {:?}",
+                spec.label,
+                spec.tier,
+                transform.tier()
+            );
+            compared += 1;
+        }
+        assert!(
+            compared >= 14,
+            "only {compared} rows compared — a table that shrank to nothing would pass vacuously"
+        );
+    }
+
+    /// Every pre-check row is [`PassTier::Lower`], whatever its toggle says.
+    ///
+    /// This half runs upstream of every verifier, and `check_order`'s first
+    /// tier rule refuses an optional row there. Pinned rather than left to that
+    /// rule alone: the rule only has something to say once the four tables are
+    /// concatenated in `whole_order`, so a row authored `Optimise` here passes
+    /// this table's own `try_new` and fails somewhere a reader has to go
+    /// looking for.
+    #[test]
+    fn test_every_pre_check_row_is_mandatory_by_position() {
+        let table = pre_check_schedule().expect("the authored pre-check table is well-ordered");
+        let mut compared = 0;
+        for spec in table.order_specs() {
+            assert_eq!(
+                spec.tier,
+                PassTier::Lower,
+                "pre-check row `{}` runs before every verifier, so it cannot declare {:?}",
+                spec.label,
+                spec.tier
+            );
+            compared += 1;
+        }
+        assert!(
+            compared >= 8,
+            "only {compared} rows compared — a table that shrank to nothing would pass vacuously"
+        );
+    }
 
     /// `inline_trivial` substitutes a literal argument verbatim, so the
     /// post-check half is where `x + 0` first appears. The pre-check

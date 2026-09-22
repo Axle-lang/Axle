@@ -1,7 +1,14 @@
 //! The post-check table.
 //!
-//! Every row is optional: nothing verifies after them, so what they rewrite
-//! changes no diagnostic.
+//! Nothing verifies after this half, so no row here can move a diagnostic and
+//! the position argument that pins every pre-check row to
+//! [`PassTier::Lower`] does not apply. The tier a row declares is therefore its
+//! own removability, and the answer is `Optimise` for all but one:
+//! `self_tail_call` turns O(depth) frames into O(1), and a program written
+//! against that promise exhausts the stack without it. Losing it is a program
+//! that stops running, not an optimisation forgone — `TransformsToggle::floor`
+//! enables it at `-O0` for that reason, and the row states the same verdict
+//! here rather than leaving the two declarations to disagree.
 //!
 //! Split from its sibling half because the two run at different times for
 //! different reasons, and reading either should not mean scrolling past the
@@ -25,12 +32,20 @@ pub(super) fn post_check_schedule(
             |t, _| t.inline_trivial,
             inline_trivial::run,
         ),
-        // Runs after `inline_trivial` (sees the post-inline shape).
-        xform_req(
+        // The one mandatory row of this half: `floor()` enables every `Lower`
+        // transform, and this is the transform that keeps a self-recursive tail
+        // call inside one frame.
+        //
+        // No `requires` on `inline_trivial`, though it does see the post-inline
+        // shape. "Runs after" is a position, which the authored row order
+        // already states; spelling it as a dependency is what the second tier
+        // rule rejects, because a mandatory row that reads an optional one is
+        // mandatory work that disappears with a `-O0`. The position is pinned
+        // by `test_post_check_schedule_order_is_pinned` instead.
+        xform(
             "self_tail_call",
-            PassTier::Optimise,
+            PassTier::Lower,
             FactSet::NONE,
-            &["inline_trivial"],
             |t, _| t.self_tail_call,
             self_tail_call::run,
         ),
@@ -40,8 +55,8 @@ pub(super) fn post_check_schedule(
         // inlining `addk(x, 0)` whose body is `a + k` yields `x + 0`, and a
         // callee body `2 + k` reached with a const-propagated `3` yields
         // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
-        // `peephole` ever sees those shapes, and at -O0 LLVM runs no
-        // instcombine to catch them, so they reach the emitted IR.
+        // `peephole` ever sees those shapes, so without a second turn they
+        // reach the analyses and the `--emit=hir` dump unfolded.
         // Same pass, **not** the same declaration, and the difference is the
         // position. Before the checks, freezing an allocation's count is free —
         // no plan exists to invalidate. Here the plan is drawn, and a frozen
@@ -56,7 +71,7 @@ pub(super) fn post_check_schedule(
             FactSet::NONE,
             &["inline_trivial"],
             |t, _| t.const_fold,
-            |p, i| const_fold::fold_program_preserving_allocations(p, i.const_propagate_let),
+            |p, i| const_fold::fold_program_preserving_allocations(p, i.lets),
         ),
         // Runs before the `scalar_signedness` analysis: the three-way fold
         // synthesises `CmpBinary` nodes with a `Default` signedness for that

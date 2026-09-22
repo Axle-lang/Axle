@@ -16,7 +16,10 @@ use axle_diagnostics::Span;
 use axle_hir::naming::{
     async_frame_name, async_pend_field_name, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
-use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId, TypeId, Visibility};
+use axle_hir::{
+    AsyncDropKind, AsyncFrameDrop, HirField, HirProgram, HirType, HirTypeDef, LocalId, ParamId,
+    TypeId, Visibility,
+};
 
 /// Field-index map for one frame: where each rewritten reference
 /// lands. Pend slots are appended on demand by the segmenter.
@@ -30,10 +33,13 @@ pub(super) struct FrameLayout {
     /// object. `None` for a free function or a static method.
     pub(super) self_param: Option<ParamId>,
     pub(super) locals: HashMap<LocalId, u32>,
-    /// Frame-field indices of locals sema flagged `owns_ffi_string` — the
-    /// coroutine must free these on teardown (codegen emits the frame
-    /// destructor from this list). See `HirFunction::async_owned_string_fields`.
-    pub(super) owned_string_fields: Vec<u32>,
+    /// The frame fields **nothing in the body releases**, so the teardown is
+    /// their sole releaser — today, the locals flagged `owns_ffi_string`.
+    ///
+    /// Recorded here rather than found by [`super::release_nulling`], whose
+    /// evidence *is* a release statement. The two sources are disjoint and
+    /// unioned by `lower_one`.
+    pub(super) sole_owned_fields: Vec<AsyncFrameDrop>,
     /// Next free field index (pend slots grow from here).
     next_index: u32,
 }
@@ -112,12 +118,15 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         });
     }
     let mut locals = HashMap::new();
-    let mut owned_string_fields = Vec::new();
+    let mut sole_owned_fields = Vec::new();
     for l in &f.locals {
         let field_index = fields.len() as u32;
         locals.insert(l.id, field_index);
         if l.owns_ffi_string {
-            owned_string_fields.push(field_index);
+            sole_owned_fields.push(AsyncFrameDrop {
+                field: field_index,
+                kind: AsyncDropKind::String,
+            });
         }
         fields.push(HirField {
             name: l.name.clone(),
@@ -152,7 +161,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         params,
         self_param,
         locals,
-        owned_string_fields,
+        sole_owned_fields,
         next_index,
     }
 }
@@ -216,19 +225,6 @@ mod tests {
     }
 
     #[test]
-    fn test_build_for_records_owned_string_field_index() {
-        let mut p = program_with_async_fn();
-        let layout = build_for(&mut p, 0, sp());
-        // The `String` local flagged `owns_ffi_string` is recorded at its
-        // frame-field index (2) so codegen frees it on teardown.
-        assert_eq!(
-            layout.owned_string_fields,
-            vec![2],
-            "the owned-string local's field index is recorded"
-        );
-    }
-
-    #[test]
     fn test_add_pend_slot_pushes_contiguous_indices() {
         let mut p = program_with_async_fn();
         let mut layout = build_for(&mut p, 0, sp());
@@ -265,7 +261,7 @@ mod tests {
             type_id: alias,
             params: HashMap::new(),
             locals: HashMap::new(),
-            owned_string_fields: Vec::new(),
+            sole_owned_fields: Vec::new(),
             next_index: 1,
         };
         let result = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());

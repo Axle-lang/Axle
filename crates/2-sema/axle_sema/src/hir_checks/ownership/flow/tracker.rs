@@ -2,9 +2,10 @@
 //! through every `walk_*` recursion.
 //!
 //! Holds:
-//! - `program` — read-only access to callee parameter ownership
-//!   (consumed by `apply_call_consume` to decide if an argument
-//!   transfers ownership).
+//! - `facts` — the program's callee argument-ownership facts, read by
+//!   `apply_call_consume` / `apply_alloc_consume` to decide whether an
+//!   argument transfers ownership. Built once per program by the caller
+//!   rather than per function, because its tables cover every callee.
 //! - `local_names` / `param_names` — id → name maps so diagnostics
 //!   carry user-visible identifier names rather than raw `u32`s.
 //! - `params` — the current function's parameter table, so a `free(p)`
@@ -16,13 +17,14 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axle_hir::{naming, HirFunction, HirParameter, HirProgram, HirStmt};
+use axle_hir::{naming, HirFunction, HirParameter, HirStmt};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
 
 use super::state::BindingKey;
 use crate::error::SemanticError;
 
 pub(super) struct Tracker<'a> {
-    pub(super) program: &'a HirProgram,
+    pub(super) facts: &'a OwnershipFacts,
     pub(super) local_names: &'a HashMap<u32, String>,
     pub(super) param_names: &'a HashMap<u32, String>,
     /// The current function's parameters, for the one question the name

@@ -1,7 +1,14 @@
-//! The pre-check table.
+//! The pre-check table — canonicalisation, inlining and the escape verdict,
+//! all of it upstream of the blocking checks.
 //!
-//! Two rows, and both are here because a *mandatory* pass downstream reads
-//! what they produced.
+//! Every row here declares [`PassTier::Lower`], and the tier is a statement
+//! about **position** before it is one about worth: this half runs ahead of the
+//! verifiers, and `check_order`'s first tier rule refuses an optional row there,
+//! because a diagnostic that depends on the optimisation level is a diagnostic
+//! nobody can read. Two rows earn the tier a second time on their own account —
+//! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
+//! and the drop passes read, which is why those two declare
+//! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan).
 //!
 //! Split from its sibling half because the two run at different times for
 //! different reasons, and reading either should not mean scrolling past the
@@ -27,7 +34,7 @@ pub(super) fn pre_check_schedule(
             drops_plan(),
             &[],
             |t, _| t.const_fold,
-            |p, i| const_fold::fold_program(p, i.const_propagate_let),
+            |p, i| const_fold::fold_program(p, i.lets),
         ),
         // `peephole`, `abs_idiom` and `array_idioms` are sibling
         // canonicalisation passes sharing the `peephole` toggle.
@@ -102,8 +109,8 @@ pub(super) fn pre_check_schedule(
                 "escape_analyse",
                 PassTier::Lower,
                 drops_plan(),
-                // The edge belongs to the **stamp**, not to the promotion that
-                // used to carry it: `ctor_inline` splices the
+                // The edge belongs to the **stamp** rather than to the
+                // promotion below it: `ctor_inline` splices the
                 // `p.field = new Child(...)` stores, and a verdict taken before
                 // them is a verdict about a different program. Both rows are
                 // `Lower`, so the tier rules admit the dependency — and stating

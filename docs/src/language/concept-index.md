@@ -120,9 +120,11 @@ section covers it.
 | Masked blend | `Tx<L>.select(mask, a, b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Lane permutation | `v.shuffle(indices)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Lane equality | `a.eq(b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Lane ordering | `a.lt(b)` / `a.gt(b)` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Movemask | `v.movemask()` | [SIMD → Operations](../vectorisation/simd.md#operations) |
 | Unsigned lanes | `u8x16` / `u32x4` … (`umax` / `udiv` semantics) | [SIMD → Unsigned lanes](../vectorisation/simd.md#unsigned-lanes) |
 | Vector arithmetic | `a + b`, `a - b`, `a * b`, `a / b`, `a % b` | [SIMD → Operations](../vectorisation/simd.md#operations) |
+| Vector bitwise and shifts | `a & b`, `a \| b`, `a ^ b`, `~a`, `v << n`, `v >> n`, `v >>> n` | [SIMD → Bitwise and shift operators](../vectorisation/simd.md#bitwise-and-shift-operators) |
 
 ## Standard library — by topic
 

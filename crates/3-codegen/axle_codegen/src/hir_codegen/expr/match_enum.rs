@@ -16,7 +16,8 @@ use axle_codegen_kernel::widths::SignFill;
 
 use super::slot;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::{aggregates, ProgramCodegen};
+use crate::hir_codegen::aggregates::{self, VariantSelector};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// Match an enum-variant pattern: normalise the scrutinee to its tag
@@ -25,12 +26,20 @@ use crate::labels;
 /// constant is built in the tag's own integer type, so the backing width
 /// is honoured without a separate lookup. When the variant carries payload
 /// binders, each bound field is read out of the inline union into its local.
+///
+/// The tag constant is built with [`SignFill::Zeroed`] because
+/// `discriminant as u64` is already the full two's-complement pattern of the
+/// stamped value — the sign is in the bits, not in how they are widened. The
+/// construction side writes the same number through `const_exact`
+/// (`aggregates::enum_ctor`), which refuses a value the tag width cannot hold
+/// rather than truncating it; the two doors differ because the writer is the
+/// side that can still be wrong about the width, and the reader is comparing
+/// against whatever the writer stored.
 pub(super) fn match_enum_variant<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: Value<'ctx>,
     enum_ty: TypeId,
-    variant_index: u32,
-    discriminant: i64,
+    variant: VariantSelector,
     binds: &[(u32, LocalId)],
     bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
@@ -40,12 +49,12 @@ pub(super) fn match_enum_variant<'ctx, 'hir>(
     )?;
     let disc = cg
         .ir()
-        .const_bits(tag.repr(), discriminant as u64, SignFill::Zeroed);
+        .const_bits(tag.repr(), variant.discriminant as u64, SignFill::Zeroed);
     let matched = cg
         .ir()
         .int_compare(IntCmp::Eq, tag, disc, labels::LL_MATCH_EQ)?;
     if !binds.is_empty() {
-        bind_enum_payload(cg, scrutinee, enum_ty, variant_index, binds, bindings)?;
+        bind_enum_payload(cg, scrutinee, enum_ty, variant.index, binds, bindings)?;
     }
     Ok(matched)
 }

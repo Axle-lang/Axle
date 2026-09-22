@@ -1,6 +1,6 @@
 # stdlib — `std/*` modules
 
-42 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (37 thematic + 5 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
+54 `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/` (48 thematic + 6 FFI-binding modules under `ffi/`), backed by Rust shims under `crates/5-stdlib/axle_stdlib/native/` for the modules that need one — see [when a module needs a Rust native at all](#when-a-module-needs-a-rust-native-at-all), which is a narrower set than "the ones that touch the OS". A module with no native pair compiles to bitcode like user code.
 
 Module paths mirror the on-disk layout: `axle/text/regex.axle` → `std/text/regex`, reachable from user code via `use std::text::regex`. When a group's own `.axle` file shares the group name (`axle/io/io.axle`), the path collapses to the umbrella (`std/io`).
 
@@ -22,8 +22,9 @@ cannot express**, and for nothing else. Today that is
 - **mutable global state** — a level threshold, a cached table, an atomic
   counter. Axle has no writable global, so a module holding one keeps a native.
 - **a callback crossing the FFI boundary** — an Axle closure reaching a Rust
-  trampoline. The Runnable ABI is not wired, and `Thread` / `ThreadPoolExecutor`
-  are stubs because of it.
+  trampoline. The Runnable ABI is not wired, so `Thread.start()` and
+  `ThreadPoolExecutor.execute()` refuse. Both classes are pure Axle; `Thread`
+  keeps one native, its id counter.
 - **a Rust-side type the marshalling layer owns** — anything that must construct
   an `AxleString` or an `AxleException` from Rust rather than return a value.
 
@@ -84,7 +85,7 @@ Raw foreign bindings live **once**, in dedicated binding modules under
 - `ffi/runtime.axle` — `axle_rt_*` runtime shims (filesystem metadata,
   cwd / exe-path; see [`../runtime/README.md`](../runtime/README.md)).
 
-Three watchdogs hold the layering: `check_single_libc_binding.sh` (one
+Three watchdogs hold the layering: `axle_internal_lint` `single-libc-binding` (one
 `@link_name` binding per libc/libm symbol, under `ffi/`),
 `check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
 sources sits in an `unsafe { … }` block), and
@@ -107,7 +108,7 @@ The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
 ## Conventions
 
 - `new Foo()` direct — no `xxxNew` factory.
-- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case), which `check_no_vestigial_handle.sh` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
+- A class earns its place by holding state ([`surface-convention.md`](surface-convention.md)); an OS-boundary one holds it as a single `handle : i64` field (§2.2 layout marker — the root `Object` in `runtime/lang` is the only `i32` case), which `axle_internal_lint` `vestigial-handle` requires a constructor or a method to populate. An explicit `constructor(...)` is required **only** when the ctor takes parameters; sema synthesises an implicit zero-arg ctor when none is declared (the `new Foo()` call then routes to the native `_new` directly). Exception classes carry zero fields.
 - Throwing ABI: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but ignored — exceptions flow through `AxleException::raise`.
 - Naming: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on sets/maps; `from(s)` for string factories (`of` is reserved).
 
@@ -205,7 +206,7 @@ Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib` refr
 `build_modules/fingerprint.rs` closes that window. It is compiled into **both** `build.rs` and `axle_stdlib_drift`, so producer and consumer share one digest algorithm by construction:
 
 - `build.rs` hashes every input under `fingerprint::SOURCE_ROOTS` (`axle/`, `native/`, `build.rs`, `build_modules/`) and stamps the digest into the crate as `STDLIB_SOURCE_FINGERPRINT`, alongside the tree it read from (`STDLIB_SOURCE_DIR`). The stamp resolves when `src/lib.rs` compiles — the same moment the blobs are `include_bytes!`'d — so digest and blobs are always one snapshot.
-- `axle_stdlib_drift::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree.
+- `axle_stdlib_drift::source_drift()` re-hashes that tree at run time. `axle_cli::stdlib_guard::ensure_fresh_stdlib` calls it once at startup, for the commands that read stdlib contracts (`build` / `run` / `check` / `bench` / `profile`; `new` and `fmt` never load metadata), and refuses to compile against a binary whose embedded stdlib has diverged from the source tree. `axle-mcp` reports the same answer from its health tools, and `axle-lsp` shows it to the editor once at `initialized` (`stdlib::stale_stdlib_warning`) — a server has no command to refuse, but hover and diagnostics would otherwise answer from contracts the stdlib no longer has.
 
 **The consumer is its own crate, and that is the point.** `axle_stdlib` is built `crate-type = ["staticlib", "rlib"]`, and the staticlib is linked into every program the compiler produces. Re-hashing a tree walks a directory — `read_dir`, `metadata`, `Path::join` — and those name `std` entry points; an archive's object is taken all or nothing, so one of them in `axle_stdlib`'s own object drags `std`'s unit, the panic hook and the DWARF backtrace reader into a `fn main() { return 0; }`. A cargo feature would not have closed it either: features unify across a build graph, so any command that also built `axle_cli` would switch the walk back on for the archive, with nothing going red. `axle_stdlib` keeps the two `env!` strings, which carry no code.
 

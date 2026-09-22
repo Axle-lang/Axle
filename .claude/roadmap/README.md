@@ -1,8 +1,9 @@
 # Ledger — le travail ouvert, par thème
 
-Ce dossier **est** le ledger. Il n'y a plus de `roadmap/README.md` : ses 2 500 lignes
-étaient sept sujets dans un seul fichier, et personne ne lit un fichier de 2 500
-lignes pour savoir ce qui reste sur les exceptions.
+Ce dossier **est** le ledger. Le fichier monolithique qui portait ce nom a été
+scindé en sept sujets : ses 2 500 lignes entremêlaient tout, et personne ne lit
+un fichier de 2 500 lignes pour savoir ce qui reste sur les exceptions. Ce qui
+est ici n'est que l'index — les entrées vivent dans les sept fichiers ci-dessous.
 
 ## Les sept fichiers
 
@@ -30,25 +31,27 @@ savoir ce qui reste est de tout relire.
 
 Les numéros sont des **identifiants stables** : ils ne suivent pas l'ordre du
 document, ne se renumérotent pas, et **ne changent pas** quand une entrée déménage
-d'un fichier à l'autre. C'est ce qui permet à un commentaire de code ou à une fiche
-d'audit de citer `§6.3` sans se périmer au prochain rangement.
+d'un fichier à l'autre. C'est ce qui permet à une entrée du ledger d'en citer une
+autre — `§5.11.5` renvoie au même sujet quel que soit le rangement — et à la table
+ci-dessous de rester la seule à bouger.
+
+Un `§N.M` se cite **dans ce dossier-ci, et nulle part ailleurs** : ni dans un
+commentaire de code, ni dans un test, ni dans un sample. Le fichier bouge, l'entrée
+disparaît quand le travail est fait, et le code, lui, survit aux deux — l'invariant
+va dans le commentaire avec ses propres mots, la référence va dans le message de
+commit (CONV-031).
 
 La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à mettre
 à jour quand une entrée bouge.
 
 | id | Sujet | Fichier |
 |---|---|---|
-| `§0` | ACTIVE WORKLIST — UAF / leak teardown blockers | [`bugs.md`](bugs.md) |
 | `§0.0` | Kernel L0 / couche de faits partagés — résidus ouverts | [`bugs.md`](bugs.md) |
-| `§0.0.24` | Résidus du chantier « provenance » (branche `fix/ownership-provenance`) | [`bugs.md`](bugs.md) |
-| `§0.1` | Sprint-08 drop/refcount — end-to-end sample proof (deferred) | [`bugs.md`](bugs.md) |
 | `§0.2` | — Reliquat de session (ordre de reprise) | [`reference.md`](reference.md) |
-| `§0.05` | Résidus des campagnes front-end | [`bugs.md`](bugs.md) |
-| `§0.06` | Sprint-11 perf review — latent soundness hazards (deferred) | [`bugs.md`](bugs.md) |
-| `§0.07` | Narrowing casts — what the proof does not reach yet | [`bugs.md`](bugs.md) |
-| `§0.09` | Sous Windows, à `-O2`, un piège runtime sort avec -1 au lieu de 1 | [`bugs.md`](bugs.md) |
+| `§0.05` | Adoptions déférées et résidus des campagnes front-end | [`refactor.md`](refactor.md) |
+| `§0.06` | Hypothèses latentes, saines aujourd'hui | [`reference.md`](reference.md) |
+| `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |
 | `§1` | Context & ground rules | [`reference.md`](reference.md) |
-| `§2` | Open runtime bugs | [`bugs.md`](bugs.md) |
 | `§3` | Native → Axle migration (strategic) | [`features.md`](features.md) |
 | `§3.1` | Why it matters | [`features.md`](features.md) |
 | `§3.2` | What blocks pure-Axle collections (LANGUAGE features) | [`features.md`](features.md) |
@@ -56,7 +59,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§3.4` | Mid-term enabler: `axle_runtime::syscall` layer | [`features.md`](features.md) |
 | `§3.5` | Long-term enabler: lambdas | [`features.md`](features.md) |
 | `§3.7` | Pure-Axle (regular/heap) stdlib classes | [`features.md`](features.md) |
-| `§4.1` | Handles cycle of life (P1) | [`bugs.md`](bugs.md) |
+| `§4.1` | Des handles dans une classe utilisateur : tag ou génération d'abord | [`features.md`](features.md) |
 | `§5` | Sema work | [`features.md`](features.md) |
 | `§5.6` | Match exhaustiveness beyond `bool` | [`features.md`](features.md) |
 | `§5.7` | Loose-numeric `Return` / `CallArgument` (design discussion) | [`features.md`](features.md) |
@@ -67,7 +70,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§5.11` | Trait / generics surface — residual edges | [`features.md`](features.md) |
 | `§5.12` | Overload resolution — no ambiguity detection | [`features.md`](features.md) |
 | `§6.0` | Métadonnées LLVM — les leviers bloqués côté moteur | [`perf.md`](perf.md) |
-| `§6.1` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
 | `§6.1` | Tier arène — élargir la promotion du graphe possédé (Phase 3) | [`perf.md`](perf.md) |
 | `§6.2` | Sema → HIR enrichment (move decisions out of codegen) | [`perf.md`](perf.md) |
 | `§6.3` | LLVM metadata polish (sprint-01 LLVM_EMISSION_GAPS) | [`perf.md`](perf.md) |
@@ -77,6 +79,8 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§6.9` | Le plancher d'un binaire : ce qui reste après le sevrage | [`perf.md`](perf.md) |
 | `§6.10` | La densité d'une hiérarchie de classes est laissée sur la table | [`perf.md`](perf.md) |
 | `§6.11` | Le LTO inter-langage : inliner le cache d'allocation | [`perf.md`](perf.md) |
+| `§6.12` | LLVM-EH stricte (re-open when inkwell exposes funclets) | [`features.md`](features.md) |
+| `§6.13` | Trois distinctions portées par un nom ou un commentaire, pas par un type | [`refactor.md`](refactor.md) |
 | `§6.6` | Other open codegen items | [`refactor.md`](refactor.md) |
 | `§6.7` | Deferred-with-rationale (each has a doc-comment at source) | [`refactor.md`](refactor.md) |
 | `§6.1b` | Tier arène — dette résiduelle | [`perf.md`](perf.md) |
@@ -85,7 +89,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§8` | SIMD — follow-ups | [`features.md`](features.md) |
 | `§9` | CLI / tooling | [`tooling.md`](tooling.md) |
 | `§10` | Maintenance refactors | [`refactor.md`](refactor.md) |
-| `§10.1` | Oversize files (> 400 LoC) — split needed | [`refactor.md`](refactor.md) |
+| `§10.1` | Oversize files (> 450 LoC) — split needed | [`refactor.md`](refactor.md) |
 | `§10.2` | Folder re-clustering proposed | [`refactor.md`](refactor.md) |
 | `§10.3` | Architectural rewrites (gros chantiers) | [`refactor.md`](refactor.md) |
 | `§10.4` | Visibility refactor | [`refactor.md`](refactor.md) |
@@ -93,12 +97,9 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§10.6` | DRY helpers (sprint-01 P3 items) | [`refactor.md`](refactor.md) |
 | `§10.7` | Naming + visibility opportunistic cleanups | [`refactor.md`](refactor.md) |
 | `§10.8` | Runtime — SSOT mémoire | [`refactor.md`](refactor.md) |
-| `§10.9` | Chiffres mesurés survivants dans des commentaires (CONV-038) | [`refactor.md`](refactor.md) |
-| `§10.10` | Un permis du harnais d'intégration n'achète plus un seul thread | [`refactor.md`](refactor.md) |
 | `§11.1` | Conventions consolidées (rappel) | [`reference.md`](reference.md) |
 | `§11.2` | Stdlib modules outstanding | [`features.md`](features.md) |
 | `§11.3` | Open API decisions | [`reference.md`](reference.md) |
-| `§11.4` | Known gaps (cosmetic / dependent) | [`reference.md`](reference.md) |
 | `§12` | Resumption checklist | [`reference.md`](reference.md) |
 | `§13` | Invariants to preserve | [`reference.md`](reference.md) |
 | `§14` | Tripwires | [`reference.md`](reference.md) |
@@ -126,28 +127,23 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§18.5` | Longue traîne | [`tooling.md`](tooling.md) |
 | `§19` | Multi-crate / workspaces — follow-ups | [`features.md`](features.md) |
 | `§20` | Entiers non signés — surface stdlib manquante | [`features.md`](features.md) |
-| `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`bugs.md`](bugs.md) |
-| `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`bugs.md`](bugs.md) |
+| `§21.8` | `T \| null` sur un type valeur possédant une ressource | [`features.md`](features.md) |
+| `§22.2` | `bincode` non maintenu — `stdlib_meta.bin` à migrer (wincode / postcard / rkyv) | [`tooling.md`](tooling.md) |
 | `§22.4` | Deux descentes HIR→CFG hors de `cfg::descent`, retenues par deux obstacles distincts | [`refactor.md`](refactor.md) |
 | `§24` | Aucune orthographe CLI pour éteindre une feature | [`features.md`](features.md) |
 | `§23.1` | Volumes de runner résiduels — le disque du VPS se remplit (côté runner) | [`tooling.md`](tooling.md) |
 | `§25` | Un hôte Windows ne peut pas lier pour Linux — la sonde de driver ignore PATHEXT, la ligne de liens n'a ni `--target` ni `--sysroot` | [`tooling.md`](tooling.md) |
 | `§26` | R9 ne voit pas ce qu'un `use` lie à travers un seam | [`tooling.md`](tooling.md) |
-| `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`bugs.md`](bugs.md) |
-| `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`bugs.md`](bugs.md) |
-| `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`bugs.md`](bugs.md) |
+| `§27` | La confidentialité des champs s'arrête au seuil du stdlib | [`features.md`](features.md) |
+| `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`features.md`](features.md) |
+| `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`features.md`](features.md) |
 | `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
 | `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
-| `§37` | Résidus de balayage, front-end et codegen | [`bugs.md`](bugs.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
-| `§40` | Un registre vivant ne traverse pas deux passes | [`refactor.md`](refactor.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
-| `§46` | Une liaison `T[]` promue en stockage inline garde son slot quand on la re-lie | [`bugs.md`](bugs.md) |
 | `§53` | Aucun gate ne compile les blocs ` ```axle ` de `docs/` | [`docs.md`](docs.md) |
-| `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`bugs.md`](bugs.md) |
-| `§58` | Sous Windows, `axle profile` n'a que le chemin échantillonné, qui exige l'élévation | [`bugs.md`](bugs.md) |
-| `§59` | L'inventaire `sema/tree.md` est compté à la main et dérive | [`docs.md`](docs.md) |
+| `§57` | Sur un unix sans `futex`, l'attente des primitives de synchronisation est une sieste | [`tooling.md`](tooling.md) |
 | `§70` | `ptr<T>` n'est pas un type de première classe : ni auto-déréférencement, ni `p + n` | [`features.md`](features.md) |
 | `§71` | Aucun bloc ne porte de valeur, donc `unsafe` n'est pas une expression | [`features.md`](features.md) |
 | `§72` | Un appel `extern "C"` n'est pas une opération unsafe | [`features.md`](features.md) |
@@ -159,6 +155,27 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§78` | Un enum à payload ne peut pas en porter un autre | [`features.md`](features.md) |
 | `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
 | `§80` | Un type LLVM est minté au site de lowering, pas demandé au mapper | [`refactor.md`](refactor.md) |
+| `§81` | Collections qui possèdent un élément de classe : la machinerie de reclaim se ferme d'un bloc | [`refactor.md`](refactor.md) |
+| `§82` | `tests/http_server/README.md` attend une mesure Linux | [`tooling.md`](tooling.md) |
+| `§83` | Un champ typé trait ne porte pas de propriété | [`features.md`](features.md) |
+| `§84` | Modernisation des enums : ce qui bloque encore | [`features.md`](features.md) |
+| `§85` | `ThreadPoolExecutor` : le callback `Runnable` n'a pas d'ABI | [`features.md`](features.md) |
+| `§86` | `axle_mutex_destroy` n'a pas de producteur | [`features.md`](features.md) |
+| `§88` | Codegen multiplateforme : les tests sont minces | [`tooling.md`](tooling.md) |
+| `§89` | Des flux fichiers asynchrones (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
+| `§92` | L'enveloppe MCP n'a pas d'empreinte déterministe | [`tooling.md`](tooling.md) |
+| `§93` | Aucune sortie machine sur la CLI | [`tooling.md`](tooling.md) |
+| `§94` | Un symbole étranger lié deux fois, des deux côtés d'une frontière | [`tooling.md`](tooling.md) |
+| `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
+| `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
+| `§103` | Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre | [`bugs.md`](bugs.md) |
+| `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
+| `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
+| `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
+| `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
+| `§113` | `axle run` sur un fichier seul cherche un `lli` non versionné que l'installation documentée ne pose pas | [`tooling.md`](tooling.md) |
+| `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
+| `§115` | une clé `axle.toml` mal orthographiée est ignorée en silence | [`tooling.md`](tooling.md) |
 
 ## Comment ajouter une entrée
 
@@ -181,4 +198,4 @@ plus dans lequel il est.
 | [`../audit/README.md`](../audit/README.md) | les campagnes d'audit, par thème — l'argument derrière une ligne de ledger |
 | `../docs/` | les specs internes du compilateur (la conception, pas le reste-à-faire) |
 | `../../CLAUDE.md` | navigation, build, test, délégation |
-| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…036) |
+| `../rules/CONVENTIONS.md` | la constitution de code (CONV-001…039) |

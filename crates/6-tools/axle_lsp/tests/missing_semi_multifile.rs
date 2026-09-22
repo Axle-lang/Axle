@@ -66,8 +66,13 @@ fn label_text(label: &InlayHintLabel) -> String {
     }
 }
 
-fn analyzed_doc() -> (Document, PathBuf) {
-    let src = scratch_src("repro");
+/// `tag` names this test's own scratch tree. Per test, not shared: both tests
+/// here write the same fixture and each removes it when it is done, and the
+/// harness runs them in parallel — one deleting the tree between the other's
+/// `write` and its `discover` is an empty analysis and a failure that does not
+/// reproduce on a re-run.
+fn analyzed_doc(tag: &str) -> (Document, PathBuf) {
+    let src = scratch_src(tag);
     fs::create_dir_all(src.join("world")).unwrap();
     fs::write(src.join("world/util.axle"), "fn noop() : void { }\n").unwrap();
     let main = src.join("main.axle");
@@ -92,7 +97,7 @@ fn analyzed_doc() -> (Document, PathBuf) {
 
 #[test]
 fn test_multifile_missing_semicolon_colours_lines_after_the_error() {
-    let (doc, src) = analyzed_doc();
+    let (doc, src) = analyzed_doc("colour");
     let toks = semantic_tokens::tokens(&doc);
     let after = line_of(MAIN, "g.moveBy(3, 0)"); // the call AFTER the missing `;`
     let lines = decode_lines(&toks.data);
@@ -114,7 +119,7 @@ fn test_multifile_missing_semicolon_colours_lines_after_the_error() {
 
 #[test]
 fn test_multifile_missing_semicolon_keeps_parameter_inlay_hints() {
-    let (doc, src) = analyzed_doc();
+    let (doc, src) = analyzed_doc("hints");
     let range = Range::new(Position::new(0, 0), Position::new(100, 0));
     let hints = inlay_hints::hints_in_range(&doc, range);
     let after = line_of(MAIN, "g.moveBy(3, 0)");

@@ -189,8 +189,8 @@ missing DLL is fine — static and system libs have none.
 
 The Unix path spawns, and has no subprocess timeout (`cmd.output()` blocks until
 the driver exits). lld hangs are vanishingly rare; adding a watchdog needs a
-`wait-timeout` dep or a thread+pipe pattern. Tracked in
-[`../../../roadmap/README.md`](../../../roadmap/README.md).
+`wait-timeout` dep or a thread+pipe pattern. Tracked as §6.6 in
+[`roadmap/refactor.md`](../../../roadmap/refactor.md).
 
 The Windows path has no timeout to give: an in-process call cannot be
 interrupted from the thread that made it.

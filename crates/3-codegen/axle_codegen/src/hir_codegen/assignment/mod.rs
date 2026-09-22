@@ -159,7 +159,12 @@ pub(super) fn deref<'ctx, 'hir>(
         .as_pointer()
         .ok_or_else(|| internal_err(msg::DEREF_LVALUE_OPERAND_NOT_POINTER))?;
     let ty = cg.mcg.type_mapper.map(result_ty)?;
-    cg.ir().load(ty, ptr, labels::LL_DEREF).map_err(Into::into)
+    // Byte alignment: `p` is a value the program computed, so nothing proves
+    // the address is naturally aligned for what it points at — the same reason
+    // the access carries no alias tag (`tbaa::AliasTag`).
+    cg.ir()
+        .load_unaligned(ty, ptr, labels::LL_DEREF)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

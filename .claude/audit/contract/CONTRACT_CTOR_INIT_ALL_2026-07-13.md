@@ -56,6 +56,17 @@ scheduler, pas seulement par convention.
 
 ## Findings
 
+> **Revérifié le 14 septembre 2026.** F5 est parti avec son sujet : la passe
+> `field_reclaim` n'existe plus, repliée dans `drop_insertion::field_store`, qui
+> n'évite plus le constructeur — `FieldStoreRule::Constructor` décline le
+> **premier** store de chaque champ et tout store hors ligne droite, et relâche
+> au second. Il ne consulte toujours pas `ctor_inits_all`, et il énonce la même
+> raison que F5 donnait.
+>
+> À surveiller, postérieur à la fiche : `ClassFacts::zero_init` porte désormais
+> le même fait que la table que codegen lit — deux porteurs pour une décision.
+
+
 ### F1 — Analyse purement lexicale / top-level : sûre en over-approx, mais aveugle (S3)
 `body_writes_every_field` (`ctor_init.rs:94-132`) alloue `written[field_count]`,
 parcourt les **positions top-level** — les statements *et* l'expression finale
@@ -107,12 +118,6 @@ Documenté honnêtement en tête de fichier (`:11-20`).
 y sont de la prose. Aucun vecteur de risque partagé avec le contrat ctor — à ne
 pas amalgamer lors d'un audit.
 
-### F5 — `field_reclaim` évite délibérément le chemin ctor (info)
-`hir_passes/field_reclaim/emit.rs:40-53` **skippe** les constructeurs du field
-reclaim précisément parce que « si le memset de `zero_init` était élidé le champ
-tiendrait du garbage » — la passe se met en sûreté *en évitant* le chemin ctor,
-elle ne consulte pas `ctor_inits_all`. Confirme que le seul couplage réel est
-F2 (dtor).
 
 ### F6 — Pas de re-dérivation codegen ; pas de panic (info, contrat OK)
 Codegen ne lit que la map, et par la surface de lecture

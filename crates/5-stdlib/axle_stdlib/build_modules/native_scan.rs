@@ -130,11 +130,10 @@ pub(crate) fn validate_coherence(
             }
         };
         // Prelude free functions keep the flat
-        // `__axle_stdlib_{module}_{name}` shape even when they're
+        // `__axle_stdlib_{module}_{name}` shape even when they are
         // syntactically wrapped in a class (e.g. `System.exit` in
-        // system.axle, because the parser still rejects top-level
-        // `extern "C" fn`). Accept either class-qualified or
-        // free-function mangling for prelude names.
+        // system.axle). Accept either class-qualified or free-function
+        // mangling for prelude names.
         let free_style = mangle_axle_to_ffi(module_path, None, &nref.method);
         let prelude_satisfied =
             prelude_names.contains(&nref.method) && rust_symbols.contains_key(&free_style);
@@ -304,32 +303,63 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
                     user_param_count: f.params.len(),
                 });
             }
+            // Both kinds that carry a class body: an `extern "C"` method an
+            // `exception` declares needs the same Rust `#[axle_native]` export,
+            // and matching one variant is how this check silently stops seeing
+            // the other.
             DeclarationKind::Class(c) => {
-                let arity = c.generic_params.len();
-                for m in &c.members {
-                    if let ClassMember::Method(fd) = m {
-                        if matches!(fd.extern_link, Some(ExternLink::Import(_))) {
-                            // A leading `self` / `mut self` receiver (the
-                            // parser's `self`-named, `Inferred` sentinel) is
-                            // NOT a user param — the handle-based instance ABI
-                            // prepends `handle : i64`, not the `self` pointer.
-                            let has_self = fd.params.first().is_some_and(|p| {
-                                p.name == "self" && matches!(p.param_type, AxleType::Inferred)
-                            });
-                            out.push(NativeFnRef {
-                                class: Some((c.name.clone(), arity)),
-                                method: fd.name.clone(),
-                                is_static: fd.is_static,
-                                user_param_count: fd.params.len() - usize::from(has_self),
-                            });
-                        }
-                    }
-                }
+                collect_class_methods(&mut out, &c.name, c.generic_params.len(), &c.members);
             }
-            _ => {}
+            DeclarationKind::Exception(e) => {
+                collect_class_methods(&mut out, &e.name, e.generic_params.len(), &e.members);
+            }
+            // Named rather than `_`, for the reason the two arms above exist:
+            // a kind that grows a class body must break this match, not fall
+            // silently into a catch-all. `Function` is listed because the
+            // guarded arm above covers only the `extern "C"` import shape; a
+            // plain function declaration reaches here.
+            DeclarationKind::Function(_)
+            | DeclarationKind::Variable(_)
+            | DeclarationKind::Struct(_)
+            | DeclarationKind::Trait(_)
+            | DeclarationKind::Enum(_)
+            | DeclarationKind::TypeAlias(_)
+            | DeclarationKind::Use(_) => {}
         }
     }
     Ok(out)
+}
+
+/// Every `extern "C" fn` of a class body, as the refs the Rust side must
+/// match one-for-one. `arity` is the body's `<T, …>` parameter count, which
+/// selects the per-mono-dim symbol mangling.
+fn collect_class_methods(
+    out: &mut Vec<NativeFnRef>,
+    class: &str,
+    arity: usize,
+    members: &[ClassMember],
+) {
+    for m in members {
+        let ClassMember::Method(fd) = m else {
+            continue;
+        };
+        if !matches!(fd.extern_link, Some(ExternLink::Import(_))) {
+            continue;
+        }
+        // A leading `self` / `mut self` receiver (the parser's `self`-named,
+        // `Inferred` sentinel) is NOT a user param — the handle-based instance
+        // ABI prepends `handle : i64`, not the `self` pointer.
+        let has_self = fd
+            .params
+            .first()
+            .is_some_and(|p| p.name == "self" && matches!(p.param_type, AxleType::Inferred));
+        out.push(NativeFnRef {
+            class: Some((class.to_string(), arity)),
+            method: fd.name.clone(),
+            is_static: fd.is_static,
+            user_param_count: fd.params.len() - usize::from(has_self),
+        });
+    }
 }
 
 /// One `extern "C" fn` declaration recovered from an `.axle` file.
@@ -348,6 +378,36 @@ mod tests {
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].method, "bar");
         assert!(matches!(&refs[0].class, Some((cls, _)) if cls == "Foo"));
+    }
+
+    /// An `exception` carries a class body too, so an `extern "C" fn` it
+    /// declares needs the same Rust `#[axle_native]` export a class's does.
+    /// Without the exception arm the ref never reaches `validate_coherence`:
+    /// the check sees fewer signatures than the `.axle` surface declares and
+    /// the divergence surfaces at link time instead of here.
+    #[test]
+    fn test_collect_axle_native_names_exception_body_yields_entries() {
+        let src = "exception Foo : RuntimeException { extern \"C\" fn bar() : void; }";
+        let result = collect_axle_native_names(src);
+        assert!(result.is_ok(), "expected Ok but got: {:?}", result.err());
+        let refs = result.unwrap();
+        assert_eq!(
+            refs.len(),
+            1,
+            "an exception's extern fn must be collected like a class's"
+        );
+        assert_eq!(refs[0].method, "bar");
+        assert!(matches!(&refs[0].class, Some((cls, _)) if cls == "Foo"));
+    }
+
+    /// The non-vacuity half of the test above: an exception body with no
+    /// `extern "C" fn` yields nothing, so that assertion is about the arm
+    /// rather than about every exception being collected.
+    #[test]
+    fn test_collect_axle_native_names_exception_without_extern_yields_none() {
+        let refs = collect_axle_native_names("exception Empty : RuntimeException {}")
+            .expect("a body with no extern fn parses");
+        assert!(refs.is_empty(), "no extern fn, no native ref");
     }
 
     /// Error path: a malformed `.axle` source must propagate the parse

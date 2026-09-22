@@ -182,7 +182,7 @@ types, or escape state.
 | **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
 | **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where the compiler proved the buffer is fully overwritten before the first read (so the zero-fill is skipped) | `libc::malloc(N)` — uninitialised |
 | **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
-| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump pointer in the per-function arena (`axle_arena_allocate(size)`) |
+| **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump of the per-thread `@axle_arena_cursor`, dropping to `axle_arena_alloc_slow` only when the active chunk is full |
 | **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
 | **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<Class>_new(args)` — returns an `i64` handle into a thread-local registry; no `malloc` runs on the Axle side |
 

@@ -54,8 +54,9 @@ in-`try` awaits trade cooperative parking for the zero-cost catch.
 An `await` whose awaited coroutine threw, with no enclosing `try`,
 re-stashes the exception and the resume function returns via the unwind
 terminator (`return undef`). The scheduler captures the pending
-exception, **tears the frame down** (freeing its owned `AxleString`
-fields, `async_owned_string_fields`), and parks a `Done(exception)`
+exception, **tears the frame down** (releasing every owned frame field
+through `async_frame_drops`, each entry typed by its `AsyncDropKind`),
+and parks a `Done(exception)`
 entry. The awaiter of *this* `Future` re-raises one level up — the same
 mechanism, recursively, until a `try`/`catch` (async or at the
 synchronous edge) catches it or `main` aborts. A value owned by the

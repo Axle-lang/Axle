@@ -113,7 +113,7 @@ SSOT).
 One exception at `-O0`: when stdlib bitcode was merged,
 `prepare_user_module` runs a **standalone `globaldce`**
 (`strip_dead_globals`, generic machine) after `internalize_post_link`,
-so the entire folded stdlib (~400 KB of bodies) isn't codegen'd and
+so the entire folded stdlib isn't codegen'd and
 linked into every unoptimised compile. At `-O ≥ 2` the `default<O…>`
 pipeline's own globaldce covers it.
 
@@ -128,7 +128,8 @@ deliberate exception below), `axle_string_free` (every owned-`string` drop),
 probe issues), and `axle_string_byte_at` (the bounds-checked byte read behind
 `String.byteAt`). (The *hottest*
 primitives don't need this — `RefcountInc`/`Dec` and `ArenaAlloc` are already
-lowered inline as IR by `hir_codegen/alloc/{refcount,arena_inline}.rs`, and so is
+lowered inline as IR by `hir_codegen/alloc/refcount/` and
+`alloc/arena_inline.rs`, and so is
 the container element acquisition `__string_clone` by
 `hir_codegen/builtins/string_clone.rs` — and the stdlib collections inline
 through the merged `STDLIB_BITCODE`; measurement picks the targets, not
@@ -142,12 +143,11 @@ header read, `malloc`, `llvm.memcpy`, NUL) is emitted as IR and three cold edges
 call the `axle_string_clone` shim, which keeps sole ownership of the
 out-of-memory contract. Declaring the allocation as libc `malloc` is what the
 inlining buys: LLVM recognises it as an allocation function, so the fresh buffer
-is known not to alias. What one acquisition costs, isolated on a single-key
-`HashMap` overwritten 3 000 000 times: 34 ns per put with a `string` key
-against 4 ns with an `i64` key, so ~20 ns for the copy inside a 30 ns string
-half — against ~114 ns for the same copy as an opaque call. On
-`hashmap_string_owned` (500 000 acquisitions, one per put) the program runs
-245 ms against 291 ms for Rust's equivalent `.clone()`, min of seven runs.
+is known not to alias. What that buys is a copy the optimiser can see through:
+as an opaque call the same copy costs several times as much, and on
+`hashmap_string_owned` — one acquisition per put — the program comes in ahead
+of the equivalent Rust `.clone()`. The measurements are in the ledger's perf
+entry.
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
 module (`src/mem/shared_obj.rs`,
@@ -201,3 +201,5 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
 - [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs/`)
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)
+- [`../../sema/analyses/lowering-stamps.md`](../../sema/analyses/lowering-stamps.md) — the index of every stamp the rows above read, and the pass that wrote each
+- [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — `may_throw` / `purity` / `termination`, the sema verdicts behind the attribute sets here

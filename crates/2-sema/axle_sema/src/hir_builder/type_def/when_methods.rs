@@ -1,4 +1,4 @@
-//! `when T : Bound { fn … }` conditional-method group lowering (§5.11.1).
+//! `when T : Bound { fn … }` conditional-method group lowering.
 //!
 //! Pass 3 entry point invoked from `passes::lower_decls::on_class`, inside
 //! the class's type-parameter scope. Each gated method is lowered exactly
@@ -13,7 +13,7 @@
 //! type-param names are already in scope. Exit invariant: one
 //! [`axle_hir::WhenMethod`] per gated method, with its gating predicate
 //! (`param_idx` + resolved `bound_trait_ids`) resolved; the class's own
-//! method table and `class_param_bounds` entry are left as they were.
+//! method table and `GenericsCtx::param_bounds` entry are left as they were.
 
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_diagnostics::Span;
@@ -61,7 +61,7 @@ pub(in crate::hir_builder) fn lower_when_methods(
     // bound, so a later `Class<Arg>` whose `Arg` violates it must still
     // instantiate (the gate suppresses the method, it does not reject the
     // class). The original entry is restored below.
-    let saved = ctx.class_param_bounds.get(&id).cloned();
+    let saved = ctx.generics.param_bounds.get(&id).cloned();
     install_gated_bounds(ctx, id, c.generic_params.len(), &resolved, &saved);
 
     for rw in &resolved {
@@ -88,10 +88,10 @@ pub(in crate::hir_builder) fn lower_when_methods(
 
     match saved {
         Some(prev) => {
-            ctx.class_param_bounds.insert(id, prev);
+            ctx.generics.param_bounds.insert(id, prev);
         }
         None => {
-            ctx.class_param_bounds.remove(&id);
+            ctx.generics.param_bounds.remove(&id);
         }
     }
 }
@@ -135,7 +135,7 @@ fn resolve_block<'a>(
     })
 }
 
-/// Merge every gated block's bounds into `class_param_bounds[id]` for the
+/// Merge every gated block's bounds into `GenericsCtx::param_bounds[id]` for the
 /// duration of template lowering, starting from the saved entry (or a fresh
 /// zero-filled table sized to the class's parameter list).
 fn install_gated_bounds(
@@ -154,5 +154,5 @@ fn install_gated_bounds(
             slot.extend(rw.bound_trait_ids.iter().copied());
         }
     }
-    ctx.class_param_bounds.insert(id, augmented);
+    ctx.generics.param_bounds.insert(id, augmented);
 }

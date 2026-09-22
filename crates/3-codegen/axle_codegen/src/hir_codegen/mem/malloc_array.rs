@@ -11,18 +11,26 @@
 //! Sema rejects a non-integer count up front. A count of zero is a
 //! valid empty allocation: the buffer always carries the
 //! `[capacity|length]` header, so the real request is `header + 0`
-//! bytes — never a platform-dependent `malloc(0)`. Only a **negative**
-//! count is rejected by the runtime guard (`count >= 0`) below: it
-//! underflows to a huge size on the unsigned-mul path inside LLVM, so
-//! the guard turns "garbage allocation + eventual segfault on access"
-//! into a clean abort at the offending call site.
+//! bytes — never a platform-dependent `malloc(0)`.
+//!
+//! A **negative** count is refused at whichever moment it becomes
+//! readable, and the two moments need two mechanisms. A count that is a
+//! compile-time constant is read while compiling, so no runtime test can
+//! be in front of it: `hir_checks::allocation_count` refuses it (E0762).
+//! A count that is only a value at run time underflows to a huge size on
+//! the unsigned-mul path inside LLVM, so the `count >= 0` guard below
+//! turns "garbage allocation + eventual segfault on access" into a clean
+//! abort at the offending call site.
 //!
 //! The guard is elided only when sema's
 //! `axle_sema::hir_analyses::alloc_routing::decide_malloc_array` proves
 //! the count is a non-negative literal (`>= 0`) and stamps
-//! [`MallocRuntimeCheck::None`]. A negative literal or a dynamic
-//! expression carries [`MallocRuntimeCheck::RequireNonNegative`], and
-//! codegen emits the guard.
+//! [`MallocRuntimeCheck::None`]. Every other count carries
+//! [`MallocRuntimeCheck::RequireNonNegative`] and gets the guard, a
+//! negative literal included — refused by sema already, but the stamp
+//! answers "is this literal non-negative", and reading it as "the
+//! constant case is handled elsewhere" would be deriving a second fact
+//! from the node (CONV-001).
 
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
@@ -245,8 +253,8 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     // Except on null. The walk-back is `old_user - ARRAY_HEADER_SIZE`, and
     // on a null pointer that is `0xffff_ffff_ffff_fff0` — handing *that* to
     // `realloc` is heap corruption, not a no-op. A null buffer is reachable
-    // here: the recogniser accepts a `field_reclaim`-synthesised free of a
-    // field, and such a field is zero-initialised, so the first growth of a
+    // here: the recogniser accepts the free sema synthesises for a field's
+    // displaced value, and such a field is zero-initialised, so the first growth of a
     // never-allocated buffer arrives with `old_user == null`.
     //
     // `realloc(NULL, n)` is defined by the C standard as `malloc(n)`, so the

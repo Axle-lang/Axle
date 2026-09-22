@@ -12,7 +12,7 @@
 #
 # So:
 #   * `originate(` — `drop_insertion/release.rs`, plus `own_params.rs`.
-#   * `claim(` — the same door, plus `handle_stmt.rs`.
+#   * `claim(` — the same door, plus `field_store.rs`.
 #
 # Two allowed sites, each with its reason, and a third must justify itself the
 # same way:
@@ -22,8 +22,8 @@
 #     earlier than any door could be called. It deliberately files no claim:
 #     the entry binding below it is a declaration, and that declaration goes
 #     through the door, `alias`ing onto this very backing.
-#   * `handle_stmt.rs`'s `promote_field_aliases` hands an abandoned
-#     container-field buffer to a local that still reads it. It cannot use the
+#   * `field_store.rs`'s `offer_to_readers` hands the value a field store
+#     displaces to a local that still reads it. It cannot use the
 #     door, because the door registers the cleanup in the *innermost* block and
 #     this release is owed at the reader's own — a different question, not a
 #     different answer.
@@ -46,13 +46,11 @@ source "${SCRIPT_DIR}/lib/scan.sh"
 
 ROOT="${1:-$(pwd)}"
 # Scoped to `drop_insertion`, which owns the ledger this door guards.
-# `field_reclaim` keeps a ledger of its own (its emission folding into this
-# walk is open work), so its claims answer to its own door and not to this one.
 TARGET_DIR="${ROOT}/crates/2-sema/axle_sema/src/hir_passes/drop_insertion"
 
 DOOR="drop_insertion/release.rs"  # the one door
 ORIGIN_ALSO="drop_insertion/own_params.rs"
-CLAIM_ALSO="drop_insertion/handle_stmt.rs"
+CLAIM_ALSO="drop_insertion/field_store.rs"
 
 if [[ ! -d "$TARGET_DIR" ]]; then
     echo "OK: nothing to scan."

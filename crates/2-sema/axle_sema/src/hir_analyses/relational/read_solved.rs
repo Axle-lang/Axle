@@ -70,7 +70,7 @@ pub(super) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         }
     }
 
-    // The bridge to `fault_lower` (§ get/set idiom): a `recv.get(i)` / `recv.set(i,
+    // The bridge to `fault_lower` (the get/set idiom): a `recv.get(i)` / `recv.set(i,
     // v)` call is present in the CFG as a `CallSiteRec` with its `HirNodeId` and
     // per-arg keys (recv = arg 0, its `ContainerSize` key `args[0].1`; the index
     // actual = arg 1, its term key `args[1].0`). Where the dataflow proves
@@ -80,7 +80,7 @@ pub(super) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
     // harmlessly recorded too; `fault_lower` only consumes the id for a resolved
     // bounded accessor.
     //
-    // The interface facts (§ entry preconditions): at the same call node, the
+    // The interface facts (the entry preconditions): at the same call node, the
     // whole set of difference relations the caller proves among the actuals,
     // renamed into the callee's canonical interface key space. The callee's
     // analysis meets these over all its call sites to get what *every* caller

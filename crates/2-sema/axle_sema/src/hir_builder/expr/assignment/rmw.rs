@@ -207,9 +207,9 @@ fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BitOp, BoundsCheckPolicy, CallEffect, FunctionId, HirArithBinary, HirBitBinary,
-        HirCallExpr, HirCallTarget, HirIndexExpr, HirLenSource, HirNodeId, IndexSignedness,
-        LocalId, ScalarSignedness,
+        AccessBytes, ArraySize, BitOp, BoundsCheckPolicy, CallEffect, FunctionId, HirArithBinary,
+        HirBitBinary, HirCallExpr, HirCallTarget, HirIndexExpr, HirLenSource, HirNodeId,
+        IndexSignedness, LocalId, ScalarSignedness,
     };
 
     use super::*;
@@ -247,6 +247,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -258,6 +259,7 @@ mod tests {
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::default(),
             len_source: HirLenSource::default(),
+            bytes: AccessBytes::default(),
         }
     }
 

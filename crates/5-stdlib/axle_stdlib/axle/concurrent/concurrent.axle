@@ -6,6 +6,8 @@
  * parameters through an explicit `constructor(...)`. Method calls
  * pass the handle as `self` to the matching
  * `__axle_stdlib_concurrent_<Class>_<m>` native binding.
+ * `Thread` and `ThreadPoolExecutor` are the exception: plain Axle classes,
+ * since without the Runnable callback ABI they hold nothing on the Rust side.
  */
 
 // ─── Threads ──────────────────────────────────────────────────
@@ -38,70 +40,82 @@ trait Runnable {
 
 /**
  * An OS-level thread of execution that runs a `Runnable`. Named at
- * construction; `start()` schedules it and `join()` blocks until it
- * terminates. Handle-backed by a runtime registry id.
+ * construction. Running one needs the Runnable callback ABI (an Axle
+ * closure reaching a Rust trampoline), which is not wired, so `start()`
+ * refuses and a `Thread` never runs. Every other method answers for a thread
+ * that has not started. Use the built-in `spawn fn()` for real OS threads.
  */
 class Thread {
-    handle : i64;
+    name : string;
+    id : i64;
+    daemon : bool;
 
     /**
-     * Threads are named at construction; the name flows into the
-     * OS-level thread once `start()` wires the Runnable callback
-     * ABI (deferred — see module-level comment in `native/`).
-     * @param name  identifier reported by `getName()` and on the OS thread.
+     * @param name  identifier reported by `getName()`.
      */
     constructor(name : string) {
-        self.handle = 0;
+        self.name = name;
+        self.id = __nextThreadId();
+        self.daemon = false;
     }
 
     /**
-     * The Runnable callback ABI (routing an Axle closure through a
-     * Rust trampoline) is not implemented — `start` raises
-     * `UnsupportedOperationException`. Use the built-in `spawn fn()`
-     * for real OS threads.
+     * Refuses, for want of the Runnable callback ABI.
+     * @throws UnsupportedOperationException always.
      */
-    pub extern "C" fn start(self) : void ! UnsupportedOperationException;
+    pub fn start(self) : void ! UnsupportedOperationException {
+        throw UnsupportedOperationException("Thread.start(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads");
+    }
 
     /**
-     * Block the calling thread until this thread finishes.
+     * Block the calling thread until this thread finishes. A thread that
+     * never started has nothing to finish, so this returns at once.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    pub extern "C" fn join(self) : void ! InterruptedException;
+    pub fn join(self) : void ! InterruptedException {
+    }
 
     /**
-     * Block until this thread finishes or the deadline elapses,
-     * whichever comes first.
+     * Block until this thread finishes or the deadline elapses, whichever
+     * comes first — at once, for a thread that never started.
      * @param millis  maximum time to wait, in milliseconds.
      * @throws InterruptedException if the waiting thread is interrupted.
      */
-    pub extern "C" fn joinWithTimeout(self, millis : i64) : void ! InterruptedException;
+    pub fn joinWithTimeout(self, millis : i64) : void ! InterruptedException {
+    }
 
     /** The thread's name, as given at construction. */
-    pub extern "C" fn getName(self) : string;
+    pub fn getName(self) : string {
+        return self.name;
+    }
 
     /** `true` while the thread has started and not yet terminated. */
-    pub extern "C" fn isAlive(self) : bool;
+    pub fn isAlive(self) : bool {
+        return false;
+    }
 
-    /** The thread's runtime-assigned numeric identifier. */
-    pub extern "C" fn getId(self) : i64;
+    /** The thread's process-unique numeric identifier. */
+    pub fn getId(self) : i64 {
+        return self.id;
+    }
 
-    /** `true` if the thread is a daemon (does not keep the process alive). */
-    pub extern "C" fn isDaemon(self) : bool;
+    /** `true` if the thread is marked a daemon (does not keep the process alive). */
+    pub fn isDaemon(self) : bool {
+        return self.daemon;
+    }
 
     /**
      * Mark the thread as a daemon or non-daemon. Daemon threads do
      * not keep the process alive once all non-daemon threads exit.
      * @param daemon  `true` to make it a daemon, `false` to keep it user-level.
      */
-    pub extern "C" fn setDaemon(self, daemon : bool) : void;
-
-    /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
-     * stamps exactly one call at the owning scope exit, so no source
-     * calls it and a second release cannot be written.
-     */
-    extern "C" fn __release(self) : void;
+    pub fn setDaemon(mut self, daemon : bool) : void {
+        self.daemon = daemon;
+    }
 }
+
+/** The id the next `Thread` receives: process-wide mutable state, so native. */
+extern "C" fn __nextThreadId() : i64;
 
 // ─── Locks & conditions ───────────────────────────────────────
 
@@ -306,54 +320,49 @@ trait Executor {
 
 /**
  * Pool of worker threads sized between `core` and `max`, draining a
- * shared task queue.
+ * shared task queue. Handing a worker a `Runnable` needs the callback ABI,
+ * which is not wired, so `execute()` refuses every task: the pool holds no
+ * worker and its queue is always drained. Use the `spawn fn()` built-in
+ * plus a channel-based work queue.
  */
 class ThreadPoolExecutor : Executor {
-    handle : i64;
-
     /**
      * @param core  number of always-on worker threads.
      * @param max   upper bound on worker threads under load.
      */
     constructor(core : i32, max : i32) {
-        self.handle = 0;
     }
 
     /**
-     * The Runnable callback ABI (routing an Axle closure through a
-     * Rust trampoline) is not implemented — `execute` raises
-     * `UnsupportedOperationException`. Use the built-in `spawn fn()`
-     * for real OS threads.
+     * Refuses, for want of the Runnable callback ABI.
      * @param task  the unit of work to run on a pool worker thread.
+     * @throws UnsupportedOperationException always.
      */
-    pub extern "C" fn execute(self, task : Runnable) : void ! UnsupportedOperationException;
+    pub fn execute(self, task : Runnable) : void ! UnsupportedOperationException {
+        throw UnsupportedOperationException("ThreadPoolExecutor.execute(): the Runnable callback ABI is not implemented — use the `spawn fn()` built-in for real OS threads");
+    }
 
     /** Stop accepting new tasks; already-queued work still runs to completion. */
-    pub extern "C" fn shutdown(self) : void;
+    pub fn shutdown(self) : void {
+    }
 
     /**
-     * Block until every queued task completes. See the bounded
-     * variant below for a deadline-limited wait.
+     * Block until every queued task completes — at once, since no task was
+     * ever accepted.
+     * @throws InterruptedException if the waiting thread is interrupted.
      */
-    pub extern "C" fn waitForTermination(self) : void ! InterruptedException;
+    pub fn waitForTermination(self) : void ! InterruptedException {
+    }
 
     /**
-     * Bounded wait. Returns `true` if the pool drained within
-     * the deadline, `false` if the timeout expired first (the
-     * pool may still finish later, just not synchronously).
+     * Bounded wait. Returns `true` if the pool drained within the deadline,
+     * which it always has.
      * @param millis  maximum time to wait for drain, in milliseconds.
+     * @throws InterruptedException if the waiting thread is interrupted.
      */
-    pub extern "C" fn waitForTerminationWithTimeout(
-        self,
-        millis : i64
-    ) : bool ! InterruptedException;
-
-    /**
-     * Hands the registry slot back. Compiler-owned: `drop_insertion`
-     * stamps exactly one call at the owning scope exit, so no source
-     * calls it and a second release cannot be written.
-     */
-    extern "C" fn __release(self) : void;
+    pub fn waitForTerminationWithTimeout(self, millis : i64) : bool ! InterruptedException {
+        return true;
+    }
 }
 
 // ─── Atomics ──────────────────────────────────────────────────

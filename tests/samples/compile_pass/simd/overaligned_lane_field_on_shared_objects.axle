@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 0
+// A `Shared` payload sits 16 bytes past a 16-aligned block, and a lane field
+// asks for 32.
+//
+// Whether an aligned move over that payload faults depends on the block the
+// shared cache happens to hand back, so the run alone is not the guard here:
+// `overaligned_storage_align_ir` reads the claim itself. The sum still has to
+// come out right, which a load at a wrong address would not.
+class Cell {
+    pub(file) v : f64x4;
+
+    constructor(x : f64) {
+        self.v = f64x4(x, x + 1.0, x + 2.0, x + 3.0);
+    }
+}
+
+fn main() : i32 {
+    let total : f64 = 0.0;
+    let prev : Shared<Cell> = new shared Cell(0.0);
+    let i : i32 = 1;
+    while (i <= 100) {
+        let c : Shared<Cell> = new shared Cell(i as f64);
+        let s : f64x4 = prev.v + c.v;
+        total = total + s[3];
+        prev = c;
+        i = i + 1;
+    }
+    // s[3] = 2i + 5; summed over 1..=100.
+    if (total != 10600.0) {
+        return 1;
+    }
+    return 0;
+}

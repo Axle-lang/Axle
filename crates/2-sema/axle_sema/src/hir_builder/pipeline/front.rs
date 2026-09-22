@@ -10,13 +10,13 @@
 use std::mem;
 
 use axle_ast::declaration::UseDecl;
-use axle_ast::{DeclarationKind, Program};
+use axle_ast::{Declaration, DeclarationKind, Program};
 use axle_common::abi::crate_symbol;
 use axle_hir::{naming, CrateId};
 
 use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
-use crate::hir_builder::ctx::IdTable;
+use crate::hir_builder::ctx::{IdTable, LowerCtx};
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
 use crate::hir_builder::{declaration_visitor, passes, synthesis};
 
@@ -29,20 +29,17 @@ impl SemaPipeline<'_> {
     /// build runs the loop once with everything in `local` — byte-for-byte
     /// the legacy path.
     pub(super) fn lower_all_crates(&mut self) {
-        // Stdlib synthesis is shared across crates: route it into `base`.
-        self.set_base(true);
-        synthesis::synthesize_prelude(&mut self.ctx);
-        self.set_base(false);
+        self.synthesising_stdlib(synthesis::synthesize_prelude);
 
         let crates = mem::take(&mut self.crates);
         for cf in &crates {
             self.ctx.enter_crate(cf.id, &cf.deps);
-            // `use` / `extends`-base synthesis pulls in stdlib symbols →
-            // shared `base`; the crate's own names come next in `local`.
-            self.set_base(true);
-            synthesis::synthesize_imports(&mut self.ctx, cf.ast);
-            synthesis::synthesize_user_class_bases(&mut self.ctx, cf.ast);
-            self.set_base(false);
+            // `use` / `extends`-base synthesis pulls in stdlib symbols; the
+            // crate's own names come next, in `local`.
+            self.synthesising_stdlib(|ctx| {
+                synthesis::synthesize_imports(ctx, cf.ast);
+                synthesis::synthesize_user_class_bases(ctx, cf.ast);
+            });
 
             self.register_names(cf.ast);
             if self.multi {
@@ -54,13 +51,22 @@ impl SemaPipeline<'_> {
                 self.ctx.naming.ids.clear_crate_view();
             }
         }
+
+        // After every crate, because it reads what they declared; before the
+        // freeze, because it mints ids.
+        self.synthesising_stdlib(synthesis::close_exception_hierarchy);
     }
 
-    /// Toggle the IdTable's base/local routing — a no-op on the
-    /// single-crate path (everything stays in `local`).
-    fn set_base(&mut self, base: bool) {
+    /// Run a stdlib-synthesis step with its names routed to the shared `base`
+    /// view, so one `IOException` serves every crate. A no-op wrapper on the
+    /// single-crate path.
+    fn synthesising_stdlib(&mut self, step: impl FnOnce(&mut LowerCtx)) {
         if self.multi {
-            self.ctx.naming.ids.set_registering_base(base);
+            self.ctx.naming.ids.set_registering_base(true);
+        }
+        step(&mut self.ctx);
+        if self.multi {
+            self.ctx.naming.ids.set_registering_base(false);
         }
     }
 
@@ -112,6 +118,7 @@ impl SemaPipeline<'_> {
                 }
                 DeclarationKind::Struct(_)
                 | DeclarationKind::Class(_)
+                | DeclarationKind::Exception(_)
                 | DeclarationKind::Trait(_)
                 | DeclarationKind::Enum(_)
                 | DeclarationKind::TypeAlias(_) => {
@@ -125,7 +132,7 @@ impl SemaPipeline<'_> {
                                 // `Flags::RESIZABLE`. So it rides with the
                                 // class, or a published constant is one only
                                 // inside the crate that declares it.
-                                let statics = self.public_class_statics(&decl.kind);
+                                let statics = self.public_class_statics(decl);
                                 if !statics.is_empty() {
                                     exports.statics.insert(name.to_string(), statics);
                                 }
@@ -197,20 +204,21 @@ impl SemaPipeline<'_> {
             }
         }
     }
-    /// The `pub static` fields a class declaration publishes, each with the
-    /// global slot `class_statics::register` gave it.
+    /// The `pub static` fields a class-carrying declaration publishes — a
+    /// `class` and an `exception` alike, since both spell a class body and
+    /// both reach `class_statics::register` — each with the global slot that
+    /// registry gave it.
     ///
     /// A field the id table never saw is skipped rather than exported with no
     /// slot: its own declaration already failed, and publishing the name would
     /// turn one error into two.
-    fn public_class_statics(&self, kind: &DeclarationKind) -> Vec<ExportedStatic> {
-        let DeclarationKind::Class(class) = kind else {
+    fn public_class_statics(&self, decl: &Declaration) -> Vec<ExportedStatic> {
+        let Some(body) = decl.class_body() else {
             return Vec::new();
         };
-        class
-            .public_static_fields()
+        body.public_static_fields()
             .filter_map(|f| {
-                let key = naming::static_field_of(&class.name, &f.name);
+                let key = naming::static_field_of(body.name, &f.name);
                 let (id, ty) = self.ctx.naming.ids.lookup_global(&key)?;
                 Some(ExportedStatic {
                     field: f.name.clone(),

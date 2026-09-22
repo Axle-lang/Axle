@@ -116,12 +116,18 @@ impl HirType {
     /// wrong answer with no diagnostic. A new variant still has to be
     /// classified, because `int_kind` is the exhaustive match.
     ///
-    /// Everything that is not a machine integer answers
+    /// A `Vec` answers for its lane: `u32x16` is unsigned exactly as `u32` is,
+    /// and the lane is what picks `lshr` over `ashr` on a vector `>>`. The
+    /// inert default here would stamp a signed shift on every unsigned vector.
+    ///
+    /// Everything else that is not a machine integer answers
     /// [`ScalarSignedness::Signed`] as an inert default: `Bool` (`i1`) and
     /// `Char` (a non-negative codepoint) reconcile through the signed path,
-    /// and for floats / non-scalars the witness is meaningless (mirroring the
-    /// `Vec` float-lane convention).
+    /// and for floats / non-scalars the witness is meaningless.
     pub fn scalar_signedness(&self) -> ScalarSignedness {
+        if let HirType::Vec { elem, .. } = self {
+            return elem.scalar_signedness();
+        }
         match self.int_kind() {
             Some(kind) if !kind.is_signed() => ScalarSignedness::Unsigned,
             Some(_) | None => ScalarSignedness::Signed,
@@ -448,6 +454,18 @@ impl HirType {
             | HirType::User(_)
             | HirType::TypeParam(_) => false,
         }
+    }
+
+    /// A `ptr<T>` — the one pointer whose pointee type is a *reading* of the
+    /// bytes rather than a claim about them.
+    ///
+    /// Every other pointer-shaped type names what it points at and cannot be
+    /// re-pointed at another pointee without going through this one. That
+    /// makes this the type an access may not promise anything about: the
+    /// alias metadata reads it (`axle_codegen`'s `!tbaa`), and a promise
+    /// stamped on a reinterpreting access is a store the optimiser may drop.
+    pub fn is_raw_pointer(&self) -> bool {
+        matches!(self, HirType::Ptr(_))
     }
 
     /// `true` for any of the memory-aware pointer variants.
@@ -1009,6 +1027,29 @@ mod tests {
             assert_eq!(ty.scalar_signedness(), ScalarSignedness::Signed);
             assert!(!ty.is_integer());
         }
+    }
+
+    /// A vector's signedness is its lane's. The stamp a vector `>>` reads comes
+    /// from here, so an unsigned lane answering the inert `Signed` default
+    /// would lower `u32x8 >> n` to `ashr`.
+    #[test]
+    fn test_scalar_signedness_vector_answers_for_its_lane() {
+        let lanes = |elem: HirType| HirType::Vec {
+            elem: Box::new(elem),
+            lanes: 8,
+        };
+        assert_eq!(
+            lanes(HirType::U32).scalar_signedness(),
+            ScalarSignedness::Unsigned
+        );
+        assert_eq!(
+            lanes(HirType::I32).scalar_signedness(),
+            ScalarSignedness::Signed
+        );
+        assert_eq!(
+            lanes(HirType::F32).scalar_signedness(),
+            ScalarSignedness::Signed
+        );
     }
 
     #[test]

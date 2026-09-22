@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0501
+// The value handed to the constructor is read out of a field rather than held
+// in a binding, and the transfer is the same one: `w`'s teardown frees the
+// buffer, so `h.buf` dangles afterwards — and `h`'s own teardown frees it a
+// second time. Nothing in the program says so.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    h.buf[0] = 7;
+    {
+        let w : Wrapper = new Wrapper(h.buf);
+        if (w.w[0] != 7) {
+            return 1;
+        }
+    }
+    return h.buf[0] as i32;
+}

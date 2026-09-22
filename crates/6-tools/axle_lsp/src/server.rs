@@ -104,6 +104,11 @@ impl LanguageServer for AxleLanguageServer {
                 )
                 .await;
         }
+        if let Some(warning) = stdlib::stale_stdlib_warning() {
+            self.client
+                .show_message(MessageType::WARNING, warning)
+                .await;
+        }
         // Watch `.axle` files so an edit to a sibling module outside the
         // editor refreshes cross-file analysis (handled in
         // `did_change_watched_files`). Dynamic registration — the static

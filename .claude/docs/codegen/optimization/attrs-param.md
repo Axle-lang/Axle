@@ -182,3 +182,4 @@ Without these attributes, LLVM assumes the worst (possible alias, null pointer, 
 - [`overview.md`](overview.md) — full catalog
 - [`../../memory/ownership/keywords.md`](../../memory/ownership/keywords.md) — own/shared/mut/borrow
 - [`metadata.md`](metadata.md) — `!nonnull` MD on loads (complement to `nonnull` attrs on params)
+- [`../../sema/analyses/lowering-stamps/abi.md`](../../sema/analyses/lowering-stamps/abi.md) — the `nonnull` / `readonly` / `writeonly` / `nocapture` classifications sema decides and this page transcribes

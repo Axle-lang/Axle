@@ -18,9 +18,14 @@
 //!   at the call site rather than wrapping — unless the caller's
 //!   [`CountBound`] says the total is already known to fit.
 //!
-//! Entry invariant: the count reaching here is non-negative — the `count >= 0`
-//! guard ([`super::malloc_array`]) runs ahead of it — so reading it
-//! zero-extended is its true value.
+//! Entry invariant: the count reaching here is non-negative, and two
+//! mechanisms hold it at the two moments the count becomes readable. A
+//! constant count is refused by sema before codegen runs
+//! (`hir_checks::allocation_count`: a negative one, and one whose total
+//! overflows `u64`, which is the same hazard one step further out); a count
+//! that is only a value at run time keeps the `count >= 0` guard
+//! ([`super::malloc_array`]) ahead of the arithmetic. Reading it
+//! zero-extended is therefore its true value either way.
 
 use axle_common::{abi, IntBits};
 use axle_hir::HirType;
@@ -35,6 +40,16 @@ use crate::labels;
 /// Sign-extend a `malloc<T>(count)` count to the i64 width used for the
 /// byte-size arithmetic and the `i64` header slots; a no-op when it is
 /// already i64.
+///
+/// **Signed, where [`super::index::gep`] widens an index from a sema stamp.**
+/// The two are not one question wearing two hats. An index carries
+/// [`axle_hir::IndexSignedness`], because a `zext` there is a claim about the
+/// value that also feeds an `inbounds` GEP. A count carries no such stamp and
+/// needs none: everything downstream reads the widened value as **unsigned**
+/// (`Int::zero_extended`, `@llvm.umul.with.overflow.i64`), and sign-extension
+/// is what keeps a negative count negative-shaped there — an enormous unsigned
+/// operand the overflow intrinsic traps on. Zero-extending would turn `-1` into
+/// a plausible count of `4294967295` and size a buffer for it.
 pub(super) fn widen_count_to_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     count: Int<'ctx>,
@@ -77,17 +92,20 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     } = size;
     let i64_ty = cg.types().int(IntBits::B64);
     let elem_size = elem_size_bytes(cg, elem);
-    // A *constant* count reaching here is sema-proven non-negative
-    // (a negative literal carries the runtime guard, which aborts
-    // ahead of this), so reading it zero-extended is the correct
-    // unsigned byte count — a zero count folds to the header size, a
-    // valid empty buffer; `checked_mul`/`checked_add` abort on the
-    // (unreachable) overflow rather than wrap.
+    // A constant count is read *zero-extended* because the widened value is an
+    // unsigned byte count everywhere downstream. That reading is only the
+    // count's own value while the count is non-negative, which
+    // `hir_checks::allocation_count` establishes for the constant case — it
+    // refuses a negative one, and the total leaving `u64`, before codegen
+    // runs. The runtime guard covers the other case: a count that is only a
+    // value at run time, where nothing folds and the abort precedes this.
     if let (Some(count_const), Some(sz)) = (count.zero_extended(), elem_size) {
         let bytes = count_const
             .checked_mul(sz)
             .and_then(|data| data.checked_add(header))
-            .ok_or_else(|| internal_err(msg::MALLOC_ARRAY_SIZE_OVERFLOW))?;
+            .ok_or_else(|| {
+                internal_err(msg::malloc_array_size_overflow(count_const, sz, header))
+            })?;
         return Ok(cg.ir().const_exact(i64_ty, i128::from(bytes))?);
     }
     let size_v = match elem_size {

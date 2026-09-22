@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 7
+// A `T[]` slot holds a heap buffer whose `[ capacity | length ]` header its
+// bounds check and `.length` read, so a value of any static extent may
+// initialise one: the extent is carried in the header rather than by the
+// slot's own storage, and no store has to reconcile the two. The element is
+// what must agree, not the count — the count is exactly what the header
+// exists to record.
+fn main() : i32 {
+    let a : i32[] = i32[8](7);
+    if (a.length != 8) { return 1; }
+    return a[7];
+}

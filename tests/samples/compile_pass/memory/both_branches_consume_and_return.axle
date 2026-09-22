@@ -1,0 +1,94 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// Both arms of the `if` consume `xs`, and both leave the function. There is
+// no path that reads a consumed binding, so there is nothing to diagnose.
+//
+// The join folded the terminating arm in anyway: the state after the `if` met
+// "consumed in the then-arm" with "live on the fall-through", which is
+// `MaybeConsumed`, and the second `take` read it there — E0505 on a program
+// whose only two paths each consume exactly once.
+//
+// A branch that leaves the function is not a path to the statement after the
+// `if`. Dropping it from the meet can only remove a diagnostic, which is why
+// the shape below is the whole test: it compiles, or the join is wrong again.
+//
+// Both directions are here. Where the *then* arm leaves, the answer is the
+// else arm's state; where the *else* arm leaves, it is the then arm's — and
+// the else arm is asked the same question whether it is a block or an `else
+// if`, so both spellings are below. A fix that reads only one of them leaves
+// the other refused.
+
+fn take(own xs : i8[]) : i64 {
+    let n : i64 = xs.length;
+    free(xs);
+    return n;
+}
+
+/** Both arms consume and return — the shape the join mis-read. */
+fn pick(own xs : i8[], c : bool) : i64 {
+    if (c) {
+        return take(xs);
+    }
+    return take(xs);
+}
+
+/** The same with an explicit `else`, so the second arm is a block. */
+fn pickElse(own xs : i8[], c : bool) : i64 {
+    if (c) {
+        return take(xs);
+    } else {
+        return take(xs);
+    }
+}
+
+/** One arm leaves, the other falls through to a consume of its own. */
+fn pickFallThrough(own xs : i8[], c : bool) : i64 {
+    if (c) {
+        return take(xs);
+    }
+    let n : i64 = take(xs);
+    return n + 1;
+}
+
+/** Only the `else` arm leaves; the fall-through consumes for itself. */
+fn consumeOnFallThrough(own xs : i8[], c : bool) : i64 {
+    if (c) {
+        let m : i64 = xs.length;
+    } else {
+        return take(xs) + 1;
+    }
+    return take(xs);
+}
+
+/** The same with the leaving arm written as an `else if` chain.
+ *
+ * The chain must be complete — every one of its leaves returns — or the
+ * recursive walk answers "does not leave" for its own fall-through and the
+ * outer join never has to decide.
+ */
+fn consumeOnFallThroughElseIf(own xs : i8[], c : bool, d : bool) : i64 {
+    if (c) {
+        let m : i64 = xs.length;
+    } else if (d) {
+        return take(xs) + 1;
+    } else {
+        return take(xs) + 2;
+    }
+    return take(xs);
+}
+
+fn main() : i32 {
+    if (pick(malloc<i8>(4), true) != 4) { return 1; }
+    if (pick(malloc<i8>(6), false) != 6) { return 2; }
+    if (pickElse(malloc<i8>(8), true) != 8) { return 3; }
+    if (pickElse(malloc<i8>(2), false) != 2) { return 4; }
+    if (pickFallThrough(malloc<i8>(4), true) != 4) { return 5; }
+    if (pickFallThrough(malloc<i8>(4), false) != 5) { return 6; }
+    if (consumeOnFallThrough(malloc<i8>(4), true) != 4) { return 7; }
+    if (consumeOnFallThrough(malloc<i8>(6), false) != 7) { return 8; }
+    if (consumeOnFallThroughElseIf(malloc<i8>(8), true, true) != 8) { return 9; }
+    if (consumeOnFallThroughElseIf(malloc<i8>(2), false, true) != 3) { return 10; }
+    if (consumeOnFallThroughElseIf(malloc<i8>(2), false, false) != 4) { return 11; }
+    return 0;
+}

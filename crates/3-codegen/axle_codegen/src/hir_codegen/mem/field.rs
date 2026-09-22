@@ -11,7 +11,7 @@
 //! `index::receiver::place_base_ptr` so the store lands in the
 //! owning storage, not a copy.
 
-use axle_hir::{HirExpr, HirType, LoadAbiAttrs, TypeId};
+use axle_hir::{HirFieldExpr, HirType, LoadAbiAttrs};
 
 use axle_codegen_kernel::ir::Value;
 use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
@@ -19,7 +19,8 @@ use axle_codegen_kernel::regions::{NullGuard, NullGuardLabels};
 use super::cached_struct_field_gep;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md, tbaa};
+use crate::hir_codegen::optimization::tbaa::{self, AliasTag};
+use crate::hir_codegen::optimization::{dereferenceable_md, nonnull_md};
 use crate::hir_codegen::{nullable, read, ProgramCodegen};
 use crate::labels;
 
@@ -53,13 +54,20 @@ fn attach_dereferenceable<'ctx, 'hir>(
 /// of inspecting `result_ty` shape.
 pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    index: u32,
-    origin: TypeId,
+    access: &HirFieldExpr,
     result_ty: &HirType,
-    load_attrs: LoadAbiAttrs,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let &HirFieldExpr {
+        ref receiver,
+        index,
+        origin,
+        load_attrs,
+        bytes,
+    } = access;
     let st = cg.resolve_struct_type(origin)?;
+    // `(*p).f` addresses the bytes `p` names, so the access promises nothing
+    // about their type or their alignment.
+    let tag = AliasTag::of(bytes);
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = cg.as_ptr_or_spill(recv_val, labels::LL_RECV_TMP)?;
     // Build the path-aware TBAA plan from the *logical* index before it
@@ -100,14 +108,22 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // The width is the field's, read off the struct layout by the address —
     // not `map(result_ty)` beside it. The two answered the same thing and
     // nothing held them to it.
-    let loaded = cg.typed_load(addr, result_ty, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
-    attach_dereferenceable(cg, loaded, load_attrs)?;
-    // Refine the flat per-primitive `!tbaa` `typed_load` stamped into the
-    // path-aware field tag (distinct fields prove non-aliasing) when the
-    // parent struct is fully describable; otherwise the flat tag stands.
-    if let Some(plan) = field_tbaa {
-        cg.mcg.tbaa.attach_field_load(loaded, &plan)?;
+    let loaded = cg.load_with(addr, result_ty, labels::LL_FIELD_LOAD, tag)?;
+    // Everything below is a claim about the bytes this load read: that the
+    // pointer in them is non-null and dereferenceable, and — refining the flat
+    // per-primitive tag `load_with` stamps — which field of which struct they
+    // are, so LLVM can prove a write to `obj.x` misses a read of `obj.y`. They
+    // rest on one premise, that the address holds what its type says, so an
+    // access reached through a raw pointer makes none of them.
+    if tag.states_the_bytes() {
+        nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
+        attach_dereferenceable(cg, loaded, load_attrs)?;
+        // The refinement only lands where the parent struct is fully
+        // describable as single-slot scalar fields; otherwise the flat tag
+        // stands.
+        if let Some(plan) = field_tbaa {
+            cg.mcg.tbaa.attach_field_load(loaded, &plan)?;
+        }
     }
     cg.seed_field_load(addr.ptr(), loaded);
     Ok(loaded)
@@ -134,12 +150,16 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
 /// place that wrap is written and a no-op for the pointer shape.
 pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    receiver: &HirExpr,
-    index: u32,
-    origin: TypeId,
+    access: &HirFieldExpr,
     result_ty: &HirType,
-    load_attrs: LoadAbiAttrs,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let &HirFieldExpr {
+        ref receiver,
+        index,
+        origin,
+        load_attrs,
+        bytes,
+    } = access;
     // What the load reads is the field's **declared** type, asked of the
     // declaration rather than guessed by peeling `result_ty`. The two are not
     // the same question and the peel cannot tell them apart: `x?.f` is
@@ -154,6 +174,7 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(origin, index)))?;
 
     let st = cg.resolve_struct_type(origin)?;
+    let tag = AliasTag::of(bytes);
     let recv_val = cg.lower_expr(receiver)?;
     let recv_ptr = recv_val
         .as_pointer()
@@ -194,9 +215,13 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
-    let loaded = cg.typed_load(addr, inner_hir, labels::LL_FIELD_LOAD)?;
-    nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
-    attach_dereferenceable(cg, loaded, load_attrs)?;
+    let loaded = cg.load_with(addr, inner_hir, labels::LL_FIELD_LOAD, tag)?;
+    // See the sibling read: the two claims rest on the address holding what
+    // its type says, which a raw pointer does not promise.
+    if tag.states_the_bytes() {
+        nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
+        attach_dereferenceable(cg, loaded, load_attrs)?;
+    }
     let present = nullable::coerce_nullable_boundary(cg, result_ty, loaded)?;
     cg.typed_store(slot, present, result_ty)?;
     guard.close(&cg.ir())?;

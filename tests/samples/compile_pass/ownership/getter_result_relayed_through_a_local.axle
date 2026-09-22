@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A getter's result relayed through a local and returned must not point at
+// storage this function frees on the way out.
+//
+// `return h.field();` was already safe — the exit's "what may alias the
+// result" set reads the returned expression and sees `h`. Written through a
+// local it did not: the set found `d` and had no way to reach `h`, whose
+// destructor then freed the buffer before the `ret`. The caller read and wrote
+// a block the allocator had handed to the next `malloc`, with no `unsafe`
+// anywhere — around a third of the iterations below saw the wrong bytes.
+//
+// The loop is what makes it visible: the reuse needs a free to have happened.
+// `argc()` keeps the count opaque so nothing folds the loop away.
+//
+// exit codes: 1 the relayed result was recycled · 2 the same through a chain
+// of two locals
+class Holder {
+    buf : i8[];
+    constructor() {
+        self.buf = malloc<i8>(64);
+        for (i of 0..64) { self.buf[i] = 7; }
+    }
+    pub fn field(self) : i8[] {
+        return self.buf;
+    }
+}
+
+fn viaLocal() : i8[] {
+    let h : Holder = new Holder();
+    let d : i8[] = h.field();
+    return d;
+}
+
+fn viaChain() : i8[] {
+    let h : Holder = new Holder();
+    let d : i8[] = h.field();
+    let e : i8[] = d;
+    return e;
+}
+
+/// Did `borrowed` survive a fresh 64-byte allocation beside it?
+fn survives(borrowed : i8[]) : bool {
+    let fresh : i8[] = malloc<i8>(64);
+    for (i of 0..64) { fresh[i] = 1; }
+    let intact : bool = borrowed[0] == 7 && borrowed[63] == 7;
+    free(fresh);
+    return intact;
+}
+
+fn main() : i32 {
+    let rounds : i32 = 200 * (argc() as i32);
+    for (r of 0..rounds) {
+        if (!survives(viaLocal())) { return 1; }
+        if (!survives(viaChain())) { return 2; }
+    }
+    return 0;
+}

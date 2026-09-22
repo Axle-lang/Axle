@@ -55,12 +55,17 @@
 //! ## Async frames
 //!
 //! In an `async fn` the flagged locals become coroutine-frame fields, and
-//! `hir_passes::async_lowering::frame` turns them into the frame's
-//! `owned_string_fields` teardown descriptor — the runtime's
-//! `teardown_coro_frame` frees exactly those offsets on both the completion
-//! and the exception path. That descriptor is the *only* owned-frame-field
-//! teardown channel that exists, and it covers strings alone; a flag missed
-//! here is one leaked buffer per coroutine, not per scope.
+//! `hir_passes::async_lowering::frame` records each on the frame's teardown
+//! descriptor (`HirFunction::async_frame_drops`) — the runtime's
+//! `teardown_coro_frame` releases exactly those slots on the completion, the
+//! exception and the cancel path. A flag missed here is one leaked buffer per
+//! coroutine, not per scope.
+//!
+//! The descriptor covers more than strings now, but a flagged string is the one
+//! entry `async_lowering::release_nulling` cannot find for itself: that walker's
+//! evidence is a release statement in the body, and nothing in the body frees
+//! an owned FFI string — the frame is its sole releaser, which is exactly why
+//! this flag has to carry it.
 
 mod array_elems;
 mod disqualify;
@@ -186,10 +191,10 @@ mod tests {
     use axle_common::OwnershipKind;
     use axle_diagnostics::Span;
     use axle_hir::{
-        AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr, HirCallTarget,
-        HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal, HirNodeId,
-        HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef, HirVariableDecl, LocalId,
-        MethodId, ParamId, StringId, TypeId,
+        AccessBytes, AwaitRuntime, FunctionId, HirAssignExpr, HirAwait, HirBlock, HirCallExpr,
+        HirCallTarget, HirConditional, HirExpr, HirExprKind, HirFunction, HirLValue, HirLocal,
+        HirNodeId, HirNullCoalesce, HirParameter, HirStmt, HirStmtKind, HirTypeDef,
+        HirVariableDecl, LocalId, MethodId, ParamId, StringId, TypeId,
     };
 
     use super::*;
@@ -539,6 +544,7 @@ mod tests {
                     )),
                     index: 0,
                     origin: class,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(HirExpr::new(
                     HirNodeId::new(3),
@@ -880,6 +886,7 @@ mod tests {
                         receiver: Box::new(recv),
                         index: 0,
                         origin: TypeId::new(0),
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),

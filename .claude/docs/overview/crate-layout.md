@@ -1,6 +1,6 @@
 # Crate layout
 
-22 workspace crates organised in 5 layers (L0–L4). Two further crates,
+26 workspace crates organised in 5 layers (L0–L4). Two further crates,
 `axle_fuzz` and `axle_fuzz_kernel`, are kept outside the workspace
 (`exclude` in the root `Cargo.toml`) because they are nightly-only
 `cargo-fuzz` targets — see `crates/axle_fuzz/README.md`.
@@ -17,12 +17,14 @@
 | `axle_parser` | L2 | Recursive descent + Pratt → AST | `crates/1-frontend/axle_parser/README.md` |
 | `axle_hir_facts` | L2 | The derivations several `axle_sema` pass families read and none owns: the call graph and its resolution, the one HIR→CFG descent and the unwind-site list, the place classifiers, the ownership tables, the integer window/transfer pair. Sits **below** every pass family; `check_layers.sh` pins the five edges that would invert that | `crates/2-sema/axle_hir_facts/README.md` |
 | `axle_sema` | L2 | AST → HIR + ownership/exception/type/escape walkers | `crates/2-sema/axle_sema/README.md` |
-| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_diagnostics` / `axle_ast` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
-| `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`. Called by `axle_cli` (`axle fmt`) and `axle_lsp` (`textDocument/formatting`); never reaches sema or codegen | — (see [`../fmt/README.md`](../fmt/README.md)) |
+| `axle_project` | L3 | Package model shared by CLI + LSP: `axle.toml` manifest, import graph, dependencies-first source merge (the CLI's single translation unit), per-file `ProjectModel` (LSP), `layout::` canonical package-layout spellings. Depends only on `axle_common` / `axle_diagnostics` / `axle_ast` / `axle_hir` / `axle_lexer` / `axle_parser` | `crates/6-tools/axle_project/README.md` |
+| `axle_fmt` | L3 | Source formatter (driver-shared tool): tokenize + parse, AST → Wadler/Prettier-style `Doc`, render under `FmtConfig`. Called by `axle_cli` (`axle fmt`) and `axle_lsp` (`textDocument/formatting`); never reaches sema or codegen | `crates/6-tools/axle_fmt/README.md` |
 | `axle_codegen` | L3 | HIR → LLVM IR through the kernel's doors (it names no LLVM type, and `inkwell` is absent from its manifest) + binary via lld | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_runtime` | L3 | libaxle_runtime.a: arena, refcount, mutex, exception, FFI | `crates/4-runtime/axle_runtime/README.md` |
+| `axle_reactor` | L3 | libaxle_reactor.a: the IO readiness queue, reached from the runtime by C symbol so `polling` — and through it `std` — stays out of the runtime's graph. A separate archive for the same reason as the four-stem rule: an archive is taken all or nothing, and a program that parks on no IO links none of it | `crates/4-runtime/axle_reactor/README.md` |
 | `axle_stdlib` | L3 | Stdlib .axle + embedded bitcode + native FFI | `crates/5-stdlib/axle_stdlib/README.md` |
 | `axle_stdlib_macros` | L3 | `#[axle_native]` proc-macro | `crates/5-stdlib/axle_stdlib_macros/README.md` |
+| `axle_tls` | L3 | libaxle_tls.a: `rustls` behind a C surface, so a program naming no TLS symbol links none of the stack | `crates/5-stdlib/axle_tls/README.md` |
 | `axle_cli` | L4 | `axle` executable (clap), pipeline orchestration | `crates/6-tools/axle_cli/README.md` |
 | `axle_lsp` | L4 | Language Server Protocol (tower-lsp). See [`../lsp/`](../lsp/) | `crates/6-tools/axle_lsp/README.md` |
 | `axle_bench` | L4 | Benchmarking + profiling (perf, flamegraphs, blondie/inferno) | `crates/6-tools/axle_bench/README.md` |
@@ -30,6 +32,7 @@
 | `axle_doccheck` | L4 | `axle_doccheck` binary + library — the documentation watchdog. Reads the two markdown trees and the compiler's *closed* namespaces (error catalogue, watchdog directory, HIR enums, crate manifests) as plain text, so it runs whether or not the compiler builds. Depends on no compiler crate, deliberately: a doc gate that needs a green build is unavailable exactly when it is needed | `crates/7-dev/axle_doccheck/README.md` |
 | `axle_stdlib_drift` | L4 | Answers whether the `stdlib.bc` / `stdlib_meta.bin` a driver embedded still describe the tree on disk. Separate from `axle_stdlib` for a link reason, not an organisational one: that crate also produces the staticlib linked into every compiled program, and re-hashing the tree names `std::fs` / `std::path` — one such name in that object costs every binary `std`'s panic hook and backtrace reader, since an archive is taken all or nothing | `crates/6-tools/axle_stdlib_drift/README.md` |
 | `axle_mcp` | L4 | `axle-mcp` MCP server fronting the compiler-as-a-library: verdict-first, token-thin tools (build / diagnostics / `.ll` / HIR queries) returning small bounded JSON envelopes instead of shelling out to `axle` and re-reading multi-thousand-line dumps | `crates/7-dev/axle_mcp/README.md` |
+| `axle_internal_lint` | L4 | The invariants of `CONVENTIONS.md` asked of a **syntax tree** rather than of text — the half of enforcement a grep cannot hold, since a text scanner is written against one spelling of a shape and rustfmt is free to produce another. Reads this repository's own `.rs` and `.axle`; lints no Axle program | `crates/7-dev/axle_internal_lint/README.md` |
 
 > The single sema entry point is `axle_sema::analyze_with_opts(&Program, AnalyzeOptions) -> Result<HirProgram, Vec<SemanticError>>`.
 > It builds a `LowerCtx` and hands it to `hir_builder::pipeline::SemaPipeline`, the named-stage orchestrator that drives:
@@ -46,10 +49,12 @@
           every dependency edge points downward only — R-01, check_layers.sh
 
   L4  handlers          axle_cli · axle_lsp · axle_bench · axle_doc ·
-                         axle_doccheck · axle_stdlib_drift · axle_mcp
+                         axle_doccheck · axle_stdlib_drift · axle_mcp ·
+                         axle_internal_lint
                                        │
   L3  infrastructure    axle_project · axle_fmt · axle_codegen ·
-                         axle_runtime · axle_stdlib · axle_stdlib_macros
+                         axle_runtime · axle_reactor · axle_stdlib ·
+                         axle_stdlib_macros · axle_tls
                                        │
   L2  analysis           axle_lexer · axle_parser · axle_hir_facts · axle_sema
                                        │
@@ -86,7 +91,7 @@ All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed
 `axle_cli` orchestrates, doesn't shell-exec `llc` / `lld` directly. Nor does
 `axle_codegen`: LLD is **linked into the compiler** and called through
 `axle_codegen_kernel::machine::lld_link`, so a Windows image needs no `lld-link.exe` on the
-user's `PATH`. Held by `tools/watchdogs/check_lld_invocation_is_confined.sh`.
+user's `PATH`. Held by `axle_internal_lint`'s `lld-reached-outside-door` rule.
 The Unix path still spawns `cc`, which is not the linker but what supplies
 `crt1.o`, the dynamic loader and the sysroot paths.
 
@@ -136,7 +141,7 @@ No multi-line `format!(` at diagnostic sites. `grep` must return zero results.
 
 | Tool | Version |
 |---|---|
-| Rust | stable (≥ 1.75) |
+| Rust | `1.94.1` — pinned in `rust-toolchain.toml`, whose channel is the one that ships LLVM 21.1.8 |
 | LLVM | 21 (`llvm21-1` via `inkwell`) |
 | `lld` | 21 |
 

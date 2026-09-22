@@ -125,7 +125,6 @@ fn test_create_class_with_members() {
         members: vec![ClassMember::Field(field)],
         generic_params: vec![],
         when_blocks: vec![],
-        is_exception: false,
         extern_abi: None,
         annotations: Vec::new(),
     };

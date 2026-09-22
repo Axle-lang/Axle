@@ -117,6 +117,32 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     for a mismatch the author never wrote, while `let b : u8 = 65;` two lines
     up was fine.
 
+    A **call argument** reaches that door through `calls::arg_slots`, which
+    resolves the callee's parameter types before lowering the arguments and
+    hands each shape that has no type of its own the type of its slot: an
+    untyped lambda parameter, and an array literal in either spelling.
+    `f([0, 7, 64])` into an `i64[]` is three `i64`s in a headered heap array,
+    where the literal's own reading is three `i32`s in a headerless inline one
+    — neither the width the parameter stores nor the header its bounds check
+    reads, and the call was refused for a mismatch the author never wrote.
+    Every other argument keeps the type it has and meets the parameter at
+    `signature::coerce_call_args`, which widens and boxes it: retyping a
+    literal argument that already flows would hand the later passes a
+    different HIR for the same value.
+
+    An array literal's **elements** take the same door, one level down.
+    `collections::array_init_with_target` lowers each element into the
+    declared element type rather than converting it and checking after, so the
+    array's element type is the declared one and an untyped member takes the
+    slot's width. A `dyn Trait[]` is the exception it looks like and is not:
+    its elements are *coerced* into the trait slot (boxing a value type),
+    which is the same question answered by the mechanism that fits it. With no
+    declared type the first element is still the answer and the rest must be
+    assignable to it. Before the elements went through, `let a : i64[] =
+    [0, 1, 2]` inferred `i32` from `0`, and the per-slot store wrote four
+    bytes into eight — an internal codegen error, while `[0 as i64, 1 as i64,
+    2 as i64]` compiled.
+
     What this settles, and what it does not, is worth stating because the
     boundary between them is where a hole hides. `lower_into_slot` settles a
     value that has **no type of its own** — the target gives it one, and the
@@ -166,7 +192,7 @@ Three properties hold the tables to their word:
 - No need to re-typecheck. All types are correct.
 - No need to re-resolve ids. All `TypeId`/`FunctionId` are valid.
 - Expr/stmt dispatchers have **no** wildcard — adding a HIR variant breaks compilation until handled.
-- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `tools/watchdogs/check_unsupported_in_codegen.sh`.
+- Shapes codegen can't lower are rejected upstream by sema's `unsupported_features` check with a span (E0700-family); any residual `CodegenError::Unsupported` site is an explicit loud-fail (never silent) and is capped by `axle_internal_lint`'s `unsupported-ratchet` rule.
 
 ## What can still reach codegen malformed
 

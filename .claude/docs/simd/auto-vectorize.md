@@ -21,7 +21,9 @@ Axle vectorises along two complementary paths:
      `for i of lo..hi { d[i] = <expr over s_k[i]> }` whose RHS is built
      from same-index loads, loop-invariant scalar splats, `+ - *`, integer
      negation, and `/` by a literal divisor that cannot trap (map /
-     zip-map / AXPY);
+     zip-map / AXPY). The destination is a buffer addressed through a
+     pointer — a dynamic `T[]` or an owned / borrowed pointer; a fixed
+     `T[N]` is the storage itself and stays scalar;
    - the **accumulator reduction** form
      `for i of lo..hi { acc = acc + <expr over s_k[i]> }` (`+` only,
      `auto_vectorize/reduce.rs`) — the addend is vectorised into a lane-wise
@@ -59,24 +61,37 @@ Explicit SIMD remains available through the typed builtins
 
 ## Preconditions for the sema rewrite
 
-### Bounds-guard preservation — the proof spans `{dst} ∪ {sources}`
+### Bounds-guard preservation — every buffer, `{dst} ∪ {sources}`
 
 The vector `Load`/`Store` builtins are always emitted with
-`BoundsCheckPolicy::Elided` — intentionally unchecked. The rewrite is
-therefore legal only where the corresponding scalar access would *also*
-have been elided, i.e. `hi ≤ static_buf_count(buf)` is provable at compile
-time. This must hold for the destination store **and every source load**
-`s[i]`, not the destination alone: `index_bounds_proven_safe`
-(`hir_passes/auto_vectorize/mod.rs`) is applied across
-`{dst} ∪ {sources}`, where the source `Index` receivers are gathered by
-`collect_index_receivers`. If *any* buffer has a `static_buf_count` (a
-`malloc<T>(N)` local with constant `N`) and `hi` is not a literal proven
-≤ `N`, the scalar access would guard at runtime via `axle_panic_oob`;
-vectorising it would silently replace that trap with a heap over-read /
-overflow. So an unproven source keeps the loop **scalar**, preserving the
-scalar `axle_panic_oob` trap. A buffer with no `static_buf_count` (e.g. a
-parameter of unknown length) is treated as already-unchecked and does not
-block the rewrite.
+`BoundsCheckPolicy::Elided` — intentionally unchecked. A scalar access that
+was guarded cannot simply become one: the `axle_panic_oob` it would have
+raised turns into a read or a write past the buffer, with no `unsafe`
+anywhere. So every buffer the loop indexes — the destination store **and
+every source load** `s[i]`, the latter reported by the same walk that
+rebuilds the vector value (`VecBuild::buffers`) — is asked what its scalar
+access was stamped (`hir_passes/auto_vectorize/bounds.rs`):
+
+- **Nothing is owed** when that access emitted no guard: its `check` is
+  `Elided` (sema proved the index) or `Waived` (`unsafe`), or the buffer is
+  a `malloc<T>(N)` local with constant `N` and the span is literal, starts
+  at or above zero, and ends at or below `N`.
+- **Otherwise a precheck is owed.** The vector main loop — a C-style `for`,
+  which carries `bounds_prechecks` like `while` and `for-of` do — gets a
+  `HirBoundsPrecheck` per such buffer, against `n_vec`, the exclusive end
+  of the span the lanes cover. Codegen emits it once, after the induction is
+  seeded: it traps when `n_vec` exceeds the buffer's length, which is exactly
+  when the scalar loop would have trapped at some index below `n_vec`. The
+  trap is raised before the first lane rather than at the offending element
+  — the lift `loop_bounds_hoist` makes too, and unobservable past the abort.
+  The scalar tail keeps its own per-iteration guards.
+
+A precheck bounds the span from above only. An owed guard therefore also
+requires `lo` to be a non-negative literal; a runtime start keeps the loop
+**scalar**. A parameter or a local of unknown length is guarded like any
+other buffer — reading it as "already unchecked" is the premise that let
+`sum_n(a, 100)` over a four-element `a` read ninety-six elements past it
+(`arrays/loop_hoist_bound_traps.axle`).
 
 ### Degenerate runtime span (`hi < lo`) stays iso-semantic
 

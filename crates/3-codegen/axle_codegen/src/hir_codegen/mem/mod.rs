@@ -1,7 +1,7 @@
 //! Field / Index / StructInit / array-malloc lowering.
 //!
 //! Heap / stack / arena / shared allocation lives in
-//! [`crate::hir_codegen::allocation`] — this module only handles
+//! [`crate::hir_codegen::alloc`] — this module only handles
 //! direct struct accesses, indexing, and the `malloc<T>(count)`
 //! array helper.
 //!
@@ -16,6 +16,9 @@
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
 //! * [`array_size`] — the `header + count * sizeof(T)` byte arithmetic
 //!   both heap-array paths share, and its overflow policy.
+//! * [`array_alloc_guards`] — the runtime `count >= 0` refusal that runs
+//!   ahead of that arithmetic, and the checked-allocation door every
+//!   null-answering allocator goes through (the arena's slow path included).
 //! * [`object_header`] — the header slots behind an object's user-visible
 //!   pointer (refcount, array capacity/length, string length), and the libc
 //!   allocation base of a dynamic array.
@@ -38,6 +41,7 @@ pub(in crate::hir_codegen) mod prefetch;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
+pub(in crate::hir_codegen) use array_alloc_guards::Refusal;
 pub(in crate::hir_codegen) use array_size::{
     array_total_bytes, emit_checked_total_bytes, ArraySize, CountBound,
 };

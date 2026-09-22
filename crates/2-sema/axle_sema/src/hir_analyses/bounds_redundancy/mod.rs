@@ -115,8 +115,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// The set of access sequence numbers whose guard is redundant: each is a
-/// still-`Checked`, reachable access covered by a dominating earlier access
-/// (rule §"dominance + coverage"). A first match settles an access.
+/// still-`Checked`, reachable access covered by a dominating earlier access.
+/// A first match settles an access.
 fn compute_elide(
     accesses: &[Option<Access>],
     dom: &DomTree,

@@ -146,7 +146,7 @@ IR-side form is "no `alloca` survives `mem2reg`", pinned by
 
 ## Bounds guard
 
-The trap block itself is emitted once by `mem::index::gep::emit_bounds_trap`, so
+The trap block itself is emitted once by `mem::index::length::emit_bounds_trap`, so
 every guarded access branches to the same shape.
 
 For an index into a statically-sized inline array `T[N]`, codegen reads the
@@ -181,7 +181,7 @@ rides the access beside `check`:
 | Source | Meaning | LLVM annotation |
 |---|---|---|
 | `Const(n)` | compile-time count | static constant |
-| `Header` | runtime `length` at `ptr - 8` | `!invariant.load` so LLVM may hoist |
+| `Header` | runtime `length` at `ptr - 8` | `!invariant.load` so LLVM may hoist — only while no `realloc` grow exists (see below) |
 | `Unknown` | receiver whose length codegen cannot obtain | emitted unguarded |
 
 Lowering writes it from the receiver type through the one classifier
@@ -194,6 +194,23 @@ Codegen matches the enum rather than deriving the bound from `receiver.ty`; the
 receiver type remains the input to the *addressing-shape* decision below, which
 is a separate question from how long the buffer is.
 
+**The `Header` load's `!invariant.load` is conditional.** The metadata claims the
+word at `ptr - 8` never changes, and `realloc_idiom` withdrew that: a stamped
+`HirReallocSource` makes codegen grow the block through `realloc`
+(`mem/malloc_array.rs`), which extends it **in place** whenever the allocator
+can and then rewrites the same header word. With the metadata attached, LLVM
+could answer a post-grow bounds guard from a pre-grow load — at an address
+`realloc` is entitled to have moved. So `mem/index/length.rs` attaches it only
+while `read::program::array_header_is_write_once` holds, which reads
+`HirProgram::has_buffer_realloc` — the flag `realloc_idiom` raises when a stamp
+lands, not when the pass runs.
+
+The question is asked of the whole program rather than of the buffer, because a
+length load names an address codegen cannot trace back to the allocation that
+produced it. Which way that runs: one grow anywhere costs every length load its
+metadata, and never the reverse — the cost of the false negative is one reload
+per guard, the cost of a false positive is a read through a freed block.
+
 ### Dynamic-array bounds
 
 For dynamic arrays (`T[]`), a header carries size + len. The static element count
@@ -201,7 +218,8 @@ for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
-`hir_codegen/aggregates/array/` (not a separate `mem/array_storage.rs`).
+`hir_codegen/aggregates/array/`. (`hir_codegen/array_storage.rs` is a different
+thing — the Bool i8/i1 element-width widening table.)
 
 ### Precheck hoisting
 
@@ -283,3 +301,5 @@ can mean, exactly as for `&42`.
 - [`lifecycle.md`](lifecycle.md) — free paths
 - [`../../../memory/runtime/allocator-routing.md`](../../../memory/runtime/allocator-routing.md) — runtime dispatcher
 - [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md) — what sema stamps for codegen to read
+- [`../../../sema/analyses/lowering-stamps/bounds-and-length.md`](../../../sema/analyses/lowering-stamps/bounds-and-length.md) — `HirLenSource`, the classification the length-source section above reads
+- [`../../../sema/analyses/lowering-stamps/signedness.md`](../../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, read by `mem::index`

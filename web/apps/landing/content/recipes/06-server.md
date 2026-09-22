@@ -11,9 +11,9 @@ use std::net::{ServerSocket, Socket};
 /** Read one request and answer it. Any socket error ends this peer only. */
 fn serve(peer : Socket) : void {
     try {
-        let req = peer.getInputStream().read(1024);
+        let req = peer.getInputStream().readString(1024);
         let out = peer.getOutputStream();
-        out.write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nhi\n");
+        out.writeString("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nhi\n");
         out.flush();
     } catch e : IOException {
         Console::println("peer dropped: " + e.message);

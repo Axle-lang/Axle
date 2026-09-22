@@ -22,7 +22,7 @@ passe par `build_entry_alloca` (`stack.rs:38`) → `alloca_in_entry`
 d'entrée (`with_position_at_top_of`, `ops.rs:150`) — le point d'insertion de
 l'appelant n'est jamais déplacé, et le primitif brut `alloca` reste
 `pub(crate)` (`ops.rs:105`). Un `.alloca(` hors `alloc/stack.rs` est injoignable
-(watchdog `check_alloca_in_entry.sh`). Conséquence : **toutes** les allocas sont
+(règle `alloca-outside-entry` d'`axle_internal_lint`). Conséquence : **toutes** les allocas sont
 promouvables par `mem2reg`.
 
 Fait décisif pour cette lentille : le spec des niveaux sous `-O2` n'est **pas**

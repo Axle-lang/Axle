@@ -1,0 +1,183 @@
+// EXPECTED_EXIT: 0
+// `a.lt(b)` / `a.gt(b)` against the scalar `<` / `>` on the same values, on a
+// signed shape (`i32x8`), an unsigned one (`u32x8`) and a float one (`f64x4`),
+// and through the two consumers a mask exists for: `select` and `movemask`.
+//
+// The unsigned lanes hold 0, 0x80000000 and 0xFFFFFFFF against small values,
+// where the signed and unsigned orderings disagree — a lane read with the
+// wrong signedness answers backwards there. The float lanes hold NaN, where
+// every ordered comparison is false and the mask lane must be 0.
+//
+// exit codes: base + k, where k is the first lane that disagrees
+//  10 i32 `lt`   20 i32 `gt`   30 u32 `lt`   40 u32 `gt`
+//  50 f64 `lt`   60 f64 `gt`
+//  70 i32 `select(lt)` minimum   80 u32 `select(gt)` maximum   90 f64 `select(lt)`
+//  100 i32 `lt().movemask()`   101 u32 `gt().movemask()`   102 f64 `lt().movemask()`
+//  200 u32 lane 1 `lt` is set (0x80000000 < 1 read signed)
+//  201 f64 NaN lane `lt` is set
+use std::numeric::math;
+
+fn maskOf(holds : bool) : i32 {
+    if (holds) { return -1; }
+    return 0;
+}
+
+fn maskOf64(holds : bool) : i64 {
+    if (holds) { return -1; }
+    return 0;
+}
+
+fn firstMismatch(got : i32[8], want : i32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn firstMismatchU32(got : u32[8], want : u32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn firstMismatch64(got : i64[4], want : i64[4], base : i32) : i32 {
+    for (k of 0..4) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn signedLanes() : i32 {
+    let xs : i32[8] = [-2147483648, -1, 0, 2147483647, 5, -7, 1, 2147483647];
+    let ys : i32[8] = [2147483647, 1, 0, -2147483648, 5, -8, -1, 2147483647];
+    let a : i32x8 = i32x8.load(xs, 0);
+    let b : i32x8 = i32x8.load(ys, 0);
+    let got : i32[8] = i32[8];
+    let want : i32[8] = i32[8];
+
+    let lt : i32x8 = a.lt(b);
+    lt.store(got, 0);
+    for (k of 0..8) { want[k] = maskOf(xs[k] < ys[k]); }
+    let bad : i32 = firstMismatch(got, want, 10);
+    if (bad != 0) { return bad; }
+
+    let gt : i32x8 = a.gt(b);
+    gt.store(got, 0);
+    for (k of 0..8) { want[k] = maskOf(xs[k] > ys[k]); }
+    bad = firstMismatch(got, want, 20);
+    if (bad != 0) { return bad; }
+
+    let lo : i32x8 = i32x8.select(a.lt(b), a, b);
+    lo.store(got, 0);
+    for (k of 0..8) {
+        if (xs[k] < ys[k]) { want[k] = xs[k]; } else { want[k] = ys[k]; }
+    }
+    bad = firstMismatch(got, want, 70);
+    if (bad != 0) { return bad; }
+
+    let bits : i32 = a.lt(b).movemask();
+    let wantBits : i32 = 0;
+    for (k of 0..8) {
+        if (xs[k] < ys[k]) { wantBits = wantBits | (1 << k); }
+    }
+    if (bits != wantBits) { return 100; }
+    return 0;
+}
+
+fn unsignedLanes() : i32 {
+    // The lane constructor types each literal `u32`; the scalar copies are
+    // stored out of the vectors before any comparison runs.
+    let a : u32x8 = u32x8(0, 2147483648, 4294967295, 1, 7, 2147483647, 4294967295, 0);
+    let b : u32x8 = u32x8(1, 1, 1, 4294967295, 7, 2147483648, 0, 0);
+    let xs : u32[8] = u32[8];
+    let ys : u32[8] = u32[8];
+    a.store(xs, 0);
+    b.store(ys, 0);
+    let got : i32[8] = i32[8];
+    let want : i32[8] = i32[8];
+
+    let lt : i32x8 = a.lt(b);
+    lt.store(got, 0);
+    for (k of 0..8) { want[k] = maskOf(xs[k] < ys[k]); }
+    let bad : i32 = firstMismatch(got, want, 30);
+    if (bad != 0) { return bad; }
+    if (got[1] != 0) { return 200; }
+
+    let gt : i32x8 = a.gt(b);
+    gt.store(got, 0);
+    for (k of 0..8) { want[k] = maskOf(xs[k] > ys[k]); }
+    bad = firstMismatch(got, want, 40);
+    if (bad != 0) { return bad; }
+
+    let hi : u32x8 = u32x8.select(a.gt(b), a, b);
+    let gotU : u32[8] = u32[8];
+    let wantU : u32[8] = u32[8];
+    hi.store(gotU, 0);
+    for (k of 0..8) {
+        if (xs[k] > ys[k]) { wantU[k] = xs[k]; } else { wantU[k] = ys[k]; }
+    }
+    bad = firstMismatchU32(gotU, wantU, 80);
+    if (bad != 0) { return bad; }
+
+    let bits : i32 = a.gt(b).movemask();
+    let wantBits : i32 = 0;
+    for (k of 0..8) {
+        if (xs[k] > ys[k]) { wantBits = wantBits | (1 << k); }
+    }
+    if (bits != wantBits) { return 101; }
+    return 0;
+}
+
+fn floatLanes() : i32 {
+    let nan : f64 = math::f64NotANumber();
+    let inf : f64 = math::f64PositiveInfinity();
+    let a : f64x4 = f64x4(nan, 1.0, -0.0, inf);
+    let b : f64x4 = f64x4(1.0, nan, 0.0, 2.0);
+    let xs : f64[4] = f64[4];
+    let ys : f64[4] = f64[4];
+    a.store(xs, 0);
+    b.store(ys, 0);
+    let got : i64[4] = i64[4];
+    let want : i64[4] = i64[4];
+
+    let lt : i64x4 = a.lt(b);
+    lt.store(got, 0);
+    for (k of 0..4) { want[k] = maskOf64(xs[k] < ys[k]); }
+    let bad : i32 = firstMismatch64(got, want, 50);
+    if (bad != 0) { return bad; }
+    if (got[0] != 0) { return 201; }
+
+    let gt : i64x4 = a.gt(b);
+    gt.store(got, 0);
+    for (k of 0..4) { want[k] = maskOf64(xs[k] > ys[k]); }
+    bad = firstMismatch64(got, want, 60);
+    if (bad != 0) { return bad; }
+
+    // A NaN lane selects `b`: the mask lane is 0.
+    let picked : f64x4 = f64x4.select(a.lt(b), a, b);
+    let gotF : f64[4] = f64[4];
+    picked.store(gotF, 0);
+    for (k of 0..4) {
+        let expected : f64 = ys[k];
+        if (xs[k] < ys[k]) { expected = xs[k]; }
+        let same : bool = gotF[k] == expected || (gotF[k] != gotF[k] && expected != expected);
+        if (!same) { return 90 + k; }
+    }
+
+    let bits : i32 = a.lt(b).movemask();
+    let wantBits : i32 = 0;
+    for (k of 0..4) {
+        if (xs[k] < ys[k]) { wantBits = wantBits | (1 << k); }
+    }
+    if (bits != wantBits) { return 102; }
+    return 0;
+}
+
+fn main() : i32 {
+    let bad : i32 = signedLanes();
+    if (bad != 0) { return bad; }
+    bad = unsignedLanes();
+    if (bad != 0) { return bad; }
+    return floatLanes();
+}

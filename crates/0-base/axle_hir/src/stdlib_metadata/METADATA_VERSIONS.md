@@ -463,3 +463,85 @@ Both producers carry it, for the reason the struct export gave: the value is
 source, and the lowered `HirGlobal` has already folded it into an id that
 means nothing on the other side. A `pub const` whose value is not a literal
 fails the stdlib build where it is declared.
+
+## 41 — a stdlib factory's freshness crosses
+
+**What changed:** `HirFunctionExport` gained `returns_fresh_alloc: bool`, the
+verdict `drop_insertion` stamped on the body in the build that compiled it.
+
+**Why the bytes move:** one byte appended per function entry, so every export
+after the first shifts by one position — the same shape as v28.
+
+**What the mis-decode would have cost:** a stale reader would take this byte as
+the first byte of the next function's name length and walk off the table.
+
+**Why the field exists.** A consumer receives a stdlib method bodiless, so
+`returns_fresh` had nothing to prove its result fresh from: `Json::parse`
+returns an object it allocated, the caller registered no release, and every
+parse leaked. Consumed through `HirFunctionExport::returns_fresh_alloc_stamp`,
+which restates the verdict on the declaration `stdlib_class` synthesises;
+`returns_fresh` seeds its fixpoint from it. Prediscovery writes `false`, superseded by the
+lowered-HIR export exactly as `returns_borrowed_field` is.
+
+## 42 — the throw statement says who owns what it threw
+
+**What changed:** `HirThrowStmt` gained `value_owned: bool`, stamped by the
+front end's `throw` lowering and reachable through
+`HirFunctionExport::generic_body` — a generic stdlib method body may hold a
+`throw`.
+
+**Why the bytes move:** one byte appended per `Throw` statement inside an
+embedded body, so everything after that statement shifts by one position.
+
+**What the mis-decode would have cost:** a stale reader would take this byte as
+the first discriminant byte of the next statement, and decode a body into a
+different statement list — an arbitrary miscompilation of a stdlib method,
+reported by nothing.
+
+**Why the field exists.** A throw of a stdlib exception class leaves the frame
+through `axle_native_throw(name, message)`, which carries the message and
+nothing else: the constructed instance has no later owner and was abandoned,
+one leak per throw. The stamp is `true` for the canonical `throw X(args)`,
+where this statement built the object and no other name reaches it, so codegen
+releases it at the throw site; `false` for `throw e` and `throw makeError()`,
+which may have another holder and are left as they were.
+
+## 43 — an access says what it may claim about its bytes
+
+**What changed:** `HirFieldExpr`, `HirIndexExpr`, `HirLValue::Field` and
+`HirLValue::Index` each gained `bytes: AccessBytes`, stamped by
+`hir_analyses::access_bytes` and reachable through
+`HirFunctionExport::generic_body` and `HirTraitMethodExport::default_body`.
+
+**Why the bytes move:** one enum discriminant appended to every field and
+index access inside an embedded body, so everything after the first such
+access shifts by one position.
+
+**What the mis-decode would have cost:** a stale reader would take the
+discriminant as the first byte of whatever follows the access — the next
+expression's kind index, or a field's `load_attrs` — and decode a stdlib
+method body into a different tree, reported by nothing.
+
+**Why the field exists.** Whether an access may carry an alias tag, a value
+range and natural alignment is a property of its whole addressing chain:
+`(*p).f` reads bytes a raw pointer reached, whatever `f` was declared as.
+Codegen answered it by walking the chain at emission; the stamp puts the
+decision in sema and codegen reads it.
+
+## 44 — a C-style `for` carries bounds prechecks
+
+**What changed:** `HirForLoopStmt` gained `bounds_prechecks:
+Vec<HirBoundsPrecheck>`, written by `hir_passes::auto_vectorize` on the vector
+main loop and reachable through any embedded body holding a C-style `for`.
+
+**Why the bytes move:** a length-prefixed vector is inserted between `body`
+and `meta` in every `ForLoop` statement, so everything after the first one
+shifts.
+
+**What the mis-decode would have cost:** a stale reader would take the empty
+vector's length as the first byte of `meta` — a loop's vectorize hint or its
+arena flags read from the wrong bytes.
+
+**Why the field exists.** The vector lanes of an auto-vectorised loop carry no
+per-access guard. A buffer whose scalar access was guarded is restated as a
+precheck on the loop that replaced it, instead of the guard being dropped.

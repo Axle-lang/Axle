@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_ast::declaration::{ClassDecl, ClassMember, FunctionDecl};
+use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl};
 use axle_hir::{FunctionId, HirType, TypeId};
 
 use super::{FieldLayoutEntry, IdTable, MethodEntry};
@@ -62,7 +62,7 @@ impl SignatureTable {
     pub(crate) fn class_methods_with_fids<'d>(
         &self,
         id: TypeId,
-        decl: &'d ClassDecl,
+        decl: ClassBody<'d>,
     ) -> impl Iterator<Item = (&'d FunctionDecl, Option<FunctionId>)> {
         // Snapshot the reserved fids into an owned `Vec` so the returned
         // iterator borrows only `decl` (the method references), not `self`
@@ -129,8 +129,8 @@ impl NamingCache {
     /// position among the declaration's *methods*, which is what
     /// [`SignatureTable::class_methods_with_fids`] pairs. A caller walking all
     /// members counts methods separately from fields and ctors.
-    pub(crate) fn class_method_fids(&self, decl: &ClassDecl) -> Vec<Option<FunctionId>> {
-        let Some(id) = self.ids.lookup_type(&decl.name) else {
+    pub(crate) fn class_method_fids(&self, decl: ClassBody<'_>) -> Vec<Option<FunctionId>> {
+        let Some(id) = self.ids.lookup_type(decl.name) else {
             return Vec::new();
         };
         self.sigs

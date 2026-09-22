@@ -11,14 +11,16 @@
  * Polymorphism is at the trait boundary: a `fn drain(s : InputStream)`
  * accepts any concrete stream above. Streaming only: there is no
  * whole-file `readAll` / `writeAll`, so a large file never has to live in
- * memory at once. Binary modes ("rb"/"wb"/"ab") keep I/O byte-exact.
+ * memory at once. The open mode is one of the `OPEN_READ` / `OPEN_WRITE` /
+ * `OPEN_APPEND` flags, never a text spelling, so I/O stays byte-exact.
  *
  * Entry: the `fs::` libc bindings and `std/text` byte bridges resolve
  *   by cross-module `use`.
  * Exit: the classes above are declared and exported as `std/io`.
  */
 
-use std::ffi::libc::fs; // fs::fopen / fs::fread / fs::fseek / ... + fs::SEEK_* / fs::EOF
+use std::ffi::libc::fs; // fs::fread / fs::fseek / fs::fclose / ... + fs::SEEK_* / fs::EOF
+use std::ffi::runtime::{fileOpen, pathKind, OPEN_APPEND, OPEN_READ, OPEN_WRITE, PATH_IS_ABSENT, PATH_IS_DIRECTORY};
 use std::ffi::libc::cstr::strByteLen;
 use std::text::{bytesToString, bufferAddr, spanFits, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
@@ -169,20 +171,25 @@ class File : Closeable {
         self.path = path;
     }
 
-    /** Whether the file can be opened for reading. */
+    /**
+     * Whether anything at all (file or directory) exists at this path — the
+     * answer `Path::exists` gives to the same path.
+     *
+     * Asked of the path's kind rather than by opening it: whether the path
+     * names something is a question about the path, and a directory answers
+     * it yes. Whether that something can be *read* is a later question, asked
+     * by `openRead`.
+     */
     pub fn exists(self) : bool {
-        let stream : ptr = fs::fopen(self.path, "rb");
-        if (streamHandle(stream) == 0) { return false; }
-        fs::fclose(stream);
-        return true;
+        return pathKind(self.path) != PATH_IS_ABSENT;
     }
 
     /**
      * Size of the file in bytes; 0 if it cannot be opened or is
-     * non-seekable.
+     * non-seekable. A directory is not a file and answers 0.
      */
     pub fn length(self) : i64 {
-        let stream : ptr = fs::fopen(self.path, "rb");
+        let stream : ptr = fileOpen(self.path, OPEN_READ);
         if (streamHandle(stream) == 0) { return 0; }
         fs::fseek(stream, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(stream);
@@ -242,8 +249,7 @@ class File : Closeable {
 
 /**
  * Byte-oriented read stream backed by a libc FILE*. Implements
- * `InputStream`, so it can be wrapped by `BufferedInputStream` or read
- * as text via `BufferedReader`.
+ * `InputStream`, so it can be read as text via `BufferedReader`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed). Async reads
  * offload the blocking call to a worker thread.
@@ -253,13 +259,21 @@ class FileInputStream : InputStream {
 
     constructor(path : string) ! FileNotFoundException {
         /**
-         * Open `path` for binary reading (`"rb"`).
+         * Open `path` for binary reading.
          * @param path  filesystem path to open
-         * @throws FileNotFoundException if libc returns NULL.
+         * @throws FileNotFoundException if the path names no readable file.
+         *         A **directory** is reported by that same exception with its
+         *         own message: the open fails for either, and "file not found"
+         *         about a path that is right there sends the caller looking
+         *         for the wrong thing. The kind is asked only when the open
+         *         failed.
          */
-        let stream : ptr = fs::fopen(path, "rb");
+        let stream : ptr = fileOpen(path, OPEN_READ);
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
+            if (pathKind(path) == PATH_IS_DIRECTORY) {
+                throw FileNotFoundException("FileInputStream: path is a directory, not a file");
+            }
             throw FileNotFoundException("FileInputStream: file not found");
         }
     }
@@ -356,8 +370,7 @@ class FileInputStream : InputStream {
 
 /**
  * Byte-oriented write stream backed by a libc FILE*. Implements
- * `OutputStream`, so it can be wrapped by `BufferedOutputStream` or
- * written as text via `PrintWriter`.
+ * `OutputStream`, so it can be written as text via `PrintWriter`.
  *
  * `handle` holds the `FILE*` as an `i64` (0 once closed).
  */
@@ -368,16 +381,16 @@ class FileOutputStream : OutputStream {
         /**
          * Open `path` for binary writing.
          * @param path  filesystem path to open
-         * @param mode  `FileOpenMode::APPEND` writes past the end (`"ab"`);
-         *              any other mode truncates (`"wb"`)
+         * @param mode  `FileOpenMode::APPEND` writes past the end;
+         *              any other mode truncates
          * @throws IOException if the path cannot be opened.
          */
-        let openMode : string = match mode {
-            FileOpenMode::READ => "rb",
-            FileOpenMode::WRITE => "wb",
-            FileOpenMode::APPEND => "ab",
+        let openMode : i32 = match mode {
+            FileOpenMode::READ => OPEN_READ,
+            FileOpenMode::WRITE => OPEN_WRITE,
+            FileOpenMode::APPEND => OPEN_APPEND,
         };
-        let stream : ptr = fs::fopen(path, openMode);
+        let stream : ptr = fileOpen(path, openMode);
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
             throw IOException("FileOutputStream: cannot open for writing");

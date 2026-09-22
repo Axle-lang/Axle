@@ -3,7 +3,7 @@
 //! ## Surface
 //!
 //! ```text
-//!   axle_coro_create(resume, frame, size, str_offs, n,
+//!   axle_coro_create(resume, frame, size, drops, n,
 //!                     result_kind, result_dtor)      -> i64  register a machine
 //!   axle_coro_await(handle)                -> i64   drive the loop until done
 //!   axle_future_is_done(handle)            -> bool  non-driving readiness peek
@@ -22,10 +22,10 @@
 //! progress the loop parks to the nearest timer deadline.
 //!
 //! Frame ownership transfers to the task table at `create`; freed exactly once
-//! (completion, exception, or cancel). On every such path the frame's owned
-//! `AxleString` fields are freed first via the codegen offset descriptor passed
-//! to `axle_coro_create`, so an owned string built in an `async fn` is never
-//! leaked.
+//! (completion, exception, or cancel). On every such path the frame's drop
+//! slots are released first, through the codegen descriptor passed to
+//! `axle_coro_create`, so an owned payload parked in an `async fn`'s frame is
+//! never leaked.
 //!
 //! ## Sub-modules
 //!
@@ -60,9 +60,6 @@ pub use crate::coro_scheduler::register_ready;
 pub use consume::{axle_coro_await, axle_future_cancel, axle_future_wait_for};
 pub use join::{axle_join_begin, axle_join_finish, axle_join_step, axle_join_take_raw};
 
-use axle_common::abi::{
-    ASYNC_RESULT_DROP_OWNED, ASYNC_RESULT_DROP_SHARED, ASYNC_RESULT_DROP_STRING,
-};
 use axle_common::lang::exception_name as exception_class_name;
 
 use crate::marshal;
@@ -74,7 +71,7 @@ use crate::thread::{file_into_tasks, next_handle, with_tasks};
 /// until some `await` enters the event loop — once it does, every registered
 /// machine advances.
 ///
-/// `result_kind` is one of the `axle_common::abi::ASYNC_RESULT_DROP_*`
+/// `result_kind` is one of the `axle_common::abi::ASYNC_DROP_*`
 /// discriminants codegen stamps from the async fn's logical return type
 /// (`coro_create.rs::result_drop_descriptor`); `result_dtor` is the resolved
 /// class destructor for the `SHARED`/`OWNED` kinds (null when the class has
@@ -95,8 +92,8 @@ pub unsafe extern "C" fn axle_coro_create(
     resume: extern "C" fn(*mut u8) -> i64,
     frame: *mut u8,
     frame_size: i64,
-    owned_str_offsets: *const i64,
-    owned_str_count: i64,
+    frame_drops: *const u8,
+    frame_drop_count: i64,
     result_kind: i64,
     result_dtor: Option<extern "C" fn(*mut u8)>,
 ) -> i64 {
@@ -114,15 +111,9 @@ pub unsafe extern "C" fn axle_coro_create(
         );
         return 0;
     }
-    let result_drop = if result_kind == ASYNC_RESULT_DROP_STRING {
-        types::ResultDrop::String
-    } else if result_kind == ASYNC_RESULT_DROP_SHARED {
-        types::ResultDrop::Shared(result_dtor)
-    } else if result_kind == ASYNC_RESULT_DROP_OWNED {
-        types::ResultDrop::Owned(result_dtor)
-    } else {
-        types::ResultDrop::None
-    };
+    // The same door the frame teardown reads its descriptor entries through,
+    // so the result and a frame field cannot be classified by two rules.
+    let result_drop = types::ResultDrop::from_abi(result_kind, result_dtor);
     let id = next_handle();
     file_into_tasks(|t| {
         t.insert_coro(
@@ -131,8 +122,8 @@ pub unsafe extern "C" fn axle_coro_create(
                 resume,
                 frame,
                 frame_size,
-                owned_str_offsets,
-                owned_str_count,
+                frame_drops,
+                frame_drop_count,
                 result_drop,
                 running: false,
                 blocked_on: None,

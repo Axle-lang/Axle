@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassDecl, ClassMember};
+use axle_ast::declaration::{ClassBody, ClassMember};
 use axle_ast::{AxleType, FunctionDecl, Visibility};
 use axle_diagnostics::Span;
 use axle_hir::naming::is_internal;
@@ -60,7 +60,7 @@ pub(in crate::hir_builder) struct ClassMethods {
 /// are resolved.
 pub(in crate::hir_builder) fn class_methods(
     ctx: &mut LowerCtx,
-    decl: &ClassDecl,
+    decl: ClassBody<'_>,
     span: Span,
     diagnostics: Diagnostics,
 ) -> ClassMethods {
@@ -87,7 +87,7 @@ pub(in crate::hir_builder) fn class_methods(
     let method_fids = ctx.naming.class_method_fids(decl);
     let mut method_pos: usize = 0;
 
-    for member in &decl.members {
+    for member in decl.members {
         match member {
             // A field takes no slot in either table. The static one is a
             // global pass 1 registered under `Class::FIELD`; the instance one
@@ -99,7 +99,7 @@ pub(in crate::hir_builder) fn class_methods(
                 let Some(fid) = fid else {
                     if diagnostics == Diagnostics::Emit {
                         ctx.err(SemanticError::pre_pass_missing(
-                            &pre_pass_label::method(&naming::qualify(&decl.name, &m.name)),
+                            &pre_pass_label::method(&naming::qualify(decl.name, &m.name)),
                             span,
                         ));
                     }
@@ -109,7 +109,7 @@ pub(in crate::hir_builder) fn class_methods(
                 out.push_entry(m.name.clone(), fid, visibility, ctx.current_module);
             }
             ClassMember::Constructor(_) => {
-                let key = naming::ctor_of(&decl.name);
+                let key = naming::ctor_of(decl.name);
                 register_member_fn(
                     ctx,
                     MemberFn {
@@ -123,7 +123,7 @@ pub(in crate::hir_builder) fn class_methods(
                 );
             }
             ClassMember::Destructor(_) => {
-                let key = naming::dtor_of(&decl.name);
+                let key = naming::dtor_of(decl.name);
                 register_member_fn(
                     ctx,
                     MemberFn {
@@ -234,7 +234,7 @@ fn is_instance(m: &FunctionDecl) -> bool {
 /// Equal arity only: overload resolution separates `static m(a)` from
 /// `m(self, a, b)` and both stay reachable, which is how a class offers a
 /// static verb beside an instance one.
-fn diagnose_unreachable_statics(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span) {
+fn diagnose_unreachable_statics(ctx: &mut LowerCtx, decl: ClassBody<'_>, span: Span) {
     let methods: Vec<&FunctionDecl> = decl
         .members
         .iter()
@@ -251,7 +251,7 @@ fn diagnose_unreachable_statics(ctx: &mut LowerCtx, decl: &ClassDecl, span: Span
             .any(|other| is_instance(other) && other.name == m.name && user_arity(other) == arity);
         if shadowed {
             ctx.err(SemanticError::static_shadowed_by_instance_method(
-                &decl.name, &m.name, arity, span,
+                decl.name, &m.name, arity, span,
             ));
         }
     }

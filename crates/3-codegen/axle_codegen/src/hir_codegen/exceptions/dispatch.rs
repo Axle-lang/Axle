@@ -2,12 +2,13 @@
 //! rethrow tail when no catch matches.
 
 use axle_common::abi::{symbol, EXCEPTION_CLASS_ID_KIND};
-use axle_hir::{HirBlock, HirCatchClause, TypeId};
+use axle_hir::{HirBlock, HirCatchClause};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Addr, Cond, Function, Int, Value};
 
+use super::finally::{BlockAfterFinally, RunnableFinally};
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
@@ -78,14 +79,12 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         // `handler_bbs[i]` in the CFG (which the LLVM verifier rejects).
         let mut ids: Vec<u32> = Vec::new();
         for ty in &catch.exception_types {
-            let Some(expected_id) = ty.peel_class_id().map(|t| t.0) else {
+            let Some(expected) = ty.peel_class_id() else {
                 return Err(internal_err(msg::CATCH_NON_CLASS_TYPE.to_string()));
             };
-            ids.extend(
-                read::class::catch_accepts(cg, TypeId::new(expected_id))
-                    .iter()
-                    .map(|t| t.0),
-            );
+            // The `TypeId` stays a `TypeId` all the way to the id set; only
+            // the LLVM constants below take the raw discriminant (CONV-016).
+            ids.extend(read::class::catch_accepts(cg, expected).iter().map(|t| t.0));
         }
         let next_bb = if i + 1 < catches.len() {
             cg.ir()
@@ -141,22 +140,23 @@ fn match_any_id<'ctx, 'hir>(
 pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     layout: &TryCatchLayout<'ctx>,
-    finally: Option<&HirBlock>,
+    finally: &RunnableFinally<'_>,
 ) -> Result<(), CodegenError> {
     cg.ir().position(layout.rethrow_bb);
-    if let Some(fb) = finally {
-        dispatch_stmt::lower_block(cg, fb)?;
-        if cg.current_block_is_terminated() {
-            return Ok(());
+    match finally.emit_inline(cg)? {
+        // The `finally` returned or threw: it superseded the in-flight
+        // exception, which is dropped with the sealed block.
+        BlockAfterFinally::Terminated => Ok(()),
+        BlockAfterFinally::Live => {
+            let value = cg
+                .ir()
+                .load_ptr_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
+            let class_id = cg
+                .ir()
+                .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
+            rethrow_exception(cg, value, class_id)
         }
     }
-    let value = cg
-        .ir()
-        .load_ptr_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
-    let class_id = cg
-        .ir()
-        .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
-    rethrow_exception(cg, value, class_id)
 }
 
 /// Phase 4b — for each catch clause: bind its variable to the

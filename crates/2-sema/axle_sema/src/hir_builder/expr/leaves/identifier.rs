@@ -31,7 +31,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // stdlib; user code must not reference them. The stdlib itself
     // does (e.g. `__string_concat`), so the rule is gated on
     // `is_stdlib_module`.
-    if !ctx.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
+    if !ctx.opts.is_stdlib_module && name.starts_with(INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(name, span));
         return ctx.make_error(span, HirType::Unit);
     }
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn double_underscore_identifier_allowed_in_stdlib_module() {
         let mut ctx = LowerCtx::new();
-        ctx.is_stdlib_module = true;
+        ctx.opts.is_stdlib_module = true;
         // Should NOT emit a reserved-identifier error. An
         // undefined-variable diagnostic is still expected because
         // the scope is empty, but the error text differs.

@@ -267,6 +267,7 @@ impl HirVisit for UseScan<'_> {
                     receiver,
                     index,
                     origin,
+                    ..
                 } = &a.target
                 {
                     self.note_write(*origin, *index, &a.value);
@@ -317,6 +318,7 @@ impl HirVisit for UseScan<'_> {
             receiver,
             index,
             origin,
+            ..
         } = lvalue
         {
             // Reached by any route other than the plain assignment above — a

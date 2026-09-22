@@ -527,9 +527,9 @@ impl HirVisit for RefWalk {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget, HirFieldExpr,
-        HirIncDecExpr, HirLenSource, HirNodeId, HirStmt, HirType, IncDecOp, LocalId, ParamId,
-        TypeId,
+        AccessBytes, ArithOp, FunctionId, HirAssignExpr, HirBlock, HirCallExpr, HirCallTarget,
+        HirFieldExpr, HirIncDecExpr, HirLenSource, HirNodeId, HirStmt, HirType, IncDecOp, LocalId,
+        ParamId, TypeId,
     };
 
     use super::*;
@@ -570,6 +570,7 @@ mod tests {
             index: 0,
             origin: TypeId::new(1),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }))
     }
 
@@ -578,6 +579,7 @@ mod tests {
             receiver: Box::new(recv),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         }
     }
 
@@ -588,6 +590,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }
     }
 

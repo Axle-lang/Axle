@@ -24,7 +24,7 @@ point d'entrée qui délègue ; la mécanique vit dans des fichiers nommés. Plu
 Le watchdog ne compte que les lignes de production, mais `drop_insertion/mod.rs`
 en porte **855** (2090 au total, le module de test ouvrant à `:856`) : il ne passe
 pas le cap de 450, il en est **exempté** par l'`ORGANIC_ALLOWLIST` de
-`check_file_lengths.sh`. Le smell est donc de convention *et* de longueur, mais
+`axle_internal_lint` `file-too-long`. Le smell est donc de convention *et* de longueur, mais
 son coût reste de navigation.
 
 Le cas de `drop_insertion` est déjà inscrit au ledger vivant

@@ -9,7 +9,7 @@
 //! with an immediate — which is a `gep`, and says so.
 
 use super::sealed::Wraps;
-use super::{expect_aggregate_struct, FnBuilder, IrResult, Struct, Value};
+use super::{expect_aggregate_struct, FnBuilder, IrResult, Struct, Value, TERMINATED_INSTRUCTION};
 
 /// The insert landed on something other than the struct it was handed.
 ///
@@ -49,6 +49,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         index: u32,
         name: &str,
     ) -> IrResult<Struct<'ctx>> {
+        self.require_open_block(TERMINATED_INSTRUCTION)?;
         let written =
             self.builder
                 .build_insert_value(agg.llvm(), value.into().llvm(), index, name)?;

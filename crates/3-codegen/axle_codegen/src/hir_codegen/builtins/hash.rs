@@ -31,6 +31,14 @@
 //! `getrandom`). HashDoS resistance holds: the attacker can neither
 //! guess the seed (OS entropy) nor recover it from outputs.
 //!
+//! **Write-once is a concurrency claim too.** Both globals are plain
+//! non-atomic `i64`s, and every thread that hashes loads them. That is a data
+//! race unless the single write is ordered before every reader exists — which
+//! it is: the prologue runs before the first user statement, so it precedes
+//! any `spawn`, and thread creation carries the happens-before edge. A re-seed
+//! at any later point, or a second writer, would make the globals shared
+//! mutable state and require them to become atomic.
+//!
 //! String keys route through the pure-Axle `hashStringSeeded`
 //! (`stdlib/axle/text/hashing.axle`) — a keyed multiply-mix over the
 //! AxleString's byte buffer, finalised through a `k1`-keyed SplitMix
@@ -226,18 +234,37 @@ fn load_hash_key<'ctx>(
 pub(in crate::hir_codegen) fn emit_hash_seed_init(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
-    let i64_ty = cg.types().int(IntBits::B64);
-    let symbol = stdlib_symbol::mangle(mod_path::RANDOM, fn_name::NEXT_I64);
-    let args = CallArgs::new();
-    let signature = args.fn_type(i64_ty)?;
-    let func = cg.declare_shaped_fn(&symbol, signature)?;
     for name in [LL_HASH_SEED_LO, LL_HASH_SEED_HI] {
-        let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-        let word = cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)?;
+        let word =
+            call_stdlib_returning_i64(cg, mod_path::RANDOM, fn_name::NEXT_I64, CallArgs::new())?;
         let g = hash_seed_global(cg, name)?;
         cg.ir().store_at(g, word)?;
     }
     Ok(())
+}
+
+/// Declare and call a pure-Axle stdlib helper that answers with an `i64`,
+/// addressed by module path and function name.
+///
+/// **The signature is stated here, not read from a table.** A mangled stdlib
+/// name has no `abi::runtime_fn` row — [`ProgramCodegen::declare_shaped_fn`] is
+/// the door for exactly that family — so nothing mechanically ties the shape
+/// this states to the `.axle` definition the linker resolves it against. Both
+/// of this module's stdlib callees come through here, so the shape is stated
+/// once rather than once per call site, and a divergence is one place to look
+/// rather than two.
+fn call_stdlib_returning_i64<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    module_path: &str,
+    function: &str,
+    args: CallArgs<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let symbol = stdlib_symbol::mangle(module_path, function);
+    let i64_ty = cg.types().int(IntBits::B64);
+    let signature = args.fn_type(i64_ty)?;
+    let func = cg.declare_shaped_fn(&symbol, signature)?;
+    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
+    cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)
 }
 
 /// Inline double-keyed SplitMix64 (Steele 2014): `splitmix64(x ^ k0) ^ k1`.
@@ -293,21 +320,14 @@ fn call_hash_string<'ctx, 'hir>(
     // lives in `@axle_hash_seed_lo/_hi`, populated once by
     // `emit_hash_seed_init` at `main`'s prologue.
     //
-    // Ordering invariant: any call to `hash_key` reached BEFORE
-    // `main`'s prologue runs observes key=0 (HashDoS-vulnerable).
-    // Holds today because Axle has no static initialisers and
-    // `main` is the sole entry point ; adding either would need
-    // an explicit re-init hook before this assumption stands.
-    // `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
-    let symbol = stdlib_symbol::mangle(mod_path::HASHING, fn_name::HASH_STRING_SEEDED);
-    let i64_ty = cg.types().int(IntBits::B64);
+    // Ordering invariant: any call to `hash_key` reached BEFORE `main`'s
+    // prologue runs observes key=0 (HashDoS-vulnerable). It holds because Axle
+    // has no static initialisers and `main` is the sole entry point; either of
+    // those changing would need an explicit re-init hook before the assumption
+    // stands again. `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
     let (k0, k1) = load_hash_key(cg)?;
-
     let args = CallArgs::new().and(s).and(k0).and(k1);
-    let signature = args.fn_type(i64_ty)?;
-    let func = cg.declare_shaped_fn(&symbol, signature)?;
-    let site = cg.ir().call(func, &args, labels::LL_NOOP)?;
-    cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)
+    call_stdlib_returning_i64(cg, mod_path::HASHING, fn_name::HASH_STRING_SEEDED, args)
 }
 
 fn widen_int_to_i64<'ctx, 'hir>(

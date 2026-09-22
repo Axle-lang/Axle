@@ -1,5 +1,7 @@
-//! `ClassDecl` → `HirTypeDef::Class` lowering (and, when `is_exception`,
-//! `HirTypeDef::Exception` — the two share this body grammar).
+//! `ClassDecl` → `HirTypeDef::Class` and `ExceptionDecl` →
+//! `HirTypeDef::Exception` lowering — two declarations, one body grammar,
+//! lowered through [`lower_shared_body`] and differing only in what each says
+//! around it.
 //!
 //! The **body** grammar: the members a class declares, and the tables they
 //! fill. What it inherits *from* — resolving the `: Base, TraitA` clause and
@@ -14,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use axle_ast::declaration::{ClassDecl, ClassMember};
+use axle_ast::declaration::{ClassBody, ClassDecl, ClassMember, ExceptionDecl};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
@@ -25,17 +27,31 @@ use super::{
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 
-pub(in crate::hir_builder) fn class_def(
+/// What both lowerings take from the shared body: the resolved supertypes, the
+/// flattened fields, and the method list. The tables the members fill —
+/// layout, methods, the reference-type flag — are installed by
+/// [`lower_shared_body`] itself, since neither caller varies them.
+struct LoweredBody {
+    base: Option<TypeId>,
+    traits: Vec<TypeId>,
+    fields: Vec<HirField>,
+    method_ids: Vec<FunctionId>,
+}
+
+/// Lower the part a `class` and an `exception` declare alike, and install the
+/// tables that follow from it. What the two do differently — a class's generic
+/// parameters, an exception's refusal of them — is their own.
+fn lower_shared_body(
     ctx: &mut LowerCtx,
     id: TypeId,
-    decl: &ClassDecl,
+    decl: ClassBody<'_>,
     span: Span,
-) -> HirTypeDef {
-    // Diagnose duplicate *own* field names: a phantom slot would shift
-    // every following offset, and on a class that compounds with the
-    // inherited `ExceptionPayload` layout. A field that shadows an
-    // inherited name is legal (handled by `flatten_inherited_layout`),
-    // so the scope here is the class's own fields only.
+) -> LoweredBody {
+    // Diagnose duplicate *own* field names: a phantom slot would shift every
+    // following offset, and on a throwable that compounds with the inherited
+    // `ExceptionPayload` layout. A field that shadows an inherited name is
+    // legal (handled by `flatten_inherited_layout`), so the scope here is the
+    // declaration's own fields only.
     diagnose_duplicate_fields(
         ctx,
         decl.members.iter().filter_map(|m| match m {
@@ -43,31 +59,19 @@ pub(in crate::hir_builder) fn class_def(
             _ => None,
         }),
     );
-    // The layout the declaration promises, if it promises one — read here, at
-    // the single point the declaration is seen, rather than re-derived later
-    // from a shape that no longer carries the marker.
-    layout_decl::record_declared_layout(
-        ctx,
-        id,
-        &decl.name,
-        decl.extern_abi,
-        &decl.annotations,
-        span,
-    );
     let members = lower_class_members(ctx, id, decl, span);
 
-    // Resolve inheritance *before* recording the field layout so we can
-    // prepend the base's fields. Resolving the base may lazily synthesise
-    // a stdlib class — that's fine since only the base's layout matters
-    // here, not the current class's.
+    // Resolve inheritance *before* recording the field layout so the base's
+    // fields can be prepended. Resolving the base may lazily synthesise a
+    // stdlib type — fine, since only the base's layout matters here.
     let (base, traits) = class_inherit::lower_class_inheritance(ctx, decl, span);
 
-    // A derived class inherits its base's fields *and* adds its own, so
+    // A derived type inherits its base's fields *and* adds its own, so
     // `self.message` resolves on a subclass that also declares a `line`.
     // Re-declared names are deduped (own shadows inherited) so each name
-    // occupies a single slot — keeping the inherited `message` at the
-    // offset the native `ExceptionPayload` ABI expects even when a
-    // subclass re-declares it.
+    // occupies a single slot — keeping the inherited `message` at the offset
+    // the native `ExceptionPayload` ABI expects even when a subclass
+    // re-declares it.
     let (fields, layout) = match base {
         Some(base_id) => class_inherit::prepend_base_fields(
             ctx,
@@ -86,28 +90,81 @@ pub(in crate::hir_builder) fn class_def(
         .insert(id, members.method_table);
     ctx.naming.sigs.class_type_ids.insert(id);
 
-    // `exception E { … }` shares the class body grammar and the same
-    // field/base/method lowering above, but stamps a distinct
-    // `HirTypeDef::Exception` — a separate circuit from `Class` (never
-    // tag-dispatched, own `subclass_closure`, `Exception`-rooted). An
-    // exception is non-generic: a `<…>` clause is rejected outright rather
-    // than silently dropped, which would leave the fields lowered above
-    // referencing an unresolvable `TypeParam`. Handled before the generic
-    // bounds below so an exception never records a dead `class_param_bounds`
-    // entry.
-    if decl.is_exception {
-        if !decl.generic_params.is_empty() {
-            ctx.err(SemanticError::exception_cannot_be_generic(&decl.name, span));
-        }
-        return HirTypeDef::Exception {
-            name: decl.name.clone(),
-            base,
-            traits,
-            fields,
-            methods: members.method_ids,
-            span,
-        };
+    LoweredBody {
+        base,
+        traits,
+        fields,
+        method_ids: members.method_ids,
     }
+}
+
+/// `exception E : Base { … }` → [`HirTypeDef::Exception`].
+///
+/// The same body lowering a class gets, on a distinct circuit: never
+/// tag-dispatched, matched through its own `subclass_closure`, rooted at
+/// `Exception`. A `<…>` clause is refused rather than dropped — the fields are
+/// lowered above, so dropping it would leave them naming an unresolvable
+/// `TypeParam`.
+pub(in crate::hir_builder) fn exception_def(
+    ctx: &mut LowerCtx,
+    id: TypeId,
+    decl: &ExceptionDecl,
+    span: Span,
+) -> HirTypeDef {
+    if !decl.generic_params.is_empty() {
+        ctx.err(SemanticError::exception_cannot_be_generic(&decl.name, span));
+    }
+    let body = lower_shared_body(ctx, id, exception_body(decl), span);
+    HirTypeDef::Exception {
+        name: decl.name.clone(),
+        base: body.base,
+        traits: body.traits,
+        fields: body.fields,
+        methods: body.method_ids,
+        span,
+    }
+}
+
+/// The shared view of an exception declaration. Its own function because
+/// `lower_declarations` needs the same view to pair members with their
+/// reserved ids.
+pub(in crate::hir_builder) fn exception_body(decl: &ExceptionDecl) -> ClassBody<'_> {
+    ClassBody {
+        name: &decl.name,
+        base: decl.base.as_ref(),
+        traits: &decl.traits,
+        members: &decl.members,
+    }
+}
+
+/// The shared view of a class declaration.
+pub(in crate::hir_builder) fn class_body(decl: &ClassDecl) -> ClassBody<'_> {
+    ClassBody {
+        name: &decl.name,
+        base: decl.base_class.as_ref(),
+        traits: &decl.traits,
+        members: &decl.members,
+    }
+}
+
+pub(in crate::hir_builder) fn class_def(
+    ctx: &mut LowerCtx,
+    id: TypeId,
+    decl: &ClassDecl,
+    span: Span,
+) -> HirTypeDef {
+    // The layout the declaration promises, if it promises one — read here, at
+    // the single point the declaration is seen, rather than re-derived later
+    // from a shape that no longer carries the marker.
+    layout_decl::record_declared_layout(
+        ctx,
+        id,
+        &decl.name,
+        decl.extern_abi,
+        &decl.annotations,
+        span,
+    );
+    let body = lower_shared_body(ctx, id, class_body(decl), span);
 
     let type_params: Vec<String> = decl.generic_params.iter().map(|p| p.name.clone()).collect();
 
@@ -129,15 +186,15 @@ pub(in crate::hir_builder) fn class_def(
                     .collect()
             })
             .collect();
-        ctx.class_param_bounds.insert(id, bounds);
+        ctx.generics.param_bounds.insert(id, bounds);
     }
 
     HirTypeDef::Class {
         name: decl.name.clone(),
-        base,
-        traits,
-        fields,
-        methods: members.method_ids,
+        base: body.base,
+        traits: body.traits,
+        fields: body.fields,
+        methods: body.method_ids,
         type_params,
         // User-declared classes start as templates: no concrete
         // instantiation, no template id. Sema's instantiation pass
@@ -172,12 +229,12 @@ struct LoweredClassMembers {
 fn lower_class_members(
     ctx: &mut LowerCtx,
     id: TypeId,
-    decl: &ClassDecl,
+    decl: ClassBody<'_>,
     span: Span,
 ) -> LoweredClassMembers {
     let mut fields: Vec<HirField> = Vec::new();
     let mut layout: Vec<FieldLayoutEntry> = Vec::new();
-    for member in &decl.members {
+    for member in decl.members {
         match member {
             // A `static` field is class-level storage. It takes no instance
             // slot and no GEP offset, so it contributes nothing *here* — but

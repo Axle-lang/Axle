@@ -1,9 +1,10 @@
 //! Whole-program facts: the conditional prologues `main` must emit, the
-//! interning tables a leaf expression materialises from, and the two stamps
-//! parked on side tables because their HIR node has no field to hold them.
+//! interning tables a leaf expression materialises from, the two stamps parked
+//! on side tables because their HIR node has no field to hold them, and the
+//! whole-program premises a piece of LLVM metadata rests on.
 //!
-//! Read by `emit_body`'s entry-point prologue, by the literal lowerers, and by
-//! the unwind edge.
+//! Read by `emit_body`'s entry-point prologue, by the literal lowerers, by the
+//! unwind edge, and by the metadata attachers.
 
 use axle_hir::{ColdArm, HirGlobal, HirNodeId, HirStmt, Interval};
 
@@ -38,6 +39,30 @@ pub(in crate::hir_codegen) fn needs_class_registry(cg: &ProgramCodegen<'_, '_>) 
 /// hazard `tools/watchdogs/check_hash_seed_before_use.sh` freezes.
 pub(in crate::hir_codegen) fn needs_hash_seed(cg: &ProgramCodegen<'_, '_>) -> bool {
     cg.hir.uses_hash_key
+}
+
+/// Whether a heap array's `[capacity | length]` header, once written at
+/// allocation, is never rewritten at that address — the premise
+/// `!invariant.load` asserts to LLVM about a length load
+/// (`mem::index::length::load_dynamic_array_len`).
+///
+/// It stops holding as soon as the program contains one superseding allocation.
+/// `hir_passes::realloc_idiom` stamps [`axle_hir::HirReallocSource`] on such an
+/// allocation, and codegen then grows the block through `realloc`, which extends
+/// it **in place** whenever the allocator can — so the header write rewrites the
+/// very word an earlier load already read. Under the metadata LLVM is entitled
+/// to hoist that load out of the loop that grows the buffer, or to reuse it past
+/// the grow, and the address it then reads is the block `realloc` may have
+/// moved.
+///
+/// The question is asked of the whole program rather than of the buffer,
+/// because a length load names an address codegen cannot trace back to the
+/// allocation that produced it. Which way that runs: one grow anywhere costs
+/// every length load its metadata, and never the reverse — the fact is written
+/// by the pass that creates the hazard ([`axle_hir::HirProgram::has_buffer_realloc`]),
+/// so a program with no grow keeps the claim it is entitled to.
+pub(in crate::hir_codegen) fn array_header_is_write_once(cg: &ProgramCodegen<'_, '_>) -> bool {
+    !cg.hir.has_buffer_realloc
 }
 
 /// The owned-local scope-exit cleanups sema stamped for a site whose HIR node

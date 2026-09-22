@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::Path;
 
+use axle_fmt::config;
+
 const MAIN_TEMPLATE: &str = "fn main() : void {\n    Console::println(\"Hello from Axle!\");\n}\n";
 
 /// A library's root exports one `pub` item so a dependent can `use` it
@@ -20,6 +22,10 @@ const WORKSPACE_APP_TEMPLATE: &str =
 
 /// Render a `[package]` manifest. `deps` is a list of `(name, path)`
 /// path-dependencies; empty renders the commented hint.
+///
+/// The `[fmt]` block spells the formatter's own defaults, read from
+/// `axle_fmt` rather than restated here, so the values it advises cannot
+/// drift from the ones `axle fmt` applies.
 fn manifest_template(name: &str, lib: bool, deps: &[(&str, &str)]) -> String {
     let kind_line = if lib { "kind = \"lib\"\n" } else { "" };
     let dep_lines = if deps.is_empty() {
@@ -43,12 +49,20 @@ fn manifest_template(name: &str, lib: bool, deps: &[(&str, &str)]) -> String {
          # paths = [\"C:/SDL2/lib\"]\n\
          \n\
          # [fmt]                      # `axle fmt` overrides (all optional)\n\
-         # max_line_width = 100\n\
-         # indent_width = 4\n\
-         # use_tabs = false\n\
-         # brace_on_same_line = true\n\
-         # trailing_comma = true\n\
-         # max_blank_lines = 1\n"
+         # max_line_width = {max_line_width}\n\
+         # indent_width = {indent_width}\n\
+         # use_tabs = {use_tabs}\n\
+         # brace_on_same_line = {brace_on_same_line}\n\
+         # trailing_comma = {trailing_comma}\n\
+         # max_blank_lines = {max_blank_lines}\n\
+         # single_line_if_max_width = {single_line_if_max_width}\n",
+        max_line_width = config::DEFAULT_MAX_LINE_WIDTH,
+        indent_width = config::DEFAULT_INDENT_WIDTH,
+        use_tabs = config::DEFAULT_USE_TABS,
+        brace_on_same_line = config::DEFAULT_BRACE_ON_SAME_LINE,
+        trailing_comma = config::DEFAULT_TRAILING_COMMA,
+        max_blank_lines = config::DEFAULT_MAX_BLANK_LINES,
+        single_line_if_max_width = config::DEFAULT_SINGLE_LINE_IF_MAX_WIDTH,
     )
 }
 

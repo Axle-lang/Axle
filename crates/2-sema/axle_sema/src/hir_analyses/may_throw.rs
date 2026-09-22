@@ -276,6 +276,7 @@ mod tests {
                 HirStmtKind::Throw(axle_hir::HirThrowStmt {
                     value: throw_expr,
                     thrown_class: None,
+                    value_owned: false,
                 }),
                 Span::dummy(),
             )],

@@ -15,6 +15,7 @@
 //! atomicity. The list lives here once, and the same predicate keys the
 //! program-level snapshot table (`drop_insertion::collect_throwing_site_ids`).
 
+use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindEdge};
 
 /// Whether `expr` is a raising site — one whose unwind edge must replay the
@@ -35,6 +36,48 @@ pub fn carries_unwind_edge(expr: &HirExpr) -> bool {
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
     )
+}
+
+/// Whether evaluating `expr` can leave the frame before it yields its value —
+/// [`carries_unwind_edge`] holding at any depth in the subtree, not only at its
+/// root.
+///
+/// The two questions differ. [`carries_unwind_edge`] answers whether `expr` *is*
+/// a raising node, which decides if it has a replay list to fill. This one
+/// answers whether a value the subtree produces may never arrive, which is what
+/// a consumer that acquired a resource **before** evaluating it must know: on
+/// the edge a nested raise takes, the resource has no owner, so it needs a name
+/// the cleanup ledger can reach rather than a value that materialises only once
+/// the whole subtree completes. `[1, xs[0] + boom(), 3]` is the shape — a
+/// top-level reading calls that middle element quiet.
+///
+/// A `throw` written inside `expr` needs no spelling of its own: the exception
+/// it raises is constructed at the throw site, so the walk meets a raising node
+/// on the way through. A lambda body is not walked — it is hoisted and raises
+/// into its own frame, so [`HirExprKind::Lambda`] is a leaf of the walk.
+///
+/// Errs towards `true`. A raising site the subtree reaches only behind a
+/// condition that is false still reports `true` — the safe direction, where a
+/// caller that names its resource early pays a store and never a leak.
+pub fn subtree_unwinds(expr: &HirExpr) -> bool {
+    struct RaisingSite {
+        found: bool,
+    }
+    impl HirVisit for RaisingSite {
+        fn visit_expr(&mut self, expr: &HirExpr) {
+            if self.found {
+                return;
+            }
+            if carries_unwind_edge(expr) {
+                self.found = true;
+                return;
+            }
+            walk_hir_expr(self, expr);
+        }
+    }
+    let mut walk = RaisingSite { found: false };
+    walk.visit_expr(expr);
+    walk.found
 }
 
 /// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, for every node
@@ -108,9 +151,9 @@ fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut [HirStmt]> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArenaId, AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
-        HirArenaAllocation, HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget, HirNodeId,
-        HirStmtKind, HirType, TypeId,
+        ArenaId, ArithOp, AwaitRuntime, CallEffect, FunctionId, HirAllocStrategy, HirAllocation,
+        HirArenaAllocation, HirArithBinary, HirAwait, HirAwaitTimeout, HirBlock, HirCallExpr,
+        HirCallTarget, HirNodeId, HirStmtKind, HirType, TypeId,
     };
 
     use super::*;
@@ -201,6 +244,64 @@ mod tests {
         assert!(!carries_unwind_edge(&lit));
         set_node_unwind_cleanups(&mut lit, &one_cleanup());
         assert!(node_unwind_cleanups_mut(&mut lit).is_none());
+    }
+
+    /// A raising site nested under an operator is reached by the deep walk.
+    /// This is the shape a literal element takes (`xs[0] + boom()`), and a
+    /// top-level reading of the element answers `false` for it.
+    #[test]
+    fn test_subtree_unwinds_reaches_a_nested_raising_site() {
+        let nested = expr(HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(expr(HirExprKind::IntLiteral(1))),
+            rhs: Box::new(expr(HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: Vec::new(),
+                callee_span: sp(),
+                effect: CallEffect::default(),
+            }))),
+            unified_ty: HirType::I32,
+            signedness: Default::default(),
+            div: None,
+        }));
+        assert!(!carries_unwind_edge(&nested));
+        assert!(subtree_unwinds(&nested));
+    }
+
+    /// The walk descends through a block, which is where a `catch` expression
+    /// handler holds a rethrow: the raising site is in the statement list, not
+    /// in the block's result.
+    #[test]
+    fn test_subtree_unwinds_reaches_a_raising_site_in_block_statements() {
+        let inner = expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: Vec::new(),
+            callee_span: sp(),
+            effect: CallEffect::default(),
+        }));
+        let wrapped = expr(HirExprKind::Block(Box::new(HirBlock::with_result(
+            vec![HirStmt::new(HirStmtKind::Expression(inner), sp())],
+            expr(HirExprKind::IntLiteral(2)),
+            sp(),
+        ))));
+        assert!(!carries_unwind_edge(&wrapped));
+        assert!(subtree_unwinds(&wrapped));
+    }
+
+    /// A subtree that raises nowhere reports `false`, so the plain literal
+    /// keeps the shape whose constant run folds to one block copy.
+    #[test]
+    fn test_subtree_unwinds_rejects_a_subtree_with_no_raising_site() {
+        let quiet = expr(HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(expr(HirExprKind::IntLiteral(1))),
+            rhs: Box::new(expr(HirExprKind::IntLiteral(2))),
+            unified_ty: HirType::I32,
+            signedness: Default::default(),
+            div: None,
+        }));
+        assert!(!subtree_unwinds(&quiet));
+        assert!(!subtree_unwinds(&expr(HirExprKind::IntLiteral(3))));
     }
 
     /// An unstamped edge reads back as absent rather than as a stamped empty

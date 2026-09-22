@@ -97,7 +97,7 @@ pub fn impl_self_fn(trait_name: &str, idx: usize) -> String {
     format!("{}$impl${}", trait_name, idx)
 }
 
-/// The single field name of a primitive→trait coercion box (§5.11.5). The
+/// The single field name of a primitive→trait coercion box. The
 /// box wraps one primitive value behind the class `__type_id` header.
 pub const TRAIT_BOX_FIELD: &str = "value";
 
@@ -324,6 +324,19 @@ pub const CLOSEABLE_RELEASE_METHOD: &str = "close";
 /// Collapsing the two is what made a double `close()` heap corruption: the
 /// call the contract promised was safe was the call that freed the `Box`.
 pub const HANDLE_RELEASE_METHOD: &str = "__release";
+
+/// The method a stdlib handle class declares to hand its registry index out as
+/// a bare `i64` (`SocketInputStream.rawHandle()`).
+///
+/// Named here for the same reason [`HANDLE_RELEASE_METHOD`] is: the compiler
+/// has to recognise the operation, and the operation is defined by what it
+/// does to ownership rather than by any signature. Past this call the index is
+/// a number, and nothing in the HIR follows a number — a `Wire` built from one
+/// outlives the binding it came from. `drop_insertion` therefore withholds the
+/// scope-exit release of a handle whose index is read out here: releasing it
+/// would hand the registry slot back while a reader still names it by number,
+/// and a second `handles::release` on the recycled index reconstructs a `Box`.
+pub const HANDLE_RAW_INDEX_METHOD: &str = "rawHandle";
 
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,

@@ -129,8 +129,8 @@ fn loaded(addr: IndexClass) -> IndexClass {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BitOp, BoundsCheckPolicy, CastKind, HirArithBinary, HirBitBinary, HirIndexExpr,
-        HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, BitOp, BoundsCheckPolicy, CastKind, HirArithBinary, HirBitBinary,
+        HirIndexExpr, HirLenSource, HirNodeId, HirType, IndexSignedness, ScalarSignedness,
     };
 
     use super::*;
@@ -178,6 +178,7 @@ mod tests {
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }))
     }
 

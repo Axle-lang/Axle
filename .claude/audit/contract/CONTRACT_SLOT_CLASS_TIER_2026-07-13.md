@@ -60,6 +60,16 @@ indexent les stamps sema (`slot_class`, `owns_ffi_string`, …), sans les dupliq
 
 ## Findings
 
+> **Revérifié le 14 septembre 2026.** F1/D1 se réduit à son résidu : la
+> divergence kind-vs-type sur une allocation promue en pile est intacte et
+> voulue, mais la clause « non documentée, non épinglée » est morte —
+> `HirType::type_tier` porte une section « What this cannot answer » qui énonce
+> la règle dans les termes de la fiche (« A caller deciding **what to emit** must
+> therefore read the node, never this »), et le seul lecteur hors tests est le
+> hover du LSP, exactement l'exemption « décrire, pas décider » qu'elle carve.
+> Reste qu'aucun mécanisme n'empêche une re-dérivation future.
+
+
 ### F1 — Divergence kind-vs-type sur les stack-promus : le type n'est PAS une source de tier autoritative (S2, contenu)
 `escape/promoter.rs:80-82` réécrit `HeapAlloc → StackAlloc` **en gardant le type
 `HeapOwned`** (« Type annotation is intentionally kept as HeapOwned: codegen

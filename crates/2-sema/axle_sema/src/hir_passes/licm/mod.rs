@@ -370,10 +370,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::analysis::{MemoryEffect, PurityInfo};
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary, HirAssignExpr,
-        HirCallTarget, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId, HirType,
-        HirVariableDecl, HirWhileStmt, IndexSignedness, LoadAbiAttrs, LocalId, ScalarSignedness,
-        TypeId,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, FunctionId, HirArithBinary,
+        HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirLenSource, HirNodeId,
+        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, LoadAbiAttrs, LocalId,
+        ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -546,6 +546,7 @@ mod tests {
                 update,
                 body: HirBlock::new(body, Span::new(0, 1)),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             Span::new(0, 1),
         )
@@ -631,6 +632,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -669,6 +671,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(local(7)),
                 }),

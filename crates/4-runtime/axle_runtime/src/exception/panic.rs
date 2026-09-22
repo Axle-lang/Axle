@@ -19,7 +19,7 @@ use std::{slice, str};
 
 use axle_common::abi::narrow_trap::Readings;
 
-use super::{registry, slot};
+use super::{native_throw, payload, registry, slot};
 use crate::arena;
 use crate::diag::diag_eprint;
 
@@ -28,25 +28,32 @@ use crate::diag::diag_eprint;
 /// (i.e. `main` returns with the slot still set). Prints the diagnostic,
 /// releases the arena, and exits non-zero.
 ///
+/// The line is the only account of the failure its reader gets, so it carries
+/// the class and the `message`. The class comes from the id, or — for a native
+/// raise in a program whose prologue registered nothing — from the name kept at
+/// the throw.
+///
 /// # Safety
-/// Reads the current exception pointer for the diagnostic; the pointer is
-/// not dereferenced.
+/// Dereferences the pending exception object for its `message`; it is alive
+/// until this function exits the process.
 #[no_mangle]
 pub unsafe extern "C" fn axle_unhandled_exception() -> ! {
     let ptr = slot::current_exception_ptr();
     let class_id = slot::current_class_id();
-    // Reverse-lookup the registered class name so the user sees
-    // `class=IOException` instead of a bare id. Falls back to id-only
-    // when the registry has no match (early-startup unhandled, or a
-    // sema/codegen drift where the class was never registered).
-    match registry::name_for_id(class_id) {
-        Some(name) => diag_eprint(format_args!(
-            "Axle runtime: unhandled exception at {:p} (class={}, id={})",
-            ptr, name, class_id
+    let class = registry::name_for_id(class_id).or_else(native_throw::unplaced_class_name);
+    // SAFETY: the pending exception object, read before the free below.
+    let message = unsafe { payload::message_of(ptr) };
+    match (class, message) {
+        (Some(class), Some(message)) => diag_eprint(format_args!(
+            "Axle runtime: unhandled exception {class}: {message}"
         )),
-        None => diag_eprint(format_args!(
-            "Axle runtime: unhandled exception at {:p} (class_id={})",
-            ptr, class_id
+        (Some(class), None) => {
+            diag_eprint(format_args!("Axle runtime: unhandled exception {class}"))
+        }
+        // Neither the id nor the throw named a class.
+        (None, message) => diag_eprint(format_args!(
+            "Axle runtime: unhandled exception (class_id={class_id}): {}",
+            message.unwrap_or("<no message>")
         )),
     }
     // The exception object reached `main` uncaught — no catch binding will

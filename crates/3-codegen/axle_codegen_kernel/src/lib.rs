@@ -243,6 +243,7 @@ pub mod annotate {
     };
     pub use crate::attributes::{
         apply_call_param_align, set_call_site_conv, Access, AttrKind, MemoryEffectSpec,
+        MAX_CLAIMABLE_ALIGN,
     };
     pub use crate::metadata::{MdBuilder, MdNode, MdOperand};
 }

@@ -171,7 +171,6 @@ fn test_decl_class_simple() {
         members: vec![],
         generic_params: vec![],
         when_blocks: vec![],
-        is_exception: false,
         extern_abi: None,
         annotations: Vec::new(),
     };
@@ -196,7 +195,6 @@ fn test_decl_class_with_base() {
         members: vec![],
         generic_params: vec![],
         when_blocks: vec![],
-        is_exception: false,
         extern_abi: None,
         annotations: Vec::new(),
     };

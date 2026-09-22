@@ -37,6 +37,7 @@ fn name_kind(kind: &DeclarationKind) -> (Option<&str>, &'static str) {
         DeclarationKind::Variable(v) => (Some(v.name.as_str()), "variable"),
         DeclarationKind::Struct(s) => (Some(s.name.as_str()), "struct"),
         DeclarationKind::Class(c) => (Some(c.name.as_str()), "class"),
+        DeclarationKind::Exception(e) => (Some(e.name.as_str()), "exception"),
         DeclarationKind::Trait(t) => (Some(t.name.as_str()), "trait"),
         DeclarationKind::Enum(e) => (Some(e.name.as_str()), "enum"),
         DeclarationKind::TypeAlias(a) => (Some(a.name.as_str()), "type_alias"),

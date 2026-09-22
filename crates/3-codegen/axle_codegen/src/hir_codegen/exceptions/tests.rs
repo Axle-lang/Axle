@@ -353,3 +353,50 @@ fn test_match_any_id_unions_subclass_ids() {
         "the per-id compares must be or-reduced into one dispatch condition — IR:\n{ir}"
     );
 }
+
+/// A call that throws into a `try` of the **same** frame replays the owned-local
+/// releases sema stamped on it before the exception is handed to the dispatch.
+///
+/// Those releases are the ones the `try` body declared — sema bounds the stamp
+/// at the body's first scope — and the dispatch edge is the only place left to
+/// run them: the body never reaches its own scope exit. An edge running none
+/// leaks every owned local the body still holds.
+#[test]
+fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
+    // fn thrower() { return; }        — may-throw, so its call keeps the poll.
+    // fn cleanup_marker() { return; } — stands in for the stamped release.
+    // fn f() : i32 {
+    //   try { thrower(); /* stamped: [cleanup_marker()] */ } catch e : E { }
+    //   return 0;
+    // }
+    let mut hir = HirProgram::new();
+    let thrower = hir.push_function(unit_fn("thrower"));
+    hir.push_function(unit_fn("cleanup_marker"));
+    hir.may_throw.insert(thrower);
+    let mut call = unit_call(0);
+    if let HirExprKind::Call(c) = &mut call.kind {
+        c.effect.site_mut().unwind_cleanups = vec![expr_stmt(unit_call(1))];
+    }
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![expr_stmt(call)]),
+        catches: vec![catch_clause(owned_class_ty(1), block(vec![]))],
+        finally_block: None,
+    };
+    let stmts = vec![
+        HirStmt::new(HirStmtKind::TryCatch(try_stmt), sp()),
+        HirStmt::new(HirStmtKind::Return(Some(int_lit(0))), sp()),
+    ];
+    hir.push_function(fn_from_stmts("f", HirType::I32, stmts));
+
+    let ctx = Context::new();
+    let module = compile_hir_to_module(&hir, &ctx, "t").expect("a call in a try body must compile");
+    module.verify().expect("emitted IR must verify");
+    let ir = module.ir_text();
+
+    let unwind_label = format!("{}:", labels::LL_POST_CALL_UNWIND);
+    let unwind_at = ir.find(&unwind_label).unwrap_or_else(|| {
+        panic!("the may-throw call must emit a `{unwind_label}` block — IR:\n{ir}")
+    });
+    let tail = &ir[unwind_at..];
+    pos_of(tail, "@cleanup_marker", &ir);
+}

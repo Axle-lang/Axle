@@ -91,7 +91,7 @@ Two of its directories are load-bearing beyond their contents:
   HIR data reopens the drift channel this crate exists to keep shut (CONV-004).
 - **`read/`** — the *only* place `cg.hir` is reachable from. That is the
   access-level half of CONV-001: a lowerer with no way to reach the HIR has
-  nothing to re-derive from it, and `check_hir_read_is_confined.sh` holds the
+  nothing to re-derive from it, and `axle_internal_lint` `hir-read-outside-reading-surface` holds the
   boundary.
 
 **`optimization/`** is where sema's stamps become LLVM's vocabulary: the
@@ -128,7 +128,7 @@ which is what the shell gate it replaces got wrong.
 | `raw-cond-br-outside-region` | a two-way branch is opened by a kernel region, not written by hand |
 | `raw-llvm-handle-in-codegen` | no `AsValueRef` / `AsTypeRef` / `llvm_sys` — the raw handle is where an `unsafe` block and its bounds guard get re-derived beside the kernel copy |
 | `inkwell-does-not-grow` | no folder here names `inkwell` at all — the import that would put it back in the manifest |
-| `check_unsupported_in_codegen.sh` | caps the `unsupported(…)` sites — each is a feature sema should have refused upstream with an E0xxx |
+| `axle_internal_lint` `unsupported-ratchet` | caps the `unsupported(…)` sites — each is a feature sema should have refused upstream with an E0xxx |
 | `check_layers.sh` | this crate depends on `axle_common` and `axle_hir` only: never the AST, never sema |
 
 The first eight are `axle_internal_lint` rules, asked of the syntax tree; the

@@ -16,7 +16,7 @@
 //!   type_id@8 }` ABI (`axle_runtime::exception::native_throw`). Its tag
 //!   stays **trailing**, one past the user fields, so `message` keeps
 //!   offset 0 and the layout mirrors the runtime struct exactly.
-//! * **Monomorphic class** (`HirProgram::tagless_classes`, stamped by
+//! * **Monomorphic class** ([`axle_hir::RttiLayout::Tagless`], stamped by
 //!   sema's `hir_analyses::rtti_layout`) — proven never observed through
 //!   its tag: no base, no subclass, no trait, never an `is`/dispatch
 //!   receiver, and not a frozen-layout stdlib class. It carries **no**
@@ -73,7 +73,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// RTTI header (index 0). A normal, polymorphically-observed class
     /// does; throwable classes keep the trailing-tag runtime ABI,
     /// structs/enums carry no tag, and a class sema proved monomorphic
-    /// (`tagless_classes`) drops the header entirely — all return `false`.
+    /// ([`axle_hir::RttiLayout::Tagless`]) drops the header entirely — all
+    /// return `false`.
     pub(in crate::hir_codegen) fn class_has_rtti_header(&self, ty: TypeId) -> bool {
         self.class_def(ty).is_some()
             && !read::class::is_throwable(self, ty)

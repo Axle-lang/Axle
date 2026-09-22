@@ -10,10 +10,13 @@
 //!   outlives the call. Two stages: each body settles what it can alone, then
 //!   the fact saturates along the argument positions bodies forward parameters
 //!   into.
+//! - [`keep`] — the rung that saturation carries: keeps nothing, keeps a hold
+//!   without taking possession, or takes the value.
 //! - [`capture`] — the one escape / capture walk over a parameter, read by the
 //!   `Consumes` / `Borrows` refcount convention and by the `readonly` /
 //!   `writeonly` / `nocapture` ABI-attribute stamp. One walk, so an attribute
 //!   cannot claim what the convention denies.
 
 pub mod capture;
+pub mod keep;
 pub mod store_away;

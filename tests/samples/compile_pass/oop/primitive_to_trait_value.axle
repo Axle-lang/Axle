@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 1
-// Primitive→trait coercion (§5.11.5). A primitive satisfies a bound via
+// Primitive→trait coercion. A primitive satisfies a bound via
 // `impl Self`; passing `42` where a `D`-typed parameter is expected now
 // coerces — sema boxes the primitive in a one-field class so it carries the
 // `__type_id` RTTI header trait dispatch reads, then dispatches `x.d()`

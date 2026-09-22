@@ -57,6 +57,15 @@ The honesty above cuts both ways — these are real holes the model does
   not tracked is an *indirect* escape (a borrow laundered through an
   intermediate data structure). Co-ownership that must outlive a scope is
   the job of `Shared<T>`.
+
+  A getter returning an owned field (`return self.buf;`) is admitted, so a
+  caller can hold a reference into an object it owns. Returning that
+  reference out of the scope that owns the object is then **kept safe by
+  withholding the owner's teardown**, not by refusing the program: the owner
+  leaks, whichever way the result is spelled (`return h.field();` or through
+  a local). What removes the leak is proving the callee's return fresh
+  (`drop_insertion`'s `returns_fresh`), and the direction of the
+  conservatism is fixed — a leak, never a read of a freed block.
 - **Reference-cycle leaks** — `Shared<T>` is a *strong* refcount: a cycle
   whose every edge is strong never reaches zero and leaks, because the
   compiler does not detect cycles. The tool to break one is
@@ -76,6 +85,18 @@ is marked. `unsafe` does not make the operation safe; it marks that the
 author has taken responsibility for a guarantee the compiler cannot give.
 Prefer a bounds-checked array / buffer to a raw `ptr<T>` wherever the
 bytes are owned rather than borrowed across the FFI seam.
+
+**Reinterpretation is what `ptr<T>` is for, and it is honoured.** Writing a
+`u32` through a `ptr<u32>` into an `i8[]` and reading the bytes back is a
+defined thing to do, and so is writing it at an offset that is not a multiple
+of four: an access through a raw pointer claims neither the type of the bytes
+nor the natural alignment of the address, so the optimiser may not conclude
+that a word write and a byte read of the same address cannot see each other,
+nor that the address's low bits are clear. What `unsafe` still leaves to the
+author is provenance and bounds — not the question of whether the bytes
+arrive. The mechanism is
+[`codegen/optimization/metadata.md`](../codegen/optimization/metadata.md)
+§`!tbaa`.
 
 ## What's still on the user (or future walkers)
 

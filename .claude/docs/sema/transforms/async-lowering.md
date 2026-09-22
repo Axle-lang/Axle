@@ -23,11 +23,32 @@ HIR) and whenever a blocking check errored.
   callee owns it now. This is the async reading `OwnershipFacts::
   retains_arg_async` encodes; the escape pass and
   `drop_insertion::collect_moved_out` both take it, so the two never
-  diverge. The failure it prevents: a handle-class local passed to an
-  async handler (`handle(peer)`) that owns it would have its registry slot
-  handed back a **second** time by the caller's fall-through
-  `CloseStdlibHandle` — a double `handles::release` (double-free), since the
-  frame teardown frees only owned *strings*, never a captured handle.
+  diverge.
+- **Two kinds of argument are copied into the frame, not moved**, and for
+  them `collect_moved_out` reads the narrower `retains_arg` instead. A
+  strong-refcounted argument is co-owned and rides `refcount_balance`'s
+  inc-per-alias. A **stdlib handle class** is an `i64` registry index: the
+  frame captures the integer, the registration behind it gains no owner and
+  the caller loses none, so the caller keeps its scope-exit
+  `CloseStdlibHandle`.
+
+  The question this settles is *which scope hands the slot back*, and the
+  two wrong answers fail in opposite directions. Letting the callee adopt it
+  is a use-after-free — the caller can go on using the handle after the
+  coroutine has finished (`main` calling `srv.close()` after awaiting the
+  acceptor that was passed `srv`). Letting neither own it — reading the
+  capture as a move — leaks one registration per call, never released.
+
+  `close()` is not that release: it shuts the resource down,
+  the `Closeable` contract lets a program call it twice, and the
+  registration is handed back exactly once by the compiler-stamped
+  `__release`. A handler that closes and a caller that releases are
+  therefore not two releases of one thing.
+
+  Guard: `axle_cli`'s `handle_release_hir` holds both halves on the
+  benchmark's `batch()`/`handle()` split, and
+  `compile_pass/concurrency/async_socket_moved_into_handler.axle` runs the
+  shape end to end.
 - `run_post_check` (incl. `slot_class`, last) annotates the **final
   machine shape**; `run_analyses` (`may_throw`, …) computes over it.
 
@@ -118,7 +139,17 @@ Then the signature mutates in place (FunctionId / symbol preserved):
 params → `__frame : HeapOwned<User(frame_tid)>`, `return_type` stays
 the logical `T`, `effective_return_type = I64` (the resume ABI — the
 `main`-promotion hook), `async_frame = Some(frame_tid)` (the field
-codegen dispatches on). `HirFunction::promote_main_signature` —
+codegen dispatches on), `returns_fresh_alloc` back to its conservative
+`false`. That last one is the freshness proof giving way with the returns
+it was proved over: it described the object a return path mints, the
+machine hands back a resume code in its place, and its reader
+([`codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md))
+stamps `noalias` on the *emitted* slot — an attribute LLVM rejects on an
+`i64`. Nothing is lost at the caller: `drop_insertion` runs
+before this pass and has already read the proof. A stdlib `async fn`
+would export the `false` and leak its awaited result rather than free it
+twice, which is the direction a missing proof must fail in.
+`HirFunction::promote_main_signature` —
 re-run over every function by the later `main_signature` analysis —
 keys on `async_frame.is_some()` to keep this `I64`; without that the
 promoter would reset it to the logical `T`, declaring an `i64`-returning

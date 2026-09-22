@@ -447,8 +447,8 @@ fn hoist_in_place(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirArithBinary, HirLenSource, HirNodeId, HirType, IndexSignedness,
-        LoadAbiAttrs, ScalarSignedness, TypeId,
+        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirLenSource, HirNodeId, HirType,
+        IndexSignedness, LoadAbiAttrs, ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -546,6 +546,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -561,6 +562,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )
     }

@@ -24,7 +24,7 @@ use super::body_subst::BodySubstituter;
 use super::subst::{contains_type_param, substitute};
 use super::{match_type_fold, respecialise};
 use crate::error::SemanticError;
-use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::ctx::{InstantiationKey, LowerCtx};
 
 /// Monomorphise a call to the generic free function `template_fid`: infer the
 /// concrete type arguments from `hir_args`, then return the specialised
@@ -97,8 +97,8 @@ pub(super) fn instantiate(
     template_fid: FunctionId,
     concrete: &[HirType],
 ) -> FunctionId {
-    let key = (template_fid, format!("{concrete:?}"));
-    if let Some(&fid) = ctx.free_fn_instances.get(&key) {
+    let key = (template_fid, InstantiationKey::of(concrete));
+    if let Some(&fid) = ctx.generics.free_fns.get(&key) {
         return fid;
     }
     let abstract_args = concrete.iter().any(contains_type_param);
@@ -158,11 +158,11 @@ pub(super) fn instantiate(
         f.type_params = Vec::new();
     }
     f.link_name = None;
-    f.name = format!("{}$mono{}", f.name, ctx.free_fn_instances.len());
+    f.name = format!("{}$mono{}", f.name, ctx.generics.free_fns.len());
     let fid = ctx.program.push_function(f);
     // Cached before the body is walked below: a generic function that calls
     // itself re-specialises through this same key, and the walk must find it.
-    ctx.free_fn_instances.insert(key, fid);
+    ctx.generics.free_fns.insert(key, fid);
 
     // A concrete body may still call a generic function it was handed an
     // abstract argument for at lowering; those calls are cut to the concrete

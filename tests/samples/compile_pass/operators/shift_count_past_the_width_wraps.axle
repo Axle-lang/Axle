@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// A shift count is taken modulo the shifted type's width, whatever way the
+// count arrives. LLVM's `shl` / `lshr` / `ashr` answer `poison` for a count at
+// or past the width, so before the mask this program read an undefined value
+// through a parameter (`shrByParam(v, 32)`) and through a computed count, with no
+// `unsafe` anywhere — and at `-O3` the `poison` let the optimiser drop the
+// print and the comparison alike. Every line here is the masked answer:
+// `n & 31` on a 32-bit value and `n & 63` on a 64-bit one.
+//
+// exit codes: 1 count via a parameter · 2 count computed · 3 exactly the
+// 64-bit width · 4 past it · 5 a negative count · 6 the compound spelling
+// 7 the rotation idiom whose second count is the full width
+
+fn shrByParam(v : u32, n : u32) : u32 {
+    return v >>> n;
+}
+
+fn shlByParam(v : i64, n : i64) : i64 {
+    return v << n;
+}
+
+fn rotateLeft(v : u32, s : u32) : u32 {
+    return (v << s) | (v >>> ((32 as u32) - s));
+}
+
+fn main() : i32 {
+    // `argc()` keeps the operands opaque to constant folding, so the shifts
+    // survive to the binary. With argc() == 1, v == 7.
+    let v : u32 = (argc() as u32) + 6;
+
+    // A count that only becomes constant when the callee is inlined.
+    if (shrByParam(v, 32) != v) { return 1; }
+
+    // A count the compiler cannot fold at all: 32 * argc().
+    let wide : u32 = (32 as u32) * (argc() as u32);
+    if (shrByParam(v, wide) != v) { return 2; }
+
+    let big : i64 = 5;
+    if (shlByParam(big, 64) != big) { return 3; }
+    if (shlByParam(big, 65) != big * 2) { return 4; }
+
+    // A negative count masks into the same window: -1 & 31 is 31.
+    let neg : i32 = 0 - (argc() as i32);
+    if ((1 << neg) != (1 << 31)) { return 5; }
+
+    let acc : u32 = v;
+    acc >>>= wide;
+    if (acc != v) { return 6; }
+
+    // The rotation idiom: with s == 0 the second count is the full width.
+    if (rotateLeft(v, 0) != v) { return 7; }
+    return 0;
+}

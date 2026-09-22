@@ -1,8 +1,8 @@
 //! Leaf-expression lowerings.
 //!
-//! Leaf cases were pulled out of `expr/dispatcher.rs` so the
-//! dispatcher narrows to a pure `match HirExprKind` router. The
-//! leaves split by shape:
+//! Every leaf case lives here rather than in `expr/dispatcher.rs`, which is
+//! what keeps that dispatcher a pure `match HirExprKind` router that emits no
+//! IR of its own. The leaves split by shape:
 //!
 //!   * `literals` — every scalar literal: `IntLiteral`,
 //!     `FloatLiteral`, `BoolLiteral`, `CharLiteral`,
@@ -20,8 +20,7 @@ pub mod literals;
 pub mod locals;
 pub mod string_literal;
 
-// Compat re-exports — see `expr/mod.rs` for the rationale of
-// the descendants reaching their codegen siblings via
-// `super::ProgramCodegen` etc.
+// The re-export wall, one level further down — see `expr/mod.rs` for what it
+// buys and what it costs.
 #[allow(unused_imports)]
 pub(crate) use super::ProgramCodegen;

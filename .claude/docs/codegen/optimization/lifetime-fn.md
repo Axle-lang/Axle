@@ -37,7 +37,7 @@ already treats as an escape, so an extra `lifetime.end` would be redundant
 ## Gain
 
 At `-O0`: none (LLVM doesn't do stack-coloring).
-At `-O2+`: 5-15% stack frame size reduction on functions with many short-lived bindings.
+At `-O2+`: the frame shrinks on functions with many short-lived bindings.
 
 ## See also
 

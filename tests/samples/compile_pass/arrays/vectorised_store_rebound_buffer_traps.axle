@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A vector rewrite owes each buffer the guard its scalar access would have
+// emitted. `dst` is re-bound to a shorter buffer, so the element count its
+// declaration stamped no longer describes what it holds: trusting that count
+// makes the literal `0..8` look covered, drops the precheck the scalar store
+// still owes, and the lanes write past the four elements `dst` now has. The
+// precheck must be restated, and it traps before the first lane.
+fn main() : i32 {
+    let dst : i32[] = malloc<i32>(8);
+    let src : i32[] = malloc<i32>(8);
+    dst = malloc<i32>(4);
+    for (i of 0..8) {
+        dst[i] = src[i] + 7;
+    }
+    return 0;
+}

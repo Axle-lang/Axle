@@ -350,8 +350,8 @@ fn reaches_root_through_an_index(expr: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BuiltinId, CastKind, CompoundOp, HirAssignExpr, HirBlock, HirCallExpr,
-        HirFunction, HirNodeId, HirType, IncDecOp, LocalId, ParamId, StringId, TypeId,
+        AccessBytes, ArithOp, BuiltinId, CastKind, CompoundOp, HirAssignExpr, HirBlock,
+        HirCallExpr, HirFunction, HirNodeId, HirType, IncDecOp, LocalId, ParamId, StringId, TypeId,
     };
 
     use super::*;
@@ -382,6 +382,7 @@ mod tests {
             receiver: Box::new(self_expr()),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         })
     }
 
@@ -393,11 +394,13 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }))),
             idx: Box::new(ex(HirExprKind::IntLiteral(0))),
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: Default::default(),
+            bytes: AccessBytes::default(),
         })
     }
 
@@ -436,6 +439,7 @@ mod tests {
             index: i,
             origin: TypeId::new(1),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }))
     }
 
@@ -447,6 +451,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: Default::default(),
+            bytes: AccessBytes::default(),
         }))
     }
 
@@ -460,6 +465,7 @@ mod tests {
             receiver: Box::new(recv),
             index: i,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         }
     }
 
@@ -471,6 +477,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: Default::default(),
+            bytes: AccessBytes::default(),
         }
     }
 
@@ -829,6 +836,7 @@ mod tests {
             HirStmtKind::Throw(axle_hir::HirThrowStmt {
                 value: int(0),
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         );

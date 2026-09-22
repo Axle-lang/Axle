@@ -5,10 +5,47 @@ state during the AST → HIR walk. Both the type and its fields are
 `pub(crate)` — sema's external surface is `analyze_with_opts` /
 `AnalyzeOptions`, never the lowering context.
 
-The state is partitioned along a per-program / per-function axis.
-The per-function half lives on a dedicated [`FunctionCtx`] reached as
-`ctx.fn_ctx`, which makes nested-function lowering a one-line
-snapshot/restore via `mem::take`.
+The state is partitioned by **who writes it and when**, so a reader can tell a
+fact that is still moving from one that is settled. Each cluster lives in its
+own module under `hir_builder/ctx/`, and that module also carries the
+`impl LowerCtx` block that reaches it — the rules a piece of state obeys sit
+beside the state.
+
+| cluster | field | module | write window |
+|---|---|---|---|
+| the caller's request | `opts: LoweringOptions` | `ctx/options.rs` | once, at construction |
+| what the run has built | `program`, `errors`, `naming`, `stdlib_meta`, `node_ids` | `ctx/lower_ctx.rs` | monotone growth, whole run |
+| per function | `fn_ctx: FunctionCtx` | `ctx/function_ctx.rs` | one function, reset by `begin_function` |
+| monomorphisation | `generics: GenericsCtx` | `ctx/generics.rs` | `stdlib_class::instantiate` only |
+| class-synthesis re-entry | `synthesis_guards: SynthesisGuards` | `ctx/synthesis_guards.rs` | while a `synthesize` call is on the stack |
+| workspace | `current_crate`, `dep_aliases`, `exports`, `current_module` | `ctx/lower_ctx.rs` | per crate / per declaration |
+
+The doors onto each cluster live with it: `ctx/narrowing.rs` (the balanced
+scope / guard / `unsafe` helpers), `ctx/diagnostics.rs` (the error sink and
+user-facing type rendering), `ctx/snapshot.rs` (per-function save / restore),
+`ctx/callable.rs` (callable-name resolution).
+
+## The caller's request (`opts: LoweringOptions`)
+
+Copied from `AnalyzeOptions` **as one struct** by `LoweringOptions::from_analyze`,
+called from `hir_builder::ctx_from_opts`. Nothing in lowering writes a knob
+back, so every reader sees what the caller asked for.
+
+Grouping them is the point. There are two entry points (single-crate and
+workspace), and a knob copied field by field at each is a knob that can be
+missed on one of them and silently take its default there. A field added to
+`LoweringOptions` is a compile error until `from_analyze` answers for it.
+
+| Field | Role |
+|---|---|
+| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source. Not the predicate for the *isolation* ones — see below |
+| `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
+| `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
+| `disabled_transforms: Vec<Transform>` | transforms to run without, for pass attribution |
+| `run_optional_passes: bool` | whether the optional passes run at all — `false` is the `-O0` floor |
+| `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
+| `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
+| `target_facts: TargetFacts` | what this build compiles for; the same value `@target(…)` filtered declarations with |
 
 ## Per-program state (on `LowerCtx` directly)
 
@@ -20,18 +57,44 @@ Survives the whole sema run.
 | `errors: Vec<SemanticError>` | accumulated diagnostics |
 | `naming: NamingCache` | grouped ids + signatures; `naming.ids.freeze()` runs after the body-lowering pass (which may still register nested-function names) and before the blocking checks / analyses |
 | `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
-| `is_stdlib_module: bool` | relaxations for stdlib `.axle` source. Not the predicate for the *isolation* ones — see below |
-| `module_path: Option<String>` | the module this source declares its types under; stamped onto each into `HirProgram::type_modules` so a name written into LLVM metadata survives the stdlib's per-module bitcode merge |
-| `inline_trivial: bool` | gate for the post-check `inline_trivial` transform |
-| `require_main: bool` | gate for `E0001` (main-present check) — CLI on, LSP off |
-| `simd_capabilities: Option<SimdCapabilities>` | host SIMD features for `@vectorize` validation |
 | `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
-| `generic_instances: HashMap<(TypeId, String), TypeId>` | memoization of generic class instantiations, keyed `(template, concrete-arg identity)` |
-| `free_fn_instances: HashMap<(FunctionId, String), FunctionId>` | generic free-function monomorphisation cache |
-| `class_param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |
-| `instantiate_depth: u32` | recursion guard for `try_instantiate` |
-| `current_crate` / `dep_aliases` / `exports` | workspace state — the crate being lowered, its `use <alias>` → `CrateId` map, and the whole-workspace `pub`-export index; inert on the single-crate path |
+| `current_crate` / `dep_aliases` / `exports` / `current_module` | workspace state — the crate being lowered, its `use <alias>` → `CrateId` map, the whole-workspace `pub`-export index, and the module whose declarations are being lowered; the first three are inert on the single-crate path |
+
+## Monomorphisation state (`generics: GenericsCtx`)
+
+`ctx/generics.rs`. Empty for a program that names no generic, so nothing
+downstream has to ask whether generics were used.
+
+| Field | Role |
+|---|---|
+| `instances: HashMap<(TypeId, InstantiationKey), TypeId>` | memoization of generic class instantiations, keyed `(template, concrete-arg identity)` |
+| `free_fns: HashMap<(FunctionId, InstantiationKey), FunctionId>` | generic free-function monomorphisation cache |
+| `param_bounds` / `trait_impl_self` | resolved bounds per generic-class param (E0601) / exact types a trait's `impl Self` table covers |
+| `depth: u32` | recursion guard for `try_instantiate` |
+
+`InstantiationKey` is a newtype over the argument list's derived `Debug`
+rendering, minted only by `InstantiationKey::of`. `HirType` is `PartialEq` but
+neither `Eq` nor `Hash`, so a `Vec<HirType>` cannot key a map directly; the
+newtype is what keeps the two caches on **one** identity grammar instead of
+each spelling `format!("{args:?}")` for itself. The rendering must stay
+structurally injective — a collision silently shares one monomorphisation
+between two argument lists — and `test_instantiation_key_*` is what holds it.
+
+## Class-synthesis re-entry (`synthesis_guards: SynthesisGuards`)
+
+`ctx/synthesis_guards.rs`. Two name sets, both private, reachable only through
+balanced doors: `with_layout_in_progress` (a class whose `materialise` is
+running, so its `field_layouts` entry does not exist yet) and
+`with_extends_lookup` (a class whose parent lookup is running). A hand-written
+`insert` / `remove` pair left a name behind on an early return and made every
+later inheritance from that class report a cycle that was not there.
+
+`parent_layout_block(parent)` is the single query: `None` when the parent can
+be laid out, else `ParentBlock::CyclicExtends` (the hierarchy cycles) or
+`ParentBlock::LayoutUnfinished` (the parent named this class from one of its
+own fields). Two verdicts because they are different faults, asked in one
+place because the second set is only meaningful once the first has said yes.
 
 ### One dispensation, three readers — `may_drop_unresolved_name`
 
@@ -46,7 +109,7 @@ The predicate for all three is `LowerCtx::may_drop_unresolved_name`, and it is
 **not** `is_stdlib_module`:
 
 ```rust
-self.is_stdlib_module && self.stdlib_meta.modules.is_empty()
+self.opts.is_stdlib_module && self.stdlib_meta.modules.is_empty()
 ```
 
 `is_stdlib_module` alone answers *"this source may name a sibling"*. The
@@ -134,14 +197,23 @@ constructors on `LowerCtx`:
 
 - `with_type_param_scope(params, f)` — push generic params, run `f`,
   pop. Outer params stay visible from inside (stack semantics).
-- `with_scope(f)` — push `scope` + `bounds_scope` + `null_scope`,
-  run `f`, pop all three in reverse order. The single push/pop point for
-  every nested-scope lowering site (block, if, while, for-loop,
+- `with_scope(f)` — push `scope` + `bounds_scope` + `null_scope` +
+  `type_scope`, run `f`, pop all four in reverse order. The single push/pop
+  point for every nested-scope lowering site (block, if, while, for-loop,
   try-resources, lambda, match-arm, catch).
+- `with_narrowed_guard(cond, negated, f)` — push the three *narrowing* frames
+  only, propagate `cond` (or its negation) into them, run `f`, pop. The
+  lexical `scope` frame is left to the inner block, which opens its own.
+- `with_proven_non_null(key, f)` — the single-binding sibling: records a proof
+  the `?.` desugar holds rather than a condition the source wrote.
 - `with_unsafe(f)` — raise `unsafe_depth` around `f`, restore on exit.
   Wrapped around an `unsafe { … }` block's body lowering so the
   raw-pointer gates (`in_unsafe()`) accept `ptr<T>` deref / `i64 ↔ ptr`
   casts inside it.
+
+All four live in `ctx/narrowing.rs` and are balanced for the normal return
+path only: `f` returns by value and production code never panics (CONV-023),
+so the pops always run. None is a `Drop` guard.
 
 ## See also
 

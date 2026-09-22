@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A `Weak<T>` local aliased by a second local (`let w2 = w1`) is decremented
+// exactly once. The alias carries no `WeakInc`, so a scope-exit `WeakDec` on
+// both names would release the weak count twice and abort in the runtime
+// (`release_weak: weak count was already 0`). Exit 0 proves a single release.
+// The field-projection twin is `weak_field_projection_alias_dec_once.axle`.
+class Cell {
+    n : i32;
+
+    constructor(v : i32) {
+        self.n = v;
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<Cell> = new shared Cell(5);
+    let w1 : Weak<Cell> = Shared::downgrade(s);
+    let w2 : Weak<Cell> = w1; // local alias of the weak handle
+    return 0;
+}

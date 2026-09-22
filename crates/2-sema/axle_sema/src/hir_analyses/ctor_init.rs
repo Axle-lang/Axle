@@ -19,6 +19,27 @@
 //! and zero-field types always stay `false` — initialising a base requires
 //! recursing into the base ctor, which the simple pattern doesn't model.
 //!
+//! # What a wrong `true` costs — read this before touching the guards
+//!
+//! The flag reaches the destructor, not only the allocator. `zero_init` turns
+//! `!ctor_inits_all` into the pre-constructor `memset(self, 0)`, and
+//! `hir_builder::synth_dtor::field_cleanup` builds the teardown of an owned
+//! pointer field as `DropOwnedObject { nullable: true }` — a `ptr != null`
+//! guard, on the strength of exactly that memset. The guard rejects **null**;
+//! it cannot tell a live pointer from a garbage one.
+//!
+//! So the two failure modes are not the same size. A wrong `false` costs a
+//! memset. A wrong `true` skips the memset, leaves an unwritten owned field
+//! holding whatever the allocator last put there, the null guard waves it
+//! through, and the teardown runs `<T>::__dtor` and `libc::free` on an address
+//! the program never owned. The same reading applies to a `Shared<T>` field,
+//! where the unguarded value is decremented as a refcount.
+//!
+//! That is the whole reason this analysis over-approximates everywhere it can,
+//! and the reason [`body_writes_every_field`]'s two terminator guards are the
+//! single load-bearing point in the file: they are what makes "every field is
+//! written" mean "on every path out of the constructor".
+//!
 //! A constructor that can propagate an exception (`may_throw`, stamped
 //! earlier in the schedule) also stays `false`, whatever its field
 //! coverage. The tally proves each field is written on the *normal*
@@ -91,6 +112,15 @@ fn field_count_and_has_base(def: &HirTypeDef) -> Option<(usize, bool)> {
     }
 }
 
+/// `true` when every declared field of `class` is written by a top-level
+/// `self.f = …` that **dominates the constructor's exit**.
+///
+/// Domination is the whole claim, and it rests on the two `tail_runs` guards
+/// below and nothing else: once control can leave the constructor early, no
+/// later write is guaranteed, and a tally that counted one would report a
+/// constructor as total on a path where it is not. See the module doc for what
+/// a wrong `true` does at teardown — the guards are not an optimisation
+/// detail.
 fn body_writes_every_field(body: &HirBlock, class: axle_hir::TypeId, field_count: usize) -> bool {
     let mut written = vec![false; field_count];
     let mut tail_runs = true;
@@ -180,6 +210,7 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
         receiver,
         index,
         origin,
+        ..
     } = target
     else {
         return;
@@ -199,9 +230,9 @@ fn mark_self_field_write(expr: &HirExpr, class: axle_hir::TypeId, written: &mut 
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField, HirFunction,
-        HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt, HirStmtKind,
-        HirType, LocalId, ParamId, TypeId, Visibility,
+        AccessBytes, ArithOp, CompoundOp, HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirField,
+        HirFunction, HirFunctionKind, HirIfStmt, HirLValue, HirNodeId, HirParameter, HirStmt,
+        HirStmtKind, HirType, LocalId, ParamId, TypeId, Visibility,
     };
 
     use super::*;
@@ -259,6 +290,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -595,6 +627,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -620,6 +653,7 @@ mod tests {
             )),
             index,
             origin: class,
+            bytes: AccessBytes::default(),
         };
         HirExpr::new(
             HirNodeId::new(0),
@@ -680,6 +714,7 @@ mod tests {
             HirStmtKind::Throw(axle_hir::HirThrowStmt {
                 value: lit(0),
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         );
@@ -706,6 +741,7 @@ mod tests {
             HirStmtKind::Throw(axle_hir::HirThrowStmt {
                 value: lit(0),
                 thrown_class: None,
+                value_owned: false,
             }),
             sp(),
         );
@@ -740,6 +776,7 @@ mod tests {
                     )),
                     index: 1,
                     origin: other,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(lit(2)),
             }),

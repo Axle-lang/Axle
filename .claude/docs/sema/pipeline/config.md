@@ -28,9 +28,11 @@ pub(crate) struct TransformsToggle {
     pub peephole:        bool,   // also covers abs_idiom + array_idioms
 
     // Phase B — allocation & inlining
+    pub escape_analyse:  bool,   // the mandatory escape stamp; pre-check, before escape_promote
     pub escape_promote:  bool,
     pub inline_trivial:  bool,
     pub ctor_inline:     bool,   // splice owned-container ctor at `new C(...)`; pre-check, before escape_promote
+    pub factory_inline:  bool,   // splice a factory's returned allocation at `let x = f(…)`; pre-check, before ctor_inline
 
     // Phase C — elimination & restructuring
     pub dce:             bool,
@@ -54,13 +56,26 @@ pub(crate) struct TransformsToggle {
 
     // `obj?.field` → `obj.field` on a proven-non-null receiver
     pub safe_field_narrow: bool,   // post-check, after inline_trivial
+
+    // Clamped-lookahead `Prefetch` on a loop body holding `table[index[i]]`;
+    // post-check, after auto_vectorize and before strength_reduce
+    pub gather_prefetch: bool,
 }
 ```
 
 `abs_idiom` and `array_idioms` are **not** separate toggles — they
 are sibling canonicalisation passes that ride on `peephole`. There is
-one `bool` per shipped pass; a new transform lights up by adding its
-field here and one row in `hir_passes/transforms_schedule/`.
+one `bool` per shipped pass (one per `Transform::ALL` entry).
+
+A new transform lights up along a six-step chain, every link of it a
+compile error until it is written: the `bool` here; the variant in
+`hir_passes/transform.rs`; its `Transform::ALL` entry; its `tier()` arm
+(the verdict that decides whether the floor may drop it); its `slot()`
+arm in `hir_passes/pipeline.rs` (the one place the typed vocabulary meets
+the field table, so `enable` / `disable` cannot disagree about which field
+a transform owns); and the row in `hir_passes/transforms_schedule/`. The
+`Transform` enum's own doc states why it is typed — a caller cannot spell
+a transform wrong, and adding one breaks the build until it is classified.
 
 ## `DiagnosticToggle`
 
@@ -85,11 +100,12 @@ pub(crate) struct PipelineConfig {
     // Target CPU facts threaded to `auto_vectorize`. `None` on the paths
     // that never asked (tests, LSP) → falls back to the SIMD baseline.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
-    // Whether `const_fold` propagates a provably-unwritten `let` the way it
-    // propagates a declared `const` — the two spellings mean the same thing
-    // and should compile to the same facts. Off for the editor, where an
-    // identifier replaced by its literal is one hover cannot resolve.
-    pub const_propagate_let: bool,
+    // How far `const_fold`'s local substitution reaches: `Substitute` folds a
+    // provably-unwritten `let` the way it folds a declared `const` — the two
+    // spellings mean the same thing and should compile to the same facts —
+    // while `ConstOnly` is the editor's, where an identifier replaced by its
+    // literal is one hover cannot resolve.
+    pub lets: LetPropagation,
 }
 ```
 
@@ -102,9 +118,9 @@ from it — *do the optional transforms run* — via
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `ctor_inline`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `slot_class`). `diagnostics = All`. `-O1` and above. |
-| `PipelineConfig::for_optional(false)` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower` — today `escape_promote`, `ctor_inline`, `self_tail_call`, each because something mandatory reads what it produced. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is. |
-| `PipelineConfig::for_lsp()` | Starts from the full set then disables the ten passes that rewrite or remove user expressions (below), clears `const_propagate_let`, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
+| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::for_optional(false)` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
+| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
 The floor is *not* the empty table, and the distinction is load-bearing: a
 transform classified `Lower` is not an optimisation too valuable to skip, it is
@@ -133,10 +149,12 @@ every allocation carries a verdict and `assert_analyses_ran` hold it.
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns these ten off:
+`for_lsp()` turns these twelve off:
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
+- `factory_inline` replaces `f(args)` with the allocation `f` returns; hover
+  on the call would find a `new T(...)` the user never wrote at that position.
 - `inline_trivial` substitutes the callee's body; the original `Call`
   shape vanishes from the index.
 - `dce` removes unused bindings.
@@ -149,11 +167,15 @@ user expressions break the `HirNodeId` → source-span mapping, so
 - `auto_vectorize` rewrites the loop into a SIMD main loop + scalar tail.
 - `safe_field_narrow` rewrites a `SafeField` access node into a plain
   `Field`; the LSP wants the source-shaped `?.` for hover / semantic tokens.
+- `gather_prefetch` prepends a statement built out of copies of the table, the
+  index array and the affine index, each carrying the original's span at a
+  position the user never wrote — and an editor never codegens, so the hint
+  buys it nothing to offset that.
 
-Beside the ten, `for_lsp()` also clears `const_propagate_let`, so a `let`
-bound to a literal keeps its identifier in the HIR rather than being replaced
-by the value — the same reason as the ten above, applied to a fold that does
-not have its own toggle row.
+Beside the twelve, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
+a `let` bound to a literal keeps its identifier in the HIR rather than being
+replaced by the value — the same reason as the twelve above, applied to a fold
+that does not have its own toggle row.
 
 `diagnostics = ErrorsOnly` suppresses warning-class diagnostics that
 would clutter an editor's "problems" view during incremental edits.

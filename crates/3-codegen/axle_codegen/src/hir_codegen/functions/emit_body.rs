@@ -137,6 +137,23 @@ fn seed_per_function_state(
 
 /// The prologue only the program entry point runs, each half gated on the sema
 /// flag that says the program can observe it.
+///
+/// **Which way a wrong gate fails.** Every gate here is one-sided: a false
+/// positive costs a prologue nobody reads, a false negative leaves a global at
+/// its zero initialiser and every later load silently answers with that — no
+/// crash, no diagnostic, and an `internal` global with no store is a constant
+/// to LLVM, so one GlobalOpt run freezes the zero.
+///
+/// The three gates are not equally strong against that. `uses_hash_key` is
+/// written by a whole-program HIR analysis, because an AST-lowering site
+/// cannot see a call inside a stdlib container template, whose body is cloned
+/// from `stdlib_meta.bin` and never crosses the lowerer —
+/// `tools/watchdogs/check_hash_seed_before_use.sh` holds that shape. `uses_simd`
+/// and `uses_exceptions` are written at AST-lowering time
+/// (`hir_builder::expr::dispatch::calls::vector_builtins` and
+/// `hir_builder::stmt::exceptions`), so they answer for what the user source
+/// spells; a `VectorBuiltin` or a `throw` that reaches the final HIR by any
+/// other route would find its half of the prologue skipped.
 fn emit_program_entry_prologue(
     emit: &mut EmitFnCtx<'_, '_, '_>,
     f: &HirFunction,

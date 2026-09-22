@@ -67,7 +67,7 @@ sign is the produced program misbehaving — or, as the kernel's own guard shows
 LLVM's backend faulting inside the write. A rule spelled "every emit path must
 verify" has nothing to check, because a path that reached the backend on its own is
 exactly the path with no `verify` line to find. So the gate is on the call:
-`tools/watchdogs/check_object_emit_is_confined.sh` rejects
+`axle_internal_lint`'s `object-emit-outside-door` rule rejects
 `.write_to_file(` anywhere but the kernel's `emit.rs`, in both the inline and
 the rustfmt-split shape.
 
@@ -97,18 +97,17 @@ carries the working-set delta for the pair.
 
 They are reported apart because they answer different questions and
 respond to different work, and one fused number is what let the shape of
-the cost stay unattributed. On `netaudit` (65 functions, ~90 k lines of
-IR, ~11.7 k basic blocks) the reading is `backend` 769 ms, `link` 78 ms,
-`verify` 6.5 ms, `machine` 30 µs — so the belief that a build waits on
-the linker was wrong by an order of magnitude, and nothing in the
-instrumentation could have said so.
+the cost stay unattributed. Reported apart, the reading puts `backend`
+far above `link` — the belief that a build waits on the linker is off by
+an order of magnitude, and nothing in the instrumentation could have said
+so.
 
 `backend` dominates because the module is large, not because any pass
-misbehaves: `llc -time-passes` over the same module attributes 30 % to
-X86 DAG→DAG instruction selection, 13 % to the machine scheduler, 9 % to
-the greedy register allocator, 5 % to the coalescer — the passes whose
-cost follows instruction and block count. See the ledger's perf entry for
-what makes the module that large.
+misbehaves: `llc -time-passes` over the same module attributes nearly all
+of it to the passes whose cost follows instruction and block count —
+DAG→DAG instruction selection first, then the machine scheduler, the
+greedy register allocator and the coalescer. See the ledger's perf entry
+for the measured split and for what makes the module that large.
 
 ## CPU selection
 

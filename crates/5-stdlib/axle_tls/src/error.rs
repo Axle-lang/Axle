@@ -4,8 +4,7 @@
 //! a thread-local whose value has a destructor makes the compiler emit a TLS
 //! teardown callback, the PE's TLS directory references it, and the linker
 //! keeps it — along with everything it reaches, which is std's panic printer.
-//! An array of `u8` has no destructor, so the slot costs nothing (see the
-//! measurement in `.claude/roadmap/perf.md` §6.9).
+//! An array of `u8` has no destructor, so the slot costs nothing.
 
 use std::cell::UnsafeCell;
 

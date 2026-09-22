@@ -89,19 +89,25 @@ args }`; codegen transcribes it:
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
-                                  ptr %str_offsets, i64 %str_count,
+                                  ptr %frame_drops, i64 %drop_count,
                                   i64 %result_kind, ptr %result_dtor)
 ```
 
-`axle_coro_create(resume, frame, frame_size, owned_str_offsets,
-owned_str_count, result_kind, result_dtor)` takes the resume fn, the owned
-frame, its byte size, and a `(i64* offsets, i64 count)` table of the
-frame field offsets that hold owned `string` values — the runtime frees
-those at `Done`-cleanup. The trailing `(result_kind, result_dtor)` pair,
+`axle_coro_create(resume, frame, frame_size, frame_drops, drop_count,
+result_kind, result_dtor)` takes the resume fn, the owned frame, its byte
+size, and the frame's **teardown descriptor**: `drop_count` entries of
+`{ i64 byte_offset; i64 kind; ptr dtor }`, one per field the coroutine is the
+last owner of. The runtime releases each still-live slot on every teardown
+path — completion, exception, and cancel — which is the only thing that frees
+a payload a frame cancelled mid-suspend still holds. The entry layout is
+`axle_common::abi`'s `ASYNC_FRAME_DROP_*`, stated there because both sides read
+the same bytes with no type between them. The trailing `(result_kind, result_dtor)` pair,
 built by `coro_create.rs::result_drop_descriptor` from the `async fn`'s
 logical return type, tells the runtime how to release a
 resolved-but-cancelled `Future<T>`'s payload on teardown: `result_kind` is
-one of the `axle_common::abi::ASYNC_RESULT_DROP_*` discriminants (`NONE` —
+one of the `axle_common::abi::ASYNC_DROP_*` discriminants — the same set a
+descriptor entry's `kind` uses, read through the same
+`ResultDrop::from_abi` door (`NONE` —
 a plain scalar, or a shape the descriptor does not model; `STRING` — `axle_string_free`;
 `SHARED` — `axle_refcount_decrement` then, on the last strong drop, the
 class destructor and `axle_shared_free`; `OWNED` — the class destructor
@@ -109,13 +115,14 @@ then `libc::free`), and `result_dtor` is the resolved class `__dtor`
 function pointer for the `SHARED`/`OWNED` kinds (`ptr_ty.const_null()`
 when the class has none, or the kind doesn't use one). The runtime never
 re-derives the kind — see `axle_runtime::concurrency::coro::types::ResultDrop`.
-The offset table is emitted as a constant global named via
-`labels::ll_frame_owned_str_offsets(resume_fid)`. The frame layout
-(word-0 `__state`, then params, locals, pend slots) is sema's contract
-— codegen GEPs the indices it is given. When an owned-string field index
-resolves to no byte offset in the LLVM frame struct — sema's and
-codegen's frame layouts have drifted — the lowering bails with a typed
-`internal_err(msg::CORO_OWNED_STR_FIELD_OUT_OF_RANGE)` rather than
+The descriptor is emitted as a constant global named via
+`labels::ll_frame_drops(resume_fid)`, and codegen also nulls every field it
+names at frame creation — `frame_pool` recycles frames, so a stale pointer
+there would be released twice. The frame layout (word-0 `__state`, then params,
+locals, pend slots) is sema's contract — codegen GEPs the indices it is given.
+When an owned field index resolves to no byte offset in the LLVM frame struct —
+sema's and codegen's frame layouts have drifted — the lowering bails with a
+typed `internal_err(msg::CORO_FRAME_DROP_FIELD_OUT_OF_RANGE)` rather than
 emitting a bad table. The resume
 function is the rewritten `async fn` itself: its `i64 (ptr)` LLVM
 signature falls out of `effective_return_type = I64` + the sole
@@ -209,9 +216,9 @@ through `widen_value_to_i64` (`build_ptr_to_int`) with **no** exception
 poll after the ctor call in `thunk.rs::emit_ctor_alloc_call`, so a
 throwing ctor never frees the allocation. A correct fix gates a
 `symbol::FREE` on `axle_has_exception()` immediately after the ctor call
-(a CFG-diamond change carrying S1 double-free risk). Tracked in
-[`../../../roadmap/README.md`](../../../roadmap/README.md) §"leak"
-(F-01); deferred.
+(a CFG-diamond change carrying S1 double-free risk). Deferred, and recorded
+as F-01 under sprint-11 remediation in
+[`roadmap/reference.md`](../../../roadmap/reference.md).
 
 ## See also
 

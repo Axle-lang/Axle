@@ -38,7 +38,9 @@ mod env;
 mod eval;
 mod eval_pure;
 mod interp;
+mod jumps;
 mod place;
+mod try_catch;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -88,6 +90,9 @@ pub(crate) struct RangeCtx {
     /// ([`HirProgram::fn_return_bounds`]). Empty on the intraprocedural `run`
     /// pass, where a `Call` is ⊤.
     fn_returns: HashMap<FunctionId, HirReturnBound>,
+    /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
+    /// statement being interpreted, innermost last — see `jumps`.
+    jump_frames: RefCell<Vec<jumps::PendingJumps>>,
 }
 
 impl RangeCtx {
@@ -180,6 +185,7 @@ impl RangeCtx {
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
             fn_returns: HashMap::new(),
+            jump_frames: RefCell::new(Vec::new()),
         }
     }
 
@@ -198,6 +204,7 @@ impl RangeCtx {
             nonneg: RefCell::new(HashMap::new()),
             ret_ranges: RefCell::new(HashMap::new()),
             fn_returns: HashMap::new(),
+            jump_frames: RefCell::new(Vec::new()),
         }
     }
 }
@@ -278,6 +285,7 @@ fn interpret_function(
         nonneg: RefCell::new(HashMap::new()),
         ret_ranges: RefCell::new(HashMap::new()),
         fn_returns,
+        jump_frames: RefCell::new(Vec::new()),
     };
     // The **function-body** entry point, not `exec_block`: a body's trailing
     // expression is a return value and has to be recorded as one, and only a
@@ -441,10 +449,10 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr, HirBlock, HirExpr,
-        HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr, HirLValue,
-        HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-        HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange, RangeSignedness,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, HirArithBinary, HirAssignExpr,
+        HirBlock, HirExpr, HirExprKind, HirForOfStmt, HirForPattern, HirFunction, HirIndexExpr,
+        HirLValue, HirLenSource, HirLoopMeta, HirNodeId, HirRangeBinary, HirStmt, HirStmtKind,
+        HirType, HirVariableDecl, HirWhileStmt, IndexSignedness, ProvenRange, RangeSignedness,
         ScalarSignedness,
     };
 
@@ -481,6 +489,7 @@ mod tests {
                 idx_signedness: IndexSignedness::Signed,
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Const(n),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -799,7 +808,7 @@ mod tests {
         //     let x = arr[seed % 20000];                  // ∈ [0,19999]
         // }                                               // arr : i32[20000]
         // The fixpoint widens `seed` to [0, +inf); `seed % 20000` then
-        // fits [0,20000). This is the master lever from the bench audit.
+        // fits [0,20000). This is the lemma the whole elision rests on.
         let seed_decl = var_decl(0, int_lit(12345));
         let lcg = arith(
             ArithOp::Mod,

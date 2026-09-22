@@ -98,9 +98,10 @@ makes it win over the range operators `..` / `..=`.
   arena allocation — it is allowed in an `async fn` body (added to the
   `async_check` no-gate arm). Its heap buffer is a frame local like any other
   (subject to the documented mid-suspend-cancel leak limitation).
-- **Empty result**: `[]` with no elements stays the existing empty
-  `ArrayInit` (`Unit` element, `Static(0)`); `[...empty]` yields a zero-length
-  heap `T[]`.
+- **Empty result**: `[]` with no declared element type stays the empty
+  `ArrayInit` (`Unit` element, `Static(0)`); into a declared `T[]` slot it is a
+  zero-length `HeapArrayInit` carrying the header the slot's teardown reads.
+  `[...empty]` yields a zero-length heap `T[]`.
 
 ---
 

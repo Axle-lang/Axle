@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0501
+// A store into a field of a live object **moves** the value: the object's
+// teardown frees the buffer, so the binding the value came from is dead once
+// the store lands. `h.w = mine` is the transfer `new Holder(mine)` makes,
+// written where no constructor is involved — the store is the only place it is
+// visible, and `mine[0]` afterwards reads a buffer `h` frees. One release
+// only, so the miscompile is silent: the answer is wrong, not the program.
+//
+// The rung decides, and it is read off the stored value's type: an `i8[]` is
+// parked as the thing itself, so the store takes it. A `Shared<T>` field
+// written the same way co-owns, and a value-type field is copied — neither
+// takes the caller's binding, and neither is refused.
+class Holder {
+    pub(file) w : i8[];
+
+    constructor(n : i64) {
+        self.w = malloc<i8>(n);
+    }
+}
+
+fn main() : i32 {
+    let mine : i8[] = malloc<i8>(32);
+    mine[0] = 7;
+    let h : Holder = new Holder(4);
+    h.w = mine;
+    return mine[0] as i32;
+}

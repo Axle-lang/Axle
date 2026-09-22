@@ -148,8 +148,10 @@ pub enum HirTypeDef {
     /// `Object`), catch matching rides its own `subclass_closure`, and its
     /// layout keeps the trailing `__type_id` so `message` stays at offset 0
     /// (the runtime `ExceptionPayload` ABI). Sema stamps this variant from
-    /// `ClassDecl::is_exception`; `HirProgram::class_is_throwable` is the
-    /// single, authoritative test for it. Non-generic by convention.
+    /// `axle_ast::ExceptionDecl`, the declaration the keyword produces;
+    /// `HirProgram::class_is_throwable` is the single, authoritative test for
+    /// it. Non-generic: the declaration carries a `<…>` clause only so sema
+    /// can refuse it.
     Exception {
         name: String,
         /// Parent exception. `None` only for the root `Exception`.
@@ -313,6 +315,18 @@ impl HirTypeDef {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
+    /// The fields a value of this definition stores, in declaration order — the
+    /// list a field expression's `index` counts into. Empty for trait, enum and
+    /// alias, which declare no storage.
+    pub fn declared_fields(&self) -> &[HirField] {
+        match self {
+            HirTypeDef::Struct { fields, .. }
+            | HirTypeDef::Class { fields, .. }
+            | HirTypeDef::Exception { fields, .. } => fields,
+            HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
         }
     }
 

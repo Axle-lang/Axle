@@ -8,8 +8,7 @@
 //! linker therefore treats it as a root `/OPT:REF` cannot discard. It
 //! reaches std's TLS teardown, the panic hook, the backtrace printer and
 //! the symbol demangler — in every binary the compiler produces,
-//! including one whose `main` is `return 0`. The measurement is in
-//! `.claude/roadmap/perf.md` §6.9.
+//! including one whose `main` is `return 0`.
 //!
 //! So the teardown is explicit, and this is where it is collected. [`run`]
 //! is called at the end of the body of every thread the runtime spawns
@@ -44,7 +43,7 @@
 //! does not reintroduce it, an embedder that spawns its own threads and calls
 //! into Axle from them is outside what this module reclaims.
 
-use crate::exception::native_throw;
+use crate::exception::payload;
 use crate::{arena, coro_scheduler, frame_pool, io_poller, shared_cache, string_cache};
 
 /// Hand back every per-thread cache of the calling thread.
@@ -55,7 +54,7 @@ use crate::{arena, coro_scheduler, frame_pool, io_poller, shared_cache, string_c
 /// last, or they would retain again on the way out.
 pub(crate) fn run() {
     // Releases into the string recycler, so it goes first — see above.
-    native_throw::teardown();
+    payload::teardown();
     // The reactor: its event queue holds an OS descriptor, and the ready
     // set is what the queue fills.
     coro_scheduler::teardown();

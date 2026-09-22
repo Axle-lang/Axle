@@ -90,8 +90,8 @@ lower to a guarded opaque pointer — `decl_types` / `types.rs` route
 `User(trait)` through `trait_type_ids`):
 
 - A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
-  at the argument / var-init / return / element boundary (`calls::trait_box`,
-  §5.11.5), stored as a header-carrying box. Reached through a trait-typed
+  at the argument / var-init / return / element boundary (`calls::trait_box`),
+  stored as a header-carrying box. Reached through a trait-typed
   field it is *conservatively leaked* (a documented limitation), but it is
   memory-safe and **compiles**
   (`compile_pass/oop/primitive_to_trait_value_escaping.axle` stores a boxed
@@ -134,12 +134,14 @@ resolves like any array: `AxleType::Array { element_type: dyn Trait, .. }`
 `is_dyn` marker is dropped, "trait-ness" recovered by the `HirTypeDef::Trait`
 check on `trait_id` — the same shape a single `dyn Trait` slot carries.
 
-The literal `[a, b, c]` is normally **homogeneous** (element type inferred
-from the first element). When a declared element type is threaded in and it
-is a trait object, `collections::array_init_with_target` instead **coerces
-each element into the trait slot** and takes the array's element type from
-the trait, not the first element — a class / struct / enum mix has no common
-concrete type, the trait is the shared one. Per element it runs the same
+The literal `[a, b, c]` is **homogeneous**: its element type is the declared
+one when a slot gives it one, and the first element's otherwise. Under a
+declared type each element is normally *lowered into* it (an untyped `0` in
+an `i64[]` is an `i64`); when that type is a trait object,
+`collections::array_init_with_target` instead **coerces each element into the
+trait slot** — a class / struct / enum mix has no common concrete type, the
+trait is the shared one, and boxing rather than re-typing is what fits a
+value type into it. Per element it runs the same
 `try_box_coercion` the argument / var-init boundaries use: a class flows in
 as its object pointer, a struct / enum / primitive is boxed into a tagged
 class-box, and a **non-implementer** is rejected with the element-type
@@ -161,7 +163,7 @@ Class elements stay owned by their own locals and are dropped once at scope
 exit — leak-free. A **boxed** value element (`HeapAlloc<box>`) reached
 through the trait-typed array slot is a borrow-view neither `drop_insertion`
 nor `synth_dtor` claims, so it is **conservatively leaked** (memory-safe),
-exactly as an escaping boxed value through any trait-typed binding is today.
+exactly as an escaping boxed value through any trait-typed binding is.
 Single-free of boxed elements awaits the same owned-trait representation.
 
 ## `@derive(...)`

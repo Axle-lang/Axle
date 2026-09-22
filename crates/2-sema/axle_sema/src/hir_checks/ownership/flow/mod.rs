@@ -59,13 +59,17 @@ mod walk;
 
 use std::collections::HashMap;
 
-use axle_hir::{HirFunction, HirProgram};
+use axle_hir::HirFunction;
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+#[cfg(test)]
+use axle_hir::HirProgram;
 
 use crate::error::SemanticError;
 
 /// Run the flow-sensitive ownership tracker on a single function.
 pub(super) fn check_function(
-    program: &HirProgram,
+    facts: &OwnershipFacts,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -79,7 +83,7 @@ pub(super) fn check_function(
     state::seed_params(&f.params, &mut state);
 
     let mut tracker = tracker::Tracker {
-        program,
+        facts,
         local_names: &local_names,
         param_names: &param_names,
         params: &f.params,
@@ -92,6 +96,16 @@ pub(super) fn check_function(
     walk::walk_block(&mut tracker, &f.body, &mut state);
 
     tracker.emit_refcount_imbalance(f);
+}
+
+/// [`check_function`] with the facts derived from `program`, which is what
+/// every test needs: a hand-built callee is only reachable through the tables
+/// built from the program that holds it.
+#[cfg(test)]
+pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
+    let mut errors = Vec::new();
+    check_function(&OwnershipFacts::build(program), f, &mut errors);
+    errors
 }
 
 #[cfg(test)]
@@ -142,8 +156,7 @@ mod tests {
             HirStmt::new(HirStmtKind::Expression(local_expr(0)), sp()),
         ];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, ErrorCode::E0506);
     }
@@ -182,8 +195,7 @@ mod tests {
             sp(),
         )];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         let e0506_count = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(
             e0506_count, 1,
@@ -199,8 +211,7 @@ mod tests {
             HirStmt::new(HirStmtKind::Free(local_expr(0)), sp()),
         ];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 
@@ -252,8 +263,7 @@ mod tests {
             ),
         ];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, ErrorCode::E0508);
     }
@@ -315,8 +325,7 @@ mod tests {
             sp(),
         )];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         let e0506 = errors.iter().filter(|e| e.code == ErrorCode::E0506).count();
         assert_eq!(
             e0506, 0,
@@ -420,8 +429,7 @@ mod tests {
         )];
         let mut f = fn_with(stmts, vec![]);
         f.params = vec![caller_param(OwnershipKind::Borrowed)];
-        let mut errors = Vec::new();
-        check_function(&program_with_own_callee(), &f, &mut errors);
+        let errors = run(&program_with_own_callee(), &f);
         assert_eq!(errors.len(), 1, "{:?}", errors);
         assert_eq!(errors[0].code, ErrorCode::E0504);
     }
@@ -437,8 +445,7 @@ mod tests {
         )];
         let mut f = fn_with(stmts, vec![]);
         f.params = vec![caller_param(OwnershipKind::Owned)];
-        let mut errors = Vec::new();
-        check_function(&program_with_own_callee(), &f, &mut errors);
+        let errors = run(&program_with_own_callee(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 
@@ -450,8 +457,7 @@ mod tests {
         let read = HirStmt::new(HirStmtKind::Expression(param_expr(0)), sp());
         let mut f = fn_with(vec![conditional_consume_stmt(), read], vec![]);
         f.params = vec![caller_param(OwnershipKind::Owned)];
-        let mut errors = Vec::new();
-        check_function(&program_with_own_callee(), &f, &mut errors);
+        let errors = run(&program_with_own_callee(), &f);
         assert_eq!(errors.len(), 1, "{:?}", errors);
         assert_eq!(errors[0].code, ErrorCode::E0505);
     }
@@ -463,8 +469,7 @@ mod tests {
     fn test_flow_conditional_consume_without_read_is_clean() {
         let mut f = fn_with(vec![conditional_consume_stmt()], vec![]);
         f.params = vec![caller_param(OwnershipKind::Owned)];
-        let mut errors = Vec::new();
-        check_function(&program_with_own_callee(), &f, &mut errors);
+        let errors = run(&program_with_own_callee(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 
@@ -501,8 +506,7 @@ mod tests {
             ),
         ];
         let f = fn_with(stmts, one_local(0));
-        let mut errors = Vec::new();
-        check_function(&HirProgram::new(), &f, &mut errors);
+        let errors = run(&HirProgram::new(), &f);
         assert!(errors.is_empty(), "{:?}", errors);
     }
 }

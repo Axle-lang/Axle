@@ -16,17 +16,15 @@
 //! future fact to be added to five of. One named group is one line per site,
 //! one `Default` to audit, and the natural home for the seventh fact.
 //!
-//! # Why fields and not the program-level sets they replace
+//! # Why fields and not program-level membership sets
 //!
-//! Membership sets keyed by [`crate::TypeId`] answer with silence. A class
-//! absent from `tagless_classes` is tagged; a class absent from
-//! `requires_zero_init` needs its `memset`. Both are correct defaults and both
-//! are invisible: a dump shows nothing, and a reader cannot tell "the analysis
-//! decided this" from "the analysis never ran". Worse, the two sets run in
-//! opposite directions — one is a *negative* set (absence = keep the header),
-//! the other a map whose *absent key* means `true` (absence = keep the memset)
-//! — so reading them requires remembering which. The enums below say the answer
-//! out loud, and their `Default` is that same silence made explicit.
+//! A set keyed by [`crate::TypeId`] answers with silence, and silence is
+//! invisible: a dump shows nothing, and a reader cannot tell "the analysis
+//! decided this" from "the analysis never ran". Worse, two such sets can run in
+//! opposite directions — a *negative* set where absence means keep, beside a
+//! map whose *absent key* means `true` — so reading them requires remembering
+//! which. The enums below say the answer out loud, and their `Default` is that
+//! same silence made explicit.
 
 use crate::ids::{FunctionId, TypeId};
 use crate::verdict::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
@@ -47,12 +45,11 @@ pub struct ClassFacts {
 
     /// Whether instances carry the leading `{ i32 __type_id }` RTTI header.
     ///
-    /// Replaces membership in the program-wide *negative* `tagless_classes`
-    /// set, and keeps its sense exactly: **absent from that set** meant "keep
-    /// the header", and [`RttiLayout::default`] is [`RttiLayout::Tagged`],
-    /// which also means "keep the header". A class nothing has analysed
-    /// therefore still carries its tag, so an `is` check or a trait dispatch
-    /// can never read a tag that was never stored.
+    /// [`RttiLayout::default`] is [`RttiLayout::Tagged`] — keep the header — so
+    /// a class nothing has analysed still carries its tag, and an `is` check or
+    /// a trait dispatch can never read a tag that was never stored. Inverted,
+    /// every unanalysed class would lose the slot and every such check would
+    /// read its first field as a type id.
     pub rtti: RttiLayout,
 
     /// Whether a fresh instance is `memset` to zero before its constructor
@@ -145,16 +142,12 @@ mod tests {
         assert!(f.dtor.is_elidable());
     }
 
+    /// The unanalysed class keeps its tag. Reported backwards, every class no
+    /// analysis reached loses the slot and every `is` check against one reads
+    /// its first field as a type id.
     #[test]
-    fn test_default_rtti_says_what_absence_from_tagless_classes_said() {
-        // `tagless_classes` is a NEGATIVE set: a class absent from it keeps its
-        // RTTI header. The pinned equivalence is that the default of the enum
-        // replacing it keeps the header too — a double negative reported
-        // backwards here would drop the tag slot from every unanalysed class
-        // and make every `is` check read the first field as a type id.
-        let absent_from_the_old_set_meant_keep_the_header = true;
-        let keeps_header = matches!(ClassFacts::default().rtti, RttiLayout::Tagged);
-        assert_eq!(keeps_header, absent_from_the_old_set_meant_keep_the_header);
+    fn test_default_rtti_keeps_the_header() {
+        assert_eq!(ClassFacts::default().rtti, RttiLayout::Tagged);
     }
 
     #[test]

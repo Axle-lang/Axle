@@ -27,16 +27,17 @@ pub mod stubs;
 pub mod super_call;
 pub mod trait_dispatch;
 
-// ── Compat re-exports so descendants can keep using `super::Foo` ──
-// The lowering files in this directory reach sibling helpers
-// (`ProgramCodegen`, `runtime_call`, `ops`, `mem`, …) that actually
-// live one level up in `hir_codegen`. Re-exporting them here lets a
-// child say `use super::ProgramCodegen` without naming the parent
-// module explicitly.
+// ── The re-export wall ──
+// The lowering files in this directory reach helpers (`ProgramCodegen`,
+// `runtime_call`, `ops`, `mem`, …) that live one level up in `hir_codegen`.
+// Naming them here makes `use super::ProgramCodegen` resolve inside a child,
+// so a child's `use` block addresses one module rather than two.
 //
-// `#[allow(unused_imports)]` is intentional: the descendants reach
-// these via `super::Foo`, which the unused-import lint doesn't
-// credit back to the `pub(crate) use` here.
+// `#[allow(unused_imports)]` is load-bearing: a child reaches these through
+// `super::Foo`, a path the unused-import lint does not credit back to the
+// `pub(crate) use` that made it resolve. That is also the wall's cost — it
+// cannot say which of its names is still reached, so nothing here goes red
+// when one stops being.
 
 #[allow(unused_imports)]
 pub(crate) use super::{

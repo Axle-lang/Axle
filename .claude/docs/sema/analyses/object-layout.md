@@ -28,9 +28,9 @@ the same number on the sema side would be a table to keep in step with the
 thing that decides, and a `sizeof` that disagreed with the emitted struct is
 the most expensive shape of bug this compiler can produce.
 
-Schedule position: after `rtti_layout`, which is where `tagless_classes` — the
-set of classes whose RTTI tag provably can never be read — becomes available.
-`field_inline` needs it; `field_layout` needs `field_inline`.
+Schedule position: after `rtti_layout`, which is where `ClassFacts::rtti` —
+whether a class's RTTI tag can ever be read — is stamped on every class
+definition. `field_inline` reads it; `field_layout` needs `field_inline`.
 
 ---
 
@@ -73,7 +73,7 @@ a dangling pointer.
 | Clause | Refuses |
 |---|---|
 | owned class field | `Shared<T>` / `Weak<T>` — a co-owner's handle would point into a parent it does not own |
-| child is monomorphic (`tagless_classes`) | a child addressable as a base whose layout the parent does not have |
+| child is monomorphic (`ClassFacts::rtti` is `Tagless`) | a child addressable as a base whose layout the parent does not have |
 | neither side stdlib / throwable / async frame / `extern "C"` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
 | neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |

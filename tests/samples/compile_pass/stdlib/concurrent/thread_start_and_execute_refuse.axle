@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// std/concurrent — without the Runnable callback ABI, `Thread.start()` and
+// `ThreadPoolExecutor.execute()` refuse. Everything else answers truthfully
+// for a thread that never started and a pool that never accepted a task:
+// nothing to join, nothing to drain, and the daemon flag reads back.
+use std::concurrent::Thread;
+use std::concurrent::ThreadPoolExecutor;
+use std::concurrent::Runnable;
+
+class Job : Runnable {
+    constructor() {}
+
+    pub fn run(self) : void {}
+}
+
+fn main() : i32 ! InterruptedException {
+    let t : Thread = new Thread("worker");
+    let startRefused : i32 = 0;
+    try {
+        t.start();
+    } catch e : UnsupportedOperationException {
+        startRefused = 1;
+    }
+    if (startRefused != 1) { return 1; }
+
+    t.join();
+    t.joinWithTimeout(10);
+    if (t.isAlive()) { return 2; }
+    t.setDaemon(true);
+    if (!t.isDaemon()) { return 3; }
+
+    let other : Thread = new Thread("other");
+    if (other.getId() == t.getId()) { return 4; }
+    if (!other.getName().equals("other")) { return 5; }
+
+    let pool : ThreadPoolExecutor = new ThreadPoolExecutor(2, 4);
+    let executeRefused : i32 = 0;
+    try {
+        pool.execute(new Job());
+    } catch e : UnsupportedOperationException {
+        executeRefused = 1;
+    }
+    if (executeRefused != 1) { return 6; }
+
+    pool.shutdown();
+    pool.waitForTermination();
+    if (!pool.waitForTerminationWithTimeout(10)) { return 7; }
+    return 0;
+}

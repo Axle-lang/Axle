@@ -7,7 +7,7 @@
 //! body. Without this, every recursive call would surface as
 //! `E0006 Wrong number of arguments`.
 
-use axle_ast::declaration::{ClassDecl, ClassMember, FunctionDecl, Parameter};
+use axle_ast::declaration::{ClassDecl, ClassMember, ExceptionDecl, FunctionDecl, Parameter};
 use axle_ast::AxleType;
 use axle_diagnostics::Span;
 use axle_hir::{naming, HirFunctionKind, HirParameter, HirType, ParamId};
@@ -299,5 +299,23 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
                 record_member(ctx, &c.name, self_class, span, m);
             }
         });
+    }
+
+    fn on_exception(
+        &mut self,
+        ctx: &mut LowerCtx,
+        _decl: &axle_ast::Declaration,
+        e: &ExceptionDecl,
+        span: Span,
+    ) {
+        // No type-parameter scope: an exception declares none, and the clause
+        // it may not write is refused when its body lowers. Its members take
+        // the same implicit `self` a class's do, and its constructor's
+        // signature is what a subclass's `super(...)` is checked against —
+        // whichever of the two the source declares first.
+        let self_class = ctx.naming.ids.lookup_type(&e.name);
+        for m in &e.members {
+            record_member(ctx, &e.name, self_class, span, m);
+        }
     }
 }

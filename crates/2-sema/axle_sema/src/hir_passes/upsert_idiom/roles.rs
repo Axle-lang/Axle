@@ -197,8 +197,8 @@ fn ops_of(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        decision, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId, HirParameter, HirStmt,
-        HirStmtKind, HirType, ParamId,
+        decision, AccessBytes, HirBlock, HirExpr, HirExprKind, HirFunction, HirNodeId,
+        HirParameter, HirStmt, HirStmtKind, HirType, ParamId,
     };
 
     use super::*;
@@ -232,6 +232,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         let read = ex(
@@ -242,6 +243,7 @@ mod tests {
                 idx_signedness: Default::default(),
                 check: Default::default(),
                 len_source: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         );
         vec![HirStmt::new(HirStmtKind::Return(Some(read)), sp())]

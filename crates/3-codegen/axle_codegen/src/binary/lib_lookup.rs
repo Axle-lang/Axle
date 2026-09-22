@@ -1,6 +1,8 @@
-//! Locate the precompiled Axle staticlibs (`libaxle_stdlib.a` /
-//! `libaxle_runtime.a` / `libaxle_tls.a`, or their `.lib` counterparts on
-//! Windows) at link time.
+//! Locate the precompiled Axle staticlibs at link time.
+//!
+//! The set is the `ARCHIVES` table below, and that table is the only place
+//! it is written down: naming the members again in prose is how a page comes
+//! to claim a set the code stopped holding.
 //!
 //! Search is **relocatable**: nothing baked into the binary at build
 //! time, so unzipping a release archive anywhere on disk Just Works.
@@ -21,17 +23,22 @@ use crate::target::TargetSpec;
 /// * `stem` — library stem (e.g., `"axle_stdlib"`).
 /// * `env_var_full` — full-path env var override (e.g., `"AXLE_STDLIB"`).
 ///
-/// # Search order (relocatable layouts first)
-/// 1. `<exe_dir>/{lib_name}` — standard `rustc` / `clang` layout.
-/// 2. `<exe_dir>/lib/{lib_name}` — `bin/` + `lib/` split.
-/// 3. `<exe_dir>/../{lib_name}` — `cargo test` (test bin in
+/// # Search order
+/// 1. `env_var_full` (explicit full-path override for this archive alone —
+///    the `ARCHIVES` row names which one).
+/// 2. `<exe_dir>/{lib_name}` — standard `rustc` / `clang` layout.
+/// 3. `<exe_dir>/lib/{lib_name}` — `bin/` + `lib/` split.
+/// 4. `<exe_dir>/../{lib_name}` — `cargo test` (test bin in
 ///    `target/{profile}/deps/`, staticlib in `target/{profile}/`).
-/// 4. `<exe_dir>/../lib/axle/{lib_name}` — Debian FHS / prefix
+/// 5. `<exe_dir>/../lib/axle/{lib_name}` — Debian FHS / prefix
 ///    install: binary at `<prefix>/bin/axle`, libs under
 ///    `<prefix>/lib/axle/`.
-/// 5. `AXLE_STDLIB` / `AXLE_RUNTIME` env (explicit full-path override).
 /// 6. `AXLE_LIB_DIR` env (directory override).
 /// 7. Typed `RuntimeLibNotFound` error.
+///
+/// The override comes first because it is the only entry a caller names on
+/// purpose: behind the relocatable layouts, a dev tree's `target/debug`
+/// archives beside `axle.exe` would shadow it and link them without a word.
 fn find_axle_lib(
     target: &TargetSpec,
     stem: &str,
@@ -41,7 +48,16 @@ fn find_axle_lib(
 
     let mut tried: Vec<String> = Vec::with_capacity(6);
 
-    // (1)–(4): relocatable lookup around the running exe.
+    if let Ok(path) = env::var(env_var_full) {
+        if Path::new(&path).exists() {
+            return Ok(path);
+        }
+        tried.push(format!("{} env: {}", env_var_full, path));
+    } else {
+        tried.push(format!("{} env (unset)", env_var_full));
+    }
+
+    // (2)–(5): relocatable lookup around the running exe.
     // `current_exe()` can fail on exotic platforms (chroot, /proc
     // unreadable) — treat that as "no relocatable lookup possible".
     if let Ok(exe) = env::current_exe() {
@@ -65,15 +81,6 @@ fn find_axle_lib(
                 tried.push(c.display().to_string());
             }
         }
-    }
-
-    if let Ok(path) = env::var(env_var_full) {
-        if Path::new(&path).exists() {
-            return Ok(path);
-        }
-        tried.push(format!("{} env: {}", env_var_full, path));
-    } else {
-        tried.push(format!("{} env (unset)", env_var_full));
     }
 
     if let Ok(lib_dir) = env::var(libraries::LIB_DIR_ENV) {
@@ -115,19 +122,18 @@ const ARCHIVES: [(&str, &str); ARCHIVE_COUNT] = [
 /// [`runtime_lib_paths`] answers.
 pub const ARCHIVE_COUNT: usize = 4;
 
-/// The archives every binary is linked against — stdlib, runtime, TLS, in
-/// that order.
+/// The archives every binary is linked against, in `ARCHIVES` order.
 ///
-/// **Resolved as a set.** The first directory holding all three wins, which is
-/// what keeps one build from mixing two toolchains: resolved one at a time, a
-/// tree that predates the TLS archive — any dev or install tree built before
-/// it — has two of three beside the executable and takes the third from
-/// `AXLE_LIB_DIR`, linking a stdlib and a runtime from one build against a TLS
-/// from another. Nothing downstream can tell.
+/// **Resolved as a set.** The first directory holding all of them wins, which
+/// is what keeps one build from mixing two toolchains: resolved one at a time,
+/// a tree that predates the newest archive — any dev or install tree built
+/// before it was added — has the rest beside the executable and takes that one
+/// from `AXLE_LIB_DIR`, linking archives from two different builds against
+/// each other. Nothing downstream can tell.
 ///
 /// Only when no directory holds the set does it fall back to the per-archive
 /// search, which is also what produces the diagnostic: a full-path override
-/// (`AXLE_STDLIB` and its two siblings) is a deliberate mix and is honoured
+/// (`AXLE_STDLIB` and its siblings) is a deliberate mix and is honoured
 /// there, and a genuinely missing archive is named by
 /// [`CodegenError::RuntimeLibNotFound`] with every path it tried.
 ///
@@ -146,8 +152,8 @@ pub fn runtime_lib_paths(target: &TargetSpec) -> Result<[String; ARCHIVE_COUNT],
     Ok(found)
 }
 
-/// The three archives from the first search directory that holds all of them,
-/// in the order [`runtime_lib_paths`] answers.
+/// Every archive from the first search directory that holds all of them, in
+/// the order [`runtime_lib_paths`] answers.
 ///
 /// Skipped entirely when any full-path override is set: that names one archive
 /// on purpose, and a set rule would silently ignore it.
@@ -281,6 +287,40 @@ mod tests {
 
     use super::*;
     use crate::target::{Arch, Platform};
+
+    /// A full-path override wins over an archive of the same name beside the
+    /// executable. The stub is written into the test binary's parent — the
+    /// `cargo test` layout the relocatable search reads — so the shadowing
+    /// archive exists whatever else the tree holds.
+    #[test]
+    fn test_find_axle_lib_full_path_override_wins_over_the_exe_adjacent_archive() {
+        let linux = TargetSpec::new(Platform::Linux, Arch::X86_64);
+        let stem = "axle_override_precedence_stub";
+        let exe = env::current_exe().expect("the test binary has a path");
+        let beside = exe
+            .parent()
+            .and_then(Path::parent)
+            .expect("a test binary sits two levels deep")
+            .join(lib_file_name(&linux, stem));
+        fs::write(&beside, b"!<arch>\n").expect("write the shadowing stub");
+        let chosen = env::temp_dir().join(format!("axle_override_{}.a", process::id()));
+        fs::write(&chosen, b"!<arch>\n").expect("write the override");
+        unsafe {
+            env::set_var(libraries::REACTOR_PATH_ENV, &chosen);
+        }
+
+        let found = find_axle_lib(&linux, stem, libraries::REACTOR_PATH_ENV);
+
+        unsafe {
+            env::remove_var(libraries::REACTOR_PATH_ENV);
+        }
+        let _ = fs::remove_file(&beside);
+        let _ = fs::remove_file(&chosen);
+        assert_eq!(
+            found.expect("both candidates exist"),
+            chosen.display().to_string()
+        );
+    }
 
     /// `find_axle_lib` must pick the library suffix from the
     /// **target**, not the host, so cross-compile finds the right

@@ -10,8 +10,11 @@
 //! ([`Value::instruction`](crate::ir::Value::instruction)), never from an
 //! assumption.
 
-use inkwell::values::{AnyValue, CallSiteValue, InstructionValue, ValueKind};
+use inkwell::values::{
+    AnyValue, AnyValueEnum, CallSiteValue, InstructionOpcode, InstructionValue, ValueKind,
+};
 
+use super::downcast::operand_value;
 use super::sealed::Wraps;
 use super::Value;
 
@@ -62,6 +65,43 @@ impl<'ctx> Instruction<'ctx> {
     /// state of the module.
     pub fn set_alignment(self, bytes: u32) -> bool {
         self.0.set_alignment(bytes).is_ok()
+    }
+
+    /// Does this instruction move bytes it promises nothing about?
+    ///
+    /// The mark is the instruction's own: a load or a store that moves a
+    /// scalar wider than a byte while stating `align 1`. Every door that
+    /// knows what the address holds lets LLVM take the type's own alignment,
+    /// so only [`FnBuilder::load_unaligned`](super::FnBuilder::load_unaligned)
+    /// and [`FnBuilder::store_unaligned`](super::FnBuilder::store_unaligned)
+    /// produce that shape, and they produce it for one reason: the address is
+    /// a byte offset the program computed, through a raw pointer.
+    ///
+    /// Read by the metadata door, which refuses to let such an access carry a
+    /// claim about the type of its bytes. The two promises are one verdict —
+    /// an alignment nothing bounds and an alias class nothing bounds — so a
+    /// caller that drops one and states the other has contradicted itself, and
+    /// the contradiction is a store the optimiser is licensed to delete.
+    ///
+    /// Asked of scalars alone: an aggregate move is `align 1` whenever its
+    /// widest member is, which is a layout and not a de-alignment. No
+    /// aggregate carries an alias tag either, so the exclusion costs nothing.
+    #[must_use]
+    pub fn reinterprets_bytes(self) -> bool {
+        if self.0.get_alignment() != Ok(1) {
+            return false;
+        }
+        let moved = match self.0.get_opcode() {
+            InstructionOpcode::Load => Some(self.0.as_any_value_enum()),
+            // A store computes nothing; what it moves is its first operand.
+            InstructionOpcode::Store => self
+                .0
+                .get_operand(0)
+                .and_then(operand_value)
+                .map(|v| v.as_any_value_enum()),
+            _ => None,
+        };
+        moved.is_some_and(wider_than_a_byte)
     }
 
     /// The block this instruction is in, or `None` once it has been removed
@@ -168,6 +208,25 @@ impl<'ctx> Wraps<'ctx> for CallSite<'ctx> {
 
     fn llvm(self) -> CallSiteValue<'ctx> {
         self.0
+    }
+}
+
+/// Is this a scalar value of more than eight bits?
+///
+/// The shapes an alias tag is ever attached to, minus the byte-wide ones whose
+/// natural alignment already *is* one. An aggregate answers `false`: its
+/// alignment is its layout's, not a claim anyone narrowed.
+fn wider_than_a_byte(value: AnyValueEnum<'_>) -> bool {
+    match value {
+        AnyValueEnum::IntValue(v) => v.get_type().get_bit_width() > 8,
+        AnyValueEnum::FloatValue(_) | AnyValueEnum::PointerValue(_) => true,
+        AnyValueEnum::VectorValue(_) | AnyValueEnum::ScalableVectorValue(_) => true,
+        AnyValueEnum::ArrayValue(_)
+        | AnyValueEnum::StructValue(_)
+        | AnyValueEnum::PhiValue(_)
+        | AnyValueEnum::FunctionValue(_)
+        | AnyValueEnum::InstructionValue(_)
+        | AnyValueEnum::MetadataValue(_) => false,
     }
 }
 

@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// Shifts on unsigned `u32x8` lanes against the scalar `u32` operator on the
+// same values.
+//
+// On an unsigned lane `>>` fills with zeros, like `>>>`: the lane has no sign
+// bit to keep. The values include all ones and the lone top bit, where an
+// arithmetic shift would answer differently; the counts include 0 and
+// width - 1. The compound `>>=` is checked too, since it reads the slot's
+// signedness by a route of its own.
+//
+// exit codes: base + k, where k is the first lane that disagrees
+//  10 `u >> 7`    20 `u >>> 7`   30 `u << 7`     40 `u >> 31`
+//  50 `u >> c`    60 `u << c`    70 `u >> n`     80 `w >>= c`
+//  90 `w >>= 1`
+//  200 lane 0 of `u >> 31` is not 1 (both sides wrong the same way)
+
+fn firstMismatch(got : u32[8], want : u32[8], base : i32) : i32 {
+    for (k of 0..8) {
+        if (got[k] != want[k]) { return base + k; }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    // The lane constructor types each literal `u32`; the scalar copies are
+    // stored out of the vectors before any operator runs.
+    let u : u32x8 = u32x8(4294967295, 2147483648, 0, 1, 4000000000, 123456789, 2147483647, 65535);
+    let c : u32x8 = u32x8(31, 0, 1, 30, 7, 15, 3, 31);
+    let xs : u32[8] = u32[8];
+    let counts : u32[8] = u32[8];
+    u.store(xs, 0);
+    c.store(counts, 0);
+    let got : u32[8] = u32[8];
+    let want : u32[8] = u32[8];
+
+    let sr : u32x8 = u >> 7;
+    sr.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> 7; }
+    let bad : i32 = firstMismatch(got, want, 10);
+    if (bad != 0) { return bad; }
+
+    let srl : u32x8 = u >>> 7;
+    srl.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >>> 7; }
+    bad = firstMismatch(got, want, 20);
+    if (bad != 0) { return bad; }
+
+    let sl : u32x8 = u << 7;
+    sl.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] << 7; }
+    bad = firstMismatch(got, want, 30);
+    if (bad != 0) { return bad; }
+
+    let widest : u32x8 = u >> 31;
+    widest.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> 31; }
+    bad = firstMismatch(got, want, 40);
+    if (bad != 0) { return bad; }
+    if (got[0] != 1) { return 200; }
+
+    let srLanes : u32x8 = u >> c;
+    srLanes.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> counts[k]; }
+    bad = firstMismatch(got, want, 50);
+    if (bad != 0) { return bad; }
+
+    let slLanes : u32x8 = u << c;
+    slLanes.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] << counts[k]; }
+    bad = firstMismatch(got, want, 60);
+    if (bad != 0) { return bad; }
+
+    let n : u32 = 31;
+    let srLocal : u32x8 = u >> n;
+    srLocal.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> n; }
+    bad = firstMismatch(got, want, 70);
+    if (bad != 0) { return bad; }
+
+    let w : u32x8 = u;
+    w >>= c;
+    w.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> counts[k]; }
+    bad = firstMismatch(got, want, 80);
+    if (bad != 0) { return bad; }
+
+    let one : u32x8 = u;
+    one >>= 1;
+    one.store(got, 0);
+    for (k of 0..8) { want[k] = xs[k] >> 1; }
+    bad = firstMismatch(got, want, 90);
+    if (bad != 0) { return bad; }
+
+    return 0;
+}

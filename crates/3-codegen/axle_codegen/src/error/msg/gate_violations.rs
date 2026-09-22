@@ -35,6 +35,10 @@ pub const NESTED_TYPE_LEAKED_PAST_SEMA: &str =
 pub const TRAIT_DISPATCH_NO_IMPLEMENTORS: &str =
     "HirCallTarget::TraitMethod reached codegen with an empty dispatch table — \
      sema's `trait_dispatch_rows` analysis and the type checker drifted";
+pub const TRAIT_DISPATCH_ROW_TOO_SHORT: &str =
+    "a class implementing this trait has fewer dispatch rows than the trait has \
+     methods — sema's `trait_dispatch_rows` analysis fills one slot per method \
+     of the contract, so the analysis and the type checker drifted";
 pub const TRAIT_DISPATCH_NO_RECEIVER: &str =
     "trait dispatch call has no receiver argument — sema must prepend the \
      trait-typed receiver as the first HIR argument";

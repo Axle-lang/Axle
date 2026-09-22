@@ -16,9 +16,12 @@ pub mod msg;
 
 /// Errors that can occur during LLVM code generation.
 ///
-/// The five variants cover what codegen actually emits today; sema
-/// catches earlier shapes (unknown type, undefined variable / function,
-/// type mismatch, invalid memory ops, void-value misuse) upstream.
+/// The set is this narrow because sema owns everything a *program* can get
+/// wrong — unknown type, undefined variable or function, type mismatch,
+/// invalid memory op, void-value misuse — and refuses it with a spanned
+/// `SemanticError` before codegen runs. What is left here is the back end's
+/// own failures: LLVM refused the IR, the host refused a file, or the two
+/// phases stopped agreeing about a fact.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum CodegenError {
     /// LLVM IR generation failed (builder error wrapped or message).
@@ -38,12 +41,14 @@ pub enum CodegenError {
     #[error("Internal codegen error: {message}")]
     Internal { message: String },
 
-    /// A required Axle runtime/stdlib staticlib (`axle_stdlib.lib`,
-    /// `axle_runtime.lib`, or their `lib*.a` Unix counterparts) was
-    /// not found in any of the searched locations. Surfaced as a
+    /// One of the Axle staticlibs a binary links (`binary::lib_lookup`'s
+    /// `ARCHIVES`) was not found in any searched location. Surfaced as a
     /// dedicated variant — and detected before the LLVM module is
     /// produced — so the user never sees a misleading
-    /// `LLVM error: …` prefix for a missing-file problem.
+    /// `LLVM error: …` prefix for a missing-file problem. `searched`
+    /// carries every path tried, in order, because the usual cause is a
+    /// tree where the archive exists under a layout the search does not
+    /// cover.
     #[error(
         "{lib_name} not found.\n\
              Searched (in order):\n\
@@ -54,21 +59,24 @@ pub enum CodegenError {
 }
 
 impl CodegenError {
-    /// Source span associated with the error, if any. None of the
-    /// surviving variants currently carry a span — codegen errors
-    /// are either module-wide (`LlvmError`, `EmitError`,
-    /// `RuntimeLibNotFound`) or shape-only (`Internal`,
-    /// `Unsupported`). Kept as `Option` to leave the door open for a
-    /// future `Internal { span: Option<Span>, ... }` upgrade without
-    /// churning every caller's pattern match.
+    /// Source span associated with the error, if any.
+    ///
+    /// Always `None`: no variant carries one, because a codegen error is
+    /// either module-wide (`LlvmError`, `EmitError`, `RuntimeLibNotFound`)
+    /// or about a shape rather than a place (`Internal`, `Unsupported`).
+    /// The accessor exists so the printers do not have to know that — both
+    /// `axle_cli`'s `print_codegen_errors` and `axle_mcp`'s `from_codegen`
+    /// ask, and fall back to a header-only report. Giving `Internal` a span
+    /// is then one variant's change, not every caller's.
     pub fn span(&self) -> Option<axle_diagnostics::Span> {
         None
     }
 
-    /// Optional hint string for fixing the error. Currently no
-    /// surviving variant carries one — every site falls through to
-    /// `None`. Kept on the API surface so consumers (CLI / LSP) can
-    /// future-proof their printers.
+    /// Hint string for fixing the error, if any.
+    ///
+    /// Always `None`, and read by the same two printers as [`Self::span`] —
+    /// the diagnostic detail a codegen fault has lives in its message, since
+    /// there is no user action for "the two phases disagree".
     pub fn hint(&self) -> Option<String> {
         None
     }

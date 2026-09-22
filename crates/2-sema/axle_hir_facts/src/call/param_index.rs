@@ -9,11 +9,14 @@
 //! Two interprocedural fixpoints run over parameter positions rather than
 //! functions — "does this callee park this parameter somewhere that outlives
 //! the call" and "can this callee act on a bound for this parameter". Both are
-//! solved by [`axle_sema_kernel::dataflow::propagate`], which walks a graph of
-//! bare `u32` nodes and never learns what one stands for (R-09). Turning a
-//! `(function, parameter)` pair into such a node, and reading the result back,
-//! is the part that must live on the Axle side; this module is that part and
-//! carries no iteration of its own.
+//! solved by the kernel, which walks a graph of bare `u32` nodes and never
+//! learns what one stands for (R-09): the first by
+//! [`axle_sema_kernel::dataflow::propagate_joined`], because what it carries is
+//! a rung rather than a bit, and the second by
+//! [`axle_sema_kernel::dataflow::propagate`]. Turning a `(function, parameter)`
+//! pair into such a node, and reading the result back, is the part that must
+//! live on the Axle side; this module is that part and carries no iteration of
+//! its own.
 
 use std::collections::HashSet;
 
@@ -87,6 +90,25 @@ impl ParamIndex {
             .map(|w| (w[0]..w[1]).map(|n| marked.contains(&(n as u32))).collect())
             .collect()
     }
+
+    /// Explode a rung per node back into one row per function — the sibling of
+    /// [`Self::explode`] for a saturation that answers with a value at every
+    /// node rather than with the set of nodes it reached.
+    ///
+    /// A node the slice does not reach reads as `T::default()`, which for a
+    /// lattice is its bottom rung and therefore the same answer as "nothing was
+    /// proven here". Unreachable: the slice is what the kernel returned for a
+    /// universe of [`Self::len`], and `base` is what produced that length.
+    pub fn explode_labels<T: Clone + Default>(&self, labels: &[T]) -> Vec<Vec<T>> {
+        self.base
+            .windows(2)
+            .map(|w| {
+                (w[0]..w[1])
+                    .map(|n| labels.get(n).cloned().unwrap_or_default())
+                    .collect()
+            })
+            .collect()
+    }
 }
 
 /// Build the parameter-flow graph: one node per parameter of every function,
@@ -106,7 +128,7 @@ impl ParamIndex {
 /// An edge `from → to` means "`to` inherits whatever is proven of `from`" —
 /// the callee's parameter to the caller's, for both fixpoints that run here.
 /// It is recorded as `add_edge(from, to)`, so `CfgGraph::succ` is the
-/// inheritance direction [`axle_sema_kernel::dataflow::propagate`] walks.
+/// inheritance direction the kernel's `propagate` and `propagate_joined` walk.
 ///
 /// # Errors
 /// [`CfgError`] when the index is wider than the graph can hold. It cannot
@@ -217,6 +239,64 @@ mod tests {
         assert_eq!(rows.len(), hir.functions.len(), "one row per function");
         assert_eq!(rows[two], vec![false, true], "only the marked position");
         assert!(rows[none].is_empty(), "no parameters, no flags");
+    }
+
+    /// The label-valued sibling puts each rung back on the parameter it came
+    /// from, in node order — the pairing a saturation carrying a rung rather
+    /// than a bit reads its answer through.
+    #[test]
+    fn test_param_index_explode_labels_returns_one_row_per_function_in_order() {
+        let src = "fn two(a : i64, b : i64) : void {}\nfn none() : void {}\n";
+        let hir = analyze_code(src).expect("the guard program must compile");
+        let index = ParamIndex::new(&hir);
+        let two = hir
+            .functions
+            .iter()
+            .position(|f| f.name == "two")
+            .expect("`two`");
+        let none = hir
+            .functions
+            .iter()
+            .position(|f| f.name == "none")
+            .expect("`none`");
+
+        let mut labels = vec![0u8; index.len()];
+        labels[index.of(two, 0).expect("first parameter")] = 1;
+        labels[index.of(two, 1).expect("second parameter")] = 2;
+
+        let rows = index.explode_labels(&labels);
+        assert_eq!(rows.len(), hir.functions.len(), "one row per function");
+        assert_eq!(
+            rows[two],
+            vec![1, 2],
+            "each rung lands on its own parameter"
+        );
+        assert!(rows[none].is_empty(), "no parameters, no rungs");
+    }
+
+    /// A slice shorter than the index reads as the bottom rung rather than
+    /// panicking: the label a node never received is the one that claims
+    /// nothing, which is the safe answer for a node the saturation skipped.
+    #[test]
+    fn test_param_index_explode_labels_reads_a_missing_node_as_the_bottom_rung() {
+        let hir = analyze_code("fn two(a : i64, b : i64) : void {}\n").expect("compiles");
+        let index = ParamIndex::new(&hir);
+        let two = hir
+            .functions
+            .iter()
+            .position(|f| f.name == "two")
+            .expect("`two`");
+        // Long enough to reach `two`'s first parameter and no further, so the
+        // second one is the node the slice never covered.
+        let first = index.of(two, 0).expect("first parameter");
+        let mut labels = vec![0u8; first];
+        labels.push(7);
+        let rows = index.explode_labels(&labels);
+        assert_eq!(
+            rows[two],
+            vec![7, 0],
+            "the node past the slice claims nothing"
+        );
     }
 
     /// The graph is exactly as wide as the index, so every parameter has a

@@ -27,19 +27,21 @@
 //! `noundef` stays defaulted until the load site carries the witness
 //! that attribute needs.
 //!
-//! # `SafeField` peeling
+//! # `SafeField` reads the declaration
 //!
-//! For `obj?.field` (`HirExprKind::SafeField`), `expr.ty` is
-//! `Nullable(inner)` because the access produces a Nullable result
-//! (`null` if the receiver was null). The LLVM load that codegen
-//! emits inside the load branch lives **before** the wrap into
-//! Nullable — at that point the value IS non-null (the receiver
-//! was non-null AND the field is HeapOwned/HeapShared/Borrow).
-//! The stamp must peel the Nullable wrapper before testing so the
-//! `!nonnull` metadata attaches as it did pre-stamp.
+//! For `obj?.field` (`HirExprKind::SafeField`), `expr.ty` is `Nullable(T)`
+//! whether the field was declared `T` or already `T | null`: the two
+//! collapse into one type. The load codegen emits inside the
+//! receiver-non-null branch materialises the **declared** type, so that is
+//! the type tested. Peeling `expr.ty` instead stamps `!nonnull` on a load
+//! that reads a null slot, and LLVM deletes the branch that tests it.
+
+use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
-use axle_hir::{visitor, HirExpr, HirExprKind, HirProgram, HirStmtKind, HirType, TypeId};
+use axle_hir::{
+    visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind, HirType, TypeId,
+};
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
 /// `arenaref` of a user class — the deref-eligible set. `weak` is
@@ -63,7 +65,10 @@ fn deref_class(ty: &HirType) -> Option<TypeId> {
 /// load-nonnull fact lives on the binding (`HirLocal.load_nonnull`),
 /// computed from the local's own type.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut p = LoadAbiAttrsPass::default();
+    let mut p = LoadAbiAttrsPass {
+        nullable_fields: nullable_fields(program),
+        ..LoadAbiAttrsPass::default()
+    };
     p.visit_program(program);
     for f in program.functions.iter_mut() {
         for local in f.locals.iter_mut() {
@@ -95,6 +100,64 @@ struct LoadAbiAttrsPass {
     /// `memory/unset_shared_field_is_torn_down_once.axle` for the refcount
     /// shape, which folded `main` to a bare `unreachable` at every level.
     reads_raw_slot: bool,
+    /// The fields a `?.` read must not peel — see [`nullable_fields`].
+    nullable_fields: HashSet<DeclaredField>,
+}
+
+impl LoadAbiAttrsPass {
+    /// The type the load inside a `?.` materialises: `result` with the wrapper
+    /// `?.` added peeled — unless the field's own declaration is the nullable
+    /// one, and the load reads a slot that may hold null.
+    fn safe_field_load_ty<'t>(&self, access: &HirFieldExpr, result: &'t HirType) -> &'t HirType {
+        match result {
+            HirType::Nullable(inner)
+                if !self
+                    .nullable_fields
+                    .contains(&DeclaredField::read_by(access)) =>
+            {
+                inner
+            }
+            other => other,
+        }
+    }
+}
+
+/// A field named by the type that declares it and its index in that
+/// declaration — the pair a field expression carries as `(origin, index)`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct DeclaredField {
+    owner: TypeId,
+    index: u32,
+}
+
+impl DeclaredField {
+    fn read_by(access: &HirFieldExpr) -> Self {
+        Self {
+            owner: access.origin,
+            index: access.index,
+        }
+    }
+}
+
+/// Every field whose declared type is itself nullable.
+///
+/// A `?.` read of one of these loads a slot that may hold null, so the result
+/// type's `Nullable` wrapper is the field's own and not the one `?.` added.
+/// Indexed as codegen's `read::class::field_type` indexes the same load.
+fn nullable_fields(program: &HirProgram) -> HashSet<DeclaredField> {
+    program
+        .types
+        .iter()
+        .flat_map(|(owner, def)| {
+            (0u32..)
+                .zip(def.declared_fields())
+                .filter(|(_, field)| matches!(field.ty, HirType::Nullable(_)))
+                .map(move |(index, _)| DeclaredField {
+                    owner: *owner,
+                    index,
+                })
+        })
+        .collect()
 }
 
 impl HirVisitMut for LoadAbiAttrsPass {
@@ -124,17 +187,11 @@ impl HirVisitMut for LoadAbiAttrsPass {
             walk_hir_expr_mut(self, expr);
             return;
         }
-        // Compute both facts against the load's *effective* type before
-        // borrowing `expr.kind` mutably. For `Field` the effective type
-        // is `expr.ty`; for `SafeField` (`obj?.field`) the LLVM load
-        // codegen emits inside the receiver-non-null branch materialises
-        // the inner (non-null) type, so peel the `Nullable` wrapper.
+        // Both facts are computed against the type the load materialises,
+        // before `expr.kind` is borrowed mutably.
         let effective_ty = match &expr.kind {
             HirExprKind::Field(_) => Some(&expr.ty),
-            HirExprKind::SafeField(_) => Some(match &expr.ty {
-                HirType::Nullable(inner) => inner.as_ref(),
-                other => other,
-            }),
+            HirExprKind::SafeField(access) => Some(self.safe_field_load_ty(access, &expr.ty)),
             _ => None,
         };
         if let Some(ty) = effective_ty {
@@ -169,7 +226,8 @@ fn refcount_statement(stmt: &axle_hir::HirStmt) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        HirExpr, HirExprKind, HirFieldExpr, HirFunction, HirNodeId, HirProgram, HirType, TypeId,
+        AccessBytes, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirNodeId,
+        HirProgram, HirType, HirTypeDef, TypeId,
     };
 
     use super::*;
@@ -189,6 +247,7 @@ mod tests {
                 index: 0,
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -230,6 +289,54 @@ mod tests {
     fn safe_field_peels_nullable_then_tests() {
         let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
         assert!(run_on(field_expr(ty, HirExprKind::SafeField)));
+    }
+
+    /// `h?.leaf` where `leaf` is declared `Leaf | null`: the load reads a slot
+    /// that may hold null, so neither `!nonnull` nor `!dereferenceable` may be
+    /// stamped on it. The `?.` result type is the same `Nullable` either way,
+    /// which is why the declaration is what decides. Stamped, it lets LLVM prove
+    /// `h?.leaf == null` false and fold the branch away.
+    #[test]
+    fn test_load_abi_attrs_safe_field_of_a_declared_nullable_field_is_not_nonnull() {
+        let leaf = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
+        let mut p = HirProgram::new();
+        let holder = p.push_type(HirTypeDef::Class {
+            name: "Holder".into(),
+            base: None,
+            traits: Vec::new(),
+            fields: vec![HirField {
+                name: "leaf".into(),
+                ty: HirType::Nullable(Box::new(leaf.clone())),
+                span: Span::dummy(),
+                visibility: Default::default(),
+            }],
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        });
+        let mut access = field_expr(HirType::Nullable(Box::new(leaf)), HirExprKind::SafeField);
+        if let HirExprKind::SafeField(f) = &mut access.kind {
+            f.origin = holder;
+        }
+        let mut f = HirFunction::default();
+        f.body.result = Some(Box::new(access));
+        p.push_function(f);
+        run(&mut p);
+
+        let HirExprKind::SafeField(f) = &p.functions[0].body.result.as_ref().unwrap().kind else {
+            panic!("the access is still a `?.` read");
+        };
+        assert!(
+            !f.load_attrs.nonnull,
+            "a declared-nullable field's load may read null"
+        );
+        assert_eq!(
+            f.load_attrs.dereferenceable, None,
+            "and nothing is promised live behind it"
+        );
     }
 
     fn run_deref_on(expr: HirExpr) -> Option<TypeId> {

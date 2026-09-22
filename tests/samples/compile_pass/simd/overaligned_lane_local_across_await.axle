@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A lane that lives across a suspension is a field of the coroutine frame, and
+// the frame is a 16-aligned allocation.
+//
+// `v` is written before the `await` and read after it, so it cannot stay a
+// register: it is stored in the frame. The frame pointer reaches the resume
+// function as a parameter, and an `align` attribute there naming the frame's
+// type alignment lets LLVM treat every load through it as aligned.
+async fn lanes(x : f64) : f64 {
+    let v : f64x4 = f64x4(x, x + 1.0, x + 2.0, x + 3.0);
+    await Async::sleep(1);
+    let s : f64x4 = v + v;
+    return s[3];
+}
+
+fn main() : i32 {
+    let t : f64 = 0.0;
+    for (i of 0..20) {
+        t = t + await lanes(i as f64);
+    }
+    // s[3] = 2 (i + 3); summed over 0..20.
+    if (t != 500.0) {
+        return 1;
+    }
+    return 0;
+}

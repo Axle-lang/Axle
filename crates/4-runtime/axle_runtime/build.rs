@@ -522,6 +522,7 @@ fn emit_metadata(
                 // body the consumer receives bodiless. Stamp it here, the only
                 // place the body exists.
                 returns_borrowed_field: returns_receiver_field(f),
+                returns_fresh_alloc: *f.returns_fresh_alloc,
             })
             .collect();
 

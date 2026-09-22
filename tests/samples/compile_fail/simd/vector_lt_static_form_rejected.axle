@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0714
+// A comparison acts on an existing vector, so it is an instance method:
+// `a.lt(b)`. The type-name spelling `i32x4.lt(a, b)` is rejected.
+
+fn main() : i32 {
+    let a : i32x4 = i32x4.splat(1);
+    let b : i32x4 = i32x4.splat(2);
+    let m : i32x4 = i32x4.lt(a, b);
+    return 0;
+}

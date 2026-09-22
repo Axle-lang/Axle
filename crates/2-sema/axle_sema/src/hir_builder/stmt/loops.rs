@@ -41,6 +41,7 @@ fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, spa
         return;
     };
     let caps = ctx
+        .opts
         .simd_capabilities
         .unwrap_or_else(SimdCapabilities::baseline);
     let max = caps.max_f32_lanes();
@@ -144,6 +145,7 @@ pub(crate) fn for_loop(
             update: update_hir,
             body: body_hir,
             meta: HirLoopMeta::from_source_hint(vectorize_hint),
+            bounds_prechecks: Vec::new(),
         }),
         span,
     )

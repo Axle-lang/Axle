@@ -1,0 +1,5 @@
+// EXPECT_ERROR: E0762
+// A constant negative count is refused, not read as an enormous byte count.
+fn main() : void {
+    let _ : i32[] = malloc<i32>(-1);
+}

@@ -24,7 +24,7 @@
 //! a *variable* divisor positive soundly requires the two's-complement-aware
 //! value-range analysis (`hir_analyses::range`), which bounds the divisor's
 //! interval within its type; wiring that into this stamp is the sound way to
-//! recover the variable-divisor case and is tracked in the roadmap.
+//! recover the variable-divisor case, and it is not wired into this stamp.
 //!
 //! Absence of proof keeps the guard: an un-run pass leaves the set empty
 //! and every guard is emitted, which is correct (just unoptimised). Note a

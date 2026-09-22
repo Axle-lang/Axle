@@ -8,12 +8,15 @@
 //! cores. Keeping coverage test-file-driven means new runtime features
 //! ship as `.axle` samples rather than extra Rust tests.
 
+use std::env;
+use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use std::{fs, thread};
 
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
 
-use crate::parallel::{parallel_map, worker_count};
+use crate::parallel::{parallel_map, parallel_map_self_bounded, worker_count};
+use crate::run::{run_under_watchdog, RunOutcome};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code,
     expected_stderr, live_log, normalize_exit_code, outcome_matches_expected, outcome_summary,
@@ -61,9 +64,6 @@ enum ExitOutcome {
     },
 }
 
-/// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
-/// watchdog, and classify the result. Pure per-sample work — safe to
-/// call from any worker thread.
 /// Does stderr carry what the sample said it would?
 ///
 /// A sample that names no text asserts nothing here — most do not need to.
@@ -75,66 +75,78 @@ fn stderr_matches(t: &ExitTarget, stderr: &[u8]) -> bool {
     }
 }
 
+/// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
+/// watchdog, and classify the result. Pure per-sample work — safe to
+/// call from any worker thread.
 fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
-    use std::process::{Command, Stdio};
-
     let started = Instant::now();
     let exe = compile_sample_to_exe(&t.name, &t.source, &t.source_path);
     let compile_ms = started.elapsed().as_millis();
 
     let run_started = Instant::now();
-    let mut child = match Command::new(exe.path())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(c) => c,
-        Err(e) => panic!("failed to spawn {}: {}", exe.path().display(), e),
-    };
-    let deadline = run_started + RUN_TIMEOUT;
-    let mut timed_out = false;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    timed_out = true;
-                    break;
-                }
-                thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => panic!("wait {}: {}", exe.path().display(), e),
-        }
-    }
-    let (actual, stdout, stderr) = if timed_out {
-        (None::<i32>, Vec::new(), Vec::new())
-    } else {
-        let out = child
-            .wait_with_output()
-            .unwrap_or_else(|e| panic!("wait_with_output {}: {}", exe.path().display(), e));
-        (
-            normalize_exit_code(out.status.code()),
-            out.stdout,
-            out.stderr,
-        )
-    };
+    let outcome = run_under_watchdog(exe.path(), RUN_TIMEOUT);
     let run_ms = run_started.elapsed().as_millis();
 
-    if timed_out {
-        ExitOutcome::Timeout { compile_ms, run_ms }
-    } else if actual == Some(t.expected) && stderr_matches(t, &stderr) {
-        ExitOutcome::Pass { compile_ms, run_ms }
-    } else {
-        ExitOutcome::WrongExit {
-            compile_ms,
-            run_ms,
-            actual,
+    match outcome {
+        RunOutcome::TimedOut => ExitOutcome::Timeout { compile_ms, run_ms },
+        RunOutcome::Exited {
+            code,
             stdout,
             stderr,
+        } => {
+            let actual = normalize_exit_code(code);
+            if actual == Some(t.expected) && stderr_matches(t, &stderr) {
+                ExitOutcome::Pass { compile_ms, run_ms }
+            } else {
+                ExitOutcome::WrongExit {
+                    compile_ms,
+                    run_ms,
+                    actual,
+                    stdout,
+                    stderr,
+                }
+            }
         }
     }
+}
+
+/// Env var naming the substring a corpus run is narrowed to.
+const SAMPLE_FILTER_VAR: &str = "AXLE_SAMPLE_FILTER";
+
+/// `AXLE_SAMPLE_FILTER=<substring>` narrows a corpus run to the samples whose
+/// path carries the substring, so one sample re-runs through the whole
+/// harness. A name matching nothing anywhere is a typo, and fails the run
+/// rather than passing three empty suites green.
+fn narrowed(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let Some(filter) = env::var_os(SAMPLE_FILTER_VAR) else {
+        return files;
+    };
+    let filter = filter.to_string_lossy();
+    let kept: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|path| path.to_string_lossy().contains(&*filter))
+        .collect();
+    assert!(
+        !kept.is_empty() || corpus_names_sample(&filter),
+        "{SAMPLE_FILTER_VAR}={filter:?} matches no sample under tests/samples"
+    );
+    kept
+}
+
+/// Does the filter name a sample anywhere in the corpus? The three tests share
+/// one knob, so a name living in `compile_fail` legitimately leaves the
+/// `compile_pass` suites with nothing to run — the filter is written against
+/// the sample a developer is chasing, not against the category it lives in.
+fn corpus_names_sample(filter: &str) -> bool {
+    ["compile_pass", "compile_fail", "pending_features"]
+        .iter()
+        .map(|category| workspace_root().join("tests/samples").join(category))
+        .filter(|dir| dir.exists())
+        .any(|dir| {
+            collect_axle_files(&dir)
+                .iter()
+                .any(|path| path.to_string_lossy().contains(filter))
+        })
 }
 
 /// Scan `tests/samples/compile_pass/` for samples declaring
@@ -144,7 +156,7 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
 #[test]
 fn compile_pass_samples_with_expected_exit_run_correctly() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
-    let all_files = collect_axle_files(&samples_dir);
+    let all_files = narrowed(collect_axle_files(&samples_dir));
     let mut targets = Vec::new();
     for path in all_files {
         let source = fs::read_to_string(&path)
@@ -168,7 +180,9 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
         worker_count()
     ));
 
-    let outcomes = parallel_map(&targets, run_exit_sample);
+    // Each item compiles and runs, so it takes its own permits where those
+    // start — see [`crate::parallel`].
+    let outcomes = parallel_map_self_bounded(&targets, run_exit_sample);
 
     let mut checked = 0;
     let mut failures: Vec<String> = Vec::new();
@@ -252,7 +266,7 @@ fn compile_pass_samples_pass_full_pipeline() {
         panic!("compile_pass directory not found at: {:?}", samples_dir);
     }
 
-    let files = collect_axle_files(&samples_dir);
+    let files = narrowed(collect_axle_files(&samples_dir));
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_pass] {} sample(s) ({} workers)",
@@ -310,7 +324,7 @@ fn compile_fail_samples_fail_as_expected() {
         panic!("compile_fail directory not found at: {:?}", samples_dir);
     }
 
-    let files = collect_axle_files(&samples_dir);
+    let files = narrowed(collect_axle_files(&samples_dir));
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_fail] {} sample(s) ({} workers)",

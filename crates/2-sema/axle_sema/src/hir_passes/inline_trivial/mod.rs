@@ -1,35 +1,39 @@
 //! HIR-level inlining of trivial functions.
 //!
-//! Trivial functions (single-statement body of the shape
-//! `return <leaf>` over locals / params / literals / arith) carry
-//! the LLVM `alwaysinline` attribute via codegen, but `alwaysinline`
-//! only fires once LLVM's inliner pass runs — i.e. at -O1+. At
-//! -O0 every call to `lcg(state)` etc. emits a real call + ret
-//! pair, which dominates -O0 wallclock for arithmetic-heavy code.
+//! Replaces `Call(Function(fid), args)` with a substituted clone of the
+//! callee's return expression when both hold:
 //!
-//! This pass runs after AST → HIR construction and replaces
-//! `Call(Function(fid), args)` with a substituted clone of the
-//! callee's return expression when:
-//! - the callee is trivial (same shape `inline_hint::is_trivial`
-//!   accepts in codegen), AND
-//! - every argument is "pure" (no side effect — literals, local
-//!   reads, param reads, bare arithmetic over those). Pure args
-//!   can be duplicated when a param is used multiple times in the
-//!   body without changing observable behaviour.
+//! - the callee's whole body is one `return <pure arith leaf>` —
+//!   `trivial_return_expr` below documents why that shape is narrower than
+//!   the family `hir_analyses::inline_decision` stamps `InlineHint::Always`
+//!   on — AND
+//! - every argument is pure — literals, local reads, param reads, bare
+//!   arithmetic over those. A pure argument can be duplicated when the body
+//!   reads its parameter more than once without changing what the program
+//!   observes.
 //!
-//! The pass leaves the original `HirFunction` slot in place.
-//! Codegen still emits the body (with `alwaysinline`) so any
-//! call site we missed (recursion, dynamic dispatch, …) still
-//! compiles.
+//! # What it is for, and what it is not for
 //!
-//! It runs at **every** opt level (`TransformsToggle::for_opt_level`
-//! maps `1..=3` onto the level-0 set), and is therefore redundant with
-//! LLVM's `AlwaysInliner` — which itself runs from -O0 up. The point of
-//! doing it at the HIR is not to beat that inliner but to hand the later
-//! sema passes an already-substituted body: `const_fold_cleanup` /
-//! `peephole_cleanup` fold the identities the substitution exposes, and
-//! `licm` / `cse` see through the call. At -O0 the duplicated body stays
-//! in the binary (no LLVM DCE); at -O1+ DCE drops it.
+//! Not the call overhead: codegen stamps `alwaysinline` off
+//! `HirFunction::inline_hint`, so LLVM's `AlwaysInliner` opens these call
+//! sites from `-O0` up whether this pass ran or not. What the LLVM inliner
+//! cannot do is hand **the later sema passes** an already-substituted body,
+//! and that is the whole purchase: `const_fold_cleanup` and
+//! `peephole_cleanup` fold the `x + 0` / `2 + 3` identities the substitution
+//! exposes, and `licm` / `cse` see through a call they otherwise cannot look
+//! into.
+//!
+//! Which is also why the pass is
+//! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise) and is
+//! genuinely off at the floor: the calls it did not open are still calls, and
+//! every one of them still compiles.
+//!
+//! # What it leaves behind
+//!
+//! The original `HirFunction` slot, untouched — so a call site this pass
+//! skipped (recursion, dynamic dispatch, an impure argument) still resolves.
+//! Codegen emits that body either way; LLVM's DCE is what drops it once every
+//! caller has been opened.
 
 mod substitute;
 
@@ -142,13 +146,13 @@ fn inline_to_fixpoint(
 /// This is the **substitutable** subset: a single `return
 /// <pure_arith_leaf>` body whose payload can be spliced into a caller by
 /// [`super`]. It is intentionally narrower than
-/// `hir_analyses::inline_decision::is_trivial`, which stamps the
-/// `InlineHint::Always` attribute for a wider shape family (the
+/// `hir_analyses::inline_decision`'s own verdict, which stamps
+/// `InlineHint::Always` for a wider shape family (the
 /// `if (leaf) { return leaf } return leaf` form, pure-leaf-arg calls,
 /// cast chains) that LLVM inlines but this pass does not open-code. The
 /// `alwaysinline` attribute is applied by codegen purely off that stamp
-/// (`optimization::attrs::inline_hint::apply_if_trivial` reads
-/// `f.inline_hint`) — codegen derives no trivial-shape fact of its own.
+/// (`optimization::attrs::inline_hint::attr` matches on `f.inline_hint` and
+/// looks at nothing else) — codegen derives no trivial-shape fact of its own.
 fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
     if f.is_native || f.is_async {
         return None;

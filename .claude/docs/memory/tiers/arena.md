@@ -4,12 +4,25 @@ Bump allocator with a freelist, 64 KiB chunks by default, thread-local. Designed
 
 ## Public ABI
 
+Which side of the FFI boundary each entry lives on is the load-bearing half of
+this table — the hot path is emitted IR, not a call.
+
 ```
-axle_arena_allocate(size)          → bump pointer; malloc fallback if size > chunk
-axle_arena_mark(cursor)            → opaque snapshot of the current position
-axle_arena_reset_to_mark(mark, …)  → rewind to a snapshot (memory live)
-axle_arena_reset(…)                → return all chunks to freelist (memory live)
-axle_arena_free_all()              → free every chunk (thread shutdown)
+inlined in generated code
+  bump of the cursor slot            → the ArenaAlloc hot path; no call, no symbol
+  mark                               → (chunks_len << 48) | (bigs_len << 32) | (cursor & 0xFFFFFFFF)
+  rewind, no chunk/big change        → a bare store to @axle_arena_cursor
+
+FFI, emitted
+  axle_arena_alloc_slow(size, cursor, base, end)   → full chunk / oversized request
+  axle_arena_reset_to_mark(mark, cursor, base, end) → cold edge: pops + frees, writes the globals back
+  axle_arena_push_finalizer(ptr, dtor)             → one call per non-Trivial promoted class
+
+FFI, never emitted by codegen
+  axle_arena_allocate(size)          → the pre-inline entry point; per-chunk legacy_cursor
+  axle_arena_mark()                  → the runtime twin of the inlined pack, for the runtime's own callers
+  axle_arena_reset()                 → whole-pool release
+  axle_arena_free_all()              → thread-shutdown teardown (also called by axle_unhandled_exception)
 ```
 
 Source: `axle_runtime/src/mem/arena/` (the `axle_runtime::arena` module path
@@ -189,9 +202,11 @@ What runs instead is a **list the allocation sites build**. When
 drains the list LIFO down to the frame's mark before reclaiming the chunks. One
 push per object that *carries* a destructor, nothing for the POD case — so the
 bulk-reclaim model holds, because the list holds only what needs it. The frame's
-finalizer count is a separate thread-local (`@axle_arena_final_len`) rather than
-another field of the saturated mark word, so a frame with no finalizer keeps its
-rewind-by-`store` and pays one `icmp`.
+finalizer count is a separate fact, read by a real call (`axle_arena_finalizers_len`)
+rather than another field of the saturated mark word — a count that must be
+re-read after any nested registration has no inlined fast path to justify
+saturating the word for it. A frame with no finalizer therefore keeps its
+rewind-by-`store` and pays one call, and the call answers zero.
 
 The drain collects into a local vector *before* running anything, outside the
 thread-local borrow: a destructor may itself allocate in the arena, and running

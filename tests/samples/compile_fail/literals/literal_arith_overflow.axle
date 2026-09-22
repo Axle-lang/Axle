@@ -1,7 +1,12 @@
 // EXPECT_ERROR: E0001
 // Const-folded `100 + 100` evaluates to 200, which overflows `i8`'s
 // inclusive range `[-128, 127]`. Sema rejects the assignment before
-// codegen silently truncates.
+// codegen silently truncates — and rejects it for *that* reason: the slot's
+// type reaches both literals, so the fold is checked against `i8`. While the
+// operands were typed `i32` on their own the same code was refused for
+// assigning an `i32` to an `i8`, which is green for another fault's reason.
+// The message names a constant expression, not a literal the source does not
+// write.
 fn main() : void {
     let x : i8 = 100 + 100;
     println(x);

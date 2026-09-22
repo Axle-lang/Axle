@@ -174,8 +174,8 @@ impl Walker<'_> {
     /// declines — the free would be emitted after the only exit that could
     /// have carried it — and the buffer leaks instead. That is the side to be
     /// wrong on: a leak is recoverable by a later reader and a double free is
-    /// not, and the same choice is made for the same reason in
-    /// [`Self::promote_field_aliases`].
+    /// not, and the same choice is made for the same reason when a field store
+    /// offers its displaced value to the locals still reading it (`field_store`).
     fn inherit_release(&mut self, next: LocalId) -> bool {
         let Some(serial) = self.decl_scope.get(&next).copied() else {
             return false;
@@ -302,9 +302,9 @@ mod tests {
     /// `let a = m; let b = a; let c = m; a = c;` — `b` still holds the old
     /// buffer's address in machine terms, so the release `a` was carrying
     /// passes to `b` rather than travelling with `a` onto `c`'s storage.
-    /// Merging the two names instead left the old buffer with no releaser at
-    /// all: a leak, and every later question about `b` answered with `c`'s
-    /// facts (ledger §0.0.18).
+    /// Merging the two names, which is what a *declaration* calls for, would
+    /// leave the old buffer with no releaser at all: a leak, and every later
+    /// question about `b` answered with `c`'s facts.
     #[test]
     fn test_reassignment_hands_the_release_to_the_name_that_still_reaches_it() {
         with_walker(|w| {

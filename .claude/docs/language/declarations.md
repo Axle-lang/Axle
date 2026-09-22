@@ -108,8 +108,12 @@ modifier. `const` is the only way to opt into immutability.
   integer expression, the value participates in `T[N]` array sizes
   and other compile-time slots — see
   [`../sema/lowering/int-eval.md`](../sema/lowering/int-eval.md).
-- **Function parameters.** Parameters without `mut` are also
-  immutable; the same E0004 fires on parameter reassignment.
+- **Function parameters.** A parameter is a binding of its own and is
+  always assignable — `lower_param` stamps `Mutability::Mutable` on every
+  one, with or without `mut`. `mut` on a parameter says something else:
+  it is the *ownership* prefix, and it governs whether the callee may
+  write through the caller's storage. Reassigning a parameter rebinds the
+  callee's own slot and E0004 does not fire.
 
 ```axle
 fn main() : void {

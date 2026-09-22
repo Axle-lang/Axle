@@ -12,6 +12,29 @@
 //!
 //! Adding an attribute is one line in [`RuntimeAttrSet`], one column in each
 //! row that carries it, and one line in `plan`'s projection.
+//!
+//! # Every row is an unchecked claim about a body in another crate
+//!
+//! A row says what a Rust function in `axle_runtime` / `axle_stdlib` does. No
+//! gate reads that function. `plan`'s suite is large, and every one of its
+//! assertions is about **this table**: that the rows are unique, that the
+//! families partition, that each symbol name matches its `axle_common::abi`
+//! constant, that each allocator's shape agrees with the *declared* signature.
+//! Those hold a row to the other rows and to the declaration; none of them
+//! holds it to the implementation.
+//!
+//! So the failure this file cannot detect is a runtime function that grows a
+//! side effect while its row stays put — a `ReadOnly` query that starts
+//! caching into a static, a `nofree` helper that starts releasing. LLVM then
+//! forwards a load across a call that wrote it, at `-O ≥ 1`, with no
+//! diagnostic and no red test. That is why [`RuntimeAttrSet::memory`] demands a
+//! written verdict per row and every comment names which way it runs: the
+//! review of the pair is the only check there is, and it happens when the row
+//! is written.
+//!
+//! A reviewer changing an `axle_runtime` body reaches this table through its
+//! symbol, which is the one thread tying the two: a symbol here is spelled from
+//! `axle_common::abi`, never inline (CONV-005).
 
 use axle_common::abi::{host_symbol as host_sym, stdlib_text, symbol as sym};
 use axle_hir::analysis::MemoryEffect;
@@ -141,7 +164,7 @@ pub(super) struct RuntimeAttrSet {
 ///    let LLVM sink a plain store to a global past a `Release` the program
 ///    relies on publishing; the acquiring thread would not see it, and nothing
 ///    on the failing path would name this table. The hot refcount path is
-///    emitted inline as IR (`alloc/refcount.rs`), so the refusal costs the
+///    emitted inline as IR (`alloc/refcount/`), so the refusal costs the
 ///    cold fallback and nothing else.
 /// 2. *Drives user code* (await, join, the finalizer drain). It reaches
 ///    whatever that code reaches; a summary would let LLVM forward a load

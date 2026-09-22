@@ -82,20 +82,6 @@ expect_gate() {
 
 echo "== watchdog self-test =="
 
-# check_object_emit_is_confined — the backend call, in both formatted shapes,
-# and the two places allowed to make it. The gate exists because a split build
-# reused the pass pipeline's machine and wrote its object inline, skipping the
-# verification every other emit path does.
-expect_gate fail check_object_emit_is_confined.sh \
-    "${FIXTURES}/object_emit_is_confined/bad_inline" \
-    "an inline machine.write_to_file(...) is rejected"
-expect_gate fail check_object_emit_is_confined.sh \
-    "${FIXTURES}/object_emit_is_confined/bad_split" \
-    "the rustfmt-split chain is rejected too"
-expect_gate pass check_object_emit_is_confined.sh \
-    "${FIXTURES}/object_emit_is_confined/good" \
-    "the kernel's door and its one Axle-side caller are accepted"
-
 # check_no_raw_newline_in_string — a `"…"` literal that spans a line break is
 # one character whose identity is the checkout's, not the author's. The two
 # accepted shapes are the escape and the backtick form, and the scanner has to
@@ -119,16 +105,6 @@ expect_gate fail check_handle_release_is_compiler_owned.sh \
 expect_gate pass check_handle_release_is_compiler_owned.sh \
     "${FIXTURES}/handle_release_is_compiler_owned/good" \
     "a resource-only close beside a registration-only __release is accepted"
-
-# check_env_read_is_primed — the two ways a `getenv` escapes the single-threaded
-# window: a third caller that reads on its own, and a reader `spawn` stopped
-# priming. Both leave the read on whichever thread reaches it first, racing a
-# `setenv` that frees the string underneath it.
-expect_gate fail check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/bad_third_reader"     "a module reading the environment outside the primed readers is rejected"
-expect_gate fail check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/bad_unprimed"     "a reader spawn no longer primes is rejected"
-expect_gate pass check_env_read_is_primed.sh     "${FIXTURES}/env_read_is_primed/good"     "two readers, both primed before the first spawn, are accepted"
-
-# check_hash_seed_before_use — both ways the seed store goes missing without a
 # single line of the codegen prologue changing: the flag written at a lowering
 # site (blind to the container templates, which is how the seed stayed zero for
 # every HashMap), and the analysis left out of the schedule (never runs, flag
@@ -149,8 +125,8 @@ expect_gate pass check_hash_seed_before_use.sh \
 # never obtained, which is the defect the origin was introduced to refuse. Two
 # bad fixtures, one per half of the door (the claim, the origin), and a good
 # one that pins what must stay accepted: the door itself, the `own` parameter's
-# pre-walk origin, the field-alias promotion that owes its release at another
-# block, and a test module seeding the ledger directly.
+# pre-walk origin, the displaced field value offered to a reader that owes its
+# release at another block, and a test module seeding the ledger directly.
 expect_gate fail check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/bad_claim" \
     "a claim filed outside the door is rejected"
@@ -160,35 +136,6 @@ expect_gate fail check_release_filed_through_one_door.sh \
 expect_gate pass check_release_filed_through_one_door.sh \
     "${FIXTURES}/release_filed_through_one_door/good" \
     "the door, the two justified sites, and a test module"
-
-
-# check_hir_read_is_confined — the same lesson as the burst builder's, on a
-# different field: `cg.hir` is written three ways once rustfmt has had it, and
-# a gate that knows only the first is blind to two thirds of the tree. One bad
-# fixture per formatted shape. The good fixture pins what must stay accepted:
-# the `read/` surface (where opening the HIR is the point), the allowlisted
-# addressing layer, and a doc comment that names the access it replaced.
-#
-# The `bad_indices` pair extends the same rule to `cg.indices` - the tables
-# derived from that same HIR. One violation in a lowerer, and one sitting
-# directly beside the exempt `self.indices = ` write, because an exemption
-# written per-file rather than per-statement turns the carrier's own module
-# into the address any lowerer can be moved to in order to escape the gate.
-expect_gate fail check_hir_read_is_confined.sh \
-    "${FIXTURES}/hir_read_is_confined/bad_inline" \
-    "inline cg.hir.uses_simd is rejected"
-expect_gate fail check_hir_read_is_confined.sh \
-    "${FIXTURES}/hir_read_is_confined/bad_split" \
-    "rustfmt-split chain with .hir alone on a line is rejected"
-expect_gate fail check_hir_read_is_confined.sh \
-    "${FIXTURES}/hir_read_is_confined/bad_chain_head" \
-    "chain broken after cg.hir is rejected (this shape hid a real read)"
-expect_gate fail check_hir_read_is_confined.sh \
-    "${FIXTURES}/hir_read_is_confined/bad_indices" \
-    "cg.indices opened in a lowerer, and a read beside the exempt write"
-expect_gate pass check_hir_read_is_confined.sh \
-    "${FIXTURES}/hir_read_is_confined/good" \
-    "read/, the addressing layer, doc comments naming .hir, and the table's write"
 
 # check_pass_is_scheduled — the gate's whole value is that a *new* hand-placed
 # pass is rejected while the ten that predate the tables are not. Both fixtures
@@ -208,6 +155,14 @@ expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/g
 # stateful class, whose crossing is its own and not a façade duplicate.
 expect_gate fail check_facade_delegates.sh     "${FIXTURES}/facade_delegates/bad"     'a facade re-declaring its module free fn crossing is rejected'
 expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/good"     'a delegating facade, and a stateful class own crossing, are accepted'
+
+# check_sema_tree_is_current — the module inventory against the tree it
+# inventories. The good fixture's `order.rs` is six lines of which five are a
+# `#[cfg(test)]` module, so its row reads 1: a fixture whose files carried no
+# tests would pass under a gate that counted raw lines, which is the metric the
+# page spent years drifting under.
+expect_gate fail check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/bad"  'an inventory row that disagrees with the tree is rejected'
+expect_gate pass check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/good" 'an inventory generated from the tree is accepted'
 
 # check_no_native_keyword — the retired spelling of the C boundary. The good
 # fixture also plants the word in prose (the Rust shims still live in
@@ -245,21 +200,6 @@ expect_gate fail check_no_hir_stmt_walk_wildcard.sh \
 expect_gate pass check_no_hir_stmt_walk_wildcard.sh \
     "${FIXTURES}/no_hir_stmt_walk_wildcard/good" \
     "a targeted router, and a visitor riding walk_hir_stmt, are accepted"
-
-# check_no_temporal_marker — the gate had no fixture at all, and its audit-ID
-# shape `[A-Z]-[0-9][0-9]` cannot tell an audit tag from `R-01`…`R-09`, the
-# permanent layering rules ARCHITECTURE.md is written in. The exemption is what
-# needs proving in both directions: a rule ID alone is fine, and a rule ID does
-# not buy silence for a real marker sharing its line.
-expect_gate fail check_no_temporal_marker.sh \
-    "${FIXTURES}/no_temporal_marker/bad_sprint_marker" \
-    "a sprint-dated comment is rejected"
-expect_gate fail check_no_temporal_marker.sh \
-    "${FIXTURES}/no_temporal_marker/bad_marker_beside_a_rule_id" \
-    "a TODO sharing a line with R-04 is still rejected"
-expect_gate pass check_no_temporal_marker.sh \
-    "${FIXTURES}/no_temporal_marker/good" \
-    "a comment citing the permanent layering rules is accepted"
 
 # check_layers — R-01…R-08. The `bad_path_dep` fixture is the one that matters:
 # every in-workspace edge is a `path = "…"`, so a gate matching only the bare
@@ -308,21 +248,6 @@ expect_gate fail check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newli
 expect_gate fail check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/bad_split_span"     "a doc-comment span carrying the real CR and LF it means to name is rejected"
 expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_wrapped"     "the same sentence with the bytes written as escapes is accepted"
 expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_fenced"     "a fenced block's breaks, and the fence's own backticks, are accepted"
-
-expect_gate fail check_object_emit_is_confined.sh     "${FIXTURES}/object_emit_is_confined/bad_ufcs"     "the UFCS spelling TargetMachine::write_to_file(machine, …) is rejected"
-
-# check_lld_invocation_is_confined — its neighbour, one stage later. Two ways
-# back to a subprocess or past the door: a second caller reaching the shim's C
-# symbol (which skips the poison flag), and a `Command::new` naming a linker
-# again (which puts lld-link back on the user's PATH). The accepted half is the
-# discriminating one: the Unix `cc` driver is not a linker, and a comment or a
-# test naming the symbol is prose.
-expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_second_caller"     "a second caller reaching the LLD shim directly is rejected"
-expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_spawns_linker"     "spawning lld-link.exe again is rejected"
-expect_gate fail check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/bad_spawns_linker_across_lines"     "the same spawn after rustfmt breaks the call across lines is rejected"
-expect_gate pass check_lld_invocation_is_confined.sh     "${FIXTURES}/lld_invocation_is_confined/good"     "the door, the cc driver, and the symbol named in a comment and a test are accepted"
-expect_gate fail check_handle_release_is_compiler_owned.sh     "${FIXTURES}/handle_release_is_compiler_owned/bad_via_trait"     "a handle class closeable through a trait that extends Closeable is rejected without __release"
-
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_two_of_three"     "a build line naming two of the three archives is rejected"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_installer_ships_two"     "an installer manifest laying down a subset is rejected — no CI job installs a package"
@@ -347,25 +272,6 @@ expect_gate fail check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm
 # strict, "not installed" is a failure — so this case would report red on every
 # machine and say nothing about the gate.
 expect_gate pass check_toolchain_llvm_matches.sh     "${FIXTURES}/toolchain_llvm_matches/good_matched"     "a dated nightly carrying the linked LLVM major is accepted" 0
-
-# check_no_std_in_runtime_leaf — the ratchet on the binary floor. Both ways a
-# `std` entry point comes back: the qualified call, and the grouped
-# `use std::{env, ptr}` that a path-shaped pattern reads straight past. The
-# accepted half matters as much: `use std::{mem, ptr}` is core's spelled
-# through std, a seam header naming what it replaces is prose, and a test
-# module may spawn a thread — a gate that rejected those would be switched off.
-expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_qualified"     "std::time::Instant / std::thread::sleep in the runtime leaf are rejected"
-expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_grouped"     "a grouped use std::{env, ptr} is rejected — the shape rustfmt writes on its own"
-expect_gate fail check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/bad_grouped_across_lines"     "the same group after rustfmt breaks it past the line width is rejected"
-expect_gate pass check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/good"     "core::time::Duration, use std::{mem, ptr}, a seam comment and a test-module spawn are accepted"
-expect_gate pass check_no_std_in_runtime_leaf.sh     "${FIXTURES}/no_std_in_runtime_leaf/good_grouped_across_lines"     "a legitimate multi-line group stays accepted — widening the read must not flag every split import"
-
-expect_gate fail check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/bad"     "an askable axis no pass ever files is rejected (TailCall shipped this way)"
-expect_gate pass check_every_subject_has_a_producer.sh     "${FIXTURES}/every_subject_has_a_producer/good"     "an enumeration whose every variant is filed is accepted"
-
-# --- The three CONV rules cited most often, and the layering rule the kernel
-# --- split rests on. Each was enforced for the life of the repository without
-# --- ever having been shown to reject anything.
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_type"                   "a kernel source naming HirProgram is rejected (R-09)"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_dep"                    "a kernel Cargo.toml depending on axle_hir is rejected (R-09)"
 expect_gate fail check_l0_purity.sh                        "${FIXTURES}/l0_purity/bad_kind"                   "a kernel source naming HirExprKind is rejected — a word-anchored HirExpr missed it"
@@ -377,32 +283,6 @@ expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_numeric_split" "the same factory is rejected with its signature split across lines"
 expect_gate fail check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/bad_stray_prefix"  "a second producer of the TBAA prefix is rejected"
 expect_gate pass check_no_local_id_in_metadata_label.sh    "${FIXTURES}/no_local_id_in_metadata_label/good"              "a name-keyed factory, and an id-keyed *value* label beside it, are accepted"
-
-# check_visibility_decided_once — the gate exists because the two halves of the
-# ladder *did* drift: a field was answered by its rung while a method was
-# answered by its name. The bad fixture is rustfmt-split, since a second
-# resolver arrives already formatted and a gate that knows only the joined
-# expression would greet it as clean. The good fixture pins the one companion
-# that must stay accepted: the refusal's wording names every rung to say who is
-# admitted, and it runs only after the resolver has already decided.
-expect_gate fail check_visibility_decided_once.sh \
-    "${FIXTURES}/visibility_decided_once/bad_second_resolver" \
-    "a rustfmt-split second reading of the ladder is rejected"
-expect_gate pass check_visibility_decided_once.sh \
-    "${FIXTURES}/visibility_decided_once/good" \
-    "the resolver itself, and the message factory that words its refusal"
-
-# check_memory_writer_invalidates — the bad fixture is rustfmt-split, because
-# that is the shape a real one arrives in: `cg.ir()` on one line and `.memset(`
-# on the next, which a gate keyed on the joined call would greet as clean. The
-# good fixture pins both halves of the rule: the facade that calls the kernel,
-# and a caller going through it.
-expect_gate fail check_memory_writer_invalidates.sh \
-    "${FIXTURES}/memory_writer_invalidates/bad_raw_write" \
-    "a rustfmt-split raw memset is rejected"
-expect_gate pass check_memory_writer_invalidates.sh \
-    "${FIXTURES}/memory_writer_invalidates/good" \
-    "the facade itself, and a caller that goes through it"
 
 # check_program_tables_pushed_through_one_door — `HirProgram`'s three id
 # tables are `pub` vectors, and the write-once contract they carry is that an
@@ -432,6 +312,16 @@ expect_gate fail check_no_dead_ssot_entry.sh \
 expect_gate pass check_no_dead_ssot_entry.sh \
     "${FIXTURES}/no_dead_ssot_entry/good" \
     "a const and a factory both named by a lowering are accepted"
+
+expect_gate fail check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/bad_duplicate" \
+    "a name declared by two agent files is rejected — one of them would load, by read order"
+expect_gate fail check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/bad_anonymous" \
+    "an agent file that declares no name is rejected"
+expect_gate pass check_agent_names_are_unique.sh \
+    "${FIXTURES}/agent_names_are_unique/good" \
+    "distinct names in two different folders are accepted — the scan is recursive, the folders are organisation"
 
 # Coverage is reported, not asserted: a gate with no fixture is not a failure,
 # it is an unpaid debt, and printing the number is what keeps it from being

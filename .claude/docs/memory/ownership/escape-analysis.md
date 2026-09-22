@@ -351,11 +351,78 @@ HirExprKind::SharedAlloc(...) → AllocKind::Shared → axle_shared_alloc
 
 See [`../runtime/allocator-routing.md`](../runtime/allocator-routing.md).
 
+## What a call's result may be made of
+
+A scope exit has to know which of its locals the returned value may name, and
+the hard case is a **call**: `return f(h)` yields something the callee chose,
+and the caller cannot see the body. `drop_insertion`'s
+`collect_exit_escaping_locals` asks the **result**, and withholds every operand
+of the call unless a property of the result proves it reaches no operand's
+storage:
+
+- **A scalar.** `is_value_primitive` (numeric, `Bool`, `Char`) is its bits and
+  the caller receives a copy; `Unit` is not even that. Nothing is reachable
+  through it, so the operands are pruned — bar the ones the callee's own
+  convention parks past its return (`OwnershipFacts::retains_arg`: an `own`
+  argument, a container that retains).
+- **A `string` the callee is proven to mint.** The callees
+  `OwnedStringProducers::call_returns_owned` collects — the native `string`
+  shims, plus the functions every one of whose returns is an owning producer.
+  Each of those shapes is a buffer of the callee's own (or rodata, which
+  nothing frees), so the result names none of the operands.
+- **Everything else holds.** A `string` nothing proved to mint, a `T | null`, a
+  `Shared<U>`, a raw pointer, an array, a struct, an owned object. Which way it
+  errs: towards **holding**, so towards leaking — the leak is a whole entry,
+  [`bugs.md` §103](../../../roadmap/bugs.md).
+
+Neither verdict the callee carries answers the question, and reading either as
+an answer released storage the caller had just been handed:
+
+- **Freshness** (`returns_fresh`) says what the result *is* — a freshly minted
+  object is not that operand — and nothing about what it was *built from*:
+  `fn inner(h : Holder) : Wrapper { return new Wrapper(h.buf); }` proves it mints
+  its result and puts `h`'s buffer inside it. E0513 refuses returning a borrowed
+  **parameter**, not storing a borrow of its field into a fresh object, and
+  `return outer(inner(h))` freed `h`.
+- **The argument's own convention** says who owns the value that was passed,
+  never where the bytes that come back live: `fn firstOf(l : ArrayList<string>)
+  : string { return l.get(0) ?? ""; }` hands back an element `l` still owns, and
+  the exit that pruned `l` freed the payload it had just returned. That premise
+  — *E0513 forbids returning a borrow* — reads one word too few in the same way.
+
+### Freshness is not independence
+
+A **method call** gets no special path — the receiver is an operand like any
+other — and the distinction none of the branches above draws is the one the
+remaining leak is made of. `ReturnedStorage` answers *can the result be this
+operand's storage*. It does not answer *does the result outlive this operand's
+release*, and a receiver is exactly where the two come apart:
+
+```axle
+let inp : SocketInputStream = sock.getInputStream();
+return new Wire(inp.rawHandle(), false);
+```
+
+`getInputStream` mints a fresh stream, so the verdict is `FreshAlloc` and the
+result provably is not `sock`. Pruning `sock` on that ground releases the
+socket at the exit, and the `Wire` built from its handle then reads a closed
+descriptor — an `IOException` out of a program that had none. Freshness is not
+independence, and nothing computes independence today; the leak stands as
+[`bugs.md` §103](../../../roadmap/bugs.md).
+
+The corpus covers the withholding from both sides:
+`tests/samples/compile_pass/ownership/returned_field_of_a_borrowed_arg_outlives_the_call.axle`
+(a field of a borrowed argument, which the freshness premise alone let through)
+and
+`tests/samples/compile_pass/ownership/returned_element_of_a_borrowed_container_outlives_the_call.axle`
+(an element of a container, reached through the receiver and through an
+argument — the exit that pruned it on the argument's convention).
+
 ## Limits
 
 - Doesn't analyse across call boundaries (no inter-procedural escape) — function-local. A value passed to a function we don't have the source for is considered escaped.
 - Doesn't handle dynamic arrays (`MallocArray`) — always heap.
-- Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass additionally keeps dtor-bearing classes off the arena, whose bulk reset cannot run per-object dtors.
+- Classes with a `drop()` destructor stay stack-promotable; this pass does not itself emit the cleanup — `hir_passes::drop_insertion` pairs the binding with a `HirStmtKind::StackDtor` so the destructor runs at frame pop (a direct `<class>::__dtor(ptr)`, no `free`). The arena sub-pass promotes a dtor-bearing class too, with a registered finalizer (`Finalization::FieldRelease` / `UserEffecting` → `axle_arena_push_finalizer(ptr, dtor)`, drained LIFO at the rewind); a non-trivial verdict that names no destructor function is the one case that stays on the heap.
 
 ## See also
 

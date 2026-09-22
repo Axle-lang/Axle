@@ -14,19 +14,20 @@
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
 use axle_hir::{
-    refresh_subtree_ids, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr, HirExprKind,
-    HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
+    refresh_subtree_ids, AccessBytes, ArraySize, HirAllocStrategy, HirArraySegment, HirExpr,
+    HirExprKind, HirIndexExpr, HirType, HirTypeDef, IndexSignedness, NodeBuilder, TupleShape,
 };
+use axle_hir_facts::cfg::unwind;
 
-use super::{array_concat, owning_array};
+use super::{array_buf_binding, array_concat};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access;
-use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::{try_box_coercion, vector_builtins};
 use crate::hir_builder::expr::leaves::literals;
+use crate::hir_builder::expr::{coerce, convert_expression};
 
 pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: Span) -> HirExpr {
     array_init_with_target(ctx, elements, None, false, span)
@@ -37,15 +38,17 @@ pub(crate) fn array_init(ctx: &mut LowerCtx, elements: &[AstExpression], span: S
 ///
 /// When the declared element type is a **trait object** (`dyn Trait[]`),
 /// each element is coerced into the trait slot exactly as a call argument
-/// would be (§5.11.5): a class implementer flows in as its object pointer,
+/// would be: a class implementer flows in as its object pointer,
 /// a struct / enum / primitive is boxed via [`try_box_coercion`]. The
 /// array's element type is then the trait itself, so a later `arr[i].m()`
 /// dispatches dynamically off the loaded object's `__type_id`. A
 /// non-implementer element is rejected with the element-type diagnostic.
 ///
-/// Without a trait target the literal stays homogeneous: the element type
-/// is the first element's, and every later element must be assignable to
-/// it (numeric widening allowed).
+/// With any other declared element type the literal stays homogeneous and
+/// the declared type is the element type: every element is lowered into it,
+/// so an untyped literal takes the slot's width rather than its own, and
+/// every element must be assignable to it (numeric widening allowed).
+/// Without a declared type the first element's type is the answer.
 pub(crate) fn array_init_with_target(
     ctx: &mut LowerCtx,
     elements: &[AstExpression],
@@ -73,54 +76,71 @@ pub(crate) fn array_init_with_target(
         return array_concat::build_array_concat(ctx, segments, span);
     }
 
-    let mut hir_elems: Vec<HirExpr> = elements
-        .iter()
-        .map(|e| convert_expression(ctx, e))
-        .collect();
-
     // `dyn Trait[]`: coerce every element into the trait slot and take
     // the array's element type from the trait, not from the first
     // element (a class / struct / enum mix has no common concrete type —
     // the trait is the shared one).
     if let Some(trait_ty) = target_elem.filter(|t| is_trait_object(ctx, t)) {
+        let mut hir_elems: Vec<HirExpr> = elements
+            .iter()
+            .map(|e| convert_expression(ctx, e))
+            .collect();
         coerce_trait_elements(ctx, &mut hir_elems, trait_ty);
         return finish_array(ctx, hir_elems, trait_ty.clone(), dynamic, span);
     }
 
-    let elem_ty = hir_elems
-        .first()
-        .map(|e| e.ty.clone())
+    // Each element is lowered *into* the declared element type, through the
+    // one door a scalar slot takes: a bare `0` in an `i64[]` is an `i64`,
+    // where its own width would be `i32` and the per-slot store would write
+    // four bytes into a slot holding eight.
+    let hir_elems: Vec<HirExpr> = elements
+        .iter()
+        .map(|e| coerce::into_slot::lower_into_slot(ctx, e, target_elem))
+        .collect();
+
+    let elem_ty = target_elem
+        .cloned()
+        .or_else(|| hir_elems.first().map(|e| e.ty.clone()))
         .unwrap_or(HirType::Unit);
-    // Array-literal element-type homogeneity: every element must
-    // share the first element's type. Numeric widening is allowed,
-    // so int literals can sit alongside typed int slots.
-    for e in hir_elems.iter().skip(1) {
+    // Array-literal element-type homogeneity: every element must share the
+    // element type. Numeric widening is allowed, so int literals can sit
+    // alongside typed int slots. A declared type answers for the first
+    // element too; an inferred one *is* the first element.
+    for e in hir_elems.iter().skip(usize::from(target_elem.is_none())) {
         if !ctx.is_assignable_in(&e.ty, &elem_ty, AssignContext::MatchArm) {
-            let first = ctx.pretty_type(&elem_ty);
+            let expected = ctx.pretty_type(&elem_ty);
             let found = ctx.pretty_type(&e.ty);
-            ctx.err(SemanticError::array_heterogeneous(&first, &found, e.span));
+            ctx.err(SemanticError::array_heterogeneous(
+                &expected, &found, e.span,
+            ));
         }
     }
     finish_array(ctx, hir_elems, elem_ty, dynamic, span)
 }
 
-/// Build the array-literal HIR node. The default is the headerless inline
-/// `ArrayInit` typed `Array { Static(N) }` (stack-promotable). When the literal
-/// **targets a dynamic `T[]` slot** (`dynamic`) it must instead carry the
-/// `[capacity|length]` header the slot's teardown / bounds-check assume, in one
-/// of two shapes by element type:
+/// Build the array-literal HIR node. The headerless inline `ArrayInit` typed
+/// `Array { Static(N) }` is the default, and the only shape a **non-dynamic**
+/// slot (a fixed `T[N]`) can take: under a dynamic slot's teardown it would
+/// double-free or read a bogus length.
 ///
-/// - a scalar or a trait object (no per-slot cleanup) → a heap `HeapArrayInit`
-///   typed `Array { Dynamic }`, freed once off its header at scope exit;
-/// - an owning element (a class with a destructor, `Shared<U>`, an owned
-///   `string`) → a `malloc<T>(N)` buffer filled by per-slot stores (see
-///   [`super::owning_array::desugar_into_dynamic_slot`]), so the slot's
-///   per-element teardown (`FreeArray { RefcountDec / dtor }`) walks a real
-///   header and each referent is owned exactly once.
+/// A literal that **targets a dynamic `T[]` slot** must carry the
+/// `[capacity|length]` header that slot's teardown / bounds-check assume, and
+/// takes one of two shapes:
 ///
-/// A headerless inline `Static` array would double-free / read a bogus length
-/// under either teardown, so it is used only for a **non-dynamic** slot (a
-/// fixed `T[N]`), which carries no such header.
+/// - the anonymous heap `HeapArrayInit` typed `Array { Dynamic }`, freed off
+///   its header at scope exit. Admissible only when the element needs no
+///   per-slot cleanup (a scalar or a trait object) **and** no element can leave
+///   the frame before it yields its value — this node allocates before it
+///   evaluates any element and is bound to a local only once all of them have
+///   produced their values, so an exit taken from inside one leaves the buffer
+///   anonymous and unreleasable;
+/// - the named buffer of
+///   [`super::array_buf_binding::desugar_into_dynamic_slot`], which binds it
+///   first. The only shape an owning element can take, and it serves a raising
+///   element for free.
+///
+/// Both conditions are read off the element, never off the literal's size, so
+/// the all-constant case keeps `HeapArrayInit` and the block copy it folds to.
 fn finish_array(
     ctx: &mut LowerCtx,
     hir_elems: Vec<HirExpr>,
@@ -128,7 +148,9 @@ fn finish_array(
     dynamic: bool,
     span: Span,
 ) -> HirExpr {
-    if dynamic && is_heapable_elem(ctx, &elem_ty) {
+    let anonymous_ok =
+        is_heapable_elem(ctx, &elem_ty) && !hir_elems.iter().any(unwind::subtree_unwinds);
+    if dynamic && anonymous_ok {
         let ty = HirType::Array {
             elem: Box::new(elem_ty),
             size: ArraySize::Dynamic,
@@ -142,13 +164,10 @@ fn finish_array(
             },
         );
     }
-    // An owning-element literal (non-heapable: not a scalar, not a trait
-    // object) into a dynamic slot desugars to `malloc<T>(N)` + per-slot
-    // stores so its header matches the slot's free. An empty `[]`
-    // (`Unit` elem) or an already-errored element keeps the inert
-    // `Static` form below — there is nothing to own.
+    // An empty `[]` with no declared element (`Unit`) or an already-errored
+    // element keeps the inert `Static` form — nothing to own, nothing to raise.
     if dynamic && !hir_elems.is_empty() && !matches!(elem_ty, HirType::Unit | HirType::Error) {
-        return owning_array::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
+        return array_buf_binding::desugar_into_dynamic_slot(ctx, hir_elems, elem_ty, span);
     }
     let ty = HirType::Array {
         elem: Box::new(elem_ty),
@@ -187,10 +206,10 @@ pub(super) fn is_trait_object(ctx: &LowerCtx, ty: &HirType) -> bool {
 }
 
 /// Coerce each element of a `dyn Trait[]` literal into the trait slot:
-/// box a value type / primitive (§5.11.5), pass a class implementer
+/// box a value type / primitive, pass a class implementer
 /// through untouched, and reject a non-implementer with the element-type
-/// diagnostic (the same E0001 a heterogeneous literal raises, worded
-/// against the trait rather than the first element).
+/// diagnostic (the same E0001 a heterogeneous literal raises, the expected
+/// type being the trait).
 fn coerce_trait_elements(ctx: &mut LowerCtx, elems: &mut [HirExpr], trait_ty: &HirType) {
     for e in elems.iter_mut() {
         // A struct / enum / primitive is boxed into a tagged class-box so
@@ -340,14 +359,25 @@ fn array_repeat_impl(
         }
     }
 
-    // Heap-backed fallback: returning `HeapOwned<elem>` lets
-    // indexing flow through the existing `peel_pointer_element`
-    // path. The static count is preserved on the let binding via
-    // `promote_array_size` when the user spells out the array
-    // shape on the LHS.
+    // Heap-backed fallback. A `headered` buffer carries the
+    // `[capacity|length]` header a dynamic `T[]` is defined by, so that is the
+    // type it takes: the same one the literal `[a, b, c]` takes into the same
+    // slot, which is what lets `w.length` answer and a `T[]` parameter accept
+    // it. Headerless, the answer is the owning pointer `HeapOwned<elem>` —
+    // there is no length to read — and indexing flows through
+    // `peel_pointer_element`, the static count preserved on the binding by
+    // `promote_array_size` when the author spelled the shape out on the left.
+    let ty = if headered {
+        HirType::Array {
+            elem: Box::new(elem_ty),
+            size: ArraySize::Dynamic,
+        }
+    } else {
+        HirType::HeapOwned(Box::new(elem_ty))
+    };
     ctx.make_expr(
         span,
-        HirType::HeapOwned(Box::new(elem_ty)),
+        ty,
         HirExprKind::ArrayRepeat {
             value: Box::new(hir_value),
             count: Box::new(hir_count),
@@ -466,6 +496,7 @@ pub(crate) fn index_of_lowered(
             idx_signedness: IndexSignedness::default(),
             check: bounds.check,
             len_source: bounds.len_source,
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -542,6 +573,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         );
         assert_eq!(e.ty, HirType::I32);

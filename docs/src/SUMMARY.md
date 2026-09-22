@@ -73,6 +73,11 @@
 - [Inlining and tail calls](./internals/inlining-and-tail-calls.md)
 - [Runtime and stdlib inlining](./internals/runtime-inlining.md)
 
+# Toolchain
+
+- [Command-line reference](./toolchain/cli.md)
+- [The manifest](./toolchain/manifest.md)
+
 # Standard library
 
 - [Overview](./stdlib/overview.md)

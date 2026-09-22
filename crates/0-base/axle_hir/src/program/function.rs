@@ -10,6 +10,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
 use super::accessor::HirAccessor;
+use super::async_drop::AsyncFrameDrop;
 use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
@@ -514,14 +515,18 @@ pub struct HirFunction {
     /// is the "this body IS a machine" fact codegen dispatches on.
     /// Defaults to `None`.
     pub async_frame: Option<TypeId>,
-    /// Frame-field indices that own a malloc'd `AxleString` (a local sema
-    /// flagged `owns_ffi_string`, hoisted into the coroutine frame by
-    /// async lowering). Codegen emits a frame destructor freeing these, run
-    /// by the runtime on every frame-teardown path (completion / exception /
-    /// cancel) — otherwise an owned string created in an `async fn` leaks,
-    /// since the frame shell is freed without destructing its fields. Empty
-    /// for sync functions and async fns with no owned strings.
-    pub async_owned_string_fields: Vec<u32>,
+    /// Every coroutine-frame field this frame is the last owner of, with the
+    /// release each needs. Written by async lowering from the locals it
+    /// hoisted; read by codegen, which turns it into the descriptor the
+    /// runtime walks on every teardown path (completion / exception / cancel).
+    /// Empty for sync functions and for async fns owning nothing.
+    ///
+    /// The cancel path is why it exists: a frame torn down mid-suspend never
+    /// reaches the in-body releases. On the paths that do run them the same
+    /// descriptor frees nothing, because a release nulls its slot
+    /// (`async_lowering::release_nulling`) and every primitive is null-safe.
+    #[serde(default)]
+    pub async_frame_drops: Vec<AsyncFrameDrop>,
     /// `true` when this function is a method (instance / static / ctor /
     /// dtor) of an **un-instantiated generic class template** — its owning
     /// class still carries `type_params` and no `type_args`. Such a body

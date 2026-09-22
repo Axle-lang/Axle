@@ -6,7 +6,7 @@
 // materialised on the `Holder<i32>` method table. The call `h.boosted()`
 // therefore resolves to nothing — an ordinary method-not-found E0015. The
 // class itself instantiates fine: the `when` bound gates the method group,
-// it does not reject the class (§5.11.1).
+// it does not reject the class.
 
 trait Printable {
     fn show(self) : string;

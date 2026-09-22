@@ -62,6 +62,7 @@ fn index_with_len(recv: HirExpr, idx: HirExpr, elem: HirType, len_source: HirLen
             idx_signedness: IndexSignedness::default(),
             check: BoundsCheckPolicy::Checked,
             len_source,
+            bytes: AccessBytes::default(),
         }),
     )
 }
@@ -647,7 +648,7 @@ fn test_gather_prefetch_refuses_a_receiver_whose_length_is_unstamped() {
 //
 // `axle_why not:prefetch` is only an answer if the pass files one. A refusal
 // that names nothing reads exactly like a query nobody asked, which is the
-// failure `check_every_subject_has_a_producer.sh` exists to stop.
+// failure `axle_internal_lint` `subject-has-no-producer` exists to stop.
 
 use axle_hir::decision::{recorder, Blocker, Decision, Outcome, Subject};
 

@@ -140,6 +140,21 @@ pub const ARRAY_ALLOC_OUT_OF_MEMORY_MSG: &str = "array allocation: out of memory
 /// the codegen `count >= 0` guard's abort string.
 pub const ARRAY_ALLOC_COUNT_NEGATIVE_MSG: &str = "array allocation: count must not be negative";
 
+/// Runtime-abort message baked into the produced binary when the arena's slow
+/// path could not serve an object — `axle_arena_alloc_slow` answered null
+/// because a fresh chunk or a standalone block was refused. Its own string
+/// rather than the array one's, because the arena tier is what an abort site
+/// has to name for the reader to know which allocator ran dry.
+pub const ARENA_ALLOC_OUT_OF_MEMORY_MSG: &str = "arena allocation: out of memory";
+
+/// Runtime-abort message baked into the produced binary when `sortKey` runs on
+/// an operand type with no radix order. The call is emitted for every element
+/// type a list is instantiated at and reached for none of them, because
+/// `ArrayList<T>.sort()` sends a non-radix `T` to the comparison sort; the
+/// message names that routing, since it is what failed if the abort ever runs.
+pub const SORT_KEY_NON_RADIX_MSG: &str =
+    "sortKey: the element type has no radix key (ArrayList.sort routed it to the radix path)";
+
 /// Runtime-abort message for the inlined `shared<T>` strong-count
 /// increment when the count is already at `u32::MAX` (the next bump would
 /// wrap it to zero and free still-live data). Mirrors the runtime
@@ -166,32 +181,53 @@ pub const ASYNC_STATE_START: i64 = 0;
 /// See [`ASYNC_STATE_START`].
 pub const ASYNC_STATE_DONE: i64 = -1;
 
-/// Discriminant for the teardown a coroutine's **result** value needs when
-/// `axle_future_cancel` drops a resolved-but-unconsumed `Future<T>` — the
-/// one payload with no in-body `drop_insertion` cleanup, since a normal
-/// `await` would have consumed it instead. Shared between
-/// `axle_coro_create`'s codegen call site (which classifies the async fn's
-/// logical return type — `coro_create.rs::result_drop_descriptor`) and the
-/// runtime `Done` entry it stamps (`ResultDrop`, `concurrency/coro/types.rs`)
-/// — the runtime never re-derives the kind, only reads it. `NONE` covers a
-/// plain scalar and every shape not yet classified this way (an array or
-/// other composite `Future<T>` result still leaks on cancel, never a
-/// double-free). Each of the other three pairs with one null-safe runtime
-/// release primitive, so a `Done` result still holding its zero-init
-/// sentinel is a harmless no-op.
-pub const ASYNC_RESULT_DROP_NONE: i64 = 0;
-/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is an owned `AxleString`
-/// pointer (`Future<string>`), released via `axle_string_free`.
-pub const ASYNC_RESULT_DROP_STRING: i64 = 1;
-/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is a `Shared<T>` strong
-/// pointer (`Future<Shared<T>>`), released via `axle_refcount_decrement`
-/// and, on the last strong drop, the class destructor (if any) then
-/// `axle_shared_free`.
-pub const ASYNC_RESULT_DROP_SHARED: i64 = 2;
-/// See [`ASYNC_RESULT_DROP_NONE`] — `result` is a single owned heap object
-/// pointer (`Future<T>` for a plain class `T`), released via the class
-/// destructor (if any) then `libc::free`.
-pub const ASYNC_RESULT_DROP_OWNED: i64 = 3;
+/// How a coroutine payload is released when nothing else will release it.
+///
+/// Two payloads answer to this, and they are the two `drop_insertion` never
+/// reaches. The **result** of a resolved `Future<T>` that `axle_future_cancel`
+/// discards instead of awaiting — a normal `await` would have consumed it. And
+/// every **owned frame field** still live when a coroutine is torn down
+/// mid-suspend, whose in-body release is on a path the cancel never runs.
+///
+/// Codegen classifies both (`coro_create.rs`) and the runtime only reads the
+/// verdict, never re-derives it. `NONE` covers a plain scalar and every shape
+/// not classified this way — a `T[]` field or a composite result still leaks on
+/// cancel, which is the direction that never double-frees. Each of the other
+/// three pairs with one null-safe runtime primitive, so a slot still holding
+/// its zero-init sentinel is a harmless no-op rather than a stray free.
+///
+/// That null-safety is what the whole scheme rests on: a frame field the body
+/// *did* release is nulled at that release, so the teardown of a completed
+/// coroutine walks the same descriptor and frees nothing twice.
+pub const ASYNC_DROP_NONE: i64 = 0;
+/// See [`ASYNC_DROP_NONE`] — an owned `AxleString` pointer, released via
+/// `axle_string_free`.
+pub const ASYNC_DROP_STRING: i64 = 1;
+/// See [`ASYNC_DROP_NONE`] — a `Shared<T>` strong pointer, released via
+/// `axle_refcount_decrement` and, on the last strong drop, the class
+/// destructor (if any) then `axle_shared_free`.
+pub const ASYNC_DROP_SHARED: i64 = 2;
+/// See [`ASYNC_DROP_NONE`] — a single owned heap object pointer, released via
+/// the class destructor (if any) then `libc::free`.
+pub const ASYNC_DROP_OWNED: i64 = 3;
+
+/// The frame-teardown descriptor: one entry per owned frame field, as
+/// `{ i64 byte_offset; i64 kind; ptr dtor; }`.
+///
+/// Written by codegen as a module-level constant array per frame type and
+/// walked by the runtime's `teardown_coro_frame`. The layout lives here
+/// because it is the one thing both sides must spell identically and neither
+/// can check: a stride the two disagree on reads every entry but the first at
+/// the wrong address, which is a free of an arbitrary pointer rather than a
+/// link error.
+pub const ASYNC_FRAME_DROP_STRIDE: u64 = 24;
+/// Byte offset of the field's own offset within an [`ASYNC_FRAME_DROP_STRIDE`]
+/// entry.
+pub const ASYNC_FRAME_DROP_OFFSET: u64 = 0;
+/// Byte offset of the [`ASYNC_DROP_NONE`] discriminant within an entry.
+pub const ASYNC_FRAME_DROP_KIND: u64 = 8;
+/// Byte offset of the class-destructor pointer within an entry.
+pub const ASYNC_FRAME_DROP_DTOR: u64 = 16;
 
 /// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
 /// between the runtime collector and the codegen-synthesised join-resume

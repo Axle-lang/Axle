@@ -9,12 +9,12 @@
 //! escape (it is returned), so it stays a heap allocation with a `malloc` and
 //! a `free` per iteration.
 //!
-//! Measured on twenty million iterations of `let a = make(i)` against the same
-//! loop written inline: at `-O0` and `-O1` the call form costs an order of
-//! magnitude more, and the spliced one lands on the inline form's time. LLVM
-//! closes the gap at `-O2` by inlining `make` itself and then removing the
-//! pair — which is exactly why the gap is invisible unless it is measured at
-//! the levels people build at.
+//! So a loop over `let a = make(i)` pays a `malloc` / `free` pair per iteration
+//! that the same loop written inline does not pay at all, and splicing closes
+//! the gap exactly. LLVM closes it too, but only from `-O2`, where its own
+//! inliner opens `make` and its allocation folding then removes the pair —
+//! which is why the gap is invisible at the levels most builds run at unless
+//! this pass is there.
 //!
 //! Splicing the factory's allocation into the binding rewrites
 //! `let a = make(i)` into `let a = new Node(i)` — the intra-procedural shape

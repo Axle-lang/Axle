@@ -13,8 +13,8 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_hir::{
-    visitor, ArithOp, CastKind, FunctionId, HirCallExpr, HirFunction, HirFunctionKind, HirLValue,
-    HirNodeId, MapUpsertOps,
+    visitor, AccessBytes, ArithOp, CastKind, FunctionId, HirCallExpr, HirFunction, HirFunctionKind,
+    HirLValue, HirNodeId, MapUpsertOps,
 };
 
 use super::*;
@@ -684,6 +684,7 @@ fn test_upsert_a_field_read_default_is_refused() {
             index: 0,
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     refused(vec![
@@ -751,6 +752,7 @@ fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
             index: 0,
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     );
     refused(vec![lookup_stmt(2, 0, 1, int(0)), update_stmt(0, 1, fld)]);

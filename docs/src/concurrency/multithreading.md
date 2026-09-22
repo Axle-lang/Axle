@@ -626,9 +626,11 @@ a return type is one of those, the compiler reports **E0729** at the
 that (a `new`-allocated instance is portable) instead:
 
 ```axle
-class Report { rows : i32, bytes : i64,
+class Report {
+    pub rows  : i32,
+    pub bytes : i64,
     constructor(r : i32, b : i64) {
-        self.rows = r;
+        self.rows  = r;
         self.bytes = b;
     }
 }

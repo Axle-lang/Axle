@@ -22,11 +22,12 @@ pub use axle_diagnostics::Span;
 // `tools/watchdogs/check_layers.sh`. Downstream callers must import tokens
 // directly from `axle_lexer`.
 pub use declaration::{
-    has_marker, Annotation, AnnotationArg, ClassDecl, ClassMember, ConstructorDecl, Declaration,
-    DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant, ExternAbi,
-    ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch, Mutability,
-    OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl, TraitMethod,
-    TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, PACKED, SELF_RECEIVER_NAME,
+    has_marker, Annotation, AnnotationArg, ClassBody, ClassDecl, ClassMember, ConstructorDecl,
+    Declaration, DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant,
+    ExceptionDecl, ExternAbi, ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch,
+    Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl,
+    TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, PACKED,
+    SELF_RECEIVER_NAME,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

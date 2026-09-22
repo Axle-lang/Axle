@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 /// rewrite *as* the fact makes that impossible: a surviving `HeapAlloc` then
 /// means "escaped" only when the promotion ran, and means nothing when it did
 /// not. Neither reading is safe to guess. Registering a scope-exit release for
-/// every survivor double-frees eleven samples, and registering none leaks
-/// thirteen — the two wrongs of one missing fact.
+/// every survivor double-frees the escaping ones, and registering none leaks
+/// the confined ones — the two wrongs of one missing fact.
 ///
 /// So the analysis stamps here and the promotion reads it. `drop_insertion`
 /// reads it too, and gets the same answer at every optimisation level.

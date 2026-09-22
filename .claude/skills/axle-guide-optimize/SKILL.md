@@ -1,0 +1,61 @@
+---
+name: axle-guide-optimize
+description: "How to make an Axle program faster — measure first with `axle bench`, read the whole IR with `--emit=llvm`, name the HIR pass that should have fired and did not, and fix it in sema by stamping the missing fact rather than hacking codegen. Covers the catalogue of missing facts (bounds and guard elision, loop form, call effects, strings, aliasing and metadata, memory tiers), the four storage tiers as a tax, the harness and profiling tools, and the accepted refusals. Load for any benchmark, speedup, IR-reading or performance-regression question."
+---
+
+# Axle — making it faster
+
+Measure first, then read the IR in full, then move the fix up to sema. An
+unmeasured intuition is a rumour, and an optimisation written in codegen buys
+the benchmark and sells the contract.
+
+## The rule
+
+**An optimisation is never done in codegen.** A sub-optimal IR means sema did
+not prove a fact: a `hir_passes` transform that did not fire, or a
+`hir_analyses` pass that did not stamp. The fix lives in sema, in the pass that
+should have concluded it.
+
+**`-O1` is the reference level.** At `-O0` neither engine runs — the LLVM pass
+pipeline does not execute and `AnalyzeOptions::run_optional_passes` is off — so
+comparing `-O0` to anything measures the presence of a pipeline, not the quality
+of a fact.
+
+**The catalogue is organised by missing fact**, not by symptom, level or bench:
+the fact, the pass that would stamp it, and what blocks it today. An entry whose
+only effect is on `-O0` emission is build comfort, not a missing fact.
+
+## Measure, then read
+
+- @.claude/roadmap/optimisations.md — the catalogue: the fact the compiler could establish and does not, the pass that would stamp it, the prerequisite that blocks it, and the refusals with their measured reason.
+- @.claude/roadmap/perf.md — the numbered `§6.x` items: LLVM metadata, the arena tier, codegen emission shape, build time.
+- @.claude/roadmap/README.md — the `§N.M` id map, so a citation from a comment or a fiche lands in the right file.
+- @.claude/audit/AXLE_PERF_DEBUG_GUIDE.md — the tooling: benchmarking, reading IR and asm, profiling, LLVM verify, debugging the generated binary.
+- @.claude/docs/overview/pipeline.md — the HIR-optimisation catalogue and the LLVM emission policies whose attributes are quoted by the bench audits.
+
+## Where the facts live
+
+- @.claude/docs/sema/transforms/overview.md — the pre-check and post-check halves, the schedules, and the `PassTier` each transform declares (CONV-037).
+- @.claude/docs/sema/analyses/decision-journal.md — what a pass concluded *and what it refused*, which is what the introspection tools read back.
+- @.claude/docs/sema/analyses/value-range.md — guard elision: a runtime check is dead once sema can prove the fact it tests.
+- @.claude/docs/sema/analyses/relational.md — the same, reasoning between variables rather than per value.
+- @.claude/docs/codegen/optimization/overview.md — the annotation catalogue the adjustments below feed.
+- @.claude/docs/codegen/optimization/attrs-fn.md — what each function attribute buys, and which sema analysis computes it.
+- @.claude/docs/codegen/optimization/metadata.md — `!range`, `!nonnull`, `!tbaa`, branch weights, loop metadata.
+
+## The four tiers are a tax
+
+Every object one tier above its minimum is paid for on every execution. The
+compiler picks the tier; the question is whether it picked the lowest one.
+
+- @.claude/docs/memory/tiers/overview.md — the tiers side by side, and the tier decision as a stamped HIR variant.
+- @.claude/docs/memory/ownership/escape-analysis.md — the analysis that decides which `new T(...)` can live on the stack.
+- @.claude/docs/memory/runtime/allocator-routing.md — sema decides the tier, codegen reaches the symbol.
+- @.claude/docs/memory/tiers/arena.md, @.claude/docs/memory/tiers/shared-refcount.md — the two tiers a promotion usually targets, and what each costs.
+
+## Related
+
+- @.claude/docs/sema/analyses/effects.md — `may_throw` and purity: an exception poll and a `nounwind` attribute are the same fact read twice.
+- @.claude/docs/sema/analyses/tail-call-inline.md — `tail_call` and `inline_decision`, the two interprocedural facts.
+- @.claude/docs/codegen/optimization/const-div.md — the constant-divisor path, and what an absent range forces it to keep.
+- The vectorisation half of the same work lives in the SIMD router: `axle-docs-simd`.

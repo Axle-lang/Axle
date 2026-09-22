@@ -154,8 +154,8 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, CompoundOp, FunctionId, HirBlock, HirCallTarget, HirNodeId, HirType, StringId,
-        TypeId, UnaryOp,
+        AccessBytes, ArithOp, CompoundOp, FunctionId, HirBlock, HirCallTarget, HirNodeId, HirType,
+        StringId, TypeId, UnaryOp,
     };
 
     use super::*;
@@ -329,6 +329,7 @@ mod tests {
             receiver: Box::new(local(RECV)),
             index: 0,
             origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
         };
         assert!(!inert(stmt(assign_to(target, local(9)))));
     }

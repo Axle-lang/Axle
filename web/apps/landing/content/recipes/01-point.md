@@ -15,7 +15,7 @@ class Point {
         self.y = y;
     }
 
-    fn dist(self, other : Point) : f64 {
+    pub fn dist(self, other : Point) : f64 {
         let dx : f64 = self.x - other.x;
         let dy : f64 = self.y - other.y;
         return (dx * dx + dy * dy).sqrt();

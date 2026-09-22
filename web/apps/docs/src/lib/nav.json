@@ -265,6 +265,21 @@
     ]
   },
   {
+    "title": "Toolchain",
+    "items": [
+      {
+        "label": "Command-line reference",
+        "href": "/toolchain/cli",
+        "indent": false
+      },
+      {
+        "label": "The manifest",
+        "href": "/toolchain/manifest",
+        "indent": false
+      }
+    ]
+  },
+  {
     "title": "Standard library",
     "items": [
       {

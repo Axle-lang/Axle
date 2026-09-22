@@ -434,7 +434,7 @@ n'échoue, rien ne rougit, la mutation n'atteint jamais le binaire.
 **État par objet** : `axle_runtime` **0**, `axle_stdlib` **0**,
 `axle_reactor` 3 (`io::Error::new`), `polling` 52, `axle_tls` 42 puis
 `rustls` 35. Le cliquet
-[`check_no_std_in_runtime_leaf.sh`](../../tools/watchdogs/check_no_std_in_runtime_leaf.sh)
+[`axle_internal_lint` `std-in-runtime-leaf`](../../crates/7-dev/axle_internal_lint/src/passes/no_std_in_runtime_leaf.rs)
 tient le runtime, sans allowlist. Il vient sur la stdlib quand la liste
 ci-dessous tombe, pas avant : posé aujourd'hui il serait rouge à l'arrivée et
 désactivé dans la semaine.
@@ -468,7 +468,7 @@ de spelling C-ABI (donc tout l'async de `net/` est épinglé en Rust), et un
 restant après `net/`, et le réflexe — le router vers `axle_runtime::os_env` —
 est faux : cette couture est bornée à des noms ASCII lus **avant qu'un second
 thread existe**, parce que `setenv` libère la chaîne qu'un lecteur tient
-(`check_env_read_is_primed.sh` tient cette précondition). La surface
+(`axle_internal_lint` `env-read-is-not-primed` tient cette précondition). La surface
 `getProperty` / `setProperty` est arbitraire, appelée à tout moment, et **porte
 un écrivain**. Elle demande sa propre couture, avec son verrou ou un modèle
 d'instantané documenté — une décision de conception, pas un routage.
@@ -658,3 +658,24 @@ qu'un oubli.
 
 ---
 
+#### 95. Aucune mesure de dérive du tas dans la durée
+
+Le slot `#[global_allocator]` est pris, et pour une raison écrite : `axle_runtime` y
+installe `global_alloc::LibcAlloc` afin qu'il n'y ait qu'un allocateur pour tout
+le processus — le tas d'Axle passe déjà par libc, et un bloc qui traverse la
+frontière FFI entre deux allocateurs est un free mal apparié — et pour ne pas
+traîner le chemin de report de panique de std dans chaque binaire (cf. §6.9).
+Les recycleurs (`string_cache`, `shared_cache` sur `block_cache`) changent la
+*fréquence* des appels à ptmalloc sans changer l'allocateur derrière. Est-ce que
+le RSS dérive sur un `tests/http_server/` tenu des heures ? Rien dans l'arbre ne
+l'enregistre : `tests/http_server/` lit un pic sur une course courte, et un pic
+n'est pas une dérive.
+
+**Toute réponse doit garder un seul allocateur pour le processus.** Un second
+rouvre le free mal apparié que `global_alloc.rs` existe pour fermer — ce qui
+disqualifie la forme « poser jemalloc dans `#[global_allocator]` », puisqu'elle
+laisse le `malloc` émis par codegen sur libc et déplace le seul tas de Rust.
+
+**Garde qui le tiendrait fermé** : `crates/4-runtime/axle_runtime/tests/allocator_stability.rs`
+— une charge qui alloue et libère selon une distribution stable, RSS échantillonné
+dans la durée, et un plafond de dérive.

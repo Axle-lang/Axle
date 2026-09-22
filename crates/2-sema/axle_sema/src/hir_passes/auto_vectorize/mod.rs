@@ -25,21 +25,16 @@
 //! ## Bounds-guard preservation (the critical precondition)
 //!
 //! The vector `Load`/`Store` builtins are always emitted with
-//! `BoundsCheckPolicy::Elided` — they are intentionally unchecked (the
-//! caller is responsible for keeping `iv` within the buffer). The pass is
-//! therefore **only** legal when the corresponding scalar access would
-//! *also* have been `Elided`, meaning `hi ≤ static_buf_count(buf)` is
-//! provable at compile time — for the destination store **and every
-//! source load** `s[i]`. If any buffer has a `static_buf_count` (a
-//! `malloc<T>(N)` local with constant `N`) and `hi` is not a literal
-//! proven ≤ `N`, the scalar access would guard at runtime via
-//! `axle_panic_oob`; vectorising it would silently replace that trap with
-//! a heap over-read/overflow. The `legality::index_bounds_proven_safe`
-//! predicate enforces this over `{dst} ∪ {sources}`, and the sources are
-//! the `index_receivers` the rebuild itself reports (`emit::VecBuild`):
-//! the shapes admitted and the buffers proven come out of one traversal,
-//! so a newly-admitted shape cannot slip past the proof. The pass leaves
-//! any loop scalar whose runtime access guard would be dropped.
+//! `BoundsCheckPolicy::Elided` — they are intentionally unchecked. Every
+//! buffer the loop indexes — the destination and each source the rebuild
+//! reads (`VecBuild::buffers`, collected by the walk that builds the vector
+//! value, so no admitted shape escapes) — is asked what its scalar access was
+//! stamped ([`bounds`]). An access that emitted no guard owes nothing; one
+//! that did is restated as a `HirBoundsPrecheck` on the vector main loop
+//! against the end of the span the lanes cover, which traps exactly when the
+//! scalar loop would have trapped inside that span. A precheck bounds from
+//! above only, so an owed guard with a start that could be negative leaves
+//! the loop scalar.
 //!
 //! The `n_vec` computation evaluates `hi - lo` in the induction type.
 //! This assumes the bounds fit that type without the subtraction
@@ -79,6 +74,8 @@
 //!   loop-invariant scalar splats, and `+ - * /`. Integer negation
 //!   (`d[i] = -s[i]`) rides along as `0 - x`, exact under wraparound;
 //!   float negation stays scalar (`0.0 - x` differs from `-x` at `+0.0`).
+//!   The destination is addressed through a pointer — a dynamic `T[]` or an
+//!   owned / borrowed pointer; a fixed `T[N]` stays scalar.
 //! - **Accumulator reduction** ([`reduce`]): `acc = acc + <expr in
 //!   s[i]>` over a scalar accumulator local, lowered to a vector
 //!   accumulator plus a `.sum()` horizontal fold and a seeded scalar
@@ -119,10 +116,13 @@
 //! A future pass that keys non-`Call` nodes by `HirNodeId` must run
 //! before `auto_vectorize` or account for this duplication.
 
+mod bounds;
 mod emit;
 mod legality;
 mod node;
 mod reduce;
+
+use std::collections::HashMap;
 
 use axle_common::SimdCapabilities;
 use axle_diagnostics::Span;
@@ -133,9 +133,11 @@ use axle_hir::{
     HirLocal, HirProgram, HirStmt, HirStmtKind, HirType, LocalId, NodeIdAllocator, Reason,
     VectorElem, VectorShape,
 };
+use axle_hir_facts::place::counts::trusted_buf_counts;
 
 use crate::hir_passes;
-use legality::{index_bounds_proven_safe, is_pure_bound, select_lanes};
+use bounds::{owed_prechecks, IndexedBuffer, LaneSpan, OwedPrecheck};
+use legality::{is_pure_bound, select_lanes};
 
 /// Rewrite every vectorisable element-wise loop in the program, choosing
 /// the lane count from what `caps` says the target executes natively.
@@ -149,9 +151,14 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
     for f in &mut program.functions {
         let next_local = hir_passes::mint_seed(f);
         let fp_mode = f.fp_mode;
+        // Read off the *pre-rewrite* body: the counts a binding may be trusted
+        // with are a question about the source function, and the rewrite adds
+        // only locals of its own.
+        let counts = trusted_buf_counts(&f.body, &f.locals);
         let mut v = Vectorizer {
             ids: &mut ids,
             locals: &mut f.locals,
+            counts,
             next_local,
             caps,
             fp_mode,
@@ -166,6 +173,11 @@ pub(super) fn run(program: &mut HirProgram, caps: SimdCapabilities) {
 struct Vectorizer<'a> {
     ids: &'a mut NodeIdAllocator,
     locals: &'a mut Vec<HirLocal>,
+    /// The `static_buf_count`s this pass may read as a length — the map
+    /// [`trusted_buf_counts`] builds over the bindings the body never re-binds.
+    /// Fixed at entry: the analysis that clears a re-bound local's count runs
+    /// later, so the raw field cannot stand in for it here.
+    counts: HashMap<LocalId, u64>,
     /// Next free `LocalId.0` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto
     /// `HirFunction::next_local_id` when the walk ends.
@@ -251,17 +263,17 @@ struct VecCtx {
 /// What the vector rebuild produced, together with every buffer the same
 /// walk read through `buf[i]`.
 ///
-/// The receivers fall out of the walk that *builds* the vector value, so a
-/// shape [`Vectorizer::build_vec`] admits cannot escape the bounds proof:
+/// The buffers fall out of the walk that *builds* the vector value, so a
+/// shape [`Vectorizer::build_vec`] admits cannot escape the bounds rule:
 /// there is no second traversal to keep in step with this one. Every
 /// `VectorOp::Load` the rebuild emits is `BoundsCheckPolicy::Elided` by
-/// contract, so a source whose scalar load would have trapped must reach
-/// [`legality::index_bounds_proven_safe`] and keep the loop scalar.
+/// contract, so each source whose scalar load was guarded reaches
+/// [`bounds::owed_prechecks`].
 struct VecBuild<'e> {
     /// The rebuilt `Vec<elem, lanes>` value.
     expr: HirExpr,
-    /// Every `Index` receiver read while building [`Self::expr`].
-    index_receivers: Vec<&'e HirExpr>,
+    /// Every buffer read while building [`Self::expr`].
+    buffers: Vec<IndexedBuffer<'e>>,
 }
 
 impl VecBuild<'_> {
@@ -269,7 +281,7 @@ impl VecBuild<'_> {
     fn leaf(expr: HirExpr) -> Self {
         Self {
             expr,
-            index_receivers: Vec::new(),
+            buffers: Vec::new(),
         }
     }
 }
@@ -286,6 +298,8 @@ struct VectorPlan {
     range_signedness: axle_hir::RangeSignedness,
     dst: HirExpr,
     shape: VectorShape,
+    /// The guards the vector main loop restates as prechecks.
+    prechecks: Vec<OwedPrecheck>,
     body: HirBlock,
     span: Span,
 }
@@ -332,14 +346,24 @@ impl Vectorizer<'_> {
         // Single `d[i] = value` body, `i` the induction, `d` a buffer of
         // a SIMD lane type.
         let assign = single_index_assign(body)?;
-        let HirLValue::Index { receiver, idx, .. } = &assign.target else {
+        let HirLValue::Index {
+            receiver,
+            idx,
+            check,
+            len_source,
+            ..
+        } = &assign.target
+        else {
             return None;
         };
         if !is_local(idx, induction) {
             return None;
         }
+        // A buffer addressed through a pointer: an owned or borrowed pointer, or
+        // a dynamic `T[]`, whose value is the pointer past its header. A fixed
+        // `T[N]` is the storage itself and stays scalar.
         let dst = receiver.as_ref();
-        if !dst.ty.is_pointer_like() {
+        if !(dst.ty.is_pointer_like() || dst.ty.is_dynamic_array()) {
             return None;
         }
         let elem_ty = dst.ty.peel_indexable()?.clone();
@@ -363,20 +387,21 @@ impl Vectorizer<'_> {
             shape,
         };
         let build = self.build_vec(&assign.value, &check_ctx)?;
-        // Safety precondition: the vector store AND every vector load are
-        // `Elided`; only vectorise when each scalar access would also have
-        // been `Elided` (i.e. `hi ≤ static_buf_count(buf)` is proven).
-        // Otherwise the rewrite would silently drop a runtime
-        // `axle_panic_oob` guard — on the destination store or on any
-        // source load (see module-level `## Bounds-guard preservation`).
-        if !index_bounds_proven_safe(dst, &range.hi, range.inclusive, self.locals) {
-            return None;
-        }
-        for src in build.index_receivers {
-            if !index_bounds_proven_safe(src, &range.hi, range.inclusive, self.locals) {
-                return None;
-            }
-        }
+        let mut buffers = build.buffers;
+        buffers.push(IndexedBuffer {
+            receiver: dst,
+            check: *check,
+            len_source: *len_source,
+        });
+        let prechecks = owed_prechecks(
+            &buffers,
+            LaneSpan {
+                lo: &range.lo,
+                hi: &range.hi,
+                inclusive: range.inclusive,
+            },
+            &self.counts,
+        )?;
         Some(VectorPlan {
             induction,
             iv_ty,
@@ -386,6 +411,7 @@ impl Vectorizer<'_> {
             range_signedness: range.signedness,
             dst: dst.clone(),
             shape,
+            prechecks,
             body: body.clone(),
             span: stmt.span,
         })

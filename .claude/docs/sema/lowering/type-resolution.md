@@ -113,8 +113,8 @@ overload accepts the args the caller falls back to the name-only
 
 `hir_builder/types/` is a stateless resolver — `resolve(ctx, ty)` walks
 each `AxleType` to its `HirType` with no per-type cache. The one
-memoization is `LowerCtx::generic_instances`, a
-`HashMap<(TypeId, String), TypeId>` keyed on the template id and the
+memoization is `GenericsCtx::instances`, a
+`HashMap<(TypeId, InstantiationKey), TypeId>` keyed on the template id and the
 concrete type-argument identity, that collapses repeated
 generic instantiations (`ArrayList<i32>` referenced twice resolves to a
 single instantiated `TypeId`) — see

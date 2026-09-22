@@ -1,23 +1,4 @@
-//! Argument-memory classification — the pointer-root refinement of
-//! [`HirExpr::is_read_only_expr`].
-//!
-//! A read-only body earns LLVM `memory(read)`; when *every* memory
-//! access it performs is reached exclusively through the function's own
-//! pointer parameters (`self` included), the sharper
-//! `memory(argmem: read)` applies — LLVM may then assume the function
-//! touches no global / captured / heap-rooted state. [`axle_sema`]'s
-//! `hir_analyses::purity` consumes [`HirExpr::is_arg_mem_read_expr`] to
-//! promote such a body from `MemoryEffect::ReadOnly` to
-//! `MemoryEffect::ArgMemRead`.
-//!
-//! Conservative by construction: a memory access whose base is a
-//! `Local` (which could alias a global or a captured pointer), a
-//! `Global`, or any computed value answers `false` and the body falls
-//! back to the coarser `memory(read)` — a false `argmem` claim would
-//! let LLVM reorder past a global read it cannot see, a miscompile.
-//!
-//! [`axle_sema`]: ../../../axle_sema/index.html
-
+//! Argument-memory classification — the pointer-root refinement of
 use super::{HirExpr, HirExprKind};
 
 impl HirExpr {
@@ -178,7 +159,7 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::{HirFieldExpr, HirIndexExpr};
+    use crate::expr::{AccessBytes, HirFieldExpr, HirIndexExpr};
     use crate::ty::HirType;
     use crate::{GlobalId, HirLenSource, HirNodeId, LocalId, ParamId, TypeId};
 
@@ -205,6 +186,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }))
     }
 

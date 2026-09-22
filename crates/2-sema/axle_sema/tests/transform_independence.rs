@@ -247,12 +247,12 @@ fn test_the_floor_is_a_strict_middle() {
 ///
 /// The LSP preset is the control because it is known to differ *somewhere*: it
 /// changes the transform set (which the gate above proves inert on this corpus),
-/// `const_propagate_let`, the warning filter, and `require_main`. This test
+/// its `lets` propagation mode, the warning filter, and `require_main`. This test
 /// deliberately attributes nothing — it establishes only that the reduction to
 /// `(code, span)` pairs can report a difference at all. That the difference
 /// survives while the transform set is provably inert is itself the reading: the
 /// editor and the build disagree about this corpus, and not through any of the
-/// fifteen transforms.
+/// eighteen transforms.
 #[test]
 fn test_the_comparison_detects_a_configuration_that_does_differ() {
     let meta = support::stdlib_metadata();

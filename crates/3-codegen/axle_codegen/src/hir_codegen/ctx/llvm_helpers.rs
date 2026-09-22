@@ -13,6 +13,7 @@ use axle_codegen_kernel::types::{PointerRepr, Repr};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::optimization::metadata::tbaa::AliasTag;
 use crate::hir_codegen::optimization::metadata::{align_md, noundef_md, range_md};
 
 /// A value read as a pointer, refused with a diagnostic naming the `site` and
@@ -241,6 +242,31 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         hir_ty: &axle_hir::HirType,
         label: &str,
     ) -> Result<Value<'ctx>, CodegenError> {
+        self.load_with(addr, hir_ty, label, AliasTag::FromType)
+    }
+
+    /// [`Self::typed_load`] under an explicit [`AliasTag`]. Under
+    /// [`AliasTag::None`] the type says how wide the value is and nothing
+    /// else: not that an access of another type cannot touch these bytes, not
+    /// that the address is naturally aligned, not that the bytes are
+    /// initialised, and not what range they hold. Every one of those is a
+    /// claim about storage the program reached through a raw pointer, which is
+    /// the one address it may point at anything — a `bool` read out of a
+    /// `malloc` buffer is a byte, not a `[0, 2)` the optimiser may fold
+    /// against. They are made together or not at all.
+    ///
+    /// # Errors
+    /// Propagates the kernel's builder error.
+    pub(in crate::hir_codegen) fn load_with(
+        &mut self,
+        addr: Addr<'ctx>,
+        hir_ty: &axle_hir::HirType,
+        label: &str,
+        tag: AliasTag,
+    ) -> Result<Value<'ctx>, CodegenError> {
+        if matches!(tag, AliasTag::None) {
+            return Ok(self.ir().load_unaligned(addr.holds(), addr.ptr(), label)?);
+        }
         let loaded = self.ir().load_at(addr, label)?;
         self.mcg.tbaa.attach_load(loaded, hir_ty)?;
         if let Some(inst) = loaded.instruction() {
@@ -274,9 +300,30 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         value: Value<'ctx>,
         hir_ty: &axle_hir::HirType,
     ) -> Result<Instruction<'ctx>, CodegenError> {
-        let inst = self.ir().store_at(addr, value)?;
-        self.mcg.tbaa.attach_store(inst, hir_ty)?;
-        Ok(inst)
+        self.store_with(addr, value, hir_ty, AliasTag::FromType)
+    }
+
+    /// [`Self::typed_store`] under an explicit [`AliasTag`]: under
+    /// [`AliasTag::None`] the same store, carrying neither an alias tag nor a
+    /// natural-alignment claim.
+    ///
+    /// # Errors
+    /// Propagates the kernel's builder error.
+    pub(in crate::hir_codegen) fn store_with(
+        &mut self,
+        addr: Addr<'ctx>,
+        value: Value<'ctx>,
+        hir_ty: &axle_hir::HirType,
+        tag: AliasTag,
+    ) -> Result<Instruction<'ctx>, CodegenError> {
+        match tag {
+            AliasTag::FromType => {
+                let inst = self.ir().store_at(addr, value)?;
+                self.mcg.tbaa.attach_store(inst, hir_ty)?;
+                Ok(inst)
+            }
+            AliasTag::None => Ok(self.ir().store_unaligned(addr.ptr(), value)?),
+        }
     }
 }
 

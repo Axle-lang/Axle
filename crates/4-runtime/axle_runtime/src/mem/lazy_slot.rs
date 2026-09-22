@@ -10,8 +10,7 @@
 //! binary the compiler produces — including one whose `main` is
 //! `return 0`, since the edge is followed at link time whether or not the
 //! callback ever runs. One such callback anywhere in the crate is enough,
-//! because a staticlib fuses its codegen units into a single object. The
-//! measurement is in `.claude/roadmap/perf.md` §6.9.
+//! because a staticlib fuses its codegen units into a single object.
 //!
 //! A `LazySlot<T>` holds a raw pointer, so it has no drop glue whatever
 //! `T` is, and it is `const`-constructible — both required for the

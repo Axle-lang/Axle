@@ -237,7 +237,7 @@ the backend's own spelling.
 durations rather than letting a caller run one without the other.
 `write_to_file` accepts an invalid module, writes an object the linker takes,
 and the build stays green until the program does not;
-`check_object_emit_is_confined.sh` gates the call, because a rule about
+`axle_internal_lint` `object-emit-outside-door` gates the call, because a rule about
 verifying has nothing to grep — the path that skipped it is the path with no
 `verify` line to find.
 

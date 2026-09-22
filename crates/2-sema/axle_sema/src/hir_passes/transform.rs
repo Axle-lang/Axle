@@ -83,28 +83,23 @@ impl Transform {
         match self {
             // Rewrites direct self-recursion into a loop. Not a refinement: a
             // program written against O(1) frames exhausts the stack without it
-            // (`optimize/tre_borrow_param_deep.axle` exits 253 — a stack
-            // overflow — at the floor). Elimination is part of what the language
+            // — `tests/samples/compile_pass/optimize/tre_borrow_param_deep.axle`
+            // is the one that does. Elimination is part of what the language
             // promises about a tail call, so a level that dropped it would
-            // change which programs can run at all.
+            // change which programs can run at all, which is a behaviour change
+            // and not a lost optimisation.
             Transform::SelfTailCall => PassTier::Lower,
-            // `drop_insertion` decides whether a `new T()` local needs a
-            // scope-exit release from whether this pass promoted it, and the
-            // decision cannot be recovered from the HIR once the pass is
-            // skipped: a surviving `HeapAlloc` is what a genuinely escaping
-            // allocation *and* an unpromoted one both look like.
+            // Stamps `AllocEscape` on every allocation and closure — the fact
+            // `drop_insertion` reads to decide who owes a scope-exit release.
             //
-            // Reading the absence as "escaped" leaks every non-escaping one.
-            // Reading it as "not escaped" double-frees the eleven
-            // samples that escape through a `spawn`, an arena, a cross-iteration
-            // alias or a field store — measured, not supposed. Neither reading is
-            // available, because the fact is not on the program: the escape walk
-            // computes it and the promoter consumes it. Splitting the pass — a
-            // Stamps `AllocEscape` on every allocation and closure. Mandatory:
-            // `drop_insertion` reads it to decide who owes a release, and
-            // without it a surviving `HeapAlloc` says nothing — registering a
-            // release for every one double-frees eleven samples, registering
-            // none leaks thirteen.
+            // The verdict is not recoverable from the shape once the stamp is
+            // absent: a surviving `HeapAlloc` is what a genuinely escaping
+            // allocation *and* a merely unpromoted one both look like. Reading
+            // the absence as "escaped" leaks every confined allocation; reading
+            // it as "confined" double-frees the ones that escape through a
+            // `spawn`, an arena, a cross-iteration alias or a field store.
+            // Neither default is available, and that — not the size of the win
+            // — is what makes the stamp mandatory.
             Transform::EscapeAnalyse => PassTier::Lower,
             // Rewrites the confined ones off the heap. It carries no *fact* of
             // its own — `escape_analyse` above does, and `drop_insertion` reads
@@ -123,8 +118,22 @@ impl Transform {
             // `escape_promote` the intra-function shape that pass promotes, and
             // rewrites what the verifiers after it read.
             Transform::FactoryInline => PassTier::Lower,
-            // Everything else refines: its absence leaves the conservative
-            // default that the field carried before the pass existed.
+            // Three stampers that only ever *refine* a conservative default, so
+            // "the pass did not run" and "the pass found nothing" are the same
+            // state and neither is a question left open: `slot_class` downgrades
+            // the `Alloca` default to `Direct` and never upgrades,
+            // `uninit_alloc` flips `uninit_ok` on and never off, and
+            // `gather_prefetch` mints a `Prefetch` leaf that reads nothing.
+            Transform::SlotClass | Transform::UninitAlloc | Transform::GatherPrefetch => {
+                PassTier::Optimise
+            }
+            // Rewriters that carry no fact past themselves: each replaces a
+            // shape with a cheaper one every mandatory pass downstream handles
+            // either way, so their absence leaves the authored shape rather
+            // than an unanswered question. That is the whole difference from
+            // the `Lower` arms above — not how much the pass is worth — and
+            // `check_order`'s second tier rule is what keeps it true, by
+            // refusing any mandatory row that `requires` one of these.
             Transform::ConstFold
             | Transform::Peephole
             | Transform::InlineTrivial
@@ -132,12 +141,9 @@ impl Transform {
             | Transform::StrengthReduce
             | Transform::Cse
             | Transform::Licm
-            | Transform::SlotClass
-            | Transform::UninitAlloc
             | Transform::AutoVectorize
             | Transform::MonotonicBreak
-            | Transform::SafeFieldNarrow
-            | Transform::GatherPrefetch => PassTier::Optimise,
+            | Transform::SafeFieldNarrow => PassTier::Optimise,
         }
     }
 
@@ -191,9 +197,10 @@ impl Transform {
 
 /// A request to leave out a transform the program is not correct without.
 ///
-/// Illegal data, not a preference: without `escape_promote` the two readings open
-/// to `drop_insertion` are a leak on thirteen samples and a double-free on
-/// eleven, so there is no behaviour that could honour the request.
+/// Illegal data, not a preference: without `escape_analyse` the two readings
+/// open to `drop_insertion` are a leak on every confined allocation and a
+/// double-free on every escaping one, so there is no behaviour that could
+/// honour the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MandatoryTransform(pub Transform);
 

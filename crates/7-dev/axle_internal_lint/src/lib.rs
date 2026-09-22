@@ -1,13 +1,15 @@
 //! Layer: L4 — Handlers — user entry points.
-//! Depends on: nothing in-workspace.
+//! Depends on: axle_ast (L1), axle_lexer (L2), axle_parser (L2).
 //!
 //! `axle_internal_lint` — the invariants of `CONVENTIONS.md`, asked of the
 //! syntax tree.
 //!
 //! **Internal tooling, not a linter for Axle programs.** It reads this
-//! repository's own Rust sources and enforces this repository's own
-//! conventions; a user of the language never runs it, and it has nothing to
-//! say about `.axle` code. The name carries that, because a crate called
+//! repository's own sources — the Rust it is written in and the `.axle` its
+//! stdlib and runtime surfaces are written in — and enforces this repository's
+//! own conventions. A user of the language never runs it, and it has nothing to
+//! say about a user's `.axle` code: the front-end dependency is there to parse
+//! *this* repository's stdlib, not anybody's program. The name carries that, because a crate called
 //! `axle_lint` in a compiler workspace reads as the thing users lint their
 //! programs with.
 //!
@@ -39,12 +41,14 @@
 //! definitions, installer manifests and archives, and those reading `.axle`
 //! sources. A Rust parser buys them nothing.
 
+pub mod axle_corpus;
 pub mod corpus;
 pub mod passes;
 pub mod report;
 
 use std::path::{Path, PathBuf};
 
+use axle_corpus::AxleCorpus;
 use corpus::Corpus;
 use report::{Report, Rule};
 
@@ -75,22 +79,37 @@ pub struct Outcome {
     /// How many files every pass ran over — the non-vacuity reading. A clean
     /// report over zero files is not a clean repository.
     pub files: usize,
+    /// The same reading for the `.axle` half. Counted apart because the two
+    /// corpora fail independently: a tree with every Rust source and no stdlib
+    /// would answer clean for the `.axle` rules over nothing, which is the
+    /// shape this crate refuses for the other half already.
+    pub axle_files: usize,
 }
 
-/// Walk, parse, and run every selected pass.
+/// Walk, parse, and run every selected pass over both corpora.
 pub fn run(cfg: &Config) -> Outcome {
     let corpus = Corpus::collect(&cfg.repo);
+    let axle = AxleCorpus::collect(&cfg.repo);
     let mut report = Report::default();
+    let selected = |rule: Rule| cfg.only.is_empty() || cfg.only.contains(&rule);
     for pass in passes::all() {
-        if !cfg.only.is_empty() && !cfg.only.contains(&pass.rule()) {
-            continue;
+        if selected(pass.rule()) {
+            pass.run(&corpus, &mut report);
         }
-        pass.run(&corpus, &mut report);
+    }
+    for pass in passes::all_axle() {
+        if selected(pass.rule()) {
+            pass.run(&axle, &mut report);
+        }
     }
     report.sort();
+    let axle_files = axle.len();
+    let mut unparsed = corpus.unparsed;
+    unparsed.extend(axle.unparsed);
     Outcome {
         report,
-        unparsed: corpus.unparsed,
+        unparsed,
         files: corpus.files.len(),
+        axle_files,
     }
 }

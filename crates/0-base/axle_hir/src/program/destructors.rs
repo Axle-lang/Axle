@@ -2,7 +2,7 @@
 //! that gate on it cannot disagree.
 //!
 //! Four independent copies of this three-line fold had accumulated
-//! (`escape::owned_util`, `field_reclaim::eligibility`, `ctor_inline`, and
+//! (`escape::owned_util`, `drop_insertion::field_plan`, `ctor_inline`, and
 //! the release lowering that would have been the fourth). They agreed, but
 //! nothing made them agree: the set decides whether a class may be
 //! arena-promoted, whether a displaced slot runs a destructor before its

@@ -25,21 +25,30 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
-/// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`). The
-/// load carries `!invariant.load`: a `malloc<T>(n)` buffer never
-/// resizes, so LLVM may hoist the length fetch out of an indexing loop
-/// and CSE it across accesses.
+/// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`).
+///
+/// The load carries `!invariant.load` — LLVM may then hoist the length fetch
+/// out of an indexing loop and CSE it across accesses — but **only** where
+/// [`read::program::array_header_is_write_once`] still holds. The metadata says
+/// the word never changes at that address, and the `realloc` grow path
+/// (`mem::malloc_array::emit_buffer_realloc`) rewrites exactly that word, in a
+/// block the allocator may have extended in place. Asserting it anyway would
+/// let LLVM answer a post-grow guard from a pre-grow load, at an address
+/// `realloc` is entitled to have moved.
 pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base_ptr: Pointer<'ctx>,
 ) -> Result<Int<'ctx>, CodegenError> {
+    let header_is_immutable = read::program::array_header_is_write_once(cg);
     let len_gep = cg.ir().array_len_field(base_ptr, labels::LL_IDX_LEN_GEP)?;
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
-    invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
+    if header_is_immutable {
+        invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
+    }
     Ok(downcast::expect_int(
         len_loaded,
         "dynamic array length loads as an i64",

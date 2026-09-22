@@ -16,7 +16,14 @@
 //!     argument. No count folds, the stamp stays `Header`, each guard loads
 //!     its own buffer's length, and all three survive.
 //!
-//! A third sample, `field_len_native_reachable_class_declines.axle`, is the
+//! A third sample, `field_len_computed_capacity.axle`, is the same class with
+//! the capacity *computed* — `LANES * BLOCK`, `2 * TABLE_SPAN` (which lowering
+//! strength-reduces to a shift) and a literal — so the count fold is exercised
+//! through the interval domain's own transfer rather than on a bare constant
+//! read. It must reach the same all-folded IR as the first sample; the same
+//! literal-shaped capacity is what a corpus never actually writes.
+//!
+//! A fourth sample, `field_len_native_reachable_class_declines.axle`, is the
 //! same const-capacity shape with one `extern "C"` free function taking the
 //! class. The premise the pass stamps is "every write is seen", and such a
 //! function's body is not in the HIR — so the fold must not happen, and the
@@ -35,6 +42,7 @@ use axle_codegen::OptLevel;
 use super::support::{emit_ir_raw, workspace_root};
 
 const CONST_CAP: &str = "tests/samples/compile_pass/optimize/field_len_const_capacity.axle";
+const COMPUTED_CAP: &str = "tests/samples/compile_pass/optimize/field_len_computed_capacity.axle";
 const RUNTIME_CAP: &str = "tests/samples/compile_pass/optimize/field_len_runtime_capacity.axle";
 const NATIVE_REACHABLE: &str =
     "tests/samples/compile_pass/optimize/field_len_native_reachable_class_declines.axle";
@@ -78,6 +86,48 @@ fn test_field_len_const_capacity_folds_the_length_and_shares_one_guard() {
          it: folded = {}, control = {}\nfolded IR:\n{folded}",
         oob_mentions(&folded),
         oob_mentions(&control),
+    );
+}
+
+/// A capacity written as an expression folds exactly as far as one written as a
+/// named constant.
+///
+/// The count is the same number either way; what differs is that the expression
+/// reaches the fold as an `ArithBinary` (or, after strength reduction, a
+/// `BitBinary`) whose value must come out of the interval domain rather than
+/// straight off a literal. Refusing those nodes leaves every real capacity in a
+/// corpus — they are almost all products — stamped `Header`, and the fold's
+/// benefit is lost on precisely the shapes that need it.
+#[test]
+fn test_field_len_computed_capacity_folds_like_a_named_constant() {
+    let named = emit_ir_raw(&workspace_root().join(CONST_CAP), OptLevel::O1)
+        .expect("O1 emit of the const-capacity sample");
+    let computed = emit_ir_raw(&workspace_root().join(COMPUTED_CAP), OptLevel::O1)
+        .expect("O1 emit of the computed-capacity sample");
+    let control = emit_ir_raw(&workspace_root().join(RUNTIME_CAP), OptLevel::O1)
+        .expect("O1 emit of the runtime-capacity sample");
+
+    // Non-vacuity, as above: the computed sample must sit against a control
+    // that genuinely carries the header loads and the guards.
+    assert!(
+        header_loads(&control) > 0 && oob_mentions(&control) > 1,
+        "the runtime-capacity control must keep its header loads and its \
+         guards, else this test compares nothing:\n{control}"
+    );
+
+    assert_eq!(
+        header_loads(&computed),
+        0,
+        "a computed capacity folds to the same constant a named one does, \
+         leaving no header load to make:\n{computed}"
+    );
+    assert_eq!(
+        oob_mentions(&computed),
+        oob_mentions(&named),
+        "the computed capacity must collapse its guards exactly as far as the \
+         named one does: computed = {}, named = {}\ncomputed IR:\n{computed}",
+        oob_mentions(&computed),
+        oob_mentions(&named),
     );
 }
 

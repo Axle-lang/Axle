@@ -4,12 +4,22 @@ Ten stamps coordinate object layout, class hierarchy, RTTI headers, and refcount
 
 ## `subclass_closure`
 
-Per-**exception** transitive subclass list (catch dispatch is
-exception-only), populated once after the type table is finalised.
+The inheritance closure, for **both** circuits, populated once after the
+type table is finalised. One analysis, two stamps, and the two differ in a
+way a reader must not get wrong.
 
-| Stamps onto | Field |
-|---|---|
-| `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` |
+| Stamps onto | Field | Shape |
+|---|---|---|
+| `HirProgram` | `subclass_closure: HashMap<TypeId, Vec<TypeId>>` | exceptions, **inclusive** |
+| `HirTypeDef::Class` | `ClassFacts::descendants` | classes, **strict** |
+
+The asymmetry follows from what each default has to mean. `catch_closure`'s
+miss answer is `[expected]`, so an inclusive list must contain the parent or
+a registered exception would stop catching itself. `descendants` defaults to
+**empty** on every class nothing analysed, and an empty *inclusive* list
+would fold `x is C` to `false` for an `x` that is plainly a `C` — so it is
+strict, and empty reads as "accepts only `C`", which is the conservative
+direction. **A reader of `descendants` adds the target itself.**
 
 Each entry `subclass_closure[parent]` lists `parent` itself followed
 by every **exception** whose `base` chain reaches `parent`, in
@@ -29,17 +39,20 @@ a class whose objects reach neither never has its tag read and can lay out
 with no header, halving a small leaf (`{ i32 tag, i64 v }` → `{ i64 v }`)
 and eliding its per-allocation tag store.
 
-| Stamps onto | Field |
-|---|---|
-| `HirProgram` | `tagless_classes: HashSet<TypeId>` (the **negative** set) |
+| Stamps onto | Field | Shape |
+|---|---|---|
+| `HirTypeDef::Class` | `ClassFacts::rtti: RttiLayout` | `Tagged` / `Tagless` |
 
 A class is tagless iff it is a non-throwable `Class` that is: not in any
 inheritance relationship (no `base`, not a base), not a trait implementer
 (absent from `trait_dispatch_rows` / `trait_impl_closure`), never the receiver of
 a `TypeCheck`, and **not a stdlib class** (`stdlib_classes` — its layout is
-frozen in `stdlib.bc`, so the user unit must reproduce the header). Stored
-as the negative set so an un-run pass keeps every header (the safe
-default); the pass is a **no-op during the stdlib self-build**
+frozen in `stdlib.bc`, so the user unit must reproduce the header). The
+pass reasons over the *negative* set and writes every class, so an un-run
+pass leaves each one `Tagged` — the safe default, since a class wrongly
+reported tagless would have its first field read as a type id. The
+positive spelling is what consumers read; the pass is a **no-op during the
+stdlib self-build**
 (`is_stdlib_build`) so `stdlib.bc` and every user unit agree on the shared
 layout. Codegen reads it only through `ProgramCodegen::class_has_rtti_header`
 / `class_carries_tag` (`rtti_tag`), which gate the slot, the field-index

@@ -176,6 +176,15 @@ A `FreeString` or `DtorThenFree` walk is null-safe over unwritten capacity
 because such a buffer is zero-filled (`hir_analyses::alloc_routing` stamps
 `zero_data`), so every slot past the logical length is null and skipped.
 
+The zero-fill and the walk read the same verdict, which is what keeps them from
+drifting apart: `zero_data_for` asks `ArrayElementCleanup::classify` at the
+widest ownership, and a type it answers `None` for gets no zero-fill. Both that
+classifier and its twin `slot_ownership::classify` — the one that names the
+per-slot disposition a collection mutator reclaims with — are exhaustive on
+`HirType`, so a new element type is answered in each or compiles in neither. A
+type that fell through one of them to "releases nothing" would get a walk over
+bytes the allocator never cleared.
+
 ### Code shape
 
 After the per-slot work, the buffer is freed at its base `ptr - ARRAY_HEADER_SIZE` (the actual malloc address). The tier is determined at runtime via `__axle_runtime_huge_free`, which `munmap`s if size ≥ `HUGE_PAGE_MIN_BYTES` else `libc::free`s. Note that `axle_shared_free` only releases the block — it never invokes the user's destructor — so `RefcountDec` walks call the dtor themselves on the last-strong drop, mirroring the single-object path.
@@ -349,6 +358,17 @@ owner, a **withholding** when the body hands it on — so a later name collapses
 onto that backing and gets whichever of the two it is. The re-bind stops being a
 decision and becomes a lookup.
 
+A solely-owned parameter the body **writes** — `xs = malloc<i64>(4)` — is one
+name holding several values, and a reclaim that reads only locals would release
+none of them past the transferred one. `own_params` retargets such a parameter
+onto its entry binding: every read and store of `xs` becomes one of
+`__owned_xs`, which is mutable, and the slot is read once, at entry. From there
+the binding is an ordinary owned local whose initialiser is the transfer, so
+`local_reclaim` releases each value a store supersedes and scope exit releases
+the last. Which parameters are written — a store to the slot, or its address
+handed out — is `axle_hir::collect_binding_writes`' answer, the same scan
+`returns_fresh` reads.
+
 And the caller's side of a hand-off reads the same convention. A callee that
 hands an `own` parameter straight back leaves the storage owned by nobody —
 the caller withheld its release at the argument, the callee withholds its own
@@ -359,6 +379,18 @@ again its only owner and owes the one release:
 fn hand_back(own n : Node) : Node { return n; }
 let b = hand_back(make(1));      // `b` is the sole owner
 ```
+
+A function whose body this program cannot see starts from the verdict its own
+build proved. A stdlib method is compiled with its body once, by the stdlib
+build, which copies the `returns_fresh_alloc` stamp `drop_insertion` put on the
+body into `HirFunctionExport::returns_fresh_alloc`. Every program receives the
+method as a body-less `native` declaration stamped by
+`HirFunctionExport::returns_fresh_alloc_stamp`; `returns_fresh::imported_verdict`
+seeds the fixpoint with it, and `drop_insertion` leaves the stamp as it came
+rather than re-deciding it over a body it does not have. Without that transport
+the declaration starts at `Unproven` and every object a stdlib factory returns —
+`Json::parse` — is bound by a caller that registers no release. The default runs
+toward the leak: an export that does not carry the bit is never freed twice.
 
 `returns_fresh` answers that question, and it used to answer it from one
 provenance only: *was this allocated here*. A returned `own` parameter is the
@@ -429,12 +461,21 @@ to nothing else, and both allocate `payload + ARRAY_HEADER_SIZE` — so a
 `malloc` binding *is* a `T[]` and keeps that type.
 
 An inline `T[N]` constructor is the case that needs routing, because it
-carries no header of its own. A **local** `let x : T[] = T[N]` is safe
-because `promote_array_size` demotes the binding to the headerless
-`HeapOwned<T>` form, whose scope-exit `DropArray` frees at `ptr` (no
-header) — that demotion is what the arm exists for, and it applies to no
-other initialiser. A **field** is never demoted — `self.buf = i32[200]`
-stores the inline constructor's value into a genuine `T[]` slot.
+carries no header of its own — *until a `T[]` slot asks it to*. The slot is
+what decides, and it decides once, in `collections::array_repeat_impl`:
+reaching a dynamic `T[]` (a local's declared type, a field, a parameter) the
+constructor is built `headered`, skips stack promotion, and **is** a `T[]` —
+so `x.length` answers, a `T[]` parameter accepts it, and the scope-exit
+`FreeArray` releases at `ptr - ARRAY_HEADER_SIZE`, which is where the
+allocation starts. Reaching anything else it stays the headerless
+`HeapOwned<T>`, whose `DropArray` frees at `ptr`, and `promote_array_size`
+carries that spelling onto the binding.
+
+The two answers are one decision read twice — the type the node carries and
+the header the allocation gets — and they are taken together for that reason.
+Split, the local was demoted to `HeapOwned<T>` while its buffer was allocated
+with the header: `.length` had nowhere to read from, a `T[]` parameter refused
+the value, and the free base and the allocation base were sixteen bytes apart.
 
 **Unless the local is re-bound.** Every demotion `promote_array_size`
 performs states the slot's shape from the *initialiser*, and that is only

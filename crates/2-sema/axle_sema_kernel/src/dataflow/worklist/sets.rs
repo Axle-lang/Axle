@@ -3,14 +3,17 @@
 //!
 //! # Role
 //!
-//! Two shapes recur: a taint that flows along edges, and a membership predicate
-//! over a whole set. The unbounded spellings of both make the caller responsible
-//! for something the engine could own — [`propagate_bounded`] takes the universe
-//! so an invented id cannot extend the frontier, and [`grow_worklist`] takes the
+//! Three shapes recur: a taint that flows along edges, a taint that flows with a
+//! **label** joined at each node, and a membership predicate over a whole set.
+//! The unbounded spellings of all three make the caller responsible for
+//! something the engine could own — [`propagate_bounded`] takes the universe so
+//! an invented id cannot extend the frontier, [`propagate_joined`] adds the
+//! label's lattice so the ascent has a height, and [`grow_worklist`] takes the
 //! dependency edges so a candidate is re-tested when something it rests on
 //! enters, instead of every candidate being re-tested every round.
 //!
-//! Language-agnostic (L0, R-09): ids are bare `u32`, the relations are closures.
+//! Language-agnostic (L0, R-09): ids are bare `u32`, the label is a caller
+//! generic, the relations are closures.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -66,6 +69,82 @@ where
         }
     }
     mask
+}
+
+/// The labelled sibling of [`propagate_bounded`]: reachability from seeds that
+/// each carry a label, joined at every node the seeds reach.
+///
+/// [`propagate_bounded`] answers *whether* a node is reached; this answers
+/// *with what* — the join of the labels of every seed that reaches it, or
+/// `bottom` for a node no seed reaches. The label is the caller's, so a fact
+/// that is not a bit (a keep kind, an access mode, an origin) rides the same
+/// traversal instead of the caller running one pass per value.
+///
+/// # Termination rests on the label's height
+/// A node is re-expanded only when its label strictly moved, so a run costs
+/// `O((universe + edges) · (h + 1))` for a lattice of height `h` — the caller's
+/// domain knowledge, exactly as in [`crate::dataflow::worklist::FixpointSpec`].
+/// `join` must therefore be the **least upper bound** of its two arguments: a
+/// `join` that returns something below the true bound re-expands a node it
+/// should have settled, and one that returns something above it settles a node
+/// on a claim nothing supports.
+///
+/// # Which way a `join` that picks a side runs
+/// A `join` returning one argument rather than their bound **loses the other's
+/// label**, so a node reads as reached by a weaker claim than the graph
+/// supports. For a fact whose purpose is to reject, that is the
+/// anti-conservative direction — the caller must join, never choose.
+///
+/// # Which way dropping an id runs
+/// As in [`propagate_bounded`]: an out-of-universe id names nothing the caller
+/// can act on, so dropping it can only make the result smaller. Building the
+/// universe to cover every id `successors` can name stays the caller's job.
+pub fn propagate_joined<L, F, I, J>(
+    universe: usize,
+    bottom: L,
+    seeds: impl IntoIterator<Item = (u32, L)>,
+    mut successors: F,
+    mut join: J,
+) -> Vec<L>
+where
+    L: Clone + PartialEq,
+    F: FnMut(u32) -> I,
+    I: IntoIterator<Item = u32>,
+    J: FnMut(&L, &L) -> L,
+{
+    /// Join `incoming` into `id`'s label and enqueue it when that moved the
+    /// label. `bottom` is `join`'s identity, so a seed carrying `bottom`
+    /// enqueues nothing — a label below every other one carries no claim to
+    /// expand.
+    fn admit<L, J>(id: u32, incoming: L, labels: &mut [L], work: &mut VecDeque<u32>, join: &mut J)
+    where
+        L: Clone + PartialEq,
+        J: FnMut(&L, &L) -> L,
+    {
+        let Some(slot) = labels.get_mut(id as usize) else {
+            return;
+        };
+        let joined = join(slot, &incoming);
+        if joined != *slot {
+            *slot = joined;
+            work.push_back(id);
+        }
+    }
+
+    let mut labels = vec![bottom; universe];
+    let mut work: VecDeque<u32> = VecDeque::new();
+    for (id, label) in seeds {
+        admit(id, label, &mut labels, &mut work, &mut join);
+    }
+    while let Some(n) = work.pop_front() {
+        let Some(current) = labels.get(n as usize).cloned() else {
+            continue;
+        };
+        for m in successors(n) {
+            admit(m, current.clone(), &mut labels, &mut work, &mut join);
+        }
+    }
+    labels
 }
 
 /// The least set of `candidates` closed under `admits`, driven by the
@@ -189,6 +268,187 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The rescanning oracle for [`propagate_joined`]: recompute every node's
+    /// label from its predecessors until a whole round moves nothing. Ignores
+    /// the worklist entirely, which is exactly what makes it an oracle for one.
+    ///
+    /// `join` here is `max` over `u8`, a lattice whose height is 255 — enough
+    /// that no test can exhaust it by accident, and small enough that the
+    /// oracle and the engine are trivially comparable.
+    fn joined_oracle(universe: usize, seeds: &[(u32, u8)], succ: &[Vec<u32>]) -> Vec<u8> {
+        let join = |a: &u8, b: &u8| (*a).max(*b);
+        let mut labels = vec![0u8; universe];
+        for (id, l) in seeds {
+            if let Some(slot) = labels.get_mut(*id as usize) {
+                *slot = join(slot, l);
+            }
+        }
+        loop {
+            let mut grew = false;
+            for i in 0..universe {
+                let cur = labels[i];
+                for &m in succ.get(i).map_or(&[][..], |d| d.as_slice()) {
+                    if let Some(slot) = labels.get_mut(m as usize) {
+                        let j = join(slot, &cur);
+                        if j != *slot {
+                            *slot = j;
+                            grew = true;
+                        }
+                    }
+                }
+            }
+            if !grew {
+                return labels;
+            }
+        }
+    }
+
+    #[test]
+    fn test_propagate_joined_over_every_three_node_digraph_matches_the_rescanning_oracle() {
+        // A labelled engine's failures are not the unlabelled one's: a node
+        // reached by two seeds must read the **join** of their labels, and a
+        // worklist that expands a node before the stronger label arrives
+        // settles it one step too low. Every graph, every seed assignment, so
+        // the ordering that hides that is exercised rather than assumed.
+        let join = |a: &u8, b: &u8| (*a).max(*b);
+        for succ in all_digraphs::<3>() {
+            for seed_mask in 0u32..8 {
+                for labels in 0u32..27 {
+                    let mut seeds: Vec<(u32, u8)> = Vec::new();
+                    let mut rest = labels;
+                    for i in 0..3u32 {
+                        let l = (rest % 3) as u8;
+                        rest /= 3;
+                        if seed_mask & (1 << i) != 0 {
+                            seeds.push((i, l));
+                        }
+                    }
+                    let got = propagate_joined(
+                        3,
+                        0u8,
+                        seeds.iter().copied(),
+                        |n| succ.get(n as usize).cloned().unwrap_or_default(),
+                        join,
+                    );
+                    assert_eq!(
+                        got,
+                        joined_oracle(3, &seeds, &succ),
+                        "propagate_joined disagrees on succ={succ:?} seeds={seeds:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_propagate_joined_keeps_the_stronger_label_when_two_seeds_reach_one_node() {
+        // The shape the labelled engine exists for: a weak claim arriving first
+        // must not settle a node the graph supports a stronger claim about. A
+        // `join` that picked a side, or an engine that stopped at the first
+        // label, answers `1` for node 2 where the graph says `2`.
+        let got = propagate_joined(
+            3,
+            0u8,
+            [(0u32, 1u8), (1, 2)],
+            |n| if n < 2 { vec![2] } else { vec![] },
+            |a, b| (*a).max(*b),
+        );
+        assert_eq!(got, vec![1, 2, 2]);
+    }
+
+    #[test]
+    fn test_propagate_joined_leaves_an_unreached_node_at_bottom() {
+        let got = propagate_joined(
+            4,
+            0u8,
+            [(0u32, 2u8)],
+            |n| {
+                if n == 0 {
+                    vec![1]
+                } else {
+                    vec![]
+                }
+            },
+            |a, b| (*a).max(*b),
+        );
+        assert_eq!(got, vec![2, 2, 0, 0]);
+    }
+
+    #[test]
+    fn test_propagate_joined_settles_on_a_cycle_instead_of_re_expanding_forever() {
+        // The ascent guard is what terminates this, not the graph being
+        // acyclic: a two-node cycle re-expands each end until the label stops
+        // moving, and a caller's inheritance graph routinely has cycles.
+        let got = propagate_joined(2, 0u8, [(0u32, 2u8)], |n| vec![1 - n], |a, b| (*a).max(*b));
+        assert_eq!(got, vec![2, 2]);
+    }
+
+    #[test]
+    fn test_propagate_joined_expands_a_node_at_most_once_per_ascent() {
+        // The height bound, stated as a count rather than as prose. Node 0 is
+        // seeded twice and ascends 0 → 1 → 2, so it is expanded at most three
+        // times; nodes 1 and 2 ascend once each. A missing `joined != *slot`
+        // guard re-expands a node on every label that arrives, which on this
+        // graph is unbounded.
+        let calls = RefCell::new(Vec::new());
+        let got = propagate_joined(
+            3,
+            0u8,
+            [(0u32, 1u8), (0, 2)],
+            |n| {
+                calls.borrow_mut().push(n);
+                if n < 2 {
+                    vec![n + 1]
+                } else {
+                    vec![]
+                }
+            },
+            |a, b| (*a).max(*b),
+        );
+        assert_eq!(got, vec![2, 2, 2]);
+        for n in 0..3u32 {
+            let expansions = calls.borrow().iter().filter(|&&c| c == n).count();
+            assert!(
+                expansions <= 3,
+                "node {n} was expanded {expansions} times for two ascents: {:?}",
+                calls.borrow()
+            );
+        }
+    }
+
+    #[test]
+    fn test_propagate_joined_ignores_a_seed_carrying_bottom() {
+        // `bottom` is `join`'s identity, so a seed at `bottom` carries no claim
+        // to expand — and enqueueing it would expand its whole subtree for
+        // nothing. The successors of a bottom node stay at `bottom`.
+        let got = propagate_joined(
+            2,
+            0u8,
+            [(0u32, 0u8)],
+            |n| {
+                if n == 0 {
+                    vec![1]
+                } else {
+                    vec![]
+                }
+            },
+            |a, b| (*a).max(*b),
+        );
+        assert_eq!(got, vec![0, 0]);
+    }
+
+    #[test]
+    fn test_propagate_joined_drops_a_seed_outside_the_universe_instead_of_indexing_it() {
+        let got = propagate_joined(
+            2,
+            0u8,
+            [(5u32, 3u8), (0, 1)],
+            |_| Vec::<u32>::new(),
+            |a, b| (*a).max(*b),
+        );
+        assert_eq!(got, vec![1, 0]);
     }
 
     #[test]

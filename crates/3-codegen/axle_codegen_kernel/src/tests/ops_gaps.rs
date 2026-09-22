@@ -13,7 +13,7 @@
 use axle_common::IntBits;
 
 use super::i64_fn_fixture;
-use crate::builder;
+use crate::builder::{self, FloatBits};
 use crate::calls::{CallArgs, FnParams};
 use crate::ir::{Context, IrError};
 use crate::types::{array_type_of, Packing};
@@ -55,6 +55,77 @@ fn test_load_unaligned_states_byte_alignment_where_a_plain_load_states_the_natur
         !ir.contains("%nat = load i64, ptr %s, align 1"),
         "the plain load must not state byte alignment — otherwise the unaligned \
          form states nothing the plain one does not:\n{ir}"
+    );
+    assert_valid!(module);
+}
+
+/// `store_unaligned` is the write half, and the pair is asserted for the same
+/// reason: a wrapper that dropped the `set_alignment` would make it the plain
+/// `store`, and an `align 1` assertion alone would still pass on a target
+/// whose natural alignment happens to be 1.
+#[test]
+fn test_store_unaligned_states_byte_alignment_where_a_plain_store_states_the_natural_one() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let slot = fb.alloca_in_entry(i64t, "s").expect("alloca builds");
+    fb.store(slot, i64t.const_zero())
+        .expect("plain store builds");
+    fb.store_unaligned(slot, i64t.const_bits(7, SignFill::Zeroed))
+        .expect("unaligned store builds");
+    fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
+
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("store i64 7, ptr %s, align 1"),
+        "the unaligned store must state align 1 — anything else is a promise          about the address the caller did not make:
+{ir}"
+    );
+    assert!(
+        !ir.contains("store i64 0, ptr %s, align 1"),
+        "the plain store must not state byte alignment — otherwise the          unaligned form states nothing the plain one does not:
+{ir}"
+    );
+    assert_valid!(module);
+}
+
+/// A lane asks for its width in alignment and allocated storage provides 16, so
+/// a plain load and store of one claim 16 — the cap both doors apply. The `i8`
+/// load is the other half: a cap that raised a claim to 16 would pass the lane
+/// assertions and state a promise about an odd address.
+#[test]
+fn test_lane_load_and_store_claim_no_more_than_the_allocation_alignment() {
+    let ctx = Context::new();
+    let (module, builder, _f) = i64_fn_fixture(&ctx);
+    let lane = ctx
+        .types()
+        .vector(ctx.types().float(FloatBits::B64), 4)
+        .expect("four f64 lanes are a vector type");
+    let i8t = ctx.types().int(IntBits::B8);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+
+    let slot = fb.alloca_in_entry(lane, "lane").expect("alloca builds");
+    let back = fb.load(lane, slot, "back").expect("lane load builds");
+    fb.store(slot, back).expect("lane store builds");
+    let byte_slot = fb.alloca_in_entry(i8t, "b").expect("alloca builds");
+    fb.load(i8t, byte_slot, "byte").expect("byte load builds");
+    fb.ret(Some(i64t.const_zero().into())).expect("ret builds");
+
+    let ir = module.ir_text();
+    assert!(
+        ir.contains("%back = load <4 x double>, ptr %lane, align 16"),
+        "a lane load must claim at most the allocation alignment:\n{ir}"
+    );
+    assert!(
+        ir.contains("store <4 x double> %back, ptr %lane, align 16"),
+        "a lane store must claim at most the allocation alignment:\n{ir}"
+    );
+    assert!(
+        ir.contains("%byte = load i8, ptr %b, align 1"),
+        "the cap narrows a claim and never widens one:\n{ir}"
     );
     assert_valid!(module);
 }

@@ -8,8 +8,8 @@
 use axle_ast::declaration::Annotation;
 use axle_diagnostics::Span;
 
-use super::super::ctx::LowerCtx;
 use super::{fp_mode, upsert_role};
+use crate::hir_builder::ctx::LowerCtx;
 
 /// The annotation-decided facts a `HirFunction` carries.
 #[derive(Debug, Default, Clone, Copy)]

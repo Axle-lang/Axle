@@ -91,7 +91,17 @@
 
 ### `class Thread`
 
-> ⚠ The `Runnable`-callback ABI (closure boxing + reverse-FFI trampoline) is not implemented, so any method that depends on a started thread raises `UnsupportedOperationException`: `start`, `join`, `joinWithTimeout`, `isDaemon`, `setDaemon`. Only `constructor` / `getName` / `getId` / `isAlive` work. Use the built-in `spawn fn()` for real OS threads.
+> ⚠ The `Runnable`-callback ABI (closure boxing + reverse-FFI trampoline) is not implemented, so `start` throws `UnsupportedOperationException` and a `Thread` never runs. Use the built-in `spawn fn()` for real OS threads.
+
+A pure Axle class: `name`, `id` and `daemon` fields. Every method other than
+`start` answers for a thread that has not started:
+- `join` / `joinWithTimeout` return at once;
+- `isAlive` is `false`;
+- `setDaemon` records the flag that `isDaemon` reads back.
+
+`getId` comes from `__nextThreadId`, the one native `threads.rs` keeps, since
+a process-wide counter is mutable global state. Guard:
+`compile_pass/stdlib/concurrent/thread_start_and_execute_refuse.axle`.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -136,7 +146,12 @@ One `axle_runtime::sync::ReentrantMutex` per handle. The Axle ABI exposes explic
 
 ### `class ThreadPoolExecutor : Executor`
 
-> ⚠ The `Runnable`-callback ABI is not implemented, so `execute`, `waitForTermination`, and `waitForTerminationWithTimeout` all raise `UnsupportedOperationException`. Only `constructor` / `shutdown` work. Use the `spawn fn()` built-in plus a `channels`-based work queue.
+> ⚠ The `Runnable`-callback ABI is not implemented, so `execute` throws `UnsupportedOperationException`. Use the `spawn fn()` built-in plus a `channels`-based work queue.
+
+A pure Axle class with no field. Since no task is ever accepted, the pool
+holds no worker and is always drained: `shutdown` has nothing to stop,
+`waitForTermination` returns at once, and `waitForTerminationWithTimeout`
+answers `true`.
 
 | Method | Signature | Throws |
 |---|---|---|

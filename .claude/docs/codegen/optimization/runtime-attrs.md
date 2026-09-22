@@ -189,3 +189,4 @@ To add a new runtime fn:
 - [`overview.md`](overview.md)
 - [`attrs-fn.md`](attrs-fn.md)
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
+- [`../../sema/analyses/effects.md`](../../sema/analyses/effects.md) — the `nofree` / purity verdicts the `memory` bundle above is derived from

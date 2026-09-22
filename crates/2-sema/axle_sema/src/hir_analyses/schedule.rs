@@ -13,7 +13,7 @@
 //! `uninit_alloc`'s result) are honoured by phase ordering in `orchestrate`, not
 //! expressible here.
 //!
-//! Fifty rows are a [`StampPass`], the adapter for a pass that derives facts and
+//! Most rows are a [`StampPass`], the adapter for a pass that derives facts and
 //! destroys none — its invalidation set is empty by construction, so it has
 //! nothing to declare. The three that **rewrite** (`realloc_idiom`,
 //! `fault_lower`, `trait_box_synth`) are a [`RewritePass`] and declare, each
@@ -72,10 +72,9 @@ macro_rules! analysis {
 
 /// A row that **rewrites** the HIR rather than only deriving onto it.
 ///
-/// Three rows here do, and until the invalidation domain existed they were built
-/// as [`StampPass`] like their fifty neighbours — an adapter whose whole claim is
-/// "only ever adds", which for a rewrite is not true. This one declares instead,
-/// and every use below says why its answer is what it is.
+/// A rewrite is not a [`StampPass`] row: the adapter's whole claim is "only ever
+/// adds", which for a rewrite is not true. This one declares its invalidation set
+/// instead, and every use below says why its answer is what it is.
 macro_rules! rewrite {
     ($label:literal, $run:path, destroys = $facts:expr
      $(, requires = $req:expr)? $(, flips = $flip:ident)?) => {
@@ -113,9 +112,17 @@ fn optional(row: Row) -> Row {
     }
 }
 
-/// Build the analyses table. Every row flips its `analyses_run` bit via
-/// `on_ran`, except the ones whose absent stamp is already the conservative
-/// answer (called out at each row).
+/// Build the analyses table.
+///
+/// A row carries `flips` when its bit is raised **by the schedule**, through
+/// `on_ran`, once the pass returns. A row without it is one of two things, and
+/// its own comment says which: either its absent stamp is already the
+/// conservative answer and no bit is owed, or the pass raises its bit **from
+/// inside its own body** because the bit says something the schedule cannot see
+/// — `accessor_shape` and `class_invariants` are stamped that way, the first
+/// because its payload is a clone of a body subtree and goes stale the moment
+/// anything rewrites one. So `flips` is not the same question as "does this
+/// analysis have a bit"; grep the pass before concluding it has none.
 ///
 /// # Errors
 /// A [`KernelError`] schedule variant when the authored table violates its own
@@ -453,7 +460,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             inline_decision::run,
             flips = inline_decision
         ),
-        // Per-class subclass closure — exception-dispatch lookup.
+        // Inheritance closure, one stamp per dispatch circuit: the inclusive
+        // per-exception list a `catch` arm matches, and the strict per-class
+        // descendant list an `x is C` check accepts on top of `C` itself. One
+        // bit covers both because one pass derives both from one index.
         analysis!(
             "subclass_closure",
             subclass_closure::run,
@@ -510,10 +520,10 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             requires = &["trait_impl_closure"],
             flips = rtti_layout
         ),
-        // Which class-typed fields may live inside their parent. Reads
-        // `tagless_classes` for the monomorphism half of its gate, so it runs
-        // after `rtti_layout`; stores the positive set, whose absent entry is
-        // the pointer field every class had before it.
+        // Which class-typed fields may live inside their parent. Reads the
+        // class's stamped `RttiLayout` for the monomorphism half of its gate,
+        // so it runs after `rtti_layout`; stores the positive set, whose absent
+        // entry is the pointer field every class had before it.
         analysis!(
             "field_inline",
             field_inline::run,
@@ -628,6 +638,11 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             assume_utility::run,
             requires = &["range", "nonneg_params"]
         )),
+        // Per-access "may this field / index access say what its bytes hold?"
+        // verdict, read by codegen's alias tag, value range and alignment. After
+        // every row that builds an access; a node it misses keeps the
+        // `Reinterpreted` default, which states nothing.
+        analysis!("access_bytes", access_bytes::run),
         // Whole-program "a `hash_key` call survives" proof — gates the
         // process-random seed draw in `main`'s prologue. Last on purpose:
         // it must observe the *final* bodies, because a call it fails to
@@ -718,6 +733,7 @@ mod tests {
         "length_narrowing",
         "malloc_check_downgrade",
         "assume_utility",
+        "access_bytes",
         "hash_key_usage",
     ];
 

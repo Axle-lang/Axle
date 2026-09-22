@@ -49,14 +49,18 @@
 //! A **native** (`@link_name` / runtime) declaration has no analysable body,
 //! so `classify_function` cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
-//! known: the faithful, errno-free libm ops the compiler already lowers to a
-//! pure `@llvm.<op>.f64` intrinsic (`memory(none)`), and the runtime string
-//! readers (`memory(read)`). It is **conservative** — a symbol absent from the
-//! whitelist gets no entry, so codegen leaves it with just the `nounwind`
-//! every native carries. An attribute that over-states a foreign body's purity
-//! is a miscompile the verifier cannot catch, so a symbol is whitelisted only
-//! when its effect is provably no more than the claim, and every transcendental
-//! that may set `errno` stays out.
+//! known, and it holds exactly one family: the faithful, errno-free libm ops
+//! the compiler already lowers to a pure `@llvm.<op>.f64` intrinsic
+//! (`memory(none)`). The runtime symbols are the codegen-side catalogue's
+//! (`runtime_attrs`) and are deliberately absent here — a declaration stamped
+//! from two catalogues is a drift channel with no diagnostic.
+//!
+//! It is **conservative** — a symbol absent from the whitelist gets no entry,
+//! so codegen leaves it with just the `nounwind` every native carries. An
+//! attribute that over-states a foreign body's purity is a miscompile the
+//! verifier cannot catch, so a symbol is whitelisted only when its effect is
+//! provably no more than the claim, and every transcendental that may set
+//! `errno` stays out.
 //!
 //! [`HirExpr::is_pure_arith_leaf`]: axle_hir::HirExpr::is_pure_arith_leaf
 //! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
@@ -64,8 +68,24 @@
 
 use axle_common::abi::libm_symbol;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
-use axle_hir::{HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{FunctionId, HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
 
+/// Classify every function body and stamp [`HirProgram::purity`].
+///
+/// The **first** of the table's two write windows, and the only one that
+/// installs a whole summary; [`raise_no_free`] is the second, and it moves one
+/// field. Both are reached from this module, so "who writes the purity table"
+/// has one answer and one file.
+///
+/// A function whose classification *is* [`PurityInfo::default`] gets no entry
+/// at all — storing the conservative answer and storing nothing are the same
+/// answer, and the map is keyed over every function in the program. That is why
+/// the table's contract is **per field, never per entry**: a reader asks
+/// `memory_effect`, or `no_free`, and treats an absent key exactly as it treats
+/// the field's default. Reading the *presence* of an entry as "something was
+/// proven here" would be wrong in both directions — a proven-default function
+/// has none, and [`raise_no_free`] mints one for a function this pass declined
+/// to classify.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut entries = Vec::new();
     for f in &program.functions {
@@ -90,6 +110,29 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 }
 
+/// Raise `no_free` on each of `proven`, leaving every other field as it stands.
+///
+/// The purity table's second write window, opened for the interprocedural
+/// [`super::nofree`] pass and closed again here: that pass computes which
+/// functions are proven free-free across the call graph, and hands the answer
+/// to the module that owns the table rather than reaching into it. One writer
+/// per field, one file per table.
+///
+/// It only ever raises. A function [`run`] classified keeps its
+/// `memory_effect`; one it declined to classify gains an entry whose other
+/// fields are the conservative default, which is the answer an absent key
+/// already carried. So the two windows compose in either evaluation order, and
+/// a skipped [`super::nofree`] leaves the strict body-local classification
+/// untouched — which is what lets its schedule row be optional.
+pub(super) fn raise_no_free(
+    program: &mut HirProgram,
+    proven: impl IntoIterator<Item = FunctionId>,
+) {
+    for id in proven {
+        program.purity.entry(id).or_default().no_free = true;
+    }
+}
+
 /// Per-symbol purity whitelist for a **native** declaration, keyed on its
 /// linked C / runtime symbol (`@link_name`, else the bare name). Returns
 /// `None` — the conservative default (codegen stamps only `nounwind`) — for
@@ -107,10 +150,19 @@ pub(crate) fn run(program: &mut HirProgram) {
 ///   `pow` / `log` / …) are deliberately absent — they can write `errno`, a
 ///   real memory effect `memory(none)` would misrepresent.
 ///
-/// The runtime string readers (`axle_string_byte_len` / `_byte_at` /
-/// `_char_count_prefix`) are `memory(read)` too, but their single authority is
-/// the codegen-side runtime catalogue (`runtime_attrs`) — stamping them here as
-/// well would double-stamp the same declaration and reopen a drift channel.
+/// # Where this catalogue stops
+///
+/// It covers the libm bindings and nothing else. The **runtime** symbols
+/// (`__axle_*`) have their own catalogue on the codegen side (`runtime_attrs`),
+/// and the two sets are disjoint by construction — the `_` arm below says why
+/// for the symbols that could plausibly appear in both. Nothing mechanical ties
+/// a row here to a runtime implementation, because nothing here describes one:
+/// every row names a symbol whose body is libm's, vouched for by the IEEE
+/// contract and pinned to
+/// [`axle_hir::IntrinsicLowering::for_link_name`](axle_hir::IntrinsicLowering::for_link_name)
+/// by a test below. A symbol whose body this repository *ships* does not belong
+/// here — the catalogue that can be checked against the implementation is the
+/// one that should carry it.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
     let symbol = f.link_name.as_deref().unwrap_or(f.name.as_str());
     match symbol {
@@ -292,9 +344,9 @@ impl PurityWalker {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr,
-        HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId, ScalarSignedness,
-        TypeId,
+        AccessBytes, ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction,
+        HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
+        ScalarSignedness, TypeId,
     };
 
     use super::*;
@@ -392,6 +444,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }));
         assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
     }
@@ -447,17 +500,57 @@ mod tests {
         assert!(native_purity(&f).is_none());
     }
 
-    /// A transcendental (`sin`) can set `errno`, so it is deliberately NOT
-    /// whitelisted — the conservative `None` leaves it with `nounwind` only.
+    /// A transcendental can set `errno`, so none is whitelisted — the
+    /// conservative `None` leaves it with `nounwind` only. `memory(none)` on
+    /// one of these would license LLVM to fold two calls into one and to sink
+    /// the `errno` write out of existence.
     #[test]
     fn test_native_purity_transcendental_is_not_whitelisted() {
-        let mut f = HirFunction {
-            name: "sin".into(),
-            link_name: Some("sin".into()),
-            ..Default::default()
-        };
-        f.is_native = true;
-        assert!(native_purity(&f).is_none());
+        for symbol in ["sin", "cos", "tan", "exp", "pow", "log", "log2", "log10"] {
+            let mut f = HirFunction {
+                name: symbol.into(),
+                link_name: Some(symbol.into()),
+                ..Default::default()
+            };
+            f.is_native = true;
+            assert!(
+                native_purity(&f).is_none(),
+                "{symbol} can set errno and must not be claimed memory(none)"
+            );
+        }
+    }
+
+    /// The whitelist's justification, made mechanical: every symbol vouched for
+    /// here is one the compiler already lowers to a pure `@llvm.<op>.f64`
+    /// intrinsic, so the native declaration and the intrinsic form carry the
+    /// same summary. A symbol added here without that lowering would be a
+    /// `memory(none)` claim resting on nothing but the author's reading of a
+    /// foreign body.
+    #[test]
+    fn test_native_purity_whitelist_matches_the_pure_intrinsic_set() {
+        use axle_hir::IntrinsicLowering;
+
+        let candidates = [
+            libm_symbol::SQRT,
+            libm_symbol::FABS,
+            libm_symbol::FLOOR,
+            libm_symbol::CEIL,
+            libm_symbol::TRUNC,
+        ];
+        for symbol in candidates {
+            let mut f = HirFunction {
+                name: symbol.into(),
+                link_name: Some(symbol.into()),
+                ..Default::default()
+            };
+            f.is_native = true;
+            assert_eq!(
+                native_purity(&f).is_some(),
+                IntrinsicLowering::for_link_name(symbol).is_some(),
+                "{symbol}: the purity whitelist and the pure-intrinsic set must \
+                 name the same symbols — the first is justified by the second"
+            );
+        }
     }
 
     #[test]
@@ -473,5 +566,110 @@ mod tests {
         walker.visit_block(&body);
         assert!(walker.observed_side_effect);
         assert!(walker.has_free);
+    }
+
+    /// The purity table's two write windows compose in either evaluation
+    /// order, which is what lets `nofree`'s schedule row be optional.
+    ///
+    /// Run second, `raise_no_free` must not clear the `memory_effect` the
+    /// body-local classification reached. Run first, `run` must not clear the
+    /// `no_free` it raised. A pass that installed a whole summary through
+    /// either door would fail one of the two.
+    #[test]
+    fn test_purity_the_two_write_windows_compose_in_either_order() {
+        let effecting = || HirFunction {
+            id: FunctionId::new(0),
+            name: "writes".into(),
+            body: make_block(vec![HirStmt::new(
+                HirStmtKind::Expression(i32_expr(HirExprKind::Global(GlobalId::new(0)))),
+                Span::dummy(),
+            )]),
+            ..Default::default()
+        };
+
+        // The reading is per field with an absent key meaning the default, so
+        // that is what is compared: `run` storing nothing and `run` storing the
+        // default are the same answer, and a test that compared entries would
+        // hold for a door that had overwritten one with the other.
+        let effect_of = |program: &HirProgram| {
+            program
+                .purity
+                .get(&FunctionId::new(0))
+                .map_or_else(|| PurityInfo::default().memory_effect, |p| p.memory_effect)
+        };
+        let frees = |program: &HirProgram| {
+            program
+                .purity
+                .get(&FunctionId::new(0))
+                .is_some_and(|p| p.no_free)
+        };
+
+        let mut classified_only = HirProgram::new();
+        classified_only.push_function(effecting());
+        run(&mut classified_only);
+        let classified = effect_of(&classified_only);
+
+        let mut classify_first = HirProgram::new();
+        classify_first.push_function(effecting());
+        run(&mut classify_first);
+        raise_no_free(&mut classify_first, [FunctionId::new(0)]);
+
+        let mut raise_first = HirProgram::new();
+        raise_first.push_function(effecting());
+        raise_no_free(&mut raise_first, [FunctionId::new(0)]);
+        run(&mut raise_first);
+
+        for (order, program) in [
+            ("classify then raise", classify_first),
+            ("raise then classify", raise_first),
+        ] {
+            assert!(frees(&program), "{order}: the raise must survive");
+            assert_eq!(
+                effect_of(&program),
+                classified,
+                "{order}: the body-local classification must survive"
+            );
+        }
+    }
+
+    /// `raise_no_free` mints an entry for a function `run` declined to
+    /// classify, whose other fields are then the conservative default — which
+    /// is the answer an absent key already carried.
+    ///
+    /// This is why the table's contract is per field and never per entry: the
+    /// presence of an entry proves nothing was proven.
+    #[test]
+    fn test_purity_raise_no_free_mints_a_conservative_entry() {
+        let mut program = HirProgram::new();
+        assert!(!program.purity.contains_key(&FunctionId::new(7)));
+        raise_no_free(&mut program, [FunctionId::new(7)]);
+        let entry = program
+            .purity
+            .get(&FunctionId::new(7))
+            .expect("the door mints the entry it writes into");
+        assert!(entry.no_free);
+        assert_eq!(entry.memory_effect, PurityInfo::default().memory_effect);
+    }
+
+    /// The door raises and never clears: asking twice, and asking for a
+    /// function that already has it, leaves the flag where it is.
+    #[test]
+    fn test_purity_raise_no_free_is_idempotent() {
+        let mut program = HirProgram::new();
+        raise_no_free(&mut program, [FunctionId::new(1)]);
+        raise_no_free(&mut program, [FunctionId::new(1), FunctionId::new(2)]);
+        assert!(program.purity[&FunctionId::new(1)].no_free);
+        assert!(program.purity[&FunctionId::new(2)].no_free);
+    }
+
+    /// An empty request writes nothing — the shape `nofree` hands over when it
+    /// proves nothing, which must not be the same as an entry saying `false`.
+    #[test]
+    fn test_purity_raise_no_free_of_nothing_writes_nothing() {
+        let mut program = HirProgram::new();
+        run(&mut program);
+        let before = program.purity.len();
+        raise_no_free(&mut program, []);
+        assert_eq!(program.purity.len(), before);
     }
 }

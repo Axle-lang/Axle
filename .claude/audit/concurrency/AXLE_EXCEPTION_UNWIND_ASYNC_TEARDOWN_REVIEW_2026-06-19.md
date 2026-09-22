@@ -47,21 +47,11 @@ réellement** un dispatch de trait et atterrit dans un `catch`.
 du poll au-dessus d'une vtable dont un implémenteur throw, mais son en-tête dit
 lui-même que le receveur qui s'exécute ne throw jamais.
 
-## Invariant C — le teardown de coroutine ne couvre que les chaînes
-
-Un `async fn` devient une machine à états dont les locaux vivants à travers un `await`
-deviennent des champs de frame. Le teardown en libère les `AxleString` — et **seulement**
-elles. Un objet possédé, un `Shared<T>` ou un `T[]` encore vivant au moment d'une
-annulation fuit : `axle_future_cancel` ne sait pas les libérer.
-
-Le sujet est ouvert au ledger vivant (`bugs.md` §0.0, « Async mid-suspend cancel
-leaks a heap-owned frame field ») ; ce qui appartient à ce rapport est la **forme du
-test** qui manque, et qui est plus subtile qu'un test de fuite : une annulation au
-milieu d'une machine ne doit libérer que les champs **déjà initialisés à l'état
-courant**. Un teardown qui libère tout indistinctement échange une fuite contre un free
-de champ non initialisé — un crash au lieu d'un octet perdu.
-
-L'ordre de phase dont tout cela dépend (`ffi_string_ownership` **avant**
-`async_lowering`, sinon le matcher ne voit plus la forme `let x = <native call>` et
-plus aucun owned-string async n'est stampé) est documenté aux deux endroits, mais
-n'est pas *asserté* à l'entrée d'`async_lowering::run`.
+> **Revérifié le 14 septembre 2026.** L'invariant C est parti : le teardown de
+> coroutine qui ne libère que les champs `string` est ouvert dans le ledger
+> vivant (`roadmap/bugs.md` §0.0), avec la forme de test que cette fiche
+> apportait. Sur l'invariant A, la moitié actionnable est faite —
+> `assert_analyses_ran` asserte `may_throw` — et deux clauses survivent :
+> l'assertion est `#[cfg(debug_assertions)]` seulement, `may_throw_for` répond
+> encore `false` pour une analyse non jouée, et aucun échantillon `compile_pass`
+> ne fait traverser un `throw` par un dispatch de trait jusqu'à un `catch`.

@@ -239,7 +239,7 @@ fn error_type_passes_through_silently() {
 #[test]
 fn test_resolve_unknown_named_in_stdlib_mode_allows_the_exception_roots() {
     let mut c = ctx();
-    c.is_stdlib_module = true;
+    c.opts.is_stdlib_module = true;
     let ty = resolve_type(
         &mut c,
         &AxleType::Named {
@@ -262,7 +262,7 @@ fn test_resolve_unknown_named_in_stdlib_mode_allows_the_exception_roots() {
 #[test]
 fn test_resolve_unknown_named_in_stdlib_mode_errors_outside_the_allowlist() {
     let mut c = ctx();
-    c.is_stdlib_module = true;
+    c.opts.is_stdlib_module = true;
     let ty = resolve_type(
         &mut c,
         &AxleType::Named {

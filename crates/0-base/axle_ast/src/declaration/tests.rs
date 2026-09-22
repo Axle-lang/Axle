@@ -109,7 +109,6 @@ fn test_class_decl() {
         members: vec![],
         generic_params: vec![],
         when_blocks: vec![],
-        is_exception: false,
         extern_abi: None,
         annotations: Vec::new(),
     };

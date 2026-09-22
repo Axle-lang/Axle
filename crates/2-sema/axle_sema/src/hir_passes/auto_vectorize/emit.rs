@@ -21,6 +21,7 @@ use axle_hir::{
     VectorOp,
 };
 
+use crate::hir_passes::auto_vectorize::bounds::IndexedBuffer;
 use crate::hir_passes::auto_vectorize::{
     is_local, legality, single_index_assign, VecBuild, VecCtx, VectorPlan, Vectorizer,
 };
@@ -63,7 +64,13 @@ impl Vectorizer<'_> {
         ctx: &VecCtx,
     ) -> Option<VecBuild<'e>> {
         match &expr.kind {
-            HirExprKind::Index(HirIndexExpr { receiver, idx, .. }) => {
+            HirExprKind::Index(HirIndexExpr {
+                receiver,
+                idx,
+                check,
+                len_source,
+                ..
+            }) => {
                 if !is_local(idx, ctx.induction) {
                     return None;
                 }
@@ -80,7 +87,11 @@ impl Vectorizer<'_> {
                 );
                 Some(VecBuild {
                     expr: load,
-                    index_receivers: vec![receiver.as_ref()],
+                    buffers: vec![IndexedBuffer {
+                        receiver: receiver.as_ref(),
+                        check: *check,
+                        len_source: *len_source,
+                    }],
                 })
             }
             // Loop-invariant scalar leaf → Splat. A `Local` other than
@@ -108,7 +119,7 @@ impl Vectorizer<'_> {
             HirExprKind::Unary(u) if matches!(u.op, UnaryOp::Neg) && !ctx.shape.elem.is_float() => {
                 let VecBuild {
                     expr: operand,
-                    index_receivers,
+                    buffers,
                 } = self.build_vec(&u.operand, ctx)?;
                 let zero =
                     self.build_expr(expr.span, ctx.elem_ty.clone(), HirExprKind::IntLiteral(0));
@@ -128,7 +139,7 @@ impl Vectorizer<'_> {
                 );
                 Some(VecBuild {
                     expr: negated,
-                    index_receivers,
+                    buffers,
                 })
             }
             // `Div` rides along only when its divisor is a literal that
@@ -146,11 +157,11 @@ impl Vectorizer<'_> {
                 }
                 let VecBuild {
                     expr: lhs,
-                    index_receivers: mut receivers,
+                    buffers: mut receivers,
                 } = self.build_vec(&ab.lhs, ctx)?;
                 let VecBuild {
                     expr: rhs,
-                    index_receivers: rhs_receivers,
+                    buffers: rhs_receivers,
                 } = self.build_vec(&ab.rhs, ctx)?;
                 receivers.extend(rhs_receivers);
                 let vec_ty = ctx.shape.vec();
@@ -168,7 +179,7 @@ impl Vectorizer<'_> {
                 );
                 Some(VecBuild {
                     expr: node,
-                    index_receivers: receivers,
+                    buffers: receivers,
                 })
             }
             _ => None,
@@ -207,13 +218,13 @@ impl Vectorizer<'_> {
         let a = self.build_vec(&product.lhs, ctx)?;
         let b = self.build_vec(&product.rhs, ctx)?;
         let c = self.build_vec(addend, ctx)?;
-        let mut index_receivers = a.index_receivers;
-        index_receivers.extend(b.index_receivers);
-        index_receivers.extend(c.index_receivers);
+        let mut buffers = a.buffers;
+        buffers.extend(b.buffers);
+        buffers.extend(c.buffers);
         let call = self.vector_call(ctx.shape, VectorOp::Fma, vec![a.expr, b.expr, c.expr], span);
         Some(VecBuild {
             expr: call,
-            index_receivers,
+            buffers,
         })
     }
 
@@ -300,6 +311,14 @@ impl Vectorizer<'_> {
         let step = self.arith(ArithOp::Add, iv_ref2, w_lit, &ty, span);
         let update = self.assign_local(iv, step, span);
 
+        // Each owed guard, restated against the end of the span the lanes
+        // cover (`super::bounds`).
+        let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
+        for owed in &plan.prechecks {
+            let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
+            bounds_prechecks.push(owed.against(end));
+        }
+
         // body: `d[iv] = <vectorised rhs, indexed by iv>`
         let iv_ref3 = self.local_ref(iv, &ty, span);
         let dst = plan.dst.clone();
@@ -320,6 +339,7 @@ impl Vectorizer<'_> {
                 update: Some(update),
                 body,
                 meta: Default::default(),
+                bounds_prechecks,
             }),
             span,
         ))
@@ -429,10 +449,12 @@ impl Vectorizer<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axle_common::SimdCapabilities;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId, IndexSignedness,
-        NodeIdAllocator, VectorElem, VectorShape,
+        AccessBytes, ArraySize, BoundsCheckPolicy, HirCallTarget, HirLenSource, HirNodeId,
+        IndexSignedness, NodeIdAllocator, VectorElem, VectorShape,
     };
 
     use super::*;
@@ -479,6 +501,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -513,6 +536,9 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            // The `build_vec` tests build their receivers by hand and assert
+            // lane-independent shapes, so no count is ever consulted.
+            counts: HashMap::new(),
             next_local,
             // The `build_vec` tests assert lane-independent shapes; the
             // baseline keeps them pinned to the 128-bit `f32x4` context,
@@ -533,6 +559,7 @@ mod tests {
         Vectorizer {
             ids,
             locals,
+            counts: HashMap::new(),
             next_local: 100,
             caps,
             fp_mode,
@@ -973,7 +1000,7 @@ mod tests {
                 .build_vec(&expr, &ctx_of(induction, LocalId::new(1)))
                 .unwrap_or_else(|| panic!("{label} must vectorise"));
             assert_eq!(
-                built.index_receivers.len(),
+                built.buffers.len(),
                 expected,
                 "{label}: every buffer the rebuild loads must reach the bounds proof"
             );
@@ -992,7 +1019,7 @@ mod tests {
         let expr = axpy_expr(induction, true);
         let built = v.build_vec(&expr, &ctx).expect("AXPY vectorises");
         assert!(is_fma_call(&built.expr));
-        assert_eq!(built.index_receivers.len(), 2);
+        assert_eq!(built.buffers.len(), 2);
     }
 
     // ── fresh_local ──────────────────────────────────────────────────

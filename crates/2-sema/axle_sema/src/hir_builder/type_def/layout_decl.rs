@@ -13,11 +13,12 @@
 //! (`field_layout`, `field_inline`) from re-deriving the answer from a
 //! shape that no longer carries the marker.
 
-use axle_ast::{has_marker, Annotation, ExternAbi, PACKED};
+use axle_ast::{has_marker, Annotation, ExternAbi};
 use axle_diagnostics::Span;
 use axle_hir::{LayoutRepr, TypeId};
 
 use crate::error::SemanticError;
+use crate::hir_builder::annotation::PACKED;
 use crate::hir_builder::ctx::LowerCtx;
 
 /// Record the layout `name` declares, if it declares one.

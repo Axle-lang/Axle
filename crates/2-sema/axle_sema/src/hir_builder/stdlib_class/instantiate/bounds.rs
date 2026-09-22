@@ -2,7 +2,7 @@
 //! satisfy its parameter's declared trait bounds, else E0601 at the
 //! instantiation site (`class Cache<K: Hashable, V>` rejects a
 //! non-Hashable `K`). The resolved bounds live on
-//! `LowerCtx::class_param_bounds`, populated by class lowering.
+//! `GenericsCtx::param_bounds`, populated by class lowering.
 //!
 //! "Bounds" here means generic **trait bounds** — NOT the
 //! integer-interval index bounds of `hir_builder::bounds` (which drive
@@ -48,7 +48,7 @@ pub(super) fn verify(
         return false;
     }
 
-    let Some(param_bounds) = ctx.class_param_bounds.get(&template_id).cloned() else {
+    let Some(param_bounds) = ctx.generics.param_bounds.get(&template_id).cloned() else {
         return true;
     };
     for (i, bounds) in param_bounds.iter().enumerate() {
@@ -278,6 +278,7 @@ pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
         .map(|c| program::class_implements(&ctx.program.types, c, bound))
         .unwrap_or(false);
     let by_impl_self = ctx
+        .generics
         .trait_impl_self
         .get(&bound)
         .is_some_and(|tys| tys.iter().any(|t| t == arg));

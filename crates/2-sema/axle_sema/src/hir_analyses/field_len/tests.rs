@@ -7,8 +7,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir::{
-    ArraySize, BoundsCheckPolicy, ClassFacts, FunctionId, HirAllocStrategy, HirAssignExpr,
-    HirBlock, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
+    AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, FunctionId,
+    HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock, HirConstValue,
+    HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirGlobal,
     HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
     HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
 };
@@ -37,23 +38,79 @@ fn field_read(index: u32) -> HirExpr {
             index,
             origin: CLASS,
             load_attrs: Default::default(),
+            bytes: AccessBytes::default(),
         }),
     )
 }
 
-/// `malloc<i32>(count)` with a literal count.
-fn malloc(count: i128) -> HirExpr {
+/// `malloc<i32>(count)`.
+fn malloc_expr(count: Box<HirExpr>) -> HirExpr {
     expr(
         dyn_arr(),
         HirExprKind::MallocArray(HirMallocArray {
             elem: HirType::I32,
-            count: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))),
+            count,
             strategy: HirAllocStrategy::default(),
             runtime_check: MallocRuntimeCheck::default(),
             zero_data: false,
             supersedes: None,
         }),
     )
+}
+
+/// `malloc<i32>(count)` with a literal count.
+fn malloc(count: i128) -> HirExpr {
+    malloc_expr(Box::new(expr(HirType::I64, HirExprKind::IntLiteral(count))))
+}
+
+/// `lhs <op> rhs` at type `ty`.
+fn arith(ty: HirType, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+    expr(
+        ty.clone(),
+        HirExprKind::ArithBinary(HirArithBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            unified_ty: ty,
+            signedness: Default::default(),
+            div: None,
+        }),
+    )
+}
+
+/// `malloc<i32>(count)` for a count the test builds itself.
+fn malloc_of(count: HirExpr) -> HirExpr {
+    malloc_expr(Box::new(count))
+}
+
+/// An `i32` literal.
+fn int_literal(n: i128) -> HirExpr {
+    expr(HirType::I32, HirExprKind::IntLiteral(n))
+}
+
+/// `lhs <op> rhs` on bits, at type `ty`.
+fn bit(ty: HirType, op: BitOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+    expr(
+        ty.clone(),
+        HirExprKind::BitBinary(HirBitBinary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            signedness: Default::default(),
+        }),
+    )
+}
+
+/// A top-level `const <name> : i32 = <value>`, returned as its read.
+fn const_global(p: &mut HirProgram, name: &str, value: i128) -> HirExpr {
+    let id = p.push_global(HirGlobal {
+        id: Default::default(),
+        name: name.to_string(),
+        ty: HirType::I32,
+        init: HirConstValue::Int(value),
+        span: Span::dummy(),
+    });
+    expr(HirType::I32, HirExprKind::Global(id))
 }
 
 /// `self.<index> = value;`
@@ -66,6 +123,7 @@ fn store_field(index: u32, value: HirExpr) -> HirStmt {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
                     index,
                     origin: CLASS,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(value),
             }),
@@ -86,6 +144,7 @@ fn read_element(index: u32) -> HirStmt {
                 idx_signedness: Default::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Header,
+                bytes: AccessBytes::default(),
             }),
         )),
         Span::dummy(),
@@ -249,6 +308,64 @@ fn test_field_len_leaves_an_existing_const_stamp_alone() {
 #[test]
 fn test_field_len_zero_count_keeps_the_header() {
     let mut p = program_with(vec![store_field(0, malloc(0)), read_element(0)]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 1), HirLenSource::Header);
+}
+
+/// A count spelled as a product of two named constants — `malloc<T>(A * B)`,
+/// the shape every capacity in the corpus takes. Folding it is what removes the
+/// header load and the guard from each of the buffer's accesses.
+#[test]
+fn test_field_len_count_over_const_globals_folds_the_product() {
+    let block_values = HirType::I32;
+    let mut p = program_with(Vec::new());
+    let a = const_global(&mut p, "BLOCK_VALUES", 64);
+    let b = const_global(&mut p, "BATCH_LANES", 16);
+    let count = arith(block_values, ArithOp::Mul, a, b);
+    p.functions
+        .first_mut()
+        .expect("one fn")
+        .body
+        .stmts
+        .extend([store_field(0, malloc_of(count)), read_element(0)]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 1), HirLenSource::Const(1024));
+}
+
+/// The same capacity written `2 * TABLE_SPAN`, which lowering strength-reduces
+/// to a shift — the spelling every symbol-table field in the corpus carries, so
+/// an `ArithBinary`-only fold would miss all of them.
+#[test]
+fn test_field_len_count_over_a_reduced_shift_folds_the_capacity() {
+    let mut p = program_with(Vec::new());
+    let span = const_global(&mut p, "TABLE_SPAN", 256);
+    let count = bit(HirType::I32, BitOp::Shl, span, int_literal(1));
+    p.functions
+        .first_mut()
+        .expect("one fn")
+        .body
+        .stmts
+        .extend([store_field(0, malloc_of(count)), read_element(0)]);
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 1), HirLenSource::Const(512));
+}
+
+/// The same product one step past what an `i32` holds: the register wraps, so
+/// the buffer really is that many elements and the unwrapped product names one
+/// it is not. Refusing is the only sound answer — a count is never merely
+/// bounded.
+#[test]
+fn test_field_len_wrapping_const_product_keeps_the_header() {
+    let mut p = program_with(Vec::new());
+    let a = const_global(&mut p, "A", 1 << 20);
+    let b = const_global(&mut p, "B", 1 << 20);
+    let count = arith(HirType::I32, ArithOp::Mul, a, b);
+    p.functions
+        .first_mut()
+        .expect("one fn")
+        .body
+        .stmts
+        .extend([store_field(0, malloc_of(count)), read_element(0)]);
     run(&mut p);
     assert_eq!(stamp_of(&p, 1), HirLenSource::Header);
 }

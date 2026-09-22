@@ -20,10 +20,11 @@
 //!   caller that always wants both halves).
 //! - [`registry`] — the process-wide `class_name → class_id` table
 //!   (`axle_register_exception_class`).
-//! - [`native_throw`] — the `#[axle_native]` throw bridge and the
-//!   `ExceptionPayload` placeholder (`axle_native_throw` for C-ABI
-//!   callers, `throw_native_str` for same-crate callers that already own
-//!   `(class, message)` as `&str`).
+//! - [`native_throw`] — the `#[axle_native]` throw bridge
+//!   (`axle_native_throw` for C-ABI callers, `throw_native_str` for
+//!   same-crate callers that already own `(class, message)` as `&str`).
+//! - [`payload`] — the per-thread `ExceptionPayload` placeholder and its
+//!   recycled message buffer: the storage a native throw writes into.
 //! - [`free`] — the single owner of a caught / discarded exception object's
 //!   heap allocation (`axle_exception_free` for the codegen catch binding;
 //!   `free_exception` for the runtime discard paths).
@@ -34,6 +35,7 @@
 mod free;
 pub(crate) mod native_throw;
 mod panic;
+pub(crate) mod payload;
 mod registry;
 mod slot;
 pub(crate) mod verbose;
@@ -44,7 +46,7 @@ pub(crate) mod verbose;
 pub use free::axle_exception_free;
 pub(crate) use free::free_exception;
 pub use native_throw::{axle_native_throw, axle_raise_timeout};
-pub(crate) use native_throw::{restash_native, snapshot_if_native, throw_native_str};
+pub(crate) use native_throw::{capture_native, restash_native, throw_native_str};
 pub use panic::{axle_panic_msg, axle_panic_oob, axle_unhandled_exception};
 pub use registry::axle_register_exception_class;
 pub(crate) use slot::take_exception_full;

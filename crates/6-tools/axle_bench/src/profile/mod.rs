@@ -6,6 +6,8 @@
 //! * `supervise.rs` — running the child under a deadline without taking its
 //!   terminal, and measuring it.
 //! * `hot.rs` — folded stacks reduced to the functions the samples landed in.
+//! * `compile.rs` — building the profiled program, the same on both platforms.
+//! * `instrumented.rs` — the hooked run, the default on both platforms.
 //! * `linux.rs` — the `perf record` + `perf script` sampler.
 //! * `windows.rs` — the `blondie` ETW sampler + symbol-server pre-seed.
 //! * `flamegraph.rs` — inferno fold/render helpers shared by both.
@@ -29,12 +31,16 @@ use serde::Serialize;
 use crate::error::msg;
 use crate::error::BenchError;
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod compile;
 /// Rendering folded stacks to an SVG. Public because the driver folds the
 /// instrumented call tree itself — it owns the function names — and needs
 /// somewhere to send the result.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod flamegraph;
 pub mod hot;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod instrumented;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(unix, windows))]

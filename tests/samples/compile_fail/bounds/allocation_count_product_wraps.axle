@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0762
+// `i16` arithmetic wraps, so this product is the machine's -5888 and not
+// the 9*10^8 the mathematics names: the count is negative, and every reader
+// of it has to agree on which of the two it is.
+const SIDE : i16 = 30000;
+
+fn main() : void {
+    let _ : i32[] = malloc<i32>(SIDE * SIDE);
+}

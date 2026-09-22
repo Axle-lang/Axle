@@ -257,6 +257,11 @@ exception ConfigError : AppError {
 A plain `class` may **not** extend `Exception` (or any subclass) — sema
 rejects it (E0001) and points at the `exception` form.
 
+An exception declares a body and nothing around it: it takes no type
+parameters (E0001), implements no trait (E0609 — its runtime type tag sits
+where trait dispatch does not look), and carries no `@derive`, which would
+synthesise the methods of a trait it cannot implement.
+
 ## The running example
 
 The snippets from here on share one small cast of characters. Compile this

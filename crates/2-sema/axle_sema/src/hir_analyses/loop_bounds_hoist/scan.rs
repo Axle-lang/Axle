@@ -444,8 +444,8 @@ impl HirVisitMut for GuardFlipper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BuiltinId, FunctionId, HirAssignExpr, HirIndexExpr, HirNodeId, HirType,
-        IndexSignedness,
+        AccessBytes, ArraySize, BuiltinId, FunctionId, HirAssignExpr, HirIndexExpr, HirNodeId,
+        HirType, IndexSignedness,
     };
 
     use super::*;
@@ -494,6 +494,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source,
+                bytes: AccessBytes::default(),
             }),
         );
         HirBlock::new(
@@ -537,6 +538,7 @@ mod tests {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::Checked,
                     len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
                 },
                 value: Box::new(int(7)),
             }),

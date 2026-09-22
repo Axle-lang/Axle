@@ -51,8 +51,7 @@ of recomputing non-negativity.
 **❌**: `fn loop_has_memset_shape(&HirBlock) -> bool` in codegen — idiom
 recognition lives in `hir_analyses` / `hir_passes::array_idioms`.
 **Enforcement**: `axle_internal_lint` rules `hir-walker-in-codegen` +
-`hir-visit-in-codegen` + the watchdog
-`tools/watchdogs/check_hir_read_is_confined.sh` (the HIR is reachable only
+`hir-visit-in-codegen` + `hir-read-outside-reading-surface` (the HIR is reachable only
 from `hir_codegen/read/`, so a lowerer has nothing to re-derive from) +
 `axle_internal_lint` `hir-fact-call-in-codegen` (the same rule read at
 the **call**: those three ask where a helper is *declared*, so a
@@ -61,9 +60,25 @@ deriving a fact from HIR shape when codegen calls it —
 `PointerNullability::of_operand` was exactly that, deciding at emission whether
 a refcount decrement keeps its null guard. The forbidden names are **derived**
 from `axle_hir`'s own signatures rather than carried as a list, since a list
-would not know about the next such helper. A `&HirType` parameter is not
-collected: a type is data codegen must read to choose its LLVM types, and that
-is the line CONV-001 draws).
+would not know about the next such helper — an `&self` method on `HirExpr` is
+one of them, its receiver being the `&HirExpr` parameter — and membership
+spreads along the calls a helper's body makes, so a derivation handed out
+through a door the signature test does not spell (`HirLValue::alias`, a method
+on a node the receiver test does not name) is caught at that door. Only a `pub`
+reached name is reportable, the private helper carrying membership and never a
+finding. Read over `axle_hir`, the one crate of the back end that can name
+`HirExpr`: there is nowhere else for a helper to live. A body that **binds** a
+reached helper rather than calling it — a local, a return, a field — takes the
+derivation out of the call graph, and is reported where it is bound, a gate that
+cannot decide refusing rather than passing in silence. An **argument** is not
+that shape and refusing it would be crying wolf: the callee is named, so the
+closure follows it by that name, and a foreign combinator (`is_some_and`, `map`)
+invokes its argument in the same expression. A macro body, raw tokens rather
+than a call expression, is read as calls for the same reason. Two things are
+deliberately not collected: a `&HirType` parameter, a
+type being data codegen must read to choose its LLVM types, and a projection
+over a stamped field (`HirLValue::access_bytes`), which reads what a pass wrote
+instead of re-deriving it — both are the line CONV-001 draws).
 
 ### CONV-002 — `match &expr.kind` / `match &stmt.kind` is banned outside declared dispatchers
 **Rule**: matching on `HirExprKind` / `HirStmtKind` is allowed only in
@@ -160,10 +175,15 @@ the kernel is given, not the fault.
 **Why**: a local copy drifts. If sema routes an allocation by
 `STACK_ALLOC_BYTES_MAX` and codegen by a different value, the binary
 allocates into the wrong tier.
-**✅**: `axle_common::limits::MAX_INHERITANCE_DEPTH` honoured by
-`assignability::is_subclass_of` (sema) AND `expr::rtti` (codegen).
+**✅**: `axle_common::limits::STACK_ALLOC_BYTES_MAX` honoured by
+`hir_analyses::alloc_routing` (sema, which routes the allocation) AND
+`aggregates::array::alloc` (codegen, which emits the entry-block slot).
 **❌**: `const STACK_MAX: u64 = 32768;` redefined in a codegen module.
-**Enforcement**: watchdog `tools/watchdogs/check_no_inline_threshold.sh`.
+**Enforcement**: `axle_internal_lint`, rule `inline-threshold` — a `const` re-declaring a
+name `axle_common::limits` already holds. The subject list is *read from* that
+file rather than written here, so a threshold added there is covered the moment
+it lands; a local `const` initialised from `limits::<the same name>` is that
+constant widened, not a second value, and is not reported.
 
 ### CONV-008 — Diagnostic messages are centralised
 **Rule**: every user-facing message lives in a typed factory —
@@ -329,9 +349,11 @@ the major splits already landed.
 **✅**: `expr/dispatcher.rs` (~154 lines) — one responsibility, routing.
 **❌**: a file padding past the cap with mixed responsibilities — split
 by language taxonomy instead.
-**Enforcement**: watchdog `tools/watchdogs/check_file_lengths.sh` (hard cap) +
-`tools/watchdogs/report_large_files.sh` (informational). Organic allowlist:
-`limits.rs`, `labels.rs`, `arena.rs`, etc.
+**Enforcement**: `axle_internal_lint`, rule `file-too-long` (hard cap) +
+`tools/watchdogs/report_large_files.sh` (informational). The organic allowlist
+lives in the rule itself, one row per path, each carrying the reason splitting
+it would be arbitrary; it is read from there rather than restated here, so an
+entry added or removed cannot drift out of this page.
 
 ### CONV-018 — 1 file = 1 responsibility; folders by language taxonomy
 **Rule**: a file carries one responsibility; folders follow the taxonomy
@@ -559,7 +581,7 @@ dated into the code.
 by sema." (current state).
 **❌**: "codegen no longer re-derives X", "previously open-coded in
 codegen", "in this commit …".
-**Enforcement**: watchdog `tools/watchdogs/check_no_temporal_marker.sh` (process /
+**Enforcement**: `axle_internal_lint`, rule `temporal-marker` (process /
 audit markers) + `reviewer` (historical narration, which collides with
 legitimate present-tense English when grepped mechanically).
 
@@ -641,7 +663,7 @@ through; in a test a panic IS the assertion.
 `crates/2-sema/axle_sema/tests/invariants.rs` are authoritative on what compiles
 / fails; every change must preserve them.
 **Why**: these are the end-to-end contracts; breaking them = breaking the
-language. The 9 cross-pass invariants lock the pass ordering.
+language. The cross-pass invariants suite locks the pass ordering.
 **✅**: `try_catch_basic.axle` + `try_catch_caught.axle` +
 `try_catch_function_throw.axle` must stay green.
 **❌**: a refactor that flips a `compile_fail` or reddens an invariant
@@ -777,13 +799,13 @@ Mapping:
 
 | CONV | Mode | Tool |
 |---|---|---|
-| CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen` + `check_hir_read_is_confined.sh` |
+| CONV-001 | hard | `axle_internal_lint` `hir-walker-in-codegen`, `hir-visit-in-codegen`, `hir-fact-call-in-codegen`, `hir-read-outside-reading-surface` |
 | CONV-002 | hard | `axle_internal_lint` `kind-match-outside-dispatcher` |
 | CONV-003 | hard (compile) | Rust exhaustiveness + `reviewer` |
 | CONV-004 | hard | `axle_internal_lint` `emit-state-mirror` |
 | CONV-005 | hard | `axle_internal_lint` `inline-symbol-literal` |
 | CONV-006 | hard | `axle_internal_lint` `inline-symbol-literal` |
-| CONV-007 | hard | `check_no_inline_threshold.sh` |
+| CONV-007 | hard | `axle_internal_lint` `inline-threshold` |
 | CONV-008 | hard | `axle_internal_lint` `diag-message-inline` |
 | CONV-009 | hard | `axle_internal_lint` `diag-message-inline` |
 | CONV-010 | soft | `reviewer` |
@@ -793,7 +815,7 @@ Mapping:
 | CONV-014 | soft | `reviewer` |
 | CONV-015 | soft | `reviewer` |
 | CONV-016 | soft | `reviewer` |
-| CONV-017 | hard | `check_file_lengths.sh` (+ `report_large_files.sh` info) |
+| CONV-017 | hard | `axle_internal_lint` `file-too-long` (+ `report_large_files.sh` info) |
 | CONV-018 | soft | `reviewer` |
 | CONV-019 | soft | `reviewer` (+ CONV-017) |
 | CONV-020 | soft | `reviewer` |
@@ -807,7 +829,7 @@ Mapping:
 | CONV-028 | hard | `axle_internal_lint` `hir-visit-in-codegen` + exhaustiveness |
 | CONV-029 | soft | `reviewer` |
 | CONV-030 | soft | `reviewer` |
-| CONV-031 | hard (process markers) + soft | `check_no_temporal_marker.sh` + `reviewer` |
+| CONV-031 | hard (process markers) + soft | `axle_internal_lint` `temporal-marker` + `reviewer` |
 | CONV-032 | soft | `reviewer` |
 | CONV-033 | soft | `reviewer` |
 | CONV-034 | hard | `cargo test --workspace` + `reviewer` |

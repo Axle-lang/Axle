@@ -114,7 +114,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         flags: IntWrapFlags,
         name: &str,
     ) -> IrResult<Int<'ctx>> {
-        let sum = self.builder.build_int_add(lhs.llvm(), rhs.llvm(), name)?;
+        let sum = self
+            .emit::<Int<'ctx>>(|b| b.build_int_add(lhs.llvm(), rhs.llvm(), name))?
+            .llvm();
         if flags == IntWrapFlags::WRAPPING {
             return Ok(Int::wrap(sum));
         }

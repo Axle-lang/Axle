@@ -20,6 +20,23 @@ use crate::ty::HirType;
 pub struct HirThrowStmt {
     pub value: HirExpr,
     pub thrown_class: Option<TypeId>,
+    /// `true` when the throwing frame is the thrown object's sole owner, so
+    /// nothing else will release it once the throw has handed it on. Stamped
+    /// by `drop_insertion`, which reads its ledger: an allocation made here, a
+    /// call proven to hand storage over, or a name this frame both holds the
+    /// release for and acquired. Holding alone is not ownership — a local bound
+    /// to a container's field is filed against that field's backing, and the
+    /// container's destructor releases the same object. A borrowed parameter
+    /// and a `catch` binding hold no release at all. All three stay `false`:
+    /// a leak, never a double free.
+    ///
+    /// Read only by the lowering that hands no pointer on: a stdlib exception
+    /// leaves the frame through `axle_native_throw(name, message)`, so the
+    /// instance has no later owner and the throw site is the last place it can
+    /// be released. Every other lowering gives the runtime the pointer, and the
+    /// `catch` releases it (`HirCatchClause::binding_owned`).
+    #[serde(default)]
+    pub value_owned: bool,
 }
 
 /// Variable declaration payload — `let` / `const`.
@@ -223,6 +240,12 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
+    /// Arrays whose length is prechecked once, after `init` and before the
+    /// first test — the guard an access the body makes unchecked stands on.
+    /// Written by `hir_passes::auto_vectorize` for the vector main loop, whose
+    /// lane loads and stores carry no per-access guard. Empty otherwise.
+    #[serde(default)]
+    pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
@@ -274,8 +297,8 @@ pub struct HirForOfStmt {
     /// Computed by [`axle_sema::hir_analyses::loop_shape::run`].
     /// Defaults to `false`; the field stays meaningful only after
     /// the analysis ran. `#[serde(default)]` keeps pre-field
-    /// `stdlib_meta.bin` blobs deserialisable — the metadata tripwire in
-    /// `reference.md` §14, matching the sibling `bounds_prechecks`.
+    /// `stdlib_meta.bin` blobs deserialisable, matching the sibling
+    /// `bounds_prechecks`.
     #[serde(default)]
     pub has_outer_continue: bool,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].

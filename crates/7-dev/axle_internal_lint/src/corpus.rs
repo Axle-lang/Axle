@@ -67,6 +67,20 @@ impl SourceFile {
 
     /// `true` when this file is test code in its own right: an integration
     /// test, or a module a `src/tests/` directory holds.
+    /// Whether this is a build script, or a module one includes.
+    ///
+    /// Read by [`Corpus::production`] so the rules about what code *does* skip
+    /// it, and by nothing else: the length rule asks about the file.
+    pub fn is_build_script(&self) -> bool {
+        let s = self.path.to_string_lossy().replace('\\', "/");
+        // A build script sits at the crate root — `crates/<layer>/<crate>/build.rs`
+        // — and the modules it includes beside it. A `src/build.rs` is an
+        // ordinary module that happens to share the name, and reading it as a
+        // script would hide it from every rule at once.
+        let segments: Vec<&str> = s.split('/').collect();
+        matches!(segments.as_slice(), ["crates", _, _, "build.rs"]) || s.contains("/build_modules/")
+    }
+
     pub fn is_test_file(&self) -> bool {
         let s = self.path.to_string_lossy().replace('\\', "/");
         s.contains("/tests/")
@@ -82,12 +96,60 @@ impl SourceFile {
 /// build time or is nobody's to fix.
 const COMPILED_TREES: [&str; 2] = ["src", "native"];
 
+/// The build scripts, read for the rules whose question is about the file
+/// rather than about what the code does.
+///
+/// A build script runs on the host at build time, which is why the rules about
+/// `panic!` and about inline symbol literals are right to skip it: a panic
+/// there is a build failure and a string like `"lld_shim.cpp"` is a real file
+/// name. None of that is an argument about how long the file is, and the cap
+/// applies to a build script as much as to anything else — so they are read,
+/// and [`Corpus::production`] is what keeps them out of the other rules.
+const BUILD_SCRIPTS: [&str; 1] = ["build.rs"];
+
 /// Every file, parsed. Built once per run.
 pub struct Corpus {
     pub files: Vec<SourceFile>,
     /// Files that could not be parsed, with the reason. Never silent: a pass
     /// reading nothing looks exactly like a pass finding nothing.
     pub unparsed: Vec<(PathBuf, String)>,
+}
+
+impl SourceFile {
+    /// Every source line that is **not** inside a `#[cfg(test)]` item, as
+    /// `(1-based line, text)`.
+    ///
+    /// The reading a text rule needs, taken from the tree. A line scanner has
+    /// to guess where test code begins, and the guess fails in the expensive
+    /// direction: a model that stops at the *first* test module hides every
+    /// production line resuming below it from the rule at once, and a
+    /// thousand-line file reads as a hundred.
+    ///
+    /// Here the span of each test-gated item is exact, at any nesting, and a
+    /// production item written beside one is read because it is a sibling.
+    pub fn production_lines(&self) -> impl Iterator<Item = (usize, &str)> {
+        let excluded = self.test_line_ranges();
+        self.text
+            .lines()
+            .enumerate()
+            .map(|(i, l)| (i + 1, l))
+            .filter(move |(n, _)| !excluded.iter().any(|(a, b)| n >= a && n <= b))
+    }
+
+    /// The inclusive line range of every `#[cfg(test)]` item, outermost only —
+    /// a nested one is already inside its parent's.
+    fn test_line_ranges(&self) -> Vec<(usize, usize)> {
+        use syn::spanned::Spanned;
+        self.ast
+            .items
+            .iter()
+            .filter(|i| crate::passes::item_is_test_gated(i))
+            .map(|i| {
+                let span = i.span();
+                (span.start().line, span.end().line)
+            })
+            .collect()
+    }
 }
 
 impl Corpus {
@@ -117,14 +179,34 @@ impl Corpus {
                         collect_rs(&dir, root, &mut files, &mut unparsed);
                     }
                 }
+                for script in BUILD_SCRIPTS {
+                    let path = krate.join(script);
+                    if path.is_file() {
+                        read_one(&path, root, &mut files, &mut unparsed);
+                    }
+                }
+                // The modules a build script includes sit beside it rather than
+                // under `src`, and they are the bulk of one.
+                let modules = krate.join("build_modules");
+                if modules.is_dir() {
+                    collect_rs(&modules, root, &mut files, &mut unparsed);
+                }
             }
         }
         files.sort_by(|a, b| a.path.cmp(&b.path));
         Self { files, unparsed }
     }
 
-    /// Every production file — test files excluded whole.
+    /// Every production file — test files and build scripts excluded whole.
     pub fn production(&self) -> impl Iterator<Item = &SourceFile> {
+        self.files
+            .iter()
+            .filter(|f| !f.is_test_file() && !f.is_build_script())
+    }
+
+    /// The same, with the build scripts. For a rule whose question is about the
+    /// file — its length — rather than about what the code does.
+    pub fn production_and_build_scripts(&self) -> impl Iterator<Item = &SourceFile> {
         self.files.iter().filter(|f| !f.is_test_file())
     }
 }
@@ -161,18 +243,28 @@ fn collect_rs(
         if path.extension().and_then(|e| e.to_str()) != Some("rs") {
             continue;
         }
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        let Ok(text) = fs::read_to_string(&path) else {
-            unparsed.push((rel, "not readable as UTF-8".to_string()));
-            continue;
-        };
-        match syn::parse_file(&text) {
-            Ok(ast) => files.push(SourceFile {
-                path: rel,
-                text,
-                ast,
-            }),
-            Err(e) => unparsed.push((rel, e.to_string())),
-        }
+        read_one(&path, root, files, unparsed);
+    }
+}
+
+/// Read and parse one source into the corpus.
+fn read_one(
+    path: &Path,
+    root: &Path,
+    files: &mut Vec<SourceFile>,
+    unparsed: &mut Vec<(PathBuf, String)>,
+) {
+    let rel = path.strip_prefix(root).unwrap_or(path).to_path_buf();
+    let Ok(text) = fs::read_to_string(path) else {
+        unparsed.push((rel, "not readable as UTF-8".to_string()));
+        return;
+    };
+    match syn::parse_file(&text) {
+        Ok(ast) => files.push(SourceFile {
+            path: rel,
+            text,
+            ast,
+        }),
+        Err(e) => unparsed.push((rel, e.to_string())),
     }
 }

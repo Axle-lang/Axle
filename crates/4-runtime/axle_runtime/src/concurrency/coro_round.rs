@@ -84,8 +84,8 @@ pub(crate) fn run_one_round() -> bool {
                 resume,
                 frame,
                 frame_size,
-                owned_str_offsets,
-                owned_str_count,
+                frame_drops,
+                frame_drop_count,
                 result_drop,
             } = coro;
             // SAFETY: word 0 of a live frame is the `__state` i64 — the
@@ -121,8 +121,9 @@ pub(crate) fn run_one_round() -> bool {
             coro::RESUMING.with(|r| r.set(prev_resuming));
             coro::PARK_DEP.with(|d| d.set(prev_park_dep));
             // A raise left in the slot becomes the machine's terminal
-            // outcome — captured as an owned exception (native messages
-            // snapshotted) so a later throw can't corrupt it.
+            // outcome — captured as an owned exception (a native throw's
+            // message and class name copied out) so a later throw on this
+            // thread cannot corrupt it.
             if let Some(exc) = capture_pending() {
                 // SAFETY: the frame came from `axle_spawn_args_alloc`; the
                 // table still marks `id` as running (`take_runnable_tasks`
@@ -130,9 +131,7 @@ pub(crate) fn run_one_round() -> bool {
                 // `axle_future_cancel` and a fresh `take_runnable_tasks`
                 // pass skip a running entry — so nothing else can touch this
                 // frame before it is torn down here.
-                unsafe {
-                    teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)
-                };
+                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
                 // Exception path: no valued result, so nothing owned to free.
                 outcomes.push((
                     id,
@@ -151,9 +150,7 @@ pub(crate) fn run_one_round() -> bool {
             if state_after == ASYNC_STATE_DONE {
                 // SAFETY: the frame is torn down exactly once — same running-flag
                 // guard as the exception path above.
-                unsafe {
-                    teardown_coro_frame(frame, frame_size, owned_str_offsets, owned_str_count)
-                };
+                unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
                 outcomes.push((
                     id,
                     ResumeOutcome::Done {

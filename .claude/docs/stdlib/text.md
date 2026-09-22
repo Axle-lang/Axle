@@ -81,9 +81,23 @@ plus `len` / `cap`; no native shim). Mutators return `self`.
 | `appendChar(c)` (`c` is a Unicode codepoint) | `(i32) : StringBuilder` |
 | `length` (UTF-8 character count, fits `i32`) / `byteLength` (byte count) | `() : i32` / `() : i64` |
 | `isEmpty` | `() : bool` |
-| `toString` | `() : string` |
+| `toString` (fresh owned `string`; the builder stays usable) | `() : string` |
 | `clear` / `reverse` | `() : StringBuilder` |
-| `dispose` (free the backing buffer) | `() : void` |
+| `dispose` (logical clear — the buffer is not released) | `() : void` |
+
+**Growth.** The buffer starts at 16 bytes and every writer reserves what it
+needs first; `_reserve` doubles the capacity from a floor of 16 until it fits,
+so `n` appends cost `O(n)` amortised rather than a reallocation per append.
+The doubling is written as the `alloc; copy; free; publish` form
+`hir_passes::realloc_idiom` folds into one stamped `realloc`, which is why the
+copy loop costs nothing at runtime (guard: `realloc_growth_published.axle`).
+
+**Ownership.** `toString` performs exactly one allocation and one copy —
+`stringFromBytes` materialises a **fresh owned** string and the builder keeps
+its buffer, so a caller looping over `toString` allocates per iteration; `clear`
+and `dispose` both keep the allocated capacity for reuse, and neither releases
+it. The backing `i8[]` is reclaimed by the synthesised destructor when the
+builder leaves scope — there is no buffer to free by hand.
 
 ## `std/text/boxing` — radix conversions and the two remaining façades
 

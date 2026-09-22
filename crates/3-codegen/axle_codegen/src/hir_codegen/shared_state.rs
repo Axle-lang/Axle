@@ -8,8 +8,6 @@
 //! itself is each site's ([`super::alloc::arena_inline::arena_globals`],
 //! `super::builtins`'s hash seed); this module names the set and materialises
 //! it in the owner.
-//!
-//! See `.claude/docs/codegen/binary/codegen-units.md`.
 
 use axle_common::abi::symbol;
 

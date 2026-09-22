@@ -58,6 +58,16 @@ fn bad(b : Box) : Box {
    (the builder pattern — pervasive in the stdlib's `StringBuilder`) is
    sound: the caller owns the receiver and gets back a reference to its
    own live object. Keyed on the param name `naming::SELF_PARAM_NAME`.
+
+   The exemption covers the receiver and does **not** peel a derived
+   expression, so `return self.buf;` — a getter handing out an owned field —
+   is admitted too. That is deliberate and it is what makes a getter
+   writable, but it moves the question to the *caller*: a function returning
+   a value borrowed from a local it owns must not free that local on the way
+   out. `drop_insertion` answers it there, by keeping the owner alive
+   ([`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md)),
+   and the cost is a leak until the callee's return is proven fresh — never
+   a use-after-free.
 2. **Only reference-typed borrows are tracked** (`is_escapable_ref`:
    `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` / `User`,
    and `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw

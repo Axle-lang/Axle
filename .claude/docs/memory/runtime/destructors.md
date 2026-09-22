@@ -265,7 +265,7 @@ The returned expression is evaluated *after* the exit chain runs, so an owning l
 | Case | Example | What's freed | Why |
 |---|---|---|---|
 | **POD** value reading an owning local | `return buf.length` | hoist the scalar into a temp, free **every** owning local, return the temp | a scalar can't alias freed storage |
-| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a free function in the returned call | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | E0513 forbids returning a borrow, so the fresh result can't alias `buffer` — without this the scratch leaks on every call |
+| **non-POD**, reads a local *not aliasing it* — a scratch passed as a **borrowed** argument to a callee **proven to mint its own buffer** (an `OwnedStringProducers` callee, such as `bytesToString`, which copies the bytes) | `return bytesToString(buffer, n)` | hoist the result into a temp, free every owning local except the genuinely-escaping ones (`collect_exit_escaping_locals`), return the temp | a result that reaches no operand's storage leaves `buffer` freeable — without this the scratch leaks on every call |
 | otherwise — the read may alias the result | `return buffer` | skip the free (kept live past the cleanup), return the value directly | freeing would risk returning a dangling pointer |
 
 ## Owned-local cleanup on a propagated exception
@@ -304,6 +304,72 @@ Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and
 the set it re-emits is disjoint from the synchronized / FFI-string /
 arena cleanups handled separately on the same edge.
+
+### When the `try` is in the same frame
+
+An exception caught by a `try` of the **same** function does not leave the
+frame, and the catch still reads every binding declared before the `try`. So
+what an exception releases is bounded, not the whole frame: the walker records
+`scopes.len()` at the entry of each `try` body (`Walker::try_floors`), and both
+the snapshot a throwing site is stamped with and the releases a `throw`
+statement emits (`emit_throw_exit_decs`) start at the innermost floor
+(`unwind_floor`). The catches and the `finally` are not inside the `try` they
+belong to, and see the enclosing floor.
+
+Codegen replays the stamped list on whichever edge it takes. With no enclosing
+`try` it is `propagate_out_of_frame`, and the floor is 0, so the list is the
+whole frame as above. Under a `try` it is `route_into_try_scope`, which runs
+the abandoned `finally`s, then the stamped releases, then the synchronized
+unlocks, then branches to the dispatch — and the list holds only what the `try`
+body declared.
+
+A site is decided by its **first** reading, and an empty list is a decision.
+The `catch` expression is why: `let v = f() catch _ { … };` lowers to a
+value-position block holding the `try`, which `rewrite_value_blocks` rewrites
+before the declaration around it. The call is read once under the `try`'s
+floor, where nothing is live above it, and again as part of the initialiser at
+the frame's floor. Were the second reading allowed to fill the first, the edge
+into the `catch` would release `outer` and the scope exit would release it
+again. `drop_insertion::run` drops the empty entries before the map reaches the
+program, so codegen never reads one.
+
+Each direction of the bound has a sample: a `throw` must leave the locals
+declared before the `try` to the catch
+(`control_flow/throw_caught_in_same_frame_keeps_outer_local.axle`), a call
+throwing into the `try` must release what the body declared
+(`control_flow/call_throws_into_same_frame_try_frees_try_local.axle`), and a
+`catch` expression must leave the frame's locals alone
+(`control_flow/catch_expression_keeps_outer_local.axle`).
+
+The floor is the innermost `try` that **receives** what the site raises, not
+merely the innermost `try` (`drop_insertion::unwind_reach`): a clause accepts a
+class and every subclass of it, a `throw` names its class through
+`HirThrowStmt::thrown_class`, and a call names what its callee declares. A site
+no `try` of the frame receives leaves the function, and its floor is 0 — the
+same list a site with no enclosing `try` has always carried.
+
+**The clause relation is read upwards, and that is not a detail.**
+`HirProgram::catch_closure` answers it downwards, as a descendant list per
+clause class, and that is what codegen's dispatch chain is emitted from — but
+the index behind it is stamped in the analyses table, which runs after the
+checks half `drop_insertion` belongs to. Read from here it is empty, and an
+empty descendant list reads exactly like "this clause accepts only the class it
+names": a `catch _` — whose clause names the root of the hierarchy — then
+receives nothing, the buffer the `try` was entered with is released on the edge
+into the handler, and the handler reads it. So the pass walks the **raised**
+class's `base` chain instead (`axle_hir::program::base_chain_walk`, the walk
+the closure itself is built from) and looks for a clause class on it: the same
+relation, asked in the direction whose evidence is final at that point in the
+schedule.
+
+Every ignorance reads as "this `try` receives it", because a floor too low
+releases a binding the handler still reads: an unresolved callee, a callee
+declaring no `throws` at all, a clause whose type names no class, and a `try`
+carrying a `finally` — that last one because a `finally` runs on the way out
+and may read below the floor, while a `throw` statement's releases are ordinary
+statements emitted before it. The call-site edge does not need that last
+reservation (codegen replays its list after the finallies) and pays it anyway;
+`bugs.md` §107 holds what closing that costs.
 
 When the throwing site is a suspension **inside an `async fn`'s own
 machine**, the snapshot needs one more step: `drop_insertion` stamped it

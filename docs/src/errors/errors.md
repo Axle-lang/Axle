@@ -117,6 +117,7 @@ The catalogue is organised by concern, not by phase:
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
+| `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler
@@ -220,7 +221,7 @@ fn main() : i32 {
 **Fix:** use `::` for the static access:
 
 ```axle
-class Temp { static fn boiling() : f64 { return 100.0; } }
+class Temp { pub static fn boiling() : f64 { return 100.0; } }
 
 fn main() : i32 {
     let b : f64 = Temp::boiling();  // ✓
@@ -229,7 +230,9 @@ fn main() : i32 {
 ```
 
 The `.` operator is reserved for **instance** members
-(`account.deposit(5)`).
+(`account.deposit(5)`). The `pub` rides along because a static is a
+member like any other: unmarked, it belongs to `Temp` alone and
+`Temp::boiling()` would earn `E0004` instead.
 
 ### E0518 — a `for … of` range must be over integers
 

@@ -13,12 +13,44 @@
 //!   don't leak, …).
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
+use axle_hir::visitor::{self, HirVisit};
+use axle_hir::{HirStmt, HirStmtKind};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
 use crate::error::SemanticError;
 use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
+
+/// How many statements of the named function's body, at any depth, `counted`
+/// accepts — the observation the release tests make, since a leak and a
+/// double free are both silent in an exit code the corpus machines return.
+pub(super) fn count_stmts(
+    program: &HirProgram,
+    function: &str,
+    counted: fn(&HirStmtKind) -> bool,
+) -> usize {
+    struct Count {
+        counted: fn(&HirStmtKind) -> bool,
+        n: usize,
+    }
+    impl HirVisit for Count {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if (self.counted)(&stmt.kind) {
+                self.n += 1;
+            }
+            visitor::walk_hir_stmt(self, stmt);
+        }
+    }
+    let f = program
+        .functions
+        .iter()
+        .find(|f| f.name == function)
+        .unwrap_or_else(|| panic!("no function named {function}"));
+    let mut count = Count { counted, n: 0 };
+    visitor::walk_hir_block(&mut count, &f.body);
+    count.n
+}
 
 /// Deserialise the embedded stdlib metadata once per test run so
 /// `analyze_code` mirrors the real compilation pipeline (Console
@@ -48,6 +80,18 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
+/// [`analyze_code`] with trivial-function inlining off — the LSP's preset.
+///
+/// A fixture whose call exists only to *have* a parameter loses it otherwise:
+/// a callee small enough to inline is spliced into the caller and the call
+/// node, with the argument the test came to read, is gone.
+pub(super) fn analyze_code_uninlined(source: &str) -> HirProgram {
+    let tokens = tokenize(source).expect("the fixture lexes");
+    let program = parse(tokens).expect("the fixture parses");
+    analyze_with_opts(&program, AnalyzeOptions::for_lsp(stdlib_metadata()))
+        .expect("fixture must analyse")
+}
+
 /// [`analyze_code`] for a program that is expected **not** to compile: the
 /// lowered HIR comes back beside the diagnostics, so a test can read what a
 /// pass wrote into the program on the way to the error.
@@ -74,6 +118,8 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
     analyze_with_opts(&program, AnalyzeOptions::for_stdlib_with(stdlib_metadata()))
 }
 
+mod array_literal_element_width;
+mod async_handle_move;
 mod core;
 mod enum_payload_coercion;
 mod enumerated_calls;
@@ -90,6 +136,9 @@ mod relational_interproc;
 mod relational_invariant;
 mod relational_whole_program;
 mod relational_write_shape;
+mod same_frame_try_release;
+mod stdlib_factory_release;
+mod store_consume;
 mod strict_errors;
 mod super_call_self_attrs;
 mod workspace;

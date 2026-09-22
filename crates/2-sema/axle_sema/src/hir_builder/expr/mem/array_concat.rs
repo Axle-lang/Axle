@@ -77,13 +77,13 @@ pub(crate) fn build_array_concat(
             HirArraySegment::One(_) => ctx.is_assignable_in(seg_ty, &elem, AssignContext::MatchArm),
         };
         if !ok {
-            let first = ctx.pretty_type(&elem);
+            let expected = ctx.pretty_type(&elem);
             let found = ctx.pretty_type(seg_ty);
-            ctx.err(SemanticError::array_heterogeneous(&first, &found, span));
+            ctx.err(SemanticError::array_heterogeneous(&expected, &found, span));
         }
     }
 
-    // Copy-ownership disposition (§3.3) → `copy_inc`.
+    // The element type's copy-ownership disposition decides `copy_inc`.
     let copy_inc = match classify_copy_inc(ctx, &elem) {
         Ok(inc) => inc,
         Err(()) => {

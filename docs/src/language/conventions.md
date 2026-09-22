@@ -273,7 +273,7 @@ single primitive operation :
 
 ```axle
 class Counter {
-    value : i32,
+    pub value : i32,
     constructor() {
         self.value = 0;
     }

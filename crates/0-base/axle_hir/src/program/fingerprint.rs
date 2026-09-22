@@ -1,54 +1,4 @@
-//! What a pass changed, hashed once for everyone who has to ask.
-//!
-//! # Pipeline role
-//!
-//! Sema decides and stamps; codegen reads and never re-derives (CONV-001). The
-//! schedule observer (`axle_sema::hir_analyses::pass_watch`) answers *which
-//! pass stopped touching my program* by taking this hash either side of every
-//! scheduled pass. That answer is only as complete as the enumeration below:
-//! a decision this walk does not reach is a pass reported as having changed
-//! nothing, about the very program it changed — a wrong answer wearing the
-//! shape of a right one.
-//!
-//! So the enumeration lives here, beside the definitions, for the reason
-//! [`crate::decision::fields`] does: a consumer in another crate cannot notice
-//! that a table was added to [`HirProgram`], and would go on reporting the
-//! pass that fills it as inert.
-//!
-//! # A decision is stamped at four levels, and all four are hashed
-//!
-//! | level | example | reached by |
-//! |---|---|---|
-//! | expression | `Index::check` | [`crate::decision::fields::for_each`] |
-//! | local | `HirLocal::slot_class` | [`hash_function_facts`] |
-//! | function | `HirFunction::may_throw` | [`hash_function_facts`] |
-//! | program | [`HirProgram::div_guard_safe`] | [`hash_side_tables`] |
-//!
-//! The last is not a curiosity. A side table keyed by node, function or type
-//! is the shape a decision takes whenever its *absence* has to mean the
-//! unoptimised answer: an un-run analysis leaves the table empty, and empty is
-//! the guard kept, the zero-fill emitted, the identity layout. That safety is
-//! bought by writing the decision nowhere a body walk can see it — so
-//! `div_guard`, `zero_init` and every proof table would read as inert on the
-//! programs they changed.
-//!
-//! # Exhaustive by construction
-//!
-//! Every struct here is taken apart by pattern, with no `..` arm: a field
-//! added to `HirProgram`, `HirFunction` or `HirLocal` breaks this file until
-//! someone classifies it. That is the same guardian as an exhaustive
-//! dispatcher (CONV-003) — the omission a reader would never see becomes a
-//! compile error.
-//!
-//! # Entry / exit
-//!
-//! Entry: any [`HirProgram`], at any point in the pipeline. Exit: bytes fed to
-//! the caller's hasher, and nothing else — this reads the program and stamps
-//! nothing on it. Two calls over one unchanged program agree, which is what
-//! makes a difference between two calls mean something; anything whose
-//! iteration order is not a fact about the program is sorted before it is
-//! hashed.
-
+//! What a pass changed, hashed once for everyone who has to ask.
 use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::{fmt, mem};
@@ -172,11 +122,11 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         layout_repr,
         field_slots,
         inline_fields,
-        tagless_classes,
         requires_zero_init,
         uses_simd,
         uses_hash_key,
         uses_exceptions,
+        has_buffer_realloc,
         program_weak_free,
         is_stdlib_build,
         impl_self_methods,
@@ -251,7 +201,6 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // Layout. Whether a class carries an RTTI header, and whether a fresh
     // allocation of it needs its zero-fill — neither is written anywhere else,
     // and both are what codegen emits.
-    unordered(tagless_classes, h);
     unordered(requires_zero_init, h);
 
     // Where a field sits, and whether its child lives inside the parent. Both
@@ -279,6 +228,7 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     debug_hash(uses_simd, h);
     debug_hash(uses_hash_key, h);
     debug_hash(uses_exceptions, h);
+    debug_hash(has_buffer_realloc, h);
     debug_hash(program_weak_free, h);
     debug_hash(is_stdlib_build, h);
 }
@@ -325,7 +275,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         intrinsic,
         upsert_role,
         async_frame,
-        async_owned_string_fields,
+        async_frame_drops,
         is_template_body,
         carried_body,
         type_params,
@@ -374,7 +324,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     // pass that changed the program.
     debug_hash(upsert_role, h);
     debug_hash(async_frame, h);
-    ordered(async_owned_string_fields, h);
+    ordered(async_frame_drops, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);
     ordered(type_params, h);
@@ -451,8 +401,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr, HirLocal, HirNodeId,
-        HirStmt, HirStmtKind, HirType, LocalId,
+        AccessBytes, ArraySize, HirBlock, HirExpr, HirExprKind, HirFunction, HirIndexExpr,
+        HirLocal, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId,
     };
     use crate::{
         BoundsCheckPolicy, FunctionId, HirTypeDef, IndexSignedness, InlineHint, LayoutRepr, TypeId,
@@ -481,6 +431,7 @@ mod tests {
             idx_signedness: Default::default(),
             check: Default::default(),
             len_source: Default::default(),
+            bytes: AccessBytes::default(),
         }));
         let f = HirFunction {
             id: FunctionId::new(0),
@@ -709,6 +660,7 @@ mod tests {
         moves("uses_simd", |p| p.uses_simd = true);
         moves("uses_hash_key", |p| p.uses_hash_key = true);
         moves("uses_exceptions", |p| p.uses_exceptions = true);
+        moves("has_buffer_realloc", |p| p.has_buffer_realloc = true);
     }
 
     /// A type added to the program.

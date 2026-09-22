@@ -22,9 +22,10 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (a second terminator is invalid IR); otherwise propagates an
     /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ret(&self, value: Option<Value<'ctx>>) -> IrResult<Instruction<'ctx>> {
-        self.require_open_block(TERMINATED_RET)?;
         let value = value.map(Wraps::llvm);
-        self.emit(|b| b.build_return(value.as_ref().map(|v| v as &dyn BasicValue<'ctx>)))
+        self.emit_named(TERMINATED_RET, |b| {
+            b.build_return(value.as_ref().map(|v| v as &dyn BasicValue<'ctx>))
+        })
     }
 
     /// Integer comparison. [`IntCmp`] states the relation and, where it
@@ -85,12 +86,7 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         rhs: Float<'ctx>,
         name: &str,
     ) -> IrResult<Cond<'ctx>> {
-        Ok(Cond::wrap(self.builder.build_float_compare(
-            cmp.llvm(),
-            lhs.llvm(),
-            rhs.llvm(),
-            name,
-        )?))
+        self.emit(|b| b.build_float_compare(cmp.llvm(), lhs.llvm(), rhs.llvm(), name))
     }
 
     /// Emit a `switch` on `value` with the given `(case_value, block)`
@@ -106,12 +102,13 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
         else_block: Block<'ctx>,
         cases: &[(Int<'ctx>, Block<'ctx>)],
     ) -> IrResult<Instruction<'ctx>> {
-        self.require_open_block(TERMINATED_SWITCH)?;
         let arms: Vec<_> = cases
             .iter()
             .map(|(tag, block)| (tag.llvm(), block.llvm()))
             .collect();
-        self.emit(|b| b.build_switch(value.llvm(), else_block.llvm(), &arms))
+        self.emit_named(TERMINATED_SWITCH, |b| {
+            b.build_switch(value.llvm(), else_block.llvm(), &arms)
+        })
     }
 
     /// Branch the current block to `dst` and report which block that was, or

@@ -23,14 +23,18 @@ symbol; nothing here decides placement.
 
 | Symbol | Role |
 |---|---|
-| `axle_arena_allocate` | bump the cursor |
-| `axle_arena_reset` | whole-pool reset (codegen never emits this; `reset_to_mark` is the emitted form) |
-| `axle_arena_reset_to_mark` | release back to a mark — O(chunks since mark) |
+| `axle_arena_alloc_slow` | the emitted bump; on exhaustion swaps a chunk and writes the five `@axle_arena_*` globals back |
+| `axle_arena_reset_to_mark` | the emitted rewind; the mark/compare/store half is inlined, only the chunk-popping cold edge is a call |
+| `axle_arena_push_finalizer` / `axle_arena_finalizers_len` | the rewind-time destructor list |
+| `@axle_arena_cursor` / `@axle_arena_chunk_base` / `@axle_arena_chunk_end` / `@axle_arena_chunks_len` / `@axle_arena_bigs_len` | the codegen-emitted thread-local globals the inlined fast path reads and writes |
 | `axle_arena_free_all` | teardown; also called by `axle_unhandled_exception` before exit |
-| `axle_arena_mark` / `axle_arena_cursor` / `axle_arena_chunk_base` / `axle_arena_chunk_end` | addressing helpers the inlined fast path reads |
+| `axle_arena_allocate` / `axle_arena_mark` / `axle_arena_reset` | legacy / whole-pool — codegen never emits them; see the `memory/` arena page |
 
-OOM raises `IllegalStateException` and returns null rather than aborting — the
-arena is a managed tier, so exhaustion is catchable.
+OOM aborts. The slow path raises `IllegalStateException` and returns null, but
+that null goes through the same checked-allocation door as the heap tiers, so
+the raise is never observed — the process aborts with `arena allocation: out of
+memory` before the constructor stores through the pointer. See the Limits
+section below.
 
 ## `mem/refcount.rs` + `mem/shared_obj.rs` — the `Shared<T>` header
 
@@ -40,11 +44,12 @@ the strong references collectively hold one of) also reaches 0.
 
 | File | Symbols |
 |---|---|
-| `refcount.rs` (strong-count traffic) | `axle_shared_alloc`, `axle_refcount_increment`, `axle_refcount_decrement` |
-| `shared_obj.rs` (free + weak ops) | `axle_shared_free(ptr)` (reads `size` back from the header so call sites need not thread it through), `axle_shared_downgrade` (weak++), `axle_weak_upgrade` (CAS strong iff non-zero → ptr or null), `axle_weak_decrement` (weak--, dealloc at 0) |
+| `shared_obj.rs` (alloc + free + weak ops) | `axle_shared_alloc`, `axle_shared_free(ptr)` (reads `size` back from the header so call sites need not thread it through), `axle_shared_downgrade` (weak++), `axle_weak_upgrade` (CAS strong iff non-zero → ptr or null) |
+| `refcount.rs` (strong-count traffic + the weak decrement) | `axle_refcount_increment`, `axle_refcount_decrement`, `axle_weak_decrement` (weak--, dealloc at 0) |
 
 `Acquire` fence on the last drop; saturate-or-abort on counter overflow. OOM in
-`axle_shared_alloc` raises `IllegalStateException`.
+`axle_shared_alloc` aborts the process (`handle_alloc_error`, the policy
+`Box::new` / `Rc::new` use) — it never returns null and is not catchable.
 
 Sema's `hir_analyses::thread_locality` proves, per class, that a `Shared<T>`
 handle never crosses a `spawn` boundary. Codegen then emits a plain

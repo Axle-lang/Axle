@@ -177,8 +177,8 @@ fn const_int_leaf(expr: &HirExpr) -> Option<i128> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, RangeSignedness,
+        AccessBytes, BoundsCheckPolicy, HirArithBinary, HirIndexExpr, HirLenSource, HirNodeId,
+        HirType, IndexSignedness, RangeSignedness,
     };
 
     use super::*;
@@ -187,8 +187,9 @@ mod tests {
         Span::new(0, 1)
     }
 
-    /// A `LocalId → element-count` proof map, as `mod.rs::buffer_counts`
-    /// projects from the declaring locals' `static_buf_count`.
+    /// A `LocalId → element-count` proof map, shaped like the one
+    /// `axle_hir_facts::place::counts::trusted_buf_counts` builds for the
+    /// bindings a body never re-binds.
     fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
         pairs
             .iter()
@@ -239,6 +240,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
             HirType::I32,
         )

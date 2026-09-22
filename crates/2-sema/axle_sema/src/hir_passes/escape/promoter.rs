@@ -11,14 +11,16 @@ use std::mem;
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::walk_hir_expr_mut;
-use axle_hir::{EnvTier, HirExpr, HirExprKind, HirNodeId, HirType, HirVisitMut, Reason, TypeId};
+use axle_hir::{
+    EnvTier, HirClosure, HirExpr, HirExprKind, HirNodeId, HirType, HirVisitMut, Reason, TypeId,
+};
 
 /// File this pass's verdict for one allocation or one closure environment.
 ///
 /// Recorded on every path, and the refusal is the half that matters: an
 /// allocation left on the heap is the most expensive silent outcome in a
-/// language with no GC, and until now it left nothing behind saying whether it
-/// escaped, or was never eligible in the first place.
+/// language with no GC, so a decline says which of the two reasons it was —
+/// the value escaped, or it was never eligible in the first place.
 fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static str) {
     record(move || Decision {
         pass: "escape_promote",
@@ -28,6 +30,66 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
         outcome,
         detail: detail.to_string(),
     });
+}
+
+/// Pick the environment tier of one closure, then the refcount discipline of
+/// each of its captures.
+///
+/// A capturing closure defaults to a heap environment, which is always safe.
+/// When the collector proved the closure does **not** escape the creating
+/// frame, the environment is downgraded to the stack — reclaimed with the
+/// frame, no scope-exit free. An escaping closure keeps `Heap`.
+///
+/// # What `EnvTier::Stack` promises, and who keeps it
+///
+/// Codegen transcribes this tier with no guard of its own: a `Stack`
+/// environment is an alloca in the creating frame, so a `Stack` verdict on an
+/// environment that something outlives is a dangling read, not a leak. The
+/// promise rests entirely on `closure.escape`, and exactly two routes could
+/// carry an environment past its frame. Both are closed elsewhere, and a
+/// change to either invalidates this downgrade:
+///
+/// * **stored past the frame.** A `Closure` node reaching a field, an element
+///   or a `Deref` target is escaped by the collector — `store_lands_in_frame`
+///   answers `false` for those three lvalues and `mark_if_heap` carries an
+///   explicit `Closure` arm — so `escape` reads as escaping and the downgrade
+///   is not taken.
+/// * **captured by an outer closure.** A closure capturing a closure is
+///   refused outright: `E0700` for a nested capturing lambda, `E0731` for a
+///   non-scalar capture. No environment can name another frame's environment.
+///
+/// # Refcount discipline
+///
+/// An escaping (heap) environment outlives the creating frame, so it co-owns
+/// each `Shared<T>` referent: capturing bumps the strong count and the env
+/// teardown drops it. A confined (stack) environment dies with the frame and
+/// merely borrows the source binding's reference, whose own scope-exit drop
+/// covers it — no inc, no dec. Scalars are refcount-neutral and stay `false`.
+fn settle_closure_environment(closure: &mut HirClosure, node: HirNodeId) {
+    let confined = closure.escape.is_confined();
+    if confined {
+        closure.env_tier = EnvTier::Stack;
+    }
+    note(
+        node,
+        Subject::ClosureEnvironment,
+        if confined {
+            Outcome::Applied(Reason::ProvenNonEscaping)
+        } else {
+            Outcome::Declined(Blocker::EscapesFrame)
+        },
+        if confined {
+            "environment dies with the frame"
+        } else {
+            "environment outlives the creating frame"
+        },
+    );
+    let co_owns = matches!(closure.env_tier, EnvTier::Heap | EnvTier::Shared);
+    for capture in &mut closure.captures {
+        if matches!(capture.ty, HirType::HeapShared(_)) {
+            capture.refcount_on_capture = co_owns;
+        }
+    }
 }
 
 pub(super) struct StackPromoter<'h> {
@@ -47,43 +109,8 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // Walk children first so inner HeapAlloc nodes are also considered.
         walk_hir_expr_mut(self, expr);
 
-        // A capturing closure defaults to a heap environment (always
-        // safe). When the collector proved it does NOT escape the creating
-        // frame, downgrade the environment to the stack — reclaimed with
-        // the frame, no scope-exit free. An escaping closure keeps `Heap`.
         if let HirExprKind::Closure(closure) = &mut expr.kind {
-            let confined = closure.escape.is_confined();
-            if confined {
-                closure.env_tier = EnvTier::Stack;
-            }
-            note(
-                expr.id,
-                Subject::ClosureEnvironment,
-                if confined {
-                    Outcome::Applied(Reason::ProvenNonEscaping)
-                } else {
-                    Outcome::Declined(Blocker::EscapesFrame)
-                },
-                if confined {
-                    "environment dies with the frame"
-                } else {
-                    "environment outlives the creating frame"
-                },
-            );
-            // Once the environment tier is settled, decide the refcount
-            // discipline for each `Shared<T>` capture. An escaping (heap)
-            // environment outlives the creating frame, so it co-owns the
-            // referent: capturing bumps the strong count, and the env
-            // teardown drops it. A non-escaping (stack) environment dies
-            // with the frame and merely borrows the source binding's
-            // reference (whose own scope-exit drop covers it) — no inc, no
-            // dec. Scalars are refcount-neutral and stay `false`.
-            let co_owns = matches!(closure.env_tier, EnvTier::Heap | EnvTier::Shared);
-            for capture in &mut closure.captures {
-                if matches!(capture.ty, HirType::HeapShared(_)) {
-                    capture.refcount_on_capture = co_owns;
-                }
-            }
+            settle_closure_environment(closure, expr.id);
         }
 
         // Stdlib handle classes never allocate a real struct — the

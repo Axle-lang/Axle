@@ -62,19 +62,14 @@ Seuils SSOT : `INLINE_HINT_STMT_THRESHOLD = 32` (`limits.rs:157`),
 
 ## Findings
 
-### F1 — Projection éclatée sur deux `matches!` sans garde d'exhaustivité (S3)
-`apply_if_trivial` (`inline_hint.rs:24-32`) et `fn_attrs::apply`
-(`fn_attrs.rs:22-30`) sont deux appliers **séparés**, chacun avec un `matches!`
-sur un unique variant. `declare.rs:73,77` les invoque tous deux, donc la
-couverture des 3 variants est complète aujourd'hui. Mais aucun
-`match f.inline_hint { … }` exhaustif ne garde l'ensemble, et l'enum n'est pas
-`#[non_exhaustive]`. Ajouter un variant `Never` (pour émettre `noinline`) ne
-casserait **rien** à la compilation : les deux `matches!` échoueraient
-silencieusement, le nouveau variant perdrait son attribut. Contraste frappant
-avec l'exhaustivité garantie des dispatchers HIR (CONV-003). Risque faible (enum
-stable à 3 variants) mais c'est exactement le canal que CONV-003 ferme ailleurs.
-**Reco :** un unique `match f.inline_hint` dans `declare` routant chaque variant
-vers son applier, avec `Never => apply_noinline` à ajouter le jour venu.
+> **Revérifié le 14 septembre 2026.** F1 et D1 sont partis : la projection est
+> un `match` exhaustif unique (`optimization/attrs/inline_hint.rs`), consommé une
+> fois par `functions/declare.rs` — un quatrième variant casse la compilation,
+> ce que la fiche demandait. F5 se réduit à sa moitié doc : `apply_if_trivial`
+> n'existe plus, mais `InlineHint::Always` cite encore « the `is_trivial` rule »,
+> un prédicat qui n'existe nulle part (la règle est `folds_into_caller`).
+
+
 
 ### F2 — L'enum ne peut pas exprimer `noinline` (S4)
 `InlineHint` n'a pas de variant `Never`. Le contrat inline est structurellement
@@ -117,7 +112,7 @@ respecté. Le défaut `None` (via `#[default]`) est fail-safe : sur le chemin
 `None` ⇒ aucun attribut inline ⇒ LLVM décide. Aucune fn non-stampée ne peut
 devenir `Always` par accident.
 
-### F5 — Nom trompeur `apply_if_trivial` (S4, cosmétique)
+### F5 — Le doc de l'enum nomme une règle `is_trivial` qui n'existe pas (S4, cosmétique)
 Le nom suggère une re-vérification de trivialité qui n'existe plus ; la fn
 applique-si-stampé. Il renvoie désormais à une notion qui n'existe **nulle part**
 dans le dépôt : le prédicat de trivialité a été remplacé par `folds_into_caller`.
@@ -131,7 +126,6 @@ renommer `apply_stamped_always` le jour d'un refacto.
 
 | # | Canal | Mécanisme | Gravité | Atténuation |
 |---|---|---|---|---|
-| D1 | 3 variants ↔ 2 `matches!` sur 2 fichiers | pas de `match` exhaustif ; nouveau variant silencieux | S3 | enum stable ; `reviewer` |
 | D2 | `Always` honoré inconditionnel ↔ garde `!on_cycle` sema | codegen sans défense en profondeur | S3 | `decide` gate le cycle ; `folds_into_caller` rejette l'auto-récursion |
 | D3 | défaut `None` vs passe non exécutée | `run_analyses` gardé par `errors.is_empty()` ; `for_lsp` n'appelle pas codegen | (structurel) | fail-safe `None` |
 

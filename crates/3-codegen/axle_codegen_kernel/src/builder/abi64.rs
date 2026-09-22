@@ -176,8 +176,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             Abi64Encoding::FloatBits { bits } => {
                 let v = expect_float(value, WIDEN_FLOAT_KIND)?.llvm();
                 let as_f64 = if bits == 32 {
-                    self.builder
-                        .build_float_ext(v, self.ctx.f64_type(), F32_TO_F64)?
+                    self.emit::<Float<'ctx>>(|b| {
+                        b.build_float_ext(v, self.ctx.f64_type(), F32_TO_F64)
+                    })?
+                    .llvm()
                 } else {
                     v
                 };
@@ -230,11 +232,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             }
             Abi64Encoding::FloatBits { bits } => {
                 let as_f64 = expect_float(
-                    Value::wrap(self.builder.build_bit_cast(
-                        raw,
-                        self.ctx.f64_type(),
-                        F64_FROM_BITS,
-                    )?),
+                    self.emit(|b| b.build_bit_cast(raw, self.ctx.f64_type(), F64_FROM_BITS))?,
                     SLOT_BITS_NOT_FLOAT,
                 )?
                 .llvm();

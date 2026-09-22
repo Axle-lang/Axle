@@ -684,6 +684,175 @@ pub fn keeps_null_guard(inner: &HirExpr) -> Result<bool, String> {
     assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
 }
 
+/// A method on `HirExpr` takes the node as `&self`, which a scan of the typed
+/// parameters alone never sees. `reinterprets_bytes` walked the addressing
+/// chain and was called from codegen to decide an access's alias tag.
+#[test]
+fn test_hir_expr_method_call_from_codegen_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+impl HirExpr {
+    /// A fact about the node's shape, asked of the node itself.
+    pub fn reinterprets_bytes(&self) -> bool {
+        false
+    }
+}
+"#,
+        ),
+        (
+            &cg("mem/field.rs"),
+            r#"
+use axle_hir::HirExpr;
+
+pub fn tag(receiver: &HirExpr) -> Result<bool, String> {
+    Ok(receiver.reinterprets_bytes())
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
+}
+
+/// A derivation handed out through a door the receiver test does not spell is
+/// still a derivation. `alias` takes no `&HirExpr` of its own — its receiver is
+/// a `HirLValue` — so a signature scan sees nothing; it is reached because the
+/// body calls the helper that does take the node. This is the shape a rule
+/// keyed on the receiver alone would report OK over, and the private helper
+/// that computes the fact carries no finding of its own: codegen cannot name
+/// it.
+#[test]
+fn test_hir_fact_reached_through_another_node_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+
+/// The derivation: it takes the node and answers about it.
+fn reaches_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub struct HirLValue;
+
+impl HirLValue {
+    /// The same answer, handed out through a node the receiver test does not
+    /// spell.
+    pub fn alias(&self) -> bool {
+        reaches_bytes(&HirExpr)
+    }
+}
+"#,
+        ),
+        (
+            &cg("optimization/metadata/tbaa/tree.rs"),
+            r#"
+use axle_hir::HirLValue;
+
+pub fn tag(target: &HirLValue) -> Result<bool, String> {
+    Ok(target.alias())
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
+}
+
+/// A projection over a stamped field is not collected, and the test would be
+/// wrong to collect it: it reads the stamp sema left and returns the constant
+/// the variant fixes, so there is no fact of the program's shape to re-derive —
+/// and the alternative, stamping a constant the variant already determines, is
+/// a field for nothing.
+#[test]
+fn test_hir_stamped_projection_call_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/access_bytes.rs",
+            r#"
+pub enum AccessBytes {
+    Declared,
+    Reinterpreted,
+}
+
+pub struct HirLValue;
+
+impl HirLValue {
+    pub fn access_bytes(&self) -> AccessBytes {
+        AccessBytes::Reinterpreted
+    }
+}
+"#,
+        ),
+        (
+            &cg("optimization/metadata/tbaa/tree.rs"),
+            r#"
+use axle_hir::{AccessBytes, HirLValue};
+
+pub fn tag(target: &HirLValue) -> AccessBytes {
+    target.access_bytes()
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
+/// Reachability is a property of a declaration, not of its name. A public
+/// `classify` taking a `&HirType` answers for itself, however many private
+/// helpers elsewhere in L0 share the name — and it is the `&HirType` that says
+/// so, a type being data rather than a node.
+#[test]
+fn test_hir_fact_name_collision_across_files_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/local_collect.rs",
+            r#"
+pub struct HirExpr;
+
+pub struct LocalCollector;
+
+impl LocalCollector {
+    fn classify(&self, expr: &HirExpr) -> u32 {
+        let _ = expr;
+        0
+    }
+}
+"#,
+        ),
+        (
+            "crates/0-base/axle_hir/src/element_cleanup.rs",
+            r#"
+pub struct HirType;
+
+pub struct ElementCleanup;
+
+impl ElementCleanup {
+    pub fn classify(ty: &HirType) -> u32 {
+        let _ = ty;
+        0
+    }
+}
+"#,
+        ),
+        (
+            &cg("stmt/drop_enum.rs"),
+            r#"
+use axle_hir::{ElementCleanup, HirType};
+
+pub fn cleanup(ty: &HirType) -> Result<u32, String> {
+    Ok(ElementCleanup::classify(ty))
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
 /// A helper taking `&HirType` is not collected: a type is data codegen must
 /// read to choose its LLVM types. That is the line CONV-001 draws, and it is
 /// drawn on the parameter.
@@ -744,6 +913,111 @@ pub fn keeps_null_guard(stamped: bool) -> Result<bool, String> {
         ),
     ]);
     assert!(findings(&t, Rule::HirFactCallInCodegen).is_empty());
+}
+
+/// An argument is a call, not an escape. `is_some_and(leaves_via_jump)` hands
+/// the helper to a combinator that invokes it in the same expression; reading
+/// that as the derivation leaving the graph refuses idiomatic Rust over a
+/// derivation that never left — `arm_leaves_join` in `query/control_flow.rs` is
+/// exactly this shape.
+#[test]
+fn test_hir_fact_passed_to_a_combinator_is_accepted() {
+    let t = tree_at(&[(
+        "crates/0-base/axle_hir/src/query/control_flow.rs",
+        r#"
+pub struct HirExpr;
+pub struct HirStmt {
+    pub expr: HirExpr,
+}
+pub struct HirBlock {
+    pub stmts: Vec<HirStmt>,
+}
+
+fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+fn leaves_via_jump(stmt: &HirStmt) -> bool {
+    walks_bytes(&stmt.expr)
+}
+
+pub fn arm_leaves_join(block: &HirBlock) -> bool {
+    block.stmts.last().is_some_and(leaves_via_jump)
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::HirFactCallInCodegen);
+    assert!(
+        f.is_empty(),
+        "the combinator invokes the helper in the same expression: {f:?}"
+    );
+}
+
+/// A helper **bound** rather than called leaves the call graph, and codegen can
+/// then reach the derivation through the binding — a value the call-site test
+/// has no name for. A gate that cannot decide refuses, here, at the line that
+/// holds it.
+#[test]
+fn test_hir_fact_bound_to_a_local_is_rejected() {
+    let t = tree_at(&[(
+        "crates/0-base/axle_hir/src/facts.rs",
+        r#"
+pub struct HirExpr;
+
+pub fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub fn tag(expr: &HirExpr) -> bool {
+    let f = walks_bytes;
+    f(expr)
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::HirFactCallInCodegen);
+    assert_eq!(f.len(), 1, "the binding must be reported: {f:?}");
+    assert!(f[0].0.ends_with("facts.rs"));
+}
+
+/// A macro body is raw tokens rather than a call expression, so a derivation
+/// reached only from inside one is invisible to a walk over call expressions —
+/// and the caller that holds it is then never joined, which loses the reach
+/// rather than the finding.
+#[test]
+fn test_hir_fact_called_only_in_a_macro_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/facts.rs",
+            r#"
+pub struct HirExpr;
+pub struct HirBlock;
+
+pub fn walks_bytes(expr: &HirExpr) -> bool {
+    let _ = expr;
+    false
+}
+
+pub fn terminates(block: &HirBlock) -> bool {
+    debug_assert!(walks_bytes(&HirExpr));
+    let _ = block;
+    true
+}
+"#,
+        ),
+        (
+            &cg("stmt/terminates.rs"),
+            r#"
+use axle_hir::{facts::terminates, HirBlock};
+
+pub fn arm_done(block: &HirBlock) -> Result<bool, String> {
+    Ok(terminates(block))
+}
+"#,
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirFactCallInCodegen).len(), 1);
 }
 
 // ── CONV-024 / CONV-025 / CONV-012 / CONV-005 / CONV-006 — the SSOT lot ────
@@ -1654,4 +1928,1181 @@ fn repo_root() -> Option<PathBuf> {
             return None;
         }
     }
+}
+
+// ── entry-block allocas ────────────────────────────────────────────────────
+
+/// An `alloca` anywhere in codegen but the door that places it in the entry
+/// block. The failure it prevents has no compile-time symptom: the IR verifies,
+/// and the generated program overflows its stack after enough iterations.
+#[test]
+fn test_alloca_outside_entry_body_positioned_call_is_rejected() {
+    let t = tree_at(&[(
+        &cg("loops/range/body.rs"),
+        r#"
+pub fn emit(cg: &mut Cg, ty: Ty) -> Slot {
+    cg.ir().alloca(ty, "per.iteration")
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::AllocaOutsideEntry);
+    assert_eq!(
+        f.len(),
+        1,
+        "a body-positioned alloca must be reported: {f:?}"
+    );
+}
+
+/// The door itself. A rule that reported here would be a rule the one correct
+/// site has to be exempted from by name at every call, which is how an
+/// allowlist grows into the thing it was guarding.
+#[test]
+fn test_alloca_outside_entry_the_door_is_accepted() {
+    let t = tree_at(&[(
+        &cg("alloc/stack.rs"),
+        r#"
+pub fn entry_slot(cg: &mut Cg, ty: Ty) -> Slot {
+    cg.ir().alloca(ty, "entry")
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AllocaOutsideEntry).is_empty());
+}
+
+/// `alloca_in_entry` and `slot_in_entry` are the helpers, and they are
+/// different method names rather than the forbidden one with a suffix. A text
+/// scanner has to exclude them; asking the syntax tree does not.
+#[test]
+fn test_alloca_outside_entry_the_entry_helpers_are_accepted() {
+    let t = tree_at(&[(
+        &cg("mem/index/gep.rs"),
+        r#"
+pub fn emit(cg: &mut Cg, ty: Ty) -> Slot {
+    let a = cg.ir().alloca_in_entry(ty, "a");
+    let b = cg.ir().slot_in_entry(ty, "b");
+    join(a, b)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AllocaOutsideEntry).is_empty());
+}
+
+/// The rule's own prose, and the advice it prints, both spell `.alloca(`. A
+/// scanner keyed on the characters reports the explanation of the rule.
+#[test]
+fn test_alloca_outside_entry_a_comment_and_a_literal_are_not_calls() {
+    let t = tree_at(&[(
+        &cg("loops/range/lower.rs"),
+        r#"
+/// Never emit `.alloca(` here — see `alloc/stack.rs`.
+pub fn advice() -> &'static str {
+    // A body-positioned .alloca( is the hazard.
+    "use entry_slot instead of .alloca("
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AllocaOutsideEntry).is_empty());
+}
+
+/// Sema allocates nothing through the IR builder, so the rule is codegen's.
+#[test]
+fn test_alloca_outside_entry_is_not_asked_of_sema() {
+    let t = tree(&[(
+        "lib.rs",
+        r#"
+pub fn scratch(v: &mut Vm) -> Slot {
+    v.alloca(8)
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::AllocaOutsideEntry).is_empty());
+}
+
+// ── CONV-007 — a shared threshold is declared once ─────────────────────────
+
+/// A second literal for a constant `limits.rs` already declares. Sema routes an
+/// allocation by one and codegen emits its free by the other, so the two halves
+/// of one decision are taken against two numbers.
+#[test]
+fn test_inline_threshold_a_second_literal_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_common/src/limits.rs",
+            "pub const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+        ),
+        (
+            "crates/2-sema/axle_sema/src/alloc_routing.rs",
+            "const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::InlineThreshold);
+    assert_eq!(f.len(), 1, "the second literal must be reported: {f:?}");
+}
+
+/// The same name, initialised *from* the canonical one. It is that constant
+/// widened at the site that needs the other type, and it cannot drift — the
+/// distinction a name-only comparison cannot draw, and the one that decides
+/// whether the rule reports a fix.
+#[test]
+fn test_inline_threshold_an_alias_of_the_canonical_constant_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_common/src/limits.rs",
+            "pub const REFCOUNT_LAST_DROP: u32 = 1;\n",
+        ),
+        (
+            "crates/3-codegen/axle_codegen/src/refcount.rs",
+            "use axle_common::limits;\nconst REFCOUNT_LAST_DROP: u64 = limits::REFCOUNT_LAST_DROP as u64;\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::InlineThreshold).is_empty());
+}
+
+/// The canonical home itself. A rule that reported here would report the fix.
+#[test]
+fn test_inline_threshold_the_canonical_home_is_accepted() {
+    let t = tree_at(&[(
+        "crates/0-base/axle_common/src/limits.rs",
+        "pub const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+    )]);
+    assert!(findings(&t, Rule::InlineThreshold).is_empty());
+}
+
+/// A crate-local cap nothing else shares is not this rule's subject, whatever
+/// its name looks like. Reporting it is how a rule earns a silencer: the lexer's
+/// longest literal and a layout pass's recursion bound are correct code.
+#[test]
+fn test_inline_threshold_a_crate_local_cap_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_common/src/limits.rs",
+            "pub const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+        ),
+        (
+            "crates/1-frontend/axle_lexer/src/literals.rs",
+            "const LITERAL_MAX: usize = 4096;\nconst MAX_PARSE_ROUNDS: u32 = 8;\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::InlineThreshold).is_empty());
+}
+
+/// A scratch bound inside a test module is the point of a scratch bound. The
+/// exclusion is structural — `#[cfg(test)]` guards an item — so a production
+/// `const` written below such a module is still read.
+#[test]
+fn test_inline_threshold_a_test_scratch_bound_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_common/src/limits.rs",
+            "pub const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+        ),
+        (
+            "crates/2-sema/axle_sema/src/probe.rs",
+            r#"
+#[cfg(test)]
+mod tests {
+    const STACK_ALLOC_BYTES_MAX: u64 = 8;
+
+    #[test]
+    fn t() {
+        assert_eq!(STACK_ALLOC_BYTES_MAX, 8);
+    }
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::InlineThreshold).is_empty());
+}
+
+/// A mention is not a declaration: the rule is asked of a `const` item's
+/// identifier, not of a line holding the characters.
+#[test]
+fn test_inline_threshold_a_mention_is_not_a_declaration() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_common/src/limits.rs",
+            "pub const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+        ),
+        (
+            "crates/2-sema/axle_sema/src/route.rs",
+            r#"
+/// Compared against `STACK_ALLOC_BYTES_MAX` from `axle_common::limits`.
+pub fn fits(n: u64) -> bool {
+    let stack_alloc_bytes_max = axle_common::limits::STACK_ALLOC_BYTES_MAX;
+    n <= stack_alloc_bytes_max
+}
+"#,
+        ),
+    ]);
+    assert!(findings(&t, Rule::InlineThreshold).is_empty());
+}
+
+/// The subject list is read from the canonical file, so a tree without one
+/// leaves the rule nothing to look for. It says so rather than answering OK —
+/// the failure mode this whole migration is about.
+#[test]
+fn test_inline_threshold_reports_a_missing_subject_list() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema/src/route.rs",
+        "const STACK_ALLOC_BYTES_MAX: u64 = 32_768;\n",
+    )]);
+    let f = findings(&t, Rule::InlineThreshold);
+    assert_eq!(f.len(), 1, "an empty subject list must be reported: {f:?}");
+}
+
+// ── the `.axle` corpus — a handle class with nothing that uses it ──────────
+
+/// A one-crate repository holding `sources` as `.axle` files under the
+/// runtime's Axle surface, which is one of the two trees the `.axle` corpus
+/// reads.
+fn axle_tree(sources: &[(&str, &str)]) -> TempDir {
+    let dir = TempDir::new().expect("a temporary directory is available");
+    for (name, body) in sources {
+        let path = dir
+            .path()
+            .join("crates/4-runtime/axle_runtime/axle")
+            .join(name);
+        fs::create_dir_all(path.parent().expect("the file has a parent"))
+            .expect("the fixture tree is writable");
+        fs::write(&path, body).expect("the fixture file is writable");
+    }
+    // The Rust corpus must not be empty either: `run` refuses a tree with no
+    // Rust source, and a fixture that tripped that would report the tripwire
+    // rather than the rule.
+    let rs = dir.path().join("crates/0-base/axle_common/src/lib.rs");
+    fs::create_dir_all(rs.parent().expect("the file has a parent")).expect("writable");
+    fs::write(&rs, "pub fn anchor() {}\n").expect("writable");
+    fs::write(
+        dir.path().join("crates/0-base/axle_common/Cargo.toml"),
+        "[package]\nname = \"axle_common\"\n",
+    )
+    .expect("writable");
+    dir
+}
+
+/// The findings of one `.axle` rule, with the non-vacuity reading its corpus
+/// answers for. `findings` asserts the Rust corpus was read; an `.axle` rule
+/// over zero `.axle` files is the same failure on the other half.
+fn axle_findings(dir: &TempDir, rule: Rule) -> Vec<(String, usize)> {
+    let mut cfg = Config::new(dir.path());
+    cfg.only = vec![rule];
+    let out = run(&cfg);
+    assert!(
+        out.unparsed.is_empty(),
+        "the fixture must parse, or the pass is being asked nothing: {:?}",
+        out.unparsed
+    );
+    assert!(out.axle_files > 0, "no `.axle` source was read at all");
+    out.report
+        .of(rule)
+        .into_iter()
+        .map(|f| (f.file.to_string_lossy().replace('\\', "/"), f.line))
+        .collect()
+}
+
+/// The residue: the field, and no way to open or release what it holds.
+#[test]
+fn test_vestigial_handle_a_class_with_no_operation_is_rejected() {
+    let t = axle_tree(&[("io.axle", "class Socket {\n    handle : i64;\n}\n")]);
+    let f = axle_findings(&t, Rule::VestigialHandle);
+    assert_eq!(f.len(), 1, "the vestigial class must be reported: {f:?}");
+}
+
+/// A handle class with the operations on it — a constructor, a method, a
+/// destructor. Any one of them is enough; the rule is about a class with none.
+#[test]
+fn test_vestigial_handle_a_class_with_an_operation_is_accepted() {
+    let t = axle_tree(&[(
+        "io.axle",
+        "class Socket {\n    handle : i64;\n\n    constructor(fd : i64) {\n        self.handle = fd;\n    }\n}\n\n\
+         class Timer {\n    handle : i64;\n\n    pub fn close(self) : void {\n    }\n}\n",
+    )]);
+    assert!(axle_findings(&t, Rule::VestigialHandle).is_empty());
+}
+
+/// `handle : i32` is a layout slot, not an FFI handle: the runtime hands back
+/// an `i64`. `axle_runtime`'s `Object` is exactly this — a marker root that
+/// deliberately declares no member — and keying on the name alone reports it.
+#[test]
+fn test_vestigial_handle_an_i32_slot_is_not_a_handle() {
+    let t = axle_tree(&[("lang.axle", "class Object {\n    handle : i32;\n}\n")]);
+    assert!(axle_findings(&t, Rule::VestigialHandle).is_empty());
+}
+
+/// A class carrying no handle at all is not this rule's subject, however few
+/// members it has.
+#[test]
+fn test_vestigial_handle_a_class_without_a_handle_is_accepted() {
+    let t = axle_tree(&[(
+        "data.axle",
+        "class Point {\n    x : i64;\n    y : i64;\n}\n",
+    )]);
+    assert!(axle_findings(&t, Rule::VestigialHandle).is_empty());
+}
+
+/// A brace inside a string literal is where a brace count ends the class
+/// early, taking the members with it. The parser has no such reading.
+#[test]
+fn test_vestigial_handle_a_brace_in_a_literal_does_not_end_the_class() {
+    let t = axle_tree(&[(
+        "io.axle",
+        "class Socket {\n    handle : i64;\n\n    pub fn describe(self) : string {\n        return \"{ closed }\";\n    }\n}\n",
+    )]);
+    assert!(axle_findings(&t, Rule::VestigialHandle).is_empty());
+}
+
+// ── one Axle-side binding per foreign symbol ───────────────────────────────
+
+/// The same, with each `.axle` source at an explicit path under the stdlib.
+fn axle_tree_at(sources: &[(&str, &str)]) -> TempDir {
+    let dir = TempDir::new().expect("a temporary directory is available");
+    for (rel, body) in sources {
+        let path = dir.path().join(rel);
+        fs::create_dir_all(path.parent().expect("the file has a parent"))
+            .expect("the fixture tree is writable");
+        fs::write(&path, body).expect("the fixture file is writable");
+    }
+    let rs = dir.path().join("crates/0-base/axle_common/src/lib.rs");
+    fs::create_dir_all(rs.parent().expect("the file has a parent")).expect("writable");
+    fs::write(&rs, "pub fn anchor() {}\n").expect("writable");
+    fs::write(
+        dir.path().join("crates/0-base/axle_common/Cargo.toml"),
+        "[package]\nname = \"axle_common\"\n",
+    )
+    .expect("writable");
+    dir
+}
+
+const FFI: &str = "crates/5-stdlib/axle_stdlib/axle/ffi/libc/io.axle";
+const OUTSIDE: &str = "crates/5-stdlib/axle_stdlib/axle/io/file.axle";
+
+/// A module outside `std/ffi` re-binding a symbol `std/ffi` owns. The two
+/// declarations are two signatures the linker resolves to one body.
+#[test]
+fn test_single_libc_binding_a_rebinding_outside_ffi_is_rejected() {
+    let t = axle_tree_at(&[
+        (FFI, "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n"),
+        (OUTSIDE, "@link_name(\"read\")\nextern \"C\" fn read(fd : i32, buf : ptr, n : i64) : i64;\n"),
+    ]);
+    let f = axle_findings(&t, Rule::SingleLibcBinding);
+    assert_eq!(f.len(), 1, "the second binding must be reported: {f:?}");
+    assert!(
+        f[0].0.contains("io/file.axle"),
+        "the report names the copy, not the owner: {f:?}"
+    );
+}
+
+/// The canonical binding itself, alone in `std/ffi`. A rule that reported here
+/// would report the one declaration the convention asks for.
+#[test]
+fn test_single_libc_binding_the_canonical_binding_is_accepted() {
+    let t = axle_tree_at(&[(
+        FFI,
+        "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n",
+    )]);
+    assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
+}
+
+/// A symbol `std/ffi` does not bind is not this rule's subject: the convention
+/// is about reaching the canonical surface, not about forbidding a module its
+/// own foreign declaration.
+#[test]
+fn test_single_libc_binding_an_unowned_symbol_is_accepted() {
+    let t = axle_tree_at(&[
+        (
+            FFI,
+            "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n",
+        ),
+        (
+            OUTSIDE,
+            "@link_name(\"ioctl\")\nextern \"C\" fn ioctl(fd : i32) : i64;\n",
+        ),
+    ]);
+    assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
+}
+
+/// `axle_*` and `__axle_*` are the compiler's own symbols, not foreign ones.
+/// Their single authority is `axle_common::abi` and CONV-005 is their rule, so
+/// a second Axle-side declaration of one is a different question.
+#[test]
+fn test_single_libc_binding_the_compiler_s_own_symbols_are_not_foreign() {
+    let t = axle_tree_at(&[
+        (
+            FFI,
+            "@link_name(\"__axle_alloc\")\nextern \"C\" fn alloc(n : i64) : ptr;\n",
+        ),
+        (
+            OUTSIDE,
+            "@link_name(\"__axle_alloc\")\nextern \"C\" fn alloc2(n : i64) : ptr;\n",
+        ),
+    ]);
+    assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
+}
+
+/// The annotation in a doc comment is prose about the convention, which a text
+/// match reads as a binding.
+#[test]
+fn test_single_libc_binding_a_mention_in_a_comment_is_not_a_binding() {
+    let t = axle_tree_at(&[
+        (FFI, "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n"),
+        (
+            OUTSIDE,
+            "/**\n * Reached through `std::ffi`, which carries the @link_name(\"read\") binding.\n */\npub fn readAll(fd : i32) : i64 {\n    return 0;\n}\n",
+        ),
+    ]);
+    assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
+}
+
+// ── the codegen `Unsupported` ratchet ──────────────────────────────────────
+
+/// The baseline the pass holds the count to, read off the pass so a fixture
+/// states the same number the rule does rather than a copy of it.
+const UNSUPPORTED_BASELINE: usize = axle_internal_lint::passes::unsupported_ratchet::BASELINE;
+
+/// A codegen source with `n` `Unsupported` sites, spelled both ways the rule
+/// recognises.
+fn codegen_with_unsupported(n: usize) -> String {
+    let mut body = String::from("use crate::error::{unsupported, msg, CodegenError};\n");
+    for i in 0..n {
+        if i % 2 == 0 {
+            body.push_str(&format!(
+                "pub fn refuse_{i}() -> Result<(), CodegenError> {{\n    Err(unsupported(msg::WHATEVER))\n}}\n"
+            ));
+        } else {
+            body.push_str(&format!(
+                "pub fn refuse_{i}() -> Result<(), CodegenError> {{\n    Err(CodegenError::Unsupported {{ message: String::new() }})\n}}\n"
+            ));
+        }
+    }
+    body
+}
+
+/// Exactly the baseline: the debt is what it was declared to be.
+#[test]
+fn test_unsupported_ratchet_the_baseline_is_accepted() {
+    let t = tree_at(&[(
+        &cg("refusals.rs"),
+        &codegen_with_unsupported(UNSUPPORTED_BASELINE),
+    )]);
+    assert!(findings(&t, Rule::UnsupportedRatchet).is_empty());
+}
+
+/// One more than the baseline: a construct reached the back end that sema
+/// should have refused with a span.
+#[test]
+fn test_unsupported_ratchet_a_new_site_is_rejected() {
+    let t = tree_at(&[(
+        &cg("refusals.rs"),
+        &codegen_with_unsupported(UNSUPPORTED_BASELINE + 1),
+    )]);
+    let f = findings(&t, Rule::UnsupportedRatchet);
+    assert_eq!(f.len(), 1, "the new site must be reported: {f:?}");
+}
+
+/// One fewer: the debt shrank and the ratchet did not follow. Reported as
+/// loudly as a new site, because a baseline above the real count is room for a
+/// removed site to come back with nothing going red.
+#[test]
+fn test_unsupported_ratchet_a_stale_baseline_is_rejected() {
+    let t = tree_at(&[(
+        &cg("refusals.rs"),
+        &codegen_with_unsupported(UNSUPPORTED_BASELINE - 1),
+    )]);
+    let f = findings(&t, Rule::UnsupportedRatchet);
+    assert_eq!(f.len(), 1, "the stale baseline must be reported: {f:?}");
+}
+
+/// `error/` defines the variant and its factory. A definition is not a site,
+/// and counting it would make the baseline a number about this rule's own
+/// plumbing.
+#[test]
+fn test_unsupported_ratchet_does_not_count_the_definition() {
+    let mut sources = vec![(
+        cg("refusals.rs"),
+        codegen_with_unsupported(UNSUPPORTED_BASELINE),
+    )];
+    sources.push((
+        "crates/3-codegen/axle_codegen/src/error/mod.rs".to_string(),
+        "pub fn unsupported(m: &str) -> CodegenError {\n    CodegenError::Unsupported { message: m.to_string() }\n}\npub enum CodegenError { Unsupported { message: String } }\n".to_string(),
+    ));
+    let refs: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let t = tree_at(&refs);
+    assert!(findings(&t, Rule::UnsupportedRatchet).is_empty());
+}
+
+/// The word in a comment and in a string is not a call — including the rule's
+/// own remedy text.
+#[test]
+fn test_unsupported_ratchet_a_mention_is_not_a_site() {
+    let mut body = codegen_with_unsupported(UNSUPPORTED_BASELINE);
+    body.push_str(
+        "/// Prefer a spanned E0xxx to an unsupported( … ) here.\npub fn advice() -> &'static str {\n    // never reach for unsupported(\n    \"use unsupported(msg::X) only transitionally\"\n}\n",
+    );
+    let t = tree_at(&[(&cg("refusals.rs"), &body)]);
+    assert!(findings(&t, Rule::UnsupportedRatchet).is_empty());
+}
+
+// ── the confinement table ──────────────────────────────────────────────────
+
+/// The object write reached outside the kernel's verifying door. The module it
+/// writes was verified by nobody, so the linker accepts an object the produced
+/// program does not survive.
+#[test]
+fn test_object_emit_outside_the_door_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/split.rs",
+        "pub fn emit(machine: &Machine, module: &Module, path: &Path) {\n    let _ = machine.write_to_file(module, FileType::Object, path);\n}\n",
+    )]);
+    let f = findings(&t, Rule::ObjectEmitOutsideDoor);
+    assert_eq!(f.len(), 1, "the raw write must be reported: {f:?}");
+}
+
+/// The door itself. A rule reporting here would report the one place the write
+/// belongs.
+#[test]
+fn test_object_emit_at_the_door_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/emit.rs",
+        "pub fn verify_and_write(machine: &Machine, module: &Module, path: &Path) {\n    module.verify().unwrap();\n    let _ = machine.write_to_file(module, FileType::Object, path);\n}\n",
+    )]);
+    assert!(findings(&t, Rule::ObjectEmitOutsideDoor).is_empty());
+}
+
+/// The rule's own prose names the call, and a comment or a string that spells
+/// it is not one.
+#[test]
+fn test_object_emit_in_a_comment_is_not_a_call() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/doc.rs",
+        "/// Never call `write_to_file` here — go through `binary::write_module`.\npub fn advice() -> &'static str {\n    \"machine.write_to_file is the kernel's\"\n}\n",
+    )]);
+    assert!(findings(&t, Rule::ObjectEmitOutsideDoor).is_empty());
+}
+
+/// The ladder resolved in full, outside its resolver: one arm per rung, each
+/// reaching its own verdict.
+#[test]
+fn test_visibility_resolved_outside_the_resolver_is_rejected() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema/src/hir_checks/member_access.rs",
+        r#"
+pub fn reachable(v: Visibility) -> bool {
+    match v {
+        Visibility::Derived => true,
+        Visibility::File => false,
+        Visibility::Crate => true,
+        Visibility::Private => false,
+    }
+}
+"#,
+    )]);
+    let f = findings(&t, Rule::VisibilityResolvedTwice);
+    assert_eq!(f.len(), 1, "the second resolution must be reported: {f:?}");
+}
+
+/// A **projection** onto a coarser ladder collapses rungs into one arm and
+/// decides nothing new. This is the carve-out the rule has always had, and the
+/// shape a line scanner reads as a violation whenever the rungs happen to be
+/// spelled on separate lines.
+#[test]
+fn test_visibility_projection_onto_a_coarser_ladder_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema/src/hir_builder/type_def/mod.rs",
+        r#"
+pub fn to_hir(v: Visibility) -> HirVisibility {
+    match v {
+        Visibility::Public | Visibility::File | Visibility::Crate => HirVisibility::Public,
+        Visibility::Derived => HirVisibility::Derived,
+        Visibility::Private => HirVisibility::Private,
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::VisibilityResolvedTwice).is_empty());
+}
+
+/// A partial reading — two rungs, not three — is not a resolution.
+#[test]
+fn test_visibility_a_partial_reading_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema/src/hir_checks/partial.rs",
+        r#"
+pub fn is_file_scoped(v: Visibility) -> bool {
+    match v {
+        Visibility::File => true,
+        Visibility::Crate => false,
+        _ => false,
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::VisibilityResolvedTwice).is_empty());
+}
+
+/// The resolver itself.
+#[test]
+fn test_visibility_the_resolver_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs",
+        r#"
+pub fn is_visible_here(v: Visibility) -> bool {
+    match v {
+        Visibility::Derived => true,
+        Visibility::File => false,
+        Visibility::Crate => true,
+        Visibility::Private => false,
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::VisibilityResolvedTwice).is_empty());
+}
+
+/// The shim's symbol reached outside the kernel's linking door — the call that
+/// skips the poison flag stopping a second link on spent state.
+#[test]
+fn test_lld_reached_outside_the_door_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/linker.rs",
+        "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n}\npub fn link() -> i32 {\n    unsafe { axle_lld_link_elf(0) }\n}\n",
+    )]);
+    let f = findings(&t, Rule::LldReachedOutsideDoor);
+    assert!(!f.is_empty(), "the direct reach must be reported: {f:?}");
+}
+
+/// The door. A prefix rather than a list of symbol names, so a shim that grows
+/// a `_coff` sibling is covered without anything being kept in step.
+#[test]
+fn test_lld_at_the_door_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen_kernel/src/lld.rs",
+        "extern \"C\" {\n    fn axle_lld_link_elf(argc: i32) -> i32;\n    fn axle_lld_link_coff(argc: i32) -> i32;\n}\n",
+    )]);
+    assert!(findings(&t, Rule::LldReachedOutsideDoor).is_empty());
+}
+
+/// A linker binary handed to `Command::new` — the shape that puts `lld-link`
+/// back on the user's PATH as a requirement.
+#[test]
+fn test_spawning_a_linker_binary_is_rejected() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/windows.rs",
+        "pub fn link(args: &[String]) {\n    let _ = Command::new(\"lld-link\").args(args).status();\n}\n",
+    )]);
+    let f = findings(&t, Rule::LinkerSpawnedAsSubprocess);
+    assert_eq!(f.len(), 1, "the spawn must be reported: {f:?}");
+}
+
+/// `cc` is not a linker: it is what supplies `crt1.o`, the dynamic loader and
+/// the sysroot search paths, none of which this compiler synthesises. Spawning
+/// it is the Unix path working as designed.
+#[test]
+fn test_spawning_the_c_driver_is_accepted() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/unix.rs",
+        "pub fn link(args: &[String]) {\n    let _ = Command::new(\"cc\").args(args).status();\n}\n",
+    )]);
+    assert!(findings(&t, Rule::LinkerSpawnedAsSubprocess).is_empty());
+}
+
+/// The linker's name in prose is not a spawn — the shape every one of these
+/// scripts needed a comment filter for, each filtering a different set.
+#[test]
+fn test_a_linker_name_in_a_comment_is_not_a_spawn() {
+    let t = tree_at(&[(
+        "crates/3-codegen/axle_codegen/src/binary/doc.rs",
+        "/// Never `Command::new(\"lld-link\")` — LLD is linked in.\npub fn advice() -> &'static str {\n    \"lld-link is not on the PATH\"\n}\n",
+    )]);
+    assert!(findings(&t, Rule::LinkerSpawnedAsSubprocess).is_empty());
+}
+
+/// A raw bulk write: the caches of every load taken through that buffer stay
+/// in flight over memory the write has already moved.
+#[test]
+fn test_bulk_write_outside_the_facade_is_rejected() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        "pub fn fill(cg: &mut Cg, dst: Ptr, n: Int) {\n    let _ = cg.ir().memset(dst, 8, zero(), n);\n}\n",
+    )]);
+    let f = findings(&t, Rule::BulkWriteOutsideFacade);
+    assert_eq!(f.len(), 1, "the raw write must be reported: {f:?}");
+}
+
+/// The facades are different method names, not the forbidden ones with a
+/// suffix, so nothing has to be excluded — the same property that makes
+/// `alloca_in_entry` free beside `alloca`.
+#[test]
+fn test_bulk_write_through_the_facade_is_accepted() {
+    let t = tree_at(&[(
+        &cg("aggregates/array/fill.rs"),
+        "pub fn fill(cg: &mut Cg, dst: Ptr, n: Int) {\n    cg.memset_buffer(dst, n);\n    cg.memcpy_buffer(dst, dst, n);\n    cg.memmove_buffer(dst, dst, n);\n}\n",
+    )]);
+    assert!(findings(&t, Rule::BulkWriteOutsideFacade).is_empty());
+}
+
+/// The file where the three facades call the kernel — the point of that file,
+/// not a hole in the rule.
+#[test]
+fn test_bulk_write_at_the_facade_s_own_door_is_accepted() {
+    let t = tree_at(&[(
+        &cg("ctx/llvm_helpers.rs"),
+        "pub fn memset_buffer(cg: &mut Cg, dst: Ptr, n: Int) {\n    let _ = cg.ir().memset(dst, 8, zero(), n);\n    cg.drop_value_caches();\n}\n",
+    )]);
+    assert!(findings(&t, Rule::BulkWriteOutsideFacade).is_empty());
+}
+
+/// The HIR read outside the reading surface — including through a chain
+/// rustfmt broke, which is where a line scanner saw four of fourteen accesses.
+#[test]
+fn test_hir_read_outside_the_reading_surface_is_rejected() {
+    let t = tree_at(&[(
+        &cg("expr/leaves/global.rs"),
+        "pub fn lower(cg: &Cg, id: GlobalId) -> Value {\n    let g = cg\n        .hir\n        .globals\n        .get(&id);\n    let d = cg.indices.destructors.get(&id);\n    join(g, d)\n}\n",
+    )]);
+    let f = findings(&t, Rule::HirReadOutsideReadingSurface);
+    assert_eq!(f.len(), 2, "both the program and its derived table: {f:?}");
+}
+
+/// The reading surface itself, and the addressing layer it is built on.
+#[test]
+fn test_hir_read_at_its_home_is_accepted() {
+    let t = tree_at(&[
+        (
+            &cg("read/program.rs"),
+            "pub fn uses_simd(cg: &Cg) -> bool {\n    cg.hir.uses_simd\n}\n",
+        ),
+        (
+            &cg("ctx/resolve.rs"),
+            "pub fn type_def(cg: &Cg, id: TypeId) -> Option<&Def> {\n    cg.hir.types.get(id)\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
+}
+
+/// Building the derived table is not consuming it: the difference is the one
+/// between an assignment's two sides, so a lookup added beside it is still
+/// caught.
+#[test]
+fn test_populating_the_derived_table_is_not_a_read() {
+    let t = tree_at(&[(
+        &cg("ctx/program_codegen.rs"),
+        "pub fn finish(cg: &mut Cg, hir: &Hir) {\n    cg.indices = TypeIndices::compute(hir);\n}\n",
+    )]);
+    assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
+}
+
+/// And a read written beside that write is caught, which is what keeps the
+/// carve-out from being a hole in the file.
+#[test]
+fn test_a_read_beside_the_population_is_still_caught() {
+    let t = tree_at(&[(
+        &cg("ctx/program_codegen.rs"),
+        "pub fn finish(cg: &mut Cg, hir: &Hir) {\n    cg.indices = TypeIndices::compute(hir);\n    let _ = cg.indices.destructors.len();\n}\n",
+    )]);
+    let f = findings(&t, Rule::HirReadOutsideReadingSurface);
+    assert_eq!(
+        f.len(),
+        1,
+        "the read beside the write must be reported: {f:?}"
+    );
+}
+
+// ── every decision axis is answered ────────────────────────────────────────
+
+const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";
+const A_PASS: &str = "crates/2-sema/axle_sema/src/hir_passes/tail.rs";
+
+/// A variant nobody files. A reader asking about it gets empty, which is
+/// exactly what a *satisfied* query looks like — so the answer reads as
+/// "nothing was refused here" when the truth is "nobody wrote any down".
+#[test]
+fn test_subject_with_no_producer_is_rejected() {
+    let t = tree_at(&[
+        (
+            SUBJECT_DEF,
+            "pub enum Subject {\n    TailCall,\n    Inlining,\n}\n",
+        ),
+        (
+            A_PASS,
+            "pub fn file(d: &mut D) {\n    d.note(Subject::Inlining, Outcome::Applied);\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::SubjectHasNoProducer);
+    assert_eq!(f.len(), 1, "the orphan must be reported: {f:?}");
+}
+
+/// Every variant filed by some pass.
+#[test]
+fn test_every_subject_with_a_producer_is_accepted() {
+    let t = tree_at(&[
+        (
+            SUBJECT_DEF,
+            "pub enum Subject {\n    TailCall,\n    Inlining,\n}\n",
+        ),
+        (
+            A_PASS,
+            "pub fn file(d: &mut D) {\n    d.note(Subject::Inlining, Outcome::Applied);\n    d.note(Subject::TailCall, Outcome::Declined);\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::SubjectHasNoProducer).is_empty());
+}
+
+/// `PassEffect` is the schedule observer's own, filed once for every pass from
+/// a site that answers for all of them.
+#[test]
+fn test_the_observer_s_own_subject_needs_no_pass_producer() {
+    let t = tree_at(&[
+        (SUBJECT_DEF, "pub enum Subject {\n    PassEffect,\n}\n"),
+        (A_PASS, "pub fn nothing() {}\n"),
+    ]);
+    assert!(findings(&t, Rule::SubjectHasNoProducer).is_empty());
+}
+
+/// A subject list that parsed to nothing would pass this rule over every
+/// variant at once, so an empty reading is itself the finding.
+#[test]
+fn test_a_missing_subject_definition_is_reported() {
+    let t = tree_at(&[(A_PASS, "pub fn nothing() {}\n")]);
+    let f = findings(&t, Rule::SubjectHasNoProducer);
+    assert_eq!(f.len(), 1, "the absent axis must be reported: {f:?}");
+}
+
+// ── the environment is read once, before any thread ────────────────────────
+
+const OS_THREAD: &str = "crates/4-runtime/axle_runtime/src/concurrency/os_thread.rs";
+const PRIMED_SPAWN: &str =
+    "pub fn spawn() {\n    verbose::prime();\n    llc::prime();\n    profile::prime();\n}\n";
+
+/// A third caller: a file reading the environment that no prime fills, so the
+/// read happens on whichever thread reaches it first.
+#[test]
+fn test_an_unprimed_environment_read_is_rejected() {
+    let t = tree_at(&[
+        (OS_THREAD, PRIMED_SPAWN),
+        (
+            "crates/4-runtime/axle_runtime/src/net/proxy.rs",
+            "pub fn proxy() -> bool {\n    os_env::is_set(\"AXLE_PROXY\")\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the third caller must be reported: {f:?}");
+}
+
+/// The other spelling of reaching the seam: a `use` that imports it, and a
+/// bare call below. A rule reading only qualified calls sees neither.
+#[test]
+fn test_an_imported_seam_is_still_a_read() {
+    let t = tree_at(&[
+        (OS_THREAD, PRIMED_SPAWN),
+        (
+            "crates/4-runtime/axle_runtime/src/net/proxy.rs",
+            "use crate::ffi::os_env;\npub fn proxy() -> bool {\n    false\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the import must be reported: {f:?}");
+}
+
+/// The primed readers, and the seam's own module, which describes the read
+/// rather than making one.
+#[test]
+fn test_the_primed_readers_are_accepted() {
+    let t = tree_at(&[
+        (OS_THREAD, PRIMED_SPAWN),
+        (
+            "crates/4-runtime/axle_runtime/src/exception/verbose.rs",
+            "pub fn prime() {\n    let _ = os_env::is_set(\"AXLE_BACKTRACE\");\n}\n",
+        ),
+        (
+            "crates/4-runtime/axle_runtime/src/ffi/os_env.rs",
+            "pub fn is_set(k: &str) -> bool {\n    false\n}\npub fn read_ascii(k: &str) -> Option<String> {\n    None\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
+}
+
+/// The second half, and what makes the first mean anything: a reader that
+/// stopped being primed is the same defect with the call site left in place.
+#[test]
+fn test_a_reader_spawn_stopped_priming_is_rejected() {
+    let t = tree_at(&[(
+        OS_THREAD,
+        "pub fn spawn() {\n    verbose::prime();\n    llc::prime();\n}\n",
+    )]);
+    let f = findings(&t, Rule::EnvReadIsNotPrimed);
+    assert_eq!(f.len(), 1, "the dropped prime must be reported: {f:?}");
+}
+
+/// The prime is named as it is *called* — `profile::prime` for
+/// `profile/dump.rs` — because a module is reached by the path its parent
+/// re-exports it under. A rule deriving the module from the file name looks
+/// for `dump::prime` and reports a correctly primed reader.
+#[test]
+fn test_the_prime_is_matched_by_the_path_it_is_called_through() {
+    let t = tree_at(&[(OS_THREAD, PRIMED_SPAWN)]);
+    assert!(findings(&t, Rule::EnvReadIsNotPrimed).is_empty());
+}
+
+// ── the runtime leaf carries no panic floor ────────────────────────────────
+
+fn rt(name: &str) -> String {
+    format!("crates/4-runtime/axle_runtime/src/{name}")
+}
+
+/// The qualified spelling, which needs no import at all.
+#[test]
+fn test_std_in_runtime_leaf_a_qualified_path_is_rejected() {
+    let t = tree_at(&[(
+        &rt("diag.rs"),
+        "pub fn now() -> u64 {\n    std::time::SystemTime::now().elapsed().unwrap().as_secs()\n}\n",
+    )]);
+    let f = findings(&t, Rule::StdInRuntimeLeaf);
+    assert!(!f.is_empty(), "the qualified edge must be reported: {f:?}");
+}
+
+/// The grouped import, which a path-shaped pattern reads straight past.
+#[test]
+fn test_std_in_runtime_leaf_a_grouped_import_is_rejected() {
+    let t = tree_at(&[(&rt("diag.rs"), "use std::{fs, ptr};\n")]);
+    let f = findings(&t, Rule::StdInRuntimeLeaf);
+    assert_eq!(f.len(), 1, "only `fs` is an edge: {f:?}");
+}
+
+/// The same group as rustfmt writes it past the line width: `use std::{` alone,
+/// each name on its own line carrying no `std::` — the shape a line rule passes.
+#[test]
+fn test_std_in_runtime_leaf_a_group_split_across_lines_is_rejected() {
+    let t = tree_at(&[(
+        &rt("diag.rs"),
+        "use std::{\n    fmt,\n    mem,\n    process,\n    ptr,\n};\n",
+    )]);
+    let f = findings(&t, Rule::StdInRuntimeLeaf);
+    assert_eq!(f.len(), 1, "only `process` is an edge: {f:?}");
+}
+
+/// `core`'s modules spelled through `std` are not edges: they reach no
+/// `panic!` entry point and put nothing on the link line.
+#[test]
+fn test_std_in_runtime_leaf_core_modules_through_std_are_accepted() {
+    let t = tree_at(&[(
+        &rt("mem/arena.rs"),
+        "use std::{ptr, mem, slice};\nuse std::cmp::Ordering;\npub fn n() -> usize {\n    mem::size_of::<u64>()\n}\n",
+    )]);
+    assert!(findings(&t, Rule::StdInRuntimeLeaf).is_empty());
+}
+
+/// A seam header naming what it replaces. Every one of them does, and the rule
+/// is about what the object names.
+#[test]
+fn test_std_in_runtime_leaf_a_comment_is_not_an_edge() {
+    let t = tree_at(&[(
+        &rt("concurrency/os_thread.rs"),
+        "//! Replaces `std::thread::spawn`, whose body reaches `panic!`.\npub fn spawn() {}\n",
+    )]);
+    assert!(findings(&t, Rule::StdInRuntimeLeaf).is_empty());
+}
+
+/// A glob brings every one of them in at once, so it is reported without
+/// needing to name which.
+#[test]
+fn test_std_in_runtime_leaf_a_glob_is_rejected() {
+    let t = tree_at(&[(&rt("diag.rs"), "use std::*;\n")]);
+    assert_eq!(findings(&t, Rule::StdInRuntimeLeaf).len(), 1);
+}
+
+/// The rule is the runtime's. `axle_stdlib` embeds its dependencies and is the
+/// archive the linker loads first, so the measured floor is its — but its own
+/// list is not empty, and a gate red on arrival is a gate switched off.
+#[test]
+fn test_std_in_runtime_leaf_is_not_asked_of_another_crate() {
+    let t = tree_at(&[(
+        "crates/5-stdlib/axle_stdlib/src/lib.rs",
+        "use std::{fs, io};\n",
+    )]);
+    assert!(findings(&t, Rule::StdInRuntimeLeaf).is_empty());
+}
+
+// ── CONV-031 — no temporal or process marker ───────────────────────────────
+
+/// Each of the markers, in a production comment.
+#[test]
+fn test_temporal_markers_in_production_comments_are_rejected() {
+    for marker in [
+        "// TODO: widen this",
+        "// FIXME later",
+        "// XXX broken",
+        "/* WIP */",
+        "// for now this is enough",
+        "// in this commit the field is unused",
+        "// a future PR will split it",
+        "// audit B7.2 asked for this",
+        "// sprint-03 carry-over",
+        "// see C-06",
+        "// wave S4-9",
+    ] {
+        let t = tree(&[("lib.rs", &format!("{marker}\npub fn f() {{}}\n"))]);
+        let f = findings(&t, Rule::TemporalMarker);
+        assert_eq!(f.len(), 1, "{marker} must be reported: {f:?}");
+    }
+}
+
+/// `R-01`…`R-09` are the permanent layering rules and name nothing dated. They
+/// match the shape of an audit id, so they are removed from the line before it
+/// is tested.
+#[test]
+fn test_the_permanent_layering_ids_are_not_markers() {
+    let t = tree(&[(
+        "lib.rs",
+        "// R-04 forbids this edge, and R-09 is why the kernel names no Axle type.\npub fn f() {}\n",
+    )]);
+    assert!(findings(&t, Rule::TemporalMarker).is_empty());
+}
+
+/// Removed, not used to skip: a comment carrying both a permanent id and a real
+/// marker is still reported, which a blanket "drop any line naming one" would
+/// silence.
+#[test]
+fn test_a_permanent_id_does_not_shield_a_real_marker() {
+    let t = tree(&[(
+        "lib.rs",
+        "// R-04 holds here — TODO check the other edge.\npub fn f() {}\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "the TODO beside R-04 must be reported: {f:?}");
+}
+
+/// A marker inside a `#[cfg(test)]` module is test code. The exclusion comes
+/// from the item's exact span, so a production comment written *below* that
+/// module is still read — the failure a first-`#[cfg(test)]` boundary has.
+#[test]
+fn test_a_marker_in_test_code_is_not_reported_and_one_below_it_is() {
+    let t = tree(&[(
+        "lib.rs",
+        "#[cfg(test)]\nmod tests {\n    // TODO tidy this fixture\n    #[test]\n    fn t() {}\n}\n\n// TODO this one is production\npub fn f() {}\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "only the production comment: {f:?}");
+    assert_eq!(f[0].1, 8, "and it is the one below the module: {f:?}");
+}
+
+/// The rule is about comments. A marker inside a string literal is data — an
+/// error message, a parser's own vocabulary — and `"https://x"` does not make
+/// the rest of the line a comment.
+#[test]
+fn test_a_marker_in_a_string_is_not_a_comment() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub const HELP: &str = \"write TODO in the ledger, not the code\";\npub const URL: &str = \"https://example.invalid/FIXME\";\n",
+    )]);
+    assert!(findings(&t, Rule::TemporalMarker).is_empty());
+}
+
+/// A `'"'` character literal opens no string. Read as one, the quote hides the
+/// comment that follows it on the same line.
+#[test]
+fn test_a_quote_character_does_not_hide_the_comment_after_it() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub fn quote() -> char { '\"' } // TODO escape it\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "the TODO after the character literal: {f:?}");
+}
+
+/// The escaped spelling `'\"'` is the same literal and closes nothing either.
+/// It is what a scan keyed on the bare `'"'` alone lets through.
+#[test]
+fn test_an_escaped_quote_character_does_not_hide_the_comment_after_it() {
+    let t = tree(&[(
+        "lib.rs",
+        "pub fn quote() -> char { '\\\"' } // TODO escape it\n",
+    )]);
+    let f = findings(&t, Rule::TemporalMarker);
+    assert_eq!(f.len(), 1, "the TODO after the escaped literal: {f:?}");
+}
+
+/// A word boundary either side, so a tag is a tag and a name is a name.
+#[test]
+fn test_a_marker_inside_an_identifier_is_not_a_marker() {
+    let t = tree(&[(
+        "lib.rs",
+        "// The TODOS_FILE path, and the XXXL size class.\npub fn f() {}\n",
+    )]);
+    assert!(findings(&t, Rule::TemporalMarker).is_empty());
+}
+
+// ── CONV-017 — a production file is at most 450 lines ──────────────────────
+
+/// `n` lines of production code.
+fn filler(n: usize) -> String {
+    (1..=n)
+        .map(|i| format!("pub fn generated_{i}() -> u32 {{ {i} }}\n"))
+        .collect()
+}
+
+/// Past the cap.
+#[test]
+fn test_a_production_file_past_the_cap_is_rejected() {
+    let t = tree(&[("long.rs", &filler(460))]);
+    let f = findings(&t, Rule::FileTooLong);
+    assert_eq!(f.len(), 1, "the oversized file must be reported: {f:?}");
+}
+
+/// Under it.
+#[test]
+fn test_a_production_file_under_the_cap_is_accepted() {
+    let t = tree(&[("short.rs", &filler(100))]);
+    assert!(findings(&t, Rule::FileTooLong).is_empty());
+}
+
+/// Bulk inside an inline test module is test code, so the file is short.
+#[test]
+fn test_bulk_inside_an_inline_test_module_is_not_production() {
+    let body = format!(
+        "pub fn small() -> u32 {{ 1 }}\n\n#[cfg(test)]\nmod tests {{\n{}}}\n",
+        filler(460)
+    );
+    let t = tree(&[("mostly_tests.rs", &body)]);
+    assert!(findings(&t, Rule::FileTooLong).is_empty());
+}
+
+/// `#[cfg(test)] mod helper;` is a **file** declaration, not an inline module.
+/// Everything below it is production, and a scan that stops there reads a
+/// thousand-line file as a handful.
+#[test]
+fn test_production_below_a_test_module_declaration_is_counted() {
+    let body = format!("#[cfg(test)]\nmod helper;\n\n{}", filler(460));
+    let t = tree(&[("below_decl.rs", &body)]);
+    let f = findings(&t, Rule::FileTooLong);
+    assert_eq!(f.len(), 1, "the bulk below the declaration counts: {f:?}");
+}
+
+/// And the two together: a test module in the middle, production on both sides,
+/// where a first-`#[cfg(test)]` boundary loses the second half.
+#[test]
+fn test_production_on_both_sides_of_a_test_module_is_counted() {
+    let body = format!(
+        "{}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{}}\n}}\n\n{}",
+        filler(230),
+        filler(240)
+    );
+    let t = tree(&[("both_sides.rs", &body)]);
+    let f = findings(&t, Rule::FileTooLong);
+    assert_eq!(f.len(), 1, "both halves count: {f:?}");
+}
+
+/// A `src/build.rs` is an ordinary module that happens to share the name. Read
+/// as a build script it would be hidden from every rule at once, which is the
+/// direction that costs coverage rather than reporting it.
+#[test]
+fn test_a_module_named_build_rs_under_src_is_not_a_build_script() {
+    let t = tree(&[(
+        "build.rs",
+        "pub fn f(v: Option<u32>) -> u32 {\n    v.unwrap()\n}\n",
+    )]);
+    let f = findings(&t, Rule::NoUnwrap);
+    assert_eq!(f.len(), 1, "a module under `src/` is production: {f:?}");
 }

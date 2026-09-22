@@ -16,10 +16,11 @@
  * diverge ride the `axle_rt_*` runtime shims (`std/ffi/runtime`).
  */
 
-use std::ffi::libc::fs;                     // fopen / fread / fwrite / rename + SEEK_*
+use std::ffi::libc::fs;                     // fread / fwrite / fclose / rename + SEEK_*
 use std::ffi::libc::cstr::strByteLen;       // O(1) byte length of a `string`
 use std::text::{bytesToString, bufferAddr}; // byte-array → string / address bridges
 use std::ffi::runtime::{pathKind, pathMtimeMs, pathMkdir, pathMkdirs, pathRemoveRecursive, getCwd, getExePath};
+use std::ffi::runtime::{fileOpen, OPEN_READ, OPEN_WRITE};
 use std::ffi::runtime::{PATH_DOES_NOT_FIT, PATH_NOT_UTF8, PATH_TOO_LONG, PATH_UNAVAILABLE};
 use std::lang::IOException;
 use std::io::{FileInputStream, FileOutputStream, FileOpenMode, ByteArrayOutputStream};
@@ -432,7 +433,7 @@ class Path {
      * @throws IOException if the path cannot be opened (e.g. missing).
      */
     pub fn size(self) : i64 ! IOException {
-        let stream : ptr = fs::fopen(self.repr, "rb");
+        let stream : ptr = fileOpen(self.repr, OPEN_READ);
         if (__pathStreamId(stream) == 0) {
             throw IOException("Path::size: cannot open file");
         }
@@ -538,14 +539,14 @@ class Path {
      * @throws IOException if the copy fails.
      */
     pub fn copy(self, to : string) : void ! IOException {
-        let src : ptr = fs::fopen(self.repr, "rb");
+        let src : ptr = fileOpen(self.repr, OPEN_READ);
         if (__pathStreamId(src) == 0) {
             throw IOException("Path::copy: cannot open source");
         }
         fs::fseek(src, 0, fs::SEEK_END());
         let size : i64 = fs::ftell(src);
         fs::fseek(src, 0, fs::SEEK_SET());
-        let dst : ptr = fs::fopen(to, "wb");
+        let dst : ptr = fileOpen(to, OPEN_WRITE);
         if (__pathStreamId(dst) == 0) {
             fs::fclose(src);
             throw IOException("Path::copy: cannot open destination");

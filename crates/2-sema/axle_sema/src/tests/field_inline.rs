@@ -2,7 +2,7 @@
 //! parent, decided on real front-end output.
 //!
 //! Every fixture goes through lex → parse → the whole analysis schedule, not a
-//! hand-built HIR: the gate reads `tagless_classes`, constructor kinds and
+//! hand-built HIR: the gate reads the stamped `RttiLayout`, constructor kinds and
 //! allocation shapes that only the real pipeline produces, and a hand-built
 //! program would prove the analysis agrees with this file's idea of sema rather
 //! than with sema.
@@ -299,7 +299,7 @@ fn use_it(v : i64) : i64 {
 
 /// The other direction of the same rule: a field typed as a base may hold a
 /// subclass instance, and a subclass's bytes do not fit a slot sized for its
-/// base. `tagless_classes` does not answer this — it says the RTTI tag is never
+/// base. `RttiLayout` does not answer this — it says the RTTI tag is never
 /// *read*, which a base whose subclass is only ever used concretely satisfies
 /// while still having one.
 #[test]

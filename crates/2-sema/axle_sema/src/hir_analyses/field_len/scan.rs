@@ -133,6 +133,7 @@ impl HirVisit for Scan<'_> {
                     receiver,
                     index,
                     origin,
+                    ..
                 } = &a.target
                 {
                     self.observe(

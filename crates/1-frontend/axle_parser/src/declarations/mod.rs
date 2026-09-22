@@ -143,11 +143,12 @@ impl Parser {
         // A declaration's annotations are copied onto the item itself, so a
         // consumer holding only the item reads them the same way as one holding
         // the `Declaration`. Load-bearing for a *method*, which has no enclosing
-        // `Declaration` at all, and for a class, whose metadata prediscovery
-        // sees only the `ClassDecl`.
+        // `Declaration` at all, and for a class or an exception, whose metadata
+        // prediscovery sees only the declaration node.
         match &mut kind {
             DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
             DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),
+            DeclarationKind::Exception(e) => e.annotations.clone_from(&annotations),
             DeclarationKind::Struct(s) => s.annotations.clone_from(&annotations),
             DeclarationKind::Trait(t) => t.annotations.clone_from(&annotations),
             _ => {}

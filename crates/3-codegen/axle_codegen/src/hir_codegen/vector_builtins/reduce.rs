@@ -86,6 +86,31 @@ pub(super) fn lower_sum<'ctx, 'hir>(
     finish_reduce(cg, site)
 }
 
+/// Which end of the lane range a horizontal `max` / `min` reduction asks for.
+///
+/// Named rather than positional because the answer decides three things that
+/// must agree — the trampoline symbol, the LLVM intrinsic and the SSA label —
+/// and a `bool` reaching them reads as `true` at the call site (CONV-015).
+/// It is also the one value the dispatcher's `VectorOp::Max` arm has to hand
+/// over: [`Self::vector_op`] rebuilds the discriminant from it, so the two
+/// spellings of the question cannot drift apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Extremum {
+    Max,
+    Min,
+}
+
+impl Extremum {
+    /// The `VectorOp` discriminant naming this end, for the runtime
+    /// trampoline's symbol.
+    fn vector_op(self) -> VectorOp {
+        match self {
+            Extremum::Max => VectorOp::Max,
+            Extremum::Min => VectorOp::Min,
+        }
+    }
+}
+
 /// `v.max()` / `v.min()` — horizontal reduction to the lane scalar.
 /// Float lanes: `llvm.vector.reduce.fmax/fmin.vNfM` (or runtime
 /// trampoline for the four wired shapes). Signed integer lanes:
@@ -95,7 +120,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
-    is_max: bool,
+    end: Extremum,
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 1 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
@@ -105,7 +130,7 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
         "vec reduce min/max: operand is a vector",
     )?;
     let vec_ty = vec_llvm_ty(cg, shape)?;
-    let op = if is_max { VectorOp::Max } else { VectorOp::Min };
+    let op = end.vector_op();
     if has_runtime_kernel(shape) && shape.elem.is_float() {
         return emit_runtime_reduce(
             cg,
@@ -121,26 +146,40 @@ pub(super) fn lower_reduce_minmax<'ctx, 'hir>(
     let elem_ll = vec_ty.element();
     let scalar_tag = shape.elem.bit_tag();
 
-    // Which end of the range is asked for names the label; which opcode reaches
-    // it depends on the lane type as well — a float lane has its own intrinsic,
-    // and an integer lane's signedness picks `smax`/`smin` over `umax`/`umin`.
-    let label = if is_max {
-        labels::LL_VEC_REDUCE_FMAX
-    } else {
-        labels::LL_VEC_REDUCE_FMIN
-    };
-    let intrinsic = match (shape.elem.is_float(), shape.elem.is_signed(), is_max) {
-        (true, _, true) => labels::ll_reduce_fmax_intrinsic(shape.lanes, scalar_tag),
-        (true, _, false) => labels::ll_reduce_fmin_intrinsic(shape.lanes, scalar_tag),
-        (false, true, true) => labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
-        (false, true, false) => labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
-        (false, false, true) => labels::ll_reduce_umax_intrinsic(shape.lanes, scalar_tag),
-        (false, false, false) => labels::ll_reduce_umin_intrinsic(shape.lanes, scalar_tag),
+    let label = minmax_label(shape.elem.is_float(), end);
+    let intrinsic = match (shape.elem.is_float(), shape.elem.is_signed(), end) {
+        (true, _, Extremum::Max) => labels::ll_reduce_fmax_intrinsic(shape.lanes, scalar_tag),
+        (true, _, Extremum::Min) => labels::ll_reduce_fmin_intrinsic(shape.lanes, scalar_tag),
+        (false, true, Extremum::Max) => labels::ll_reduce_smax_intrinsic(shape.lanes, scalar_tag),
+        (false, true, Extremum::Min) => labels::ll_reduce_smin_intrinsic(shape.lanes, scalar_tag),
+        (false, false, Extremum::Max) => labels::ll_reduce_umax_intrinsic(shape.lanes, scalar_tag),
+        (false, false, Extremum::Min) => labels::ll_reduce_umin_intrinsic(shape.lanes, scalar_tag),
     };
 
     let call_args = CallArgs::new().and(v);
     let site = call_intrinsic(cg, &intrinsic, &call_args, elem_ll, label)?;
     finish_reduce(cg, site)
+}
+
+/// The name the reduction's result carries in the emitted IR.
+///
+/// Keyed on the lane kind as well as the end, for the reason
+/// `LL_VEC_REDUCE_IADD` exists beside `LL_VEC_REDUCE_FADD`: an integer
+/// reduction named `fmax` tells a reader of a dump — and every IR-shape guard
+/// that anchors on the name — that the lane is a float. Which opcode reaches
+/// the end needs one more fact still, an integer lane's signedness, which is
+/// why the intrinsic below is a separate match and not this one.
+///
+/// A free function so the four answers can be asked of it directly: the float
+/// half is reachable only for a shape with no runtime kernel, so a sample
+/// cannot put all four in one dump.
+fn minmax_label(lane_is_float: bool, end: Extremum) -> &'static str {
+    match (lane_is_float, end) {
+        (true, Extremum::Max) => labels::LL_VEC_REDUCE_FMAX,
+        (true, Extremum::Min) => labels::LL_VEC_REDUCE_FMIN,
+        (false, Extremum::Max) => labels::LL_VEC_REDUCE_IMAX,
+        (false, Extremum::Min) => labels::LL_VEC_REDUCE_IMIN,
+    }
 }
 
 /// Reduce-op operand bundle — wraps the `(shape, llvm vector type,
@@ -198,7 +237,9 @@ mod tests {
 
     use axle_codegen_kernel::ir::Context;
 
+    use super::{minmax_label, Extremum};
     use crate::hir_codegen::compile_hir_to_module;
+    use crate::labels;
 
     fn sp() -> Span {
         Span::dummy()
@@ -362,5 +403,55 @@ mod tests {
             ir.contains("call void @__axle_simd_reduce_fmax_f64x4"),
             "the f64x4 max trampoline symbol must be exact:\n{ir}"
         );
+    }
+
+    /// All four answers, because the label is picked from two facts and the
+    /// bug it replaced was one of them being ignored: the end was read and the
+    /// lane kind was not, so every integer reduction answered to a float name.
+    #[test]
+    fn test_minmax_label_names_the_lane_kind_and_the_end() {
+        assert_eq!(
+            minmax_label(true, Extremum::Max),
+            labels::LL_VEC_REDUCE_FMAX
+        );
+        assert_eq!(
+            minmax_label(true, Extremum::Min),
+            labels::LL_VEC_REDUCE_FMIN
+        );
+        assert_eq!(
+            minmax_label(false, Extremum::Max),
+            labels::LL_VEC_REDUCE_IMAX
+        );
+        assert_eq!(
+            minmax_label(false, Extremum::Min),
+            labels::LL_VEC_REDUCE_IMIN
+        );
+    }
+
+    /// The four are distinct, which is the property that makes the label
+    /// useful: two reductions sharing a spelling are two LLVM renames a guard
+    /// anchored on the name cannot tell apart.
+    #[test]
+    fn test_minmax_labels_are_four_distinct_names() {
+        let mut seen = vec![
+            minmax_label(true, Extremum::Max),
+            minmax_label(true, Extremum::Min),
+            minmax_label(false, Extremum::Max),
+            minmax_label(false, Extremum::Min),
+        ];
+        let authored = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), authored, "two ends share one label: {seen:?}");
+    }
+
+    /// An integer lane never answers to a float name, in either direction —
+    /// stated as its own claim because it is the one a sample cannot make for
+    /// the float half (those shapes route through the runtime kernel).
+    #[test]
+    fn test_no_integer_label_is_a_float_label() {
+        for end in [Extremum::Max, Extremum::Min] {
+            assert_ne!(minmax_label(false, end), minmax_label(true, end));
+        }
     }
 }

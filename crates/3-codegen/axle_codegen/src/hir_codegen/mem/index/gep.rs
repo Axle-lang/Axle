@@ -220,6 +220,15 @@ fn widen_index<'ctx, 'hir>(
 /// directly. Each arm names the length it compares against. The proof is a
 /// value, so there is no spelling downstream that reaches `inbounds` without
 /// one.
+///
+/// The `Const(n)` arm guards against the **allocated** element count, and that
+/// is the right bound only because Axle gives a buffer no logical length apart
+/// from it: `mem::malloc_array::write_array_header` writes `capacity` and
+/// `length` both from the same `count`, and a container's own notion of "how
+/// many are live" is a field of the container, never the buffer's. A tier that
+/// ever allocated spare capacity would break that equality in the dangerous
+/// direction: a read of `[live, allocated)` would pass the guard. So the stamp
+/// and that writer move together.
 fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_val: Int<'ctx>,

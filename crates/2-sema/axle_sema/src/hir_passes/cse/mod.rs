@@ -388,8 +388,8 @@ fn count_keys(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirCmpBinary, HirIfStmt,
-        HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness,
+        AccessBytes, ArithOp, ArraySize, BoundsCheckPolicy, CmpOp, HirArithBinary, HirCmpBinary,
+        HirIfStmt, HirIndexExpr, HirLValue, HirLenSource, HirLocal, HirNodeId, IndexSignedness,
         ScalarSignedness,
     };
 
@@ -465,6 +465,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::Checked,
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
         )
     }

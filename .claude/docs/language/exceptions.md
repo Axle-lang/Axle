@@ -35,9 +35,11 @@ exception Timeout {
 }
 ```
 
-`exception X` desugars to a class deriving `Exception` (or the explicit
-`:` supertype). A plain `class` may **not** subclass `Exception` or any of its
-subclasses — sema rejects it (E0001) and points at the `exception` form. A
+`exception X` is its own declaration, deriving `Exception` (or the explicit
+`:` supertype) — it shares a class's body grammar and nothing else: no type
+parameters, no `when` groups, no `extern` layout. A plain `class` may **not**
+subclass `Exception` or any of its subclasses — sema rejects it (E0001) and
+points at the `exception` form. A
 derived constructor forwards to its base with a `super(...)` statement.
 
 **Throwing.** In throw position, a call on an exception type constructs and

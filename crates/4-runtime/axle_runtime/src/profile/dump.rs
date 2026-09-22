@@ -48,7 +48,7 @@ pub(super) extern "C" fn at_exit() {
 /// `atexit` hook or from the writer thread — after a second thread exists,
 /// which is precisely when reading the environment is a use-after-free
 /// (`crate::os_env`'s header states the rule, and
-/// `check_env_read_is_primed.sh` holds it).
+/// `axle_internal_lint` `env-read-is-not-primed` holds it).
 static OUT_PATH: Mutex<Option<NulPath>> = Mutex::new(None);
 
 /// Read the destination from the environment, once, while this process is

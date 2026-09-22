@@ -376,6 +376,7 @@ mod tests {
                 update: None,
                 body,
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             Span::dummy(),
         )

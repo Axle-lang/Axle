@@ -1,85 +1,70 @@
-//! Windows profiler — `blondie` ETW kernel session + Microsoft
-//! symbol-server pre-seed, folded and rendered through `inferno`.
+//! The Windows profiler — the compiler's own instrumentation by default
+//! ([`super::instrumented`]), a `blondie` ETW kernel session when sampling is
+//! asked for.
 //!
-//! ETW kernel sessions require admin (or the `SeSystemProfilePrivilege`),
-//! which is the common case for a developer running from an ordinary shell.
-//! A refused session is therefore **not** a failed command: the program is
-//! run under the supervisor instead, and the report carries its wall clock,
-//! CPU split and peak working set with one line saying what the missing half
-//! needs.
+//! Entry: a [`ProfileSpec`]. Exit: a [`ProfileReport`], and an SVG beside it
+//! when samples were collected.
+//!
+//! ETW kernel sessions require admin or `SeSystemProfilePrivilege`, which an
+//! ordinary shell does not have — the reason sampling is not the default. A
+//! refused session is **not** a failed command: the program is run under the
+//! supervisor instead, and the report carries its wall clock, CPU split and peak
+//! working set with one line saying what the missing half needs.
 //!
 //! One limitation is stated rather than hidden: `blondie::trace_command` runs
 //! the child to completion and returns when it exits, so `--timeout` does not
-//! bound a traced run on Windows. A program with a main loop must be stopped
-//! by hand under ETW, or profiled without it — where the deadline does apply.
+//! bound a sampled run on Windows. A program with a main loop must be stopped
+//! by hand under ETW, or profiled with the hooks — where the deadline applies.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 use std::{env, fs};
 
 use tempfile::TempDir;
 
+use super::compile::compile;
 use super::supervise::{self, Ended};
-use super::{flamegraph, hot, ProfileReport, ProfileSpec, Sampler};
+use super::{flamegraph, hot, instrumented, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
-    AXLE_SUBCMD_BUILD, ENV_AXLE_DEBUG_INFO, ENV_LOCALAPPDATA, ENV_NT_SYMBOL_PATH, ENV_TRUTHY,
-    FLAG_OPT_SHORT, FLAG_OUTPUT_SHORT, LANG_AXLE, PROFILED_BIN_NAME_WIN, SCHEMA_VERSION,
+    ENV_LOCALAPPDATA, ENV_NT_SYMBOL_PATH, PROFILED_BIN_NAME_WIN, SCHEMA_VERSION,
     SYMSRV_CACHE_DIR_AXLE, SYMSRV_CACHE_DIR_SYMBOLS, SYMSRV_URL,
 };
 use crate::error::{msg, BenchError};
 
+/// What the report names as the backend that collected the samples.
+const BLONDIE_BACKEND: &str = "blondie ETW";
+
 pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError> {
     let tmp = TempDir::new()?;
-    let bin_path = {
-        let mut p = tmp.path().to_path_buf();
-        p.push(PROFILED_BIN_NAME_WIN);
-        p
-    };
-
-    // 1. Compile the input via the parent `axle` binary, asking the
-    //    linker (through the `AXLE_DEBUG_INFO` sentinel) to emit a
-    //    sidecar PDB so blondie can resolve sampled addresses to
-    //    function names. Without this, the flamegraph shows raw 0x…
-    //    addresses.
-    let compile_status = Command::new(spec.axle_bin)
-        .env(ENV_AXLE_DEBUG_INFO, ENV_TRUTHY)
-        .args([
-            AXLE_SUBCMD_BUILD,
-            spec.input
-                .to_str()
-                .ok_or_else(|| BenchError::CompilerNotFound(msg::axle_input_not_utf8()))?,
-            FLAG_OPT_SHORT,
-            &spec.opt_level.min(3).to_string(),
-            FLAG_OUTPUT_SHORT,
-            bin_path.display().to_string().as_str(),
-        ])
-        .output()?;
-    if !compile_status.status.success() {
-        return Err(BenchError::CompileFailed {
-            lang: LANG_AXLE.to_string(),
-            code: compile_status.status.code().unwrap_or(-1),
-            stderr: String::from_utf8_lossy(&compile_status.stderr).into_owned(),
-        });
+    let bin_path = tmp.path().join(PROFILED_BIN_NAME_WIN);
+    compile(&spec, &bin_path)?;
+    if spec.instrument {
+        instrumented::profile(&spec, &bin_path)
+    } else {
+        sampled(&spec, &bin_path)
     }
+}
 
-    // 2. blondie traces a suspended child via an ETW kernel session.
-    //    `--frequency` is not honoured by this backend (the kernel sampler
-    //    runs at its own rate); the flag is kept so the two platforms take
-    //    the same arguments.
+/// Trace the build through an ETW kernel session, and fall back to a supervised
+/// run with timings when the session is refused.
+fn sampled(spec: &ProfileSpec<'_>, bin_path: &Path) -> Result<ProfileReport, BenchError> {
+    // `--frequency` is not honoured by this backend (the kernel sampler runs at
+    // its own rate); the flag is kept so the two platforms take the same
+    // arguments.
     let _ = spec.frequency;
     seed_nt_symbol_path();
 
-    let mut traced = Command::new(&bin_path);
+    let mut traced = Command::new(bin_path);
     traced.args(spec.program_args);
     let started = Instant::now();
     let trace = match blondie::trace_command(traced, false) {
         Ok(trace) => trace,
         Err(e) => {
-            // No ETW session. Run the program anyway: the timings and the
-            // peak working set are answerable without one, and they are what
-            // the report is mostly made of.
-            let mut plain = Command::new(&bin_path);
+            // No ETW session. Run the program anyway: the timings and the peak
+            // working set are answerable without one, and they are what the
+            // report is mostly made of.
+            let mut plain = Command::new(bin_path);
             plain.args(spec.program_args);
             let run = supervise::run_supervised(&mut plain, spec.timeout)?;
             return Ok(ProfileReport {
@@ -103,7 +88,7 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
     };
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    // 3. Dump dtrace-formatted samples to memory, then fold + render.
+    // Dump dtrace-formatted samples to memory, then fold + render.
     let mut dtrace_buf: Vec<u8> = Vec::new();
     trace
         .write_dtrace(&mut dtrace_buf)
@@ -143,9 +128,6 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
         dump_path: None,
     })
 }
-
-/// What the report names as the backend that collected the samples.
-const BLONDIE_BACKEND: &str = "blondie ETW";
 
 /// Pre-seed `_NT_SYMBOL_PATH` so blondie's PDB resolver downloads
 /// symbols for Microsoft system DLLs (ntdll, kernel32, KERNELBASE,

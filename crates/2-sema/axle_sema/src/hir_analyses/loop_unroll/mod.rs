@@ -236,8 +236,8 @@ mod tests {
     use axle_common::VectorizeHint;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirRangeBinary,
-        HirType, IndexSignedness, LocalId, RangeSignedness,
+        AccessBytes, BoundsCheckPolicy, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId,
+        HirRangeBinary, HirType, IndexSignedness, LocalId, RangeSignedness,
     };
 
     use super::*;
@@ -263,6 +263,7 @@ mod tests {
             idx_signedness: IndexSignedness::Signed,
             check: BoundsCheckPolicy::Checked,
             len_source: HirLenSource::Unknown,
+            bytes: AccessBytes::default(),
         }));
         HirBlock::new(
             vec![HirStmt::new(HirStmtKind::Expression(read), Span::dummy())],

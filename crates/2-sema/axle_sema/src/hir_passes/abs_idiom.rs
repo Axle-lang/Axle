@@ -20,8 +20,9 @@
 //! `Call(Builtin(abs), [e % c])`. Codegen routes `Builtin(abs)` to
 //! `@llvm.abs.iN` (see `axle_codegen::hir_codegen::builtins`).
 //!
-//! Soundness gates (mirrored from the retired codegen-side
-//! `srem_abs_peephole`):
+//! Soundness gates — all three must hold, and the direction is towards
+//! declining: leaving the `if` in place costs a branch, while accepting a shape
+//! outside them changes the value the program computes.
 //!
 //!   * The induction variable's HIR type must be a signed integer
 //!     (`i8 / i16 / i32 / i64`). Unsigned and floating-point modulo
@@ -37,6 +38,16 @@
 //! The matching code lives in sema (the source-level shape is what
 //! we're recognising), and codegen sees only the post-rewrite
 //! single-statement form.
+//!
+//! # Pipeline role
+//!
+//! A pre-check row sharing the `peephole` toggle with its two sibling
+//! canonicalisers. Entry: an `HirProgram` whose bodies still carry the
+//! source-level statement pair. Exit: the same program with each recognised
+//! pair replaced by one statement. It carries no fact past itself, so the
+//! programs that skip it compute the same values through the branch — what the
+//! row's [`PassTier::Lower`](axle_sema_kernel::pass::PassTier::Lower) records
+//! is its position ahead of the verifiers, not a dependency.
 
 use axle_common::abi::fn_name;
 use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};

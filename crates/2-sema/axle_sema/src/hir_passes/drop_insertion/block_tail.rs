@@ -163,7 +163,7 @@ impl Walker<'_> {
         let mut skip = if ty.is_value_primitive() {
             HashSet::new()
         } else {
-            collect_exit_escaping_locals(&result, self.facts)
+            collect_exit_escaping_locals(&result, self.facts, self.strings)
         };
         // A non-scalar result may read through an adopted `own` parameter, and
         // no `LocalId`-keyed test can see that (`exit_may_read_adopted`). Keep
@@ -172,6 +172,9 @@ impl Walker<'_> {
         if !ty.is_value_primitive() && self.exit_may_read_adopted() {
             skip.extend(self.adopted_params.iter().copied());
         }
+        // A local in the skip set may only *name* storage another local owns,
+        // which owes that owner the same reprieve a `return` gives it.
+        self.borrow_aliases.expand(&mut skip);
         let (tmp, decl) = self.hoist_into_temp(*result, block.span);
         rewritten.push(decl);
         for entry in entries.into_iter().rev() {

@@ -1,26 +1,18 @@
-//! The Linux profiler — build, run under `perf` when it is allowed, and
-//! report either way.
+//! The Linux profiler — the compiler's own instrumentation by default
+//! ([`super::instrumented`]), `perf` when sampling is asked for, and a report
+//! either way.
 //!
 //! Entry: a [`ProfileSpec`]. Exit: a [`ProfileReport`], and an SVG beside it
 //! when samples were collected.
 //!
-//! # Three things this has to get right
+//! **The program is not waited on forever.** `perf record -- prog` returns when
+//! the child does, and a program with a main loop does not;
+//! [`supervise::run_supervised`] ends the run on its deadline and keeps what was
+//! sampled.
 //!
-//! **The program is not waited on forever.** `perf record -- prog` through
-//! `Command::output()` returns when the child does — and a
-//! program with a main loop does not. `axle profile` on a game prints one
-//! line and hung. The deadline it was given was read into `let _`.
-//! [`supervise::run_supervised`] ends the run and keeps what was sampled.
-//!
-//! **The binary keeps its symbols.** The link line strips them unless
-//! `AXLE_DEBUG_INFO` asks otherwise, so every sample resolved to an address.
-//! The Windows path already set it; this one did not.
-//!
-//! **A machine that refuses `perf` is told what to do about it.** Sampling
-//! needs `perf_event_paranoid` at 2 or below, and the failure was perf's own
-//! multi-paragraph advice dumped to the terminal — after which the command
-//! exited 0. It is now one line, checked before anything is compiled, and the
-//! run still produces its timings.
+//! **A machine that refuses `perf` is told what to do about it.** Sampling needs
+//! `perf_event_paranoid` at 2 or below. That is checked before anything is
+//! compiled and reported in one line, and the run still produces its timings.
 
 use std::fs;
 use std::path::Path;
@@ -28,13 +20,12 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-use super::{flamegraph, hot, supervise, ProfileReport, ProfileSpec, Sampler};
+use super::compile::compile;
+use super::{flamegraph, hot, instrumented, supervise, ProfileReport, ProfileSpec, Sampler};
 use crate::consts::{
-    AXLE_SUBCMD_BUILD, BIN_PERF, ENV_AXLE_DEBUG_INFO, ENV_PROFILE_OUT, ENV_TRUTHY, FLAG_OPT_SHORT,
-    FLAG_OUTPUT_SHORT, FLAG_PROFILE_HOOKS, FLAG_VERSION, LANG_AXLE, PERF_ARGV_SEP,
-    PERF_CALLGRAPH_DWARF, PERF_DATA_FILENAME, PERF_FLAG_CALLGRAPH_KIND, PERF_FLAG_CALLGRAPH_ON,
-    PERF_FLAG_FREQUENCY, PERF_FLAG_INPUT, PERF_SUBCMD_RECORD, PERF_SUBCMD_SCRIPT,
-    PROFILED_BIN_NAME, SCHEMA_VERSION,
+    BIN_PERF, FLAG_OUTPUT_SHORT, FLAG_VERSION, PERF_ARGV_SEP, PERF_CALLGRAPH_DWARF,
+    PERF_DATA_FILENAME, PERF_FLAG_CALLGRAPH_KIND, PERF_FLAG_CALLGRAPH_ON, PERF_FLAG_FREQUENCY,
+    PERF_FLAG_INPUT, PERF_SUBCMD_RECORD, PERF_SUBCMD_SCRIPT, PROFILED_BIN_NAME, SCHEMA_VERSION,
 };
 use crate::error::{msg, BenchError};
 
@@ -46,56 +37,31 @@ const PARANOID_PATH: &str = "/proc/sys/kernel/perf_event_paranoid";
 const PARANOID_MAX: i32 = 2;
 
 pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError> {
-    // Instrumentation answers for itself: the hooks are the profiler, so the
-    // kernel is not asked for anything. Otherwise, whether `perf` can sample
-    // is settled before a project is compiled rather than after.
-    let sampler = if spec.instrument {
-        Sampler::Used(INSTRUMENTED_BACKEND.to_string())
-    } else {
-        sampler_status()
-    };
-
     let tmp = TempDir::new()?;
     let bin_path = tmp.path().join(PROFILED_BIN_NAME);
+    if spec.instrument {
+        compile(&spec, &bin_path)?;
+        return instrumented::profile(&spec, &bin_path);
+    }
+
+    // Settled before the program is compiled, so a refusal costs a check rather
+    // than a build.
+    let sampler = sampler_status();
     compile(&spec, &bin_path)?;
     let perf_data = tmp.path().join(PERF_DATA_FILENAME);
-
-    let mut command = if spec.instrument {
-        let mut c = Command::new(&bin_path);
-        c.args(spec.program_args);
-        // Where the run writes its call tree. Named rather than left to the
-        // default so two profiles in one directory cannot overwrite each
-        // other's.
-        c.env(ENV_PROFILE_OUT, spec.dump_path);
-        c
-    } else {
-        match &sampler {
-            Sampler::Used(_) => record_command(&spec, &perf_data, &bin_path),
-            Sampler::Unavailable(_) => {
-                let mut c = Command::new(&bin_path);
-                c.args(spec.program_args);
-                c
-            }
+    let mut command = match &sampler {
+        Sampler::Used(_) => record_command(&spec, &perf_data, &bin_path),
+        Sampler::Unavailable(_) => {
+            let mut plain = Command::new(&bin_path);
+            plain.args(spec.program_args);
+            plain
         }
     };
     let run = supervise::run_supervised(&mut command, spec.timeout)?;
 
-    // The function table lives beside the binary, and the binary lives in a
-    // scratch directory that is removed when this function returns. Copy it
-    // next to the dump, which the caller owns: without it every frame in the
-    // report is an id, which is a shape without an answer.
-    if spec.instrument {
-        let from = bin_path.with_extension(MAP_EXTENSION);
-        let to = spec.dump_path.with_extension(MAP_EXTENSION);
-        let _ = fs::copy(&from, &to);
-    }
-
     // A run that collected nothing still has a report: the timings and the
     // peak resident set are the program's, whatever the sampler did.
-    // An instrumented run's tree is folded by the driver, which owns the
-    // names; nothing is rendered here.
     let (svg_path, samples, hot_list) = match &sampler {
-        _ if spec.instrument => (None, 0, hot::HotList::default()),
         Sampler::Used(_) => render(&spec, &perf_data)?,
         Sampler::Unavailable(_) => (None, 0, hot::HotList::default()),
     };
@@ -114,61 +80,9 @@ pub(super) fn profile(spec: ProfileSpec<'_>) -> Result<ProfileReport, BenchError
         system_ms: run.system_ms,
         max_rss_kb: run.max_rss_kb,
         hot: hot_list.functions,
-        // The dump's path, not the binary's: the scratch directory holding
-        // the binary is gone by the time the caller reads anything, and the
-        // table was copied beside the dump for that reason.
-        binary_path: spec
-            .instrument
-            .then(|| spec.dump_path.display().to_string()),
-        dump_path: spec
-            .instrument
-            .then(|| spec.dump_path.display().to_string()),
+        binary_path: None,
+        dump_path: None,
     })
-}
-
-/// What the report names as the backend, when the hooks are the profiler.
-const INSTRUMENTED_BACKEND: &str = "compiler instrumentation";
-
-/// Extension of the function table the build writes beside its artefact.
-const MAP_EXTENSION: &str = "axlemap";
-
-/// Build the program, keeping its symbols.
-///
-/// `spec.input` is handed over as written: `axle build` already tells a
-/// `.axle` file from a project directory from an omitted path, and duplicating
-/// that decision here is how the two would come to disagree.
-fn compile(spec: &ProfileSpec<'_>, bin_path: &Path) -> Result<(), BenchError> {
-    let input = spec
-        .input
-        .to_str()
-        .ok_or_else(|| BenchError::CompilerNotFound(msg::axle_input_not_utf8()))?;
-    let out = bin_path.display().to_string();
-    let mut args: Vec<String> = vec![
-        AXLE_SUBCMD_BUILD.to_string(),
-        input.to_string(),
-        FLAG_OPT_SHORT.to_string(),
-        spec.opt_level.min(3).to_string(),
-        FLAG_OUTPUT_SHORT.to_string(),
-        out,
-    ];
-    if spec.instrument {
-        args.push(FLAG_PROFILE_HOOKS.to_string());
-    }
-    let status = Command::new(spec.axle_bin)
-        // Without this the linker strips `.symtab` and every sample resolves
-        // to a bare address. It is set on this build only — the artefact a
-        // release produces is not this one.
-        .env(ENV_AXLE_DEBUG_INFO, ENV_TRUTHY)
-        .args(&args)
-        .output()?;
-    if !status.status.success() {
-        return Err(BenchError::CompileFailed {
-            lang: LANG_AXLE.to_string(),
-            code: status.status.code().unwrap_or(-1),
-            stderr: String::from_utf8_lossy(&status.stderr).into_owned(),
-        });
-    }
-    Ok(())
 }
 
 /// `perf record -F <hz> -g --call-graph dwarf -o <data> -- <bin> <args>`.

@@ -24,7 +24,7 @@ Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : s
 
 Every throwable descends from here, so `catch e : Exception` is the catch-all and the LUB of any multi-catch union. An exception that needs an integer code declares its own `code` field — a code is not a base concept.
 
-`message` is physical field 0 and must stay there: `EXCEPTION_MESSAGE_FIELD_INDEX` is `0`, codegen's throw path loads it with a bare load (no GEP), and the Rust `ExceptionPayload` (`src/exception/native_throw.rs`) mirrors the layout with `offset_of!` asserts. The `exception` keyword is what keeps the `__type_id` tag in the *trailing* slot; a class carries a leading tag that would shift `message` by one.
+`message` is physical field 0 and must stay there: `EXCEPTION_MESSAGE_FIELD_INDEX` is `0`, codegen's throw path loads it with a bare load (no GEP), and the Rust `ExceptionPayload` (`src/exception/payload.rs`) mirrors the layout with `offset_of!` asserts. The `exception` keyword is what keeps the `__type_id` tag in the *trailing* slot; a class carries a leading tag that would shift `message` by one.
 
 ### `trait Closeable`
 

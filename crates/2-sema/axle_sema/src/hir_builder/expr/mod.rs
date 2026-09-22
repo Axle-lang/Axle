@@ -35,12 +35,9 @@ pub use dispatch::{calls, concurrency};
 pub use leaves::{identifier, literals, scoped_path, self_expr};
 pub use mem::{allocation, collections};
 
-use axle_ast::expression::BinaryOp as AstBinaryOp;
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
-use axle_hir::{
-    ArithOp, BitOp, CmpOp, HirArraySegment, HirExpr, HirExprKind, HirType, IncDecOp, LogicOp,
-};
+use axle_hir::{HirExpr, HirExprKind, HirType, IncDecOp};
 
 use super::ctx::LowerCtx;
 use crate::error::SemanticError;
@@ -88,7 +85,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         ExpressionKind::Unary { op, operand } => unary::check(ctx, op, operand, expr.span),
 
         ExpressionKind::Binary { left, op, right } => {
-            dispatch_binary(ctx, left, op, right, expr.span)
+            binary::dispatch::lower(ctx, left, op, right, expr.span)
         }
 
         ExpressionKind::StringInterpolation(parts) => {
@@ -258,27 +255,6 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
     }
 }
 
-/// Lower the right operand of `left <op> right`, under what reaching it proves.
-///
-/// `&&` reaches its right operand only where the left held, `||` only where it
-/// did not — the same fact an `if` gives its branches, so it is recorded the
-/// same way. Every analysis riding `with_narrowed_guard` gets it at once: the
-/// interval that bounds an index, the nullable already peeled, the class an
-/// `is` test settled. Every other operator evaluates both sides and narrows
-/// nothing.
-fn lower_right_operand(
-    ctx: &mut LowerCtx,
-    op: &AstBinaryOp,
-    lhs: &HirExpr,
-    right: &AstExpression,
-) -> HirExpr {
-    match op {
-        AstBinaryOp::And => ctx.with_narrowed_guard(lhs, false, |c| convert_expression(c, right)),
-        AstBinaryOp::Or => ctx.with_narrowed_guard(lhs, true, |c| convert_expression(c, right)),
-        _ => convert_expression(ctx, right),
-    }
-}
-
 /// Whether lowering this expression node can transitively execute user
 /// code — a call, a constructor, or a concurrency op — and so may
 /// reallocate or shrink an array a length bound depends on. Nested calls
@@ -300,59 +276,18 @@ fn kind_may_run_arbitrary_code(kind: &ExpressionKind) -> bool {
     )
 }
 
-/// Classify a binary operator and dispatch to its thematic module.
-fn dispatch_binary(
-    ctx: &mut LowerCtx,
-    left: &AstExpression,
-    op: &AstBinaryOp,
-    right: &AstExpression,
-    span: Span,
-) -> HirExpr {
-    let lhs = convert_expression(ctx, left);
-    let rhs = lower_right_operand(ctx, op, &lhs, right);
-
-    match op {
-        // `+` is overloaded: arith vs string concat. The decision lives in
-        // a single helper so the dispatcher itself does *not* mix the two
-        // themes.
-        AstBinaryOp::Add => route_add(ctx, lhs, rhs, span),
-
-        AstBinaryOp::Sub => arith_binary::check(ctx, ArithOp::Sub, lhs, rhs, span),
-        AstBinaryOp::Mul => arith_binary::check(ctx, ArithOp::Mul, lhs, rhs, span),
-        AstBinaryOp::Div => arith_binary::check(ctx, ArithOp::Div, lhs, rhs, span),
-        AstBinaryOp::Mod => arith_binary::check(ctx, ArithOp::Mod, lhs, rhs, span),
-
-        AstBinaryOp::Eq => cmp_binary::equality(ctx, CmpOp::Eq, lhs, rhs, span),
-        AstBinaryOp::NotEq => cmp_binary::equality(ctx, CmpOp::NotEq, lhs, rhs, span),
-        AstBinaryOp::Less => cmp_binary::ordering(ctx, CmpOp::Less, lhs, rhs, span),
-        AstBinaryOp::LessEq => cmp_binary::ordering(ctx, CmpOp::LessEq, lhs, rhs, span),
-        AstBinaryOp::Greater => cmp_binary::ordering(ctx, CmpOp::Greater, lhs, rhs, span),
-        AstBinaryOp::GreaterEq => cmp_binary::ordering(ctx, CmpOp::GreaterEq, lhs, rhs, span),
-
-        AstBinaryOp::And => logic_binary::check(ctx, LogicOp::And, lhs, rhs, span),
-        AstBinaryOp::Or => logic_binary::check(ctx, LogicOp::Or, lhs, rhs, span),
-
-        AstBinaryOp::BitAnd => bit_binary::check(ctx, BitOp::And, lhs, rhs, span),
-        AstBinaryOp::BitOr => bit_binary::check(ctx, BitOp::Or, lhs, rhs, span),
-        AstBinaryOp::BitXor => bit_binary::check(ctx, BitOp::Xor, lhs, rhs, span),
-        AstBinaryOp::ShiftLeft => bit_binary::check(ctx, BitOp::Shl, lhs, rhs, span),
-        AstBinaryOp::ShiftRight => bit_binary::check(ctx, BitOp::Shr, lhs, rhs, span),
-        AstBinaryOp::UShiftRight => bit_binary::check(ctx, BitOp::Ushr, lhs, rhs, span),
-
-        AstBinaryOp::Range => range_binary::check(ctx, false, lhs, rhs, span),
-        AstBinaryOp::RangeInclusive => range_binary::check(ctx, true, lhs, rhs, span),
-
-        AstBinaryOp::NullCoalesce => check_null_coalesce(ctx, lhs, rhs, span),
-    }
-}
-
 /// `lhs ?? rhs` — null coalesce. The result type peels one
 /// `Nullable<T>` wrapper from `lhs` (so `Nullable<T> ?? T` → `T`),
 /// or stays `lhs.ty` for non-Nullable pointer-like types
 /// (`HeapOwned<T> ?? HeapOwned<T>` → `HeapOwned<T>`). `rhs` must
 /// be assignable to the result type. Non-pointer-like `lhs`
 /// surfaces a typed diagnostic.
-fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
+pub(super) fn check_null_coalesce(
+    ctx: &mut LowerCtx,
+    lhs: HirExpr,
+    rhs: HirExpr,
+    span: Span,
+) -> HirExpr {
     use crate::assignability::AssignContext;
 
     if matches!(lhs.ty, HirType::Error) || matches!(rhs.ty, HirType::Error) {
@@ -398,38 +333,6 @@ fn check_null_coalesce(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Spa
 /// module (`check_null_coalesce`, identifier misses).
 pub(super) fn error_placeholder(ctx: &mut LowerCtx, expr: &AstExpression) -> HirExpr {
     ctx.make_error(expr.span, HirType::Error)
-}
-
-/// Route a `+` whose operands have already been lowered. A `String`
-/// operand selects [`string_concat::concat_two`]; an array operand
-/// selects array concatenation ([`collections::build_array_concat`], the
-/// same lowering as `[ ...lhs, ...rhs ]`); otherwise the operands are
-/// numeric and the call lands on [`arith_binary::check`] for an arith-add.
-/// Centralising this here keeps thematic concerns out of the dispatcher's
-/// `match` arm — adding a new "+" overload only edits this single function.
-fn route_add(ctx: &mut LowerCtx, lhs: HirExpr, rhs: HirExpr, span: Span) -> HirExpr {
-    if matches!(lhs.ty, HirType::String) || matches!(rhs.ty, HirType::String) {
-        return string_concat::concat_two(ctx, lhs, rhs, span);
-    }
-    let lhs_arr = mem::array_concat::array_source_elem(&lhs.ty).is_some();
-    let rhs_arr = mem::array_concat::array_source_elem(&rhs.ty).is_some();
-    if lhs_arr || rhs_arr {
-        // `T[] + T[]` is `[ ...lhs, ...rhs ]`. Exactly one array operand is
-        // a type error (E0736 on the non-array side) — `+` is not defined
-        // between an array and a scalar.
-        if lhs_arr && rhs_arr {
-            return mem::array_concat::build_array_concat(
-                ctx,
-                vec![HirArraySegment::Spread(lhs), HirArraySegment::Spread(rhs)],
-                span,
-            );
-        }
-        let non_array = if lhs_arr { &rhs.ty } else { &lhs.ty };
-        let found = ctx.pretty_type(non_array);
-        ctx.err(SemanticError::spread_operand_not_array(&found, span));
-        return ctx.make_error(span, HirType::Error);
-    }
-    arith_binary::check(ctx, ArithOp::Add, lhs, rhs, span)
 }
 
 #[cfg(test)]

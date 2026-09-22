@@ -70,6 +70,17 @@ storage came from gets the refusal, not the double free. Which way it errs:
 towards leaking. A value whose provenance nobody can state is left alone, and
 `unproven()` lists it so the fact can be supplied.
 
+Every producer states the origin from a **declaration's initialiser**, so a
+binding declared without one (`let a : T[];`) has nothing to state, and the
+allocation stored into it a line later is released by nobody. `drop_insertion`
+does not teach each producer a second spelling; it first moves such a
+declaration down to its first store (`first_store::fold_into_declarations`),
+when that store is the first statement of the same list to mention the binding
+and does not read it. The move is unobservable — the slot held no value before
+that store — and from there the binding is an ordinary `let a = v`. A first
+mention that is anything else (a store inside a branch, a read, an address)
+leaves the declaration as written, and its value stays unproven.
+
 ## The five operations
 
 ```
@@ -249,24 +260,17 @@ second table this structure exists to remove.
 six single-owner shapes it files and the one (`HeapShared<T>`) it deliberately
 does not.
 
-`axle_sema::hir_passes::field_reclaim` rides it too, for the *superseded* value
-a field store displaces — one resource per store, since a field is a place that
-outlives every value it holds. It files a claim when it splices a reclaim and a
-`withhold` carrying its reason when it declines, so `unaccounted()` over a
-function is zero: a store that reached no verdict would be a clause nobody
-wrote.
-
-It models a field the way the place actually behaves: a **sequence of
-generations**, where a store ends the one it displaces and `rebind`s to the one
-it places. The generation each place ends on is handed to the container's
-teardown, so the split between the two producers is a fact the registry holds
-per generation rather than a sentence in two module docs. Both name places
-through the same `axle_hir_facts::place::receiver` vocabulary, so neither can
-see two places where the other sees one.
-
-They still hold **separate** registries, so the ceiling does not run *between*
-them: that needs one registry live across both walks, which is
-`.claude/roadmap/refactor.md` §40.
+The same walk files the value a **field store** displaces
+(`drop_insertion::field_store`) — one resource per store, since a field is a
+place that outlives every value it holds. A field is modelled the way the place
+behaves: a **sequence of generations**, where a store ends the one it displaces
+and `rebind`s to the one it places, and the generation a place ends on is the
+container's teardown's. The generation a store ends gets exactly one of three
+filings on the function's one registry: a claim by a local still reading it, a
+`DisplacedFieldValue` claim when the release is spliced before the store, or a
+`withhold` carrying the `Decline` that says why it is left alone. Because the
+reader's release and the reclaim are claims on one backing in one registry, the
+ceiling runs between them: both cannot be granted.
 
 ## See also
 

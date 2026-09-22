@@ -7,10 +7,11 @@
 //! # Pipeline role
 //!
 //! Nothing in the compile pipeline reads this. It is what a driver calls at
-//! startup — `axle`'s guard, `axle-mcp`'s health report — to turn a silent
-//! degradation into a diagnostic: `cargo build -p axle_stdlib` refreshes the
-//! blobs the drivers embed without relinking any of them, so the binary on
-//! disk keeps answering from the previous standard library. The metadata
+//! startup — `axle`'s guard, `axle-mcp`'s health report, `axle-lsp`'s warning
+//! to the editor — to turn a silent degradation into a diagnostic:
+//! `cargo build -p axle_stdlib` refreshes the blobs the drivers embed without
+//! relinking any of them, so the binary on disk keeps answering from the
+//! previous standard library. The metadata
 //! still decodes and the classes still resolve; only the facts stamped on
 //! them are the old ones, and a `throws` list that silently shrinks turns a
 //! checked exception into a swallowed one.

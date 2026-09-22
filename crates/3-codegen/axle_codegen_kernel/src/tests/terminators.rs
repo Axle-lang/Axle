@@ -1,11 +1,18 @@
-//! Terminator guards — one refusal test per terminator-emitting op.
+//! Block guards — one refusal test per guarded op.
 //!
 //! `require_open_block` is the whole distance between a lowerer that
-//! forgot to check liveness and a block carrying two terminators: invalid
-//! IR that still links, so only `module.verify()` would catch it much
-//! later. Each op wires the guard on its own, so each needs its own
-//! refusal test — a single lumped test goes green while one op's guard is
-//! missing, and never says which op regressed.
+//! forgot to check liveness and a block carrying two terminators — or an
+//! ordinary instruction appended after the one it has. Both are invalid
+//! IR that still links, so only `module.verify()` would catch either much
+//! later. Each op needs its own refusal test — a single lumped test goes green
+//! while one op's guard is missing, and never says which op regressed.
+//!
+//! The doors reach the guard through the three emission doors, and what needs
+//! testing is that they *reach* them: the arithmetic family runs through five
+//! shared helpers, and a helper that wraps LLVM's answer itself instead of
+//! going through `emit` takes fifteen doors out of the guard's reach with
+//! nothing to say so. So the family is represented here by one door per
+//! helper.
 //!
 //! Each test also pins the `Shape` payload: the message names the refused
 //! op, so a copy-pasted guard that reports `br` from `cond_br` points the
@@ -14,8 +21,8 @@
 use axle_common::IntBits;
 
 use super::{i64_fn_fixture, is_conditional_branch};
-use crate::builder::IntCmp;
-use crate::ir::{Block, Context, FnBuilder, IrError, Value};
+use crate::builder::{FloatBits, IntCmp, Packing};
+use crate::ir::{Block, Context, FnBuilder, IrError, IrResult, Value};
 use crate::widths::SignFill;
 
 /// Cap the entry block with `ret` and hand back a spare block a second
@@ -227,4 +234,180 @@ fn test_unreachable_on_an_open_block_caps_it() {
     let ir = module.ir_text();
     assert!(ir.contains("unreachable"), "IR was:\n{ir}");
     assert_valid!(module);
+}
+
+#[test]
+fn test_store_on_a_terminated_block_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let slot = fb.slot_in_entry(i64t, "slot").unwrap();
+    terminate_and_spare(&ctx, &fb);
+
+    assert!(matches!(
+        fb.store_at(slot, i64t.const_zero()),
+        Err(IrError::Shape {
+            invariant: "instruction on an already-terminated block",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn test_load_on_a_terminated_block_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let slot = fb.slot_in_entry(i64t, "slot").unwrap();
+    terminate_and_spare(&ctx, &fb);
+
+    assert!(matches!(
+        fb.load_int_at(slot, "v"),
+        Err(IrError::Shape {
+            invariant: "instruction on an already-terminated block",
+            ..
+        })
+    ));
+}
+
+/// One door per shared helper of the arithmetic family — `int_binary`,
+/// `int_unary`, `int_cast`, `float_binary`, `float_unary`. Each of the five
+/// serves a dozen public doors, so a helper outside the emission doors is a
+/// dozen unguarded ops and no other test here would notice.
+#[test]
+fn test_the_arithmetic_family_on_a_terminated_block_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let i32t = ctx.types().int(IntBits::B32);
+    let fb = builder.ir();
+    let zero = i64t.const_zero();
+    let one_point_oh = fb.const_float(FloatBits::B64, 1.0);
+    terminate_and_spare(&ctx, &fb);
+
+    let refusals: [(&str, IrResult<()>); 5] = [
+        ("int_binary", fb.int_add(zero, zero, "s").map(drop)),
+        ("int_unary", fb.int_neg(zero, "n").map(drop)),
+        ("int_cast", fb.int_truncate(zero, i32t, "t").map(drop)),
+        (
+            "float_binary",
+            fb.float_add(one_point_oh, one_point_oh, "f").map(drop),
+        ),
+        ("float_unary", fb.float_neg(one_point_oh, "g").map(drop)),
+    ];
+    for (helper, got) in refusals {
+        assert!(
+            matches!(
+                got,
+                Err(IrError::Shape {
+                    invariant: "instruction on an already-terminated block",
+                    ..
+                })
+            ),
+            "{helper} must reach the guard, got {got:?}"
+        );
+    }
+}
+
+/// `insert_field` is the one door LLVM answers outside the vocabulary, so it
+/// states the guard itself rather than riding an emission door — which is
+/// exactly the shape that goes unguarded when nobody asks.
+#[test]
+fn test_insert_field_on_a_terminated_block_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let pair = ctx
+        .types()
+        .struct_of(&[i64t.into(), i64t.into()], Packing::Padded);
+    let undef = pair.undef();
+    terminate_and_spare(&ctx, &fb);
+
+    assert!(matches!(
+        fb.insert_field(undef, i64t.const_zero(), 0, "w"),
+        Err(IrError::Shape {
+            invariant: "instruction on an already-terminated block",
+            ..
+        })
+    ));
+}
+
+/// The op a lowerer reaches for right after lowering a sub-expression that
+/// diverged, which is the shape that makes the guard worth its two lines.
+#[test]
+fn test_call_on_a_terminated_block_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, builder, f) = i64_fn_fixture(&ctx);
+    let fb = builder.ir();
+    terminate_and_spare(&ctx, &fb);
+
+    assert!(matches!(
+        fb.call(f, &crate::builder::CallArgs::new(), "c"),
+        Err(IrError::Shape {
+            invariant: "instruction on an already-terminated block",
+            ..
+        })
+    ));
+}
+
+/// The guard asks where the carrier writes, not whether the block ends:
+/// `call_at_top_of` writes before the first instruction, so the terminator is
+/// behind it. Not a corner case — the entry block it targets is terminated for
+/// the whole life of a built function, so reading `is_terminated()` alone would
+/// refuse every hoist there is.
+#[test]
+fn test_a_hoisted_call_lands_though_the_target_block_is_terminated() {
+    let ctx = Context::new();
+    let (module, builder, f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let entry = fb.insert_block().expect("the fixture positions the entry");
+    let body = fb.append("body").unwrap();
+    fb.br(body).unwrap();
+    fb.position(body);
+    fb.ret(Some(i64t.const_zero().into())).unwrap();
+    assert!(
+        entry.terminator().is_some(),
+        "fixture precondition: the target block must be terminated"
+    );
+
+    fb.call_at_top_of(
+        entry,
+        f,
+        &crate::builder::CallArgs::new().and(i64t.const_zero()),
+        "hoisted",
+    )
+    .expect("a hoist writes before the first instruction, not after the terminator");
+
+    let ir = module.ir_text();
+    assert!(ir.contains("%hoisted = call"), "IR was:\n{ir}");
+    assert_valid!(module);
+}
+
+/// Being detached is not the exemption — the placement is. `with_position_after`
+/// lands at the parent's end when its instruction is the last one, and writing
+/// there past a terminator is the same invalid IR as on the undetached path.
+#[test]
+fn test_a_detached_write_at_the_end_of_a_terminated_block_is_refused() {
+    let ctx = Context::new();
+    let (_module, builder, _f) = i64_fn_fixture(&ctx);
+    let i64t = ctx.types().int(IntBits::B64);
+    let fb = builder.ir();
+    let slot = fb.slot_in_entry(i64t, "slot").unwrap();
+    let ret = fb.ret(Some(i64t.const_zero().into())).unwrap();
+
+    let refused = fb.with_position_after(ret, |inner| inner.store_at(slot, i64t.const_zero()));
+    assert!(
+        matches!(
+            refused,
+            Err(IrError::Shape {
+                invariant: "instruction on an already-terminated block",
+                ..
+            })
+        ),
+        "a detached write at the end of a terminated block must be refused, got {refused:?}"
+    );
 }

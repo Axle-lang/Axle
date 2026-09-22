@@ -6,10 +6,10 @@
 //! parameter, a call that provably returns a fresh owned value, a confined
 //! `new T()` — is recognised in **initialiser position**, against a
 //! `VariableDecl`'s local. A value that never becomes a local is therefore
-//! never released: `sum(make(), 3)` measured `allocs=50 frees=0` where
-//! `let b = make(); sum(b, 3)` measured 50/50, and the same held for an owned
-//! object (`take(mk(k))`). Not a missing clause in an analysis — a value
-//! outside the vocabulary the analysis is written in.
+//! never released: `sum(make(), 3)` freed nothing it allocated, where the
+//! hand-bound `let b = make(); sum(b, 3)` freed all of it, and the same held
+//! for an owned object (`take(mk(k))`). Not a missing clause in an analysis —
+//! a value outside the vocabulary the analysis is written in.
 //!
 //! So this pass does not decide anything about ownership. It gives the value a
 //! name and lets the machinery that already works on names decide, exactly as
@@ -223,7 +223,8 @@ fn is_already_named(e: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId, ParamId, TypeId,
+        AccessBytes, FunctionId, HirCallExpr, HirCallTarget, HirFieldExpr, HirNodeId, LocalId,
+        ParamId, TypeId,
     };
 
     use super::*;
@@ -307,6 +308,7 @@ mod tests {
                 idx_signedness: Default::default(),
                 check: Default::default(),
                 len_source: Default::default(),
+                bytes: AccessBytes::default(),
             }),
             HirType::I64,
         );

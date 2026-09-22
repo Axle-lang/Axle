@@ -17,6 +17,12 @@
 //! so the prologue registers only what a `throw` can name, and the prelude's
 //! system facades cost nothing.
 //!
+//! This enumerates what the program **holds**, not what it can throw. An
+//! exception the compiler raises on its own behalf is in neither until its
+//! lowering materialises the class — `Future.timeout(ms)` does, since no Axle
+//! signature declares the deadline it enforces. Unregistered, a throw carries
+//! no id and matches no `catch`, `catch e : Exception` included.
+//!
 //! The prologue belongs to the program entry point, identified by
 //! `HirFunction::is_program_entry`. Every other function stays untouched,
 //! so the cost is paid exactly once per program invocation.

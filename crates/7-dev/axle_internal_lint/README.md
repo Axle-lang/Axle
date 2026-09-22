@@ -12,8 +12,9 @@ the language never runs it.
 That works until something reformats them, and this repository has paid for it
 twice. The raw-builder gate reported OK over sixty-eight calls because it
 matched a dotted chain on one line and rustfmt splits a long chain across three
-— that rule is now this crate's `raw-builder-in-codegen`. And
-`check_hir_read_is_confined.sh` saw four accesses where fourteen were live.
+— that rule is now this crate's `raw-builder-in-codegen`. And the grep that
+confined HIR reads to `read/` saw four accesses where fourteen were live — that
+rule is now `hir-read-outside-reading-surface`.
 
 The other half is the direction that gets a gate switched off rather than
 merely trusted. A text scanner cannot tell a call from a comment or a string

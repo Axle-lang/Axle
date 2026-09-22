@@ -15,12 +15,9 @@ use axle_ast::declaration::{Annotation, AnnotationArg};
 use axle_ast::ExpressionKind;
 use axle_hir::UpsertRole;
 
-use super::super::ctx::LowerCtx;
 use crate::error::SemanticError;
-
-/// The annotation's name — the surface spelling of the whole mechanism, in one
-/// place so nothing else spells it.
-const UPSERT: &str = "upsert";
+use crate::hir_builder::annotation::UPSERT;
+use crate::hir_builder::ctx::LowerCtx;
 
 /// Resolve `@upsert("…")` to a role. Absent → `None`, which is what leaves a
 /// container untouched.

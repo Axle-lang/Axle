@@ -185,20 +185,45 @@ and `async_lowering::rewrite::rewrite_unwind_cleanups` +
 `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
 and `owned_local_freed_on_async_internal_unwind.axle`.
 
-**Known limitation — heap-owned frame local leaks on mid-suspend cancel.**
-The frame teardown descriptor (`async_owned_string_fields`, stamped by
-`async_lowering::frame`) enumerates only the frame's **FFI-string** fields.
-A heap-owned class or array local hoisted onto the frame and live across an
-`await` still leaks when the future is cancelled (`axle_future_cancel`, e.g.
-after a `.timeout(ms)` deadline): the frame is a headerless `Struct` with no
-synthesised destructor, and the state-machine arms' drop statements — the
-mechanism the paragraph above fixed for completion and throw — never run at
-all on a mid-suspend cancel (the machine never reaches them). Closing it
-needs either a teardown list generalised to every heap-owned frame field
-(codegen + runtime, `coro_create.rs` / `teardown_coro_frame`) or an
-`async_check` gate rejecting such a local live across a suspension (which
-needs a liveness-across-await analysis); tracked in
-[`../../roadmap/README.md`](../../roadmap/README.md).
+**A frame's owned fields are released on every teardown path, cancel
+included.** `HirFunction::async_frame_drops` names each field the coroutine is
+the last owner of and the release it needs; codegen turns it into the
+`{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
+`teardown_coro_frame` walks it on completion, on an exception, and on
+`axle_future_cancel` (a `.timeout(ms)` deadline, say). A frame torn down
+mid-suspend never reaches the drop statements in its state-machine arms — the
+machine simply stops — so that walk is the only thing that can free what it
+still holds.
+
+Two facts make a field an entry, and they are disjoint. A release in the body
+is `drop_insertion`'s verdict that this scope is the last owner; those are
+found by `async_lowering::release_nulling`, which **nulls the slot at each
+release** — in the body and in the `call_site_unwind_cleanups` snapshot alike.
+An `owns_ffi_string` local has no release in the body at all, the frame being
+its sole releaser, so the layout records it directly.
+
+The null is what lets one descriptor serve every path: a completed coroutine
+reaches the teardown with its released slots null, a cancelled one with its
+payloads in place, and every release primitive is null-safe. The unwind
+cleanups need it as much as the body: without it a throw past a live owned
+local frees it and leaves the pointer for the teardown to free again.
+
+A release is evidence for the paths that run it. A field the body also reads
+as a whole value — `return p` on one path, `drop` on the other — leaves the
+frame on a path with no release and no null, and an entry would have the
+teardown release what the caller now holds. `release_nulling::handed_on_fields`
+names every field read that way outside its releases (a projection `p.a` does
+not count), and those stay off the descriptor: a leak on cancel, never a
+double free.
+
+The kind is read off the release statement, so what still leaks on cancel is
+a release with no runtime counterpart: a `T[]` field, whose buffer carries a
+`[capacity|length]` header none of the three primitives accounts for. Guards:
+`tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`,
+`owned_local_freed_on_async_internal_unwind.axle`,
+`concurrency/async_cancel_releases_owned_frame_field.axle`,
+`concurrency/async_frame_field_returned_on_one_path_is_released_once.axle`,
+`axle_cli`'s `coro_frame_drop_hir`, and the `teardown_coro_frame` unit tests.
 
 ---
 
@@ -224,12 +249,15 @@ A `throw` inside an `async fn` body lands in the thread's exception slot.
 The scheduler captures it into the `Done { exception }` entry as an *owned*
 value: a user heap exception keeps its independently-owned pointer, while a
 native throw — whose pointer aliases the single per-thread placeholder — is
-snapshotted (an owned copy of its message + class id) at capture time, so a
-later throw in the same scheduler pass cannot overwrite the message a still-
-pending capture would deliver. When the awaiter consumes the handle,
-`axle_coro_await` re-stashes the exception (rebuilding the placeholder from
-the snapshot for a native throw) so the post-call poll fires normally on the
-awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
+captured (a `NativeCapture`: an owned copy of its message *and* of the class
+name the throw was resolved to, `None` when the registry could not place it)
+at capture time, so a later throw in the same scheduler pass cannot overwrite
+either cell a still-pending capture would deliver. A capture that copied only
+the message would re-read the name from the stash and report the later
+throw's class against the earlier one's text. When the awaiter consumes the
+handle, `axle_coro_await` re-stashes the exception (rebuilding the placeholder
+and the name stash from the capture for a native throw) so the post-call poll
+fires normally on the awaiting thread. The `Await` / `AwaitTimeout` node ids carry the same
 owned-local cleanup stamp a throwing call gets (drop_insertion's
 `CallIdCollector` includes them), so the unwind edge after the consume
 frees the locals live across the await instead of leaking them (codegen
@@ -270,6 +298,15 @@ representable end parks effectively forever instead of resolving at once.
 `f.timeout(ms)` lowers to `axle_future_wait_for(f, ms)` + branch: if it
 returns `false` (deadline hit), emit `axle_future_cancel(f)` then
 `axle_raise_timeout`.
+
+Its sema lowering also **materialises `TimeoutException`** — the one exception
+the compiler raises on its own behalf, declared by no Axle signature. `main`'s
+prologue registers the classes the program *holds*, and a class it does not
+hold is a name `axle_native_throw` resolves to no id; a throw with no id
+matches no `catch`, `catch e : Exception` included, and aborts as unhandled.
+A source that names the class anywhere pulls it in by itself, which is why the
+guard (`compile_pass/concurrency/timeout_exception_is_catchable_as_exception.axle`)
+deliberately never spells it.
 
 ---
 

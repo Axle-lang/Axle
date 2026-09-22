@@ -11,13 +11,15 @@
 //! * **a path out** — the caller owns the buffer and states its capacity; the
 //!   return is the byte length written, or `-1`, and **no NUL is appended**.
 //!   A path that does not fit is `-1`, not a short write.
+//! * **a path in, a stream out** — `axle_rt_file_open` answers the `FILE*`
+//!   the C library's own `fread` / `fwrite` / `fclose` take, or null.
 
-use std::os::raw::c_char;
-use std::ptr::copy_nonoverlapping;
+use std::os::raw::{c_char, c_void};
+use std::ptr::{self, copy_nonoverlapping};
 
 use super::path::CPath;
 use super::sys::{self, is_separator};
-use super::{Kind, PathRefusal, MAX_REMOVE_DEPTH};
+use super::{Kind, OpenMode, PathRefusal, MAX_REMOVE_DEPTH};
 
 /// What exists at `path`: 0 = nothing (or query failure), 1 = regular file,
 /// 2 = directory. Symlinks are **followed**, so a link to a file answers 1;
@@ -144,6 +146,35 @@ pub extern "C" fn axle_rt_exe_path(buf: *mut c_char, cap: i64) -> i64 {
         return why.code();
     }
     path_into_buffer(buf, cap, &path)
+}
+
+/// Open `path` for reading or writing and answer its `FILE*`, or null when
+/// the platform refused — the failure report `fopen` makes, which is what the
+/// standard library's stream classes already read. A **directory** is refused
+/// in the read mode as well, and the refusal is the seam's own rather than an
+/// answer inherited from the C library: a `fopen` that succeeds on one leaves
+/// the `EISDIR` for the first `read`, so a caller reading a non-null stream as
+/// "a file is there and can be read" is answered wrongly by a path that names
+/// no file.
+///
+/// `mode` is an [`OpenMode`] code, each opened in **binary** form; a code
+/// naming no mode refuses the open rather than picking one.
+///
+/// A seam rather than libc's `fopen`, for the reason [`axle_rt_chdir`] has
+/// one: the narrow entry point renders its argument through the process ANSI
+/// code page on Windows, so a file whose name carries anything outside it
+/// cannot be opened — while `Path::exists` on that same name answered `true`,
+/// having already come through here.
+#[no_mangle]
+pub extern "C" fn axle_rt_file_open(path: *const c_char, mode: i32) -> *mut c_void {
+    // SAFETY: as in `axle_rt_path_kind`.
+    let Some(path) = (unsafe { CPath::from_c(path) }) else {
+        return ptr::null_mut();
+    };
+    let Some(mode) = OpenMode::from_code(mode) else {
+        return ptr::null_mut();
+    };
+    sys::open_file(&path, mode)
 }
 
 /// Create `path` and every missing ancestor.
@@ -645,6 +676,56 @@ mod tests {
         assert_eq!(PathRefusal::NotUtf8.code(), -2);
         assert_eq!(PathRefusal::TooLong.code(), -3);
         assert_eq!(PathRefusal::DoesNotFit.code(), -4);
+    }
+
+    /// The open-mode codes are the wire, not an ordering of an enum: the
+    /// `.axle` side spells the same three numbers (`std/ffi/runtime`), so a
+    /// renumbering here has to break a test rather than a program's reading
+    /// of the mode it asked for.
+    #[test]
+    fn test_open_mode_codes_are_the_abi() {
+        assert_eq!(OpenMode::from_code(0), Some(OpenMode::Read));
+        assert_eq!(OpenMode::from_code(1), Some(OpenMode::Write));
+        assert_eq!(OpenMode::from_code(2), Some(OpenMode::Append));
+        assert_eq!(OpenMode::from_code(3), None);
+        assert_eq!(OpenMode::from_code(-1), None);
+    }
+
+    /// A mode nothing names opens nothing, rather than reading as the first
+    /// variant — a stream opened for writing where the caller asked for a
+    /// mode that does not exist would truncate the file.
+    #[test]
+    fn test_file_open_with_an_unknown_mode_refuses() {
+        let path = b"whatever\0";
+        let opened = axle_rt_file_open(path.as_ptr() as *const c_char, 7);
+        assert!(opened.is_null());
+    }
+
+    /// A non-ASCII name opens, and the bytes written to it come back — the
+    /// narrow entry point could not address this file at all on Windows.
+    #[test]
+    fn test_file_open_round_trips_a_non_ascii_name() {
+        let s = Scratch::new("wide-name");
+        let file = s.root.join("été-✓.bin");
+        let mut c_path = file.to_string_lossy().into_owned().into_bytes();
+        c_path.push(0);
+        let write = axle_rt_file_open(c_path.as_ptr() as *const c_char, 1);
+        assert!(!write.is_null(), "a non-ASCII name opens for writing");
+        // SAFETY: `write` is a live `FILE*` from this crate's own CRT, and
+        // the buffer outlives the call.
+        unsafe {
+            let payload = b"axle";
+            libc::fwrite(payload.as_ptr().cast(), 1, payload.len(), write.cast());
+            libc::fclose(write.cast());
+        }
+        assert_eq!(
+            fs::read(&file).expect("the file the wide name created"),
+            b"axle"
+        );
+        let read = axle_rt_file_open(c_path.as_ptr() as *const c_char, 0);
+        assert!(!read.is_null(), "and opens again for reading");
+        // SAFETY: as above.
+        unsafe { libc::fclose(read.cast()) };
     }
 
     #[cfg(unix)]

@@ -66,6 +66,81 @@ An access tag is `!{ leaf, leaf, i64 0 }`; a SIMD `Vec` takes its lane's
 leaf; an inline aggregate (static array, struct value) resolves to
 `Unknown` and opts out entirely.
 
+**The tree is flat, so two leaves are always disjoint — and the tag is only
+true where the program cannot reach the same bytes under a second type.**
+`axle_i8` is *not* C's `char`: it hangs beside `axle_i32` rather than above
+it, so a byte access does not alias a word access. That is exactly the
+promise a raw pointer breaks, `ptr<T>` being the language's reinterpretation
+tool ([memory/philosophy](../../memory/philosophy.md)): a `u32` written
+through a `ptr<u32>` into an `i8[]` and read back byte by byte tagged the
+store `axle_i32` and the read `axle_i8`, and GVN forwarded the buffer's
+earlier contents over a write LLVM had been told could not be there.
+
+`AliasTag` (in `tbaa/tree.rs`) answers which accesses may carry a tag, and it
+answers in refusals only: `None` for an access reached through a raw pointer —
+`*p`, `p[i]`, `(*p).f` and an element of any of them, on the write side, on
+the read side and for the read half of a read-modify-write; `FromType` for
+every named slot. The verdict is **the chain's, not the access's**: `(*p).f`
+addresses the bytes `p` names whatever the field was declared as, which is the
+spelling the FFI surface is written in (`extern "C" fn f(v : ptr<Vec3>)`
+reaches its argument as `(*v).x`).
+
+The classification is sema's: `hir_analyses::access_bytes` stamps an
+`AccessBytes` on every field and index access, read and write, walking the
+addressing chain once post-order, and codegen reads the stamp —
+`AliasTag::of(bytes)` on a read, `AliasTag::of_place` (through
+`HirLValue::access_bytes`) on a write. Both halves of one place read the rule
+from one pass, so they cannot answer it differently; a node the pass never
+reached keeps the `Reinterpreted` default, which states nothing.
+`ProgramCodegen::{load_with, store_with}` transcribe the
+verdict, and a reinterpreting load carries **no metadata at all** — not
+`!tbaa`, not `!range`, not `!noundef`, not `!align`. The type says how wide
+the value is and stops there: every one of those is a claim about storage the
+program reached through a raw pointer, which is the one address it may point
+at anything, and a `bool` read out of a `malloc` buffer is a byte rather than
+a `[0, 2)` the optimiser may fold against. They are stated together or not at
+all. The plain `*p` load never carried a tag, so the flat scheme's
+one-sidedness was the whole defect.
+
+The **stamps a site attaches after the load** — the path-aware refinement
+below, `!nonnull`, `!dereferenceable` — rest on the same premise, that the
+address holds what its declared type says, so they answer the same verdict:
+`after_store.rs` and `mem/field.rs` ask `AliasTag::states_the_bytes` before
+attaching any of them, which is what keeps an access from losing one claim and
+keeping another.
+
+The sites are many and the rule is one, so the contradiction is refused at the
+door rather than asked of each of them. `MdBuilder::stamp_bytes_type` — the
+kernel door a node stating what the bytes hold goes through — rejects any load
+or store that states byte alignment while moving a scalar wider than a byte
+(`Instruction::reinterprets_bytes`), which is the shape the unaligned emitters
+produce and nothing else does. A back end that narrows the alignment and then
+states a type has contradicted itself, and the contradiction is a store the
+optimiser may delete. Which LLVM kind carries the claim stays the back end's to
+name; what the claim *is* is what the kernel door knows (R-09).
+
+**The same verdict decides the alignment**, because it is the same kind of
+promise about the same address. A named slot's access claims the pointee
+type's natural alignment, capped at what allocated storage guarantees; an
+access through a raw pointer claims `align 1`, since the address is a byte
+offset the program computed and nothing bounds its low bits. `AliasTag::None`
+therefore routes to the kernel's `load_unaligned` / `store_unaligned` rather
+than to `load_at` / `store_at` — the two doors that exist for exactly this,
+and which `builtins::strings` already used for a word read at a free byte
+offset. On x86-64 the instruction is the same; what changes is that the
+optimiser may no longer assume the low bits are clear, and a strict-align
+target legalises the access instead of faulting on it.
+
+`raw_pointer_access_ir` holds both halves off the two punning samples, with
+the `i8[]` element reads beside them keeping their tag — so a fix applied by
+disabling the metadata everywhere reddens the contrast rather than passing.
+`ptr_field_store_read_back_as_bytes.axle` is alone in its file on purpose:
+beside another raw write into the same buffer the optimiser has an aliasing
+store in the way and forwards nothing, so the defect hides and the guard stops
+being one. The kernel's own refusal is held by
+`tests::md_builder::test_stamp_refuses_an_alias_tag_on_an_access_that_states_byte_alignment`,
+paired with the admission that keeps it from being "no tags at all".
+
 **Path-aware struct fields** (clang's struct-path TBAA) — refines a
 genuine `obj.field` access whose parent type and byte offset are exactly
 known. Per user type a struct node
@@ -138,7 +213,8 @@ in one stdlib module and the classes it answers with in another, so a real
 exchange is what proves a class built in one compiled module reads correctly
 in the next.
 
-Gain: 5-10% on array-heavy code, up to 30% on SIMD-able code.
+The gain concentrates on array-heavy code, and is largest where the accesses
+are SIMD-able.
 
 ## `!range` (known bounds)
 
@@ -205,7 +281,12 @@ reachable today: it is a ConstantRange attribute
 
 `optimization/metadata/invariant_md.rs` — on loads of immutable objects:
 - RTTI class_id (never mutated post-allocation)
-- Dynamic-array length header (never resized after allocation)
+- Dynamic-array length header — but only in a program where no allocation
+  supersedes another (`HirProgram::has_buffer_realloc`). A `realloc` grow
+  (`mem/malloc_array.rs`) extends the block in place and rewrites the same header
+  word, so `mem/index/length.rs` gates the attach on
+  `read::program::array_header_is_write_once`. See
+  [`../lowering/memory/addressing.md`](../lowering/memory/addressing.md).
 - Vtable entries (future, gated on virtual dispatch wired)
 - Immutable user fields (future, gated on a field non-reassignment +
   no-aliased-write analysis stamping the load site — a field slot is
@@ -289,3 +370,4 @@ read the encoding instead — no float instruction, nothing for a flag to relax
 - [`overview.md`](overview.md)
 - [`attrs-param.md`](attrs-param.md) — `nonnull` attribute (complement to !nonnull metadata)
 - [`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md) — bounds inference (the interval `!range` would consume once it is published as a persistent load-site field)
+- [`../../sema/analyses/lowering-stamps/signedness.md`](../../sema/analyses/lowering-stamps/signedness.md) — `HirIndexExpr.idx_signedness`, the stamp the `!range` / `!nonnull` story reads

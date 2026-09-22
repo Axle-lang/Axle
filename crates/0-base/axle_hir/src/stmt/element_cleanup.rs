@@ -195,7 +195,48 @@ impl ArrayElementCleanup {
         if matches!(elem, HirType::String) && matches!(owns.strings, SlotOwnership::Owned) {
             return Self::FreeString;
         }
-        Self::None
+        // Exhaustive (CONV-003): a new owning type answered `None` here would
+        // skip `zero_data_for`'s zero-init and tear down uninitialised bytes.
+        // Its twin `slot_ownership::classify` breaks on a new `HirType` too.
+        match elem {
+            // Returned above whatever the evidence says.
+            HirType::HeapShared(_) | HirType::HeapWeak(_) => Self::None,
+            // Owns storage, but an arm above declined — no destructor on the
+            // class, or the caller withheld the evidence. Declining leaks;
+            // naming a release without the proof double-frees.
+            HirType::String
+            | HirType::HeapOwned(_)
+            | HirType::Nullable(_)
+            | HirType::Borrow(_)
+            | HirType::User(_) => Self::None,
+            // Storage somebody else releases: the arena by resetting, and
+            // whoever made what the raw pointer names.
+            HirType::ArenaRef(..) | HirType::Ptr(_) => Self::None,
+            // Stored inline, so the buffer's own free releases them. A `T[][]`
+            // is not one of these — it is a `HeapOwned` of a buffer, above.
+            HirType::Array { .. } | HirType::Vec { .. } | HirType::Tuple(_) => Self::None,
+            // A handle whose storage the runtime owns — the coroutine frame
+            // behind a `Task`/`Future`, a function's code, a range's bounds.
+            HirType::Task(_) | HirType::Future(_) | HirType::Function(_) | HirType::Range(_) => {
+                Self::None
+            }
+            // Scalars, and the two types no slot holds a live value of.
+            HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::TypeParam(_)
+            | HirType::Error => Self::None,
+        }
     }
 }
 
@@ -376,5 +417,40 @@ mod tests {
             ),
             ArrayElementCleanup::None
         );
+    }
+
+    /// Every type the terminal arm answers for, under the *widest* evidence and
+    /// a registry granting every class a destructor — so a `None` is that arm's
+    /// verdict and not a withheld precondition. An arm flipped to a release
+    /// would tear down bytes `zero_data_for` never had zeroed, and none of the
+    /// tests above would say so — each names the one type it already cared
+    /// about.
+    #[test]
+    fn test_classify_releases_no_slot_for_the_types_the_terminal_arm_answers() {
+        let widest = ElementOwnership::owns_objects();
+        let cases = [
+            HirType::Ptr(None),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: crate::ty::ArraySize::Static(4),
+            },
+            HirType::Vec {
+                elem: Box::new(HirType::F32),
+                lanes: 4,
+            },
+            HirType::Task(Box::new(HirType::I32)),
+            HirType::Future(Box::new(HirType::I32)),
+            HirType::Range(Box::new(HirType::I64)),
+            HirType::TypeParam(0),
+            HirType::Error,
+            HirType::Unit,
+        ];
+        for elem in &cases {
+            assert_eq!(
+                ArrayElementCleanup::classify(elem, |_| true, widest),
+                ArrayElementCleanup::None,
+                "{elem:?} must release no slot"
+            );
+        }
     }
 }

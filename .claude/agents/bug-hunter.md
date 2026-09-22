@@ -78,7 +78,7 @@ coûteuse d'un compilateur, et CONV-001…004 n'existent que pour la rendre
 impossible — gardées par les règles `axle_internal_lint` `hir-walker-in-codegen`,
 `hir-visit-in-codegen`, `hir-fact-call-in-codegen`,
 `kind-match-outside-dispatcher`, et par les watchdogs
-`check_hir_read_is_confined.sh` + la règle `emit-state-mirror`.
+`axle_internal_lint` `hir-read-outside-reading-surface` + la règle `emit-state-mirror`.
 
 ### Les deux kernels L0 — le mécanisme, séparé de la sémantique
 
@@ -299,7 +299,8 @@ Le pipeline DOIT émettre / le runtime DOIT honorer (cf. pipeline.md) :
 □ NEXT_HANDLE : overflow-checked
 □ axle_shared_alloc : checked_add(HEADER_SIZE, user_size)
 □ axle_shared_free(ptr) : récupère la taille depuis le header (pas de taille au site)
-□ OOM (arena/shared/AxleString::from_rust) : IllegalStateException + null, pas de panic
+□ OOM AxleString::from_rust : IllegalStateException + null, pas de panic
+□ OOM d'objet (malloc / arène / shared) : abort avec message, jamais un store sur null
 □ Unhandled throw : axle_arena_free_all avant exit(1)
 □ axle_arena_allocate(0) : retourne null, ne consomme pas de header
 □ Chaque unsafe runtime : // SAFETY: concret (alignement, header, single-writer…)

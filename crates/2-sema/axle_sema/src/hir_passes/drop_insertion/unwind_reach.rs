@@ -1,0 +1,424 @@
+//! How far up an exception raised here is released — which `try` receives it.
+//!
+//! # Pipeline role
+//!
+//! `drop_insertion` bounds what a raising site releases at the innermost
+//! enclosing `try` body's first scope, because the exception is handled in this
+//! frame and the `catch` still reads everything declared before the `try`.
+//! That bound is right only where a clause accepts the class being raised.
+//! Where none does, the exception leaves through the dispatch chain and the
+//! bindings below the floor are released nowhere.
+//!
+//! Entry: the `try` frames enclosing the site, innermost last, what the site
+//! can raise, and the type table. Exit: the first scope its releases start at.
+//!
+//! # The relation is read upwards, from the raised class
+//!
+//! A clause written `catch e : Base` receives every exception whose `base`
+//! chain reaches `Base`. [`HirProgram::catch_closure`] answers that relation
+//! downwards, as a descendant list per clause class, and codegen's dispatch
+//! chain is emitted from it — but that index is stamped in the analyses table,
+//! which runs *after* the checks half this pass belongs to. Reading it here
+//! would consult an empty map and conclude that a clause accepts nothing but
+//! its own class, which releases a binding the handler goes on to read.
+//!
+//! So the question is asked in the direction whose evidence is final: walk the
+//! **raised** class's `base` chain and look for a clause class on it. Same
+//! relation, one chain walk per (raised class, frame) pair instead of an
+//! inverse index, and no second definition of who catches what — the chain is
+//! [`axle_hir::program::base_chain_walk`], the same walk the closure is
+//! built from.
+//!
+//! # Which way it errs
+//!
+//! Towards the **innermost** floor, which is towards leaking. A floor too low
+//! releases a binding the handler that runs still reads — a use-after-free —
+//! so every ignorance here reads as "this `try` catches it":
+//!
+//! * a site whose raisable classes nothing names ([`Raised::Unknown`]) — an
+//!   unresolved callee, a constructor, an `await`;
+//! * a callee that declares no `throws` at all, which is an empty list rather
+//!   than a proof that it raises nothing;
+//! * a clause whose type peels to no class;
+//! * a base chain cut short by a cycle or by the depth budget, which proves
+//!   nothing about the levels it never reached;
+//! * **a `try` carrying a `finally`**, whatever its clauses accept. The
+//!   `finally` runs on the way out and may read the bindings below the floor,
+//!   so a `try` that catches nothing still receives them.
+
+use axle_hir::program::base_chain_walk;
+use axle_hir::{HirCatchClause, HirType, HirTypeDef, TypeId};
+
+/// What a raising site can raise, as far as this pass can tell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Raised {
+    /// Nothing names the classes. Every enclosing `try` is assumed to receive
+    /// it — see the module doc.
+    Unknown,
+    /// The classes the site names: the one a `throw` statement was stamped
+    /// with, or the set a callee declares. Never empty; an empty declaration
+    /// is [`Raised::Unknown`], because "declares nothing" and "raises nothing"
+    /// are not the same claim.
+    These(Vec<TypeId>),
+}
+
+impl Raised {
+    /// The classes a callee's declared `throws` names, or [`Raised::Unknown`]
+    /// when it names none that peel to a class.
+    pub(super) fn from_declared(throws: &[HirType]) -> Raised {
+        let classes: Vec<TypeId> = throws.iter().filter_map(HirType::peel_class_id).collect();
+        if classes.len() == throws.len() && !classes.is_empty() {
+            Raised::These(classes)
+        } else {
+            // A type that peels to no class is a declaration this pass cannot
+            // read, and reading *part* of a `throws` list would answer about a
+            // site that raises more than the part.
+            Raised::Unknown
+        }
+    }
+
+    /// The single class a `throw` statement was stamped with.
+    pub(super) fn from_thrown_class(class: Option<TypeId>) -> Raised {
+        match class {
+            Some(c) => Raised::These(vec![c]),
+            None => Raised::Unknown,
+        }
+    }
+}
+
+/// What one enclosing `try` body receives, and where its scopes start.
+#[derive(Debug, Clone)]
+pub(super) struct TryFrame {
+    /// `scopes.len()` at the `try` body's entry — the floor a site inside it
+    /// releases from when this frame is the one that receives the exception.
+    pub(super) depth: usize,
+    /// The classes this `try` receives.
+    caught: Caught,
+}
+
+/// The classes one `try` receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Caught {
+    /// Every class: a `finally` that runs on the way out, or a clause this
+    /// pass could not read.
+    Anything,
+    /// The classes the clauses name. A raised class is received when one of
+    /// them sits on its `base` chain.
+    These(Vec<TypeId>),
+}
+
+impl TryFrame {
+    /// The frame a `try` opens.
+    pub(super) fn open(depth: usize, catches: &[HirCatchClause], has_finally: bool) -> TryFrame {
+        let anything = TryFrame {
+            depth,
+            caught: Caught::Anything,
+        };
+        if has_finally {
+            return anything;
+        }
+        let mut accepted = Vec::new();
+        for clause in catches {
+            for ty in &clause.exception_types {
+                let Some(base) = ty.peel_class_id() else {
+                    return anything;
+                };
+                accepted.push(base);
+            }
+        }
+        TryFrame {
+            depth,
+            caught: Caught::These(accepted),
+        }
+    }
+
+    /// `true` when this `try` receives anything `raised` can be.
+    fn receives(&self, raised: &Raised, types: &[(TypeId, HirTypeDef)]) -> bool {
+        match (&self.caught, raised) {
+            (Caught::Anything, _) | (_, Raised::Unknown) => true,
+            (Caught::These(clauses), Raised::These(classes)) => classes
+                .iter()
+                .any(|class| inherits_from_any(types, *class, clauses)),
+        }
+    }
+}
+
+/// `true` when `class` is one of `clauses` or inherits from one of them.
+///
+/// A chain the walk could not finish answers `true`: the levels it never
+/// reached may hold the clause class, and the unproven direction here is the
+/// leaking one.
+fn inherits_from_any(types: &[(TypeId, HirTypeDef)], class: TypeId, clauses: &[TypeId]) -> bool {
+    let chain = base_chain_walk(types, class);
+    chain.seen().iter().any(|level| clauses.contains(level)) || chain.complete().is_none()
+}
+
+/// The first scope a site raising `raised` releases from, given the `try`
+/// frames enclosing it (innermost **last**).
+///
+/// The innermost frame that receives it wins: on the path where that `try`
+/// handles the exception, everything below its floor is still read by the
+/// handler. A site no frame receives leaves the function, and `0` releases the
+/// whole frame — which is what a site with no enclosing `try` has always done.
+pub(super) fn floor_for(
+    frames: &[TryFrame],
+    raised: &Raised,
+    types: &[(TypeId, HirTypeDef)],
+) -> usize {
+    frames
+        .iter()
+        .rev()
+        .find(|frame| frame.receives(raised, types))
+        .map_or(0, |frame| frame.depth)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::slice;
+
+    use super::*;
+
+    fn class(id: u32) -> TypeId {
+        TypeId::new(id)
+    }
+
+    /// A `try` receiving exactly the classes `ids` name, with no `finally`.
+    fn frame(depth: usize, ids: &[u32]) -> TryFrame {
+        TryFrame {
+            depth,
+            caught: Caught::These(ids.iter().copied().map(class).collect()),
+        }
+    }
+
+    fn frame_with_finally(depth: usize) -> TryFrame {
+        TryFrame {
+            depth,
+            caught: Caught::Anything,
+        }
+    }
+
+    fn raising(ids: &[u32]) -> Raised {
+        Raised::These(ids.iter().copied().map(class).collect())
+    }
+
+    /// A type table where every id is a root exception class — no inheritance,
+    /// so a clause receives exactly what it names.
+    fn flat(count: u32) -> Vec<(TypeId, HirTypeDef)> {
+        (0..count).map(|id| (class(id), exception(None))).collect()
+    }
+
+    /// A type table whose id `n` has id `n - 1` as its base: one chain, so
+    /// every class inherits from every lower id.
+    fn ladder(count: u32) -> Vec<(TypeId, HirTypeDef)> {
+        (0..count)
+            .map(|id| (class(id), exception(id.checked_sub(1).map(class))))
+            .collect()
+    }
+
+    /// An exception class whose only field this module reads is its `base`.
+    fn exception(base: Option<TypeId>) -> HirTypeDef {
+        let mut def = HirTypeDef::reserved(
+            axle_hir::DeclaredKind::Exception,
+            "E",
+            axle_diagnostics::Span::dummy(),
+        );
+        if let HirTypeDef::Exception { base: slot, .. } = &mut def {
+            *slot = base;
+        }
+        def
+    }
+
+    /// No enclosing `try`: the site releases the whole frame, which is what it
+    /// did before any of this existed.
+    #[test]
+    fn test_floor_for_no_enclosing_try_releases_the_whole_frame() {
+        assert_eq!(floor_for(&[], &raising(&[1]), &flat(4)), 0);
+        assert_eq!(floor_for(&[], &Raised::Unknown, &flat(4)), 0);
+    }
+
+    /// The shape the bound exists for: the clause accepts the class, so the
+    /// handler still reads everything below the floor.
+    #[test]
+    fn test_floor_for_a_try_that_accepts_the_class_keeps_its_floor() {
+        assert_eq!(floor_for(&[frame(2, &[7])], &raising(&[7]), &flat(12)), 2);
+    }
+
+    /// The shape it got wrong: no clause accepts it, so the exception leaves
+    /// the frame and nothing below the floor is read again.
+    #[test]
+    fn test_floor_for_a_try_that_accepts_nothing_raised_releases_everything() {
+        assert_eq!(floor_for(&[frame(2, &[7])], &raising(&[9]), &flat(12)), 0);
+    }
+
+    /// A site that can raise several classes keeps the floor as soon as **one**
+    /// of them is accepted: on that path the handler runs and reads below it.
+    #[test]
+    fn test_floor_for_one_accepted_class_among_several_keeps_the_floor() {
+        let frames = [frame(2, &[7])];
+        assert_eq!(floor_for(&frames, &raising(&[9, 7, 11]), &flat(12)), 2);
+    }
+
+    /// Nested `try`s: the innermost that accepts it wins, and the ones under
+    /// it are skipped.
+    #[test]
+    fn test_floor_for_nested_tries_takes_the_innermost_that_accepts() {
+        let frames = [frame(1, &[7]), frame(3, &[9]), frame(5, &[11])];
+        let types = flat(14);
+        // Only the outermost accepts `7`.
+        assert_eq!(floor_for(&frames, &raising(&[7]), &types), 1);
+        // The middle one does.
+        assert_eq!(floor_for(&frames, &raising(&[9]), &types), 3);
+        // The innermost does.
+        assert_eq!(floor_for(&frames, &raising(&[11]), &types), 5);
+        // None does.
+        assert_eq!(floor_for(&frames, &raising(&[13]), &types), 0);
+    }
+
+    /// An unreadable site keeps the innermost floor — the leaking direction,
+    /// never the releasing one.
+    #[test]
+    fn test_floor_for_an_unknown_raise_keeps_the_innermost_floor() {
+        let frames = [frame(1, &[7]), frame(4, &[9])];
+        assert_eq!(floor_for(&frames, &Raised::Unknown, &flat(12)), 4);
+    }
+
+    /// A `finally` runs on the way out and may read the bindings below the
+    /// floor, so its `try` receives every class whatever its clauses say.
+    #[test]
+    fn test_floor_for_a_finally_receives_a_class_no_clause_accepts() {
+        let frames = [frame_with_finally(3)];
+        assert_eq!(floor_for(&frames, &raising(&[99]), &flat(120)), 3);
+    }
+
+    /// …and it shadows an outer `try` that would have accepted the class,
+    /// because the `finally` runs first.
+    #[test]
+    fn test_floor_for_a_finally_shadows_an_outer_accepting_try() {
+        let frames = [frame(1, &[7]), frame_with_finally(4)];
+        assert_eq!(floor_for(&frames, &raising(&[7]), &flat(12)), 4);
+    }
+
+    /// The shape a `catch _` produces: a clause naming the root of the
+    /// hierarchy receives a class several levels below it.
+    ///
+    /// This is the whole reason the relation is read upwards. A descendant
+    /// index consulted before it is stamped is empty, and an empty answer
+    /// reads exactly like "this clause accepts only the class it names" —
+    /// which releases, under the handler, what the handler goes on to read.
+    #[test]
+    fn test_floor_for_a_clause_on_the_base_receives_a_class_below_it() {
+        let types = ladder(5);
+        let frames = [frame(2, &[0])];
+        assert_eq!(
+            floor_for(&frames, &raising(&[4]), &types),
+            2,
+            "a descendant"
+        );
+        assert_eq!(floor_for(&frames, &raising(&[0]), &types), 2, "the base");
+    }
+
+    /// The relation runs one way only: a clause on a *derived* class does not
+    /// receive its base.
+    #[test]
+    fn test_floor_for_a_clause_below_the_raised_class_receives_nothing() {
+        let frames = [frame(2, &[4])];
+        assert_eq!(floor_for(&frames, &raising(&[0]), &ladder(5)), 0);
+    }
+
+    /// A class whose id is not in the table has an unwalkable chain of one
+    /// node, which is complete: it receives only a clause naming it.
+    #[test]
+    fn test_floor_for_a_class_absent_from_the_table_matches_only_itself() {
+        assert_eq!(floor_for(&[frame(2, &[9])], &raising(&[9]), &flat(4)), 2);
+        assert_eq!(floor_for(&[frame(2, &[1])], &raising(&[9]), &flat(4)), 0);
+    }
+
+    /// A cyclic hierarchy is diagnosed elsewhere and the `base` link is not
+    /// cut, so the walk ends on the cycle rather than at a root. What it never
+    /// reached may hold the clause class, so the floor stays.
+    #[test]
+    fn test_floor_for_a_cyclic_base_chain_keeps_the_floor() {
+        let types = vec![
+            (class(0), exception(Some(class(1)))),
+            (class(1), exception(Some(class(0)))),
+        ];
+        assert_eq!(floor_for(&[frame(3, &[7])], &raising(&[0]), &types), 3);
+    }
+
+    /// A clause with no `exception_types` at all receives nothing — it names
+    /// no class, and a `try` whose clauses name none catches none.
+    #[test]
+    fn test_open_with_no_clauses_receives_nothing() {
+        let f = TryFrame::open(6, &[], false);
+        assert_eq!(floor_for(&[f], &raising(&[7]), &flat(12)), 0);
+    }
+
+    /// A clause this pass cannot read makes the whole `try` receive
+    /// everything, rather than receive the part it could read.
+    #[test]
+    fn test_open_with_an_unreadable_clause_receives_everything() {
+        let catches = [clause(&[class(7)]), clause_of(&[HirType::I32])];
+        let f = TryFrame::open(2, &catches, false);
+        assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
+    }
+
+    /// Every clause of a `try` contributes, not just the first.
+    #[test]
+    fn test_open_accumulates_every_clause() {
+        let catches = [clause(&[class(7)]), clause(&[class(9)])];
+        let f = TryFrame::open(2, &catches, false);
+        let types = flat(12);
+        assert_eq!(floor_for(slice::from_ref(&f), &raising(&[7]), &types), 2);
+        assert_eq!(floor_for(slice::from_ref(&f), &raising(&[9]), &types), 2);
+        assert_eq!(floor_for(&[f], &raising(&[11]), &types), 0);
+    }
+
+    /// A `finally` is read before the clauses, so a `try` carrying one
+    /// receives every class even when its clauses are readable and narrow.
+    #[test]
+    fn test_open_with_a_finally_ignores_what_the_clauses_name() {
+        let f = TryFrame::open(2, &[clause(&[class(7)])], true);
+        assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
+    }
+
+    /// A callee's declared `throws` is evidence only when every entry reads as
+    /// a class and there is at least one: "declares nothing" is not "raises
+    /// nothing", and a partly-read list would answer about a smaller site.
+    #[test]
+    fn test_raised_from_declared_reads_a_whole_list_or_nothing() {
+        assert_eq!(
+            Raised::from_declared(&[HirType::User(class(7))]),
+            raising(&[7])
+        );
+        assert_eq!(Raised::from_declared(&[]), Raised::Unknown);
+        assert_eq!(
+            Raised::from_declared(&[HirType::User(class(7)), HirType::I32]),
+            Raised::Unknown
+        );
+    }
+
+    /// A `throw` statement carries the one class it was stamped with; an
+    /// unstamped one names none.
+    #[test]
+    fn test_raised_from_thrown_class_answers_the_stamp() {
+        assert_eq!(Raised::from_thrown_class(Some(class(7))), raising(&[7]));
+        assert_eq!(Raised::from_thrown_class(None), Raised::Unknown);
+    }
+
+    /// A catch clause accepting `types`, with the fields this module reads.
+    fn clause_of(types: &[HirType]) -> HirCatchClause {
+        HirCatchClause {
+            exception_types: types.to_vec(),
+            variable: axle_hir::LocalId::new(0),
+            variable_name: "e".to_string(),
+            body: axle_hir::HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy()),
+            span: axle_diagnostics::Span::dummy(),
+            frame_field: None,
+            binding_owned: false,
+        }
+    }
+
+    fn clause(ids: &[TypeId]) -> HirCatchClause {
+        clause_of(&ids.iter().map(|id| HirType::User(*id)).collect::<Vec<_>>())
+    }
+}

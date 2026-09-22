@@ -83,10 +83,10 @@ use axle_common::limits::PREFETCH_DISTANCE;
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    visitor, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen, HirBlock,
-    HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirForPattern, HirIndexExpr,
-    HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness, LocalId, NodeBuilder,
-    NodeIdAllocator, Reason, ScalarSignedness,
+    visitor, AccessBytes, ArithOp, BoundsCheckPolicy, CastKind, CmpOp, HirArithBinary, HirArrayLen,
+    HirBlock, HirCastExpr, HirCmpBinary, HirConditional, HirExpr, HirExprKind, HirForPattern,
+    HirIndexExpr, HirLenSource, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness,
+    LocalId, NodeBuilder, NodeIdAllocator, Reason, ScalarSignedness,
 };
 
 use recognise::Gather;
@@ -280,6 +280,7 @@ impl Prefetcher<'_> {
                 // never wrote.
                 check: BoundsCheckPolicy::Elided,
                 len_source: g.inner_len,
+                bytes: AccessBytes::default(),
             }),
         )
     }
@@ -303,6 +304,7 @@ impl Prefetcher<'_> {
                 // `inbounds` claim so no fold rests on it.
                 check: BoundsCheckPolicy::Elided,
                 len_source: g.base_len,
+                bytes: AccessBytes::default(),
             }),
         )
     }

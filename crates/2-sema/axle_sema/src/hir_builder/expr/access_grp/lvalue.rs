@@ -9,7 +9,7 @@
 
 use axle_ast::{Expression as AstExpression, ExpressionKind, Mutability};
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirType, IndexSignedness, TypeId};
+use axle_hir::{AccessBytes, HirExpr, HirExprKind, HirLValue, HirType, IndexSignedness, TypeId};
 
 use super::access::{self, self_field_ref};
 use crate::error::SemanticError;
@@ -49,9 +49,9 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         return HirLValue::Error;
     };
     // Reject writes through a `const` binding (`x = v`, `x += v`,
-    // `x++`) — E0004. Method-param mutability is driven by
-    // `OwnershipKind`: only `mut<T>` makes it Mutable; the rest
-    // (Borrowed / Owned / Shared) → Const.
+    // `x++`) — E0004. Only a `const` reaches that arm: `lower_param`
+    // stamps every parameter `Mutable` whatever its `OwnershipKind`, so
+    // a parameter rebinds the callee's own slot and never lands here.
     if matches!(sym.mutability, Mutability::Const) {
         ctx.err(SemanticError::immutable_assignment(name, span));
     }
@@ -120,6 +120,7 @@ fn field_access_lvalue(
         receiver: Box::new(receiver),
         index,
         origin: id,
+        bytes: AccessBytes::default(),
     }
 }
 
@@ -162,6 +163,7 @@ fn index_access_lvalue(
         idx_signedness: IndexSignedness::default(),
         check: bounds.check,
         len_source: bounds.len_source,
+        bytes: AccessBytes::default(),
     }
 }
 
@@ -289,6 +291,7 @@ fn try_self_field_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<H
         receiver: Box::new(r.receiver),
         index: r.index,
         origin: r.class_id,
+        bytes: AccessBytes::default(),
     })
 }
 

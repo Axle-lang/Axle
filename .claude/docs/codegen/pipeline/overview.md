@@ -105,9 +105,18 @@ kernel never reads the HIR — deciding *what* to emit stays in
 `module.verify()` would reject downstream, as typed
 `IrError::Shape(&'static str)` errors in every build profile:
 
-- **Terminators** (`br` / `cond_br` / `ret` / `switch` / `unreachable`)
-  pass `require_open_block` — a second terminator on an already-sealed
-  block is a `Shape` error, not verifier-stage corruption.
+- **Anything written at the end of a block** passes `require_open_block`,
+  because the hazard is writing *after* a terminator and not only writing
+  a second one: an ordinary `add` appended past a `ret` is equally invalid
+  IR that equally still links. The guard rides the three emission doors
+  (`emit`, `emit_named`, `emit_at`), so a door reaches it by crossing to
+  LLVM at all; `emit_named` is what lets the terminators — `br` /
+  `cond_br` / `ret` / `switch` / `unreachable` — and the two `gep`s name
+  themselves in the refusal instead of answering for a family. A carrier
+  positioned *inside* a block (`with_position_before`, and the hoist at a
+  block's top) is exempt: writing before an instruction is sound however
+  the block ends, which is what makes the entry-block alloca hoist legal
+  at all.
 - **φ-nodes**: `phi(ty, incomings, label)` rejects an empty incoming set
   and any incoming whose type differs from `ty`. The two-phase
   loop-header case (incomings added after the back-edge exists) goes
@@ -223,7 +232,7 @@ Three gates pin the boundary: `axle_internal_lint`'s `raw-builder-in-codegen`
 `deny(unsafe_code)` hosts behind its single `builder/gep.rs` exemption is
 reached through `cg.ir()` like every other op, each call site carrying the
 `// SAFETY:` note that discharges its in-bounds obligation),
-`tools/watchdogs/check_alloca_in_entry.sh` (no `.alloca(`
+`axle_internal_lint`'s `alloca-outside-entry` rule (no `.alloca(`
 outside `alloc/stack.rs`), and `axle_internal_lint`'s `panicking-downcast`
 (no panicking `into_*_value()` / `into_*_type()` in production).
 
@@ -239,7 +248,7 @@ sema lowers away or rejects upstream (`TryResources` → E0703,
 arm. Genuinely-unsupported shapes that slip through (e.g.
 `CastKind::Downcast` without RTTI, `HirCallTarget::Import`) return
 `CodegenError::Unsupported { feature }` at their site; the
-`check_unsupported_in_codegen.sh` watchdog caps those sites. Every path
+`axle_internal_lint` `unsupported-ratchet` watchdog caps those sites. Every path
 is explicit, never silent.
 
 ## See also

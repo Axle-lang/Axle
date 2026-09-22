@@ -12,11 +12,11 @@
 //! * [`signature`]          — arity / arg-type checks + implicit widening
 //! * [`return_ty`]          — `resolve_return_type` / `fn_return_type`
 
+mod arg_slots;
 pub(crate) mod async_call;
 pub(crate) mod checked_narrow;
 mod enum_ctor;
 mod free_function;
-mod lambda_args;
 mod method;
 /// Argument labels. `pub(crate)` because the allocation path checks a
 /// `new Foo(x: 1)` label too, and it lives outside this module.

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 42
+// ALLOC_BALANCED
+// A bare integer in an array literal has no width of its own: the declared
+// element type gives it one, so `[0, 1, 2]` in an `i64[]` is three `i64`s and
+// each per-slot store writes eight bytes into eight. Written the other way —
+// the literal taking the first member's own type — the array was an `i32[]`
+// and the store was an IR-assembly breach, while the same values spelled
+// `[0 as i64, 1 as i64, 2 as i64]` compiled.
+//
+// Every width answers the same way, signed and unsigned, and a member
+// carrying a cast decides nothing for its neighbours: the slot does.
+// 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 6 = 42.
+fn main() : i32 {
+    let a : i8[] = [0, 1];
+    let b : i16[] = [0, 2];
+    let c : i32[] = [0, 3];
+    let d : i64[] = [0, 4];
+    let e : u8[] = [0, 5];
+    let f : u16[] = [0, 6];
+    let g : u32[] = [0, 7];
+    let h : u64[] = [0, 8];
+
+    // The cast sits on the last member, where a rule reading the first one
+    // would miss it.
+    let mixed : i64[] = [1, 2, 3 as i64];
+    let fixed : u8[3] = [0, 0, 6];
+
+    let total : i64 = (a[1] as i64) + (b[1] as i64) + (c[1] as i64) + d[1]
+        + (e[1] as i64) + (f[1] as i64) + (g[1] as i64) + (h[1] as i64);
+    let check : i64 = mixed[0] + mixed[1] + mixed[2];
+    if (check != 6) {
+        return 1;
+    }
+    return (total + (fixed[2] as i64)) as i32;
+}

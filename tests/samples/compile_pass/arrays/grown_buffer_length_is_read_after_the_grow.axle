@@ -1,0 +1,93 @@
+// EXPECTED_EXIT: 0
+// Indexing a buffer past the length it had before it grew.
+//
+// A dynamic array's length lives in the `[ capacity | length ]` header, which
+// a `realloc` grow rewrites in a block the allocator is entitled to have
+// moved. `push` grows four times here, and every read after a grow is at an
+// index the pre-grow length did not cover: read against a stale header those
+// are a bounds trap or a read past the block, and read against the live one
+// they are the arithmetic below. Checked at every optimisation level, since
+// the grow and the reads are only folded together from `-O1` on.
+//
+// **What this does not guard.** Whether the compiler may tell LLVM that header
+// word never changes (`!invariant.load`) is decided in sema, and a wrong claim
+// does not reliably surface here — LLVM acting on it depends on its own pass
+// pipeline, so this program stays green under one. That claim's guard is
+// `array_length_invariance_ir.rs`, which reads the metadata directly and goes
+// red in either wrong direction. This sample is the behavioural floor beneath
+// it: the grown buffer answers for its own length, whatever the level.
+
+class Buffer {
+    data : i64[];
+    len : i64;
+    cap : i64;
+
+    constructor() {
+        self.cap = 2;
+        self.len = 0;
+        self.data = malloc<i64>(2);
+    }
+
+    fn __growTo(mut self, newCap : i64) : void {
+        let oldData : i64[] = self.data;
+        self.data = malloc<i64>(newCap);
+        self.cap = newCap;
+
+        let i : i64 = 0;
+        while (i < self.len) {
+            self.data[i] = oldData[i];
+            i = i + 1;
+        }
+    }
+
+    pub fn push(mut self, v : i64) : void {
+        if (self.len >= self.cap) {
+            self.__growTo(self.cap * 2);
+        }
+        self.data[self.len] = v;
+        self.len = self.len + 1;
+    }
+
+    pub fn at(self, i : i64) : i64 {
+        return self.data[i];
+    }
+
+    pub fn count(self) : i64 {
+        return self.len;
+    }
+
+    // Reads the backing buffer's own header rather than the bookkeeping field,
+    // so a stale length load shows up here and not only through `len`.
+    pub fn capacityInWords(self) : i64 {
+        return self.data.length;
+    }
+}
+
+fn main() : i32 {
+    let b : Buffer = new Buffer();
+
+    // 2 → 4 → 8 → 16 → 32: four grows, so four buffers are superseded.
+    let i : i64 = 0;
+    while (i < 20) {
+        b.push(i * i);
+        i = i + 1;
+    }
+
+    if (b.count() != 20) { return 1; }
+    if (b.capacityInWords() < 20) { return 2; }
+
+    // Every element, including the ones written past each pre-grow length.
+    let sum : i64 = 0;
+    let j : i64 = 0;
+    while (j < b.count()) {
+        sum = sum + b.at(j);
+        j = j + 1;
+    }
+    // 0² + 1² + … + 19² = 2470.
+    if (sum != 2470) { return 3; }
+
+    // The last element specifically: it is the one no pre-grow length covered.
+    if (b.at(19) != 361) { return 4; }
+
+    return 0;
+}

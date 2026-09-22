@@ -151,6 +151,21 @@ pub enum ErrorCode {
     /// matter, or give a class `@derive(Eq)` and call `equals`. Raised by
     /// `hir_checks::aggregate_equality`.
     E0761,
+    /// An allocation whose element count is a compile-time constant that
+    /// cannot describe a buffer: negative, or a count whose
+    /// `header + count * sizeof(elem)` total leaves `u64`.
+    ///
+    /// The count is the one number the whole allocation rests on, and both
+    /// shapes it refuses end in the same place — a request the allocator
+    /// cannot honour, reached through a size the compiler computed rather
+    /// than observed. A negative count is widened to `i64` and read as an
+    /// unsigned byte count, so `-1` becomes the largest `u64` there is and
+    /// `count * sizeof(elem)` overflows; a positive count large enough to
+    /// overflow the total under-allocates a buffer whose header still
+    /// records the full count, so every indexed write past the wrap runs
+    /// outside the allocation. Raised by
+    /// `hir_checks::allocation_count`.
+    E0762,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for a future opt-in strict-mode bounds check.
@@ -299,8 +314,8 @@ pub enum ErrorCode {
     /// `own` / `shared` onto a `StructField.is_shared` bool sema never
     /// consults), so a class object stored in it would leak — an `own`
     /// field is never freed, a `shared` one never refcount-balanced. A
-    /// boxed value (a primitive / `struct` / `enum` coerced into the trait,
-    /// §5.11.5) is memory-safe and left to compile; only the class case is
+    /// boxed value (a primitive / `struct` / `enum` coerced into the trait)
+    /// is memory-safe and left to compile; only the class case is
     /// rejected, before the silent leak ships. Raised by
     /// `hir_checks::trait_field_gate`; partitioned against E0605 (a trait
     /// with no implementor at all in a value position).
@@ -574,7 +589,7 @@ error_code_wire!(
     E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
     E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
     E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758,
-    E0759, E0760, E0761,
+    E0759, E0760, E0761, E0762,
 );
 
 impl fmt::Display for ErrorCode {

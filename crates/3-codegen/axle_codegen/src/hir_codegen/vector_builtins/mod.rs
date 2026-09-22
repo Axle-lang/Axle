@@ -32,6 +32,7 @@
 //! | `Select` | `icmp ne 0` on mask → `select <NxT>` |
 //! | `Shuffle` | `shufflevector` (mask must be a const vector — sema enforces) |
 //! | `LiteralConstruct` | `insertelement` chain (one per lane) |
+//! | `Eq` / `Lt` / `Gt` | `icmp eq` / `{s,u}lt` / `{s,u}gt` or `fcmp oeq` / `olt` / `ogt`, then `sext` to the integer mask |
 //!
 //! # Conventions
 //!
@@ -87,13 +88,15 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::LiteralConstruct => splat::lower_literal_construct(cg, shape, args),
         VectorOp::Fma => fma::lower_fma(cg, shape, args),
         VectorOp::Sum => reduce::lower_sum(cg, shape, args),
-        VectorOp::Max => reduce::lower_reduce_minmax(cg, shape, args, /*is_max=*/ true),
-        VectorOp::Min => reduce::lower_reduce_minmax(cg, shape, args, /*is_max=*/ false),
+        VectorOp::Max => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Max),
+        VectorOp::Min => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Min),
         VectorOp::Load => memory::lower_load(cg, shape, args),
         VectorOp::Store => memory::lower_store(cg, shape, args),
         VectorOp::Select => blend::lower_select(cg, shape, args),
         VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
-        VectorOp::Eq => cmp::lower_eq(cg, shape, args),
+        VectorOp::Eq => cmp::lower_compare(cg, shape, args, cmp::LaneRelation::Equal),
+        VectorOp::Lt => cmp::lower_compare(cg, shape, args, cmp::LaneRelation::Less),
+        VectorOp::Gt => cmp::lower_compare(cg, shape, args, cmp::LaneRelation::Greater),
         VectorOp::Movemask => mask::lower_movemask(cg, shape, args),
         VectorOp::EqMovemask => mask::lower_eq_movemask(cg, shape, args),
         VectorOp::Extract => extract::lower_extract(cg, shape, args),

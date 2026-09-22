@@ -77,8 +77,9 @@ and one with no receiver to invent is a free function of its module.
      answers every reference back to the class in progress (a field typed as
      itself, a method taking its own class) with the reserved id. The one
      re-entry it refuses is a hierarchy that cycles through `extends`:
-     `LowerCtx::extends_in_progress` holds the names whose **parent lookup**
-     is running, and a parent found in that set is reported
+     `SynthesisGuards` holds the names whose **parent lookup** is running
+     (`LowerCtx::with_extends_lookup`), and a parent `parent_layout_block`
+     answers `ParentBlock::CyclicExtends` for is reported
      (`stdlib_metadata_class_cycle`, a malformed blob) and dropped, because
      its placeholder would hand the child an empty layout with nothing red.
      The name is inserted around that single lookup and removed after it, not
@@ -115,6 +116,35 @@ A guard for any of these must not depend on **who else** in the standard library
 happens to mention the name: a class with a method declaring `! X` pulls `X` in
 as a side effect, for free and for every user, which is enough to hide a hole in
 one of the paths above.
+
+### Naming an exception admits the ones below it
+
+The triggers above are all *mentions*, and an exception a program never
+mentions is one it can still receive: a method declaring `! IOException` may
+raise a `FileNotFoundException`, and a `catch e : IOException` accepts it. Both
+halves of that acceptance are built from the exceptions present in
+`program.types` — `hir_analyses::subclass_closure` links the ids a catch arm
+compares, and `main`'s prologue registers each one under its name, which is how
+the runtime turns the *name* a stdlib body raises through `axle_native_throw`
+back into an id. A descendant nobody mentioned is in neither: the raise resolves
+to no id, matches no clause, and the program aborts where the source wrote a
+handler.
+
+So the set is closed downward. `synthesis::close_exception_hierarchy` walks the
+exceptions the program holds and materialises every stdlib exception below each
+of them, read off `StdlibMetadata::exception_subclasses` — which answers from
+`HirClassExport::extends`, written transitively by the stdlib build, so a
+grandchild needs no second round.
+
+It runs **after** every crate is lowered and **before** the freeze, and both
+halves are load-bearing. After, because a name the unit declares itself is
+registered by then, so `synthesize` hands back that declaration instead of a
+second one from the metadata — `std/lang`, which declares this very hierarchy,
+is compiled by this same path and would otherwise collide with itself (E0003).
+Before, because the ids it mints still have to land in a table open to them.
+
+The cost is what a handler needs and nothing more: a program that catches
+nothing registers nothing, so its binary is unchanged.
 
 ### Class shapes (handle / exception-heap / regular-heap)
 
@@ -193,8 +223,7 @@ What it still misses: a handle class whose *entire* instance surface is
 Axle façades (no `extern "C" fn` left to key on) reads as regular. Nothing in
 the metadata could distinguish it — the fact lives in the Rust side's
 `_new` shim, which `HirClassExport` does not carry — and no such class can
-be written today, since a façade needs a native instance method to delegate
-to.
+be written, since a façade needs a native instance method to delegate to.
 
 ### The ctor table key (`"new"` vs `"__ctor"`)
 
@@ -221,8 +250,9 @@ For generic classes like `ArrayList<T>`, sema clones methods per instantiation:
 - `ArrayList<i32>.add(i32)` → new `FunctionId` cloned from template, signature substituted
 - `ArrayList<string>.add(string)` → another `FunctionId` cloned, another signature
 
-The `LowerCtx::generic_instances` cache is keyed on the **concrete
-type-argument tuple** (rendered through `HirType`'s derived `Debug`, which
+The `GenericsCtx::instances` cache is keyed on the **concrete
+type-argument tuple** (an `InstantiationKey`, rendered through `HirType`'s
+derived `Debug`, which
 is structurally injective — the property `instantiate/mod.rs` pins with a
 test, and the one that keeps every `match type` arm's structural `==`
 against a `User(TypeId)` scrutinee exact: equal forms share one id), not
@@ -240,7 +270,7 @@ symbols: their full bodies travel in the metadata and are monomorphised +
 emitted into the user module locally. See
 [`stdlib-generic-monomorphisation.md`](stdlib-generic-monomorphisation.md).
 
-A `LowerCtx::instantiate_depth` counter bounds `try_instantiate` recursion at
+A `GenericsCtx::depth` counter bounds `try_instantiate` recursion at
 `axle_common::limits::MAX_INSTANTIATE_DEPTH` (64) — a self-referential generic
 such as `class Bad<T> { x: Bad<Box<T>>; }` is rejected with
 `E0001 generic_instantiation_too_deep` before it blows the stack.

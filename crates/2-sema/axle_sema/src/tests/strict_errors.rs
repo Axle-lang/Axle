@@ -119,8 +119,8 @@ fn test_undeclared_unchecked_throw_is_rejected_on_both_sides_of_the_stdlib_seam(
     );
 }
 
-/// And the propagation half, which is the shape the ledger entry was written
-/// from: a stdlib function calling a sibling that raises, declaring nothing.
+/// And the propagation half: a stdlib function calling a sibling that raises,
+/// declaring nothing.
 #[test]
 fn test_undeclared_propagation_is_rejected_in_a_stdlib_module_too() {
     let src = "\

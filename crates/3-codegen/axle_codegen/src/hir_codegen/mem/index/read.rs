@@ -3,13 +3,14 @@
 //! per-block store-forwarding cache so a repeated read of the same
 //! SSA GEP skips the load.
 
-use axle_hir::HirType;
+use axle_hir::{AccessBytes, HirType};
 
 use axle_codegen_kernel::ir::Value;
 
 use super::gep;
 use super::plan::GepPlan;
 use crate::error::CodegenError;
+use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::hir_codegen::{array_storage, ProgramCodegen};
 use crate::labels;
 
@@ -28,6 +29,7 @@ use crate::labels;
 pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     access: gep::IndexAccess<'_>,
+    bytes: AccessBytes,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
     let plan = GepPlan::read(labels::LL_ARR_TMP, labels::LL_INDEX_GEP);
@@ -39,10 +41,12 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     // The width comes from the address, which took it from the `ElemGep` the
     // GEP was computed through. Deriving it a second time off `result_ty` here
     // was two answers to one question — they agreed, and nothing said they had
-    // to. `typed_load` still attaches the `!range` implied by the HIR element
-    // type (Bool → i8 `[0,2)`, Char → i32 `[0,0x110000)`), so this site states
-    // no bound of its own.
-    let raw = cg.typed_load(addr, result_ty, labels::LL_IDX_LOAD)?;
+    // to. The `!range` the HIR element type implies (Bool → i8 `[0,2)`, Char →
+    // i32 `[0,0x110000)`) is `load_with`'s to attach, so this site states no
+    // bound of its own — and none is attached at all where the tag says the
+    // bytes may hold anything.
+    let tag = AliasTag::of(bytes);
+    let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
     // Seed the forwarding cache so a second read of the same SSA
     // GEP in the same block hits without going through the load.
     // Use the load-side seeder which doesn't invalidate the entries

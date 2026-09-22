@@ -167,9 +167,9 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr, HirBlock, HirCmpBinary,
-        HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness,
+        AccessBytes, BoundsCheckPolicy, FillByte, HirArithBinary, HirAssignExpr, HirBlock,
+        HirCmpBinary, HirForLoopStmt, HirIncDecExpr, HirIndexExpr, HirLenSource, HirNodeId,
+        HirType, IndexSignedness,
     };
 
     use super::*;
@@ -240,6 +240,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -266,6 +267,7 @@ mod tests {
                 update: Some(update),
                 body: HirBlock::new(body, sp()),
                 meta: Default::default(),
+                bounds_prechecks: Vec::new(),
             }),
             sp(),
         )
@@ -275,8 +277,9 @@ mod tests {
         AliasMap::build(&HirBlock::new(vec![], sp()))
     }
 
-    /// A `LocalId → element-count` proof map, as `mod.rs::buffer_counts`
-    /// projects from the declaring locals' `static_buf_count`.
+    /// A `LocalId → element-count` proof map, shaped like the one
+    /// `axle_hir_facts::place::counts::trusted_buf_counts` builds for the
+    /// bindings a body never re-binds.
     fn counts(pairs: &[(u32, u64)]) -> HashMap<LocalId, u64> {
         pairs
             .iter()
@@ -435,6 +438,7 @@ mod tests {
                 idx_signedness: IndexSignedness::default(),
                 check: BoundsCheckPolicy::default(),
                 len_source: HirLenSource::Unknown,
+                bytes: AccessBytes::default(),
             }),
             HirType::I8,
         );

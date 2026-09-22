@@ -36,9 +36,9 @@
 /// `_`, because nothing is imported from it.
 extern crate axle_reactor as _;
 
-// Mounting `native/` under an `extern "C"` module lets both the canonical
-// `axle_stdlib::native::io::…` path and the shorter `axle_stdlib::io::…`
-// re-export resolve to the same code.
+// Mounting `native/` by path gives the shims their canonical
+// `axle_stdlib::native::…` name, which the `pub use native::…` lines below
+// shorten for the groups that are re-exported.
 #[path = "../native/mod.rs"]
 pub mod native;
 

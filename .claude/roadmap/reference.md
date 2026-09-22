@@ -22,8 +22,9 @@ Hard contracts that must not regress:
   `HirProgram` directly. Do not re-add a `TypedProgram` wrapper.
 - **Errors sorted deterministically.** `analyze_with_opts` returns
   errors sorted by `(span.start, code)`.
-- **cross-pass invariants suite (13 tests) passes** —
-  `crates/2-sema/axle_sema/tests/invariants.rs`.
+- **the cross-pass invariants suite passes** —
+  `crates/2-sema/axle_sema/tests/invariants.rs`; it locks the pass ordering
+  end to end, so a reordered pass reddens it rather than a page.
 - **Stdlib metadata is load-bearing.** `stdlib_metadata()` panics
   on bad deserialisation; the `prelude.toml` → `stdlib_meta.bin`
   path is authoritative.
@@ -73,13 +74,6 @@ code.
 | 5 | `BigInteger` / `BigDecimal` ? | Hors scope tant que primitifs 64-bit suffisent. Dépendance `num` côté FFI si demandé. |
 | 6 | `malloc` / `free` sont des mots-clés qui ne décrivent pas ce qu'ils font | `malloc<T>(n)` rend un tableau **borné et possédé** (`HirExprKind::MallocArray`), pas un bloc brut ; et parce que les deux noms sont réservés, la vraie liaison libc doit s'appeler `libc_malloc` / `libc_free` (`docs/src/interop/ffi.md`). Trois issues : garder (rupture nulle, le mot-clé continue de mentir) · ajouter `new T[n]` comme orthographe canonique et déprécier `malloc` · renommer sec (rupture sur tout le corpus, `tests/samples` compris). |
 | 7 | `floorToInt` / `truncToInt` / `ceilToInt` rendent `i64` | Cohérent entre eux et documenté (`crates/5-stdlib/axle_stdlib/axle/numeric/math.axle`), mais le choix n'est justifié nulle part, et un appelant qui veut un `i32` écrit un `as i32` à chaque site. Trois issues : ajouter `floorToI32` à côté (aucune rupture) · changer le type de retour (**rupture silencieuse** : le code existant compile encore et tronque) · `floor() : f64` plus un cast explicite unique. |
-
-#### 11.4 Known gaps (cosmetic / dependent)
-
-- Ctor-throw with `extends Exception` skips the user ctor body.
-  Gated on heap-alloc + cross-module inheritance lowering.
-
----
 
 ### 12. Resumption checklist
 
@@ -203,7 +197,7 @@ For any pass touching HIR / stdlib / runtime :
   Stage 0 = scaffold `crates/axle_db` (Query/Db/MemoryCache + détection
   de cycles), puis Stage 1 (TokenizeQ / ParseModuleQ derrière
   `AXLE_DB_DISABLED=1`). Ce qui reste à cacher est listé en §15.2 ; le
-  plan détaillé est dans l'audit INCREMENTAL_BUILD_18_05_2026.md.
+  plan détaillé est dans l'audit `.claude/audit/design/tooling/INCREMENTAL_BUILD_18_05_2026.md`.
 - **Fuzz généreurs H2/H3** (`ast_gen`/`hir_gen`) : l'oracle d'invariants
   est en place, les générateurs typés non — M-L chacun. Même item que le
   premier point de [`tooling.md`](tooling.md) §15.3.
@@ -320,7 +314,6 @@ extracted from are pruned, which is what it was written for. Each line is
 - 🟡 S2 · sema `hir_checks/ownership/borrow_escape.rs` — `is_escapable_ref` omits dynamic `Array`; a `mut` param mutated via method can raise a false E0281 (the two docs disagree); à confirmer what a `borrowed [T]` param lowers to.
 - 🟠 S2 (needs @architect) · sema `hir_builder/pipeline/orchestrate.rs` — the `inline_trivial` flag doubles as the LSP-mode proxy across three sites; proposed `AnalysisMode { Codegen, Editor }` touches `AnalyzeOptions`/`LowerCtx`.
 - 🟠 S2 (à confirmer) · `codegen/hir_codegen/mem/struct_init.rs` F1/F2 — a brace-literal on a class gets `__type_id` tag 0 and omitted fields leave a non-nullable pointer slot null; no sema guard rejecting `Name { … }` on a class was found — needs a sema gate / E0xxx.
-- 🟠 S2 (à confirmer) · `codegen/hir_codegen/ops` (shifts) — shift-amount poison/UB not guarded; à confirmer whether sema enforces the shift-range rule.
 - 🟡 S2/S3 (à confirmer) · `CONTRACT_TYPE_LAYOUT` F1/F2/F3 — type alias is an opaque newtype not a transparent alias (doc overstates); `HeapWeak<HandleClass>` routes to the `ptr` arm instead of the `i64` handle arm (latent width mismatch); a re-declared `message` on a throwable subclass can move it off physical index 0; each à confirmer for reachability.
 - 🟠 S2 · `CONTRACT_EFFECTS_MAY_THROW` F3 — anti-conservative skip-poll polarity: a `false`/missing `may_throw` verdict swallows an exception if the analysis did not run; assert `may_throw` ran before codegen.
 - 🟢 S4 (hypothesis, named) · `axle_hir_facts/src/call/resolve.rs` — every `Builtin` / `VectorBuiltin` call target is one `CallEdge::Intrinsic` arm, filed as neither an edge nor an unresolved site, so the whole builtin table is "never throws" in one stroke. True today (printf wrappers, vector intrinsics); a fallible builtin (checked division, a bounded parse) would inherit the verdict silently, on the graph every interprocedural consumer reads. When one lands, the arm becomes a `builtin id → may_throw` table, and the graph files the throwing ones as edges.
@@ -331,7 +324,7 @@ extracted from are pruned, which is what it was written for. Each line is
 - 🟡 S3 (à confirmer) · sema `hir_builder/expr/coerce/type_ops.rs` (coercion audit) — the raw-`ptr` `unsafe` cast gate keys on `HirType::Ptr` only; a `Nullable<prim>` structural reinterpret escapes it. Broadening to `Nullable` is unsafe as-is: `peel_class_id` peels `Nullable`, so a managed `dog? as Animal?` upcast also classifies as `Reinterpret` and would be wrongly forced into `unsafe`. Routing confirmed: managed nullable class casts are caught by `classify_user_cast` (both sides `peel_class_id().is_some()`) *before* `classify_cast`, so the structural hole is isolable — only a pair where at least one side has no class id reaches `classify_cast`'s `is_reinterpretable_ptr` arm. A safe gate would fire on unsafe only when the cast was NOT classified by `classify_user_cast` (a provenance flag) AND `from != to`. Still needs confirming whether `Nullable<prim>` is a constructible *value* (the type resolver accepts `i32?`, but no assignability path was found that wraps a bare primitive into it) before touching the gate — @architect.
 - 🟡 S3 · sema `hir_builder/stdlib_class/instantiate/mod.rs` F-10 (stdlib synthesis audit) — a generic instantiation substitutes the field layout twice, independently: `substituted_fields` over `HirTypeDef::Class.fields` and `clone_field_layout` over `naming.sigs.field_layouts`. Both apply the same `substitute(&ty, resolved_args)` but nothing locks them order-for-order/type-for-type; a divergence would give codegen inconsistent GEP offsets between the two reads. No check validating `fields ↔ field_layouts` was found. Reco: derive one from the other, or a single `substitute_layout_pair` producing both from one source.
 - 🟡 S4 · sema `hir_builder/expr/ctrl/match_expr/mod.rs` F9/D3 (match-lowering audit) — three near-identical `HirPattern::Or` descent walkers (`pattern_is_irrefutable`, `collect_covered_variants`, `collect_bool_literals`, plus `pattern_covers_null`) each re-roll the branch recursion. A generic `fold_or<T>` was considered but the four differ in shape (two `any`-fold `bool`, two accumulate distinct mutable state), so a single fold fits none cleanly. Left as-is; revisit if a fourth walker or a typed `Exhaustive | MissingEnum | Unknown` verdict lands.
-- 🟠 S2 · sema `hir_passes/async_lowering/frame.rs` + `mod.rs` (AS-1) — the async frame teardown list (`async_owned_string_fields`) covers only FFI-string fields; a heap-owned class/array local hoisted onto the frame leaks on `axle_future_cancel` (the frame is a headerless `Struct` with no synthesised dtor, and the arms' drop statements never run on a mid-suspend cancel). Fix = generalize the teardown list to all heap-owned frame fields (codegen, typed by tier) OR reject a heap-owned non-trivially-droppable local live across a suspend in `async_check` (needs a liveness-across-await analysis; a naive gate risks false-positive regressions on legitimate async bodies) — @architect + repro.
+- 🟡 S3 · sema `hir_passes/async_lowering/frame.rs` + `mod.rs` (AS-1) — `async_frame_drops` releases a frame field typed `String`, `Shared<T>` or `Owned`; an owned `T[]` hoisted across a suspend still gets **no** entry, because `AsyncDropKind` has no arm for a header-bearing array buffer and `async_lowering::release_nulling` emits one only where `drop_insertion` chose a release the runtime has (see the `AsyncDropKind` doc). The frame is a headerless `Struct` with no synthesised dtor and the arms' drop statements never run on a mid-suspend cancel, so the buffer leaks on `axle_future_cancel` — deliberately, since a wrong entry would be a double free. Closing it means a fourth kind plus the runtime's array release (offsets off `ARRAY_*`), or rejecting an array local live across a suspend in `async_check` (needs liveness-across-await; a naive gate risks false-positive regressions on legitimate async bodies) — @architect. No guard forces the pairing: `test_abi_discriminant_is_the_shared_vocabulary` pins the kinds that exist to their `axle_common::abi` discriminants, but a fourth kind reaches `ResultDrop::from_abi`'s unknown-discriminant arm (`Self::None`, a silent leak) unless the runtime arm lands in the same change.
 - 🟢 S3 · sema `hir_analyses/ffi_string_ownership/` + `hir_passes/escape/` + `axle_hir_facts/src/ownership/retention.rs` (S3-001) — three readers still resolve `(class,method)→FunctionId` / class→ctor privately instead of through `axle_hir_facts::call` (`resolve_target` / `CtorIndex`), so the `MethodId.0 = index` invariant and the ctor naming convention still have more than one home. `OwnershipFacts` is the awkward one: it keeps a standalone snapshot deliberately, because it outlives a mutable borrow of the program, so converging it means giving the shared resolver an owned form rather than a borrowing one. Two smaller items ride along: `termination/call_edges.rs` now pays a second `HirProgram::fn_id_by_name` scan for its dtor index (measured ~29µs on `tests/programs/taskman`) because the ctor half moved to the shared index — a `CtorIndex` that can hand back the name index it built would fold it away; and `assume_utility`'s `CallEdge::Ctor` policy arm has no guard, because no real program reaches it (`range::carry` deposits a bound only at `Call` argument positions, and a `new T(...)` carries its arguments on an allocation node).
 - 🟢 S4 · sema `hir_analyses/mod.rs` (S4-002) — stamping passes alternate `compute` vs `run` entry names with no convention; unify to `run` everywhere (a partial rename worsens the split — the 7 `compute` passes outside this scope must move in the same pass).
 - 🟢 S3 · sema `hir_checks/trait_conformance.rs` (D-02) — `check_class_against_trait` (error-pushing, one iface) and `class_conforms` (bool, full closure) share the resolve+signature loop; a shared `classify_slot`/`iter_class_trait_violations` helper must **preserve** that the bool path does NOT gate on `impl_throws_within_contract` (else generic-bound structural satisfaction would newly reject throws-beyond-contract — a behaviour change).
@@ -340,10 +333,97 @@ extracted from are pruned, which is what it was written for. Each line is
 - 🟢 S3 · sema call-dispatch `hir_builder/expr/dispatch/calls/method.rs` residuals — (a) `value.staticMethod()` drops the value receiver's side effects (`getThing().staticMethod()` loses the `getThing()` eval); needs a language-policy call (reject with a `::` hint vs sequence the receiver as a block-expr) — @architect; (b) generic subst along `base_chain` for an inherited generic method reordered at `extends B<V,U>` (à confirmer Axle even allows type-param reordering at inheritance); (c) `BuiltinClass::notAMethod()` — emit a targeted `method_not_found` on the builtin class instead of the `lookup_type` fall-through (diagnostic quality). *(The `finish_method_call` extraction that unified the two method-call tails and closed the static-path missing-generic-subst asymmetry landed in this pass.)*
 - 🟢 S3 · sema `hir_builder/pipeline/orchestrate.rs` (`build` 6 positionals; `multi`/`set_base` positional bools) — group the workspace identity into a `WorkspaceLayout { crates, shape, crate_names, root_bin }` param-object and replace the positional bools with `BuildShape`/`IdView` enums (CONV-013/14/15); sibling of the `AnalysisMode` item above, deferred with it.
 - 🟠 S2 (needs @architect) · sema `hir_passes/escape/collector/` ↔ `escape/arena/escape.rs` (escape audit S2-02) — the two escape-position walkers enumerate the same HIR positions with different `mark` semantics (stack: `mark_if_heap`; frame: `mark_frame`/`place_child`), parity held by comment not construction. A missed position on the arena side is a UAF (an alloc promoted to arena while it frame-escapes). Fix = extract a shared `EscapePositions` iterator that enumerates once, each pass supplying its `mark` — genuinely @architect-scale (the semantics differ, so the extraction must preserve the stack-vs-frame distinction); a shallow structural parity test would not catch a real divergence, so deferred rather than half-covered.
-- 🟢 S3 · sema `hir_builder/ctx/lower_ctx.rs` (LowerCtx audit S2) — `LowerCtx`'s 19 fields span 3 cohesive clusters (`GenericInstState {instances, param_bounds, trait_impl_self, depth}`, `CrateResolution {current, dep_aliases, exports}`, `LowerFlags {is_stdlib_module, inline_trivial, require_main, strict_error_model}`) that should become `Default`-constructible sub-structs so `new()` shrinks per cluster. Deferred: the field accesses spread across `stdlib_class/instantiate/*` and crate-resolution sites (not localizable to `lower_ctx.rs` alone), so it fails the "green + localized" bar and must be staged with the file split (already tracked above).
+- 🟢 S3 · sema `hir_builder/ctx/lower_ctx.rs` (LowerCtx audit S2) — three of the four clusters are now `Default`-constructible sub-structs in their own `ctx/` modules (`LoweringOptions`, `GenericsCtx`, `SynthesisGuards`, beside the existing `FunctionCtx`), each carrying the `impl LowerCtx` block that reaches it. What is left is `CrateResolution {current_crate, dep_aliases, exports, current_module}` plus its three methods (`enter_crate`, `resolve_crate_item`, `crate_class_statics`) — 19 call sites, all under `hir_builder/`, so it is localizable and no longer blocked on the file split.
 - 🟢 S3 · sema `hir_builder/stmt/{exceptions,var_decl}.rs` (LowerCtx audit S3) — a `declare_storage_local` carrier method (alloc + `current_locals.push` + `scope.declare`) was proposed to fold the 3 backing-storage-binding sites. Deferred: `push_local` already centralizes the `HirLocal` construction for `lower_catch`/`lower_resource`, while `var_decl` needs a raw push (stamps `static_buf_count`) and `lower_catch` declares inside a `with_scope` closure — the three genuinely diverge, so one helper would cleanly serve at most one site without reducing the triplication the finding targets.
 - 🟢 S3 · sema `hir_checks/ownership/flow/walk/stmt.rs` (ownership audit S3-5) — the flow walk does not truncate at `Return`/`Throw`: statements after a diverging stmt still mutate the lattice, so a `consume` in dead code after a `return` can be flagged (over-reports, the safe side — never a missed escape). Fix = thread a `diverged` flag and skip lattice mutation (still descend for nested-block local collection) past an unconditional diverge; pairs with the deferred E0507 (free-in-unreachable-branch) work, so staged with it.
-- 🟢 S3 · sema `hir_passes/drop_insertion/mod.rs` (drop audit F7) — `mod.rs` holds `run` + `rewrite_function` + the full `Walker` struct + shared predicates (CONV-019 says a `mod.rs` is wiring + re-exports). Under the 450 production cap (≈407), so organic: extract the driver into `driver.rs`/`walker.rs`, leaving `mod.rs` the `mod`/`pub use` + shared predicates.
 - 🟡 S3 · sema `hir_passes/drop_insertion` (drop audit F8) — a possessing binding declared inside a value-block in a **for-init** (`for (let n = match k {…}; …; …)`) is never passed to `rewrite_value_blocks` (the `ForLoop` arm is a no-op there, and the manual init routing goes straight to `handle_stmt`), so its cleanup is not inserted → rare leak (memory-safe; symmetric with the documented `Synchronized.lock`/`ForOf.iterable` omissions). Fix = rewrite the value-blocks of `s.init` in the `ForLoop` arm of `handle_stmt`, or fold it into the documented omission strategy.
 - 🟢 S4 · sema `hir_passes/escape/collector/`/`arena/escape.rs` (escape audit S3-03) — `visit_block` marks the queue-expression of *every* nested block as escaping, not just a function-body tail (conservative, sound; costs perf — an alloc that could be stack/arena stays heap when it is an inner `{ … }` tail). Refine only under a measured bench (→ @perf); needs threading an `is_fn_body_tail` bit.
 - 🟢 S4 · sema `hir_builder/synth_dtor` (ctor/dtor audit S2-001) — an explicit `drop()` owns all its cleanup (the synthesiser appends no per-field free to an explicit dtor, doc realigned). A heap field a user forgets to release in an explicit `drop()` therefore leaks with no diagnostic; an optional warning/E0xxx ("owned heap field not released in explicit `drop()`") needs a code allocation + diagnostics design — @architect.
+
+### 0.06 — Hypothèses latentes, saines aujourd'hui
+
+Saines, mais portées par un invariant extérieur plutôt que par l'analyse —
+aucune n'est atteignable depuis la surface actuelle du langage. Ce ne sont pas
+des tâches : ce sont les conditions à relire si l'invariant change.
+
+- **`termination` suppose qu'une feuille sans corps rend la main.** La garde
+  d'appel amorce son point fixe avec chaque déclaration `extern "C"` sans corps
+  et traite les intrinsèques `Builtin` / `VectorBuiltin` comme retournant.
+  Invariant porteur : aucun natif livré dans `axle_runtime` / `axle_stdlib` ne
+  boucle indéfiniment sans porter `noreturn`. Les refuser serait sain mais
+  retirerait `willreturn` à tout ce qui atteint `Console::println` — c'est-à-dire
+  à tout programme réel. À rouvrir si un natif bloquant ou divergent arrive sans
+  `noreturn`.
+- **Élision du mutex mono-thread** (`concurrency/mutex.rs`). `axle_mutex_lock`
+  / `_unlock` prennent l'entrée de registre par clé à chaque appel, sans chemin
+  rapide mono-thread. L'élision naïve — la conditionner à un instantané global
+  `threads_spawned()` — est **non sûre** : l'instantané est falsifiable par un
+  `spawn` *à l'intérieur* du bloc `synchronized` tenu, qui bascule le drapeau
+  en pleine section critique ; un thread pair rejoignant la même clé ne trouve
+  aucune entrée enregistrée et « acquiert » un mutex neuf non contendu. Une
+  élision sûre doit se clefer sur une contention *par verrou* — à construire
+  seulement quand ce signal existe.
+- **Le reclaim d'un slot libère avant que le RHS ne soit évalué**
+  (`codegen`'s `mem::reclaim_slot`). `ReclaimSlot` est stampé *avant* le store
+  apparié, donc un RHS qui lirait le slot relâché lirait de la mémoire libérée.
+  Invariant porteur : `element_reclaim`'s `store_disposition` n'en stampe un que
+  pour un RHS `HirExprKind::Param(_)` — un paramètre du mutateur, calculé avant
+  l'appel, qui ne peut pas nommer le slot. À rouvrir si le rewrite s'élargit à
+  des RHS-expressions : il faudra alors évaluer le RHS avant le reclaim.
+- **Les globales du seed de hachage ne sont pas atomiques**
+  (`codegen`'s `builtins::hash`). Un thread créé par `spawn` les lit avec un
+  `load` ordinaire. Invariant porteur : écrites une fois, au sommet du prologue
+  de `main`, donc avant toute création de thread — après quoi elles sont en
+  lecture seule, et un partage read-only derrière le happens-before de la
+  création de thread n'est pas une course. À rouvrir le jour où un re-seed
+  existe : il faudra des accès atomiques ou un tirage par thread.
+- **`RefcountInc` / `RefcountDec` supposent un `inner` pur.** Le lowering le
+  passe par `lower_expr` puis rend la valeur lowered, donc un `inner` à effet de
+  bord serait évalué deux fois et l'inc porterait sur la seconde évaluation.
+  Invariant porteur : sema ne stampe ces nœuds que sur des places (lecture de
+  local, de paramètre, de champ). La forme raw-pointeur
+  (`emit_refcount_inc_ptr`) n'a pas le problème et est ce qu'il faudrait
+  généraliser si un jour un appel pouvait porter l'inc.
+- **`phi_seal::seal` ne vérifie pas la complétude des prédécesseurs.** Il refuse
+  le φ vide, le φ à types incohérents et le prédécesseur dupliqué à valeurs
+  divergentes — pas le φ sous-peuplé, que seul `verify()` rejette. Invariant
+  porteur : les joints à arête conditionnellement vivante passent tous par
+  `Diamond::seal`, qui raisonne sur `(Option<valeur>, Option<bloc>)` ;
+  `phi_seal` n'a qu'un appelant, le φ d'induction de la boucle range. À relire
+  si un consommateur neuf fait confiance à `seal()` seul.
+- **Un bloc laissé sans terminateur n'est détecté que par `verify()`.** Le
+  kernel refuse l'instruction posée *après* un terminateur, jamais l'absence de
+  terminateur — elle ne se constate qu'une fois la fonction bâtie. Invariant
+  porteur : `branch_if_live` ferme les fall-through intermédiaires et
+  `emit_body`'s `emit_default_return` rattrape le bloc courant. Un bloc
+  intermédiaire ouvert sur un chemin d'erreur précoce échapperait aux deux ; une
+  passe de clôture par fonction nommerait le bloc fautif là où `verify()` donne
+  un message générique.
+- **La garde de bornes d'un buffer à compte constant compare à la capacité.**
+  Pour un `T[]` nu, longueur ≡ capacité ≡ N, donc la garde est exacte. Un
+  backing dont la longueur logique serait inférieure à la capacité verrait la
+  garde autoriser la lecture des slots au-delà — des cellules nulles plutôt
+  qu'une erreur de bornes. Invariant porteur : aucun backing à longueur logique
+  séparée ne passe par le chemin `static_buf_count` aujourd'hui.
+
+### Mécanismes gardés hand-rollés : décidé, ne pas rouvrir
+
+- `IdTable` / `ModuleCg` → `FrozenMap` : `naming.ids` est un **champ stocké**
+  threadé par référence (41 sites d'insert). Le type-state consume-on-freeze
+  exige un transfert de propriété — impossible sur un champ de type fixe sans
+  (a) enum runtime (zéro gain compile-time) ou (b) threader deux types dans
+  tout le pipeline. L'`assert!` runtime couvre le cas-bord, et les lecteurs
+  `&IdTable` ne peuvent déjà pas muter.
+- `dataflow` générique pour les deux point-fixes d'escape : leak-critical,
+  hand-rollés corrects gardés. `subclass_closure`, lui, **est passé** sur
+  `dataflow::propagate` : la contrainte qui l'en écartait est réelle — l'IR de
+  dispatch d'exception dépend de l'ordre des descendants, que le `HashSet` de
+  `propagate` ne donne pas — mais elle se tient par un tri de l'answer plutôt
+  que par un point-fixe à la main (`out.sort_unstable()`, gardé par
+  `test_subclass_closure_descendants_are_sorted_by_id`). Le coût qu'elle payait
+  était un scan du circuit par parent ; il est désormais en ce que le parent
+  atteint.
+- `orchestrate` → `pass::Schedule` : `run_recovering` n'est pas une liste de
+  passes uniforme (bookkeeping interleavé, deux gates) ; les listes internes
+  uniformes (`checks_schedule` / `transforms_schedule`) sont déjà sur
+  `Schedule`, l'orchestrateur externe est impératif à dessein.

@@ -44,6 +44,7 @@ use axle_hir::{HirExpr, HirExprKind, HirType, LocalId, ParamId, TypeId};
 use axle_sema_kernel::ownership::{Claim, Displaced, Origin};
 
 use super::collectors::{init_reads_projection, peel_to_backed, projection_field_key, PlaceRoot};
+use super::field_store::Decline;
 use super::{ClosureEnvDrop, ScopeSerial, Walker};
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 
@@ -90,6 +91,11 @@ pub(super) enum Withheld {
     /// `handles::release` on the same `i64` reconstructs a `Box`, so that is a
     /// double free rather than a no-op.
     ReleasedByHand,
+    /// A stdlib handle whose registry index the body read out as a bare `i64`
+    /// (`inp.rawHandle()`). Past that call the index has a holder this pass
+    /// cannot name, so the scope hands nothing back — see
+    /// [`super::collectors::collect_handle_index_escapes`].
+    HandleIndexEscaped,
     /// Consumed by an `own ↔ Shared<T>` transition (`Shared::wrap(x)` /
     /// `Shared::try_unwrap(s)`), whose lowering reclaims the operand.
     TransitionConsumed,
@@ -98,6 +104,9 @@ pub(super) enum Withheld {
     /// is the opposite of [`Withheld::MovedOut`]: nothing was handed over, so
     /// nothing here may hand it back.
     CallerOwned,
+    /// The value a field store displaces, left alone for this reason — see
+    /// `field_store`. A decision rather than an oversight, so it is filed.
+    DisplacedFieldValue(Decline),
 }
 
 /// The field a container's teardown releases, written out so a `free` of the
@@ -171,6 +180,9 @@ pub(super) enum ReleasePlan {
     /// (`CloseStdlibHandle`), an owning enum (`DropEnumPayload`), an owned
     /// object (`DropOwnedObject`).
     ByType,
+    /// The value a field store displaces, released right before that store
+    /// (`field_store`). Emitted where it is decided, so no scope exit reads it.
+    DisplacedFieldValue,
 }
 
 impl Walker<'_> {
@@ -275,6 +287,20 @@ impl Walker<'_> {
         false
     }
 
+    /// File the release of the value a store into `field` displaces, answering
+    /// whether it was granted.
+    ///
+    /// The container placed that value — every store into a field the plan
+    /// admits moves a unique owner in — so its origin is held. The claim is
+    /// refused only when this registry already speaks for the backing, and the
+    /// release is then left out rather than emitted twice.
+    pub(super) fn file_displaced_field_value(&mut self, field: Backed) -> bool {
+        self.releases.originate(field, Origin::Held);
+        self.releases
+            .claim(field, ReleasePlan::DisplacedFieldValue)
+            .is_granted()
+    }
+
     /// Take the emission consequence of a ledger operation that revoked a
     /// filing.
     ///
@@ -347,7 +373,7 @@ impl Walker<'_> {
     ///
     /// Two later questions read it, both about the same storage: a store to the
     /// field abandons what it held, and one of these locals may release it
-    /// (`promote_field_aliases`); and a `free` reaching the storage through any
+    /// (`field_store`); and a `free` reaching the storage through any
     /// of them must clear the place, because the container's teardown releases
     /// it too (`clear_freed_place`).
     fn note_field_reader(&mut self, local: LocalId, key: (PlaceRoot, u32), init: Option<&HirExpr>) {

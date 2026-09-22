@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 6
+// A call caught by a `catch` expression leaves the locals declared before it
+// alone. The expression lowers to a block holding a `try`, so the call is read
+// once inside that block and once as part of `v`'s initialiser. Were the second
+// reading to stamp the call with every owned local of the frame, the edge into
+// the catch would release `outer` before the scope exit released it again.
+fn boom() : i32 ! RuntimeException {
+    throw RuntimeException("x");
+}
+
+fn main() : i32 {
+    let outer : i64[] = malloc<i64>(4);
+    outer[0] = 7;
+    let v : i32 = boom() catch _ { -1; };
+    return outer[0] as i32 + v;
+}

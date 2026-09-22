@@ -77,6 +77,9 @@ mod scratch;
 #[path = "integration/parallel.rs"]
 mod parallel;
 
+#[path = "integration/run.rs"]
+mod run;
+
 #[path = "integration/samples.rs"]
 mod samples;
 
@@ -143,6 +146,9 @@ mod ptr_index_no_unbacked_inbounds_ir;
 mod signed_index_widening_ir;
 #[path = "integration/unchecked_dominance_ir.rs"]
 mod unchecked_dominance_ir;
+
+#[path = "integration/unwind_floor_reach.rs"]
+mod unwind_floor_reach;
 
 #[path = "integration/thread_local_shared_rc.rs"]
 mod thread_local_shared_rc;
@@ -237,6 +243,15 @@ mod narrowing_cast_nsw_ir;
 #[path = "integration/vector_access_align_ir.rs"]
 mod vector_access_align_ir;
 
+#[path = "integration/overaligned_storage_align_ir.rs"]
+mod overaligned_storage_align_ir;
+
+#[path = "integration/raw_pointer_access_ir.rs"]
+mod raw_pointer_access_ir;
+
+#[path = "integration/thrown_exception_release_ir.rs"]
+mod thrown_exception_release_ir;
+
 #[path = "integration/struct_alloc_size_ir.rs"]
 mod struct_alloc_size_ir;
 
@@ -263,6 +278,35 @@ mod codegen_unit_equivalence;
 
 #[path = "integration/incremental_workspace.rs"]
 mod incremental_workspace;
+
+#[path = "integration/rtti_descendant_set_ir.rs"]
+mod rtti_descendant_set_ir;
+
+#[path = "integration/arena_slow_cursor_seed_ir.rs"]
+mod arena_slow_cursor_seed_ir;
+
+#[path = "integration/arena_slow_refusal_ir.rs"]
+mod arena_slow_refusal_ir;
+
+#[path = "integration/array_length_invariance_ir.rs"]
+mod array_length_invariance_ir;
+
+#[path = "integration/prologue_init_ir.rs"]
+mod prologue_init_ir;
+
+#[path = "integration/autovec_bounds_precheck_ir.rs"]
+mod autovec_bounds_precheck_ir;
+#[path = "integration/vector_reduce_label_ir.rs"]
+mod vector_reduce_label_ir;
+
+#[path = "integration/coro_frame_drop_hir.rs"]
+mod coro_frame_drop_hir;
+
+#[path = "integration/handle_release_hir.rs"]
+mod handle_release_hir;
+
+#[path = "integration/literal_buffer_unwind.rs"]
+mod literal_buffer_unwind;
 
 #[path = "integration/harness_is_wired.rs"]
 mod harness_is_wired;

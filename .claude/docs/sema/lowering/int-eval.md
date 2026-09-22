@@ -1,13 +1,13 @@
 # Compile-time integer evaluator
 
 `hir_builder/int_eval/` (split into `mod.rs` + `limits.rs`) — folds a
-pure literal integer expression into a single `i64` value, and reports
+pure literal integer expression into a single `i128` value, and reports
 the inclusive range of each signed integer type.
 
 The two pieces are kept separate so each can be tested and reused on its
 own:
 
-- `try_eval(expr) -> Option<i64>` (`mod.rs`) — folds the expression tree,
+- `try_eval(expr) -> Option<i128>` (`mod.rs`) — folds the expression tree,
   returning `None` for anything that depends on a binding, calls a
   function, or overflows / divides by zero during the fold. `None` means
   "we can't say", not "the program is fine".
@@ -58,7 +58,7 @@ distinct and kept in lockstep by this note:
   (`ArithOp` / `BitOp` / `UnaryOp`) after lowering. The two op-enum shapes
   differ, so a single shared folder is not possible.
 - **Width policy differs.** `eval_const_int` evaluates the whole
-  expression in `i64` and validates only the *final* value against the
+  expression in `i128` and validates only the *final* value against the
   backing width (`limits::fits`); intermediate sub-terms are not reduced to
   the backing width. This is sound because the discriminant *is* the
   constant baked into the tag — there is no runtime re-evaluation that

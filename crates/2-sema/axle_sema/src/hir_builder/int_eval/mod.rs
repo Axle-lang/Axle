@@ -7,7 +7,7 @@
 //! that gap needs:
 //!
 //! - [`try_eval`] folds a pure literal expression tree into a
-//!   single `i64` value, short-circuiting on division by zero,
+//!   single `i128` value, short-circuiting on division by zero,
 //!   overflow during the fold itself, any non-constant subtree, or
 //!   an intermediate result that escapes the width it is computed in
 //!   (which would wrap at runtime — folding past it would miscompile).
@@ -36,7 +36,7 @@ use axle_hir::{ArithOp, BitOp, HirExpr, HirExprKind, HirType, UnaryOp};
 /// intermediate value escapes the width it is computed in, the fold is
 /// abandoned (`None`). Axle integer overflow wraps at runtime, so
 /// `(100000 * 100000) / 100000 : i32` produces `14100` on the machine,
-/// not the `100000` an unchecked `i64` fold would yield — collapsing to
+/// not the `100000` an unchecked `i128` fold would yield — collapsing to
 /// that constant would be a silent miscompile. Only the **outermost**
 /// result is left unchecked here: the caller owns that decision
 /// (`const_fold` gates the fold on its own `fits`, `var_decl` turns an
@@ -112,7 +112,7 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
         ArithOp::Mul => lhs.checked_mul(rhs),
         // `rhs == 0` → None (sema's E0019 path diagnoses literal-zero
         // divisors at the right span); `checked_*` also guards the
-        // `i64::MIN / -1` poison pair. Exhaustive (no `_`) so a new
+        // `i128::MIN / -1` poison pair. Exhaustive (no `_`) so a new
         // `ArithOp` breaks compilation rather than silently folding to
         // `None`.
         ArithOp::Div => (rhs != 0).then(|| lhs.checked_div(rhs)).flatten(),

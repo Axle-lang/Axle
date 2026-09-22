@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0001
+// A literal's members are typed by the declared element type, so a member
+// outside that width is refused at the member, with its own span. Read the
+// other way — the array taking the first member's own type — `256` was an
+// `i32` that fit, and what the author wrote was accepted here to fail, or to
+// be truncated, somewhere below.
+fn main() : i32 {
+    let bytes : u8[] = [1, 256];
+    return 0;
+}

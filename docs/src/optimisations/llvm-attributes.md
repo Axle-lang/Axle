@@ -94,8 +94,12 @@ the value they produce:
   redundant comparisons (`if (b > 2)` on a `bool`) and builds tighter
   jump tables.
 - **`!invariant.load`** — a value that never changes after it's first
-  set: a dynamic array's length header, the runtime type-id of an
-  object. LLVM can hoist such a load clean out of a loop.
+  set: the runtime type-id of an object, and a dynamic array's length
+  header in a program where no buffer is ever grown in place. LLVM can
+  hoist such a load clean out of a loop. A program that grows a buffer
+  (the compiler turns a hand-written allocate-copy-free into one
+  `realloc`) rewrites that header, so the claim is dropped program-wide
+  and each bounds check reloads the length.
 - **`!noundef`** — every scalar load is defined, because Axle's type
   system requires initialisation at declaration (every `let` has an
   initialiser; struct literals zero-fill). LLVM can then fold

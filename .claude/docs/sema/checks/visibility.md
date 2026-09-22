@@ -117,7 +117,7 @@ which no user source can reach.
 
 ## The stdlib short-circuit
 
-`ctx.is_stdlib_module` returns `true` for every rung. It is set only when
+`ctx.opts.is_stdlib_module` returns `true` for every rung. It is set only when
 the *source being compiled* is a stdlib module, so it grants user code
 nothing. The cost is stated rather than hidden: there is no member
 confidentiality **inside** the stdlib. Ledger entry, not silence.
@@ -167,3 +167,12 @@ read to claim a class's own methods are the complete set of a helper's call
 sites. A widening marker on such a name would leave the method reachable while
 that derivation still said "private", so the pair is refused (E0004): drop the
 prefix to publish the method, or drop the marker to keep it internal.
+
+## See also
+
+- [`../README.md`](../README.md) — the checks this one sits among, and where
+  in the schedule each runs
+- [`../../language/declarations.md`](../../language/declarations.md) — the
+  markers a declaration may carry, and what each rung resolves to
+- [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
+  — `E0028` (cross-crate item not `pub`) and the rest of the visibility family

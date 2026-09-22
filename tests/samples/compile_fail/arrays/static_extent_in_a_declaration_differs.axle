@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0001
+// A `T[N]` slot is sized by its annotation, so the value initialising it must
+// carry that same extent. The constructor's result keeps its own `[N x T]`,
+// and no store expresses "these four elements into those eight" — the
+// type-level answer is the only one that can be given, and it is given here
+// rather than left for the emitter to discover.
+//
+// Extent is the whole of the rule at this level: the element still takes the
+// declared width, and a `T[]` slot still accepts any static extent.
+fn main() : i32 {
+    let a : i32[8] = i32[4](42);
+    return 0;
+}

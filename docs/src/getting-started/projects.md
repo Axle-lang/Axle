@@ -32,6 +32,11 @@ directory; you can also pass a project directory: `axle build hello`.
 A binary is written to `target/`. Passing a `.axle` file instead of a
 directory keeps the single-file behaviour.
 
+`--lib` scaffolds a library crate instead, and `--workspace` a root
+manifest with an `app` binary and a `core` library it depends on. The
+[command-line reference](../toolchain/cli.md) has every subcommand and
+flag.
+
 ## The manifest
 
 ```toml
@@ -47,6 +52,10 @@ mathx = { path = "../mathx" }
 libs  = ["SDL2"]
 paths = ["C:/SDL2/lib"]
 ```
+
+The [manifest reference](../toolchain/manifest.md) lists every table and
+key with its default; the summaries below are the ones that change what a
+build does.
 
 - **`[package]`** — `name` (also the artefact name), `version`, an
   optional `entry` (defaults to `src/main.axle`), and an optional
@@ -392,10 +401,12 @@ axle build --incremental          # ✓ Up to date (cached)
 ```
 
 The flag is opt-in and errs towards rebuilding: a changed source, a different
-`-O`, another `--emit`, a new `--link-lib`, a different `--target`, a different
-output path, or simply a newer `axle` all rebuild. The stamp lives in
-`.axle-cache/` beside the artefact; deleting it costs one rebuild and nothing
-else. `axle run` ignores the cache and always builds fresh.
+`-O`, another `--emit`, a new `--link-lib` or `--lib-path`, a different
+`--target`, `--target-cpu` or `--target-features`, a different `--pie`,
+`--alloc-stats` or `--codegen-units`, a different output path, or simply a
+newer `axle` all rebuild. The stamp lives in `.axle-cache/` beside the
+artefact; deleting it costs one rebuild and nothing else. `axle run` ignores
+the cache and always builds fresh.
 
 ## What is not here yet
 

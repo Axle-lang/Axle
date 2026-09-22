@@ -45,7 +45,7 @@ The one contract everything else protects: **sema decides, codegen transcribes.*
 
 ## Coding rules
 
-The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-038`). The essentials:
+The full coding constitution is [`.claude/rules/CONVENTIONS.md`](.claude/rules/CONVENTIONS.md) (`CONV-001 … CONV-039`). The essentials:
 
 - **Errors are data, never panics.** No `panic!` / `unwrap()` / `todo!` / `unreachable!` in production code — return a typed, per-phase error enum with a real `Span`. `.expect("<invariant>")` is
   admissible when the message states the invariant that makes the panic unreachable
@@ -83,9 +83,22 @@ bash tools/watchdogs/test_watchdogs.sh          # proves each gate rejects what 
 
 # the compile-and-run corpus — the anti-double-free tripwire
 cargo test -p axle_cli --test integration
+```
 
+If you drive this repository through Claude Code, the three `cargo test` lines
+and every `cargo build` run in the **`guard`** agent rather than the main loop
+([`CLAUDE.md`](CLAUDE.md) §1, rule 11): the suite's output is long, and it is
+paid for in the context that has to keep the design in mind. The agent returns
+the exit code and the lines that carry information, and has no `Edit` — it
+cannot quietly repair what it is checking, so a red run comes back to be fixed
+rather than adjusted away.
+
+```bash
 # both also runnable on their own, which is how you read their findings:
-cargo run -p axle_doccheck        # every reference in .claude/docs/ and docs/ resolves
+cargo run -p axle_doccheck        # every link, anchor, backticked path and
+                                  # file.rs:120 citation resolves — across the
+                                  # doc trees, CONVENTIONS.md, the top-level
+                                  # pages, the crate READMEs and every Rust comment
 cargo run -p axle_internal_lint   # the CONV invariants that are properties of code
 ```
 

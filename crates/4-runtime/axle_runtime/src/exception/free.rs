@@ -18,20 +18,20 @@
 use std::os::raw::c_void;
 use std::ptr;
 
-use super::native_throw::placeholder_addr;
+use super::payload::placeholder_addr;
 
 /// Free a consumed exception object's heap allocation.
 ///
 /// `libc::free` reclaims the whole allocation from the pointer alone, so a
 /// subclass instance whose layout is larger than the base type its `catch`
-/// bound it as is fully reclaimed (roadmap §11.4). Two pointers are *not*
+/// bound it as is fully reclaimed. Two pointers are *not*
 /// heap allocations and are skipped:
 ///
 /// - `null` — a non-class throw, or an already-taken slot.
 /// - this thread's native-throw **placeholder** — a per-thread `static` cell
-///   ([`super::native_throw`]), never a heap object. Its owned message copy
-///   is released by the [`super::native_throw::MsgBuf`] recycling / drop, not
-///   here.
+///   ([`super::payload`]), never a heap object. Its owned message copy
+///   belongs to the [`super::payload::MsgBuf`], which recycles it across
+///   throws and the thread-body teardown releases; it is not reclaimed here.
 ///
 /// # Safety
 /// `ptr` must be the exact pointer a throw site produced, consumed exactly

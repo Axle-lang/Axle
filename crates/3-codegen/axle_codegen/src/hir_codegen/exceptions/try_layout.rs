@@ -4,6 +4,7 @@
 //! body / dispatch / handler emission phases.
 
 use axle_common::abi::EXCEPTION_CLASS_ID_KIND;
+use axle_hir::HirBlock;
 
 use axle_codegen_kernel::ir::{Addr, Block, Function};
 
@@ -27,12 +28,14 @@ pub(super) struct TryCatchLayout<'ctx> {
     pub(super) exit_bb: Block<'ctx>,
     /// One entry per catch clause.
     pub(super) handler_bbs: Vec<Block<'ctx>>,
-    /// Tail block reached when no catch clause matched. Allocated
-    /// here (not inside `emit_dispatch_chain`) so the label is
-    /// minted once per try-site — sharing the `LL_TRY_RETHROW`
-    /// literal across nested try-catches would let LLVM auto-rename
-    /// the collisions and break the per-block CSE identity assumed
-    /// by the cache subsystems.
+    /// Tail block reached when no catch clause matched. Owned by the layout
+    /// rather than minted inside `emit_dispatch_chain` because two phases need
+    /// the same block: the dispatch chain branches to it (as the last
+    /// `next_bb`, or directly when the site carries no catch clause) and
+    /// `emit_rethrow_tail` fills it. Nested try-sites sharing the
+    /// `LL_TRY_RETHROW` name is harmless — a block name is cosmetic, LLVM
+    /// renames the collision, and the CSE caches key on SSA identity rather
+    /// than on block names.
     pub(super) rethrow_bb: Block<'ctx>,
     /// `Some` block that emits the `finally` body for the two normal
     /// completion paths — the try-body fall-through and each catch
@@ -49,11 +52,15 @@ impl<'ctx> TryCatchLayout<'ctx> {
     /// survive across the dispatch BBs even when nested inside a
     /// loop) and append the dispatch / exit / handler blocks at the
     /// function's tail.
+    ///
+    /// `finally` is read for its presence alone: a site that carries one also
+    /// gets the shared normal-completion block that
+    /// [`super::finally::RunnableFinally`] fills.
     pub(super) fn allocate<'hir>(
         cg: &mut ProgramCodegen<'ctx, 'hir>,
         function: Function<'ctx>,
         n_catches: usize,
-        has_finally: bool,
+        finally: Option<&HirBlock>,
     ) -> Result<Self, CodegenError> {
         let ptr_ty = cg.pointer_type();
         // The class slot's width is the runtime's, not this site's — every
@@ -69,11 +76,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
             handler_bbs.push(cg.ir().append_in(function, &labels::ll_try_handler(i)));
         }
         let rethrow_bb = cg.ir().append_in(function, labels::LL_TRY_RETHROW);
-        let finally_bb = if has_finally {
-            Some(cg.ir().append_in(function, labels::LL_TRY_FINALLY))
-        } else {
-            None
-        };
+        let finally_bb = finally.map(|_| cg.ir().append_in(function, labels::LL_TRY_FINALLY));
         Ok(Self {
             value_slot,
             class_slot,

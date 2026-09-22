@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 1
-// EXPECTED_STDERR: unhandled exception
+// EXPECTED_STDERR: unhandled exception ArithmeticException: nothing catches this
 // An exception that reaches `main` with no enclosing catch leaves through the
 // runtime's terminal abort path: it names the class on stderr, releases the
 // arena, and exits non-zero.
@@ -11,10 +11,10 @@
 // afterwards instead of returning into a program whose exception slot is
 // still set.
 //
-// The class is named only here, so the sample also keeps the reverse
-// registry lookup honest — a class the registry cannot name back degrades
-// the line to a bare id, which the assertion above still accepts, but a
-// reporter that faulted on the lookup does not reach the exit at all.
+// The assertion is the whole line because both halves of it are facts nothing
+// else pins: the class comes from the reverse registry lookup, the message from
+// a read of the exception object. A reporter that lost either degrades to a
+// bare id, which is what a reader of an aborting program is left with.
 
 fn boom() : i32 ! ArithmeticException {
     throw ArithmeticException("nothing catches this");

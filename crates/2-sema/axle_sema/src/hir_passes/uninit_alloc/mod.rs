@@ -133,11 +133,11 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArithOp, BoundsCheckPolicy, CallEffect, FunctionId, HirAllocStrategy, HirArithBinary,
-        HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt, HirForPattern,
-        HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirNodeId, HirRangeBinary,
-        HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, IndexSignedness, LocalId,
-        RangeSignedness, ScalarSignedness,
+        AccessBytes, ArithOp, BoundsCheckPolicy, CallEffect, FunctionId, HirAllocStrategy,
+        HirArithBinary, HirAssignExpr, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirForOfStmt,
+        HirForPattern, HirIfStmt, HirIncDecExpr, HirIndexExpr, HirLValue, HirLenSource, HirNodeId,
+        HirRangeBinary, HirStmt, HirStmtKind, HirType, HirVariableDecl, IncDecOp, IndexSignedness,
+        LocalId, RangeSignedness, ScalarSignedness,
     };
 
     use super::*;
@@ -291,6 +291,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     },
                     value: Box::new(value),
                 }),
@@ -385,6 +386,7 @@ mod tests {
                         idx_signedness: IndexSignedness::default(),
                         check: BoundsCheckPolicy::default(),
                         len_source: HirLenSource::Unknown,
+                        bytes: AccessBytes::default(),
                     }),
                 ),
             )],
@@ -473,6 +475,7 @@ mod tests {
                     idx_signedness: IndexSignedness::default(),
                     check: BoundsCheckPolicy::default(),
                     len_source: HirLenSource::Unknown,
+                    bytes: AccessBytes::default(),
                 }),
             )),
             sp(),
