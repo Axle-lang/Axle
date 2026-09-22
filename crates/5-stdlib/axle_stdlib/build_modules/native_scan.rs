@@ -130,11 +130,10 @@ pub(crate) fn validate_coherence(
             }
         };
         // Prelude free functions keep the flat
-        // `__axle_stdlib_{module}_{name}` shape even when they're
+        // `__axle_stdlib_{module}_{name}` shape even when they are
         // syntactically wrapped in a class (e.g. `System.exit` in
-        // system.axle, because the parser still rejects top-level
-        // `extern "C" fn`). Accept either class-qualified or
-        // free-function mangling for prelude names.
+        // system.axle). Accept either class-qualified or free-function
+        // mangling for prelude names.
         let free_style = mangle_axle_to_ffi(module_path, None, &nref.method);
         let prelude_satisfied =
             prelude_names.contains(&nref.method) && rust_symbols.contains_key(&free_style);

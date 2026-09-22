@@ -198,7 +198,7 @@ impl From<&str> for BuildError {
     }
 }
 
-/// One `(axle/io.axle, native/io.rs)` pairing discovered by the
+/// One `(axle/time/time.axle, native/time/time.rs)` pairing discovered by the
 /// enumerator.
 #[derive(Debug)]
 struct ModuleSource {
