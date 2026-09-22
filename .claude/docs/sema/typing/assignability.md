@@ -53,6 +53,13 @@ excluded as above) and lets codegen reconcile the representation.
 - **No `HeapOwned<T> → T[]` bridge in argument / return position, for any `T` including `i8`.** A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it *is* a `T[]`. What such a bridge would carry is the population it was never meant for: a headerless `i8[N](v)` constructor result, or the `&x` address of one byte, into a slot whose `Checked` index and `.length` read a `[ capacity | length ]` header neither has.
 - `HeapOwned<T> → T[]` in **`VariableInit` only** (`rules.rs::array_compatible_for_init`): the heap-array constructor `T[N]` / `T[N](v)` is typed `HeapOwned<T>`, so a `let arr : T[N] = T[N](v)` binding promotes to the heap form — for any `T`. Being `VariableInit`-only, the rule also admits shapes it was not aimed at: a bare `new Cls()` still type-checks into `let arr : Cls[] = new Cls()`, a different imprecision from the argument-position rule above.
 
+### Arrays
+
+`Array → Array` is admitted in **`VariableInit` only** (`rules.rs::array_compatible_for_init`), on two conditions:
+
+- **the two elements are identical.** An array is shared by pointer, so a wider element is a different GEP stride and indexing the slot reads out of bounds. Element *width* is not this rule's business — it is settled upstream, when the initialiser is lowered into the slot's element type, so `let a : i8[4] = i32[4](1)` is an `i8[4]` value by the time the rule sees it.
+- **two `Static` extents must be equal.** A `Dynamic` on either side is the interchange this context exists for: a `T[]` slot carries its extent in the `[ capacity | length ]` header its bounds check and `.length` read, so any static count may initialise one, and a `T[N]` slot may take a dynamic value. Two static extents have nothing to reconcile them — the slot is sized by its annotation while the value keeps its own `[N x T]` — so `let a : i32[8] = i32[4](42)` is refused with E0001 rather than reaching codegen as a store whose value and address have different types. A reassignment is answered by the same rule, `AssignContext::VariableInit` being the single init/reassign context.
+
 ### Dynamic-array decay (`as ptr`)
 
 The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buffer's user-data pointer), and it is always **`unsafe`-gated** (E0707 outside `unsafe`). Other casts are rejected:

@@ -9,7 +9,7 @@
 //! closure shim so the recursion doesn't monomorphise through
 //! infinitely-nested generic arguments).
 
-use axle_hir::{HirType, TypeId};
+use axle_hir::{ArraySize, HirType, TypeId};
 
 use super::{numeric_rank, AssignContext};
 
@@ -137,9 +137,9 @@ fn pointer_wrapper_compatible(
 /// Array compatibility, only in `VariableInit` context. Two
 /// shapes:
 ///
-/// - `Array{a, _}` → `Array{b, _}` flows when `a` is assignable
-///   to `b` (Static and Dynamic sizes interchange freely on
-///   init).
+/// - `Array{a, from}` → `Array{b, to}` flows when `a` is identical to
+///   `b` and `from` may initialise `to`: a `Dynamic` on either side
+///   interchanges freely, two `Static` extents must match.
 /// - `HeapOwned<T>` → `Array{elem, _}` for the heap-backed array
 ///   constructor `T[count]` / `T[count](value)` whose result type
 ///   is `HeapOwned<T>`. Lets `let arr : T[N] = T[N]` promote the
@@ -162,19 +162,46 @@ fn array_compatible_for_init(
         return None;
     }
     match (from, to) {
-        (HirType::Array { elem: a, .. }, HirType::Array { elem: b, .. }) => {
+        (
+            HirType::Array {
+                elem: a,
+                size: from_size,
+            },
+            HirType::Array {
+                elem: b,
+                size: to_size,
+            },
+        ) => {
             // The element must be identical. An array is shared by
             // pointer, so no element widening is representable: a wider
             // element has a different GEP stride and indexing the slot
             // would read out of bounds (the same hazard the byte-buffer
-            // rule guards against). Static↔Dynamic stay interchangeable
-            // because only the element governs the stride.
-            Some(a == b)
+            // rule guards against). The extent is held to the same
+            // standard one level up: `init_extents_compatible`.
+            Some(a == b && init_extents_compatible(*from_size, *to_size))
         }
         (HirType::HeapOwned(elem_from), HirType::Array { elem: elem_to, .. }) => {
             Some(is_assignable_dyn(elem_from, elem_to, ctx, class_base))
         }
         _ => None,
+    }
+}
+
+/// Whether a value of extent `from` may initialise a slot declared `to`.
+///
+/// A `Dynamic` on either side is the interchange this context exists for: a
+/// `T[]` slot holds a heap buffer's `[ capacity | length ]` header, a `T[N]`
+/// value is inline storage, and either may become the local. Two `Static`
+/// extents must agree instead, because the slot is sized by the annotation
+/// while the value keeps its own `[N x T]`: initialising a `T[N]` slot from a
+/// `T[M]` value with `M != N` leaves the store's type differing from the
+/// address's, which no LLVM store can express.
+fn init_extents_compatible(from: ArraySize, to: ArraySize) -> bool {
+    match (from, to) {
+        (ArraySize::Static(from), ArraySize::Static(to)) => from == to,
+        (ArraySize::Static(_), ArraySize::Dynamic) => true,
+        (ArraySize::Dynamic, ArraySize::Static(_)) => true,
+        (ArraySize::Dynamic, ArraySize::Dynamic) => true,
     }
 }
 

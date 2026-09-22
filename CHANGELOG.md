@@ -32,6 +32,18 @@ under **Breaking**.
 
 ### Breaking
 
+- **An array value no longer initialises a slot of a different static length.**
+  `let a : i32[8] = i32[4](42);` was accepted, and failed afterwards in the
+  backend with an internal codegen error — the slot is sized by its annotation
+  while the value keeps its own length, and no store reconciles the two. It is
+  now refused where the author wrote it, with **E0001**, naming the declared
+  length and the initialiser's. The rule compares the *static* length only: a
+  `T[N]` value still initialises a `T[]` slot and the reverse, the dynamic slot
+  recording its length in the header its bounds check reads, and the element
+  still takes the declared width, so `let a : i8[4] = i32[4](1)` is unchanged.
+  A reassignment is answered by the same rule. Write the count the slot
+  declares (`i32[8](42)`), or declare the slot as `i32[]`.
+
 - **`@derive` on an `exception` is refused.** It synthesises the methods of a
   trait, and an exception may implement none, so the annotation was doing
   nothing an exception could use. Rejected at parse time, like any other
