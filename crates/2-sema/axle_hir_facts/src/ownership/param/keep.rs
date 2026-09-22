@@ -95,16 +95,21 @@ pub enum Keep {
 impl Keep {
     /// The rung that wins when one parameter reaches two stores — or when a
     /// store meets the convention the signature declared.
+    ///
+    /// Written rung by rung rather than with a wildcard: a rung added to the
+    /// ladder must decide where it joins, since the weakest rung is the one
+    /// answer a join never gives.
     pub(crate) fn join(self, other: Keep) -> Keep {
         match (self, other) {
             (Keep::Sole, _) | (_, Keep::Sole) => Keep::Sole,
             (Keep::Retained, _) | (_, Keep::Retained) => Keep::Retained,
-            _ => Keep::Nothing,
+            (Keep::Nothing, Keep::Nothing) => Keep::Nothing,
         }
     }
 
-    /// `true` when anything at all is kept past the call — the boolean the
-    /// retention table answered before the rung existed.
+    /// `true` when anything at all is kept past the call — the ladder read as
+    /// the single boolean, for the consumers that only ask whether something is
+    /// kept.
     pub fn retains(self) -> bool {
         !matches!(self, Keep::Nothing)
     }
