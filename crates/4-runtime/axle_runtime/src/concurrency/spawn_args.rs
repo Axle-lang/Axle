@@ -155,15 +155,33 @@ unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
 mod tests {
     use super::*;
 
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::cell::Cell;
 
-    /// How many times [`recording_dtor`] ran. The teardown's whole job is to
-    /// call it exactly as often as there is a payload left, so counting is the
-    /// assertion.
-    static DTOR_CALLS: AtomicUsize = AtomicUsize::new(0);
+    thread_local! {
+        /// How many times [`recording_dtor`] ran on this thread. The teardown's
+        /// whole job is to call it exactly as often as there is a payload left,
+        /// so counting is the assertion.
+        ///
+        /// Thread-local, because the destructor runs on whichever thread calls
+        /// the teardown while the harness runs these tests concurrently against
+        /// one process: a single counter is shared state, and the assertion
+        /// would then read a count belonging to another test's frame.
+        static DTOR_CALLS: Cell<usize> = const { Cell::new(0) };
+    }
 
     extern "C" fn recording_dtor(_: *mut u8) {
-        DTOR_CALLS.fetch_add(1, Ordering::SeqCst);
+        DTOR_CALLS.with(|calls| calls.set(calls.get() + 1));
+    }
+
+    /// The count this thread has accumulated, for an assertion.
+    fn dtor_calls() -> usize {
+        DTOR_CALLS.with(Cell::get)
+    }
+
+    /// Starts this thread's count at zero, so the assertion that follows reads
+    /// only what this test's own teardown caused.
+    fn reset_dtor_calls() {
+        DTOR_CALLS.with(|calls| calls.set(0));
     }
 
     /// One descriptor entry, laid out as codegen writes it.
@@ -180,7 +198,7 @@ mod tests {
     /// else will release it, so the teardown must.
     #[test]
     fn test_teardown_releases_an_owned_field_the_body_never_reached() {
-        DTOR_CALLS.store(0, Ordering::SeqCst);
+        reset_dtor_calls();
         unsafe {
             let frame_size = 16i64;
             let frame = axle_spawn_args_alloc(frame_size);
@@ -194,7 +212,7 @@ mod tests {
             teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
         }
         assert_eq!(
-            DTOR_CALLS.load(Ordering::SeqCst),
+            dtor_calls(),
             1,
             "a payload still in the frame must be destructed exactly once"
         );
@@ -206,7 +224,7 @@ mod tests {
     /// double free.
     #[test]
     fn test_teardown_releases_nothing_for_a_field_the_body_already_nulled() {
-        DTOR_CALLS.store(0, Ordering::SeqCst);
+        reset_dtor_calls();
         unsafe {
             let frame_size = 16i64;
             let frame = axle_spawn_args_alloc(frame_size);
@@ -214,11 +232,7 @@ mod tests {
             let d = entry(8, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
             teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
         }
-        assert_eq!(
-            DTOR_CALLS.load(Ordering::SeqCst),
-            0,
-            "a nulled slot holds nothing to release"
-        );
+        assert_eq!(dtor_calls(), 0, "a nulled slot holds nothing to release");
     }
 
     /// A discriminant this runtime does not know — an older runtime paired
@@ -226,7 +240,7 @@ mod tests {
     /// interpret.
     #[test]
     fn test_teardown_leaves_an_unknown_kind_alone() {
-        DTOR_CALLS.store(0, Ordering::SeqCst);
+        reset_dtor_calls();
         unsafe {
             let frame_size = 16i64;
             let frame = axle_spawn_args_alloc(frame_size);
@@ -235,7 +249,7 @@ mod tests {
             let d = entry(8, 4242, Some(recording_dtor));
             teardown_coro_frame(frame, frame_size, d.as_ptr(), 1);
         }
-        assert_eq!(DTOR_CALLS.load(Ordering::SeqCst), 0);
+        assert_eq!(dtor_calls(), 0);
     }
 
     #[test]
@@ -253,7 +267,7 @@ mod tests {
         // dereferenced — otherwise the release would act on an arbitrary
         // address. Every offset here is out of range, so the teardown must
         // touch none of them and simply release the shell.
-        DTOR_CALLS.store(0, Ordering::SeqCst);
+        reset_dtor_calls();
         unsafe {
             let frame_size = 16i64;
             let frame = axle_spawn_args_alloc(frame_size);
@@ -273,6 +287,6 @@ mod tests {
             // releases the frame shell.
             teardown_coro_frame(frame, frame_size, d.as_ptr(), 3);
         }
-        assert_eq!(DTOR_CALLS.load(Ordering::SeqCst), 0);
+        assert_eq!(dtor_calls(), 0);
     }
 }
