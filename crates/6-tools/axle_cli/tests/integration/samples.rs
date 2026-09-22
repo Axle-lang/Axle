@@ -8,7 +8,9 @@
 //! cores. Keeping coverage test-file-driven means new runtime features
 //! ship as `.axle` samples rather than extra Rust tests.
 
+use std::env;
 use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use axle_cli::pipeline::{analyze_capturing, run_check_pipeline, AnalysisOutcome};
@@ -108,6 +110,45 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     }
 }
 
+/// Env var naming the substring a corpus run is narrowed to.
+const SAMPLE_FILTER_VAR: &str = "AXLE_SAMPLE_FILTER";
+
+/// `AXLE_SAMPLE_FILTER=<substring>` narrows a corpus run to the samples whose
+/// path carries the substring, so one sample re-runs through the whole
+/// harness. A name matching nothing anywhere is a typo, and fails the run
+/// rather than passing three empty suites green.
+fn narrowed(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let Some(filter) = env::var_os(SAMPLE_FILTER_VAR) else {
+        return files;
+    };
+    let filter = filter.to_string_lossy();
+    let kept: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|path| path.to_string_lossy().contains(&*filter))
+        .collect();
+    assert!(
+        !kept.is_empty() || corpus_names_sample(&filter),
+        "{SAMPLE_FILTER_VAR}={filter:?} matches no sample under tests/samples"
+    );
+    kept
+}
+
+/// Does the filter name a sample anywhere in the corpus? The three tests share
+/// one knob, so a name living in `compile_fail` legitimately leaves the
+/// `compile_pass` suites with nothing to run — the filter is written against
+/// the sample a developer is chasing, not against the category it lives in.
+fn corpus_names_sample(filter: &str) -> bool {
+    ["compile_pass", "compile_fail", "pending_features"]
+        .iter()
+        .map(|category| workspace_root().join("tests/samples").join(category))
+        .filter(|dir| dir.exists())
+        .any(|dir| {
+            collect_axle_files(&dir)
+                .iter()
+                .any(|path| path.to_string_lossy().contains(filter))
+        })
+}
+
 /// Scan `tests/samples/compile_pass/` for samples declaring
 /// `// EXPECTED_EXIT: N`. For each, compile + execute + assert the
 /// exit code. The compile + run of each sample fans out across
@@ -115,7 +156,7 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
 #[test]
 fn compile_pass_samples_with_expected_exit_run_correctly() {
     let samples_dir = workspace_root().join("tests/samples/compile_pass");
-    let all_files = collect_axle_files(&samples_dir);
+    let all_files = narrowed(collect_axle_files(&samples_dir));
     let mut targets = Vec::new();
     for path in all_files {
         let source = fs::read_to_string(&path)
@@ -225,7 +266,7 @@ fn compile_pass_samples_pass_full_pipeline() {
         panic!("compile_pass directory not found at: {:?}", samples_dir);
     }
 
-    let files = collect_axle_files(&samples_dir);
+    let files = narrowed(collect_axle_files(&samples_dir));
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_pass] {} sample(s) ({} workers)",
@@ -283,7 +324,7 @@ fn compile_fail_samples_fail_as_expected() {
         panic!("compile_fail directory not found at: {:?}", samples_dir);
     }
 
-    let files = collect_axle_files(&samples_dir);
+    let files = narrowed(collect_axle_files(&samples_dir));
     let total_start = Instant::now();
     live_log(&format!(
         "[compile_fail] {} sample(s) ({} workers)",

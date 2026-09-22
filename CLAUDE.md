@@ -239,7 +239,7 @@ cargo build -p axle_stdlib -p axle_runtime -p axle_tls -p axle_reactor
 # Compile-AND-RUN corpus — the anti-double-free tripwire
 # (a double-free shows as a wrong exit code / SIGSEGV)
 cargo test -p axle_cli --test integration
-cargo test -p axle_cli --test integration -- <sample_name>   # one sample
+AXLE_SAMPLE_FILTER=<substring> cargo test -p axle_cli --test integration   # narrowed
 
 # Inspect any pipeline stage
 cargo run -p axle_cli -- build file.axle \
