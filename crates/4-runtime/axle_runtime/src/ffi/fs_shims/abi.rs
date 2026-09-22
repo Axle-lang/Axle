@@ -151,8 +151,11 @@ pub extern "C" fn axle_rt_exe_path(buf: *mut c_char, cap: i64) -> i64 {
 /// Open `path` for reading or writing and answer its `FILE*`, or null when
 /// the platform refused — the failure report `fopen` makes, which is what the
 /// standard library's stream classes already read. A **directory** is refused
-/// in the read mode as well, which `fopen` alone does not do: it answers one
-/// with a stream and leaves the `EISDIR` for the first `read`.
+/// in the read mode as well, and the refusal is the seam's own rather than an
+/// answer inherited from the C library: a `fopen` that succeeds on one leaves
+/// the `EISDIR` for the first `read`, so a caller reading a non-null stream as
+/// "a file is there and can be read" is answered wrongly by a path that names
+/// no file.
 ///
 /// `mode` is an [`OpenMode`] code, each opened in **binary** form; a code
 /// naming no mode refuses the open rather than picking one.
