@@ -321,9 +321,9 @@ then subdirectories.
 ```
 src/
   lib.rs                                      78
-  assignability/                             611  (2 fichiers)
+  assignability/                             638  (2 fichiers)
     mod.rs                                   299
-    rules.rs                                 312
+    rules.rs                                 339
   error/                                    3600  (24 fichiers)
     code.rs                                  600
     diag.rs                                  162
@@ -350,12 +350,12 @@ src/
       tuple.rs                                46
       types.rs                               414
       unsupported.rs                         144
-  hir_analyses/                            31342  (168 fichiers)
+  hir_analyses/                            31346  (168 fichiers)
     access_bytes.rs                          152
     address_taken.rs                         214
     arena_usage.rs                            43
     bounds_dom.rs                            368
-    buf_count.rs                              61
+    buf_count.rs                              65
     call_effects.rs                          105
     call_graph.rs                             66
     cold_fn.rs                               219
@@ -853,7 +853,7 @@ src/
           expr.rs                            309
           mod.rs                              95
           stmt.rs                            273
-  hir_passes/                              28397  (130 fichiers)
+  hir_passes/                              28420  (130 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            351
     container_acquire.rs                     282
@@ -870,14 +870,14 @@ src/
     safe_field_narrow.rs                      83
     strength_reduce.rs                       396
     transform.rs                             215
-    array_idioms/                           1494  (7 fichiers)
+    array_idioms/                           1489  (7 fichiers)
       alias.rs                               160
       array_move.rs                          175
       calloc_elision.rs                      195
       fission.rs                             169
       for_loop.rs                            164
-      mod.rs                                 259
-      recognise.rs                           372
+      mod.rs                                 251
+      recognise.rs                           375
     async_lowering/                         1837  (7 fichiers)
       extract.rs                              93
       frame.rs                               168
@@ -886,11 +886,11 @@ src/
       release_nulling.rs                     267
       rewrite.rs                             292
       segments.rs                            464
-    auto_vectorize/                         1607  (6 fichiers)
-      bounds.rs                              124
+    auto_vectorize/                         1635  (6 fichiers)
+      bounds.rs                              139
       emit.rs                                449
       legality.rs                             95
-      mod.rs                                 425
+      mod.rs                                 438
       node.rs                                103
       reduce.rs                              411
     cse/                                     762  (3 fichiers)
@@ -1080,26 +1080,27 @@ src/
     mod.rs                                    38
     transfers.rs                             106
     ty_range.rs                               35
-  ownership/                                2289  (11 fichiers)
+  ownership/                                2294  (11 fichiers)
     escape.rs                                104
     mod.rs                                    42
     rc.rs                                    141
     reclaim.rs                               362
     retention.rs                             439
     strings.rs                               110
-    param/                                  1091  (5 fichiers)
-      keep.rs                                175
+    param/                                  1096  (5 fichiers)
+      keep.rs                                180
       mod.rs                                  22
       store_away.rs                          423
       capture/                               471  (2 fichiers)
         mod.rs                               192
         walk.rs                              279
-  place/                                     587  (7 fichiers)
+  place/                                     650  (8 fichiers)
     addr_taken.rs                             79
     alias.rs                                 132
+    counts.rs                                 54
     index.rs                                 127
-    mod.rs                                    35
+    mod.rs                                    39
     receiver.rs                               74
     root.rs                                   60
-    writes.rs                                 80
+    writes.rs                                 85
 ```
