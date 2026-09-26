@@ -14,6 +14,7 @@
 //! arguments (e.g. whether they could alias a caller local), so they
 //! genuinely belong on the node, not the callee.
 
+use super::AccessBytes;
 use crate::stamp::Stamped;
 use crate::stmt::HirStmt;
 use crate::verdict::{CallFaultDisposition, ProvenRange};
@@ -35,8 +36,9 @@ pub enum TailPosition {
 
 /// Per-call-site facts stamped on a [`HirCallExpr`](super::HirCallExpr).
 ///
-/// Defaults to the pessimistic summary (no tail position); sema's
-/// `hir_analyses::call_effects` pass overwrites it.
+/// Defaults to the pessimistic summary (no tail position, no claim about a
+/// buffer's bytes); sema's `hir_analyses::call_effects` pass overwrites it,
+/// and `hir_analyses::access_bytes` stamps [`Self::buffer_bytes`].
 ///
 /// # Why the variable-length facts live here
 ///
@@ -73,8 +75,17 @@ pub struct CallEffect {
     /// Default `false` is the safe value: a call left unstamped clears
     /// the cache (correct, just unoptimised).
     pub preserves_caller_locals: bool,
+    /// For a vector builtin that addresses a buffer (`load`, `store`,
+    /// `storeCompressed`): what its lanes may claim about the bytes of
+    /// `args[0]` — the verdict an index into that buffer carries, for the same
+    /// reason. Stamped by `axle_sema::hir_analyses::access_bytes` and read by
+    /// codegen's alias tag; every other call keeps the default, unread.
+    ///
+    /// Defaults to [`AccessBytes::Reinterpreted`], which states nothing.
+    #[serde(default)]
+    pub buffer_bytes: AccessBytes,
 
-    /// What this call site accumulated beyond its two always-present bits.
+    /// What this call site accumulated beyond its always-present fields.
     ///
     /// Boxed and absent by default: a fault disposition, an unwind cleanup
     /// list and a per-argument range are stamped on a minority of calls, while

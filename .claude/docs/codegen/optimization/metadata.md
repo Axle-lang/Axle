@@ -130,6 +130,19 @@ the buffer element's (`axle_i8`), is what keeps a word store from reaching an
 in a register across the store instead of being written back before each one
 (`builtins::word`, `word_access_tbaa_ir`).
 
+A **lane load or store** (`T.load(buf, i)`, `v.store(buf, i)`) reads or writes
+several elements of `buf` at once and states the element's tag, the one a
+scalar `buf[i]` states — so a lane store aliases the buffer's elements and
+nothing of another type, and an object field read beside it (a buffer pointer
+held in a field included) is not reloaded after it. `TbaaTree::attach_lane_access`
+routes a one-byte lane through the word door above, since a `<32 x i8>` access
+is `align 1` and wider than a byte, and every wider lane through the plain one,
+the access being element-aligned. Whether the bytes may state a type at all is
+the buffer's verdict: `access_bytes` stamps it on the call as
+`CallEffect::buffer_bytes`, the stamp an index into the same buffer would
+carry. `storeCompressed` is an intrinsic call and carries no tag
+(`vector_builtins::memory`, `lane_access_alias_tag_ir`).
+
 **The same verdict decides the alignment**, because it is the same kind of
 promise about the same address. A named slot's access claims the pointee
 type's natural alignment, capped at what allocated storage guarantees; an

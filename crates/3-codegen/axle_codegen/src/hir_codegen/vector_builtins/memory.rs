@@ -63,18 +63,28 @@
 //!
 //! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
 //! caller's verified precondition rather than deciding it.
+//!
+//! ## The alias tag
+//!
+//! `load` and `store` carry the `!tbaa` of the buffer's element type, the tag
+//! a scalar `buf[i]` states, so they alias the buffer's elements and nothing
+//! of another type — an object field read beside a lane store is not reloaded
+//! after it. Whether the bytes may state their type at all is sema's verdict,
+//! `CallEffect::buffer_bytes`, read here as an index reads its own stamp. A
+//! `storeCompressed` is an intrinsic call, which carries no tag.
 
-use axle_hir::{HirExpr, VectorShape};
+use axle_hir::{AccessBytes, HirExpr, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
-use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::ir::{Instruction, Value};
 use axle_codegen_kernel::{downcast, module};
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array::elem_align_bytes;
 use crate::hir_codegen::mem::{compute_index_gep, GepPlan, IndexAccess};
+use crate::hir_codegen::optimization::tbaa::AliasTag;
 use crate::labels;
 
 /// The alignment a `<L x T>` access at a free element index `i` is entitled
@@ -83,11 +93,31 @@ fn lane_align(cg: &ProgramCodegen<'_, '_>, shape: VectorShape) -> u32 {
     elem_align_bytes(cg, &shape.elem.to_hir_type())
 }
 
+/// Element-aligns a lane `access` and, when `bytes` lets it state their type,
+/// tags it with the element's alias class — the module `//!`'s two sections.
+fn settle_lane_access<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    shape: VectorShape,
+    access: Instruction<'ctx>,
+    bytes: AccessBytes,
+) -> Result<(), CodegenError> {
+    if !access.set_alignment(lane_align(cg, shape)) {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
+    }
+    if AliasTag::of(bytes).states_the_bytes() {
+        cg.mcg
+            .tbaa
+            .attach_lane_access(access, &shape.elem.to_hir_type())?;
+    }
+    Ok(())
+}
+
 /// `Tx<L>.load(buf, i)` — typed `<L x T>` load at `&buf[i]`.
 pub(super) fn lower_load<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
+    bytes: AccessBytes,
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 2 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
@@ -106,14 +136,10 @@ pub(super) fn lower_load<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let vec_ty = vec_llvm_ty(cg, shape)?;
     let loaded = cg.ir().load(vec_ty, gep, labels::LL_VEC_LOAD)?;
-    // Override the vector type's own alignment down to the element's —
-    // `&buf[i]` is only element-aligned for a free `i`.
     let inst = loaded
         .instruction()
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    if !inst.set_alignment(lane_align(cg, shape)) {
-        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
-    }
+    settle_lane_access(cg, shape, inst, bytes)?;
     Ok(loaded.into())
 }
 
@@ -123,6 +149,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     args: &[HirExpr],
+    bytes: AccessBytes,
 ) -> Result<Value<'ctx>, CodegenError> {
     if args.len() != 3 {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
@@ -139,9 +166,7 @@ pub(super) fn lower_store<'ctx, 'hir>(
     let gep = compute_index_gep(cg, access, plan)?.ptr();
     let val = cg.lower_expr(val_expr)?;
     let inst = cg.ir().store(gep, val)?;
-    if !inst.set_alignment(lane_align(cg, shape)) {
-        return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
-    }
+    settle_lane_access(cg, shape, inst, bytes)?;
     // Store returns `Unit`, so value-flow stays uniform with scalar statements.
     Ok(cg.unit_placeholder())
 }

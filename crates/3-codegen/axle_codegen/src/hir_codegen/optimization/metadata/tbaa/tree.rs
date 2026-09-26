@@ -268,6 +268,33 @@ impl<'ctx> TbaaTree<'ctx> {
         Ok(())
     }
 
+    /// Stamp the tag of `lane`, the buffer's element type, on a vector load or
+    /// store of several of its elements — the tag every scalar access to one
+    /// of them carries, so the vector aliases them and nothing of another
+    /// type. A byte lane goes through the word door: the access is `align 1`
+    /// and wider than a byte, the shape the plain door refuses as a
+    /// reinterpretation, while its bytes still hold the lane type. A lane with
+    /// no alias class is left untagged.
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
+    pub(in crate::hir_codegen) fn attach_lane_access(
+        &mut self,
+        access: Instruction<'ctx>,
+        lane: &HirType,
+    ) -> Result<(), CodegenError> {
+        if lane.int_kind().is_some_and(|k| k.bits() == 8) {
+            return self.attach_byte_buffer_word(access, lane);
+        }
+        let key = lane.alias_class();
+        if matches!(key, AliasClass::Unknown) {
+            return Ok(());
+        }
+        let tag = self.tag(key);
+        self.md.stamp_bytes_type(access, llvm_md::KIND_TBAA, tag)?;
+        Ok(())
+    }
+
     /// Replace the flat `!tbaa` on a field load with its path-aware tag
     /// (`attach_load` ran first through `typed_load`). No-op when
     /// `value` is not a Load result. `set_metadata` replaces the node of

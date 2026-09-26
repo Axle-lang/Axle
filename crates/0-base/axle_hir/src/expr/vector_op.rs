@@ -171,6 +171,54 @@ pub enum VectorOp {
 }
 
 impl VectorOp {
+    /// The vector operands a lane-wise op takes, its receiver included — one
+    /// for `abs`, `leadingZeros` and `popcount`, two for the rest — or `None`
+    /// for an op that is not lane-wise. Sema checks a call's arity and codegen
+    /// its lowering against this one answer.
+    pub fn lanewise_operands(self) -> Option<usize> {
+        match self {
+            VectorOp::Abs | VectorOp::LeadingZeros | VectorOp::PopCount => Some(1),
+            VectorOp::LaneMin
+            | VectorOp::LaneMax
+            | VectorOp::AddSaturating
+            | VectorOp::SubSaturating
+            | VectorOp::MulHigh
+            | VectorOp::DotPairs => Some(2),
+            VectorOp::Splat
+            | VectorOp::Load
+            | VectorOp::Store
+            | VectorOp::Fma
+            | VectorOp::Sum
+            | VectorOp::Max
+            | VectorOp::Min
+            | VectorOp::Select
+            | VectorOp::Shuffle
+            | VectorOp::LiteralConstruct
+            | VectorOp::Eq
+            | VectorOp::Movemask
+            | VectorOp::EqMovemask
+            | VectorOp::Extract
+            | VectorOp::Insert
+            | VectorOp::Lt
+            | VectorOp::Gt
+            | VectorOp::Convert { .. }
+            | VectorOp::Saturate { .. }
+            | VectorOp::Reinterpret { .. }
+            | VectorOp::Permute { .. }
+            | VectorOp::StoreCompressed => None,
+        }
+    }
+
+    /// `true` when the op reads or writes lanes of a buffer, `args[0]`, at
+    /// an element index — the ops whose access may carry the buffer's alias
+    /// class.
+    pub fn addresses_buffer(self) -> bool {
+        matches!(
+            self,
+            VectorOp::Load | VectorOp::Store | VectorOp::StoreCompressed
+        )
+    }
+
     /// `true` when the op writes to memory (codegen must NOT treat
     /// the call as side-effect-free).
     pub fn has_side_effect(self) -> bool {

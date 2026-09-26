@@ -35,6 +35,7 @@ Typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
   1. `compute_index_gep` (the same helper scalar `buf[i]` uses) — handles static and dynamic arrays uniformly;
   2. `load <L x elem>, ptr %gep`;
   3. `inst.set_alignment(elem_align_bytes(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `array::layout::elem_align_bytes`, the same one `attach_alloc_align` stamped on the allocation, so the access can never claim more than the buffer promised. An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still reads `align 1`, by the formula rather than a carve-out.
+  4. `TbaaTree::attach_lane_access` — the element's `!tbaa`, the tag a scalar `buf[i]` states, when the call's `CallEffect::buffer_bytes` (stamped by `access_bytes`, as an index into `buf` would be) lets the bytes state a type; a buffer reached through a raw pointer takes none. A byte lane goes through the byte-buffer word door, the access being `align 1` and wider than a byte ([metadata](../../codegen/optimization/metadata.md)).
 
 ## `Store` — `v.store(buf, i)`
 
@@ -47,7 +48,8 @@ Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Un
   1. `compute_index_gep`;
   2. `store <L x elem> %v, ptr %gep`;
   3. `inst.set_alignment(elem_align_bytes(elem))` — see `Load`;
-  4. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
+  4. the element's `!tbaa` — see `Load`;
+  5. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
 
 ## `StoreCompressed` — `v.storeCompressed(buf, i, mask)`
 

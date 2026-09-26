@@ -70,7 +70,7 @@ mod reduce;
 mod splat;
 
 use axle_common::limits::SIMD_DISPATCH_SHAPES;
-use axle_hir::{HirExpr, HirNodeId, HirType, VectorOp, VectorShape};
+use axle_hir::{AccessBytes, HirExpr, VectorOp, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{CallSite, Value};
@@ -81,18 +81,15 @@ use self::lanewise::LaneIntrinsic;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
-/// Dispatch entry consumed by `super::expr::calls::lower_call`.
-///
-/// `_result_ty` and `_expr_id` are passed through for parity with the
-/// other `HirCallTarget` arms but each per-op lowering re-derives the
-/// result LLVM type from `shape` + `op` directly.
+/// Dispatch entry consumed by `super::expr::calls::lower_call`. Each per-op
+/// lowering derives the result LLVM type from `shape` + `op`; `buffer_bytes`
+/// is the call's stamped verdict on the buffer a `load` / `store` addresses.
 pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     shape: VectorShape,
     op: VectorOp,
     args: &[HirExpr],
-    _result_ty: &HirType,
-    _expr_id: HirNodeId,
+    buffer_bytes: AccessBytes,
 ) -> Result<Value<'ctx>, CodegenError> {
     match op {
         VectorOp::Splat => splat::lower_splat(cg, shape, args),
@@ -101,8 +98,8 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Sum => reduce::lower_sum(cg, shape, args),
         VectorOp::Max => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Max),
         VectorOp::Min => reduce::lower_reduce_minmax(cg, shape, args, reduce::Extremum::Min),
-        VectorOp::Load => memory::lower_load(cg, shape, args),
-        VectorOp::Store => memory::lower_store(cg, shape, args),
+        VectorOp::Load => memory::lower_load(cg, shape, args, buffer_bytes),
+        VectorOp::Store => memory::lower_store(cg, shape, args, buffer_bytes),
         VectorOp::Select => blend::lower_select(cg, shape, args),
         VectorOp::Shuffle => blend::lower_shuffle(cg, shape, args),
         VectorOp::Eq => cmp::lower_compare(cg, shape, args, cmp::LaneRelation::Equal),
