@@ -614,6 +614,12 @@ pub enum InlineHint {
 }
 
 impl HirFunction {
+    /// The symbol the linker resolves this function by: its `@link_name` when
+    /// it carries one, else its HIR name.
+    pub fn linked_symbol(&self) -> &str {
+        self.link_name.as_deref().unwrap_or(&self.name)
+    }
+
     /// A placeholder function reserving a `FunctionId` slot before its real
     /// signature and body are known: `Free` kind, empty body, every analysis
     /// field defaulted. `push_function` assigns the real id at push time, so a

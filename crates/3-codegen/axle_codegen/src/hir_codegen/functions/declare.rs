@@ -3,15 +3,17 @@
 //! [`super::emit_body`]. (Pass 1 declares the user struct types — see
 //! [`crate::hir_codegen::decl_types`].)
 
+use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_hir::{HirFunction, HirParameter, HirType};
 
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_kernel::ir::Function;
 use axle_codegen_kernel::module::Linkage;
+use axle_codegen_kernel::types::FnRepr;
 use axle_codegen_kernel::{annotate, module};
 
 use super::return_policy::effective_return_type;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::optimization::attrs::{self, call_conv};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
@@ -21,6 +23,22 @@ use crate::units::BodyRole;
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `Function` in `ProgramCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
+///
+/// Every native binding of one external symbol shares one declaration:
+/// `add_function` under a used name renames (`malloc.1`, an unresolvable
+/// twin), and `declare_named` dedups by name, so whichever site came first
+/// would hand its undecorated declaration to the rest. A catalogued native is
+/// declared through its `abi::runtime_fn` row; an uncatalogued one through
+/// [`native_declaration`], which shares a declaration at one signature and
+/// lets a second signature — a stdlib overload — take the suffixed name its
+/// definition carries. A native has no body, so it is never replicated and
+/// never takes `internal` linkage: the kernel door's external declaration is
+/// the one it would get anyway.
+///
+/// Which parameter claims a shared symbol's declaration may carry is sema's
+/// decision (`hir_analyses::param_abi_attrs`): a native that does not speak
+/// for its symbol alone has its parameters stamped with none, so the plan
+/// below attaches what it reads for every declaration alike.
 pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     index: usize,
@@ -77,8 +95,25 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // sema keeps `link_name` separate from `name`. Without honouring
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.
-    let llvm_name = f.link_name.as_deref().unwrap_or(&f.name);
-    let llvm_fn = cg.mcg.module.declare_function(llvm_name, fn_ty, linkage);
+    let llvm_name = f.linked_symbol();
+    // A catalogued native (`libc_malloc` → `malloc`) goes through the row so
+    // it keeps `noalias` / `allocsize` / `alloc-family`; see the doc above.
+    let is_catalogued_native = f.is_native && def_for_symbol(llvm_name).is_some();
+    let llvm_fn = if is_catalogued_native {
+        let catalogued = cg.declare_runtime(llvm_name)?;
+        if catalogued.repr() != fn_ty {
+            return Err(internal_err(msg::runtime_signature_conflict(
+                llvm_name,
+                catalogued.repr(),
+                fn_ty,
+            )));
+        }
+        catalogued
+    } else if f.is_native {
+        native_declaration(cg, llvm_name, fn_ty, linkage)
+    } else {
+        cg.mcg.module.declare_function(llvm_name, fn_ty, linkage)
+    };
     // Every attribute this declaration earns is filed into one plan and
     // attached in one go. The plan is screened whole before its first
     // attribute lands, so it is all-or-nothing rather than half-applied — and
@@ -94,12 +129,29 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
         .with_return(cg, f, &effective_return)
         .with_params(cg, llvm_fn, effective_params)?;
     annotate::apply_fn_plan(cg.types(), llvm_fn, &plan)?;
-    // The one attachment that is not this plan's: it reads a *second* table,
-    // keyed by the linked symbol rather than by the function, and applies that
-    // row's own plan.
     apply_native_readonly_query(cg, llvm_fn, f, llvm_name)?;
     cg.mcg.declare_function(llvm_fn);
     Ok(())
+}
+
+/// The declaration a native binding calls through.
+///
+/// Two bindings of one symbol at one signature — two names for the same C
+/// function — share a declaration, so the attributes each earns land on the
+/// function both calls reach. Two at *different* signatures are overloads of a
+/// stdlib method, which share a mangled stem and are told apart by declaration
+/// order: the module suffixes the second (`.1`), as the stdlib's own build did
+/// when it defined them. Refusing that pair would refuse the stdlib.
+fn native_declaration<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    llvm_name: &str,
+    fn_ty: FnRepr<'ctx>,
+    linkage: Option<Linkage>,
+) -> Function<'ctx> {
+    match cg.mcg.module.function(llvm_name) {
+        Some(existing) if existing.repr() == fn_ty => existing,
+        _ => cg.mcg.module.declare_function(llvm_name, fn_ty, linkage),
+    }
 }
 
 /// What one declaration's attribute plan takes in, one source of evidence at a
@@ -280,23 +332,14 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 }
 
-/// Stamp the read-only purity summary on a *native* (`@link_name`)
-/// declaration whose linked symbol is a catalogued pure query.
+/// Re-confirm the read-only / producer summary on a *native* (`@link_name`)
+/// declaration whose linked symbol is a catalogued row.
 ///
 /// A native FFI fn has no analysed body, so the plan's `with_purity`
-/// (which reads `hir.purity`) is silent on it and only `nounwind` is
-/// stamped upstream. But the runtime queries whose effect IS known —
-/// e.g. `axle_string_byte_len`, the O(1) `i64` length-header read every
-/// `HashMap<string, V>` probe issues — are catalogued in
-/// [`runtime_attrs`]. Consulting that catalogue by the linked symbol
-/// stamps `readonly` (LLVM 18 `memory(read)`) / `willreturn` / `nofree`
-/// so the optimiser can CSE the repeated header loads and hoist the
-/// loop-invariant one. The catalogue is the single source of truth
-/// shared with the `declare_runtime` path (CONV-005/007).
-///
-/// The gate is `readonly`-only: the allocator / mutating rows never
-/// apply to a foreign binding, so the `malloc` / `calloc` / `free` libc
-/// bindings (also native fns) are left untouched.
+/// (which reads `hir.purity`) is silent on it. A catalogued native was already
+/// declared through `ProgramCodegen::declare_runtime`, which attached the
+/// row's full set, so this repeat is idempotent; it stamps function-level
+/// facts only, never a per-parameter one (CONV-005/007).
 fn apply_native_readonly_query<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     llvm_fn: Function<'ctx>,

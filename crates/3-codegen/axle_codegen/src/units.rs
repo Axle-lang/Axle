@@ -43,10 +43,7 @@ impl EmittedSet {
             emitted: hir
                 .functions
                 .iter()
-                .map(|f| {
-                    emits_a_body(f)
-                        && defined.contains(f.link_name.as_deref().unwrap_or(f.name.as_str()))
-                })
+                .map(|f| emits_a_body(f) && defined.contains(f.linked_symbol()))
                 .collect(),
         }
     }

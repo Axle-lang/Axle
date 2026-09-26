@@ -27,11 +27,22 @@ extern "C" fn libc_strlen(s : ptr<i8>) : i64;   // symbol: "strlen"
 symbol only when it differs from the Axle-side name — writing it when the
 two coincide repeats the name for nothing.
 
+**A symbol the runtime declares has one signature.** `malloc`, `free`,
+`memcpy`, the `axle_*` primitives — every symbol with a row in `abi::runtime_fn` — are
+declared by codegen from that row, so a binding to one — or an export that
+defines one — must agree with it:
+same arity, and every parameter and the return of the machine shape the row
+names. A binding that contradicts it is **E0764** at the declaration
+(`hir_checks::catalogued_import`). The check judges only a type whose shape
+is certain (the catalogue's integer and float widths, a pointer or dynamic
+array, `bool`, `void`) and stays silent on the rest, where codegen's own
+comparison remains the net.
+
 **The ABI string is required.** A bare `extern` would have to default to
 one convention, and the boundary is where a silently-defaulted guess
 cannot be recovered from: the caller passes arguments one way, the callee
 reads them another, and no diagnostic anywhere reports it. `"C"` is the
-one implemented today; any other spelling is refused at the declaration,
+one implemented; any other spelling is refused at the declaration,
 where the reader can see it.
 
 An `extern "C"` **record** is a layout the compiler is told not to

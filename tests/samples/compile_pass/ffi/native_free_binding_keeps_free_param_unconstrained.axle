@@ -1,0 +1,19 @@
+// A native `@link_name("free")` binding's `own p : Foo` must not put
+// `nonnull` / `dereferenceable` on the `@free` the allocator teardown shares:
+// `free(NULL)` is defined behaviour it relies on.
+
+class Foo {
+    x : i32;
+
+    constructor() {
+        self.x = 0;
+    }
+}
+
+@link_name("free")
+extern "C" fn release(own p : Foo) : void;
+
+fn main() : i32 {
+    release(new Foo());
+    return 0;
+}

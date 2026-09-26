@@ -173,11 +173,11 @@ pub(crate) struct IdTable {
     /// `false`, so the single-crate path keeps everything in `local`.
     registering_base: bool,
     /// Dedup index for synthesised cross-module stdlib bindings, keyed by
-    /// the binding's final FFI symbol (its `@link_name`, or the
-    /// owner-module mangling). Kept separate from `functions_by_name` so
-    /// a bare libc/libm symbol never enters the user-callable namespace.
-    /// Shared across crates (stdlib is one set of externs).
-    synth_ffi_symbols: HashMap<String, FunctionId>,
+    /// the binding's identity (`stdlib_class::free_function::binding_key`).
+    /// Kept separate from `functions_by_name` so the key never enters the
+    /// user-callable namespace. Shared across crates (stdlib is one set of
+    /// externs).
+    synth_bindings: HashMap<String, FunctionId>,
     /// Flipped by [`Self::freeze`] once the pre-passes have populated the
     /// maps. The lower pass must not insert new name → id mappings; the
     /// `insert_*` helpers `assert!` this flag stays `false`.
@@ -239,19 +239,17 @@ impl IdTable {
         self.writable().functions_by_name.insert(name, id);
     }
 
-    /// Record `ffi_symbol → id` for a synthesised cross-module
-    /// binding, so the same symbol reached through another import
-    /// name reuses this `FunctionId`. Lives in a dedicated map
-    /// (`synth_ffi_symbols`) rather than `functions_by_name` so a
-    /// bare-libc symbol never pollutes the user-callable namespace.
-    pub(crate) fn insert_synth_ffi(&mut self, ffi_symbol: String, id: FunctionId) {
-        self.assert_unfrozen(&format!("insert_synth_ffi({:?})", ffi_symbol));
-        self.synth_ffi_symbols.insert(ffi_symbol, id);
+    /// Record `binding → id` for a synthesised cross-module binding, so the
+    /// same binding reached through another import name reuses this
+    /// `FunctionId`.
+    pub(crate) fn insert_synth_binding(&mut self, binding: String, id: FunctionId) {
+        self.assert_unfrozen(&format!("insert_synth_binding({:?})", binding));
+        self.synth_bindings.insert(binding, id);
     }
 
-    /// Look up a previously-synthesised binding by its FFI symbol.
-    pub(crate) fn lookup_synth_ffi(&self, ffi_symbol: &str) -> Option<FunctionId> {
-        self.synth_ffi_symbols.get(ffi_symbol).copied()
+    /// Look up a previously-synthesised binding by its identity.
+    pub(crate) fn lookup_synth_binding(&self, binding: &str) -> Option<FunctionId> {
+        self.synth_bindings.get(binding).copied()
     }
 
     /// Insert `name → id` and return `true` when the name was

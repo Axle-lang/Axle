@@ -184,8 +184,7 @@ pub(super) fn raise_no_free(
 /// here — the catalogue that can be checked against the implementation is the
 /// one that should carry it.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
-    let symbol = f.link_name.as_deref().unwrap_or(f.name.as_str());
-    match symbol {
+    match f.linked_symbol() {
         libm_symbol::SQRT
         | libm_symbol::FABS
         | libm_symbol::FLOOR

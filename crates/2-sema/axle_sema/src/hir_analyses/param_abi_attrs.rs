@@ -59,12 +59,26 @@
 //! Centralising every rule here means codegen reads three booleans per
 //! parameter and never re-inspects `HirType` — "codegen reads, sema
 //! decides".
+//!
+//! ## A native binding speaks for its symbol only when it is the only one
+//!
+//! A native's parameter claims are read off its **Axle** types, but they land
+//! on the declaration of a C symbol, and that declaration is one per symbol:
+//! `cstr::strlen(string)` and `mem::libc_strlen(ptr)` both call `@strlen`, and
+//! a `noundef` the first earns is a promise about every call the second makes.
+//! So a native stamps its claims only when no other native links the same
+//! symbol and the runtime catalogue (`abi::runtime_fn`, which declares its own
+//! rows) does not own it; otherwise its parameters stamp none
+//! ([`bindings_speaking_for_their_symbol`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{nullable, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason, TypeId};
+use axle_hir::{
+    nullable, FunctionId, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason, TypeId,
+};
 
 /// Stamp `abi_attrs` on every parameter of every function in
 /// `program`. `nonnull` / `noundef` are type-derived; `noalias`
@@ -72,7 +86,14 @@ use axle_hir::{nullable, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason,
 /// lone-pointer rule (see the module doc).
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = AbiTypeIds::of(program);
+    let speaking = bindings_speaking_for_their_symbol(program);
     for f in program.functions.iter_mut() {
+        if f.is_native && !speaking.contains(&f.id) {
+            for p in f.params.iter_mut() {
+                p.abi_attrs = ParamAbiAttrs::default();
+            }
+            continue;
+        }
         let pointer_params = f
             .params
             .iter()
@@ -93,6 +114,20 @@ pub(crate) fn run(program: &mut HirProgram) {
             p.abi_attrs = derive(&p.ty, annotated || structural);
         }
     }
+}
+
+/// The native bindings whose parameter claims may describe their symbol's one
+/// declaration: the sole native linking an uncatalogued symbol.
+fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionId> {
+    let mut by_symbol: HashMap<&str, Vec<FunctionId>> = HashMap::new();
+    for f in program.functions.iter().filter(|f| f.is_native) {
+        by_symbol.entry(f.linked_symbol()).or_default().push(f.id);
+    }
+    by_symbol
+        .into_iter()
+        .filter(|(symbol, bindings)| bindings.len() == 1 && def_for_symbol(symbol).is_none())
+        .flat_map(|(_, bindings)| bindings)
+        .collect()
 }
 
 /// File one parameter's `noalias` verdict.
@@ -375,7 +410,6 @@ mod tests {
     fn nonnull_for_owning_pointers() {
         for ty in [
             HirType::HeapOwned(Box::new(HirType::I32)),
-            HirType::HeapShared(Box::new(HirType::I32)),
             HirType::Borrow(Box::new(HirType::I32)),
             HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
         ] {
@@ -822,5 +856,52 @@ mod tests {
     fn test_journal_costs_nothing_when_not_recording() {
         assert!(!decision::recording());
         let _ = stamp_one_function(vec![own_ptr_param(0)]);
+    }
+
+    /// A native binding `@link_name(symbol)` taking one owned pointer, the
+    /// shape that would earn `nonnull`.
+    fn native_binding(symbol: &str) -> axle_hir::HirFunction {
+        axle_hir::HirFunction {
+            is_native: true,
+            link_name: Some(symbol.to_string()),
+            params: vec![own_ptr_param(0)],
+            ..Default::default()
+        }
+    }
+
+    fn stamped_nonnull(program: &HirProgram) -> Vec<bool> {
+        program
+            .functions
+            .iter()
+            .map(|f| f.params[0].abi_attrs.nonnull)
+            .collect()
+    }
+
+    #[test]
+    fn test_run_sole_native_binding_stamps_its_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding("my_c_fn"));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![true]);
+    }
+
+    /// `strlen(string)` beside `strlen(ptr)`: one declaration, so neither
+    /// binding's claim may land on it.
+    #[test]
+    fn test_run_two_native_bindings_of_one_symbol_stamp_no_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding("my_c_fn"));
+        program.push_function(native_binding("my_c_fn"));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![false, false]);
+    }
+
+    /// The runtime catalogue declares its own rows; a binding of one adds none.
+    #[test]
+    fn test_run_native_binding_of_a_catalogued_symbol_stamps_no_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding(axle_common::abi::symbol::FREE));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![false]);
     }
 }

@@ -35,6 +35,14 @@ function pointer / non-handle `User(class)`; stdlib handle classes
 lower to `i64`, not a pointer). Codegen reads the three booleans and
 applies the matching LLVM attribute without re-inspecting `HirType`.
 
+A **native** binding stamps these only when it speaks for its symbol alone:
+it is the one native linking that symbol (`HirFunction::linked_symbol`) and
+the runtime catalogue (`abi::runtime_fn`) does not declare it. Its claims are
+read off its own Axle types but land on the symbol's single declaration, so
+two bindings of one symbol (`cstr::strlen(string)` and
+`mem::libc_strlen(ptr)`), or a binding of a catalogued one (`free`), leave
+every parameter with no claim at all.
+
 ## `param_ref_attrs`
 
 Stamps the body-walk three of `ParamAbiAttrs` — `readonly`, `writeonly`,

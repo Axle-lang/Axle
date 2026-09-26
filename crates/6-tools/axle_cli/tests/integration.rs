@@ -274,6 +274,8 @@ mod attribution_ir;
 #[path = "integration/upsert_idiom_ir.rs"]
 mod upsert_idiom_ir;
 
+#[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
+mod native_malloc_import_keeps_allocator_attrs_ir;
 
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;
