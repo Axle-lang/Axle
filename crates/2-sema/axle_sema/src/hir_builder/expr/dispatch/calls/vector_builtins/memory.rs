@@ -1,12 +1,14 @@
-//! `Tx<L>.load(buf, i)` — typed `<NxT>` memory load at `&buf[i]`.
-//! `buf` must be `elem[]` / `elem[N]`, `i` an integer scalar. The
-//! matching store is the instance form `v.store(buf, i)`, validated in
+//! `Tx<L>.load(buf, i)` — typed `<NxT>` memory load at `&buf[i]` — and
+//! `v.storeCompressed(buf, i, mask)`, the store that writes only the lanes a
+//! mask selects. `buf` must be `elem[]` / `elem[N]`, `i` an integer scalar.
+//! The plain store is the instance form `v.store(buf, i)`, validated in
 //! `dispatch_vec_instance`.
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
+use axle_hir::{HirExpr, HirType, VectorOp, VectorShape};
 
+use super::helpers::expect_arity;
 use super::shape::{check_array_buf_arg, check_integer_index_arg};
 use super::{make_vec_call, LowerCtx, SemanticError};
 use crate::hir_builder::expr;
@@ -39,4 +41,39 @@ pub(super) fn build_load(
         return ctx.make_error(span, shape.vec());
     }
     make_vec_call(ctx, shape, op, hir_args, span)
+}
+
+/// `v.storeCompressed(buf, i, mask)` — `mask` is the integer-mask shape of
+/// `v` (the shape `v.eq(w)` answers), a lane stored where it is non-zero.
+/// Codegen reads the args as `[buf, idx, mask, v]`.
+pub(super) fn build_store_compressed(
+    ctx: &mut LowerCtx,
+    shape: VectorShape,
+    recv: HirExpr,
+    extra: Vec<HirExpr>,
+    span: Span,
+) -> HirExpr {
+    let op = VectorOp::StoreCompressed;
+    if !expect_arity(ctx, shape, op, &extra, 3, span) {
+        return ctx.make_error(span, HirType::Unit);
+    }
+    let buf_ok = check_array_buf_arg(ctx, &extra[0], shape, op, span);
+    let idx_ok = check_integer_index_arg(ctx, &extra[1], shape, op, span);
+    let mask_shape = shape.integer_mask();
+    let mask_ok = mask_shape.matches_vec(&extra[2].ty);
+    if !mask_ok {
+        ctx.err(SemanticError::vector_method_arg_type(
+            &shape.name(),
+            op.method_name(),
+            &mask_shape.name(),
+            &ctx.pretty_type(&extra[2].ty),
+            span,
+        ));
+    }
+    if !buf_ok || !idx_ok || !mask_ok {
+        return ctx.make_error(span, HirType::Unit);
+    }
+    let mut args = extra;
+    args.push(recv);
+    make_vec_call(ctx, shape, op, args, span)
 }

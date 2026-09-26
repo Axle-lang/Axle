@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0716
+// `storeCompressed`'s mask is the integer-mask shape of the stored vector —
+// an `i32x8` for an `i32x8`, not a narrower one.
+
+fn main() : i32 {
+    let a : i32x8 = i32x8.splat(1);
+    let out : i32[8] = [0, 0, 0, 0, 0, 0, 0, 0];
+    a.storeCompressed(out, 0, i16x8.splat(-1));
+    return 0;
+}

@@ -169,6 +169,9 @@ vector or *acts on* one:
 | `Tx<L>.load(buf, i)` | `(elem[]\|elem[N], int) → Tx<L>` | typed `<NxT>` load at `&buf[i]`, alignment 1 ; index is any integer width |
 | `Tx<L>(v0, …)` | `(elem × L) → Tx<L>` | literal-list constructor — exactly `lanes` args |
 | `Tx<L>.select(mask, a, b)` | `(iWxL, Tx<L>, Tx<L>) → Tx<L>` | masked blend — mask is the matching integer shape (`f32xN`→`i32xN`, `f64xN`→`i64xN`; an integer-lane vector is its own mask) |
+| `Tx<L>.convert(v)` | `(UxL) → Tx<L>` | each lane to `T`, lane count kept: a wider lane extends by `v`'s signedness, a narrower one keeps the low bits ; integer lanes only |
+| `Tx<L>.saturate(v)` | `(UxL) → Tx<L>` | each lane to the narrower `T`, clamped to `T`'s range instead of wrapped — the pack back to 8 or 16 bits ; integer lanes only |
+| `Tx<L>.reinterpret(v)` | `(any shape of the same width) → Tx<L>` | the same bits read as `Tx<L>` — `u16x8.reinterpret(i16x8)`, `u8x16.reinterpret(i32x4)` |
 
 **Instance methods** — receiver is the vector **value** (`v.method(…)`):
 
@@ -178,10 +181,18 @@ vector or *acts on* one:
 | `a.fma(b, c)` | `(Tx<L>, Tx<L>) → Tx<L>` | fused multiply-add `a*b + c` ; float lanes only |
 | `v.sum()` | `() → elem` | horizontal sum |
 | `v.max()` / `v.min()` | `() → elem` | horizontal max / min (`smax`/`smin` on signed lanes, `umax`/`umin` on unsigned) |
-| `v.shuffle(idx)` | `(i32[L]) → Tx<L>` | permute lanes by a compile-time index array — `idx` is an `i32[lanes]` literal list written inline at the call, each entry in `[0, lanes)`; an out-of-range entry is `E0716` |
+| `v.shuffle(idx)` | `(i32[N]) → TxN` | lanes of `v` picked by a compile-time index array, each entry in `[0, lanes)` ; `N` indices give `N` lanes, so this also splits a vector (`v.shuffle([4, 5, 6, 7])` is the high half) |
+| `a.shuffle(b, idx)` | `(Tx<L>, i32[N]) → TxN` | the same over two vectors: entries `[0, L)` pick `a`'s lanes, `[L, 2L)` pick `b`'s — joins, interleaves (`[0, L, 1, L+1, …]`), any reorder across both |
 | `a.eq(b)` | `(Tx<L>) → iWxL` | lane-wise equality — `-1` (all-bits-set) in matching lanes, `0` elsewhere, in the matching integer-mask shape |
 | `a.lt(b)` / `a.gt(b)` | `(Tx<L>) → iWxL` | lane-wise `<` / `>` — `-1` where the relation holds, `0` elsewhere, same mask shape as `eq`. Unsigned lanes order unsigned (`0xFFFFFFFF` is the largest `u32`); a NaN lane answers `0` |
-| `v.movemask()` | `() → i32` | pack each lane's MSB into the low `lanes` bits of an `i32` ; integer lanes only (`E0718` on float lanes) |
+| `v.movemask()` | `() → i32` or `i64` | pack each lane's MSB into the low `lanes` bits of an `i32` — of an `i64` for a 64-lane vector ; integer lanes only (`E0718` on float lanes) |
+| `v.storeCompressed(buf, i, mask)` | `(elem[]\|elem[N], int, iWxL) → void` | write the lanes whose `mask` lane is non-zero one after another from `&buf[i]`, nothing else ; `mask` is `v`'s integer-mask shape |
+| `a.laneMin(b)` / `a.laneMax(b)` | `(Tx<L>) → Tx<L>` | the smaller / larger of each lane pair, by the lane's signedness ; integer lanes |
+| `v.abs()` | `() → Tx<L>` | absolute value per lane, the minimum staying the minimum ; signed integer lanes |
+| `a.addSaturating(b)` / `a.subSaturating(b)` | `(Tx<L>) → Tx<L>` | lane sum / difference clamped to the lane's range ; integer lanes |
+| `a.mulHigh(b)` | `(Tx<L>) → Tx<L>` | the high half of each lane's double-width product — a fixed-point or reciprocal multiply ; integer lanes |
+| `a.dotPairs(b)` | `(Tx<L>) → WxL/2` | lanes `2i` and `2i+1` multiplied at twice the width and summed (the sum wraps) — `i16x16` gives `i32x8` ; signed lanes of 8, 16 or 32 bits |
+| `v.leadingZeros()` / `v.popcount()` | `() → Tx<L>` | leading zero bits (a zero lane answers its width) / set bits, per lane ; integer lanes |
 | `v[k]` / `v.lane(k)` | `(const int) → elem` | extract lane `k` (`extractelement`) ; `k` is a literal const in `[0, lanes)` |
 | `v.withLane(k, x)` | `(const int, elem) → Tx<L>` | non-destructive lane insert → new vector ; `k` const in `[0, lanes)`, `v` unchanged |
 
@@ -219,6 +230,22 @@ fn lanesAbove(v : u32x8, limit : u32) : i32 {
     return v.gt(u32x8.splat(limit)).movemask();
 }
 ```
+
+The conversions and the lane-wise integer ops are what a fixed-point
+kernel is written in — here a 16-bit multiply-add packed back to bytes,
+the step a colour transform takes per pixel pair:
+
+```axle
+fn weighted(samples : i16x16, weights : i16x16) : u8x8 {
+    let sums : i32x8 = samples.dotPairs(weights);       // one multiply-add per pair
+    let rounded : i32x8 = (sums + i32x8.splat(1 << 13)) >> 14;
+    return u8x8.saturate(rounded);                      // clamp to 0..255, no wrap
+}
+```
+
+On x86 each of these is one instruction — `dotPairs` on `i16` lanes is
+`pmaddwd`, `mulHigh` is `pmulhw` / `pmulhuw`, `saturate` a saturating pack —
+and a target without one computes the same value.
 
 The `eq` + `movemask` pair is the canonical SwissTable probe
 shape :
@@ -352,16 +379,18 @@ let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
 | **E0001** | An operator on mismatched vector shapes (`u32x4 + i32x4`, `a & b` across lane counts), a vector beside a scalar where no broadcast is allowed (`a & 1`), a bitwise operator on float lanes, a shift count of the wrong scalar type, or a literal shift count outside `0..width`. |
 | **E0714** | Unknown method on a vector type (`f32x8.frobnicate()`), or the type-name spelling of an instance op (`f32x8.sum(v)` instead of `v.sum()`, `i32x4.lt(a, b)` instead of `a.lt(b)`). |
 | **E0715** | Wrong number of arguments (`a.fma(b)` — `fma` takes two operands). |
-| **E0716** | Argument type doesn't match the expected signature (including `a.lt(b)` / `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`), or a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`. |
+| **E0716** | Argument type doesn't match the expected signature (including `a.lt(b)` / `a.eq(b)` on two different shapes, such as `i32x8.gt(u32x8)`), a lane index (`v[k]` / `lane` / `withLane`) is non-const or outside `[0, lanes)`, a shuffle index is out of range or its count makes no vector type (`i32x4` with three indices), or a conversion breaks its width rule (`i32x4.convert(i16x8)`, `i32x8.saturate(i16x8)`, `i32x8.reinterpret(i16x8)`). |
 | **E0717** | Literal-list constructor with the wrong lane count (`f32x8(1.0, 2.0)`). |
-| **E0718** | A float-only op (`fma`) on integer lanes, or an integer-only op (`movemask`) on float lanes. |
+| **E0718** | A float-only op (`fma`) on integer lanes; an integer-only op (`movemask`, `convert`, `laneMin`, `mulHigh`, …) on float lanes; `abs` on unsigned lanes; `dotPairs` on lanes with no signed pair sum. |
 
 ### Constraints
 
 - **No implicit broadcasting.** `f64x4 + 1.0` is rejected ; use
   `f64x4.splat(1.0)` explicitly. The one exception is a shift count,
   which may be a scalar of the lane type.
-- **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected.
+- **No implicit lane-shape conversion.** `f64x4 + f64x2` is rejected ;
+  change a lane type with `convert` / `saturate` / `reinterpret`, a lane
+  count with `shuffle`.
 - **`f32` lane literals are awkward.** Axle rejects implicit
   `f64 → f32` narrowing and has no `0.0f32` literal — float
   SIMD work is easiest in `f64xN` until the literal suffix lands.
@@ -546,11 +575,12 @@ isn't disrupted.
 
 ## What you can rely on
 
-- Every vector method ships on every supported lane shape, with three
-  exceptions: `fma` is float-lane only (`E0718` on integer lanes),
-  `movemask` is integer-lane only (`E0718` on float lanes), and
-  `shuffle` takes its index list inline at the call site (see the note
-  under [Operations](#operations)).
+- Every vector method ships on every supported lane shape, except where
+  its table row names a lane restriction: `fma` is float-lane only,
+  `movemask`, the conversions and the lane-wise integer ops are
+  integer-lane only, `abs` and `dotPairs` want signed lanes (each `E0718`
+  otherwise) ; and `shuffle` takes its index list inline at the call site
+  (see the note under [Operations](#operations)).
 - The operators `+ - * / %` and, on integer lanes, `& | ^ ~ << >> >>>`
   compute on each lane exactly what the scalar operator computes on
   that lane's value, compound forms included.

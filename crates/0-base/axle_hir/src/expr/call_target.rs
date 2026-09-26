@@ -5,7 +5,8 @@
 //! lvalue-write walker — splitting them out from the payload structs
 //! makes the call-site / lvalue surface obvious at a glance.
 
-use super::vector_op::{VectorOp, VectorShape};
+use super::vector_op::VectorOp;
+use super::vector_shape::VectorShape;
 use super::{signedness, AccessBytes, HirExpr};
 use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
 
@@ -159,7 +160,8 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
-    use crate::expr::vector_op::{VectorElem, VectorOp, VectorShape};
+    use crate::expr::vector_op::VectorOp;
+    use crate::expr::vector_shape::{VectorElem, VectorShape};
     use crate::ids::HirNodeId;
     use crate::ty::HirType;
 

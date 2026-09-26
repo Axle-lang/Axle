@@ -1,10 +1,10 @@
-//! `Movemask` — pack each lane's MSB into the low `lanes` bits of an
-//! `i32`. The canonical post-comparison reducer for SwissTable
+//! `Movemask` — pack each lane's MSB into the low `lanes` bits of the
+//! shape's mask word (`i32`, or `i64` above 32 lanes). The canonical post-comparison reducer for SwissTable
 //! probing and similar bit-scan patterns.
 //!
 //! Portable lowering: `icmp slt v, 0` produces `<lanes x i1>`
 //! (lane bit set ⇔ original MSB set); a bitcast packs the bool
-//! vector into an `i<lanes>`; a final `zext` widens to `i32`. LLVM
+//! vector into an `i<lanes>`; a final `zext` widens to the mask word. LLVM
 //! folds the sequence to the host's native instruction
 //! (x86 `pmovmskb` for `i8x16`, NEON `vqmovn` shapes, etc.) during
 //! DAG legalisation, so we don't bind the platform intrinsic by hand.
@@ -14,7 +14,6 @@
 //! shorthand). A float surface would need a bitcast to the
 //! integer-lane shape before the compare.
 
-use axle_common::IntBits;
 use axle_hir::{HirExpr, VectorShape};
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
@@ -80,8 +79,9 @@ pub(super) fn lower_eq_movemask<'ctx, 'hir>(
     pack_lane_bits(cg, shape, cmp)
 }
 
-/// Pack a `<lanes x i1>` predicate into the low `lanes` bits of an `i32` —
-/// the half both movemask forms share once they hold the predicate.
+/// Pack a `<lanes x i1>` predicate into the low `lanes` bits of the shape's
+/// mask word ([`VectorShape::mask_word_bits`]: `i32`, or `i64` above 32
+/// lanes) — the half both movemask forms share once they hold the predicate.
 ///
 /// LLVM folds `bitcast` + `zext` to the host's native instruction (x86
 /// `pmovmskb` for `i8x16`, the NEON shapes, …) during DAG legalisation, so
@@ -102,10 +102,16 @@ fn pack_lane_bits<'ctx>(
     let packed: Int<'ctx> = cg
         .ir()
         .bit_cast(cmp, packed_ty, labels::LL_VEC_MOVEMASK_PACKED)?;
-    let i32_ty = cg.types().int(IntBits::B32);
+    if shape.lanes == shape.mask_word_bits() {
+        return Ok(packed.into());
+    }
+    let word = cg
+        .types()
+        .int_of_width(shape.mask_word_bits())
+        .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE))?;
     let widened = cg
         .ir()
-        .int_z_extend(packed, i32_ty, labels::LL_VEC_MOVEMASK)?;
+        .int_z_extend(packed, word, labels::LL_VEC_MOVEMASK)?;
     Ok(widened.into())
 }
 

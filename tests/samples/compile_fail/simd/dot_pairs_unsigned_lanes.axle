@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0718
+// `dotPairs` multiplies signed lanes into lanes twice as wide; a `u16` lane
+// has no signed pair sum.
+
+fn main() : i32 {
+    let a : u16x8 = u16x8.splat(1);
+    let b : i32x4 = a.dotPairs(a);
+    return 0;
+}

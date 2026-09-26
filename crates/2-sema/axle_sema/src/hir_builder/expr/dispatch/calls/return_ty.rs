@@ -1,6 +1,6 @@
 //! Return-type lookup helpers for resolved call targets.
 
-use axle_hir::{builtins, FunctionId, HirCallTarget, HirType, HirTypeDef, VectorOp};
+use axle_hir::{builtins, FunctionId, HirCallTarget, HirType, HirTypeDef, VectorOp, VectorShape};
 
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -73,14 +73,15 @@ pub(super) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 /// `LiteralConstruct` produce `shape.vec()`; `Insert` likewise yields a
 /// new `shape.vec()`. `Sum` / `Max` / `Min` reduce to the lane scalar,
 /// as does `Extract` (the lane scalar it pulls out). `Store` returns
-/// `Unit`. `Movemask` packs into `i32`. A lane-wise comparison (`Eq`, `Lt`, `Gt`)
+/// `Unit`. `Movemask` packs into the shape's mask word (`i32`, or `i64`
+/// above 32 lanes). A lane-wise comparison (`Eq`, `Lt`, `Gt`)
 /// produces the
 /// integer-mask shape (`shape.integer_mask().vec()`) — for float lanes
 /// that is the bit-equivalent integer vector (`f32xN` → `i32xN`),
 /// matching codegen's `sext` destination in
 /// `axle_codegen::hir_codegen::vector_builtins::cmp`, since `sext`
 /// into a float vector is illegal IR.
-pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: VectorOp) -> HirType {
+pub(super) fn vector_builtin_return_type(shape: VectorShape, op: VectorOp) -> HirType {
     match op {
         VectorOp::Splat
         | VectorOp::Load
@@ -93,8 +94,30 @@ pub(super) fn vector_builtin_return_type(shape: axle_hir::VectorShape, op: Vecto
         VectorOp::Sum | VectorOp::Max | VectorOp::Min | VectorOp::Extract => {
             shape.elem.to_hir_type()
         }
-        VectorOp::Store => HirType::Unit,
-        VectorOp::Movemask | VectorOp::EqMovemask => HirType::I32,
+        VectorOp::LaneMin
+        | VectorOp::LaneMax
+        | VectorOp::Abs
+        | VectorOp::AddSaturating
+        | VectorOp::SubSaturating
+        | VectorOp::MulHigh
+        | VectorOp::LeadingZeros
+        | VectorOp::PopCount => shape.vec(),
+        VectorOp::Convert { to } | VectorOp::Saturate { to } => {
+            VectorShape::new(to, shape.lanes).vec()
+        }
+        VectorOp::Reinterpret { to } => to.vec(),
+        VectorOp::Permute { lanes } => VectorShape::new(shape.elem, lanes).vec(),
+        // A shape with no pair sums never passes sema's `dotPairs` check; the
+        // operand shape stands in so a recovery node still has a type.
+        VectorOp::DotPairs => shape.pair_sums().unwrap_or(shape).vec(),
+        VectorOp::Store | VectorOp::StoreCompressed => HirType::Unit,
+        VectorOp::Movemask | VectorOp::EqMovemask => {
+            if shape.mask_word_bits() == 64 {
+                HirType::I64
+            } else {
+                HirType::I32
+            }
+        }
     }
 }
 

@@ -266,7 +266,9 @@ pub mod annotate {
 pub mod module {
     pub use crate::builder::global_byte_offset;
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
-    pub use crate::intrinsics::{get_or_create_global, get_or_declare_fn, int_intrinsic_symbol};
+    pub use crate::intrinsics::{
+        get_or_create_global, get_or_declare_fn, int_intrinsic_symbol, vector_intrinsic_symbol,
+    };
     pub use crate::ir_module::{Linkage, Module, TlsModel};
     pub use crate::link::{
         import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,

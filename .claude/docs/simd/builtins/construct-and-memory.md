@@ -1,6 +1,6 @@
 # Construct and memory operations
 
-This page covers the four operations that construct vectors or move them to/from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`.
+This page covers the five operations that construct vectors or move them to/from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`.
 
 ## `Splat` — `Tx<L>.splat(v)`
 
@@ -49,12 +49,32 @@ Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Un
   3. `inst.set_alignment(elem_align_bytes(elem))` — see `Load`;
   4. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
 
+## `StoreCompressed` — `v.storeCompressed(buf, i, mask)`
+
+The lanes of `v` whose `mask` lane is non-zero, written one after another from
+`&buf[i]` in lane order; nothing else is written. The packing step of a sparse
+output — the non-zero coefficients of a block, the matches of a scan.
+
+- **Arity**: 3.
+- **Args**: `(buf : elem[] | elem[N], i : integer, mask)`, `buf` and `i` as
+  for `Store`; `mask` is `v`'s integer-mask shape (`shape.integer_mask()`, the
+  shape `v.eq(w)` answers) — **E0716** otherwise.
+- **Result**: `Unit`. How many lanes landed is `mask.movemask()`'s popcount,
+  which the caller computes when it needs it.
+- **Sema**: `vector_builtins/memory.rs::build_store_compressed` (args
+  assembled as `[buf, idx, mask, v]`). `VectorOp::has_side_effect() == true`.
+- **Codegen**: `vector_builtins/memory.rs::lower_store_compressed` —
+  `compute_index_gep` (unchecked, on `Store`'s contract), `icmp ne mask, 0`,
+  then `llvm.masked.compressstore.v<L><t>`. AVX-512 VBMI2 selects
+  `vpcompressw` / `vpcompressb`, AVX-512F `vpcompressd` / `vpcompressq`; a
+  target without one gets LLVM's scalarised expansion.
+
 ## Dispatch and receiver conventions
 
-Producers (`Splat`, `LiteralConstruct`, `Load`) and `Store` all route through the **type-name receiver** form:
+Producers (`Splat`, `LiteralConstruct`, `Load`), `Store` and `StoreCompressed` all route through the **type-name receiver** form:
 - `Splat` and `Load` take the **vector type name** as the receiver.
 - `LiteralConstruct` is a bare constructor, not a method.
-- `Store` is an instance method (`v.store(…)`).
+- `Store` and `StoreCompressed` are instance methods (`v.store(…)`, `v.storeCompressed(…)`).
 
 The type-name spelling of an instance op is rejected with **E0714** (`vector_op_needs_instance_receiver`).
 

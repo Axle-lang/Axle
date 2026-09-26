@@ -1,0 +1,83 @@
+# Lane conversions
+
+This page covers the three operations that change a vector's lane type:
+`Convert`, `Saturate`, `Reinterpret`. They are the widen / narrow / pack steps
+every integer kernel is built from — bytes widened to 16-bit lanes before a
+multiply, 32-bit sums packed back to 16 bits, a signed vector read as unsigned
+for an unsigned multiply.
+
+## The shape rule
+
+All three are **type-name forms**: the receiver names the destination shape
+and the argument is the vector converted — `i16x32.convert(bytes)`, like
+`splat` and `load`. The instance spelling `v.convert()` is **E0714**
+(`vector_op_needs_type_receiver`); `vector_builtins/mod.rs::dispatch_vec_instance`
+refuses the three names before looking them up.
+
+The HIR call is built on the **operand** shape, the destination riding on the
+op — `Convert { to: VectorElem }`, `Saturate { to: VectorElem }`,
+`Reinterpret { to: VectorShape }`. The result type is then a function of
+`(shape, op)` (`return_ty::vector_builtin_return_type`), and codegen reads the
+source signedness off `shape` without re-reading an argument's type.
+
+Each conversion rests on one width relation and refuses the others
+(`vector_builtins/convert.rs::admissible`):
+
+| Op | Keeps | Refuses |
+|---|---|---|
+| `convert` | the lane count | another lane count (**E0716** `vector_convert_lane_count`), a float lane on either side (**E0718** `vector_lane_op_requires_integer`) |
+| `saturate` | the lane count, and narrows | a lane no narrower than the source's (**E0716** `vector_saturate_not_narrowing`), plus `convert`'s refusals |
+| `reinterpret` | every bit | another whole width (**E0716** `vector_reinterpret_width`) |
+
+A non-vector argument is **E0716** (`vector_method_arg_type`, "a vector"), a
+missing or extra one **E0715**.
+
+## `Convert` — `T.convert(v)`
+
+Each lane to `T`'s lane type, lane count kept.
+
+- A **wider** lane extends by the **source's** signedness: `i32x8.convert` of
+  an `i16x8` holding `-3` answers `-3`; `u16x8.convert` of a `u8x8` holding
+  `255` answers `255`. `u32x8.convert(i16x8)` sign-extends too — the source
+  decides, the destination only names the width.
+- A **narrower** lane keeps the low bits (`300` → `44` in an `i8`).
+- An **equal** width reads the same bits under the other signedness.
+
+Codegen (`hir_codegen/vector_builtins/convert.rs::lower_convert`): `sext` /
+`zext` / `trunc`, or nothing at an equal width. x86 selects `vpmovzx*` /
+`vpmovsx*` and `vpmov*` truncations.
+
+## `Saturate` — `T.saturate(v)`
+
+Each lane to the narrower `T`, clamped to `T`'s range instead of wrapped —
+`i8x8.saturate` of `300` is `127`, `u8x8.saturate` of `-3` is `0`.
+
+Codegen (`lower_saturate`): the bounds of `T`
+(`VectorElem::int_range`) splatted in the **source** width — a narrower lane's
+bounds always fit a wider one — then `llvm.smax` + `llvm.smin` for a signed
+source (both sides clamp) or `llvm.umin` alone for an unsigned one (its floor is
+already `0`), then `trunc`. That is the shape x86 selects as a saturating pack:
+`vpackssdw` / `vpackuswb` on AVX2, `vpmovsdw` / `vpmovusdw` on AVX-512.
+
+## `Reinterpret` — `T.reinterpret(v)`
+
+The same bits typed as `T`, whose whole width equals `v`'s — any lane kinds,
+floats included, and any lane counts (`u8x16.reinterpret(i16x8)`). Codegen
+(`lower_reinterpret`): `bitcast`. On a little-endian target lane 0 of the
+result holds the low bits of lane 0 of the source.
+
+## Fixtures
+
+- `tests/samples/compile_pass/simd/lane_conversions.axle` — every rule above,
+  lane by lane, at `-O0` and `-O3`.
+- `tests/samples/compile_fail/simd/{convert_lane_count_mismatch,
+  saturate_not_narrowing, reinterpret_width_mismatch, convert_float_lanes,
+  convert_on_a_value}.axle`.
+- `crates/6-tools/axle_cli/tests/integration/simd_isel_asm.rs` — the pack and
+  widen instructions, per CPU level.
+
+## See also
+
+- [`lanewise.md`](lanewise.md) — the arithmetic these conversions feed
+- [`compare-and-mask.md`](compare-and-mask.md) — `shuffle`, which splits and
+  joins vectors when a conversion needs another lane count

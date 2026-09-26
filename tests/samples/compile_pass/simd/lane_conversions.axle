@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// `convert`, `saturate` and `reinterpret` against the values each lane must
+// hold. `convert` widens by the source's signedness (a `u8` 255 stays 255, an
+// `i16` -3 stays -3) and narrows by keeping the low bits; `saturate` clamps to
+// the destination range instead; `reinterpret` hands back the same bits.
+// `argc()` keeps the operands opaque, so the conversions run on the target's
+// instructions rather than in the constant folder.
+
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let one : i16 = argc() as i16;
+    let a : i16x8 = i16x8(-3, 300, -32768, 32767, 0, 1, -1, 1000) * i16x8.splat(one);
+
+    let wide : i32x8 = i32x8.convert(a);
+    if (wide[0] != -3) { return 1; }
+    if (wide[2] != -32768) { return 2; }
+    if (wide[7] != 1000) { return 3; }
+
+    let bytes : u8x8 = u8x8(200, 255, 0, 1, 2, 3, 4, 5) * u8x8.splat(one as u8);
+    let zero_extended : u16x8 = u16x8.convert(bytes);
+    if (zero_extended[1] != 255) { return 4; }
+    if (zero_extended[0] != 200) { return 5; }
+
+    let low_bits : i8x8 = i8x8.convert(a);
+    if (low_bits[1] != 44) { return 6; }
+    if (low_bits[3] != -1) { return 7; }
+    if (low_bits[7] != -24) { return 8; }
+
+    let clamped : i8x8 = i8x8.saturate(a);
+    if (clamped[0] != -3) { return 9; }
+    if (clamped[1] != 127) { return 10; }
+    if (clamped[2] != -128) { return 11; }
+    if (clamped[7] != 127) { return 12; }
+
+    let unsigned_clamped : u8x8 = u8x8.saturate(a);
+    if (unsigned_clamped[0] != 0) { return 13; }
+    if (unsigned_clamped[1] != 255) { return 14; }
+    if (unsigned_clamped[5] != 1) { return 15; }
+
+    let wide_unsigned : u32x8 = u32x8.convert(a);
+    let back : u16x8 = u16x8.saturate(wide_unsigned);
+    if (back[0] != 65535) { return 16; }
+    if (back[1] != 300) { return 17; }
+
+    let resigned : u16x8 = u16x8.reinterpret(a);
+    if (resigned[0] != 65533) { return 18; }
+    let raw : u8x16 = u8x16.reinterpret(a);
+    if (raw[0] != 253) { return 19; }
+    if (raw[1] != 255) { return 20; }
+
+    return 0;
+}

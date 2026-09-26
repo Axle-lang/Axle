@@ -292,7 +292,29 @@ pub(crate) fn emit_hir(sample: &Path) -> Result<String, String> {
     emit_ir_kind(sample, OptLevel::O1, EmitKind::Hir)
 }
 
+/// The target assembly of `sample` at `opt`, compiled for the named CPU —
+/// the level at which an instruction-selection guard asks which instruction
+/// a lane operation became. Naming the CPU keeps the answer the same on every
+/// build machine rather than following whatever the host is.
+pub(crate) fn emit_asm_for_cpu(sample: &Path, opt: OptLevel, cpu: &str) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        target_cpu: Some(cpu.to_string()),
+        ..Default::default()
+    };
+    emit_kind_with(sample, EmitKind::Asm, opts)
+}
+
 fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, String> {
+    let opts = PipelineOptions {
+        opt_level: opt,
+        ..Default::default()
+    };
+    emit_kind_with(sample, kind, opts)
+}
+
+fn emit_kind_with(sample: &Path, kind: EmitKind, opts: PipelineOptions) -> Result<String, String> {
+    let opt = opts.opt_level;
     let source =
         fs::read_to_string(sample).map_err(|e| format!("read {}: {e}", sample.display()))?;
     let out_dir = env::temp_dir().join("axle_emit_ir");
@@ -306,10 +328,6 @@ fn emit_ir_kind(sample: &Path, opt: OptLevel, kind: EmitKind) -> Result<String, 
         "{stem}_{opt:?}_{kind:?}_{}_{nonce}.ll",
         process::id()
     ));
-    let opts = PipelineOptions {
-        opt_level: opt,
-        ..Default::default()
-    };
     compile_emit_with_opts(
         &source,
         &sample.to_string_lossy(),

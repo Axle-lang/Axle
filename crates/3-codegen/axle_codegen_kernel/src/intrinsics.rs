@@ -147,6 +147,18 @@ pub fn int_intrinsic_symbol(stem: &str, bits: u32) -> String {
     format!("{stem}.i{bits}")
 }
 
+/// The mangled name of an `llvm.*` intrinsic overloaded on **one vector
+/// type**: its stem, plus `.v<lanes><lane>` — `llvm.smax` over `<16 x i32>`
+/// *is* `llvm.smax.v16i32`, and `llvm.masked.compressstore` over `<32 x i16>`
+/// is `llvm.masked.compressstore.v32i16`.
+///
+/// The vector twin of [`int_intrinsic_symbol`], for the same reason: the name
+/// and the signature are built from one width, here. `lane` is LLVM's lane
+/// type tag (`i16`, `f32`), never a source spelling such as `u16`.
+pub fn vector_intrinsic_symbol(stem: &str, lanes: u32, lane: &str) -> String {
+    format!("{stem}.v{lanes}{lane}")
+}
+
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;

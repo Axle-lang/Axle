@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// The general `shuffle`: two sources, and an index count other than the
+// receiver's lanes. Interleave two vectors (the unpack step of a transpose),
+// join two halves into one wider vector, split one back into its high half,
+// and gather a zig-zag-style reorder across both sources.
+
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let one : i32 = argc();
+    let lo : i32x4 = i32x4(10, 11, 12, 13) * i32x4.splat(one);
+    let hi : i32x4 = i32x4(20, 21, 22, 23) * i32x4.splat(one);
+
+    let interleaved : i32x4 = lo.shuffle(hi, [0, 4, 1, 5]);
+    if (interleaved[1] != 20) { return 1; }
+    if (interleaved[2] != 11) { return 2; }
+
+    let joined : i32x8 = lo.shuffle(hi, [0, 1, 2, 3, 4, 5, 6, 7]);
+    if (joined[3] != 13) { return 3; }
+    if (joined[4] != 20) { return 4; }
+
+    let upper : i32x4 = joined.shuffle([4, 5, 6, 7]);
+    if (upper[0] != 20) { return 5; }
+    if (upper[3] != 23) { return 6; }
+
+    let reordered : i32x8 = lo.shuffle(hi, [0, 1, 4, 5, 2, 7, 3, 6]);
+    if (reordered[2] != 20) { return 7; }
+    if (reordered[5] != 23) { return 8; }
+    if (reordered[7] != 22) { return 9; }
+
+    return 0;
+}

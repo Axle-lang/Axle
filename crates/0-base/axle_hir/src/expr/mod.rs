@@ -42,6 +42,7 @@ mod realloc;
 mod signedness;
 mod unwind_edge;
 mod vector_op;
+mod vector_shape;
 mod writes;
 
 pub use access_bytes::AccessBytes;
@@ -67,7 +68,8 @@ pub use signedness::{
     RefcountAtomicity, ScalarSignedness,
 };
 pub use unwind_edge::{UnwindCleanups, UnwindEdge};
-pub use vector_op::{VectorElem, VectorOp, VectorShape};
+pub use vector_op::VectorOp;
+pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::ExprWrite;
 
 use axle_diagnostics::Span;

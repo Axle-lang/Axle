@@ -99,6 +99,8 @@ mod emit;
 mod ports;
 
 
+#[path = "integration/simd_isel_asm.rs"]
+mod simd_isel_asm;
 
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;

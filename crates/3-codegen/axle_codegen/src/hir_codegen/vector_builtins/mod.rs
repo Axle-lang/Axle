@@ -18,7 +18,10 @@
 //! - [`reduce`] — `Sum` / `Max` / `Min` (horizontal reductions)
 //! - [`memory`] — `Load` / `Store` (typed `<NxT>` access at the
 //!   element's alignment)
-//! - [`blend`]  — `Select` / `Shuffle`
+//! - [`blend`]  — `Select` / `Shuffle` / `Permute`
+//! - [`convert`] — `Convert` / `Saturate` / `Reinterpret`
+//! - [`lanewise`] — the lane-by-lane integer ops (`LaneMin` … `PopCount`,
+//!   `MulHigh`, `DotPairs`)
 //!
 //! # Mapping
 //!
@@ -33,6 +36,11 @@
 //! | `Shuffle` | `shufflevector` (mask must be a const vector — sema enforces) |
 //! | `LiteralConstruct` | `insertelement` chain (one per lane) |
 //! | `Eq` / `Lt` / `Gt` | `icmp eq` / `{s,u}lt` / `{s,u}gt` or `fcmp oeq` / `olt` / `ogt`, then `sext` to the integer mask |
+//! | `Convert` / `Saturate` / `Reinterpret` | `sext` / `zext` / `trunc`; `{s,u}max`+`{s,u}min` then `trunc`; `bitcast` |
+//! | `Permute` | two-source `shufflevector` whose mask length is the result's lane count |
+//! | `LaneMin` … `PopCount` | `llvm.{s,u}{min,max}`, `llvm.abs`, `llvm.{s,u}{add,sub}.sat`, `llvm.ctlz`, `llvm.ctpop` |
+//! | `MulHigh` / `DotPairs` | widened `mul` + high half; widened `mul` + even/odd `shufflevector` + `add` |
+//! | `StoreCompressed` | `llvm.masked.compressstore` |
 //!
 //! # Conventions
 //!
@@ -51,9 +59,11 @@
 
 mod blend;
 mod cmp;
+mod convert;
 mod extract;
 mod fma;
 mod insert;
+mod lanewise;
 mod mask;
 mod memory;
 mod reduce;
@@ -67,6 +77,7 @@ use axle_codegen_kernel::ir::{CallSite, Value};
 use axle_codegen_kernel::types::{Repr, VectorRepr};
 use axle_codegen_kernel::{downcast, module};
 
+use self::lanewise::LaneIntrinsic;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 
@@ -101,6 +112,26 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::EqMovemask => mask::lower_eq_movemask(cg, shape, args),
         VectorOp::Extract => extract::lower_extract(cg, shape, args),
         VectorOp::Insert => insert::lower_insert(cg, shape, args),
+        VectorOp::Convert { to } => convert::lower_convert(cg, shape, to, args),
+        VectorOp::Saturate { to } => convert::lower_saturate(cg, shape, to, args),
+        VectorOp::Reinterpret { to } => convert::lower_reinterpret(cg, to, args),
+        VectorOp::Permute { lanes } => blend::lower_permute(cg, shape, lanes, args),
+        VectorOp::LaneMin => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Min),
+        VectorOp::LaneMax => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Max),
+        VectorOp::Abs => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Abs),
+        VectorOp::AddSaturating => {
+            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::AddSaturating)
+        }
+        VectorOp::SubSaturating => {
+            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::SubSaturating)
+        }
+        VectorOp::LeadingZeros => {
+            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::LeadingZeros)
+        }
+        VectorOp::PopCount => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::PopCount),
+        VectorOp::MulHigh => lanewise::lower_mul_high(cg, shape, args),
+        VectorOp::DotPairs => lanewise::lower_dot_pairs(cg, shape, args),
+        VectorOp::StoreCompressed => memory::lower_store_compressed(cg, shape, args),
     }
 }
 

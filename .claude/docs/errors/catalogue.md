@@ -127,7 +127,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0724` | `spawn` of an `async fn` — thread + coroutine composition is not lowered. | reserved | — |
 | `E0725` | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit. | live | `error/msg/async_rules.rs` |
 | `E0726` | `async fn` without a suspension point — a one-state machine is a plain function paying coroutine overhead for nothing. | live | `error/msg/async_rules.rs` |
-| `E0727` | `Tx<L>.movemask(v)` on a vector with more than 32 lanes — the result packs one bit per lane into an `i32`, so a lane count above 32 cannot be represented and codegen's `zext`… | live | `error/msg/simd.rs` |
+| `E0727` | retired — was: `movemask` over more than 32 lanes; the mask word widens to `i64` | retired | — |
 | `E0728` | `await` on a non-`Future` operand — `await` peels `Future<T>` only, so awaiting an already-resolved value (e.g. the result of `fut.timeout(ms)`) or any non-awaitable would emit… | live | `error/msg/concurrency.rs` |
 | `E0729` | `spawn` / `await` of a value whose result type cannot ride the uniform `i64` task/future handle ABI — the spawn thunk widens the target's return to `i64` and `await` narrows it… | live | `error/msg/concurrency.rs` |
 | `E0730` | A lambda parameter's type cannot be inferred: it is untyped and the lambda is not in a position that supplies an expected function type (a call argument against a `(T, T) => …`… | live | `error/msg/unsupported.rs` |

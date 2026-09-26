@@ -843,6 +843,32 @@ pub const LL_INTR_FSHL: &str = "llvm.fshl";
 /// `n` is `fshr(x, x, n)`; same modulo rule, matching `rotateRight64`.
 pub const LL_INTR_FSHR: &str = "llvm.fshr";
 
+// ── Lane-wise `llvm.*` intrinsic stems ───────────────────────────────────
+//
+// Overloaded on one vector type and mangled by
+// `axle_codegen_kernel::module::vector_intrinsic_symbol`. `llvm.abs`,
+// `llvm.ctlz` and `llvm.ctpop` above serve lanes too.
+
+/// Signed lane minimum — `llvm.smin.v16i32`.
+pub const LL_INTR_SMIN: &str = "llvm.smin";
+/// Signed lane maximum.
+pub const LL_INTR_SMAX: &str = "llvm.smax";
+/// Unsigned lane minimum.
+pub const LL_INTR_UMIN: &str = "llvm.umin";
+/// Unsigned lane maximum.
+pub const LL_INTR_UMAX: &str = "llvm.umax";
+/// Signed saturating add — `llvm.sadd.sat.v32i16`.
+pub const LL_INTR_SADD_SAT: &str = "llvm.sadd.sat";
+/// Unsigned saturating add.
+pub const LL_INTR_UADD_SAT: &str = "llvm.uadd.sat";
+/// Signed saturating subtract.
+pub const LL_INTR_SSUB_SAT: &str = "llvm.ssub.sat";
+/// Unsigned saturating subtract.
+pub const LL_INTR_USUB_SAT: &str = "llvm.usub.sat";
+/// Store of the lanes a mask selects, packed together —
+/// `llvm.masked.compressstore.v32i16`.
+pub const LL_INTR_COMPRESS_STORE: &str = "llvm.masked.compressstore";
+
 /// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
 /// `"trunc"`). Used to lower a faithful libm `extern "C" fn` binding
@@ -1061,6 +1087,26 @@ pub const LL_VEC_EQ_MOVEMASK: &str = "vec.eq.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
 pub const LL_VEC_EXTRACT: &str = "vec.extract";
 pub const LL_VEC_INSERT: &str = "vec.insert";
+pub const LL_VEC_CONVERT: &str = "vec.convert";
+pub const LL_VEC_SATURATE: &str = "vec.saturate";
+pub const LL_VEC_REINTERPRET: &str = "vec.reinterpret";
+pub const LL_VEC_PERMUTE: &str = "vec.permute";
+pub const LL_VEC_LANE_MIN: &str = "vec.lane.min";
+pub const LL_VEC_LANE_MAX: &str = "vec.lane.max";
+pub const LL_VEC_ABS: &str = "vec.abs";
+pub const LL_VEC_ADD_SATURATING: &str = "vec.add.sat";
+pub const LL_VEC_SUB_SATURATING: &str = "vec.sub.sat";
+/// `mulHigh`: the double-width operands, their product, and the high half.
+pub const LL_VEC_MUL_HIGH_WIDE: &str = "vec.mulhigh.wide";
+pub const LL_VEC_MUL_HIGH: &str = "vec.mulhigh";
+/// `dotPairs`: the widened products, their even and odd lanes, the sums.
+pub const LL_VEC_DOT_PAIRS_WIDE: &str = "vec.dotpairs.wide";
+pub const LL_VEC_DOT_PAIRS_EVEN: &str = "vec.dotpairs.even";
+pub const LL_VEC_DOT_PAIRS_ODD: &str = "vec.dotpairs.odd";
+pub const LL_VEC_DOT_PAIRS: &str = "vec.dotpairs";
+pub const LL_VEC_LEADING_ZEROS: &str = "vec.ctlz";
+pub const LL_VEC_POPCOUNT: &str = "vec.ctpop";
+pub const LL_VEC_STORE_COMPRESSED_MASK: &str = "vec.compress.mask";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by

@@ -471,7 +471,7 @@ ce qui bloque, pas seulement ce qui manque.
 | `slot_class` : locals de lambda | `HirLambda` n'a **structurellement aucun** `locals: Vec` — les locals d'un corps de lambda n'ont aucune entrée `HirLocal` à annoter. |
 | memcpy param → param | Deux `T[]` params peuvent aliaser à l'appel : le memcpy serait UB. Exige un fait `own` / `noalias` stampé dans l'`AliasMap`. |
 | 2D fill/copy coalescé | Exige de détecter une paire de `ForOf` parfaitement imbriqués, de prouver l'indexation intérieure affine `row * stride + col` avec `stride` égal à la borne intérieure (contiguïté **prouvée**, pas supposée — Axle n'a pas de tableau 2D natif), et de généraliser `recognise_fill_or_copy` à deux niveaux. Passe dédiée, une fois qu'un sample isolant la forme existe. |
-| Gather / convert vectoriels | Nouveaux `VectorOp` : ni `Gather` ni convert lane-wise dans l'enum. |
+| Gather vectoriel | Nouveau `VectorOp` : pas de `Gather` dans l'enum. |
 | Récursion mutuelle tail | Analyse de cycle d'appels tail et fusion multi-corps. |
 
 ---

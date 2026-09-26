@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0714
+// A conversion names its destination on the receiver: `i32x8.convert(v)`,
+// never `v.convert()`.
+
+fn main() : i32 {
+    let a : i16x8 = i16x8.splat(1);
+    let b : i32x8 = a.convert();
+    return 0;
+}

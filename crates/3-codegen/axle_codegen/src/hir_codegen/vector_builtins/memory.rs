@@ -1,5 +1,6 @@
 //! Memory ops: `Load` / `Store` — typed `<NxT>` access at `&buf[i]`,
-//! aligned to the **element**, not to the vector.
+//! aligned to the **element**, not to the vector — and `StoreCompressed`,
+//! which writes only the lanes a mask selects.
 //!
 //! Both reuse `crate::hir_codegen::mem::compute_index_gep` so static
 //! (`T[N]`) and dynamic (`T[]`) backing storage are handled exactly
@@ -62,7 +63,10 @@
 
 use axle_hir::{HirExpr, VectorShape};
 
+use axle_codegen_kernel::calls::CallArgs;
+use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::ir::Value;
+use axle_codegen_kernel::{downcast, module};
 
 use super::{vec_llvm_ty, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
@@ -136,5 +140,40 @@ pub(super) fn lower_store<'ctx, 'hir>(
         return Err(internal_err(msg::VECTOR_BUILTIN_ALIGN_OVERRIDE_FAILED));
     }
     // Store returns `Unit`, so value-flow stays uniform with scalar statements.
+    Ok(cg.unit_placeholder())
+}
+
+/// `v.storeCompressed(buf, i, mask)` — the lanes of `v` whose `mask` lane is
+/// non-zero, stored one after another from `&buf[i]` through
+/// `llvm.masked.compressstore`. Args `[buf, idx, mask, v]`. Unchecked, on the
+/// contract `store` follows; nothing past the selected lanes is written.
+pub(super) fn lower_store_compressed<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    shape: VectorShape,
+    args: &[HirExpr],
+) -> Result<Value<'ctx>, CodegenError> {
+    let [buf, idx, mask, val] = args else {
+        return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
+    };
+    let access = IndexAccess::unchecked(cg, buf, idx);
+    let plan = GepPlan::place(labels::LL_VEC_GEP, labels::LL_VEC_GEP);
+    let gep = compute_index_gep(cg, access, plan)?.ptr();
+    let mask = downcast::expect_vector(cg.lower_expr(mask)?, "compress mask is a vector")?;
+    let selected = cg.ir().vector_int_compare(
+        IntCmp::Ne,
+        mask,
+        mask.repr().const_zero(),
+        labels::LL_VEC_STORE_COMPRESSED_MASK,
+    )?;
+    let lanes = downcast::expect_vector(cg.lower_expr(val)?, "compressed value is a vector")?;
+    let name = module::vector_intrinsic_symbol(
+        labels::LL_INTR_COMPRESS_STORE,
+        shape.lanes,
+        shape.elem.bit_tag(),
+    );
+    let call_args = CallArgs::new().and(lanes).and(gep).and(selected);
+    let signature = call_args.fn_type_void(cg.types())?;
+    let store = cg.declare_shaped_fn(&name, signature)?;
+    cg.ir().call(store, &call_args, labels::LL_NOOP)?;
     Ok(cg.unit_placeholder())
 }

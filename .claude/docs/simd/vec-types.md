@@ -38,7 +38,7 @@ and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
 count, signedness)` without re-checking.
 
-## Lane elem + shape — `axle_hir::expr::vector_op`
+## Lane elem + shape — `axle_hir::expr::vector_shape`
 
 A pair of tiny `Copy + Eq + Hash` types accompany every SIMD op so
 the enclosing `HirCallTarget::VectorBuiltin { shape, op }` stays
@@ -65,6 +65,7 @@ pub struct VectorShape {
 | `is_float()` / `is_integer()` | Float vs integer lane predicate |
 | `to_hir_type()` | The lane's scalar type, signedness included (`U8 → U8`) — what a lane argument is checked against |
 | `from_hir_type(&HirType)` | Recover the lane kind from a scalar type |
+| `int_range()` | `(min, max)` of an integer lane — the bounds `saturate` clamps to; `None` for a float lane |
 
 `VectorShape` helpers:
 
@@ -75,7 +76,11 @@ pub struct VectorShape {
 | `from_vec_type(&HirType)` | Inverse of `vec()` — recover the shape from a `Vec` type, reading its lane type |
 | `name()` | `"f32x8"` / `"u8x16"` (composed from `elem.name()` + `lanes`) |
 | `matches_vec(&HirType)` | `true` when the argument is exactly this shape (lane kind incl. signedness + lane count) — used by every sema validator |
-| `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s mask validator |
+| `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s and `storeCompressed`'s mask validators |
+| `bits()` | Whole width, `lanes × lane bits` — what `reinterpret` keeps |
+| `is_representable()` | `true` for a whole width of 64 / 128 / 256 / 512 bits — the shapes a program can name, which a shuffle's result must land on |
+| `mask_word_bits()` | `32`, or `64` above 32 lanes — `movemask`'s result width, read by sema's result type and codegen's pack alike |
+| `pair_sums()` | `dotPairs`' result shape: signed lanes twice as wide, half as many; `None` for a lane with no signed double |
 
 ## Parser rule
 

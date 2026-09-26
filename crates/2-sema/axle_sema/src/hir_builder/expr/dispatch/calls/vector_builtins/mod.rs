@@ -12,18 +12,25 @@
 //!
 //! # Layout
 //!
-//! Ops that act on an existing vector are instance methods, validated
-//! inline in [`dispatch_vec_instance`]. The type-name form (`dispatch_method`)
-//! is reserved for the producers + `select`, split by family:
+//! Ops that act on an existing vector are instance methods, routed by
+//! [`dispatch_vec_instance`]. The type-name form ([`type_receiver`]) is
+//! reserved for the ops that name the shape they produce — the producers,
+//! `select` and the conversions — split by family:
 //!
 //! - [`splat`]  — `Splat`, `LiteralConstruct`
-//! - [`memory`] — `Load` (the producer; `store` is the instance form)
+//! - [`memory`] — `Load` (the producer; `store` is the instance form) and
+//!   `storeCompressed`
 //! - [`blend`]  — `Select`
 //! - [`lane`]   — the `Extract` / `Insert` SSOT builders (shared by the
 //!   index `v[k]` and instance `v.lane(k)` / `v.withLane(k, x)` forms)
 //! - [`mask`]   — the `v.movemask()` receiver-shape validator
 //! - [`shape`]  — shared type-shape helpers + the `make_vec_call`
 //!   factory and `check_*_arg` validators reused across op modules
+//! - [`convert`] — `convert` / `saturate` / `reinterpret`, type-name forms
+//!   whose receiver is the destination shape
+//! - [`lanewise`] — the lane-by-lane integer ops (`laneMin`, `mulHigh`,
+//!   `dotPairs`, `leadingZeros`, …)
+//! - [`shuffle`] — `Shuffle` and its general form `Permute`
 //!
 //! Ops with no sub-module are validated inline in
 //! [`dispatch_vec_instance`]: the reductions `Sum` / `Max` / `Min`, the
@@ -39,12 +46,16 @@
 //! expression so downstream passes keep walking.
 
 mod blend;
+mod convert;
 mod helpers;
 mod lane;
+mod lanewise;
 mod mask;
 mod memory;
 mod shape;
+mod shuffle;
 mod splat;
+mod type_receiver;
 
 use helpers::{
     check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
@@ -55,7 +66,7 @@ pub(crate) use splat::splat_lane_scalar;
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, VectorElem, VectorOp, VectorShape};
+use axle_hir::{HirCallTarget, HirExpr, HirType, VectorOp, VectorShape};
 
 use super::return_ty;
 use crate::error::SemanticError;
@@ -75,7 +86,9 @@ pub(crate) fn try_vector_method(
     span: Span,
 ) -> Option<HirExpr> {
     let shape = parse_vec_recv(recv_name)?;
-    Some(dispatch_method(ctx, shape, method, args, span))
+    Some(type_receiver::dispatch_method(
+        ctx, shape, method, args, span,
+    ))
 }
 
 /// Detect `f32x8(args…)` literal-list constructor when the callee
@@ -102,91 +115,10 @@ fn parse_vec_recv(name: &str) -> Option<VectorShape> {
     VectorShape::from_vec_type(&ty)
 }
 
-fn dispatch_method(
-    ctx: &mut LowerCtx,
-    shape: VectorShape,
-    method: &str,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    // Resolve `method` → `VectorOp` via the centralised mapping.
-    let op = match method_to_op(method) {
-        Some(op) => op,
-        None => {
-            ctx.err(SemanticError::vector_method_unknown(
-                &shape.name(),
-                method,
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Unit);
-        }
-    };
-    match op {
-        // Producers fabricate a vector, so the receiver is genuinely
-        // the type name (`f32x8.splat(0.0)`, `f32x8.load(buf, i)`).
-        VectorOp::Splat => splat::build_splat(ctx, shape, args, span),
-        VectorOp::Load => memory::build_load(ctx, shape, args, span),
-        // `select`'s receiver is conceptually the mask (an integer
-        // shape), not the value shape, so it keeps the type-name form
-        // (`f32x4.select(mask, a, b)`).
-        VectorOp::Select => blend::build_select(ctx, shape, args, span),
-        // Every op that acts on an existing vector is an instance
-        // method: `v.sum()`, `a.fma(b, c)`, `a.eq(b)`, `v.movemask()`,
-        // `v.store(buf, i)`, `v.shuffle(idx)`, `v.lane(k)` /
-        // `v.withLane(k, x)`. The type-name spelling is rejected so the
-        // value receiver stays the single canonical surface.
-        VectorOp::Fma
-        | VectorOp::Store
-        | VectorOp::Sum
-        | VectorOp::Max
-        | VectorOp::Min
-        | VectorOp::Shuffle
-        | VectorOp::Eq
-        | VectorOp::Lt
-        | VectorOp::Gt
-        | VectorOp::Movemask
-        | VectorOp::Extract
-        | VectorOp::Insert => {
-            ctx.err(SemanticError::vector_op_needs_instance_receiver(
-                &shape.name(),
-                method,
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            ctx.make_error(span, return_ty::vector_builtin_return_type(shape, op))
-        }
-        // Two ops have no method form at all, so `method_to_op` never
-        // yields them and reaching here means that invariant broke:
-        // `LiteralConstruct` is the bare `f32x8(…)` ctor built by
-        // `try_vector_construct`, and `EqMovemask` is the fused pair built
-        // by `hir_passes::peephole` out of an already-lowered `Eq` and
-        // `Movemask`. Surface an internal diagnostic rather than aborting.
-        VectorOp::LiteralConstruct => {
-            ctx.err(SemanticError::vector_op_has_no_method_form(
-                "LiteralConstruct",
-                "try_vector_construct",
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
-        }
-        VectorOp::EqMovemask => {
-            ctx.err(SemanticError::vector_op_has_no_method_form(
-                "EqMovemask",
-                "hir_passes::peephole",
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
-        }
-    }
-}
-
 /// Reverse of `VectorOp::method_name()` — turn the spelled-out
 /// method into a typed `VectorOp`. Single source of truth so
 /// adding a new method = one match arm in both directions.
-fn method_to_op(method: &str) -> Option<VectorOp> {
+pub(super) fn method_to_op(method: &str) -> Option<VectorOp> {
     Some(match method {
         "splat" => VectorOp::Splat,
         "fma" => VectorOp::Fma,
@@ -203,6 +135,16 @@ fn method_to_op(method: &str) -> Option<VectorOp> {
         "movemask" => VectorOp::Movemask,
         "lane" => VectorOp::Extract,
         "withLane" => VectorOp::Insert,
+        "laneMin" => VectorOp::LaneMin,
+        "laneMax" => VectorOp::LaneMax,
+        "abs" => VectorOp::Abs,
+        "addSaturating" => VectorOp::AddSaturating,
+        "subSaturating" => VectorOp::SubSaturating,
+        "mulHigh" => VectorOp::MulHigh,
+        "dotPairs" => VectorOp::DotPairs,
+        "leadingZeros" => VectorOp::LeadingZeros,
+        "popcount" => VectorOp::PopCount,
+        "storeCompressed" => VectorOp::StoreCompressed,
         _ => return None,
     })
 }
@@ -256,6 +198,15 @@ pub(crate) fn dispatch_vec_instance(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
+    if convert::Conversion::named(method).is_some() {
+        ctx.err(SemanticError::vector_op_needs_type_receiver(
+            &shape.name(),
+            method,
+            span,
+        ));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
+    }
     let op = match method_to_op(method) {
         Some(op) => op,
         None => {
@@ -301,6 +252,13 @@ pub(crate) fn dispatch_vec_instance(
             let (k, x) = extra_into_2(extra);
             return lane::build_lane_insert(ctx, shape, recv, k, x, span);
         }
+        VectorOp::Shuffle => return shuffle::build_shuffle(ctx, shape, recv, extra, span),
+        VectorOp::StoreCompressed => {
+            return memory::build_store_compressed(ctx, shape, recv, extra, span)
+        }
+        op if lanewise::is_lanewise(op) => {
+            return lanewise::build_lanewise(ctx, shape, op, recv, extra, span)
+        }
         _ => {}
     }
 
@@ -314,8 +272,8 @@ pub(crate) fn dispatch_vec_instance(
             }
             vec![recv]
         }
-        // `v.movemask()` — receiver only, but the lane kind/count must be
-        // admissible (integer lanes, ≤ 32) or codegen's MSB pack trips.
+        // `v.movemask()` — receiver only, integer lanes, or codegen's MSB
+        // pack trips.
         VectorOp::Movemask => {
             if !expect_arity(ctx, shape, op, &extra, 0, span) {
                 return rec_err(ctx, shape, op, span);
@@ -358,37 +316,6 @@ pub(crate) fn dispatch_vec_instance(
             a.extend(extra);
             a
         }
-        // v.shuffle(indices) — receiver + a materialised i32[lanes] mask
-        // vector. `check_shuffle_indices_arg` folds the source array to
-        // its constant lane values; we re-wrap those into a
-        // `VectorBuiltin { op: LiteralConstruct }` node of the matching
-        // integer-mask shape so codegen's `lower_shuffle` receives a
-        // genuine `<lanes x i32>` vector (LLVM's `shufflevector` mask
-        // operand must itself be a constant) instead of the raw source
-        // array, which lowers as an aggregate, never a vector.
-        VectorOp::Shuffle => {
-            if !expect_arity(ctx, shape, op, &extra, 1, span) {
-                return ctx.make_error(span, shape.vec());
-            }
-            let mask_span = extra[0].span;
-            let Some(mask_values) = shape::check_shuffle_indices_arg(ctx, &extra[0], shape, span)
-            else {
-                return ctx.make_error(span, shape.vec());
-            };
-            let mask_shape = VectorShape::new(VectorElem::I32, shape.lanes);
-            let mask_args: Vec<HirExpr> = mask_values
-                .into_iter()
-                .map(|v| ctx.make_expr(mask_span, HirType::I32, HirExprKind::IntLiteral(v)))
-                .collect();
-            let mask = make_vec_call(
-                ctx,
-                mask_shape,
-                VectorOp::LiteralConstruct,
-                mask_args,
-                mask_span,
-            );
-            vec![recv, mask]
-        }
         // v.store(buf, i) — codegen reads [buf, idx, v]; receiver goes LAST
         VectorOp::Store => {
             if !expect_arity(ctx, shape, op, &extra, 2, span) {
@@ -409,7 +336,22 @@ pub(crate) fn dispatch_vec_instance(
         | VectorOp::Splat
         | VectorOp::Load
         | VectorOp::LiteralConstruct
-        | VectorOp::EqMovemask => {
+        | VectorOp::EqMovemask
+        | VectorOp::Shuffle
+        | VectorOp::StoreCompressed
+        | VectorOp::Convert { .. }
+        | VectorOp::Saturate { .. }
+        | VectorOp::Reinterpret { .. }
+        | VectorOp::Permute { .. }
+        | VectorOp::LaneMin
+        | VectorOp::LaneMax
+        | VectorOp::Abs
+        | VectorOp::AddSaturating
+        | VectorOp::SubSaturating
+        | VectorOp::MulHigh
+        | VectorOp::DotPairs
+        | VectorOp::LeadingZeros
+        | VectorOp::PopCount => {
             // Exhaustiveness anchor (CONV-003): every op here is already
             // handled earlier (lane ops returned in the match above;
             // producers + `Select` rejected by the guard near the top;

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0718
+// The lane-wise integer ops (`laneMin` and its family) are defined on
+// integer lanes only.
+
+fn main() : i32 {
+    let a : f32x4 = f32x4.splat(1.0);
+    let b : f32x4 = a.laneMin(a);
+    return 0;
+}

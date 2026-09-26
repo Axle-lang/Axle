@@ -1,6 +1,6 @@
 # Comparison, masking, and permutation
 
-This page covers seven operations that compare vectors, pack results, blend, and permute: `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle`.
+This page covers eight operations that compare vectors, pack results, blend, and permute: `Eq`, `Lt`, `Gt`, `Movemask`, `EqMovemask`, `Select`, `Shuffle` and its general form `Permute`.
 
 ## `Eq` — `a.eq(b)`
 
@@ -67,17 +67,21 @@ through `select` and `movemask`), `tests/samples/compile_fail/simd/vector_lt_sta
 
 ## `Movemask` — `v.movemask()`
 
-Pack each lane's MSB into the low `lanes` bits of an `i32`. Canonical
-post-comparison reducer for SwissTable probing.
+Pack each lane's MSB into the low `lanes` bits of the shape's **mask word**
+— an `i32` up to 32 lanes, an `i64` above (`VectorShape::mask_word_bits`,
+which sema's result type and codegen's pack both read). Canonical
+post-comparison reducer for SwissTable probing, and the 64-bit non-zero
+bitmap of a JPEG block (`u8x64` / two `i16x32` compares).
 
 - **Arity**: 0 (receiver only — `v.movemask()`).
-- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_float`, reframed as integer-only) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. Above 32 lanes the mask cannot fit the result `i32`, rejected with **E0727** (`movemask_lanes_exceed_i32`). Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
-- **Result**: `i32`.
+- **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_integer`) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. No lane count is refused: the widest shape, `u8x64`, fills the `i64` word exactly, so **E0727** is retired. Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
+- **Result**: `i32` for ≤ 32 lanes, `i64` for 64.
 - **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
 - **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
   1. `icmp slt v, 0` → `<lanes x i1>` (bit set ⇔ lane MSB was set);
   2. `bitcast <lanes x i1>` → `i<lanes>` (via `Context::custom_width_int_type(NonZeroU32::new(lanes))`);
-  3. `zext i<lanes>` → `i32`.
+  3. `zext i<lanes>` → the mask word, skipped when `lanes` already is its
+     width (`i32x…` never, `u8x64` → `i64` directly).
   - LLVM folds the chain to the host's native bit-mask instruction
     (`pmovmskb` for `i8x16`, NEON `vqmovn` / `vshrn` shapes, etc.).
 
@@ -94,7 +98,7 @@ accepts any integer-lane vector, so it recovers a `<lanes x i1>` with
 `icmp slt v, 0`. Against a comparison result both steps are the identity.
 
 - **Args**: the `Eq`'s two operands. 
-- **Result**: the `Movemask`'s `i32`.
+- **Result**: the `Movemask`'s mask word.
 - **Integer lanes only.** A float `Eq` reports its mask in the
   bit-equivalent integer shape, so one node cannot carry both the compare
   shape and the pack shape; those pairs keep the two-node form.
@@ -145,10 +149,43 @@ Permute lanes of `v` by a compile-time const `i32[lanes]` index array.
     vector's own lanes because `lower_shuffle` emits
     `shufflevector(v, undef, mask)` — a mono-vector permute; an index in
     `[lanes, 2·lanes)` would select the `undef` operand and poison that lane.
+    Reaching the second vector's lanes is `Permute`'s form, below.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` via `shape::check_shuffle_indices_arg`, which returns the folded lane values instead of a bare bool. The dispatcher re-wraps those values into a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that replaces the raw source array before the call is built — the mask that reaches codegen is always a `VectorBuiltin` call, never the literal array HIR.
+- **Sema**: `vector_builtins/shuffle.rs::build_shuffle` via `shape::check_shuffle_indices_arg`, which returns the folded lane values instead of a bare bool. The dispatcher re-wraps those values into a fresh `VectorBuiltin { shape: i32xL, op: LiteralConstruct }` node that replaces the raw source array before the call is built — the mask that reaches codegen is always a `VectorBuiltin` call, never the literal array HIR.
 - **Codegen**: `vector_builtins/blend.rs::lower_shuffle`:
   - `shufflevector v, undef, <indices>`. LLVM requires the mask operand to be a **constant** `<lanes x i32>` vector. The materialised `LiteralConstruct` mask lowers through `splat::lower_literal_construct`, whose `insertelement` chain over literal operands folds to a genuine LLVM constant vector as it is built; a mask that still reaches codegen as anything `Value::as_vector` refuses is a sema↔codegen drift, rejected with the typed internal error `VECTOR_SHUFFLE_MASK_NOT_VECTOR`.
+
+## `Permute` — `a.shuffle(b, indices)` / `v.shuffle(indices)` of another length
+
+The general shuffle. Built by `vector_builtins/shuffle.rs::build_shuffle`
+whenever the call is not the one-source, same-length permute above: a second
+source vector, or an index count other than the receiver's lane count.
+`VectorOp::Permute { lanes }` carries the **result** lane count, so the result
+type `Vec<elem, lanes>` is a function of `(shape, op)` and codegen never reads
+an argument type to learn it.
+
+- **Arity**: 1 or 2 — `v.shuffle(indices)` or `a.shuffle(b, indices)`.
+- **Args**: `b` has `a`'s exact shape (**E0716**). The indices are an inline
+  `i32` array literal of any length (**E0716** otherwise); each folds to a
+  constant below `lanes` for one source and below `2 × lanes` for two
+  (**E0716** `vector_shuffle_index_out_of_range`). Index `i` picks `a[i]`
+  below `lanes` and `b[i − lanes]` from there.
+- **Result**: `Vec<elem, n>` for `n` indices, which must be a shape a program
+  can name — 64, 128, 256 or 512 bits (`VectorShape::is_representable`,
+  **E0716** `vector_shuffle_result_shape` otherwise). This is how a vector is
+  split into halves (`v.shuffle([4, 5, 6, 7])`), two are joined
+  (`a.shuffle(b, [0, …, 7])`), or lanes are interleaved
+  (`a.shuffle(b, [0, 8, 1, 9, …])`, the unpack step of a transpose).
+- **HIR args**: `[a, mask]` or `[a, b, mask]`, the mask the same materialised
+  `LiteralConstruct` of `i32` lanes `Shuffle` uses, of the result's length.
+- **Codegen**: `vector_builtins/blend.rs::lower_permute` —
+  `shufflevector a, b, <mask>` (one source: `a`'s own `undef` as `b`, which the
+  index bound never reaches). x86 selects `vpunpck*`, `vpermt2w` /
+  `vpermi2w`, `vperm2i128` and friends, as `simd_isel_asm` holds.
+
+Fixtures: `tests/samples/compile_pass/simd/shuffle_two_sources.axle`,
+`tests/samples/compile_fail/simd/shuffle_result_not_a_vector.axle`,
+`shuffle_two_sources_index_out_of_range.axle`.
 
 ## See also
 
