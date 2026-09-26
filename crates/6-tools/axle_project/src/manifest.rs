@@ -42,6 +42,11 @@ use crate::layout;
 pub const MANIFEST_FILE: &str = "axle.toml";
 
 /// A parsed `axle.toml`.
+///
+/// No `deny_unknown_fields` here: an unknown top-level table is forward
+/// compatibility (a manifest for a newer compiler). The nested tables deny an
+/// unknown key, which is a typo for a setting the author meant to reach — an
+/// error rather than a warning, since nothing here renders warnings.
 #[derive(Debug, Deserialize)]
 pub struct Manifest {
     pub package: Package,
@@ -100,6 +105,7 @@ impl OneOrMany {
 /// [`ports`](crate::ports) — which is what lets the error name the port,
 /// the axis and the offending word.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct WhenSection {
     /// Operating systems this port applies to.
     #[serde(default)]
@@ -113,7 +119,10 @@ pub struct WhenSection {
 }
 
 /// One `[port.<name>]` entry.
+///
+/// A misspelled `when` would default to empty and apply everywhere.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PortSection {
     /// When this port is the active one.
     #[serde(default)]
@@ -128,6 +137,7 @@ pub struct PortSection {
 /// The `[fmt]` table of `axle.toml`. Mirrors `axle_fmt::FmtConfig`, but
 /// every field is optional (an absent key uses the formatter default).
 #[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FmtSection {
     /// Maximum line width before a breakable construct wraps.
     #[serde(default)]
@@ -167,7 +177,9 @@ pub enum CrateKind {
     Lib,
 }
 
+/// The `[package]` table.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Package {
     pub name: String,
     /// Target triples this project promises to serve.
@@ -193,6 +205,7 @@ pub struct Package {
 /// The `[workspace]` table — the list of member crate directories,
 /// relative to the manifest's directory.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WorkspaceSection {
     #[serde(default)]
     pub members: Vec<String>,
@@ -200,6 +213,9 @@ pub struct WorkspaceSection {
 
 /// A dependency. Only path dependencies are modelled; the enum shape is
 /// forward-compatible with git / registry sources.
+///
+/// No `deny_unknown_fields`: through an untagged enum it would collapse into
+/// serde's "data did not match any variant", losing the key name.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Dependency {
@@ -239,6 +255,7 @@ impl Dependency {
 
 /// Native libraries to link and where to find them.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LinkSection {
     #[serde(default)]
     pub libs: Vec<String>,
@@ -321,5 +338,179 @@ impl Manifest {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, process};
+
+    use super::*;
+
+    /// A throwaway directory under the OS temp dir; the caller removes it.
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("axle_manifest_{}_{}", process::id(), tag));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create scratch dir");
+        dir
+    }
+
+    #[test]
+    fn test_manifest_load_well_formed_manifest_still_loads() {
+        let dir = scratch("happy");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [fmt]\n\
+             max_line_width = 100\n\
+             \n\
+             [port.win32]\n\
+             when = { os = \"windows\" }\n\
+             dirs = [\"win32\"]\n",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("a well-formed manifest must load");
+        assert_eq!(manifest.package.name, "demo");
+        assert_eq!(manifest.fmt.max_line_width, Some(100));
+        assert!(manifest.port.contains_key("win32"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_fmt_key_names_it() {
+        let dir = scratch("fmt_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [fmt]\n\
+             max_line_with = 100\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown [fmt] key must be refused");
+        // Backtick-quoted so the expected-fields list cannot satisfy it.
+        assert!(
+            err.contains("`max_line_with`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_port_when_key_names_it() {
+        let dir = scratch("port_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [port.x11]\n\
+             whe = { os = \"linux\" }\n\
+             dirs = [\"x11\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown [port.*] key must be refused");
+        // Backtick-quoted: a bare `whe` is a substring of the expected `when`.
+        assert!(
+            err.contains("`whe`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_when_axis_names_it() {
+        let dir = scratch("when_axis_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [port.x11]\n\
+             when = { oss = \"linux\" }\n\
+             dirs = [\"x11\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `when` axis must be refused");
+        assert!(
+            err.contains("`oss`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_package_key_names_it() {
+        let dir = scratch("package_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             nme = \"demo\"\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[package]` key must be refused");
+        assert!(
+            err.contains("`nme`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_workspace_key_names_it() {
+        let dir = scratch("workspace_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [workspace]\n\
+             member = [\"a\", \"b\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[workspace]` key must be refused");
+        assert!(
+            err.contains("`member`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_link_key_names_it() {
+        let dir = scratch("link_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [link]\n\
+             lib = [\"SDL2\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[link]` key must be refused");
+        assert!(
+            err.contains("`lib`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

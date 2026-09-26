@@ -95,6 +95,13 @@ theirs, in any order, and neither takes anything away from the other. A
 feature the dependency defaults to *on* is that crate's own decision
 about itself.
 
+A misspelled key inside one `[dependencies]` entry is not refused: the
+entry is matched against an open-ended set of dependency shapes (only a
+path dependency exists today, but the shape is forward-compatible with a
+git or registry source), and rejecting an unrecognised key there would
+mean rejecting the entry as "no known shape matches" instead of naming
+the key — worse than the silence it would replace.
+
 ## `[features]`
 
 ```toml
@@ -180,9 +187,15 @@ is optional; an absent one uses the formatter's default.
 
 ## A key the parser does not know
 
-Unrecognised keys are ignored, not reported, so a misspelled one is a
-setting that silently does nothing. When a table seems to have no effect,
-check the spelling first.
+A misspelled key inside `[package]`, `[workspace]`, `[link]`, `[fmt]`,
+`[port.<name>]` or its `when` table is refused, naming the key: it could
+otherwise only be noticed by the setting having no effect — a port
+applying to every target because `whe` left `when` empty, or a formatter
+rule that never fires because of `max_line_with`. A whole *table* this
+parser has never heard of (a name reserved for a future version) is left
+alone rather than refused, so a manifest written for a newer compiler
+still reads with this one. A key inside one `[dependencies]` entry is the
+other exception — see `[dependencies]` above.
 
 ## See also
 

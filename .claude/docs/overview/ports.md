@@ -101,6 +101,11 @@ declaration order.
 | R8 | Every port implements every seam | same |
 | R9 | Two ports implement one seam with the same **surface** | [`ports::surface`](../../../crates/6-tools/axle_project/src/ports/surface.rs) |
 
+R1 checks the *values* a `[port.<name>]` and its `when` carry; a
+misspelled **key** (`whe` for `when`, `dir` for `dirs`) never reaches it —
+`PortSection` and `WhenSection` deny an unknown field, so that manifest
+fails to parse before a crate node exists to check.
+
 R8 asks whether a port has the *file*; R9 asks whether it has what the
 file's callers use. Two ports can each carry `sys_clock.axle`, one
 declaring `frequency()` and the other `freqHz()`, and without R9 nothing
