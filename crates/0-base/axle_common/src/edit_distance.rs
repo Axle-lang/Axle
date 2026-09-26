@@ -39,7 +39,7 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
 /// of it, else `None`. Within [`MAX_TYPO_DISTANCE`], and
 /// under half the candidate's length: on a short name the ceiling alone
 /// accepts an edit that changes most of the word (`@test` is two edits from
-/// `@fast`).
+/// `@float(fast)`).
 pub fn typo_distance(name: &str, candidate: &str) -> Option<usize> {
     let distance = levenshtein(name, candidate);
     (distance <= MAX_TYPO_DISTANCE && distance * 2 < candidate.chars().count()).then_some(distance)

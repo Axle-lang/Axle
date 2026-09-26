@@ -3,8 +3,9 @@
 //! Targets two LLVM layout hints, both advisory:
 //!
 //! * The `cold` **function attribute** — [`HirProgram::cold_functions`]
-//!   gets every user function whose body leaves via `throw` on **every**
-//!   path (error-reporting helpers like
+//!   gets every user function the source declares `@heat(cold)`
+//!   ([`HirFunction::heat`]), and every one whose body leaves via `throw` on
+//!   **every** path (error-reporting helpers like
 //!   `fn fail(msg) : void { throw new IllegalStateException(msg); }` that
 //!   never return normally). Codegen stamps `cold` on these
 //!   (`functions/declare.rs`).
@@ -35,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ColdArm, FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
+    ColdArm, FunctionId, Heat, HirBlock, HirExpr, HirExprKind, HirFunction, HirIfStmt, HirNodeId,
     HirProgram, HirStmt, HirStmtKind,
 };
 #[cfg(test)]
@@ -51,7 +52,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // needs no fixpoint.
     let cold: HashSet<FunctionId> = program
         .iter_user_functions()
-        .filter(|f| always_throws(f))
+        .filter(|f| f.heat == Heat::Cold || always_throws(f))
         .map(|f| f.id)
         .collect();
 
@@ -309,6 +310,33 @@ mod tests {
 
     fn no_cold() -> HashSet<FunctionId> {
         HashSet::new()
+    }
+
+    // ── function coldness (declared) ────────────────────────────────────
+
+    /// `@heat(cold)` alone makes a function cold: its body returns normally, so
+    /// the syntactic rule would never catch it.
+    #[test]
+    fn test_run_declared_cold_function_is_cold_without_a_throw() {
+        let f = HirFunction {
+            name: "stuff".into(),
+            body: HirBlock::new(vec![ret()], sp()),
+            span: sp(),
+            heat: Heat::Cold,
+            ..Default::default()
+        };
+        let plain = HirFunction {
+            name: "plain".into(),
+            body: HirBlock::new(vec![ret()], sp()),
+            span: sp(),
+            ..Default::default()
+        };
+        let mut program = HirProgram::new();
+        let cold = program.push_function(f);
+        let warm = program.push_function(plain);
+        run(&mut program);
+        assert!(program.cold_functions.contains(&cold));
+        assert!(!program.cold_functions.contains(&warm));
     }
 
     // ── function coldness (syntactic throw) ─────────────────────────────

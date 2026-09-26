@@ -21,11 +21,11 @@
 //! The `FunctionId` is assigned by `HirProgram::push_function`; the
 //! builder places a placeholder id in the struct until that happens.
 
+mod axis;
 pub(super) mod builder;
 mod declared;
 mod field_defaults;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
-mod fp_mode;
 pub(in crate::hir_builder) mod lower_param;
 mod receiver;
 mod throws;
@@ -125,7 +125,7 @@ pub(crate) fn convert(
                 None
             }
         };
-        let declared = declared::resolve(ctx, annotations, span);
+        let declared = declared::resolve(ctx, annotations);
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
@@ -181,7 +181,7 @@ pub(crate) fn convert_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations, span);
+    let declared = declared::resolve(ctx, &decl.annotations);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -241,7 +241,7 @@ pub(crate) fn convert_struct_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations, span);
+    let declared = declared::resolve(ctx, &decl.annotations);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)

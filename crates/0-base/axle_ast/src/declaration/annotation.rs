@@ -33,23 +33,23 @@ pub const LINK_NAME: &str = "link_name";
 /// `@target(os = …, arch = …)` — the port rule at declaration granularity.
 pub const TARGET: &str = "target";
 
-/// `@fast` — opt the function's floating-point arithmetic into `reassoc` /
-/// `nnan` / …
-pub const FAST: &str = "fast";
-
-/// `@strict` — pin the function to strict IEEE-754, refusing even the default
-/// fma contraction.
-pub const STRICT: &str = "strict";
+/// `@float(fast | strict | contract)` — the function's floating-point mode:
+/// every IEEE-754 relaxation, none, or fma contraction alone (the default).
+pub const FLOAT: &str = "float";
 
 /// `@upsert("…")` — the part a container method plays in its own
 /// lookup-then-update.
 pub const UPSERT: &str = "upsert";
 
+/// `@heat(cold)` — how often the function runs: rarely, so keep it out of
+/// line and lay its call sites out as unlikely.
+pub const HEAT: &str = "heat";
+
 /// Every `@name` the compiler gives meaning to on a declaration, method or
 /// field. Closed: sema refuses any other with E0011, since the HIR stores no
 /// attribute a misspelling could land in.
 pub const DECLARATION_ANNOTATIONS: &[&str] =
-    &[TARGET, LINK_NAME, FAST, STRICT, UPSERT, PACKED, DERIVE];
+    &[TARGET, LINK_NAME, FLOAT, HEAT, UPSERT, PACKED, DERIVE];
 
 /// Whether `annotations` carries the bare marker `name` (`@name`, no
 /// arguments). Arguments are ignored: a marker is present or it is not.

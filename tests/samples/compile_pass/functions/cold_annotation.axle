@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// `@heat(cold)` declares a function rarely run. It is small enough that the inline
+// decision would fold it into its caller at every call site; declared cold it
+// stays a call, off the hot loop, and its caller lays the call's block out as
+// unlikely. The values are the same either way — `cold_annotation_ir` holds
+// the placement, this sample the result. `argc()` keeps the loop bound opaque.
+
+use std::sys::process::argc;
+
+@heat(cold)
+fn sumWindow(counts : i32[], at : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..8) {
+        total = total + counts[(at + i) % 8];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let counts : i32[] = malloc<i32>(8);
+    for (i of 0..8) {
+        counts[i] = i;
+    }
+    let acc : i32 = 0;
+    for (i of 0..1000 * argc()) {
+        if (i % 997 == 996) {
+            acc = acc + sumWindow(counts, i);
+        } else {
+            acc = acc + 1;
+        }
+    }
+    if (acc != 999 + 28) {
+        return 1;
+    }
+    return 0;
+}

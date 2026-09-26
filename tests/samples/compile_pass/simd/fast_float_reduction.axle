@@ -1,12 +1,12 @@
 // EXPECTED_EXIT: 0
-// `@fast` opts a float accumulator reduction into the auto-vectorizer's
+// `@float(fast)` opts a float accumulator reduction into the auto-vectorizer's
 // cross-lane fold (hir_passes::auto_vectorize::reduce): summing
 // `0.0 .. 16.0` keeps every partial sum exactly representable in `f64`,
 // so the vectorized (reassociated) result is bit-identical to the
 // scalar total regardless of fold order — this sample locks the
 // numeric result, the IR-shape guard lives in
 // crates/6-tools/axle_cli/tests/integration/fast_float_reduction.rs.
-@fast
+@float(fast)
 fn main() : i32 {
     let arr : f64[] = malloc<f64>(17);
     for (i of 0..17) {

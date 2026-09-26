@@ -365,6 +365,7 @@ impl<'a> HirFunctionBuilder<'a> {
             link_name,
             fp_mode: declared.fp_mode,
             upsert_role: declared.upsert_role,
+            heat: declared.heat,
             type_params,
             ..Default::default()
         }

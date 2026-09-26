@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0011
+// `@cold` names a value, not an annotation: refused, with `@heat(cold)` — the
+// annotation that takes it — suggested.
+@cold
+fn report(code : i32) : i32 {
+    return code;
+}
+
+fn main() : i32 {
+    return report(0);
+}

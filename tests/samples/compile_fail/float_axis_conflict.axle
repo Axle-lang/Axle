@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0001
+// Two `@float` annotations naming different modes are two answers to one
+// question: sema rejects the function rather than silently picking one.
+@float(fast)
+@float(strict)
+fn bad(a : f64) : f64 {
+    return a + a;
+}
+
+fn main() : i32 {
+    return 0;
+}

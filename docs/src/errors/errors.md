@@ -326,19 +326,31 @@ An `@name` on a function, a class, a method, or a field that is not one of
 the compiler's fixed set of annotations:
 
 ```axle
-@fastt
+@floatt(fast)
 fn dot(a : f64, b : f64) : f64 {
     return a * b;
 }
 ```
 
 ```
-✗ E0011 — `@fastt` is not a recognised annotation
-  Help: did you mean `@fast`? The recognised annotations are @target,
-        @link_name, @fast, @strict, @upsert, @packed, @derive.
+✗ E0011 — `@floatt` is not a recognised annotation
+  Help: did you mean `@float`? The recognised annotations are @target,
+        @link_name, @float, @heat, @upsert, @packed, @derive.
 ```
 
-**Fix:** spell it as one of the recognised names, or remove it — an
+A value written as an annotation of its own is refused the same way, and the
+suggestion is the annotation that takes it — `@fast` answers
+``did you mean `@float(fast)`?``, `@cold` answers ``did you mean `@heat(cold)`?``.
+
+The same code covers a value an axis annotation does not have:
+
+```
+✗ E0011 — `fsat` is not a value of `@float`
+  Help: did you mean `@float(fast)`? It takes one of `@float(fast)`,
+        `@float(strict)`, `@float(contract)`.
+```
+
+**Fix:** spell it as one of the recognised names or values, or remove it — an
 annotation outside this list is rejected rather than compiled away with
 its intent silently unapplied.
 

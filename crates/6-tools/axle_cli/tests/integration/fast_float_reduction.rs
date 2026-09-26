@@ -1,4 +1,4 @@
-//! IR-shape guard for the `@fast`-gated float accumulator reduction.
+//! IR-shape guard for the `@float(fast)`-gated float accumulator reduction.
 //!
 //! `hir_passes::auto_vectorize::reduce` rewrites a float `acc = acc +
 //! arr[i]` loop into a vector accumulator plus a horizontal fold only
@@ -8,7 +8,7 @@
 //! codegen `OptLevel`), so both samples are checked at `-O3` purely to
 //! mirror this crate's other IR-shape guards (`native_ir_inline.rs`).
 //!
-//! A regression here — the `@fast` gate silently dropped, or the
+//! A regression here — the `@float(fast)` gate silently dropped, or the
 //! reassociation applied without the annotation — is invisible to the
 //! plain compile+run samples (`fast_float_reduction.axle` /
 //! `_control.axle`) whenever the chosen operands stay bit-exact under
@@ -81,7 +81,7 @@ fn has_scalar_fadd(ir: &str) -> bool {
         .any(|l| l.contains("fadd") && !l.contains('<') && !l.contains("declare"))
 }
 
-/// The `@fast` sample must vectorize: a fast-math vector float add
+/// The `@float(fast)` sample must vectorize: a fast-math vector float add
 /// (per-lane accumulate or flagged horizontal fold), plus the horizontal
 /// reduce (intrinsic or trampoline) that folds the lanes back to a scalar.
 #[test]
@@ -90,7 +90,7 @@ fn fast_float_reduction_vectorizes_with_fast_math() {
     let ir = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
     assert!(
         has_fast_vector_fadd(&ir),
-        "expected a fast-math vector float add in the @fast sample — either a \
+        "expected a fast-math vector float add in the @float(fast) sample — either a \
          vector `fadd fast` accumulate or a `fast`-flagged \
          llvm.vector.reduce.fadd fold; got IR:\n{ir}"
     );
@@ -98,11 +98,11 @@ fn fast_float_reduction_vectorizes_with_fast_math() {
         has_vector_fadd_reduce(&ir),
         "expected a vectorized float horizontal-add reduction (inline \
          llvm.vector.reduce.fadd or the __axle_simd_reduce_fadd_* runtime \
-         kernel) in the @fast sample; got IR:\n{ir}"
+         kernel) in the @float(fast) sample; got IR:\n{ir}"
     );
 }
 
-/// The control sample (same loop, no `@fast`) must stay entirely scalar:
+/// The control sample (same loop, no `@float(fast)`) must stay entirely scalar:
 /// no vector-typed `fadd` anywhere, and no horizontal reduce call/intrinsic.
 #[test]
 fn fast_float_reduction_control_stays_scalar() {
@@ -110,13 +110,13 @@ fn fast_float_reduction_control_stays_scalar() {
     let ir = emit_ir(&sample, OptLevel::O3).expect("O3 emit");
     assert!(
         !has_fast_vector_fadd(&ir),
-        "the non-@fast control must carry no fast-math vector float add in \
+        "the non-@float(fast) control must carry no fast-math vector float add in \
          any spelling (reassociation is unsound under FpMode::Contract); \
          got IR:\n{ir}"
     );
     assert!(
         !has_vector_fadd_reduce(&ir),
-        "the non-@fast control must carry no horizontal float-add \
+        "the non-@float(fast) control must carry no horizontal float-add \
          reduction (intrinsic or runtime kernel); got IR:\n{ir}"
     );
     // Non-vacuity: the control must still *compute* a float sum at -O3.

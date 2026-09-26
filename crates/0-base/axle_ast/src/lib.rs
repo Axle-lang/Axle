@@ -27,7 +27,7 @@ pub use declaration::{
     ExceptionDecl, ExternAbi, ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch,
     Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl,
     TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock,
-    DECLARATION_ANNOTATIONS, DERIVE, FAST, LINK_NAME, PACKED, SELF_RECEIVER_NAME, STRICT, TARGET,
+    DECLARATION_ANNOTATIONS, DERIVE, FLOAT, HEAT, LINK_NAME, PACKED, SELF_RECEIVER_NAME, TARGET,
     UPSERT,
 };
 pub use expression::{

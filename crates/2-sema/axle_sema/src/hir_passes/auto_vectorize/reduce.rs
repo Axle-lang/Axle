@@ -14,7 +14,7 @@
 //! }
 //! ```
 //!
-//! ## Why integer `Add` is unconditional and float `Add` needs `@fast`
+//! ## Why integer `Add` is unconditional and float `Add` needs `@float(fast)`
 //!
 //! Splitting `acc = acc + a[0] + a[1] + …` into per-lane partial sums and
 //! folding them at the end **reassociates** the additions. For

@@ -14,6 +14,7 @@
 mod accessor;
 mod alloc_strategy;
 mod analyses_run;
+mod annotation_value;
 mod async_drop;
 mod binding;
 mod binding_queries;
@@ -39,6 +40,7 @@ use std::collections::{HashMap, HashSet};
 pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
+pub use annotation_value::AnnotationValue;
 pub use async_drop::{AsyncDropKind, AsyncFrameDrop};
 pub use binding::{
     ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
@@ -49,7 +51,7 @@ pub use class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use fingerprint::hash_program;
 pub use function::{
-    FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
+    FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
 pub use hierarchy::{base_chain_of, base_chain_walk, class_base_of};
 pub use node_id_alloc::NodeIdAllocator;

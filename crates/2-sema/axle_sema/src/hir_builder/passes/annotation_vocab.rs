@@ -37,7 +37,7 @@ fn check_list(annotations: &[Annotation], errors: &mut Vec<SemanticError>) {
         }
         errors.push(SemanticError::unknown_declaration_annotation(
             &a.name,
-            annotation::suggest(&a.name),
+            annotation::suggest(&a.name).as_deref(),
             &annotation::known_list(),
             a.span,
         ));
@@ -109,8 +109,8 @@ mod tests {
     fn test_check_accepts_every_known_annotation() {
         let ast = parse(
             "@derive(Eq)\nclass Point { x : i32, constructor(x : i32) { self.x = x; } }\n\
-             @fast\nfn a() : f64 { return 1.0; }\n\
-             @strict\nfn b() : f64 { return 1.0; }\n\
+             @float(fast)\nfn a() : f64 { return 1.0; }\n\
+             @heat(cold)\nfn b() : f64 { return 1.0; }\n\
              @target(os = linux)\nfn c() : i32 { return 1; }\n\
              @upsert(\"lookup\")\nfn d(k : i32) : i32 { return k; }\n\
              @link_name(\"getpid\")\nextern \"C\" fn e() : i32;\n\
@@ -122,12 +122,26 @@ mod tests {
     /// The hint must come from the suggestion, not the vocabulary list.
     #[test]
     fn test_check_suggests_the_closest_known_name() {
-        let ast = parse("@fastt\nfn f() : i32 { return 1; }\n");
+        let ast = parse("@floatt\nfn f() : i32 { return 1; }\n");
         let errors = check(&ast);
         assert_eq!(errors.len(), 1);
         assert!(errors[0]
             .hint
             .as_deref()
-            .is_some_and(|h| h.starts_with("did you mean `@fast`")));
+            .is_some_and(|h| h.starts_with("did you mean `@float`")));
+    }
+
+    /// An axis value written as a name of its own is refused, and answered
+    /// with the axis form that says it.
+    #[test]
+    fn test_check_refuses_an_axis_value_as_a_name_and_suggests_the_axis() {
+        let ast = parse("@fast\nfn f() : f64 { return 1.0; }\n");
+        let errors = check(&ast);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, ErrorCode::E0011);
+        assert!(errors[0]
+            .hint
+            .as_deref()
+            .is_some_and(|h| h.starts_with("did you mean `@float(fast)`")));
     }
 }

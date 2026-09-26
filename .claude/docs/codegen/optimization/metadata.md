@@ -374,18 +374,19 @@ plus SIMD lane arith and float compares) is driven by
 | `Contract` | `contract` | FMA contraction allowed; reassociation forbidden |
 | `Fast` | `nnan` `ninf` `nsz` `arcp` `contract` `afn` `reassoc` | every relaxation |
 
-`FpMode::Contract` is the default a function carries when it declares
-neither annotation, so the `contract` flag ships on float ops out of the box —
-this is what lets the AXPY `a*x + y` shape contract to a single `fma`. The
-`@fast` and `@strict` bare marker annotations select the other two, resolved at
-function conversion by `hir_builder::function::fp_mode::resolve_fp_mode`;
-declaring both is an E0001 conflict that falls back to `Contract`.
+`FpMode::Contract` is the default a function carries when it declares no
+`@float(…)`, so the `contract` flag ships on float ops out of the box — this is
+what lets the AXPY `a*x + y` shape contract to a single `fma`. `@float(fast)`
+and `@float(strict)` select the other two (`@float(contract)` states the
+default), resolved at function conversion by `hir_builder::function::axis`;
+two `@float` annotations naming different modes are an E0001 conflict, and the
+first one stands.
 `apply_to_float` / `apply_to_instruction` / `apply_to_value` no-op when the
 bundle is empty (`Strict`) or the value isn't a genuine instruction (a
 constant).
 
-`@fast` is a user-reachable relaxation, which is what makes `nnan` / `ninf` a
-correctness concern for anything that classifies floats. Under those flags LLVM
+`@float(fast)` is a user-reachable relaxation, which is what makes `nnan` /
+`ninf` a correctness concern for anything that classifies floats. Under those flags LLVM
 may fold `x != x` and `(x - x) != 0.0` to `false`, so a NaN / infinity
 predicate written in float arithmetic would answer "no" for every input with
 nothing going red. The stdlib's `isNaN` / `isFinite` / `isInfinite` therefore

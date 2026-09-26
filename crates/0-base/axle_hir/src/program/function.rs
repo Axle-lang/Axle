@@ -29,9 +29,8 @@ use crate::verdict::SelfAbiKind;
 /// behaves well. `Strict` disables every relaxation; `Fast` enables
 /// all of them.
 ///
-/// Today every `HirFunction` carries `Contract` by default; the
-/// `@fast` / `@strict` / `@nnan` / `@ninf` annotations parse-side
-/// will drive `Fast` / `Strict` in a follow-up.
+/// The source picks one with `@float(fast)`, `@float(strict)` or
+/// `@float(contract)` — the words are [`super::AnnotationValue`]'s.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FpMode {
     /// All relaxations off — every FP op behaves like clang `-O0`
@@ -610,6 +609,25 @@ pub struct HirFunction {
     /// carried body is never split, so no body the blob carries has one.
     #[serde(skip)]
     pub split_from: Option<FunctionId>,
+    /// What the source declared of how often the function runs — `Cold` under
+    /// `@heat(cold)`. `hir_analyses::cold_fn` reads it into
+    /// `HirProgram::cold_functions`, and `inline_decision` keeps a cold body
+    /// out of line.
+    #[serde(default)]
+    pub heat: Heat,
+}
+
+/// How often a function's source declares it runs, written `@heat(…)` — the
+/// words are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Heat {
+    /// Nothing declared: the analyses and LLVM judge.
+    #[default]
+    Unmarked,
+    /// `@heat(cold)`: rarely run. Kept out of line, its call sites laid out as
+    /// unlikely — the path that stuffs a byte, reports an error, grows a
+    /// buffer.
+    Cold,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.

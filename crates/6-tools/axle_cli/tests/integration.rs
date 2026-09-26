@@ -98,6 +98,8 @@ mod emit;
 #[path = "integration/ports.rs"]
 mod ports;
 
+#[path = "integration/cold_annotation_ir.rs"]
+mod cold_annotation_ir;
 
 #[path = "integration/simd_isel_asm.rs"]
 mod simd_isel_asm;

@@ -93,6 +93,54 @@ verbatim. See [FFI](../interop/ffi.md).
 The argument is a **string literal** ; the parser will reject
 identifiers or expressions in the annotation slot.
 
+### Axes: `@float(…)` and `@heat(…)`
+
+Some annotations answer one question about a function, and take the answer as
+their value — one bare word from a closed set. Two different values on the same
+axis are a conflict (`E0001`); a word the axis does not have is refused
+(`E0011`), with the closest one suggested. Writing a value on its own, `@fast`
+or `@cold`, is refused the same way, and the suggestion is the axis form.
+
+#### `@float(fast | strict | contract)`
+
+```axle
+@float(fast)
+fn sum(values : f64[]) : f64 {
+    let total : f64 = 0.0;
+    for (i of 0..values.length) {
+        total = total + values[i];
+    }
+    return total;
+}
+```
+
+The function's floating-point mode. `fast` enables every IEEE-754 relaxation
+LLVM knows (reassociation, no NaN, no infinity, …), which is what lets a float
+sum vectorise; `strict` refuses them all, even fusing a multiply-add; `contract`,
+the default, allows the fused multiply-add and nothing else. See
+[LLVM attributes → floating-point fast-math](../optimisations/llvm-attributes.md#floating-point-fast-math).
+
+#### `@heat(cold)`
+
+```axle
+@heat(cold)
+fn reportCorruptHeader(offset : i32) : i32 {
+    println("corrupt header at " + offset);
+    return -1;
+}
+```
+
+Declares the function rarely run. It is never inlined — however small its
+body — and reaches LLVM marked `cold`, so a branch that calls it is laid out as
+the unlikely one and the hot loop around it keeps its code tight. A function
+whose every path throws is treated as cold already; `@heat(cold)` says so for
+one that returns.
+
+The call it keeps is a real call, with its calling convention: in a loop, the
+values live across it must survive in callee-saved registers or on the stack.
+Mark the function you expect to run once in a long while, not one on the
+loop's common path.
+
 ### `@derive(Trait, …)`
 
 ```axle

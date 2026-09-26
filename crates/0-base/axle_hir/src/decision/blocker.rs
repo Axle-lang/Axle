@@ -83,6 +83,9 @@ pub enum Blocker {
     /// The body was moved out of its caller so the caller folds small;
     /// folding it back would undo the move.
     SplitOutOfItsCaller,
+    /// The source declared the function rarely run (`@heat(cold)`), so it stays
+    /// out of line.
+    DeclaredCold,
     /// The callee's body is not a single returned owned allocation, which is
     /// the only shape whose splice invents no ownership edge at the caller.
     CalleeIsNotAFactory,
@@ -256,6 +259,7 @@ impl Blocker {
             Blocker::SplitOutOfItsCaller => {
                 "nothing — the branch left its caller so the caller could be folded"
             }
+            Blocker::DeclaredCold => "drop `@heat(cold)` if the function is not rare",
             Blocker::EscapesFrame => {
                 "stop the value escaping (do not return or store it), or accept the heap"
             }

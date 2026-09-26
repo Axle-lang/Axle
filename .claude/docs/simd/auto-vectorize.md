@@ -29,7 +29,7 @@ Axle vectorises along two complementary paths:
      `auto_vectorize/reduce.rs`) — the addend is vectorised into a lane-wise
      partial-sum accumulator closed by a horizontal `sum()`. An integer
      accumulator is rewritten unconditionally; a float accumulator only
-     under `FpMode::Fast` (`@fast`), since splitting an FP sum into per-lane
+     under `FpMode::Fast` (`@float(fast)`), since splitting an FP sum into per-lane
      partials reassociates it.
 
    The vector body uses the existing `VectorBuiltin` load/store and the

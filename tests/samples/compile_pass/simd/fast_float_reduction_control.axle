@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // The control twin of fast_float_reduction.axle: the identical float
-// accumulator reduction, without `@fast`. Reassociating a float sum is
+// accumulator reduction, without `@float(fast)`. Reassociating a float sum is
 // unsound under the default `FpMode::Contract`, so
 // hir_passes::auto_vectorize::reduce leaves this loop scalar — it must
 // still compile, run, and produce the exact same total (136.0) as the

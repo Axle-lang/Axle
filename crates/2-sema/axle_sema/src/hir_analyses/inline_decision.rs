@@ -7,6 +7,7 @@
 //! | `Always` | `inline fn`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
 //! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`] | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
 //! | `None` | anything larger | |
+//! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` | none — size is not the question: folding either back puts rarely-run code on a hot path, and `@heat(cold)` outranks `inline fn` |
 //!
 //! `inline fn` takes `Always` whatever the body measures: `Hint` only tilts
 //! LLVM's cost model, which may decline, and the keyword is the language's only
@@ -54,7 +55,7 @@ use std::collections::HashSet;
 
 use axle_common::limits::{INLINE_ALWAYS_STMT_THRESHOLD, INLINE_HINT_STMT_THRESHOLD};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::{FunctionId, HirFunction, HirProgram, InlineHint, Reason};
+use axle_hir::{FunctionId, Heat, HirFunction, HirProgram, InlineHint, Reason};
 
 use crate::hir_analyses::call_graph;
 use crate::hir_analyses::inline_expansion::{self, ExpandedSizes};
@@ -111,6 +112,7 @@ pub(super) fn decide(
             InlineHint::Hint => Outcome::Applied(Reason::ProvenBoundIsInert),
             InlineHint::None if opaque => Outcome::Declined(Blocker::BodyNotAnalysable),
             InlineHint::None => Outcome::Declined(Blocker::BodyTooLarge),
+            InlineHint::Never if f.heat == Heat::Cold => Outcome::Declined(Blocker::DeclaredCold),
             InlineHint::Never => Outcome::Declined(Blocker::SplitOutOfItsCaller),
         },
         detail: format!("expanded body is {expanded} statement(s)"),
@@ -124,7 +126,7 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    if f.split_from.is_some() {
+    if f.split_from.is_some() || f.heat == Heat::Cold {
         return InlineHint::Never;
     }
     if folds_into_caller(f, unfoldable) {
@@ -290,6 +292,27 @@ mod tests {
         assert_eq!(
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
             InlineHint::Always
+        );
+    }
+
+    /// A body small enough to be `Always` stays out of line once the source
+    /// declares it `@heat(cold)`, even under `inline fn`: the rare path must not
+    /// land in its hot caller.
+    #[test]
+    fn test_decide_small_cold_body_is_never() {
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Break, Span::dummy())],
+            Span::dummy(),
+        );
+        let f = HirFunction {
+            body,
+            is_inline: true,
+            heat: Heat::Cold,
+            ..Default::default()
+        };
+        assert_eq!(
+            decide(&f, &HashSet::new(), &ExpandedSizes::new()),
+            InlineHint::Never
         );
     }
 

@@ -127,8 +127,9 @@ is charged as a read outside the caller's parameters, since its arguments are
 not necessarily the caller's — and its arguments are classified on their own.
 The table is iterated to its fixed point from "nothing is known", so `top`
 calling only a `memory(none)` `mid` reaches `memory(none)` itself, and a call
-cycle is never classified. The second exception follows. A value-position `if` lowers to
-`HirExprKind::Ternary` (a condition plus two equal-typed branches), which
+cycle is never classified.
+
+A **value-position `if`** is the second. It lowers to `HirExprKind::Ternary` (a condition plus two equal-typed branches), which
 is on neither `is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist;
 rather than let that default every ternary body to `Unknown`, the walker
 intercepts the node itself and visits `cond` / `then_expr` / `else_expr`
@@ -266,8 +267,10 @@ delete the loop entirely, which is why the counted proof is strict.
 
 Computes two advisory layout facts.
 
-**Function coldness** — whether a user function's body leaves via `throw`
-on **every** path (an error-reporting helper that never returns normally).
+**Function coldness** — whether a user function was declared `@heat(cold)`
+(`HirFunction::heat`, set by the builder from the annotation), or its body
+leaves via `throw` on **every** path (an error-reporting helper that never
+returns normally).
 Stored on `HirProgram::cold_functions: HashSet<FunctionId>`. The classifier
 scans statements for the first guaranteed exit: a `throw` (cold), a
 `return` / any non-throw divergence (not cold), or fall-through (not cold);

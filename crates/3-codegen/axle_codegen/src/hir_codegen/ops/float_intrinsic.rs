@@ -66,7 +66,7 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     let func = cg.declare_shaped_fn(&symbol, signature)?;
     let site = cg.ir().call(func, &call_args, labels::LL_NOOP)?;
     let basic = cg.call_basic_value(site, msg::float_intrinsic_no_value(&symbol))?;
-    // `sqrt` under `@fast` gains `afn`/`nnan`/`ninf` (domain-check-free
+    // `sqrt` under `@float(fast)` gains `afn`/`nnan`/`ninf` (domain-check-free
     // approximation); the exact libm intrinsics take no useful flag, and
     // `apply_to_value` no-ops when the flag bundle is empty (`Contract`).
     fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);

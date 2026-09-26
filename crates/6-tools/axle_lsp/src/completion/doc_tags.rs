@@ -32,10 +32,13 @@ const ANNOTATIONS: &[(&str, &str)] = &[
         "@target(os = \"…\") — compile only for matching targets",
     ),
     ("link_name", "@link_name(\"symbol\") — FFI symbol override"),
-    ("fast", "@fast — fast-math floating point for this function"),
     (
-        "strict",
-        "@strict — strict IEEE floating point for this function",
+        "float",
+        "@float(fast | strict | contract) — floating-point mode of this function",
+    ),
+    (
+        "heat",
+        "@heat(cold) — this function runs rarely: keep it out of line",
     ),
     (
         "upsert",

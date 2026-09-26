@@ -283,6 +283,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         expanded_size,
         return_nullability,
         split_from,
+        heat,
     } = function;
 
     debug_hash(id, h);
@@ -337,6 +338,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(expanded_size, h);
     debug_hash(return_nullability, h);
     debug_hash(split_from, h);
+    debug_hash(heat, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

@@ -49,7 +49,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0008` | Break outside loop | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
 | `E0010` | Read of a possibly-uninitialized local (definite-assignment) | live | `error/msg/flow.rs` |
-| `E0011` | An `@name` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains | live | `error/msg/annotation.rs` |
+| `E0011` | An `@name` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains, or an axis annotation (`@float`, `@heat`) carries a value outside its closed set | live | `error/msg/annotation.rs` |
 | `E0013` | Continue outside loop | live | `error/msg/flow.rs` |
 | `E0014` | Undefined type | live | `error/msg/flow.rs`, `error/msg/types.rs` |
 | `E0015` | Method not found on type | live | `error/msg/access.rs`, `error/msg/exception.rs` |
