@@ -1,80 +1,180 @@
-//! `axle run` — compile to LLVM IR, then execute via `lli` (LLVM JIT).
-//! Exits with the program's own exit code so shell `$?` works as
-//! expected. The program inherits this process's environment and
-//! stdio streams, and receives the trailing `-- args` verbatim
-//! (appended after the module path on the `lli` command line).
+//! `axle run` — build a file or a project to a native binary, run it, and exit
+//! with its code, so shell `$?` works as expected. The program inherits this
+//! process's environment and stdio streams and receives the trailing `-- args`
+//! verbatim.
+//!
+//! The binary goes through the same link as `axle build`: a program calls into
+//! the four runtime archives, which only the linker supplies, so a JIT fed the
+//! bare module cannot resolve its first `axle_*` symbol. A file builds into a
+//! private temporary directory; a project builds where `axle build` puts it,
+//! through `build_project_command`. Both always build fresh — the incremental
+//! cache is a `build`-only opt-in, so a stale binary is never run off a cache
+//! hit.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitStatus};
-use std::{env, fs};
+use std::{env, fs, mem};
 
-use axle_cli::pipeline::{self, PipelineOptions};
-use axle_cli::project;
+use colored::Colorize;
 
-pub(crate) fn run_command(
-    input: &Path,
-    opts: PipelineOptions,
-    args: &[String],
-) -> Result<(), String> {
-    let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
+use axle_cli::pipeline::{EmitKind, PipelineOptions};
+use axle_codegen::OptLevel;
 
-    let ir = pipeline::run_pipeline_unit(&files, opts).map_err(|_| String::new())?;
-    execute_ir_with_lli(&ir, args)
+use super::{build_command, build_project_command, BuildCache};
+
+/// What `axle run` accepts that reaches the build.
+pub(crate) struct RunOptions {
+    pub(crate) opt_level: OptLevel,
+    pub(crate) pie: bool,
+    pub(crate) features: Vec<String>,
+    pub(crate) link_libs: Vec<String>,
+    pub(crate) lib_paths: Vec<String>,
 }
 
-fn execute_ir_with_lli(ir: &str, args: &[String]) -> Result<(), String> {
-    // Per-process temp directory: two concurrent `axle run` invocations
-    // must not clobber a shared `module.ll` or delete each other's dir.
-    let temp_dir = env::temp_dir().join(format!("axle_run_{}", process::id()));
-    fs::create_dir_all(&temp_dir).map_err(|e| format!("Failed to create temp directory: {}", e))?;
+impl RunOptions {
+    /// The pipeline options of a build made to be run.
+    ///
+    /// `run` carries no `--alloc-stats` (the tally would interleave with the
+    /// program's own stderr), no profiler hooks (`axle profile` asks for those
+    /// through `build`) and no `--codegen-units` (the default, sized from the
+    /// program, is the answer for a build made to run).
+    fn pipeline(self) -> PipelineOptions {
+        PipelineOptions {
+            opt_level: self.opt_level,
+            verbose: 0,
+            timings: false,
+            target: None,
+            link_libs: self.link_libs,
+            lib_paths: self.lib_paths,
+            target_cpu: None,
+            target_features: None,
+            pie: self.pie,
+            alloc_stats: false,
+            profile: false,
+            features: self.features,
+            codegen_units: None,
+        }
+    }
+}
 
-    let outcome = write_ir_and_run(&temp_dir, ir, args);
+/// Build the file `input` into a temporary directory, run it, and exit with
+/// its code.
+pub(crate) fn run_command(input: &Path, opts: RunOptions, args: &[String]) -> Result<(), String> {
+    // Per-process directory: two concurrent `axle run` invocations must not
+    // overwrite each other's binary or delete each other's directory.
+    let dir = env::temp_dir().join(format!("axle_run_{}", process::id()));
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create temp directory: {e}"))?;
 
-    // Clean up on every path (write/spawn failure included); the
-    // `std::process::exit` below would skip any RAII drop guard.
-    if let Err(e) = fs::remove_dir_all(&temp_dir) {
+    let outcome = build_and_run(input, &dir, opts.pipeline(), args);
+
+    // Removed on every path, build failure included; the `process::exit`
+    // below would skip a drop guard.
+    if let Err(e) = fs::remove_dir_all(&dir) {
         eprintln!(
             "warning: failed to clean up temp directory {}: {}",
-            temp_dir.display(),
+            dir.display(),
             e
         );
     }
 
-    let status = outcome?;
+    process::exit(exit_code_of(outcome?));
+}
 
-    // Exit with the same code as lli, or 1 if the process was killed by a
-    // signal (Unix) / exited abnormally (Windows).
-    let exit_code = status.code().unwrap_or_else(|| {
+/// Build the project at `dir` where `axle build` would, run it, and exit with
+/// its code. The project's own `[link]` libraries join the CLI's.
+pub(crate) fn run_project_command(
+    dir: &Path,
+    mut opts: RunOptions,
+    args: &[String],
+) -> Result<(), String> {
+    let extra_libs = mem::take(&mut opts.link_libs);
+    let extra_paths = mem::take(&mut opts.lib_paths);
+    let binary = build_project_command(
+        dir,
+        None,
+        EmitKind::Binary,
+        opts.pipeline(),
+        extra_libs,
+        extra_paths,
+        BuildCache::Rebuild,
+    )?;
+    println!("{}", format!("Running {binary}").cyan());
+    process::exit(exit_code_of(run_binary(Path::new(&binary), args)?));
+}
+
+/// Build `input` into `dir` and run the binary with `args`. Split out so the
+/// caller cleans `dir` up whichever step fails.
+fn build_and_run(
+    input: &Path,
+    dir: &Path,
+    opts: PipelineOptions,
+    args: &[String],
+) -> Result<ExitStatus, String> {
+    let binary = binary_path(input, dir);
+    let output = binary
+        .to_str()
+        .ok_or_else(|| format!("temporary path is not UTF-8: {}", binary.display()))?;
+    build_command(input, output, EmitKind::Binary, opts, BuildCache::Rebuild)?;
+    run_binary(&binary, args)
+}
+
+/// Run `binary` with `args`. The child inherits env + stdio: live streaming and
+/// a working stdin, which a captured `.output()` would sever.
+fn run_binary(binary: &Path, args: &[String]) -> Result<ExitStatus, String> {
+    Command::new(binary)
+        .args(args)
+        .status()
+        .map_err(|e| format!("Failed to run {}: {}", binary.display(), e))
+}
+
+/// `dir/<stem><exe suffix>` — the suffix, because a bare name does not
+/// resolve as an executable on Windows.
+fn binary_path(input: &Path, dir: &Path) -> PathBuf {
+    let stem = input
+        .file_stem()
+        .map_or_else(|| "main".to_string(), |s| s.to_string_lossy().into_owned());
+    dir.join(format!("{stem}{}", env::consts::EXE_SUFFIX))
+}
+
+/// The program's own code, or 1 when it was killed by a signal (Unix) or
+/// ended abnormally (Windows).
+fn exit_code_of(status: ExitStatus) -> i32 {
+    status.code().unwrap_or_else(|| {
         #[cfg(unix)]
         {
             use std::os::unix::process::ExitStatusExt;
             match status.signal() {
-                Some(sig) => eprintln!("error: lli was killed by signal {}", sig),
-                None => eprintln!("error: lli exited abnormally"),
+                Some(sig) => eprintln!("error: the program was killed by signal {sig}"),
+                None => eprintln!("error: the program exited abnormally"),
             }
         }
         #[cfg(not(unix))]
         {
-            eprintln!("error: lli exited abnormally");
+            eprintln!("error: the program exited abnormally");
         }
         1
-    });
-    process::exit(exit_code);
+    })
 }
 
-/// Write the module IR into `dir/module.ll` and execute it with `lli`,
-/// returning the exit status. The child inherits env + stdio (live
-/// streaming, working stdin — a captured `.output()` would sever
-/// stdin and buffer everything until exit); the trailing user args
-/// land after the module path, which `lli` forwards to the JIT'd
-/// `main` as its argv. Split out so the caller can clean `dir` up on
-/// both the success and failure paths.
-fn write_ir_and_run(dir: &Path, ir: &str, args: &[String]) -> Result<ExitStatus, String> {
-    let ll_file = dir.join("module.ll");
-    fs::write(&ll_file, ir).map_err(|e| format!("Failed to write IR file: {}", e))?;
-    Command::new("lli")
-        .arg(&ll_file)
-        .args(args)
-        .status()
-        .map_err(|e| format!("Failed to run lli: {}", e))
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_binary_path_takes_the_source_stem_and_platform_suffix() {
+        let path = binary_path(Path::new("demo/hello.axle"), Path::new("tmp"));
+        assert_eq!(
+            path,
+            Path::new("tmp").join(format!("hello{}", env::consts::EXE_SUFFIX))
+        );
+    }
+
+    #[test]
+    fn test_binary_path_without_a_stem_falls_back_to_main() {
+        let path = binary_path(Path::new(""), Path::new("tmp"));
+        assert_eq!(
+            path,
+            Path::new("tmp").join(format!("main{}", env::consts::EXE_SUFFIX))
+        );
+    }
 }

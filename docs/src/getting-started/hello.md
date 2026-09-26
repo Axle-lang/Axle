@@ -39,11 +39,9 @@ Four things to read off that program:
   value lives and inserts its cleanup for you — see the
   [Memory model](../memory/memory.md).
 
-> **Tip** — inside a project directory, `axle run` builds a native binary
-> and executes it in one step. On a bare `.axle` file `axle run` takes a
-> JIT path through LLVM's `lli`, which cannot resolve the Axle runtime's
-> symbols — for a single file, build it with `axle build` and run the
-> resulting binary.
+> **Tip** — `axle run hello.axle` builds a native binary and executes it in
+> one step, as it does inside a project directory; `axle build` is the same
+> build with the binary kept.
 
 ## Inspect what the compiler produced
 

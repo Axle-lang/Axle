@@ -88,11 +88,11 @@ axle run                      # build the project in the current directory, then
 axle run hello.axle -- a b    # run one file, passing a and b to the program
 ```
 
-A **project directory** builds a native binary and executes it. A single
-`.axle` **file** runs through the LLVM JIT instead, which means `lli`
-must be on your `PATH` and must be the LLVM your compiler was built
-against — the IR handed to it is that version's. When in doubt,
-`axle build hello.axle && ./hello` needs no JIT.
+A **project directory** and a single `.axle` **file** take the same road:
+`axle run` builds a native binary — through the same link as `axle build`,
+so the runtime libraries every program calls into are there — runs it, and
+exits with its code. A single file's binary is built in a private temporary
+directory and removed afterwards.
 
 `run` takes `-O`, `--link-lib`, `--lib-path`, `--pie`, `--features` and
 the `-- ARGS` tail. It never uses the build cache: a binary that is about

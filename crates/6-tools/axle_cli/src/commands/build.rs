@@ -9,12 +9,33 @@ use axle_cli::pipeline::{EmitKind, PipelineOptions};
 use axle_cli::{build_cache, pipeline, port_audit, project};
 use axle_project::ActivePorts;
 
+/// Whether a build may skip itself when the stamp beside its output names the
+/// same inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BuildCache {
+    /// `--incremental`: an up-to-date stamp skips codegen and the link.
+    Reuse,
+    /// Every build compiles.
+    Rebuild,
+}
+
+impl BuildCache {
+    /// The cache `--incremental` asks for.
+    pub(crate) fn of_flag(incremental: bool) -> Self {
+        if incremental {
+            BuildCache::Reuse
+        } else {
+            BuildCache::Rebuild
+        }
+    }
+}
+
 pub(crate) fn build_command(
     input: &Path,
     output: &str,
     emit: EmitKind,
     opts: PipelineOptions,
-    incremental: bool,
+    cache: BuildCache,
 ) -> Result<(), String> {
     // Resolve local sibling-module imports into one translation unit
     // (a single-file program is returned unchanged). Lex / parse errors
@@ -32,7 +53,8 @@ pub(crate) fn build_command(
     // The cache key is derived from the fully-resolved source (so a sibling
     // edit is seen) plus every codegen-affecting option; a cache hit skips
     // the expensive codegen + link. A miss always rebuilds.
-    let cache_key = incremental.then(|| build_cache::build_key(&files, output, emit, &opts));
+    let cache_key =
+        (cache == BuildCache::Reuse).then(|| build_cache::build_key(&files, output, emit, &opts));
     let hit = cached_emit(cache_key.as_deref(), output, || {
         pipeline::compile_emit_unit(&files, output, emit, opts).map_err(|_| String::new())
     })?;
@@ -132,7 +154,7 @@ pub(crate) fn build_project_command(
     mut opts: PipelineOptions,
     extra_libs: Vec<String>,
     extra_paths: Vec<String>,
-    incremental: bool,
+    cache: BuildCache,
 ) -> Result<String, String> {
     let manifest = Manifest::load(project_dir)?;
 
@@ -191,7 +213,8 @@ pub(crate) fn build_project_command(
         let (files, seams) =
             project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
         port_audit::completeness(root, &root.ports, &seams)?;
-        let cache_key = incremental.then(|| build_cache::build_key(&files, &out, emit, &opts));
+        let cache_key =
+            (cache == BuildCache::Reuse).then(|| build_cache::build_key(&files, &out, emit, &opts));
         cached_emit(cache_key.as_deref(), &out, || {
             pipeline::compile_emit_unit(&files, &out, emit, opts).map_err(|_| String::new())
         })?
@@ -210,7 +233,7 @@ pub(crate) fn build_project_command(
         // edit in any member — not only the root — is seen. Resolving costs a
         // read and a parse per crate; the skip it guards is codegen and the
         // link.
-        let cache_key = incremental.then(|| {
+        let cache_key = (cache == BuildCache::Reuse).then(|| {
             build_cache::workspace_key(
                 &sources,
                 ws.root,
