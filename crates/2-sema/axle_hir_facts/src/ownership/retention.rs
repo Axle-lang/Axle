@@ -25,7 +25,8 @@
 
 use axle_common::OwnershipKind;
 use axle_hir::{
-    ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
+    builtins::builtin_retains_arg, ContainerMove, HirCallTarget, HirFunctionKind, HirProgram,
+    HirType, HirTypeDef, TypeId,
 };
 
 use crate::ownership::param::keep::{Keep, StoredTypes};
@@ -188,6 +189,11 @@ impl OwnershipFacts {
     /// FFI-string owner layers its method-conservatism policy on top at its
     /// own call site.
     pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
+        // A builtin has no parameter list, but its row declares whether it
+        // keeps an argument — every one reads its arguments and keeps none.
+        if let HirCallTarget::Builtin(id) = target {
+            return builtin_retains_arg(*id);
+        }
         let Some(fid) = self.resolve(target) else {
             return true;
         };
@@ -233,6 +239,9 @@ impl OwnershipFacts {
     /// target and index — so the rung adds a distinction without moving a
     /// single existing verdict.
     pub fn keep_of(&self, target: &HirCallTarget, i: usize) -> Keep {
+        if let HirCallTarget::Builtin(id) = target {
+            return Keep::retained_if(builtin_retains_arg(*id));
+        }
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };

@@ -230,6 +230,35 @@ fn test_stamp_refuses_an_alias_tag_on_a_load_that_states_byte_alignment() {
     .expect_err("a load at byte alignment may not state what it holds");
 }
 
+/// The byte-buffer door takes the claim the general one refuses only when it
+/// names a one-byte element: a word store tagged as the bytes it spans lands,
+/// the same store tagged as a four-byte element is the reinterpretation and is
+/// refused.
+#[test]
+fn test_byte_type_on_word_admits_a_byte_element_and_refuses_a_wider_one() {
+    let ctx = Context::new();
+    let module = ctx.open_module("tbaa_word_door");
+    let builder = ctx.open_builder();
+    let i32_ty = ctx.types().int(IntBits::B32);
+    let f = module.declare_function("w", FnParams::new().fn_type(i32_ty), None);
+    let ir = builder.ir();
+    ir.position(ir.append_in(f, "entry"));
+
+    let slot = ir.alloca_in_entry(i32_ty, "s").expect("alloca builds");
+    let word = ir
+        .store_unaligned(slot, i32_ty.const_bits(7, SignFill::Zeroed))
+        .expect("unaligned store builds");
+    ir.ret(Some(i32_ty.const_zero().into()))
+        .expect("ret builds");
+
+    let md = MdBuilder::new(&ctx);
+    let tag = md.node(&[md.string("axle.probe.byte")]);
+    md.stamp_byte_type_on_word(word, PROBE_TYPE_KIND, tag, 1)
+        .expect("a word in a byte buffer may state that its bytes are bytes");
+    md.stamp_byte_type_on_word(word, PROBE_TYPE_KIND, tag, 4)
+        .expect_err("a four-byte element claimed of a word's bytes is a reinterpretation");
+}
+
 /// The refusal is about the contradiction, not about the kind: the other
 /// stamps an unaligned access legitimately carries still land on it. A door
 /// that turned away every stamp would pass the test above and cost the raw

@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// A word access reads its buffer after evaluating its arguments, as a call
+// does: `swap()` replaces `self.data` while the stored value is computed, so
+// the word must land in the buffer the field holds once `swap()` has returned.
+class Holder {
+    pub(file) data : u8[];
+
+    constructor() {
+        self.data = zeroed();
+    }
+
+    fn swap(mut self) : u32 {
+        self.data = zeroed();
+        return 7 as u32;
+    }
+
+    pub(file) fn write(mut self) : i32 {
+        setU32BE(self.data, 0, self.swap());
+        return (self.data[3] as i32) - 7;
+    }
+}
+
+fn zeroed() : u8[] {
+    let bytes : u8[] = malloc<u8>(4);
+    for (k of 0..4) {
+        bytes[k] = 0 as u8;
+    }
+    return bytes;
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder();
+    return h.write();
+}

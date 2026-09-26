@@ -93,6 +93,16 @@ pub enum Keep {
 }
 
 impl Keep {
+    /// The rung of a callee that declares only whether it keeps the argument —
+    /// a builtin's table row: it never takes sole possession.
+    pub fn retained_if(keeps: bool) -> Keep {
+        if keeps {
+            Keep::Retained
+        } else {
+            Keep::Nothing
+        }
+    }
+
     /// The rung that wins when one parameter reaches two stores — or when a
     /// store meets the convention the signature declared.
     ///

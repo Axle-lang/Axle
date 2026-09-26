@@ -110,6 +110,8 @@ mod tbaa_type_identity_ir;
 
 #[path = "integration/string_byte_length_ir.rs"]
 mod string_byte_length_ir;
+#[path = "integration/word_access_tbaa_ir.rs"]
+mod word_access_tbaa_ir;
 
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;

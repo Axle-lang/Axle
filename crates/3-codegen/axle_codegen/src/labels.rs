@@ -115,6 +115,11 @@ pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
 pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+/// A word access into a byte buffer: the buffer's base, the span guard's
+/// operands, and the load or store itself.
+pub const LL_WORD_BASE: &str = "word.base";
+pub const LL_WORD_SPAN: &str = "word.span";
+pub const LL_WORD: &str = "word";
 /// The checked-narrowing guard a `narrowChecked<T>(x)` emits: one compare
 /// per bound the source can miss, each with its own abort block.
 pub const LL_NARROW_LO_CMP: &str = "narrow.lo.cmp";

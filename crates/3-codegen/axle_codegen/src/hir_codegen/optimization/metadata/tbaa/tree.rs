@@ -241,6 +241,33 @@ impl<'ctx> TbaaTree<'ctx> {
         Ok(())
     }
 
+    /// Stamp the tag of `byte`, the buffer's one-byte element type, on a word
+    /// access into that buffer — the load, before any byte swap, or the store.
+    /// Every other access to those bytes carries the same tag, so the word
+    /// aliases them and nothing of another type. A `byte` wider than one byte
+    /// is refused by the kernel door; one with no alias class is left
+    /// untagged.
+    ///
+    /// # Errors
+    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
+    pub(in crate::hir_codegen) fn attach_byte_buffer_word(
+        &mut self,
+        access: Instruction<'ctx>,
+        byte: &HirType,
+    ) -> Result<(), CodegenError> {
+        let key = byte.alias_class();
+        // Untagged may alias anything, which is the safe reading of an element
+        // with no integer width to vouch for.
+        let (Some(kind), false) = (byte.int_kind(), matches!(key, AliasClass::Unknown)) else {
+            return Ok(());
+        };
+        let element_bytes = kind.bits() / 8;
+        let tag = self.tag(key);
+        self.md
+            .stamp_byte_type_on_word(access, llvm_md::KIND_TBAA, tag, element_bytes)?;
+        Ok(())
+    }
+
     /// Replace the flat `!tbaa` on a field load with its path-aware tag
     /// (`attach_load` ran first through `typed_load`). No-op when
     /// `value` is not a Load result. `set_metadata` replaces the node of

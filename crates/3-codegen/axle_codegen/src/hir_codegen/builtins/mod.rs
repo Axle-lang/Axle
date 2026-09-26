@@ -33,6 +33,7 @@ mod print;
 mod sortkey;
 mod string_clone;
 mod strings;
+mod word;
 
 use bits::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
 use bits::lower_bit_intrinsic as bit;
@@ -68,7 +69,7 @@ pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
 /// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
 /// through `id_for` rather than misrouting a raw index. The `; N` length
 /// is compiler-checked: a new row that forgets to bump it reddens here.
-fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 22] {
+fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 23] {
     [
         (fn_name::PRINT, lower_print),
         (fn_name::PRINTLN, lower_println),
@@ -92,6 +93,7 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 22] {
         (fn_name::BSWAP_I64, bit::<{ BSWAP }, 64>),
         (fn_name::ROTL_I64, bit::<{ FSHL }, 64>),
         (fn_name::ROTR_I64, bit::<{ FSHR }, 64>),
+        (fn_name::BSWAP_I32, bit::<{ BSWAP }, 32>),
     ]
 }
 
@@ -161,6 +163,18 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
     id: BuiltinId,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
+    // A word access is one lowering over the access its row names — the
+    // table's width, order, direction and guard — rather than a registry row
+    // per combination.
+    if let Some(word) = builtins::word_intrinsic(id) {
+        let arity = builtins::arity_for(id)
+            .map(kernel_arity)
+            .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
+        if !arity.accepts(args.len()) {
+            return Err(internal_err(msg::builtin_arity(id.0, arity, args.len())));
+        }
+        return word::lower_word(cg, word.access, args);
+    }
     // Route through the compilation-wide `BuiltinDispatcher` built once
     // in `ProgramCodegen::new_with_opts` — no per-call rebuild.
     //

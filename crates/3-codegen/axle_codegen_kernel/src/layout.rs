@@ -7,10 +7,13 @@
 //! size / alignment accessors so `axle_codegen` never hand-rolls
 //! `TargetData::create` at each call site.
 //!
-//! Pure inkwell mechanism — references no Axle domain type (R-09), so it
-//! stays reusable and testable apart from Axle's semantics.
+//! Pure inkwell mechanism — references no Axle domain type (R-09): the one
+//! vocabulary it reads, a byte order, is `axle_common::word`'s mechanism
+//! half. It stays reusable and testable apart from Axle's semantics.
 
-use inkwell::targets::TargetData;
+use inkwell::targets::{ByteOrdering, TargetData};
+
+use axle_common::word::ByteOrder;
 
 use crate::builder::sealed::Wraps;
 use crate::builder::{Repr, StructRepr};
@@ -44,6 +47,14 @@ impl AbiLayout {
     /// a fully-allocated value of this type.
     pub fn abi_size<'ctx>(&self, ty: impl Into<Repr<'ctx>>) -> u64 {
         self.target_data.get_abi_size(&ty.into().llvm())
+    }
+
+    /// The order the target lays an integer's bytes out in memory.
+    pub fn byte_order(&self) -> ByteOrder {
+        match self.target_data.get_byte_ordering() {
+            ByteOrdering::BigEndian => ByteOrder::Big,
+            ByteOrdering::LittleEndian => ByteOrder::Little,
+        }
     }
 
     /// Byte offset of struct element `idx` within `st`, or `None` when

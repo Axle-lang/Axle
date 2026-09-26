@@ -8,6 +8,8 @@
 //! `return_type_for` chain cannot drift apart.
 
 use axle_common::abi::fn_name;
+use axle_common::word::WordWidth;
+use axle_common::word_access::{self, WordOp};
 
 use crate::{naming, BuiltinId, HirType};
 
@@ -39,8 +41,9 @@ pub enum Arity {
 /// retains an argument.
 ///
 /// Both flags default (via [`BuiltinEffect::PURE`]) to the *optimistic*
-/// value, because every builtin that exists today is a pure-compute or
-/// stdout-only primitive; the query helpers ([`builtin_writes_caller_memory`],
+/// value, the effect of a pure-compute or stdout-only primitive; the word
+/// stores (`setU32BE` and its family) are the rows that declare a write. The
+/// query helpers ([`builtin_writes_caller_memory`],
 /// [`builtin_retains_arg`]) return the *pessimistic* value for an id past
 /// the table, so an out-of-range lookup never under-approximates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,8 +67,7 @@ pub struct BuiltinEffect {
 
 impl BuiltinEffect {
     /// The pure-compute / stdout-only effect: writes no caller-visible
-    /// memory, retains no argument. The effect of every builtin that
-    /// exists today.
+    /// memory, retains no argument.
     pub const PURE: Self = Self {
         writes_caller_memory: false,
         retains_arg: false,
@@ -273,7 +275,79 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         effect: BuiltinEffect::PURE,
         bare_prelude: true,
     },
+    // The word accesses, in `word_access::WORD_INTRINSICS` order.
+    word_row(0),
+    word_row(1),
+    word_row(2),
+    word_row(3),
+    word_row(4),
+    word_row(5),
+    word_row(6),
+    word_row(7),
+    word_row(8),
+    word_row(9),
+    word_row(10),
+    word_row(11),
+    word_row(12),
+    word_row(13),
+    word_row(14),
+    word_row(15),
+    word_row(16),
+    word_row(17),
+    word_row(18),
+    word_row(19),
+    word_row(20),
+    word_row(21),
+    word_row(22),
+    word_row(23),
+    BuiltinSpec {
+        name: fn_name::BSWAP_I32,
+        arity: Arity::Exact(1),
+        ret: Some(HirType::I32),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
 ];
+
+/// The unsigned integer a word of `width` reads as, and a store of one takes.
+pub const fn word_value_type(width: WordWidth) -> HirType {
+    match width {
+        WordWidth::W16 => HirType::U16,
+        WordWidth::W32 => HirType::U32,
+        WordWidth::W64 => HirType::U64,
+    }
+}
+
+/// The builtin row of the `index`-th word intrinsic. Arguments are the buffer,
+/// the byte index and the buffer's length, then the value for a store — the
+/// length travels as an argument so it is the `ArrayLen` node sema stamped,
+/// read from the source every other guard on the buffer reads.
+///
+/// A store writes the caller's buffer, so it is declared as writing caller
+/// memory: every analysis that must not look through a buffer write treats it
+/// as one.
+const fn word_row(index: usize) -> BuiltinSpec {
+    let intrinsic = &word_access::WORD_INTRINSICS[index];
+    match intrinsic.access.op {
+        WordOp::Get => BuiltinSpec {
+            name: intrinsic.builtin,
+            arity: Arity::Exact(3),
+            ret: Some(word_value_type(intrinsic.access.width)),
+            effect: BuiltinEffect::PURE,
+            bare_prelude: false,
+        },
+        WordOp::Set => BuiltinSpec {
+            name: intrinsic.builtin,
+            arity: Arity::Exact(4),
+            ret: None,
+            effect: BuiltinEffect {
+                writes_caller_memory: true,
+                retains_arg: false,
+            },
+            bare_prelude: false,
+        },
+    }
+}
 
 /// Best-effort lookup of the return type for a builtin call.
 ///
@@ -317,6 +391,16 @@ pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
 /// in `ffi_string_ownership::arg_is_moved`.
 pub fn builtin_retains_arg(id: BuiltinId) -> bool {
     effect_for(id).is_none_or(|e| e.retains_arg)
+}
+
+/// The word intrinsic builtin `id` performs, or `None` when it is not one.
+pub fn word_intrinsic(id: BuiltinId) -> Option<&'static word_access::WordIntrinsic> {
+    word_access::by_builtin(BUILTINS.get(id.0 as usize)?.name)
+}
+
+/// The builtin performing `access`.
+pub fn word_builtin(access: word_access::WordAccess) -> Option<BuiltinId> {
+    id_for(word_access::of(access)?.builtin)
 }
 
 pub fn id_for(name: &str) -> Option<BuiltinId> {
@@ -381,17 +465,22 @@ mod tests {
     }
 
     #[test]
-    fn every_builtin_is_pure_today_and_queries_read_the_field() {
-        // Every builtin that exists is a pure-compute / stdout-only
+    fn every_builtin_but_a_word_store_is_pure_and_queries_read_the_field() {
+        // Every builtin but a word store is a pure-compute / stdout-only
         // primitive: it writes no caller-visible memory and retains no
-        // argument. The three sema analyses depend on this — the test locks
-        // it so a future store/retain builtin added without declaring its
-        // effect flips this red rather than being silently classified pure.
+        // argument. A word store writes the buffer it is handed, and says so.
+        // The test locks both sides, so a future store/retain builtin added
+        // without declaring its effect flips this red rather than being
+        // silently classified pure.
         for (i, spec) in BUILTINS.iter().enumerate() {
             let id = BuiltinId::new(i as u32);
-            assert_eq!(spec.effect, BuiltinEffect::PURE, "{} is pure", spec.name);
-            assert!(!builtin_writes_caller_memory(id), "{}", spec.name);
+            let stores =
+                word_access::by_builtin(spec.name).is_some_and(|w| w.access.op == WordOp::Set);
+            assert_eq!(builtin_writes_caller_memory(id), stores, "{}", spec.name);
             assert!(!builtin_retains_arg(id), "{}", spec.name);
+            if !stores {
+                assert_eq!(spec.effect, BuiltinEffect::PURE, "{} is pure", spec.name);
+            }
         }
     }
 
@@ -472,5 +561,22 @@ mod tests {
     fn test_bare_prelude_id_for_unknown_name_returns_none() {
         assert_eq!(bare_prelude_id_for("ghost"), None);
         assert_eq!(bare_prelude_id_for(""), None);
+    }
+
+    /// Every word intrinsic has a builtin row, and the row is the one that
+    /// names its access: the rows are listed by index, so an intrinsic added
+    /// to the table without its row would reach sema's lookup with none.
+    #[test]
+    fn test_word_intrinsics_each_have_their_builtin_row() {
+        for w in word_access::WORD_INTRINSICS.iter() {
+            let id =
+                id_for(w.builtin).unwrap_or_else(|| panic!("`{}` has no builtin row", w.builtin));
+            assert_eq!(
+                word_intrinsic(id).map(|found| found.builtin),
+                Some(w.builtin),
+                "`{}`'s row names another access",
+                w.builtin
+            );
+        }
     }
 }

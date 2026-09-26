@@ -21,6 +21,18 @@ impl SemanticError {
     );
 
     def_error!(
+        word_access_not_a_byte_array(name: &str, ty_pretty: &str) = E0763,
+        "`{name}` reads or writes a byte buffer, and `{ty_pretty}` is not one",
+        hint = "pass a `u8[]` or `i8[]` — a word access spans bytes, so the                 buffer's elements must be bytes and its length must be known."
+    );
+
+    def_error!(
+        word_access_buffer_not_a_place(name: &str) = E0763,
+        "`{name}` needs its buffer as a variable or a field, not a computed value",
+        hint = "bind the buffer to a local first: the access reads its length                 and its address, and must not evaluate the expression twice."
+    );
+
+    def_error!(
         unchecked_index_outside_unsafe(name: &str) = E0708,
         "`{name}` skips the array bounds guard and is only allowed inside an \
          `unsafe {{ … }}` block",

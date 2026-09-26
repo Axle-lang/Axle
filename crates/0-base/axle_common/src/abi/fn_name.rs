@@ -106,6 +106,9 @@ pub const POPCNT_I64: &str = "popcnt_i64";
 /// repeated on both operands (`rotl(x,n) = fshl(x, x, n)`).
 pub const BITREVERSE_I64: &str = "bitreverse_i64";
 pub const BSWAP_I64: &str = "bswap_i64";
+/// `bswap_i32` → `@llvm.bswap.i32`, the builtin the stdlib's `byteSwap32`
+/// calls through.
+pub const BSWAP_I32: &str = "bswap_i32";
 pub const ROTL_I64: &str = "rotl_i64";
 pub const ROTR_I64: &str = "rotr_i64";
 

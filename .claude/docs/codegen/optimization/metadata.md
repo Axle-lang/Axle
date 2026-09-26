@@ -119,6 +119,17 @@ states a type has contradicted itself, and the contradiction is a store the
 optimiser may delete. Which LLVM kind carries the claim stays the back end's to
 name; what the claim *is* is what the kernel door knows (R-09).
 
+One unaligned access is not a reinterpretation: a **word access into a byte
+buffer** (`getU32BE`, `setU16LE`, …). It reads or writes several bytes at once,
+and the bytes are still bytes — every other access to them states the byte's
+tag. It goes through its own door, `MdBuilder::stamp_byte_type_on_word`, which
+takes only a claim naming a one-byte element and refuses a wider one (the word
+type claimed of bytes is exactly the refused contradiction). The tag it carries,
+the buffer element's (`axle_i8`), is what keeps a word store from reaching an
+`i32` or `i64` field in the optimiser's eyes: a bit writer's accumulator stays
+in a register across the store instead of being written back before each one
+(`builtins::word`, `word_access_tbaa_ir`).
+
 **The same verdict decides the alignment**, because it is the same kind of
 promise about the same address. A named slot's access claims the pointee
 type's natural alignment, capped at what allocated storage guarantees; an

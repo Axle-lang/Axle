@@ -41,6 +41,7 @@ pub mod strength_reduce;
 pub mod target;
 pub mod target_features;
 pub mod vectorize;
+pub mod word_access;
 
 /// Cross-crate ABI / layout contract tests — runtime-checked companions to the
 /// compile-time `const _: () = assert!(...)` guards in [`limits`], locking the

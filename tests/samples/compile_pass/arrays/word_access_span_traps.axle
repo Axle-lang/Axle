@@ -1,0 +1,11 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A four-byte read starting three bytes before the end: its first byte is in
+// the buffer, its last is not. The guard is a span check, not an index check.
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(8);
+    for (k of 0..8) {
+        buf[k] = 0 as u8;
+    }
+    return getU32BE(buf, 5) as i32;
+}

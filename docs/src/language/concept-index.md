@@ -162,7 +162,8 @@ section covers it.
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
-| `E0708` | `getUnchecked` / `setUnchecked` outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729` | Concurrency verbs + async structural gates + handle portability | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Multithreading → `await all`](../concurrency/multithreading.md) |

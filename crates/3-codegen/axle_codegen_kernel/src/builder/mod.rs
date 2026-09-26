@@ -109,6 +109,7 @@ mod typed;
 mod value;
 mod vector;
 mod window;
+mod word;
 
 pub use abi64::Abi64Encoding;
 pub use addr::{Addr, ElemGep};
@@ -154,6 +155,7 @@ pub use value::{
     Array, Float, FloatOperand, FromValue, Int, IntOperand, Pointer, Struct, Value, Vector,
 };
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
+pub use word::{WordLoad, WordShape, WordSpan};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit through LLVM and answer in the kernel's vocabulary.

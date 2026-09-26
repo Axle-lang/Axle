@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0763
+// The access reads the buffer's length and its address: a buffer that is
+// computed rather than named would be evaluated twice.
+fn fresh() : u8[] {
+    return malloc<u8>(8);
+}
+
+fn main() : i32 {
+    return getU16LE(fresh(), 0) as i32;
+}

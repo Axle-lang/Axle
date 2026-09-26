@@ -169,6 +169,13 @@ pub enum ErrorCode {
     /// outside the allocation. Raised by
     /// `hir_checks::allocation_count`.
     E0762,
+    /// A word-access intrinsic (`getU32BE`, `setU16LE`, …) whose buffer is not
+    /// a byte-array place: an element other than `u8` / `i8`, a type with no
+    /// length, or an expression that is not a variable or field. The guard
+    /// reads the buffer's length and the access its address, so both must name
+    /// one buffer without evaluating anything twice. Raised by
+    /// `hir_builder::expr::dispatch::calls::word_access`.
+    E0763,
     // E0295 (unprovable index) is unused: sema's `range_check` accepts
     // silently when the bound can't be proven. The slot is reserved
     // for a future opt-in strict-mode bounds check.
@@ -583,16 +590,16 @@ macro_rules! error_code_wire {
 }
 
 error_code_wire!(
-    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0013, E0014, E0015, E0016,
-    E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
-    E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0281, E0282, E0283, E0292, E0293, E0294,
-    E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0514, E0517, E0518,
-    E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0610, E0700, E0701, E0703, E0705,
-    E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718, E0719,
-    E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731, E0732,
-    E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744, E0745,
-    E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757, E0758,
-    E0759, E0760, E0761, E0762,
+    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0013, E0014, E0015,
+    E0016, E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029,
+    E0030, E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0281, E0282, E0283, E0292, E0293,
+    E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0514, E0517,
+    E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0610, E0700, E0701, E0703,
+    E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717, E0718,
+    E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730, E0731,
+    E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743, E0744,
+    E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756, E0757,
+    E0758, E0759, E0760, E0761, E0762, E0763,
 );
 
 impl fmt::Display for ErrorCode {

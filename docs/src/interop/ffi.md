@@ -187,6 +187,37 @@ fn dot(a : f64[], b : f64[], n : i64) : f64 {
   store is worth exactly what its checked spelling is worth — no more, and
   no less.
 
+## Word access into a byte buffer — `getU32BE` / `setU32LE` and siblings
+
+A file format or a wire protocol reads and writes 16-, 32- and 64-bit integers
+at byte offsets, in a stated byte order. Four byte accesses and the shifts to
+assemble them cost four guards and never become one load; the word intrinsics
+are one access:
+
+```axle
+fn header(buf : u8[]) : i32 {
+    let magic : u32 = getU32BE(buf, 0);   // bytes 0..4, most significant first
+    let size : u16 = getU16LE(buf, 4);    // bytes 4..6, least significant first
+    setU32BE(buf, 8, magic);
+    return size as i32;
+}
+```
+
+- `getU16LE` / `getU16BE` / `getU32LE` / `getU32BE` / `getU64LE` / `getU64BE`
+  read an unsigned word at a byte index; `setU16LE` … `setU64BE` write one. A
+  stored value is any integer of the word's width, or a narrower one that widens
+  to it.
+- Each access checks its **whole span**: it traps unless every byte of the word
+  lies in the buffer. Inside a counted loop the check is hoisted like an
+  element guard's, once for the loop.
+- The buffer is a `u8[]` or an `i8[]` named by a variable or a field; anything
+  else is rejected with **E0763** — the access reads the buffer's length and
+  its address, and must not evaluate it twice.
+- `getU32BEUnchecked`, `setU64LEUnchecked`, … skip the span check on your word,
+  like `getUnchecked`, and are confined to `unsafe { }` (**E0708**).
+- The byte order is the one you name, whatever the target's: a big-endian read
+  on a little-endian machine is a load and a byte swap.
+
 ## `extern "C" struct` / `extern "C" class` — a layout you did not choose
 
 Axle lays a type out by **descending field alignment**, not in the order

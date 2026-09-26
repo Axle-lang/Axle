@@ -217,6 +217,12 @@ pub mod fp {
 ///
 /// Read or write, which cache, how local — three positional integers in LLVM's
 /// intrinsic, and three named values here.
+/// Word accesses into a byte buffer: the span guard, the unaligned load and
+/// store, and the byte swap an order other than the target's needs.
+pub mod word {
+    pub use crate::builder::{WordLoad, WordShape, WordSpan};
+}
+
 pub mod prefetch {
     pub use crate::builder::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 }

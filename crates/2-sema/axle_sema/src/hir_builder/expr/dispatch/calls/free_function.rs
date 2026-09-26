@@ -13,7 +13,7 @@ use crate::hir_builder::expr::dispatch::calls::signature::{
     check_builtin_signature, check_call_signature, check_indirect_signature,
 };
 use crate::hir_builder::expr::dispatch::calls::{
-    arg_slots, checked_narrow, named_args, unchecked_index, vector_builtins,
+    arg_slots, checked_narrow, named_args, unchecked_index, vector_builtins, word_access,
 };
 use crate::hir_builder::expr::leaves::identifier;
 use crate::hir_builder::{stdlib_class, types};
@@ -225,6 +225,9 @@ fn resolve_identifier_target(
     // `setUnchecked(arr, i, v)`: lowers to an `Elided`-guard index
     // read / write. Reserved names, gated to `unsafe` (E0708).
     if let Some(call) = unchecked_index::try_unchecked_access(ctx, name, args, span) {
+        return IdentTarget::Ready(call);
+    }
+    if let Some(call) = word_access::try_word_access(ctx, name, args, span) {
         return IdentTarget::Ready(call);
     }
     // SIMD literal-list constructor `f32x8(1.0, 2.0, …)`, dispatched by
