@@ -807,6 +807,15 @@ mod tests {
                 },
             ),
             (
+                sym::REGISTER_EXCEPTION_CLASS,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    cold: true,
+                    memory: argpriv,
+                    ..STUB
+                },
+            ),
+            (
                 sym::EXCEPTION_FREE,
                 RuntimeAttrSet {
                     nounwind: true,
@@ -1525,7 +1534,8 @@ mod tests {
         assert!(!never_returns(sym::NATIVE_THROW), "native throw returns");
     }
 
-    /// `cold` is stamped on EXACTLY the exception / panic paths, and on NO
+    /// `cold` is stamped on EXACTLY the exception / panic paths and the
+    /// once-per-process exception registration, and on NO
     /// allocator (a cold allocator would be laid off the hot path it drives).
     #[test]
     fn cold_is_carried_by_exactly_the_exception_paths() {
@@ -1533,6 +1543,7 @@ mod tests {
             sym::UNHANDLED_EXCEPTION,
             sym::THROW,
             sym::NATIVE_THROW,
+            sym::REGISTER_EXCEPTION_CLASS,
             sym::EXCEPTION_FREE,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
@@ -1693,6 +1704,7 @@ mod tests {
             sym::FREE,
             sym::HUGE_FREE,
             sym::SPAWN_ARGS_FREE,
+            sym::REGISTER_EXCEPTION_CLASS,
             sym::EXCEPTION_FREE,
             sym::ARENA_ALLOC_SLOW,
             sym::ARENA_RESET,

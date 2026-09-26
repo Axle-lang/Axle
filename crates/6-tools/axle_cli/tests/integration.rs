@@ -108,6 +108,8 @@ mod tbaa_o3;
 #[path = "integration/tbaa_type_identity_ir.rs"]
 mod tbaa_type_identity_ir;
 
+#[path = "integration/array_length_range_ir.rs"]
+mod array_length_range_ir;
 #[path = "integration/index_exactness_ir.rs"]
 mod index_exactness_ir;
 #[path = "integration/precheck_width_ir.rs"]

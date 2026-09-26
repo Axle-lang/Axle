@@ -270,7 +270,7 @@ fn test_classify_self_recursive_proves_nothing() {
 }
 
 /// `a() → b() → a()`: neither body has a loop or a *self* call, so a
-/// purely local proof stamps both `willreturn` and `mustprogress` — and
+/// purely local proof stamps both `will_return` and `must_progress` — and
 /// LLVM then deletes the recursion. The least fixpoint must leave both
 /// members unproven.
 #[test]
@@ -282,7 +282,7 @@ fn test_classify_mutual_recursion_proves_nothing() {
         let info = info_of(funcs.clone(), id);
         assert!(
             !info.will_return,
-            "f{id}: mutual recursion never returns — willreturn would delete it"
+            "f{id}: mutual recursion never returns — its callers must not be proven"
         );
         assert!(
             !info.must_progress,
@@ -294,7 +294,7 @@ fn test_classify_mutual_recursion_proves_nothing() {
 /// An acyclic call into a callee that never returns: `a()` is itself
 /// loop-free, so a local proof stamps it. The callee gate must deny both
 /// proofs — the always-inliner pulls `spin`'s infinite loop into `a`, and
-/// a surviving `willreturn` there deletes it.
+/// a surviving proof there deletes it under `mustprogress`.
 #[test]
 fn test_classify_caller_of_non_returning_callee_proves_nothing() {
     let spin = func_id(1, vec![spin_forever()]);
@@ -341,7 +341,7 @@ fn test_classify_caller_of_bounded_loop_callee_is_not_proven() {
 
 /// A `extern "C"` declaration has no Axle body to walk, so the fixpoint
 /// seeds it as proven: its caller keeps both attributes. Denying it
-/// instead would forfeit `willreturn` on anything that transitively
+/// instead would forfeit the proof on anything that transitively
 /// reaches `Console::println` — i.e. every real program.
 #[test]
 fn test_classify_caller_of_native_leaf_stays_proven() {
@@ -439,7 +439,7 @@ fn termination_of(p: &HirProgram, id: u32) -> TerminationInfo {
 /// be stamped `will_return`: codegen emits a direct `Cell::__dtor(ptr)`
 /// call and that destructor spins forever. Without the dtor-edge routing
 /// the caller looks loop-free and call-free, so it would be wrongly proven
-/// — and LLVM would delete the dead call under `willreturn`.
+/// — and LLVM would treat the call as returning.
 #[test]
 fn test_classify_caller_of_infinite_stack_dtor_is_not_will_return() {
     let mut p = HirProgram::default();

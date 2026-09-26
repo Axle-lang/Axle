@@ -83,9 +83,11 @@ load across a free. One edge, two opposite answers, each named at its arm —
 which is exactly what a shared resolution that decided for both would have made
 impossible.
 
-Codegen uses it to:
-- Skip the `axle_has_exception()` post-call poll when `may_throw == false` (zero hot-path cost)
-- Attach `nounwind` on the LLVM declaration when `may_throw == false`
+Codegen uses it to skip the `axle_has_exception()` post-call poll when
+`may_throw == false` (zero hot-path cost). It does **not** decide `nounwind`:
+"may throw" is a language fact and "may unwind" an ABI one, and no Axle function
+unwinds — a throw stashes a thread-local and returns — so every function carries
+`nounwind` ([`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
 
 ## `hir_analyses/purity.rs`
 
@@ -249,9 +251,11 @@ everywhere else — an unresolved edge denies the proof — so the failure mode 
 a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
-Codegen attaches `willreturn` (from `will_return`) and `mustprogress`
-(from `must_progress`) independently — a bounded looping function that
-never returns still earns `mustprogress`.
+Codegen attaches `mustprogress` (from `must_progress`); a bounded looping
+function that never returns still earns it. `will_return` is its callee gate
+and never becomes `willreturn`: a proven path may end in a trap, which LLVM's
+`willreturn` makes undefined (see
+[`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
 
 LLVM uses `mustprogress` to delete a provably side-effect-free bounded
 loop's redundant back-edge and to hoist loop-invariant work; a false

@@ -25,8 +25,13 @@ use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::optimization::metadata::range_md;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
+
+/// One past the largest element count a header holds: counts are `i64` and
+/// never negative.
+const ARRAY_LEN_EXCLUSIVE_MAX: u64 = i64::MAX as u64;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
 /// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`).
@@ -48,6 +53,13 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
     if header_is_immutable {
         invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
+    }
+    if let Some(inst) = len_loaded.defining_load() {
+        // A count is never negative, whatever buffer the header belongs to —
+        // a property of the representation, so it holds wherever the load
+        // moves. It is what lets the loop header's signed compare and the
+        // guard's unsigned one read as the same test.
+        range_md::attach_int_range(cg.md(), inst, 64, 0, ARRAY_LEN_EXCLUSIVE_MAX)?;
     }
     Ok(downcast::expect_int(
         len_loaded,

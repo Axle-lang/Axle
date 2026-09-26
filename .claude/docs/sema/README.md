@@ -100,13 +100,13 @@ the kernel `Pipeline`; each row flips one `analyses_run` bit for the
 the HIR and consumed by codegen and later passes :
 
 - **`may_throw`** — transitive throw set per function. Drives the
-  `axle_has_exception` post-call poll skip + `nounwind`.
+  `axle_has_exception` post-call poll skip.
 - **`tail_call`** — `Return(Some(Call(_)))` whose args are all
   by-value scalars. Drives the LLVM `tail` qualifier.
 - **`purity`** — per-function memory effects. Drives `memory(none)` /
   `readonly` / `writeonly` plus `nofree` / `nosync`.
 - **`termination`** — divergent shapes (`while (true)` without break,
-  …). Drives `willreturn` / `mustprogress`.
+  …). Drives `mustprogress`.
 - **`alloc_routing`** — picks the allocation tier (stack / arena /
   libc / huge-page / shared / stdlib-FFI) for every alloc-shaped HIR
   node. Codegen dispatches on the stamped variant.

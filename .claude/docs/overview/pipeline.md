@@ -167,7 +167,7 @@ The contract is **sema decides, codegen transcribes**.
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them.
   The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
 - Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR.
-  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
+  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
   Codegen never re-derives these facts.
 - Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary.
   A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).

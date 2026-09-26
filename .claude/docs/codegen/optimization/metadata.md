@@ -232,6 +232,7 @@ are SIMD-able.
 `optimization/metadata/range_md.rs` — on loads with statically proven bounds:
 - Bool loads: `!{i8 0, i8 2}`
 - Char loads: `!{i32 0, i32 0x110000}` (Unicode scalar, tightest single-range superset)
+- The `[capacity | length]` header's length load (`mem::index::length`): `!{i64 0, i64 i64::MAX}` — a count is never negative, whatever buffer the header belongs to, so the loop header's signed compare and the guard's unsigned one read as the same test
 - Enum tag loads: `!{iN 0, iN n_variants}` (jump-table friendly)
 
 The RTTI `__type_id` load carries **no** `!range`. Its value is derived from the

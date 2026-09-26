@@ -132,8 +132,8 @@ points-to analysis over function values, and assuming non-throwing there would
 drop a live poll and let an exception skip its handler.
 
 Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
-throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
-attribute) and `uses_exceptions` (per program, gates the class-registry
+throwing-ness: `may_throw` (per callee, drives the poll; `nounwind` is on every
+function, since no Axle function unwinds) and `uses_exceptions` (per program, gates the class-registry
 prologue) are both stamped by sema and read off the field. The
 `subclass_closure` is the same idiom — computed once in sema, read by
 the dispatch chain, never re-walked in the backend.

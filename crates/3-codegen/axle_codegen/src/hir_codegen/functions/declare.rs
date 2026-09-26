@@ -122,7 +122,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let plan = FnAttrPlan::default()
         .with_target(cg)
         .with_inline_hint(f)
-        .with_unwind(cg, f)
+        .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
         .with_call_conv(cg, f)
@@ -177,31 +177,28 @@ trait DeclaredAttrs {
     /// blocking inlining decisions, fold-across-call CSE, and
     /// unwind-table elision.
     ///
-    /// Two sources of `nounwind`:
+    /// Every function is `nounwind`, whatever it may *throw*: "may throw" is a
+    /// language fact and "may unwind" an ABI one, and in Axle the second is
+    /// always false.
     ///
-    /// - **Native FFI fns** (`is_native`) are *always* `nounwind`, on
-    ///   two independent grounds: (1) Axle has no LLVM-level unwinding —
-    ///   a "throw" from a native shim stashes a thread-local and
-    ///   **returns normally** (the polling model, see
-    ///   `exceptions::post_call_check`); the `throws` clause drives that
-    ///   poll, never stack unwinding. (2) `#[axle_native]` expands to a
-    ///   plain `extern "C"` fn, and since Rust 1.81 a `panic!` inside an
-    ///   `extern "C"` fn **aborts** the process — it cannot unwind out
-    ///   across the boundary. So `nounwind` holds in every build
-    ///   profile, not just `panic = "abort"` release builds.
-    /// - **Axle fns** absent from `program.may_throw`. That set is *empty* on a
-    ///   HIR the analysis has not run over, so this direction is optimistic:
-    ///   an unanalysed function is stamped `nounwind`, never left bare. What
-    ///   makes it sound is the polling model itself — no Axle function unwinds
-    ///   at the LLVM level whatever its `may_throw` verdict, because a throw
-    ///   stashes a thread-local and returns normally; the verdict decides only
-    ///   where the poll goes. Under LLVM-native EH (`invoke` / `landingpad`)
-    ///   the same default would be unsound, and the verdict would have to be
-    ///   read the other way round.
-    fn with_unwind(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
+    /// - **Axle fns** — a throw stashes a thread-local and **returns
+    ///   normally** (the polling model, see `exceptions::post_call_check`);
+    ///   `program.may_throw` decides where the poll goes, never whether the
+    ///   stack unwinds. No `invoke` or `landingpad` is ever emitted.
+    /// - **Native FFI fns** — `#[axle_native]` and the runtime expand to plain
+    ///   `extern "C"` fns, and since Rust 1.81 a `panic!` inside one
+    ///   **aborts** the process: it cannot unwind out across the boundary, in
+    ///   any build profile.
+    /// - **User C bindings** (`@link_name`) — C has no unwinding, and a C++
+    ///   library letting an exception escape through its C ABI is undefined
+    ///   behaviour at that boundary before it reaches an Axle frame.
+    ///
+    /// Under LLVM-native EH the throwing functions would have to lose it; that
+    /// model is not this one.
+    fn with_unwind(self) -> Self;
 
     /// File `nofree` / `nosync`, the typed LLVM 18 `memory(...)` summary,
-    /// and the termination flags (`willreturn` / `mustprogress`) on the
+    /// and `mustprogress` on the
     /// functions `hir_analyses::purity` classified (plus the call-graph
     /// `nofree` `hir_analyses::nofree` raises). The `memory_effect` field
     /// carries `None` / `ReadOnly` / `WriteOnly` / `ArgMem*` — each packed
@@ -271,10 +268,8 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_unwind(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        if f.is_native || !cg.callee_may_throw(f.id) {
-            self.fn_attrs.push(AttrKind::Nounwind);
-        }
+    fn with_unwind(mut self) -> Self {
+        self.fn_attrs.push(AttrKind::Nounwind);
         self
     }
 
@@ -296,13 +291,13 @@ impl DeclaredAttrs for FnAttrPlan {
         // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
         // `Unknown` no-op (default = full r/w, the conservative shape).
         self.memory = attr::api::memory_effect_spec(info.memory_effect);
-        // Termination flags drive `willreturn` / `mustprogress`. Filled
-        // by `analysis::termination`.
+        // `mustprogress` only: sema's `will_return` counts a trap as an
+        // ending, LLVM's `willreturn` does not (see `TerminationInfo`), and
+        // LLVM infers the attribute itself where no trap is reachable.
         if let Some(term) = read::function::termination(cg, f.id) {
-            self.fn_attrs.extend(attrs::holding([
-                (term.will_return, AttrKind::Willreturn),
-                (term.must_progress, AttrKind::Mustprogress),
-            ]));
+            if term.must_progress {
+                self.fn_attrs.push(AttrKind::Mustprogress);
+            }
         }
         self
     }

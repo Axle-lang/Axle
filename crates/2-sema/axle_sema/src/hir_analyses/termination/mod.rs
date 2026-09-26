@@ -1,6 +1,8 @@
 //! Per-function termination / forward-progress analysis.
 //!
-//! Targets `willreturn` / `mustprogress`. Populates
+//! Targets `mustprogress`; `will_return` is its callee gate and never LLVM's
+//! `willreturn`, which a trap-ending path would violate
+//! ([`TerminationInfo`]). Populates
 //! [`HirProgram::termination`] with a [`TerminationInfo`] per function so
 //! codegen can attach the matching LLVM attribute.
 //!
@@ -30,8 +32,8 @@
 //!
 //! ## Why the callee gate exists
 //!
-//! `willreturn` on a function that never returns is a miscompile, not a
-//! missed optimisation: LLVM deletes the "dead" call, or — once the
+//! A return claim for a function that never returns is a miscompile once an
+//! attribute rests on it, not a missed optimisation: LLVM deletes the "dead" call, or — once the
 //! always-inliner has pulled a callee's infinite loop into the caller —
 //! deletes the loop and falls through to `unreachable`. Two shapes reach
 //! it, and both are closed by requiring every callee to be proven:
@@ -59,7 +61,7 @@
 //!     compiler ships and controls (`axle_runtime` / `axle_stdlib`
 //!     natives, `Builtin` / `VectorBuiltin` intrinsics); none loops
 //!     forever, and a genuinely diverging one carries `noreturn` instead.
-//!     Denying the proof here would forfeit `willreturn` on essentially
+//!     Denying the proof here would forfeit the proof on essentially
 //!     every function in a real program (anything that transitively
 //!     reaches `Console::println`) while closing no reachable hazard;
 //!   * an **unknown target** — a vtable slot, a function pointer, or a
@@ -318,12 +320,12 @@ impl TerminationWalker<'_> {
     /// `HirStmtKind` that emits a compiler-inserted `<class>::__dtor` (a new
     /// teardown / drop variant) will not break this build and its dtor edge
     /// would escape the termination gate — a spinning dtor behind it could then
-    /// wrongly keep the caller's `willreturn`. `loop_class` does NOT cover this
+    /// wrongly keep the caller's `will_return`. `loop_class` does NOT cover this
     /// (it classifies loop-ness, not dtor edges). When adding a teardown
     /// statement kind, register its dtor edge here. The dual guard is the
     /// conservative default everywhere else in this pass: an *unresolved* edge
     /// denies the proof, so the failure mode of a missed edge is a lost
-    /// `willreturn`, not a silent miscompile — except for this exact
+    /// `will_return`, not a silent miscompile — except for this exact
     /// spinning-dtor corner, which is why the reminder lives here.
     fn record_stmt_call_edges(&mut self, kind: &HirStmtKind) {
         if let HirStmtKind::SuperCall(sc) = kind {
@@ -435,7 +437,7 @@ impl HirVisit for TerminationWalker<'_> {
         // Recurse into every operand-bearing variant (Field / Index /
         // StructInit / ArrayInit / Cast / NullCoalesce / …) so a call
         // buried in `a[f()]` or `MyStruct { x: f() }` is still seen —
-        // missing it would wrongly stamp `willreturn` on a caller whose
+        // missing it would wrongly prove `will_return` for a caller whose
         // callee never returns.
         walk_hir_expr(self, expr);
     }

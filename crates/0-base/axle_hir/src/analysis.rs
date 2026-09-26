@@ -87,12 +87,18 @@ pub struct PurityInfo {
     pub no_sync: bool,
 }
 
-/// Per-function termination result — drives `willreturn` /
-/// `mustprogress`.
+/// Per-function termination result — drives `mustprogress`.
+///
+/// `will_return` is not LLVM's `willreturn`. Every path it proves ends, but a
+/// path may end in a trap — a bounds or refcount check calling a `noreturn`
+/// abort — and `willreturn` makes reaching one undefined, which licenses LLVM
+/// to delete the check. So the attribute is never stamped from it: LLVM infers
+/// `willreturn` where no trap is reachable, since the abort entry points do not
+/// carry it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TerminationInfo {
-    /// `true` when every reachable path proves to terminate (no
-    /// infinite loop, no unbounded recursion).
+    /// `true` when every reachable path ends — returns or traps (no infinite
+    /// loop, no unbounded recursion). The callee gate of `must_progress`.
     pub will_return: bool,
     /// `true` when even non-terminating paths progress (forward
     /// progress is observable from the caller). Subset of

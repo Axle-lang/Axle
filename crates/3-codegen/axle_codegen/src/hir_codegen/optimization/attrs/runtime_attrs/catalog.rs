@@ -335,6 +335,22 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // `axle_register_exception_class(name, id)` runs once per exception type in
+    // `main`'s prologue: it reads the name through its argument and writes the
+    // runtime's own registry, behind the runtime's own lock — no location a
+    // caller can name, and no publication any user store relies on, so the
+    // bounded summary stays true. It inserts into a growing table, so it may
+    // free (`nofree` off) and it may block on the lock (`willreturn` off).
+    // Once per process: `cold`.
+    (
+        sym::REGISTER_EXCEPTION_CLASS,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
+            ..STUB
+        },
+    ),
     // `axle_exception_free(ptr)` frees a caught exception object on a catch
     // handler's cold normal-completion edge. It DOES free — `nofree` stays OFF
     // so LLVM keeps it on the free/alias graph and never assumes the freed
