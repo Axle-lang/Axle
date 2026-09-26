@@ -95,7 +95,10 @@ ones a reader of this page is most likely to go looking for:
   finished — cheap checks a session gets wrong silently, timed to land where
   the claim is made. It is advisory by construction: it prints and exits 0,
   because a blocking hook a mid-refactor tree cannot satisfy wedges the session
-  instead of correcting it. The corpus-wide suites stay the deliberate act in
+  instead of correcting it. The lint builds into its own `target/hook`, never
+  the shared `target/debug`: the hook fires while a session's `cargo test` may
+  be running, and on Windows the lint executable it is running is a file that
+  build cannot replace. The corpus-wide suites stay the deliberate act in
   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
 - `tools/ram_scratch.sh` prints a RAM-backed scratch directory for the
   compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the
