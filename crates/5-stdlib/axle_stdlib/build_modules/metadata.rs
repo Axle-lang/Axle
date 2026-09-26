@@ -40,7 +40,7 @@ pub(crate) fn build_stdlib_metadata(
 
     let mut modules = Vec::with_capacity(compiled.len());
     // Empty fallback for modules that declare nothing (e.g. utility
-    // modules whose entire surface is `@link_name` FFI). `is_own_*`
+    // modules whose entire surface is `@link(symbol = …)` FFI). `is_own_*`
     // closures below use it to mean "drop everything synthesised by
     // sema into this module's HIR".
     let empty_own = ModuleOwnNames::default();

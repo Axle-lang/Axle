@@ -2281,8 +2281,8 @@ const OUTSIDE: &str = "crates/5-stdlib/axle_stdlib/axle/io/file.axle";
 #[test]
 fn test_single_libc_binding_a_rebinding_outside_ffi_is_rejected() {
     let t = axle_tree_at(&[
-        (FFI, "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n"),
-        (OUTSIDE, "@link_name(\"read\")\nextern \"C\" fn read(fd : i32, buf : ptr, n : i64) : i64;\n"),
+        (FFI, "@link(symbol = \"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n"),
+        (OUTSIDE, "@link(symbol = \"read\")\nextern \"C\" fn read(fd : i32, buf : ptr, n : i64) : i64;\n"),
     ]);
     let f = axle_findings(&t, Rule::SingleLibcBinding);
     assert_eq!(f.len(), 1, "the second binding must be reported: {f:?}");
@@ -2298,7 +2298,7 @@ fn test_single_libc_binding_a_rebinding_outside_ffi_is_rejected() {
 fn test_single_libc_binding_the_canonical_binding_is_accepted() {
     let t = axle_tree_at(&[(
         FFI,
-        "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n",
+        "@link(symbol = \"read\")\nextern \"C\" fn libc_read(fd : i32, buf : ptr, n : i64) : i64;\n",
     )]);
     assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
 }
@@ -2311,11 +2311,11 @@ fn test_single_libc_binding_an_unowned_symbol_is_accepted() {
     let t = axle_tree_at(&[
         (
             FFI,
-            "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n",
+            "@link(symbol = \"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n",
         ),
         (
             OUTSIDE,
-            "@link_name(\"ioctl\")\nextern \"C\" fn ioctl(fd : i32) : i64;\n",
+            "@link(symbol = \"ioctl\")\nextern \"C\" fn ioctl(fd : i32) : i64;\n",
         ),
     ]);
     assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
@@ -2329,11 +2329,11 @@ fn test_single_libc_binding_the_compiler_s_own_symbols_are_not_foreign() {
     let t = axle_tree_at(&[
         (
             FFI,
-            "@link_name(\"__axle_alloc\")\nextern \"C\" fn alloc(n : i64) : ptr;\n",
+            "@link(symbol = \"__axle_alloc\")\nextern \"C\" fn alloc(n : i64) : ptr;\n",
         ),
         (
             OUTSIDE,
-            "@link_name(\"__axle_alloc\")\nextern \"C\" fn alloc2(n : i64) : ptr;\n",
+            "@link(symbol = \"__axle_alloc\")\nextern \"C\" fn alloc2(n : i64) : ptr;\n",
         ),
     ]);
     assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());
@@ -2344,10 +2344,10 @@ fn test_single_libc_binding_the_compiler_s_own_symbols_are_not_foreign() {
 #[test]
 fn test_single_libc_binding_a_mention_in_a_comment_is_not_a_binding() {
     let t = axle_tree_at(&[
-        (FFI, "@link_name(\"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n"),
+        (FFI, "@link(symbol = \"read\")\nextern \"C\" fn libc_read(fd : i32) : i64;\n"),
         (
             OUTSIDE,
-            "/**\n * Reached through `std::ffi`, which carries the @link_name(\"read\") binding.\n */\npub fn readAll(fd : i32) : i64 {\n    return 0;\n}\n",
+            "/**\n * Reached through `std::ffi`, which carries the @link(symbol = \"read\") binding.\n */\npub fn readAll(fd : i32) : i64 {\n    return 0;\n}\n",
         ),
     ]);
     assert!(axle_findings(&t, Rule::SingleLibcBinding).is_empty());

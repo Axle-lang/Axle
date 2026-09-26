@@ -89,7 +89,7 @@ read them without loss: libc's narrow view is the same table rendered through
 the process code page, so a value holding anything outside it comes back
 mangled.
 
-`pid` and `abort` are `@link_name` bindings to the C entry point. The id is
+`pid` and `abort` are `@link(symbol = …)` bindings to the C entry point. The id is
 the one query whose *name* diverges — `getpid` on unix, `_getpid` on the
 Windows CRT — so each is declared under `@target(os = …)` beside the one
 function that calls it, which is also why it is not re-exported through

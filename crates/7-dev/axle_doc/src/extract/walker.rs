@@ -24,7 +24,7 @@ impl<'a> Walker<'a> {
                     self.idx += 1;
                 }
                 Token::At => {
-                    // An annotation (`@link_name(…)` etc.) sits between a
+                    // An annotation (`@link(…)` etc.) sits between a
                     // doc block and its `fn`, so the block is not
                     // whitespace-adjacent to the declaration. Bind it here
                     // and keep it pending for the declaration that follows.

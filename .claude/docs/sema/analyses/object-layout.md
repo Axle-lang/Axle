@@ -214,7 +214,7 @@ learn, and the position says what it governs — a call there, a layout here.
 `hir_builder::type_def` records the type in `HirProgram::layout_repr` at
 the single point the declaration is read. The value is a
 [`LayoutRepr`](../../../../crates/0-base/axle_hir/src/ty/layout_repr.rs) —
-`C` for the marker alone, `CPacked` when `@packed` refuses the padding too —
+`C` for the marker alone, `CPacked` when `@layout(packed)` refuses the padding too —
 and an absent entry is the ordinary, permutable layout. Both passes consult
 it —
 `field_layout` never permutes such a type, and `field_inline` refuses it on
@@ -242,17 +242,17 @@ permutation, through the single translation point
 
 ---
 
-## `@packed`, and measuring a promised layout
+## `@layout(packed)`, and measuring a promised layout
 
 `extern "C"` keeps declaration order and pads each field to its alignment —
-what a C compiler does. `@packed` beside it refuses the padding as well: every
+what a C compiler does. `@layout(packed)` beside it refuses the padding as well: every
 field sits immediately after the previous one and the record aligns to 1. The
 two are the [`LayoutRepr`] variants `C` and `CPacked`, and the only thing
 codegen does differently about the second is the `packed` flag it passes to
 LLVM's `set_body` — LLVM takes that as a property of the type, not as an
 arrangement it can be handed.
 
-`@packed` without the marker is **E0751**. Padding is only observable to
+`@layout(packed)` without the marker is **E0751**. Padding is only observable to
 something outside the program reading the bytes, so without the marker the
 annotation gives up density for no audience.
 

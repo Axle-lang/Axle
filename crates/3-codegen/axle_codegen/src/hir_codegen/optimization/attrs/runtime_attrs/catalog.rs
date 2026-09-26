@@ -132,7 +132,7 @@ pub(super) struct RuntimeAttrSet {
     /// a silent miscompile** (LLVM forwards a load across a call that did
     /// write it), **an over-claim is only a lost optimisation**.
     pub(super) memory: MemoryEffect,
-    /// This row is a stdlib **native** (`@link_name`) string producer —
+    /// This row is a stdlib **native** (`@link(symbol = …)`) string producer —
     /// declared via the bodyless native path, not `declare_runtime`.
     /// Its purity is not analysed (no Axle body), so `plan::apply` never runs;
     /// `plan::apply_if_native_producer` is the gate that stamps its producer

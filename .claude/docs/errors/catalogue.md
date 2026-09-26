@@ -49,7 +49,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0008` | Break outside loop | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
 | `E0010` | Read of a possibly-uninitialized local (definite-assignment) | live | `error/msg/flow.rs` |
-| `E0011` | An `@name` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains, or an axis annotation (`@float`, `@heat`) carries a value outside its closed set | live | `error/msg/annotation.rs` |
+| `E0011` | An `@name` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains, an axis annotation (`@float`, `@heat`, `@layout`) carries a value outside its closed set, or a `@link` names a field it does not have | live | `error/msg/annotation.rs` |
 | `E0013` | Continue outside loop | live | `error/msg/flow.rs` |
 | `E0014` | Undefined type | live | `error/msg/flow.rs`, `error/msg/types.rs` |
 | `E0015` | Method not found on type | live | `error/msg/access.rs`, `error/msg/exception.rs` |
@@ -151,7 +151,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0748` | A function value cannot become a C function pointer. Four messages, because the fix differs: it **captures**, it **can throw**, it is **`async`**, or it is not a **named** function this program declares (a binding or field that merely holds one) | live | `error/msg/layout.rs` |
 | `E0749` | A field of an `extern "C"` record has a type the other side has no declaration for — a `string` (`{ ptr, len }`), a class reference, a `Shared<T>` handle, a trait object | live | `error/msg/layout.rs` |
 | `E0750` | An `extern "C" class` that something inherits from — a class with a subclass earns the leading `__type_id` word, which shifts every field after it | live | `error/msg/layout.rs` |
-| `E0751` | `@packed` on a record carrying no `extern "<abi>"` marker — padding is only observable to something outside the program, and without the marker nothing outside is promised anything | live | `error/msg/layout.rs` |
+| `E0751` | `@layout(packed)` on a record carrying no `extern "<abi>"` marker — padding is only observable to something outside the program, and without the marker nothing outside is promised anything | live | `error/msg/layout.rs` |
 | `E0752` | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised — an ordinary type is packed by a heuristic free to improve, so its size and offsets are a decision, not a contract | live | `error/msg/layout.rs` |
 | `E0753` | An exported `extern "C" fn` names, in a parameter or its return, a type only the Axle runtime can interpret | live | `error/msg/layout.rs` |
 | `E0754` | `let (a, b) = e;` where `e` is not a tuple — destructuring reads elements by position, and only a tuple has them | live | `error/msg/tuple.rs` |

@@ -139,7 +139,7 @@ fn emit_record(hir: &HirProgram, id: TypeId, out: &mut String) {
     let packed = hir.layout_repr.get(&id).is_some_and(|r| r.is_packed());
     // The packed attribute is spelled for both toolchains a consumer is
     // likely to use: a header that only said one would silently pad on the
-    // other, which is the single thing `@packed` exists to prevent.
+    // other, which is the single thing `@layout(packed)` exists to prevent.
     if packed {
         let _ = writeln!(out, "#if defined(_MSC_VER)");
         let _ = writeln!(out, "#pragma pack(push, 1)");

@@ -31,7 +31,7 @@ cannot express**, and for nothing else. Today that is
 Everything else — parsing, formatting, buffering, framing, argument assembly,
 error mapping — is computation over bytes and belongs in `.axle`, whether or not
 it sits above a syscall. `axle/io/io.axle` is the worked example: a thousand
-lines of stream classes, buffering and error paths over `@link_name` bindings to
+lines of stream classes, buffering and error paths over `@link(symbol = …)` bindings to
 `fopen` / `fread` / `fwrite`, with no native pair.
 
 **And the choice has a link-time consequence, which is why it is not taste.** A
@@ -86,7 +86,7 @@ Raw foreign bindings live **once**, in dedicated binding modules under
   cwd / exe-path; see [`../runtime/README.md`](../runtime/README.md)).
 
 Three watchdogs hold the layering: `axle_internal_lint` `single-libc-binding` (one
-`@link_name` binding per libc/libm symbol, under `ffi/`),
+`@link(symbol = …)` binding per libc/libm symbol, under `ffi/`),
 `check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
 sources sits in an `unsafe { … }` block), and
 `check_facade_delegates.sh` (a static façade class — `Random`, `Float`, `Char`

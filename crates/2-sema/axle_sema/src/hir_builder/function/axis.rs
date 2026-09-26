@@ -19,7 +19,7 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// The value the `@axis(…)` annotations in `annotations` name, or `None` when
 /// none is written.
-pub(super) fn resolve<T: AnnotationValue + PartialEq>(
+pub(in crate::hir_builder) fn resolve<T: AnnotationValue + PartialEq>(
     ctx: &mut LowerCtx,
     annotations: &[Annotation],
     axis: &str,

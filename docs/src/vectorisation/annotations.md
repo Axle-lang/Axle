@@ -1,6 +1,6 @@
 ---
 title: "Annotations reference"
-description: "Every @… annotation the Axle parser recognises, what it attaches to and how the compiler reacts — from @link_name and @derive to @vectorize and @unroll."
+description: "Every @… annotation the Axle parser recognises, what it attaches to and how the compiler reacts — from @link and @derive to @vectorize and @unroll."
 tags: ["annotations", "attributes", "vectorize", "reference"]
 ---
 
@@ -79,27 +79,33 @@ literal.
 
 ## Declaration annotations
 
-### `@link_name("symbol")`
+### `@link(field = …)`
 
 ```axle
-@link_name("write")
+@link(symbol = "write")
 extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 ```
 
-On a `extern "C" fn`, overrides the C-side symbol the linker resolves
-against. Without it, the linker looks for the Axle identifier
-verbatim. See [FFI](../interop/ffi.md).
+How a declaration binds to the world outside the program, as named fields,
+each optional:
 
-The argument is a **string literal** ; the parser will reject
-identifiers or expressions in the annotation slot.
+| field | value | effect |
+|---|---|---|
+| `symbol` | a non-empty string literal | the symbol the linker resolves this declaration by, in place of the Axle identifier |
 
-### Axes: `@float(…)` and `@heat(…)`
+A field `@link` does not have is refused (`E0011`, the closest one
+suggested); a `@link` that names nothing, a positional value, a field
+written twice or a `symbol` that is not a non-empty string is `E0001`. See
+[FFI](../interop/ffi.md).
 
-Some annotations answer one question about a function, and take the answer as
-their value — one bare word from a closed set. Two different values on the same
-axis are a conflict (`E0001`); a word the axis does not have is refused
-(`E0011`), with the closest one suggested. Writing a value on its own, `@fast`
-or `@cold`, is refused the same way, and the suggestion is the axis form.
+### Axes: `@float(…)`, `@heat(…)`, `@layout(…)`
+
+Some annotations answer one question about a declaration, and take the answer
+as their value — one bare word from a closed set. Two different values on the
+same axis are a conflict (`E0001`); a word the axis does not have is refused
+(`E0011`), with the closest one suggested. Writing a value on its own —
+`@fast`, `@cold`, `@packed` — is refused the same way, and the suggestion is
+the axis form.
 
 #### `@float(fast | strict | contract)`
 
@@ -140,6 +146,22 @@ The call it keeps is a real call, with its calling convention: in a loop, the
 values live across it must survive in callee-saved registers or on the stack.
 Mark the function you expect to run once in a long while, not one on the
 loop's common path.
+
+#### `@layout(packed)`
+
+```axle
+@layout(packed)
+extern "C" struct WireHeader {
+    tag : u8;
+    length : u32;
+}
+```
+
+On an `extern "C"` record, refuses padding: every field sits right after the
+previous one and the record aligns to 1 — for a layout whose bytes are the
+contract, a wire format or an on-disk header. Without `extern` there is nothing
+outside the program to read the bytes, and it is refused (`E0751`). See
+[FFI → `extern "C" struct`](../interop/ffi.md).
 
 ### `@derive(Trait, …)`
 
@@ -188,7 +210,7 @@ different mechanisms :
 - [Language tour](../language/tour.md) — surface syntax overview.
 - [SIMD and auto-vectorisation](./simd.md) — what `@vectorize`
   and `@unroll` actually do.
-- [FFI — calling C from Axle](../interop/ffi.md) — `@link_name` in
+- [FFI — calling C from Axle](../interop/ffi.md) — `@link(symbol = …)` in
   context.
 - [Concept index](../language/concept-index.md) — every annotation on
   one page.

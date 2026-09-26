@@ -2,7 +2,7 @@
 //!
 //! Sema's `hir_analyses::intrinsic_lowering` stamps
 //! [`axle_hir::IntrinsicLowering`] on an `extern "C" fn` whose
-//! `@link_name` is a 1:1 IEEE operation (`sqrt` / `fabs` / `floor` /
+//! `@link(symbol = …)` is a 1:1 IEEE operation (`sqrt` / `fabs` / `floor` /
 //! `ceil` / `trunc`). When the call lowerer resolves such a callee it
 //! routes here instead of emitting `call @<sym>` into libm: this
 //! emits `@llvm.<op>.f64` on the single `f64` argument, which LLVM

@@ -5,7 +5,7 @@
 //! `trunc`) are 1:1 IEEE-754 operations whose LLVM intrinsic is a
 //! correctness-preserving identity for the libm call. This read-only
 //! pass walks every function and, for each that carries one of those
-//! `@link_name` symbols, stamps [`HirFunction::intrinsic`] with the
+//! `@link(symbol = …)` symbols, stamps [`HirFunction::intrinsic`] with the
 //! matching [`IntrinsicLowering`]. Codegen's function-call lowerer
 //! reads the field off the resolved callee and emits
 //! `@llvm.<op>.f64` instead of a `call @<sym>` into libm — keeping the
@@ -23,7 +23,7 @@ use axle_hir::{HirProgram, IntrinsicLowering};
 /// Stamp `intrinsic` on every faithful-libm binding in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
-        // Only `extern "C" fn`s carry a libm `@link_name`; a non-native
+        // Only `extern "C" fn`s carry a libm `@link(symbol = …)`; a non-native
         // function never maps to a libm intrinsic, so skip the symbol
         // classification entirely for the dominant case.
         if !f.is_native {

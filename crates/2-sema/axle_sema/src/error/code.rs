@@ -518,7 +518,7 @@ pub enum ErrorCode {
     /// declaration written elsewhere in the program. Hint: make it a
     /// `struct`, or drop the inheritance.
     E0750,
-    /// `@packed` on a record carrying no `extern "<abi>"` marker. Padding is
+    /// `@layout(packed)` on a record carrying no `extern "<abi>"` marker. Padding is
     /// only observable to something outside the program reading the bytes,
     /// and without the marker nothing outside is promised anything — so the
     /// annotation would cost density for no audience.

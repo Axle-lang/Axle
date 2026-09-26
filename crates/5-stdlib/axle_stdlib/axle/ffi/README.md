@@ -2,7 +2,7 @@
 
 This directory exposes platform C libraries (libc, libm) and the Axle
 runtime's own C-ABI symbols directly to Axle code via the
-`@link_name("symbol")` annotation, which bypasses the standard
+`@link(symbol = "symbol")` annotation, which bypasses the standard
 `__axle_stdlib_*` symbol mangling. No Rust `#[axle_native]` wrapper is
 required — the LLVM extern declaration resolves straight to the platform
 linker (or to `libaxle_runtime.a` for the runtime bindings).
@@ -12,7 +12,7 @@ linker (or to `libaxle_runtime.a` for the runtime bindings).
 These bindings let pure-Axle stdlib code (collections, parsers, math, IO)
 call libc / libm and the runtime directly, without routing every call
 through a Rust FFI shim. A binding declared here is the single home for
-its `@link_name` symbol, so the same C symbol is never declared twice in
+its `@link(symbol = …)` symbol, so the same C symbol is never declared twice in
 one compiled module.
 
 ## Layout
@@ -33,7 +33,7 @@ into the CRT elsewhere). `runtime.axle` binds the Axle runtime's own
   `ftell` / `remove` and the `SEEK_*` constants (ISO C `<stdio.h>`).
 - `libm.axle` — transcendental functions (`sqrt` / `sin` / `cos` / `exp`
   / `log` / `pow` / …), reached as `libm::sqrt(...)`. All `f64`-only.
-- `runtime.axle` — `@link_name` bindings to `libaxle_runtime`: the panic
+- `runtime.axle` — `@link(symbol = …)` bindings to `libaxle_runtime`: the panic
   reporter (`axle_panic_msg`) and the filesystem / process-path shims
   whose libc names diverge per OS (`axle_rt_path_kind`,
   `axle_rt_path_mtime_ms`, `axle_rt_mkdir`, `axle_rt_getcwd`,

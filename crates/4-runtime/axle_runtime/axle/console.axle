@@ -5,7 +5,7 @@
  * process-wide stdio handle, not on per-instance state. The class is
  * **fully static**: no fields, no constructor, no receiver synthesised
  * at the call site. Every method is a `static fn` whose body lowers —
- * in this very file — to a libc primitive bound via `@link_name`.
+ * in this very file — to a libc primitive bound via `@link(symbol = …)`.
  *
  * Console covers stdout / stderr; stdin input is provided by
  * `std::io::Scanner`. Stdout / stderr handles come from two one-line
@@ -26,7 +26,7 @@
  *     Console::println("x=", x, " y=", y);  // mixed args → typed-variadic dispatch
  *
  * The typed printf family is NOT bindable directly from Axle —
- * `@link_name` mints one extern per declared signature and LLVM
+ * `@link(symbol = …)` mints one extern per declared signature and LLVM
  * auto-renames duplicates of the same C symbol (`printf.1`, `printf.2`,
  * …) so the linker can't find them. Typed prints therefore keep routing
  * through the codegen builtin (`axle_codegen::hir_codegen::builtins::print`)
@@ -43,7 +43,7 @@
  * @param s  text written before the appended newline
  * @return non-negative on success, `EOF` on error.
  */
-@link_name("puts")
+@link(symbol = "puts")
 extern "C" fn libc_puts(s : string) : i32;
 
 /**
@@ -52,7 +52,7 @@ extern "C" fn libc_puts(s : string) : i32;
  * @param stream  destination libc `FILE*`
  * @return non-negative on success, `EOF` on error.
  */
-@link_name("fputs")
+@link(symbol = "fputs")
 extern "C" fn libc_fputs(s : string, stream : ptr) : i32;
 
 /**
@@ -60,17 +60,17 @@ extern "C" fn libc_fputs(s : string, stream : ptr) : i32;
  * @param stream  libc `FILE*` whose buffer is flushed
  * @return `0` on success, `EOF` on error.
  */
-@link_name("fflush")
+@link(symbol = "fflush")
 extern "C" fn libc_fflush(stream : ptr) : i32;
 
 // ─── Portable FILE* accessors (defined in axle_runtime::ffi) ──
 
 /** The process-wide stdout `FILE*` (portable POSIX / MSVC shim). */
-@link_name("axle_libc_stdout")
+@link(symbol = "axle_libc_stdout")
 extern "C" fn axle_libc_stdout() : ptr;
 
 /** The process-wide stderr `FILE*` (portable POSIX / MSVC shim). */
-@link_name("axle_libc_stderr")
+@link(symbol = "axle_libc_stderr")
 extern "C" fn axle_libc_stderr() : ptr;
 
 class Console {

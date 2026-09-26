@@ -113,8 +113,8 @@ mod tests {
              @heat(cold)\nfn b() : f64 { return 1.0; }\n\
              @target(os = linux)\nfn c() : i32 { return 1; }\n\
              @upsert(\"lookup\")\nfn d(k : i32) : i32 { return k; }\n\
-             @link_name(\"getpid\")\nextern \"C\" fn e() : i32;\n\
-             @packed\nextern \"C\" class Raw { x : i32, constructor(x : i32) { self.x = x; } }\n",
+             @link(symbol = \"getpid\")\nextern \"C\" fn e() : i32;\n\
+             @layout(packed)\nextern \"C\" class Raw { x : i32, constructor(x : i32) { self.x = x; } }\n",
         );
         assert!(check(&ast).is_empty());
     }

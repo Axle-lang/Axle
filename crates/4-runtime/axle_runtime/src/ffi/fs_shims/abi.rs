@@ -4,7 +4,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 //! The `extern "C"` entry points `std/io/path` and `std/sys/process` bind
 //! through
-//! `@link_name` in `axle_stdlib/axle/ffi/runtime.axle`, in two wire shapes:
+//! `@link(symbol = …)` in `axle_stdlib/axle/ffi/runtime.axle`, in two wire shapes:
 //!
 //! * **a path in, a code out** — `0` is success for the mutating calls,
 //!   `0 / 1 / 2` is nothing / file / directory for the query.
@@ -533,7 +533,8 @@ mod tests {
         fs::create_dir_all(&deep).expect("creatable scratch");
         assert!(
             deep.as_os_str().len() < 248,
-            "the tree must stay inside every path bound, or the refusal              this checks is not the one being measured: {}",
+            "the tree must stay inside every path bound, or the refusal \
+             this checks is not the one being measured: {}",
             deep.display()
         );
         assert_ne!(

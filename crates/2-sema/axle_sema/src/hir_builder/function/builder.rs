@@ -88,7 +88,7 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// — finalised in [`HirFunctionBuilder::build`] once the
     /// implicit `self_param` id is allocated.
     kind_template: KindTemplate,
-    /// Explicit LLVM symbol override extracted from a `@link_name("...")`
+    /// Explicit LLVM symbol override extracted from a `@link(symbol = "...")`
     /// annotation. When `Some`, codegen and the stdlib build pipeline
     /// skip the standard `__axle_stdlib_*` mangling and emit the symbol
     /// verbatim, enabling direct libc / libm bindings without a Rust
@@ -135,7 +135,7 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// Stamp the LLVM symbol override from a `@link_name("...")`
+    /// Stamp the LLVM symbol override from a `@link(symbol = "...")`
     /// annotation. Codegen will emit the function as
     /// `declare <ret> @<symbol>(...)` instead of the standard
     /// stdlib-mangled form.

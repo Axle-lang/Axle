@@ -111,7 +111,7 @@ fn builtin_doc(id: BuiltinId) -> Option<String> {
 }
 
 /// Raw doc text of a stdlib free function. The user-compilation HIR
-/// names a stdlib function by its FFI symbol (mangled or `@link_name`),
+/// names a stdlib function by its FFI symbol (mangled or `@link(symbol = …)`),
 /// so an export matches when its name, its `link_name`, or its mangled
 /// symbol equals `hir_name`.
 fn stdlib_function_doc(hir_name: &str) -> Option<String> {

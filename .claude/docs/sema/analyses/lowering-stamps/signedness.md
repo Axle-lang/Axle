@@ -27,8 +27,12 @@ demoted on both surfaces.
 
 The known-nonneg local set is a per-function `HashSet<LocalId>` private
 to the analysis (`compute_nonneg_locals` builds it, `stamp_block`
-consumes it in the same pass). The `RangeBinary` endpoints consult the same
-proven-nonneg set: a range whose `lo` and `hi` are both provably `≥ 0` stamps
+consumes it in the same pass). An index and a `RangeBinary` endpoint are
+non-negative either by that proof or by their **type**: a value of an unsigned
+type is `≥ 0` whatever the set says, and reading it signed is a wrong answer,
+not a slower one — `250u8` sign-extended traps an in-bounds index, and a `u32`
+range bound past `i32::MAX` compared signed reads negative, so the loop runs
+no iteration. A range whose `lo` and `hi` are both non-negative stamps
 `BothNonNeg` (codegen then uses the `ULT` comparison), otherwise `MixedSigned`.
 The set is never mirrored onto `HirLocal` or into codegen's `EmitState`; the
 only durable output is the per-node `idx_signedness` / `signedness` variant
@@ -119,7 +123,7 @@ negative). A parameter is seeded ONLY on proof that no caller can pass a
 negative:
 
 - the function is a plain **free** function (call args map 1:1 to
-  params), non-native, not `main`, no `@link_name`, not a generic
+  params), non-native, not `main`, no `@link(symbol = …)`, not a generic
   template / carried / async body;
 - it is **not** `address_taken` — that set captures every non-direct-call
   reference (vtable slot, `spawn` thunk, async resume, function value), so

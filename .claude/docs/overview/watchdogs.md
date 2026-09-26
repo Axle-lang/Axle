@@ -46,7 +46,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
 | `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists |
 | `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |
-| `axle_internal_lint` `single-libc-binding` | one `@link_name` per libc symbol, under `ffi/` |
+| `axle_internal_lint` `single-libc-binding` | one `@link(symbol = …)` per libc symbol, under `ffi/` |
 | `axle_internal_lint` `vestigial-handle` | a `handle : i64` field only lives on a real handle class |
 | `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |

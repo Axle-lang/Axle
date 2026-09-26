@@ -180,10 +180,10 @@ describe it and no runtime attribute set applies. `axle_internal_lint`'s
 outside `axle_common::abi::symbol`, which forces every site to import the typed
 constant.
 
-## A native `@link_name` import is the same door
+## A native `@link(symbol = …)` import is the same door
 
 A source program can bind a runtime-catalogued symbol directly — the stdlib's
-`libc_malloc` is `@link_name("malloc") extern "C" fn libc_malloc(n: i64): ptr`.
+`libc_malloc` is `@link(symbol = "malloc") extern "C" fn libc_malloc(n: i64): ptr`.
 That binding is an ordinary `HirFunction`, declared like any other in pass 2
 (`functions::declare`), and its linked name is `"malloc"` whether or not the
 program ever calls `libc_malloc` — the same symbol codegen's own allocation

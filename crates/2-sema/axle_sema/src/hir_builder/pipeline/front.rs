@@ -189,7 +189,7 @@ impl SemaPipeline<'_> {
     /// function so two crates' identically-named items get distinct LLVM
     /// symbols. Only dependency crates are mangled: the entry bin
     /// (`root_bin`, including `main`) keeps its symbols, and a
-    /// function that is native or already carries an `@link_name` (every
+    /// function that is native or already carries an `@link(symbol = …)` (every
     /// stdlib binding) is left untouched. Runs after `synthesize_destructors`
     /// (so a synthesised dtor of a dependency-crate class — which carries
     /// that crate's `crate_id` — gets mangled like every other dependency

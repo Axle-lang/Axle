@@ -100,7 +100,7 @@ The catalogue is organised by concern, not by phase:
 | `E0747` | A `..base` spread of the wrong struct type (`E0746` is retired — a class field's default now runs in the constructor) |
 | `E0748`         | A function that cannot become a thin C function pointer — it captures, it can throw, or it is `async`. The message says which of the three |
 | `E0749`–`E0750` | An `extern "C"` record whose fields have no C representation, or an `extern "C"` class with a subclass (the RTTI header would shift every offset) |
-| `E0751`         | `@packed` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |
+| `E0751`         | `@layout(packed)` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |
 | `E0752`         | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised. Declare it `extern "C"` to make its size a contract rather than a decision |
 | `E0753`         | An exported `extern "C" fn` naming a type the other side cannot build or read — a `string`, a class, a `Shared<T>`, or a record passed **by value** |
 | `E0754`–`E0755` | `let (a, b) = …` on a non-tuple, or a name list that does not cover the tuple |
@@ -335,7 +335,7 @@ fn dot(a : f64, b : f64) : f64 {
 ```
 ✗ E0011 — `@floatt` is not a recognised annotation
   Help: did you mean `@float`? The recognised annotations are @target,
-        @link_name, @float, @heat, @upsert, @packed, @derive.
+        @link, @float, @heat, @layout, @upsert, @derive.
 ```
 
 A value written as an annotation of its own is refused the same way, and the

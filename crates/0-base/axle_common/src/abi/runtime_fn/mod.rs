@@ -94,7 +94,7 @@ pub fn resolve_symbol(axle_name: &str) -> Option<&'static str> {
 /// them.
 ///
 /// Keyed on the **LLVM symbol** rather than the Axle name, because that is the
-/// identity a `@link_name` binding and a runtime declaration share; an Axle
+/// identity a `@link(symbol = …)` binding and a runtime declaration share; an Axle
 /// function a user happens to call `exit` binds no such symbol and is not on
 /// this list.
 pub static NEVER_RETURNS: &[&str] = &[

@@ -362,7 +362,7 @@ pub extern "C" fn axle_eprintf_0(format: *const c_char) -> c_int {
 // FILE*`; the MSVC CRT hides them behind the
 // `__acrt_iob_func(idx)` accessor since the structs aren't part
 // of the ABI. The `libc` crate normalises both forms (function
-// on Windows, static on POSIX), but Axle's `@link_name` only
+// on Windows, static on POSIX), but Axle's `@link(symbol = …)` only
 // understands a single linkable symbol — so the cross-platform
 // shape can't be expressed directly from `.axle` source.
 //

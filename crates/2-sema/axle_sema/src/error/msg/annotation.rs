@@ -1,6 +1,7 @@
 //! Declaration annotations: E0011 — an `@name` outside the vocabulary
-//! `hir_builder::annotation` recognises, or an axis value outside its closed
-//! set — and E0001 for two values on one axis.
+//! `hir_builder::annotation` recognises, an axis value outside its closed set,
+//! a `@link` field it does not have — and E0001 for two values on one axis or
+//! a `@link` that does not say plainly what it binds.
 
 use crate::error::{ErrorCode, SemanticError};
 
@@ -47,6 +48,39 @@ impl SemanticError {
             None => format!("It takes one of {forms}."),
         };
         Self::with_hint(ErrorCode::E0011, message, span, hint)
+    }
+
+    /// E0011 — a `@link(field = …)` names a field `@link` does not have.
+    pub fn unknown_link_field(
+        field: &str,
+        suggestion: Option<&str>,
+        fields: &[&str],
+        span: axle_ast::Span,
+    ) -> Self {
+        let message = format!("`{field}` is not a field of `@link`");
+        let known = fields
+            .iter()
+            .map(|f| format!("`{f}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let hint = match suggestion {
+            Some(closest) => format!("did you mean `{closest}`? `@link` takes {known}."),
+            None => format!("`@link` takes {known}."),
+        };
+        Self::with_hint(ErrorCode::E0011, message, span, hint)
+    }
+
+    /// E0001 — a `@link` that names nothing, writes a value positionally or a
+    /// field twice, or gives `symbol` something other than a non-empty string.
+    /// Falling back to the standard mangling would leave an undefined symbol
+    /// at link time, or bind the wrong one.
+    pub fn malformed_link(span: axle_ast::Span) -> Self {
+        Self::with_hint(
+            ErrorCode::E0001,
+            "malformed `@link` annotation",
+            span,
+            "Name each field once, with a non-empty string: `@link(symbol = \"c_symbol\")`.",
+        )
     }
 
     /// E0001 — a second annotation on one axis names another value: two

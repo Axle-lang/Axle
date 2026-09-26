@@ -109,7 +109,7 @@ The walk is a conservative over-approximation of "written-through",
 - **`nocapture`** — stamped only when the pointer never reaches a capturing
   position (returned, thrown, stored into memory / an aggregate, passed to
   a call, spawned, captured by a closure, `&p`) **and** the type is an
-  escapable-ref shape (`is_escapable_ref`): `Array` / `Function` / `Task` /
+  escapable-ref shape (`HirType::is_escapable_ref`): `Array` / `Function` / `Task` /
   `Future` / `Ptr` are excluded, their capture semantics the attribute
   would misstate.
 
@@ -175,7 +175,7 @@ everything control-dependent on it, including the caller's catch dispatch
 added). So both `nonnull` and `noundef` are withheld whenever
 `may_throw` is true, regardless of the return type.
 
-Native (`@link_name`) declarations are excluded by the call site
+Native (`@link(symbol = …)`) declarations are excluded by the call site
 (`functions/declare.rs`, gated `!is_native`): a foreign body's
 return-nullness / freshness is the FFI author's contract, and `returns_fresh`
 leaves a bodyless native decl `false` regardless.

@@ -60,7 +60,7 @@ forward-reference surprises.
   filled cell as two spaces with an ANSI background colour and a reset.
   Cells are two characters wide so the well reads square in a terminal.
 - **Raw input** binds the C runtime's `_kbhit` / `_getch` via
-  `@link_name` — plain FFI. Arrow keys arrive as a two-byte `0`/`224`
+  `@link(symbol = …)` — plain FFI. Arrow keys arrive as a two-byte `0`/`224`
   prefix plus a scan code.
 - **Timing.** A ~40 ms frame keeps input responsive; gravity drops the
   piece one row every twelve frames. The whole frame is built into one

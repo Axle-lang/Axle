@@ -86,12 +86,12 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         None
     };
-    // `@link_name("X")` overrides the LLVM symbol name with `X` — the
+    // `@link(symbol = "X")` overrides the LLVM symbol name with `X` — the
     // function is resolved by the system linker against an external
     // (libc / libm) export instead of through the standard
     // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
     // name pre-codegen via `rewrite_stdlib_names`, but user programs
-    // declare `@link_name("sincos") extern "C" fn libm_sincos(...)` and
+    // declare `@link(symbol = "sincos") extern "C" fn libm_sincos(...)` and
     // sema keeps `link_name` separate from `name`. Without honouring
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.
@@ -189,7 +189,7 @@ trait DeclaredAttrs {
     ///   `extern "C"` fns, and since Rust 1.81 a `panic!` inside one
     ///   **aborts** the process: it cannot unwind out across the boundary, in
     ///   any build profile.
-    /// - **User C bindings** (`@link_name`) — C has no unwinding, and a C++
+    /// - **User C bindings** (`@link(symbol = …)`) — C has no unwinding, and a C++
     ///   library letting an exception escape through its C ABI is undefined
     ///   behaviour at that boundary before it reaches an Axle frame.
     ///
@@ -205,7 +205,7 @@ trait DeclaredAttrs {
     /// directly by `add_fn_memory_effect`. Conservatively silent when the
     /// analysis has no entry for this function (default = full read/write).
     ///
-    /// A **native** (`@link_name`) declaration is stamped only when the purity
+    /// A **native** (`@link(symbol = …)`) declaration is stamped only when the purity
     /// pass's per-symbol whitelist vouched for its effects (a catalogued pure
     /// libm op or string reader); every other native has no `purity` entry, so
     /// the `let Some(info) else return` below leaves it with just the
@@ -327,7 +327,7 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 }
 
-/// Re-confirm the read-only / producer summary on a *native* (`@link_name`)
+/// Re-confirm the read-only / producer summary on a *native* (`@link(symbol = …)`)
 /// declaration whose linked symbol is a catalogued row.
 ///
 /// A native FFI fn has no analysed body, so the plan's `with_purity`

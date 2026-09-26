@@ -24,7 +24,7 @@ Two comment styles are recognised:
 - `///` line runs (the lexer surfaces these as tokens), and
 - `/** … */` JSDoc / TS-doc blocks. The lexer *skips* block comments, so `axle_doc` re-reads the raw source to recover
   them (`extract/block_doc.rs`) and binds each block to the declaration it immediately precedes — reaching across an
-  `@link_name(…)` annotation when one sits between. The whole stdlib documents with these blocks, so this is the primary
+  `@link(…)` annotation when one sits between. The whole stdlib documents with these blocks, so this is the primary
   channel.
 
 The first block in a file is taken as the **module header**.
@@ -47,7 +47,7 @@ fn put(key : K, value : V) : void { … }
 
 ## Type-suffixed shim runs are folded
 
-When a module exposes a run of `__`-prefixed `@link_name` shims that differ only by a trailing type-suffix,
+When a module exposes a run of `__`-prefixed `@link(symbol = …)` shims that differ only by a trailing type-suffix,
 `axle_doc` folds them into a **single** synthetic entry showing the generic signature plus the concrete
 instantiations as a list (`render/group.rs`), rather than one entry per suffix. (Pure-Axle generic containers
 such as `HashMap<K, V>` monomorphise in the user compilation from a body carried in the metadata rather than

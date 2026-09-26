@@ -62,7 +62,7 @@ pub(super) fn build_native_hir_function(
 
 /// Resolve the LLVM symbol an `HirFunctionExport` lowers to. When
 /// the original `extern "C" fn` declaration carried a
-/// `@link_name("...")` annotation, the stdlib build skipped its
+/// `@link(symbol = "...")` annotation, the stdlib build skipped its
 /// standard `__axle_stdlib_*` mangling (see `rewrite_stdlib_names`
 /// in `axle_stdlib/build.rs`) and emitted the user-supplied symbol
 /// verbatim — match that here so the user-side extern decl
@@ -128,7 +128,7 @@ fn push_native_fn(
         // FFI mangling.
         hf.name = export.name.clone();
         // `ffi_symbol` is already the callee's FINAL symbol (its owner's
-        // `@link_name`, or the owner-module mangling). Pin it as
+        // `@link(symbol = …)`, or the owner-module mangling). Pin it as
         // `link_name` so codegen emits it verbatim (`link_name ?? name`),
         // and so that when this synthesised extern is itself compiled
         // inside a *consuming* stdlib module, `build.rs`'s

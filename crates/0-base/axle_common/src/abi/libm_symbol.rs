@@ -1,9 +1,9 @@
-//! Faithful libm C-symbol names — the `@link_name` values for the
+//! Faithful libm C-symbol names — the `@link(symbol = …)` values for the
 //! single-`f64` IEEE-754 operations that map 1:1 onto an LLVM
 //! intrinsic.
 //!
 //! These are the bare libm symbols a stdlib `extern "C" fn` in
-//! `std/ffi/libm` binds via `@link_name("sqrt")`. They are the single
+//! `std/ffi/libm` binds via `@link(symbol = "sqrt")`. They are the single
 //! source of truth for the libm-symbol → `@llvm.<op>.f64` whitelist
 //! consumed by [`axle_hir::IntrinsicLowering::for_link_name`]: sema
 //! reads them to stamp the direct-intrinsic lowering, so the set of

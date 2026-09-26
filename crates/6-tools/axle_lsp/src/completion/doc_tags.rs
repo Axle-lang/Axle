@@ -31,7 +31,10 @@ const ANNOTATIONS: &[(&str, &str)] = &[
         "target",
         "@target(os = \"…\") — compile only for matching targets",
     ),
-    ("link_name", "@link_name(\"symbol\") — FFI symbol override"),
+    (
+        "link",
+        "@link(symbol = \"…\") — how a declaration binds outside the program",
+    ),
     (
         "float",
         "@float(fast | strict | contract) — floating-point mode of this function",
@@ -45,8 +48,8 @@ const ANNOTATIONS: &[(&str, &str)] = &[
         "@upsert(\"role\") — role in a keyed container's lookup-then-update",
     ),
     (
-        "packed",
-        "@packed — no padding between fields of an extern layout",
+        "layout",
+        "@layout(packed) — no padding between fields of an extern record",
     ),
     ("derive", "@derive(Trait, …) — synthesise trait impls"),
 ];

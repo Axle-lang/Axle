@@ -13,17 +13,18 @@
 //! (`field_layout`, `field_inline`) from re-deriving the answer from a
 //! shape that no longer carries the marker.
 
-use axle_ast::{has_marker, Annotation, ExternAbi};
+use axle_ast::{Annotation, ExternAbi};
 use axle_diagnostics::Span;
-use axle_hir::{LayoutRepr, TypeId};
+use axle_hir::{LayoutRepr, RecordPacking, TypeId};
 
 use crate::error::SemanticError;
-use crate::hir_builder::annotation::PACKED;
+use crate::hir_builder::annotation::LAYOUT;
 use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::function::axis;
 
 /// Record the layout `name` declares, if it declares one.
 ///
-/// `@packed` without the marker is **E0751** and records nothing: padding
+/// `@layout(packed)` without the marker is **E0751** and records nothing: padding
 /// is only observable to something outside the program reading the bytes,
 /// so without the marker the annotation costs density for no audience.
 /// Refusing rather than silently honouring it keeps one meaning for the
@@ -36,7 +37,7 @@ pub(in crate::hir_builder) fn record_declared_layout(
     annotations: &[Annotation],
     span: Span,
 ) {
-    let packed = has_marker(annotations, PACKED);
+    let packed = axis::resolve(ctx, annotations, LAYOUT) == Some(RecordPacking::Packed);
     let Some(abi) = extern_abi else {
         if packed {
             ctx.errors

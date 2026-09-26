@@ -151,11 +151,11 @@ consumer's build links it like any other.
 
 ## Choosing the symbol name
 
-The symbol is the name as written. `@link_name` pins a different one, for
+The symbol is the name as written. `@link(symbol = …)` pins a different one, for
 when the C-side name should not be the Axle-side one:
 
 ```axle
-@link_name("mylib_add")
+@link(symbol = "mylib_add")
 extern "C" fn add(a : i32, b : i32) : i32 {
     return a + b;
 }
@@ -218,7 +218,7 @@ for exactly that reason.
 ## See also
 
 - [FFI — calling C from Axle](./ffi.md) — the other direction, plus
-  `extern "C"` records, `@packed`, `sizeof`/`offsetof` and the raw-pointer
+  `extern "C"` records, `@layout(packed)`, `sizeof`/`offsetof` and the raw-pointer
   rules that apply on both sides.
 - [Projects and dependencies](../getting-started/projects.md) — `axle.toml`,
   `[link]`, and native-library linking.

@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0011
+// `@link_name` spells a field of `@link` as an annotation of its own: refused,
+// with `@link` — the annotation that carries it — suggested.
+@link_name("getpid")
+extern "C" fn processId() : i32;
+
+fn main() : i32 {
+    return 0;
+}

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Combined Phase 0 smoke test: every introduced primitive exercised.
-//   - @link_name → resolves direct libc / libm symbols
+//   - @link(symbol = …) → resolves direct libc / libm symbols
 //   - ptr        → opaque raw pointer type
 //   - unsafe { } → block-level marker
 //   - byteAt     → raw-byte indexer on string

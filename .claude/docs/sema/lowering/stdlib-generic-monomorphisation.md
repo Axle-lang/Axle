@@ -119,7 +119,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    `link_name` is `None` too, so codegen **defines** the instantiated method
    in the user module under its unique dim'd name rather than declaring an
    external `stdlib.bc` symbol. (A generic method that ever carried an
-   explicit `@link_name` would instead re-declare an external symbol — a
+   explicit `@link(symbol = …)` would instead re-declare an external symbol — a
    loud link error, not a silent one.) This is what makes any `(K, V)`
    self-contained — and lets LLVM inline the collection methods into the
    caller's hot loops.

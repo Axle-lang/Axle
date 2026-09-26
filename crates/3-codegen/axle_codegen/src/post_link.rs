@@ -151,7 +151,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 /// * **`extern "C"` exports** — this program defines the symbol *for* something
 ///   outside it. Read off the HIR rather than recovered from the module,
 ///   because the decision to export is sema's and the LLVM symbol is only its
-///   consequence — and because `@link_name` means the emitted name is not
+///   consequence — and because `@link(symbol = …)` means the emitted name is not
 ///   always the declared one.
 /// * **The unit's own definitions**, when the program is split across codegen
 ///   units. Another unit calls them through a `declare`, so demoting them here

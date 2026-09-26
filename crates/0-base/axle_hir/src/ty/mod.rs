@@ -45,7 +45,7 @@ mod tuple;
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use layout_repr::LayoutRepr;
+pub use layout_repr::{LayoutRepr, RecordPacking};
 pub use tier::Tier;
 pub use tuple::{TupleLabels, TupleShape};
 

@@ -29,7 +29,7 @@ pub(in super::super) struct Declared {
 
 /// Resolve every annotation-decided fact for one declaration.
 ///
-/// `@link_name` is deliberately not among them: it is resolved only on the free
+/// `@link(symbol = …)` is deliberately not among them: it is resolved only on the free
 /// / native path, because a class method's symbol comes from the class mangling
 /// instead. Folding it in here would silently start honouring it on methods.
 pub(in super::super) fn resolve(ctx: &mut LowerCtx, annotations: &[Annotation]) -> Declared {

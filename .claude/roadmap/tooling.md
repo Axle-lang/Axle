@@ -578,7 +578,7 @@ fixe, sur la matrice macOS.
 
 ### 94. Un symbole étranger lié deux fois, des deux côtés d'une frontière 🟡
 
-`@link_name("s")` déclare que cette fonction **est** `s`. Deux déclarations du
+`@link(symbol = "s")` déclare que cette fonction **est** `s`. Deux déclarations du
 même symbole sont deux signatures que le linker résout vers un seul corps : si
 elles divergent sur la largeur d'un paramètre ou sur qui possède le tampon
 rendu, la divergence est une miscompilation sans diagnostic d'aucun côté.

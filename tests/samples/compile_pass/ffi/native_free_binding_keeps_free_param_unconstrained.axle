@@ -1,4 +1,4 @@
-// A native `@link_name("free")` binding's `own p : Foo` must not put
+// A native `@link(symbol = "free")` binding's `own p : Foo` must not put
 // `nonnull` / `dereferenceable` on the `@free` the allocator teardown shares:
 // `free(NULL)` is defined behaviour it relies on.
 
@@ -10,7 +10,7 @@ class Foo {
     }
 }
 
-@link_name("free")
+@link(symbol = "free")
 extern "C" fn release(own p : Foo) : void;
 
 fn main() : i32 {

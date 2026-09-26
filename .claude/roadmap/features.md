@@ -805,7 +805,7 @@ audit table includes the suggested prompt and tests to touch.
 #### 15.6 Stdlib Rust→Axle migration — detailed plan
 
 Long-term, gated on §3.2 language blockers. (The standalone migration
-audit was retired as substantially landed — the `@link_name` / `ptr` /
+audit was retired as substantially landed — the `@link(symbol = …)` / `ptr` /
 `unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
 collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.3 here (per-module state: what is pure Axle, what stays native) and

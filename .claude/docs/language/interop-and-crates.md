@@ -1,6 +1,6 @@
 # C interop, crates, and workspaces
 
-`extern "C" fn` / `@link_name` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
+`extern "C" fn` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
 
 ## C interop
 
@@ -19,11 +19,11 @@ written:
 ```axle
 extern "C" fn abs(v : i32) : i32;          // symbol: "abs"
 
-@link_name("strlen")
+@link(symbol = "strlen")
 extern "C" fn libc_strlen(s : ptr<i8>) : i64;   // symbol: "strlen"
 ```
 
-**The symbol is the name as written.** `@link_name` pins the foreign
+**The symbol is the name as written.** `@link(symbol = …)` pins the foreign
 symbol only when it differs from the Axle-side name — writing it when the
 two coincide repeats the name for nothing.
 
@@ -61,14 +61,14 @@ extern "C" struct MSG {
     hwnd : ptr; message : u32; wParam : u64; lParam : i64;
 }
 
-@packed
+@layout(packed)
 extern "C" struct BmpHeader { magic : u16; size : u32; }   // 6 bytes, not 8
 
 wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
 let at = base + offsetof(MSG, message);
 ```
 
-`@packed` refuses the padding as well as the reordering; on a record with no
+`@layout(packed)` refuses the padding as well as the reordering; on a record with no
 marker it is **E0751** (nothing outside the program is reading those bytes).
 `sizeof<T>()` accepts the scalars, `ptr`, a static array of those, and a
 record that declared its layout; `offsetof(T, f)` accepts only the last.

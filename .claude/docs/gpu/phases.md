@@ -6,7 +6,7 @@ Each phase is independently shippable. Phases 1–5 deliver a usable NVIDIA-only
 
 ## Phase 1 — `@gpu` annotation recognition
 
-The generic `@name` annotation slot on AST declarations already exists (`axle_parser::declarations::annotations`, consumed today by `@link_name`). Phase 1 is teaching the front-end to recognise `@gpu` specifically and carry it onto the relevant `HirFunction`, so later phases have a marker to dispatch on.
+The generic `@name` annotation slot on AST declarations already exists (`axle_parser::declarations::annotations`, consumed today by `@link(symbol = …)`). Phase 1 is teaching the front-end to recognise `@gpu` specifically and carry it onto the relevant `HirFunction`, so later phases have a marker to dispatch on.
 
 ## Phase 2 — Sema restrictions
 

@@ -9,7 +9,7 @@
 // beside nothing and report 24, not 32. So the sizes below hold only if the
 // `extern "C"` marker did what it says.
 //
-// `Hdr` is the control for `@packed`: the same two fields, and the padding
+// `Hdr` is the control for `@layout(packed)`: the same two fields, and the padding
 // byte pair is what tells the two apart — 6 against 8, and `size` at 2
 // against 4.
 
@@ -20,7 +20,7 @@ extern "C" struct MSG {
     lParam  : i64;
 }
 
-@packed
+@layout(packed)
 extern "C" struct Hdr {
     magic : u16;
     size  : u32;

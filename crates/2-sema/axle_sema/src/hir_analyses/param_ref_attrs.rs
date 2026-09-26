@@ -65,7 +65,7 @@
 //! from `OwnershipKind::Borrowed` (not enforced read-only — `self` is
 //! `Borrowed` yet a method writes `this.field`).
 //!
-//! Native (`@link_name`) and `async`-lowered functions are skipped: a
+//! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a
 //! foreign body's behaviour is unknown, and an async body is a coroutine
 //! state machine whose parameters are frame fields — the
 //! pointer-argument reasoning does not hold there.

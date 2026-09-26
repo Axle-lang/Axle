@@ -1,6 +1,6 @@
 //! One Axle-side binding per foreign symbol.
 //!
-//! `@link_name("read")` declares that this function *is* libc's `read`. Two
+//! `@link(symbol = "read")` declares that this function *is* libc's `read`. Two
 //! declarations of the same symbol in two modules are two signatures the linker
 //! will happily resolve to one body: if they disagree about a parameter width
 //! or about which of them owns the returned buffer, the disagreement is a
@@ -33,13 +33,13 @@
 //!
 //! # A declaration, not a line matching a pattern
 //!
-//! `@link_name("…")` matched out of the text is found in a doc comment
+//! `@link(symbol = "…")` matched out of the text is found in a doc comment
 //! explaining the convention as readily as on a declaration. Here the
 //! annotation is read off the parsed item.
 
 use std::collections::HashMap;
 
-use axle_ast::{Annotation, AnnotationArg, ExpressionKind, LINK_NAME};
+use axle_ast::link_symbol;
 
 use super::AxlePass;
 use crate::axle_corpus::AxleCorpus;
@@ -72,17 +72,17 @@ impl AxlePass for SingleLibcBinding {
                 continue;
             }
             for decl in &file.program.declarations {
-                let Some(symbol) = link_name(&decl.annotations) else {
+                let Some(symbol) = link_symbol(&decl.annotations) else {
                     continue;
                 };
-                let Some(owner) = canonical.get(&symbol) else {
+                let Some(owner) = canonical.get(symbol) else {
                     continue;
                 };
                 report.push(Finding {
                     rule: Rule::SingleLibcBinding,
                     file: file.path.clone(),
                     line: 0,
-                    found: format!("@link_name(\"{symbol}\")"),
+                    found: format!("@link(symbol = \"{symbol}\")"),
                     remedy: format!(
                         "`{owner}` is where this symbol is bound; reach it through a \
                          `use`. Two bindings are two signatures the linker resolves to \
@@ -107,24 +107,13 @@ fn canonical_bindings(corpus: &AxleCorpus) -> HashMap<String, String> {
             continue;
         }
         for decl in &file.program.declarations {
-            if let Some(symbol) = link_name(&decl.annotations) {
+            if let Some(symbol) = link_symbol(&decl.annotations) {
                 if !OWN_SYMBOLS.iter().any(|p| symbol.starts_with(p)) {
-                    out.entry(symbol).or_insert_with(|| path.clone());
+                    out.entry(symbol.to_string())
+                        .or_insert_with(|| path.clone());
                 }
             }
         }
     }
     out
-}
-
-/// The symbol a declaration's `@link_name("…")` names, if it carries one.
-fn link_name(annotations: &[Annotation]) -> Option<String> {
-    let a = annotations.iter().find(|a| a.name == LINK_NAME)?;
-    let AnnotationArg::Positional(expr) = a.args.first()? else {
-        return None;
-    };
-    match &expr.kind {
-        ExpressionKind::StringLiteral(s) if !s.is_empty() => Some(s.clone()),
-        _ => None,
-    }
 }

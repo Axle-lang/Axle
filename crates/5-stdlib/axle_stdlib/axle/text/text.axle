@@ -8,7 +8,7 @@
  * The byte-level operations (search, comparison, slicing by character
  * index, formatting, the polynomial hash) are pure Axle, built on the
  * `byteAt` primitive (`strByteAt`) and a `strByteLen` O(1) header read —
- * both `@link_name` bindings straight to the runtime, which owns the
+ * both `@link(symbol = …)` bindings straight to the runtime, which owns the
  * string layout. What stays native (a Rust `#[axle_native]` shim) is
  * what cannot be reproduced byte-for-byte without it:
  * `stringFromBytes` / `__string_concat` (the raw bridges),

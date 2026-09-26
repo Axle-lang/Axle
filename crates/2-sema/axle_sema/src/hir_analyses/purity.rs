@@ -55,7 +55,7 @@
 //!
 //! ## Native whitelist
 //!
-//! A **native** (`@link_name` / runtime) declaration has no analysable body,
+//! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable body,
 //! so `classify_function` cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
 //! known, and it holds exactly one family: the faithful, errno-free libm ops
@@ -154,7 +154,7 @@ pub(super) fn raise_no_free(
 }
 
 /// Per-symbol purity whitelist for a **native** declaration, keyed on its
-/// linked C / runtime symbol (`@link_name`, else the bare name). Returns
+/// linked C / runtime symbol (`@link(symbol = …)`, else the bare name). Returns
 /// `None` — the conservative default (codegen stamps only `nounwind`) — for
 /// every symbol not proven pure here.
 ///

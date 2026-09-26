@@ -1,4 +1,5 @@
-//! The values an axis annotation names — `@float(fast)`, `@heat(cold)`.
+//! The values an axis annotation names — `@float(fast)`, `@heat(cold)`,
+//! `@layout(packed)`.
 //!
 //! An axis is one question a declaration may answer, with a closed set of
 //! answers: the floating-point mode, how often the function runs. Writing the
@@ -12,6 +13,7 @@
 //! accepted ones from [`AnnotationValue::WORDS`] in its diagnostics.
 
 use super::function::{FpMode, Heat};
+use crate::ty::RecordPacking;
 
 /// A HIR enum an axis annotation writes, decoded from the word in the
 /// annotation's parentheses.
@@ -48,6 +50,18 @@ impl AnnotationValue for Heat {
     }
 }
 
+/// `Padded` has no word: it is what a record that says nothing gets.
+impl AnnotationValue for RecordPacking {
+    const WORDS: &'static [&'static str] = &["packed"];
+
+    fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "packed" => Some(RecordPacking::Packed),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fmt::Debug;
@@ -71,6 +85,12 @@ mod tests {
     fn test_fp_mode_words_decode_to_distinct_values() {
         assert_words_decode_to_distinct_values::<FpMode>();
         assert_eq!(FpMode::from_word("fastmath"), None);
+    }
+
+    #[test]
+    fn test_record_packing_words_decode_to_distinct_values() {
+        assert_words_decode_to_distinct_values::<RecordPacking>();
+        assert_eq!(RecordPacking::from_word("padded"), None);
     }
 
     #[test]

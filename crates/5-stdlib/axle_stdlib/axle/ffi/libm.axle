@@ -7,7 +7,7 @@
  *
  * The single owning module for the libm transcendental bindings:
  * `std/numeric/math` consumes these via `use std::ffi::libm;` and
- * calls them as `libm::sqrt(...)`. `@link_name` pins each to its bare
+ * calls them as `libm::sqrt(...)`. `@link(symbol = …)` pins each to its bare
  * libm symbol so the linker resolves it at user-program link time;
  * the `libm::` namespace already disambiguates from the higher-level
  * `std/numeric/math` surface, so the bindings keep their plain names.
@@ -19,14 +19,14 @@
  * Square root of `x`. Returns NaN for `x < 0`.
  * @param x  radicand; domain `[0, +inf)` for a real result.
  */
-@link_name("sqrt")
+@link(symbol = "sqrt")
 extern "C" fn sqrt(x : f64) : f64;
 
 /**
  * Real cube root of `x` (defined for negative `x`).
  * @param x  radicand; whole real line.
  */
-@link_name("cbrt")
+@link(symbol = "cbrt")
 extern "C" fn cbrt(x : f64) : f64;
 
 /**
@@ -34,7 +34,7 @@ extern "C" fn cbrt(x : f64) : f64;
  * @param base  the value to raise.
  * @param exponent  the power to raise `base` to.
  */
-@link_name("pow")
+@link(symbol = "pow")
 extern "C" fn pow(base : f64, exponent : f64) : f64;
 
 /**
@@ -42,7 +42,7 @@ extern "C" fn pow(base : f64, exponent : f64) : f64;
  * @param x  first leg length.
  * @param y  second leg length.
  */
-@link_name("hypot")
+@link(symbol = "hypot")
 extern "C" fn hypot(x : f64, y : f64) : f64;
 
 // ─── Exponential / logarithm ────────────────────────────────
@@ -51,28 +51,28 @@ extern "C" fn hypot(x : f64, y : f64) : f64;
  * Base-`e` exponential `e^x`.
  * @param x  exponent.
  */
-@link_name("exp")
+@link(symbol = "exp")
 extern "C" fn exp(x : f64) : f64;
 
 /**
  * Natural (base-`e`) logarithm of `x`. Returns NaN for `x < 0`, `-inf` at `0`.
  * @param x  argument; domain `(0, +inf)`.
  */
-@link_name("log")
+@link(symbol = "log")
 extern "C" fn log(x : f64) : f64;
 
 /**
  * Base-2 logarithm of `x`.
  * @param x  argument; domain `(0, +inf)`.
  */
-@link_name("log2")
+@link(symbol = "log2")
 extern "C" fn log2(x : f64) : f64;
 
 /**
  * Base-10 logarithm of `x`.
  * @param x  argument; domain `(0, +inf)`.
  */
-@link_name("log10")
+@link(symbol = "log10")
 extern "C" fn log10(x : f64) : f64;
 
 // ─── Trigonometry ───────────────────────────────────────────
@@ -81,42 +81,42 @@ extern "C" fn log10(x : f64) : f64;
  * Sine of `x`, with `x` in radians.
  * @param x  angle in radians.
  */
-@link_name("sin")
+@link(symbol = "sin")
 extern "C" fn sin(x : f64) : f64;
 
 /**
  * Cosine of `x`, with `x` in radians.
  * @param x  angle in radians.
  */
-@link_name("cos")
+@link(symbol = "cos")
 extern "C" fn cos(x : f64) : f64;
 
 /**
  * Tangent of `x`, with `x` in radians.
  * @param x  angle in radians.
  */
-@link_name("tan")
+@link(symbol = "tan")
 extern "C" fn tan(x : f64) : f64;
 
 /**
  * Arcsine of `x`, in radians over `[-π/2, π/2]`. Domain `[-1, 1]`.
  * @param x  argument; domain `[-1, 1]`.
  */
-@link_name("asin")
+@link(symbol = "asin")
 extern "C" fn asin(x : f64) : f64;
 
 /**
  * Arccosine of `x`, in radians over `[0, π]`. Domain `[-1, 1]`.
  * @param x  argument; domain `[-1, 1]`.
  */
-@link_name("acos")
+@link(symbol = "acos")
 extern "C" fn acos(x : f64) : f64;
 
 /**
  * Arctangent of `x`, in radians over `(-π/2, π/2)`.
  * @param x  argument; whole real line.
  */
-@link_name("atan")
+@link(symbol = "atan")
 extern "C" fn atan(x : f64) : f64;
 
 /**
@@ -125,7 +125,7 @@ extern "C" fn atan(x : f64) : f64;
  * @param y  numerator (vertical component).
  * @param x  denominator (horizontal component).
  */
-@link_name("atan2")
+@link(symbol = "atan2")
 extern "C" fn atan2(y : f64, x : f64) : f64;
 
 // ─── Hyperbolic ─────────────────────────────────────────────
@@ -134,21 +134,21 @@ extern "C" fn atan2(y : f64, x : f64) : f64;
  * Hyperbolic sine of `x`.
  * @param x  argument (a hyperbolic angle, not radians).
  */
-@link_name("sinh")
+@link(symbol = "sinh")
 extern "C" fn sinh(x : f64) : f64;
 
 /**
  * Hyperbolic cosine of `x`.
  * @param x  argument (a hyperbolic angle, not radians).
  */
-@link_name("cosh")
+@link(symbol = "cosh")
 extern "C" fn cosh(x : f64) : f64;
 
 /**
  * Hyperbolic tangent of `x`.
  * @param x  argument (a hyperbolic angle, not radians).
  */
-@link_name("tanh")
+@link(symbol = "tanh")
 extern "C" fn tanh(x : f64) : f64;
 
 // ─── Rounding / remainder ───────────────────────────────────
@@ -157,35 +157,35 @@ extern "C" fn tanh(x : f64) : f64;
  * Largest integral value not greater than `x` (rounds toward `-inf`).
  * @param x  value to round down.
  */
-@link_name("floor")
+@link(symbol = "floor")
 extern "C" fn floor(x : f64) : f64;
 
 /**
  * Smallest integral value not less than `x` (rounds toward `+inf`).
  * @param x  value to round up.
  */
-@link_name("ceil")
+@link(symbol = "ceil")
 extern "C" fn ceil(x : f64) : f64;
 
 /**
  * Integral part of `x`, dropping the fraction (rounds toward zero).
  * @param x  value to truncate.
  */
-@link_name("trunc")
+@link(symbol = "trunc")
 extern "C" fn trunc(x : f64) : f64;
 
 /**
  * Nearest integral value to `x`, rounding halves away from zero.
  * @param x  value to round.
  */
-@link_name("round")
+@link(symbol = "round")
 extern "C" fn round(x : f64) : f64;
 
 /**
  * Absolute value of `x`.
  * @param x  argument; whole real line.
  */
-@link_name("fabs")
+@link(symbol = "fabs")
 extern "C" fn fabs(x : f64) : f64;
 
 /**
@@ -193,5 +193,5 @@ extern "C" fn fabs(x : f64) : f64;
  * @param x  dividend.
  * @param y  divisor.
  */
-@link_name("fmod")
+@link(symbol = "fmod")
 extern "C" fn fmod(x : f64, y : f64) : f64;

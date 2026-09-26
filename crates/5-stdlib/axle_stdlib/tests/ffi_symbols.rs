@@ -182,7 +182,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // pure-Axle `Scanner`. Defined in `axle_runtime::ffi`.
         "axle_libc_stdin",
         // Filesystem shims behind the pure-Axle `Path` (`std/io/path`) and the
-        // `std/io` streams. Bound once by `@link_name` in
+        // `std/io` streams. Bound once by `@link(symbol = …)` in
         // `axle/ffi/runtime.axle`; defined in `axle_runtime::fs_shims` and
         // resolved against `libaxle_runtime.a` at user-program link time.
         // `axle_rt_file_open` is among them and `fopen` is not used to open
@@ -215,7 +215,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_thread_spawn",
         "axle_spawn_args_free",
     ];
-    // libm symbols introduced by the `@link_name("...")` bindings in
+    // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
     // through a cross-module `use`). They resolve to libm at
     // user-program link time — same model as `RUNTIME_EXTERNS` above,
@@ -226,7 +226,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
         "fmod",
     ];
-    // libc memory / C-string symbols introduced by `@link_name("...")`
+    // libc memory / C-string symbols introduced by `@link(symbol = "...")`
     // bindings in pure-Axle stdlib classes (the `StringBuilder` byte
     // buffer in `axle/text/text.axle`: realloc grows the storage,
     // memcpy/memmove do the bulk copies, strlen reads a `string`
@@ -299,7 +299,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
-                // `axle_tls`'s surface, bound with `@link_name` in
+                // `axle_tls`'s surface, bound with `@link(symbol = …)` in
                 // `axle/net/tls.axle`. It carries no stdlib mangling
                 // because it is not a stdlib symbol: it lives in its own
                 // staticlib, so that a program which never names one links

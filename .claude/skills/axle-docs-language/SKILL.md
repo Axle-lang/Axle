@@ -25,7 +25,7 @@ The shipped surface: syntax and observable semantics. Compiler internals are the
 - @.claude/docs/language/modules-and-imports.md — what a `use` line names, how a path is checked against the library it points into, and re-exports.
 - @.claude/docs/language/concurrency-and-closures.md — the two concurrency worlds (`spawn` → `Task<T>`, `async` → `Future<T>`) and the lambda surface whose capture rules tie them together.
 - @.claude/docs/language/resources-and-annotations.md — `Closeable` and the release contract E0511 enforces, plus `@upsert` (which container methods probe / read a slot / write one).
-- @.claude/docs/language/interop-and-crates.md — `extern "C"` / `@link_name` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
+- @.claude/docs/language/interop-and-crates.md — `extern "C"` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
 - @.claude/docs/language/unimplemented.md — surface the parser accepts and sema rejects with a specific code (E0700–E0708): reserved shapes, not bugs.
 
 ## Related

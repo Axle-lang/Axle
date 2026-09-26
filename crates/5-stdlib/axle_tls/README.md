@@ -19,7 +19,7 @@ measured, not assumed.
 ## The surface
 
 Five entry points, all handle-based, declared on the Axle side in
-`axle/net/tls.axle` with `@link_name`:
+`axle/net/tls.axle` with `@link(symbol = …)`:
 
 | symbol | answers |
 |---|---|

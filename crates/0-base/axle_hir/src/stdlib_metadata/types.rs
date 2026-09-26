@@ -444,7 +444,7 @@ pub struct HirFunctionExport {
     pub is_static: bool,
     /// Mangled `extern "C"` symbol — present iff `is_native`.
     pub ffi_symbol: Option<String>,
-    /// Explicit LLVM symbol override from a `@link_name("...")`
+    /// Explicit LLVM symbol override from a `@link(symbol = "...")`
     /// annotation. When `Some`, user-compilation sema and codegen
     /// emit the symbol verbatim, skipping the usual
     /// `__axle_stdlib_*` mangling. This is the mechanism that lets

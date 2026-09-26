@@ -141,8 +141,8 @@ pub use stmt::{
 };
 pub use ty::nullable;
 pub use ty::{
-    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, TupleLabels,
-    TupleShape,
+    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, RecordPacking,
+    TupleLabels, TupleShape,
 };
 pub use verdict::{
     AllocEscape, ArithExactness, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan,

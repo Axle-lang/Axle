@@ -21,11 +21,12 @@
 //! The `FunctionId` is assigned by `HirProgram::push_function`; the
 //! builder places a placeholder id in the struct until that happens.
 
-mod axis;
+pub(in crate::hir_builder) mod axis;
 pub(super) mod builder;
 mod declared;
 mod field_defaults;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
+mod link;
 pub(in crate::hir_builder) mod lower_param;
 mod receiver;
 mod throws;
@@ -39,9 +40,8 @@ pub(crate) use trait_methods::{
 };
 
 use axle_ast::declaration::{
-    Annotation, AnnotationArg, ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter,
+    Annotation, ConstructorDecl, FunctionDecl as AstFunctionDecl, Parameter,
 };
-use axle_ast::expression::ExpressionKind;
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{ExternLink, OwnershipKind};
 use axle_diagnostics::Span;
@@ -49,46 +49,6 @@ use axle_hir::{naming, HirFunction, HirType, TypeId};
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
-use crate::error::SemanticError;
-use crate::hir_builder::annotation::LINK_NAME;
-
-/// Outcome of scanning a declaration's attributes for a
-/// `@link_name(...)` annotation.
-pub(crate) enum LinkName {
-    /// No `@link_name` annotation present — use the standard mangling.
-    Absent,
-    /// A well-formed `@link_name("symbol")` with a non-empty literal.
-    Resolved(String),
-    /// A `@link_name` annotation that is present but malformed (no
-    /// argument, a named-argument form, a non-string argument, or an
-    /// empty string). The caller emits a diagnostic rather than
-    /// silently falling back to mangling.
-    Malformed,
-}
-
-/// Look up a `@link_name("symbol")` annotation on a declaration's
-/// attribute list. Distinguishes *absent* from *present-but-malformed*
-/// so the caller can reject the latter instead of silently mangling.
-///
-/// Used by `convert` to thread the override into `HirFunctionBuilder`
-/// so an `extern "C" fn` carrying `@link_name("malloc")` emits a direct
-/// `declare ptr @malloc(i64)` instead of the standard
-/// `__axle_stdlib_*` mangling.
-pub(crate) fn extract_link_name(annotations: &[Annotation]) -> LinkName {
-    for a in annotations {
-        if a.name != LINK_NAME {
-            continue;
-        }
-        let Some(AnnotationArg::Positional(expr)) = a.args.first() else {
-            return LinkName::Malformed;
-        };
-        return match &expr.kind {
-            ExpressionKind::StringLiteral(s) if !s.is_empty() => LinkName::Resolved(s.clone()),
-            _ => LinkName::Malformed,
-        };
-    }
-    LinkName::Absent
-}
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
@@ -113,18 +73,7 @@ pub(crate) fn convert(
     ctx.with_type_param_scope(&type_params, |ctx| {
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);
-        // A present-but-malformed `@link_name` is rejected rather than
-        // silently mangled — the user asked for a specific symbol, so an
-        // undefined-symbol link error (or a wrong binding) must not pass
-        // unreported.
-        let link_name = match extract_link_name(annotations) {
-            LinkName::Resolved(s) => Some(s),
-            LinkName::Absent => None,
-            LinkName::Malformed => {
-                ctx.err(SemanticError::malformed_link_name(span));
-                None
-            }
-        };
+        let link_name = link::resolve_link_symbol(ctx, annotations);
         let declared = declared::resolve(ctx, annotations);
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
@@ -545,7 +494,7 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 
-    use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
+    use axle_ast::declaration::{Annotation, ConstructorDecl};
     use axle_hir::{HirFunctionKind, TypeId};
 
     /// Register a class name so `lookup_type_or_err` resolves it.
@@ -555,77 +504,20 @@ mod tests {
         tid
     }
 
-    fn link_name_ann(arg: Option<AnnotationArg>) -> Annotation {
-        Annotation {
-            name: LINK_NAME.into(),
-            args: arg.into_iter().collect(),
-            span: sp(),
-        }
-    }
-
-    fn str_lit(s: &str) -> Expression {
-        Expression::new(
-            ExpressionKind::StringLiteral(s.into()),
-            sp(),
-            NodeId::new(0),
-        )
-    }
-
     #[test]
-    fn test_extract_link_name_absent_returns_absent() {
-        assert!(matches!(extract_link_name(&[]), LinkName::Absent));
-    }
-
-    #[test]
-    fn test_extract_link_name_valid_returns_symbol() {
-        let ann = [link_name_ann(Some(AnnotationArg::Positional(str_lit(
-            "malloc",
-        ))))];
-        match extract_link_name(&ann) {
-            LinkName::Resolved(s) => assert_eq!(s, "malloc"),
-            _ => panic!("expected Resolved"),
-        }
-    }
-
-    #[test]
-    fn test_extract_link_name_no_arg_is_malformed() {
-        let ann = [link_name_ann(None)];
-        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
-    }
-
-    #[test]
-    fn test_extract_link_name_named_arg_is_malformed() {
-        let ann = [link_name_ann(Some(AnnotationArg::Named {
-            name: "sym".into(),
-            value: str_lit("malloc"),
-        }))];
-        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
-    }
-
-    #[test]
-    fn test_extract_link_name_non_string_is_malformed() {
-        let ann = [link_name_ann(Some(AnnotationArg::Positional(
-            Expression::new(ExpressionKind::IntLiteral(7), sp(), NodeId::new(0)),
-        )))];
-        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
-    }
-
-    #[test]
-    fn test_extract_link_name_empty_string_is_malformed() {
-        let ann = [link_name_ann(Some(AnnotationArg::Positional(str_lit(""))))];
-        assert!(matches!(extract_link_name(&ann), LinkName::Malformed));
-    }
-
-    #[test]
-    fn test_convert_malformed_link_name_emits_e0001() {
+    fn test_convert_empty_link_emits_e0001() {
         let mut ctx = LowerCtx::new();
         let f = decl("ffi", vec![], AxleType::Void, Block::empty(sp()));
-        let ann = [link_name_ann(None)];
+        let ann = [Annotation {
+            name: axle_ast::LINK.into(),
+            args: vec![],
+            span: sp(),
+        }];
         let _ = convert(&mut ctx, &f, &ann, sp());
         let errs = ctx.take_errors();
         assert!(
             errs.iter().any(|e| e.code == ErrorCode::E0001),
-            "expected E0001 for the malformed @link_name, got {errs:?}"
+            "expected E0001 for the `@link` naming nothing, got {errs:?}"
         );
     }
 

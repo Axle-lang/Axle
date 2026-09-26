@@ -144,7 +144,7 @@ pub(crate) fn scan_module_docs(source: &str) -> ModuleDocs {
 /// Raw doc text of the block immediately preceding `decl_start`. The
 /// module-header block (index 0) is never bound to a declaration. The
 /// gap between block and declaration may hold only whitespace,
-/// annotations (`@link_name(…)`), and modifiers — a `{`, `}`, `;`, or
+/// annotations (`@link(…)`), and modifiers — a `{`, `}`, `;`, or
 /// another `*/` means the block documents something else.
 fn doc_before(source: &str, blocks: &[DocBlock], decl_start: usize) -> Option<String> {
     let mut best: Option<&DocBlock> = None;

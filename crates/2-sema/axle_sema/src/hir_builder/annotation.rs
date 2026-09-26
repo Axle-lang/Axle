@@ -13,11 +13,11 @@
 //! | name | read by | becomes |
 //! |---|---|---|
 //! | [`TARGET`] | `passes::target_filter` | the declaration survives this build, or is removed before any name is registered |
-//! | [`LINK_NAME`] | `function::extract_link_name` | `HirFunction::link_name` |
+//! | [`LINK`] | `function::link` | `HirFunction::link_name` |
 //! | [`FLOAT`] | `function::axis` | `HirFunction::fp_mode` |
 //! | [`HEAT`] | `function::axis` | `HirFunction::heat` |
 //! | [`UPSERT`] | `function::upsert_role` | `HirFunction::upsert_role` |
-//! | [`PACKED`] | `type_def::layout_decl` | the record's layout refuses padding |
+//! | [`LAYOUT`] | `type_def::layout_decl` | the record's layout refuses padding |
 //! | [`DERIVE`](axle_ast::DERIVE) | *(the parser, before sema starts)* | synthesised methods + trait conformance |
 //!
 //! # What happens to every other annotation
@@ -29,24 +29,29 @@
 //!
 //! # Axes
 //!
-//! [`FLOAT`] and [`HEAT`] are **axes**: each answers one question with one
-//! value from a closed set (`@float(fast)`, `@heat(cold)`), the words being the
-//! HIR enum's own ([`AnnotationValue`]). A value written as a name of its own
-//! (`@fast`, `@cold`) is refused like any unknown name, and the suggestion is
-//! the axis form that says it — see [`suggest`].
+//! [`FLOAT`], [`HEAT`] and [`LAYOUT`] are **axes**: each answers one question
+//! with one value from a closed set (`@float(fast)`, `@heat(cold)`,
+//! `@layout(packed)`), the words being the HIR enum's own ([`AnnotationValue`]).
+//! A value written as a name of its own (`@fast`, `@cold`, `@packed`) is
+//! refused like any unknown name, and the suggestion is the axis form that says
+//! it — see [`suggest`].
+//!
+//! [`LINK`] is the other shape: optional **named fields** about one relation,
+//! the declaration's binding to the world outside the program
+//! (`@link(symbol = "write")`), validated by `function::link`.
 //!
 //! Loop hints (`@vectorize`, `@unroll`) are not in this family: the parser reads
 //! them straight into the loop statement's AST node, never through `Annotation`.
 
 use axle_common::edit_distance;
-use axle_hir::{AnnotationValue, FpMode, Heat};
+use axle_hir::{AnnotationValue, FpMode, Heat, RecordPacking};
 
 /// The vocabulary, spelled once in `axle_ast` beside the [`Annotation`] type it
 /// qualifies and re-exported here so this module stays the one place a reader
 /// finds every name with its reader.
 ///
 /// [`Annotation`]: axle_ast::Annotation
-pub(crate) use axle_ast::{FLOAT, HEAT, LINK_NAME, PACKED, TARGET, UPSERT};
+pub(crate) use axle_ast::{FLOAT, HEAT, LAYOUT, LINK, TARGET, UPSERT};
 
 /// Every `@name` this compiler gives meaning to on a declaration, method or
 /// field — closed on purpose (see the module doc).
@@ -83,15 +88,30 @@ const AXES: &[Axis] = &[
         name: HEAT,
         words: Heat::WORDS,
     },
+    Axis {
+        name: LAYOUT,
+        words: RecordPacking::WORDS,
+    },
 ];
 
-/// What to suggest for an unrecognised name, written without its `@`: the axis
-/// form when the name is one of an axis's values (`fast` → `float(fast)`),
-/// else the closest [`KNOWN`] name, or `None` when none reads as the same typo
-/// ([`edit_distance::closest`]).
+/// What to suggest for an unrecognised name, written without its `@`, in order:
+///
+/// - the axis form when the name is one of an axis's values (`fast` →
+///   `float(fast)`);
+/// - the known name it extends with an `_…` suffix (`link_name` → `link`): a
+///   detail of that annotation spelled as an annotation of its own;
+/// - the closest [`KNOWN`] name, or `None` when none reads as the same typo
+///   ([`edit_distance::closest`]).
 pub(crate) fn suggest(name: &str) -> Option<String> {
     if let Some(axis) = AXES.iter().find(|axis| axis.words.contains(&name)) {
         return Some(format!("{}({name})", axis.name));
+    }
+    let extended = KNOWN.iter().find(|known| {
+        name.strip_prefix(**known)
+            .is_some_and(|rest| rest.starts_with('_'))
+    });
+    if let Some(known) = extended {
+        return Some((*known).to_string());
     }
     edit_distance::closest(name, KNOWN.iter().copied()).map(str::to_string)
 }
@@ -108,7 +128,7 @@ mod tests {
     #[test]
     fn test_suggest_finds_the_one_character_typo() {
         assert_eq!(suggest("floatt").as_deref(), Some(FLOAT));
-        assert_eq!(suggest("packd").as_deref(), Some(PACKED));
+        assert_eq!(suggest("linkk").as_deref(), Some(LINK));
     }
 
     /// A value spelled as an annotation of its own is answered with the axis
@@ -118,6 +138,15 @@ mod tests {
         assert_eq!(suggest("fast").as_deref(), Some("float(fast)"));
         assert_eq!(suggest("strict").as_deref(), Some("float(strict)"));
         assert_eq!(suggest("cold").as_deref(), Some("heat(cold)"));
+        assert_eq!(suggest("packed").as_deref(), Some("layout(packed)"));
+    }
+
+    /// A detail of a known annotation spelled as a name of its own points at
+    /// the annotation that carries it.
+    #[test]
+    fn test_suggest_turns_a_suffixed_name_into_the_annotation_it_extends() {
+        assert_eq!(suggest("link_name").as_deref(), Some(LINK));
+        assert_eq!(suggest("linkname"), None);
     }
 
     #[test]

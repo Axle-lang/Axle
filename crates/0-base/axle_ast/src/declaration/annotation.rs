@@ -4,7 +4,7 @@
 
 use axle_diagnostics::Span;
 
-use crate::expression::Expression;
+use crate::expression::{Expression, ExpressionKind};
 
 #[derive(Debug, Clone)]
 pub struct Annotation {
@@ -13,22 +13,31 @@ pub struct Annotation {
     pub span: Span,
 }
 
-/// `@packed` — the record refuses padding: every field sits immediately
-/// after the previous one and the record aligns to 1.
+/// `@layout(packed)` — how a record's fields are arranged. `packed` refuses
+/// padding: every field sits immediately after the previous one and the record
+/// aligns to 1.
 ///
 /// Only meaningful beside an `extern "<abi>"` marker, because padding is
 /// only observable to something outside the program that is reading the
 /// bytes. Sema rejects it anywhere else rather than accepting a promise
 /// with no audience.
-pub const PACKED: &str = "packed";
+pub const LAYOUT: &str = "layout";
 
 /// `@derive(Eq, Ord, …)` — expanded by the parser
 /// (`axle_parser::declarations::derive`) before any later pass sees the declaration.
 pub const DERIVE: &str = "derive";
 
-/// `@link_name("symbol")` — the exact symbol a native declaration binds to, in
+/// `@link(field = …, …)` — how a declaration binds to the world outside the
+/// program. Every field is optional and named; the closed set is
+/// [`LINK_FIELDS`].
+pub const LINK: &str = "link";
+
+/// `@link(symbol = "…")` — the exact symbol a native declaration binds to, in
 /// place of the standard mangling.
-pub const LINK_NAME: &str = "link_name";
+pub const LINK_SYMBOL: &str = "symbol";
+
+/// Every field `@link` gives meaning to.
+pub const LINK_FIELDS: &[&str] = &[LINK_SYMBOL];
 
 /// `@target(os = …, arch = …)` — the port rule at declaration granularity.
 pub const TARGET: &str = "target";
@@ -48,13 +57,30 @@ pub const HEAT: &str = "heat";
 /// Every `@name` the compiler gives meaning to on a declaration, method or
 /// field. Closed: sema refuses any other with E0011, since the HIR stores no
 /// attribute a misspelling could land in.
-pub const DECLARATION_ANNOTATIONS: &[&str] =
-    &[TARGET, LINK_NAME, FLOAT, HEAT, UPSERT, PACKED, DERIVE];
+pub const DECLARATION_ANNOTATIONS: &[&str] = &[TARGET, LINK, FLOAT, HEAT, LAYOUT, UPSERT, DERIVE];
 
-/// Whether `annotations` carries the bare marker `name` (`@name`, no
-/// arguments). Arguments are ignored: a marker is present or it is not.
-pub fn has_marker(annotations: &[Annotation], name: &str) -> bool {
-    annotations.iter().any(|a| a.name == name)
+impl Annotation {
+    /// The value written for the named argument `field` (`field = value`).
+    pub fn field(&self, field: &str) -> Option<&Expression> {
+        self.args.iter().find_map(|arg| match arg {
+            AnnotationArg::Named { name, value } if name == field => Some(value),
+            AnnotationArg::Named { .. } | AnnotationArg::Positional(_) => None,
+        })
+    }
+}
+
+/// The symbol `@link(symbol = "…")` names, when `annotations` carries one
+/// written as a non-empty string literal.
+///
+/// Shape only: a malformed `@link` answers `None` here, and sema is what
+/// reports it. Tools that read bindings (`axle_internal_lint`) ask this rather
+/// than decoding the annotation a second time.
+pub fn link_symbol(annotations: &[Annotation]) -> Option<&str> {
+    let link = annotations.iter().find(|a| a.name == LINK)?;
+    match &link.field(LINK_SYMBOL)?.kind {
+        ExpressionKind::StringLiteral(symbol) if !symbol.is_empty() => Some(symbol),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]

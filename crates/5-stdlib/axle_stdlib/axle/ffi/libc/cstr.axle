@@ -2,7 +2,7 @@
  * libc `<string.h>` functions taking an Axle `string` (marshalled as a
  * NUL-terminated `i8*`) rather than a raw `ptr`. Declared once here and
  * shared across the stdlib by `use std::ffi::libc::cstr::…`, so the
- * `@link_name` bindings live in a single place — the same pattern
+ * `@link(symbol = …)` bindings live in a single place — the same pattern
  * `fs.axle` / `mem.axle` already follow.
  *
  * These sit beside `mem`'s `ptr`-typed `libc_strlen` / `libc_memmove`:
@@ -19,7 +19,7 @@
  * so this is its exact byte count. This is the libc `strlen` (an O(N) NUL
  * scan); prefer `strByteLen` below, which reads the length header in O(1).
  */
-@link_name("strlen")
+@link(symbol = "strlen")
 extern "C" fn strlen(s : string) : i64;
 
 /**
@@ -43,7 +43,7 @@ extern "C" fn strlen(s : string) : i64;
  *
  * @param s    string whose byte length is read
  */
-@link_name("axle_string_byte_len")
+@link(symbol = "axle_string_byte_len")
 extern "C" fn strByteLen(s : string) : i64;
 
 /**
@@ -56,7 +56,7 @@ extern "C" fn strByteLen(s : string) : i64;
  * @param s    string to read
  * @param i    byte offset into `s`, `0`-based
  */
-@link_name("axle_string_byte_at")
+@link(symbol = "axle_string_byte_at")
 extern "C" fn strByteAt(s : string, i : i64) : i32;
 
 /**
@@ -70,7 +70,7 @@ extern "C" fn strByteAt(s : string, i : i64) : i32;
  * @param s         source string
  * @param byteEnd   exclusive end byte offset of the prefix to count
  */
-@link_name("axle_string_char_count_prefix")
+@link(symbol = "axle_string_char_count_prefix")
 extern "C" fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
 
 /**
@@ -91,5 +91,5 @@ extern "C" fn strCharCountPrefix(s : string, byteEnd : i64) : i32;
  * work, and glibc's `memcpy` reaches its ERMS paths where `memmove` does
  * not.
  */
-@link_name("memcpy")
+@link(symbol = "memcpy")
 extern "C" fn copyFromString(dst : ptr, src : string, n : i64) : ptr;

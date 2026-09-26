@@ -21,17 +21,17 @@
 // `malloc.1`.
 use std::ffi::libc::mem::{libc_malloc, libc_free};
 
-@link_name("NtQuerySystemInformation")
+@link(symbol = "NtQuerySystemInformation")
 extern "C" fn NtQuerySystemInformation(cls : i32, buf : ptr, len : i32, ret : ptr) : i32;
 
-@link_name("GlobalMemoryStatusEx")
+@link(symbol = "GlobalMemoryStatusEx")
 extern "C" fn GlobalMemoryStatusEx(p : ptr) : i32;
 
-@link_name("OpenProcess")
+@link(symbol = "OpenProcess")
 extern "C" fn OpenProcess(access : i32, inherit : i32, pid : i32) : ptr;
-@link_name("TerminateProcess")
+@link(symbol = "TerminateProcess")
 extern "C" fn TerminateProcess(h : ptr, code : i32) : i32;
-@link_name("CloseHandle")
+@link(symbol = "CloseHandle")
 extern "C" fn CloseHandle(h : ptr) : i32;
 
 /** `SystemProcessInformation` — the process-list class of `NtQuerySystemInformation`. */

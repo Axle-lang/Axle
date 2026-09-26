@@ -51,7 +51,7 @@ pub enum FpMode {
 /// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
 /// intrinsic is a correctness-preserving identity (same result, same
 /// rounding, no errno contract that a real program observes). When a
-/// `extern "C" fn` carries one of these `@link_name`s, sema stamps the
+/// `extern "C" fn` carries one of these `@link(symbol = …)`s, sema stamps the
 /// matching variant here and codegen emits the `@llvm.<op>.f64`
 /// intrinsic on the single `f64` argument instead of a `call @<sym>`
 /// into libm — `clang` / `gcc` / `rustc` all do the same. The result
@@ -79,7 +79,7 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
-    /// Classify an `extern "C" fn`'s `@link_name` symbol into a faithful
+    /// Classify an `extern "C" fn`'s `@link(symbol = …)` symbol into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
     /// libm path). The single source of truth for the
@@ -479,7 +479,7 @@ pub struct HirFunction {
     /// symbol is exactly this string instead of the standard
     /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
     /// the AST→HIR builder when an `extern "C" fn` carries an
-    /// `@link_name("...")` annotation — the mechanism that lets
+    /// `@link(symbol = "...")` annotation — the mechanism that lets
     /// stdlib code declare direct libc / libm bindings without a
     /// Rust wrapper.
     pub link_name: Option<String>,
@@ -492,7 +492,7 @@ pub struct HirFunction {
     #[serde(default)]
     pub upsert_role: Option<UpsertRole>,
     /// `Some(kind)` when this is a faithful libm `extern "C" fn` whose
-    /// `@link_name` maps 1:1 to an `@llvm.<op>.f64` intrinsic
+    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.f64` intrinsic
     /// (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`). Codegen's
     /// function-call lowerer reads this off the resolved callee and
     /// emits the intrinsic on the single `f64` argument instead of a
@@ -502,7 +502,7 @@ pub struct HirFunction {
     ///
     /// Stamped by [`axle_sema::hir_analyses::intrinsic_lowering::run`]
     /// from [`IntrinsicLowering::for_link_name`]. Defaults to `None` —
-    /// a function with no `@link_name`, or one whose symbol is not a
+    /// a function with no `@link(symbol = …)`, or one whose symbol is not a
     /// whitelisted faithful operation, lowers through the normal call
     /// path.
     pub intrinsic: Option<IntrinsicLowering>,
@@ -649,7 +649,7 @@ pub enum InlineHint {
 }
 
 impl HirFunction {
-    /// The symbol the linker resolves this function by: its `@link_name` when
+    /// The symbol the linker resolves this function by: its `@link(symbol = …)` when
     /// it carries one, else its HIR name.
     pub fn linked_symbol(&self) -> &str {
         self.link_name.as_deref().unwrap_or(&self.name)
