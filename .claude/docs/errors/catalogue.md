@@ -49,6 +49,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0008` | Break outside loop | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
 | `E0010` | Read of a possibly-uninitialized local (definite-assignment) | live | `error/msg/flow.rs` |
+| `E0011` | An `@name` on a declaration, method, or field is not in the closed vocabulary `hir_builder::annotation` maintains | live | `error/msg/annotation.rs` |
 | `E0013` | Continue outside loop | live | `error/msg/flow.rs` |
 | `E0014` | Undefined type | live | `error/msg/flow.rs`, `error/msg/types.rs` |
 | `E0015` | Method not found on type | live | `error/msg/access.rs`, `error/msg/exception.rs` |
@@ -172,7 +173,7 @@ protocol holds them.
 
 | Number | Why it appears |
 |---|---|
-| `E0007`, `E0011`, `E0012`, `E0020` | gaps in the E0001–E0021 range; no constructor-helper check claims them |
+| `E0007`, `E0012`, `E0020` | gaps in the E0001–E0021 range; no constructor-helper check claims them |
 | `E0280` | a legacy alias for the ownership-flow family; superseded by `E0501` |
 | `E0295` | discussed as a possible "unprovable index" diagnostic; never allocated |
 | `E0502`, `E0503`, `E0507` | described as flow-sensitive ownership rules awaiting a lattice refinement |

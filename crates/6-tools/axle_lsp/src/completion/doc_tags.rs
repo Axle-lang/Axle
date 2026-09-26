@@ -21,16 +21,30 @@ const DOC_TAGS: &[(&str, &str)] = &[
     ("example", "@example"),
 ];
 
-/// Annotation names — the compiler-recognised `@Name` / `@Name(args)`
-/// attributes on a declaration or loop. Only the four the front-end
-/// actually accepts: `@vectorize` / `@unroll` (loop hints, parsed by
-/// `statements::parse_loop_annotation`), `@link_name` (FFI symbol
-/// override), and `@derive` (expanded at parse time). Any other `@Name`
-/// is a parse error, so proposing one would mislead.
+/// Annotation names: the two loop hints, then exactly
+/// [`axle_sema::DECLARATION_ANNOTATIONS`] (sema refuses any other with E0011);
+/// the test below holds the table to that vocabulary.
 const ANNOTATIONS: &[(&str, &str)] = &[
     ("vectorize", "@vectorize(width: N) — SIMD a loop"),
     ("unroll", "@unroll(N) — unroll a loop"),
+    (
+        "target",
+        "@target(os = \"…\") — compile only for matching targets",
+    ),
     ("link_name", "@link_name(\"symbol\") — FFI symbol override"),
+    ("fast", "@fast — fast-math floating point for this function"),
+    (
+        "strict",
+        "@strict — strict IEEE floating point for this function",
+    ),
+    (
+        "upsert",
+        "@upsert(\"role\") — role in a keyed container's lookup-then-update",
+    ),
+    (
+        "packed",
+        "@packed — no padding between fields of an extern layout",
+    ),
     ("derive", "@derive(Trait, …) — synthesise trait impls"),
 ];
 
@@ -61,4 +75,28 @@ pub(super) fn at_items() -> Vec<CompletionItem> {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A declaration annotation sema accepts and the editor never proposes is
+    /// a completion hole; one proposed and refused is an E0011 the editor wrote.
+    #[test]
+    fn test_annotations_cover_exactly_the_declaration_vocabulary() {
+        for name in axle_sema::DECLARATION_ANNOTATIONS {
+            assert!(
+                ANNOTATIONS.iter().any(|(n, _)| n == name),
+                "`@{name}` is accepted by sema but not proposed"
+            );
+        }
+        let loop_hints = ["vectorize", "unroll"];
+        for (name, _) in ANNOTATIONS {
+            assert!(
+                loop_hints.contains(name) || axle_sema::DECLARATION_ANNOTATIONS.contains(name),
+                "`@{name}` is proposed but sema refuses it"
+            );
+        }
+    }
 }

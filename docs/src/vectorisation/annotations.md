@@ -15,8 +15,9 @@ flavours :
   the loop body. The parser rejects them anywhere else.
 - **Declaration annotations** — sit immediately above a `fn` /
   `extern "C" fn` / `class` / `trait`. The compiler interprets
-  the ones it understands and carries unknown names through
-  silently.
+  the ones it understands and refuses any other name (`E0011`),
+  suggesting the closest recognised one when the misspelling is
+  close enough to guess.
 
 ## Loop annotations
 
@@ -119,14 +120,16 @@ for the full table and behaviour.
 
 ## Unknown annotations
 
-The two annotation slots treat unknown names differently :
+Both annotation slots reject a name they don't recognise, just through
+different mechanisms :
 
 - **Declaration slot** (above a `fn` / `extern "C" fn` / `class` /
-  `trait`) accepts a free `@Name` or `@Name(args)`. Names the
-  compiler doesn't understand are not a hard error — they're
-  carried through silently. The intent is forwards-compatibility :
-  adding `@cfg(...)` or `@deprecated` later won't require
-  rewriting every existing source file.
+  `trait`) parses a free `@Name` or `@Name(args)`, then checks the name
+  against the closed vocabulary and refuses anything outside it with
+  `E0011`, naming the closest recognised annotation when one is a
+  plausible typo away. There is no attribute storage for an unrecognised
+  name to reach at runtime, so it is refused rather than compiled away
+  with its intent unapplied.
 - **Loop slot** (above a `for` / `while` / `do-while`) accepts
   only `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`,
   and `@unroll(N)`. Any other name in the loop slot is a parse

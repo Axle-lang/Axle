@@ -39,16 +39,13 @@
 
 use std::collections::HashMap;
 
-use axle_ast::{Annotation, AnnotationArg, ExpressionKind};
+use axle_ast::{Annotation, AnnotationArg, ExpressionKind, LINK_NAME};
 
 use super::AxlePass;
 use crate::axle_corpus::AxleCorpus;
 use crate::report::{Finding, Report, Rule};
 
 pub struct SingleLibcBinding;
-
-/// The annotation that binds an Axle declaration to a foreign symbol.
-const LINK_NAME: &str = "link_name";
 
 /// The prefixes of the symbols the compiler and its runtime emit. Those are not
 /// foreign, and their single authority is `axle_common::abi` (CONV-005).

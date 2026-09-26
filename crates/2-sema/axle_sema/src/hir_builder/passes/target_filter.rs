@@ -136,9 +136,19 @@ fn retain_selected_methods(
 
 /// The member annotations this pass **acts** on: a method exists or does
 /// not, exactly like a top-level declaration.
-fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
+/// Shared with `passes::annotation_vocab`: where an `@name` may sit is one fact.
+pub(crate) fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
     let methods: &[axle_ast::FunctionDecl] = match &decl.kind {
-        DeclarationKind::Class(c) => return member_method_annotations(&c.members),
+        // A `when` block's methods are members like any other.
+        DeclarationKind::Class(c) => {
+            let mut methods = member_method_annotations(&c.members);
+            methods.extend(
+                c.when_blocks
+                    .iter()
+                    .flat_map(|w| w.methods.iter().map(|f| f.annotations.as_slice())),
+            );
+            return methods;
+        }
         DeclarationKind::Exception(e) => return member_method_annotations(&e.members),
         DeclarationKind::Struct(s) => &s.methods,
         DeclarationKind::Enum(e) => &e.methods,
@@ -156,7 +166,8 @@ fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
 /// The member annotations this pass **refuses**: a class whose shape
 /// varies by target is a bigger question than a declaration that does or
 /// does not exist, and it will be answered on purpose or not at all.
-fn field_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
+/// Shared with `passes::annotation_vocab`, like [`method_annotations`].
+pub(crate) fn field_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
     match &decl.kind {
         DeclarationKind::Class(c) => member_field_annotations(&c.members),
         DeclarationKind::Exception(e) => member_field_annotations(&e.members),

@@ -24,7 +24,10 @@ mod tests;
 
 use std::fmt::{self, Display, Formatter};
 
-pub use annotation::{has_marker, Annotation, AnnotationArg, PACKED};
+pub use annotation::{
+    has_marker, Annotation, AnnotationArg, DECLARATION_ANNOTATIONS, DERIVE, FAST, LINK_NAME,
+    PACKED, STRICT, TARGET, UPSERT,
+};
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};
 pub use exception::ExceptionDecl;

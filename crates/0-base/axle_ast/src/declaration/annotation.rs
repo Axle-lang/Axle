@@ -1,4 +1,6 @@
-//! Annotation declarations and their argument shapes.
+//! Annotation declarations, their argument shapes, and the closed set of names
+//! a declaration may carry — spelled once here, where the parser that reads
+//! `@derive` and the sema passes that read the rest can both reach them.
 
 use axle_diagnostics::Span;
 
@@ -19,6 +21,35 @@ pub struct Annotation {
 /// bytes. Sema rejects it anywhere else rather than accepting a promise
 /// with no audience.
 pub const PACKED: &str = "packed";
+
+/// `@derive(Eq, Ord, …)` — expanded by the parser
+/// (`axle_parser::declarations::derive`) before any later pass sees the declaration.
+pub const DERIVE: &str = "derive";
+
+/// `@link_name("symbol")` — the exact symbol a native declaration binds to, in
+/// place of the standard mangling.
+pub const LINK_NAME: &str = "link_name";
+
+/// `@target(os = …, arch = …)` — the port rule at declaration granularity.
+pub const TARGET: &str = "target";
+
+/// `@fast` — opt the function's floating-point arithmetic into `reassoc` /
+/// `nnan` / …
+pub const FAST: &str = "fast";
+
+/// `@strict` — pin the function to strict IEEE-754, refusing even the default
+/// fma contraction.
+pub const STRICT: &str = "strict";
+
+/// `@upsert("…")` — the part a container method plays in its own
+/// lookup-then-update.
+pub const UPSERT: &str = "upsert";
+
+/// Every `@name` the compiler gives meaning to on a declaration, method or
+/// field. Closed: sema refuses any other with E0011, since the HIR stores no
+/// attribute a misspelling could land in.
+pub const DECLARATION_ANNOTATIONS: &[&str] =
+    &[TARGET, LINK_NAME, FAST, STRICT, UPSERT, PACKED, DERIVE];
 
 /// Whether `annotations` carries the bare marker `name` (`@name`, no
 /// arguments). Arguments are ignored: a marker is present or it is not.

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::{fs, iter};
 
-use axle_ast::{AxleType, ClassMember, DeclarationKind, ExternLink};
+use axle_ast::{AxleType, ClassMember, DeclarationKind, ExternLink, LINK_NAME};
 use axle_common::abi::stdlib_symbol;
 
 use super::{metadata, BuildError};
@@ -265,7 +265,7 @@ struct NativeFnRef {
 /// (libc, libm, …) and do not require a matching Rust `#[axle_native]`
 /// export. The coherence check skips them.
 fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
-    decl.annotations.iter().any(|a| a.name == "link_name")
+    decl.annotations.iter().any(|a| a.name == LINK_NAME)
 }
 
 /// Collect every `extern "C" fn` in an `.axle` file using the real

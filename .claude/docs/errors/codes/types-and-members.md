@@ -15,6 +15,7 @@ Type and shape mismatches, trait conformance, cross-crate visibility, import pat
 | E0008 | `break` outside a loop |
 | E0009 | Missing return value (bare `return;` in a non-void function) |
 | E0010 | Read of a local uninitialised on every path reaching the read (definite assignment) |
+| E0011 | An `@name` on a declaration, a method, or a field is outside the closed vocabulary `hir_builder::annotation` maintains. The hint names the closest recognised name when one is a plausible typo away. |
 | E0013 | `continue` outside a loop |
 | E0014 | Undefined type |
 | E0015 | Method not found on type |
@@ -24,7 +25,7 @@ Type and shape mismatches, trait conformance, cross-crate visibility, import pat
 | E0019 | Division / modulo by a **literal-zero** divisor — integer `0` **and** float `0.0`, both caught at compile time. A float `_ / 0.0` is a compile error, not an IEEE ±Inf/NaN producer: codegen's float-div guard traps a runtime float-zero divisor, so the literal case is rejected for consistency with that trap. A non-literal zero divisor is not analysed statically; it traps at runtime through the same codegen guard (integer and float alike). `division_by_zero` in `error::msg::arith`. |
 | E0021 | Unreachable code after a terminator |
 
-**Retired in this range** : E0007, E0011, E0012 (constructor helpers no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local).
+**Retired in this range** : E0007, E0012 (constructor helpers no pass calls) and E0020 (an unminted gap, kept for symmetry with the E0021 unreachable diagnostic). E0010 is active — the definite-assignment rule (read of a possibly-uninitialised local) — and so is E0011, the closed declaration-annotation vocabulary.
 
 Two more shape gates in this family carry the generic **E0001** code rather than a dedicated slot:
 

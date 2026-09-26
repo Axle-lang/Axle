@@ -220,6 +220,13 @@ pub const ERR_EXPECTED_ARM_ARROW: &str = "expected `=>` before the arm body";
 // === `when` conditional-method block ===
 pub const ERR_EXPECTED_METHOD_IN_WHEN: &str = "expected a method inside a `when` block";
 
+// === Annotation placement ===
+// A constructor, destructor, `when` header or trait member has no annotation
+// list in the AST: an `@name` there is refused rather than silently dropped.
+pub fn annotation_has_no_destination(what: &str) -> String {
+    format!("an annotation here has nowhere to attach: {what} carries no annotation list")
+}
+
 // === Additional pattern and statement messages ===
 pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";
 pub const ERR_EXPECTED_MATCH_ARM_SEPARATOR: &str = "Expected ',' or ';' between match arms";

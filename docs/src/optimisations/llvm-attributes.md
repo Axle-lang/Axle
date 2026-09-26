@@ -131,7 +131,9 @@ IEEE-relaxing fast-math (`nnan`, `ninf`, `reassoc`, reciprocal
 division, …) is a stronger mode that reorders and approximates; it is
 *not* applied by default, because it can change the last bit of a
 result, and a floating-point division is never silently turned into a
-reciprocal multiply.
+reciprocal multiply. `@fast` on a function opts it into the full
+fast-math bundle; `@strict` pins it to bare IEEE-754, refusing even the
+default contraction. See [Annotations reference](../vectorisation/annotations.md).
 
 ## Landed vs planned — honestly
 
@@ -148,9 +150,6 @@ conservative, so you don't count on it:
   compiler does not perform — a field reachable through an aliased
   pointer stays writable — so only the runtime's own always-immutable
   loads (array length, type-id) carry it.
-- **The `@fast` / `@strict` floating-point annotations.** An unknown
-  declaration annotation is carried through without effect, so writing
-  one changes nothing: every function uses the `contract` default.
 - **`noalias` on disjoint-proved borrowed parameters.** Two borrowed
   pointers that don't overlap could in principle be `noalias`, but
   proving it needs a whole-program aliasing analysis that's

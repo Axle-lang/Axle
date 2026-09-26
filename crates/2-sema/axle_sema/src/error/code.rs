@@ -2,13 +2,15 @@
 //!
 //! ## Retired / reserved slots
 //!
-//! - **E0007, E0011, E0012** — retired ; were only produced
+//! - **E0007, E0012** — retired ; were only produced
 //!   by constructor helpers that no pass called. Slots reservable
 //!   for future re-use without re-numbering existing codes.
 //! - **E0010** — reused for the definite-assignment rule: a read of
 //!   a local that is uninitialised on every path reaching it (a
 //!   `let x : T;` declared without an initialiser, never assigned
 //!   before the read). Minted by `flow::definite_assignment`.
+//! - **E0011** — an `@name` outside the closed vocabulary of
+//!   `hir_builder::annotation`. Minted by `passes::annotation_vocab`.
 //! - **E0020** — never minted (gap kept for symmetry with the
 //!   pre-0021 unreachable diagnostic).
 //! - **E0502, E0503, E0507** — reserved for flow-sensitive
@@ -54,6 +56,7 @@ pub enum ErrorCode {
     E0008, // Break outside loop
     E0009, // Missing return value (bare `return;` in a non-void function)
     E0010, // Read of a possibly-uninitialized local (definite-assignment)
+    E0011, // Unknown `@name` annotation on a declaration, method, or field
     E0013, // Continue outside loop
     E0014, // Undefined type
     E0015, // Method not found on type
@@ -580,7 +583,7 @@ macro_rules! error_code_wire {
 }
 
 error_code_wire!(
-    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0013, E0014, E0015, E0016,
+    E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0013, E0014, E0015, E0016,
     E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028, E0029, E0030,
     E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0281, E0282, E0283, E0292, E0293, E0294,
     E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0514, E0517, E0518,

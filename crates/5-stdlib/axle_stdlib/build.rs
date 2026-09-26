@@ -1401,9 +1401,9 @@ fn eval_enum_discriminant(expr: &Expression) -> Option<i128> {
 /// crate-private). Used by the pre-discovery pass so a cross-module
 /// `use` of an `extern "C" fn` resolves to the right FFI symbol.
 fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
-    use axle_ast::{AnnotationArg, ExpressionKind};
+    use axle_ast::{AnnotationArg, ExpressionKind, LINK_NAME};
     for a in annotations {
-        if a.name != "link_name" {
+        if a.name != LINK_NAME {
             continue;
         }
         if let Some(AnnotationArg::Positional(expr)) = a.args.first() {

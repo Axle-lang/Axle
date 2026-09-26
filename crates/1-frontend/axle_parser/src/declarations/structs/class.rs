@@ -119,9 +119,9 @@ impl Parser {
 
     /// Parse exactly one class/exception body item — a `when T: Bound { … }`
     /// conditional-method group, or a member (constructor, destructor,
-    /// method, or field). Leading doc comments are consumed; a method's
-    /// annotations travel onto its [`axle_ast::FunctionDecl`], which is the
-    /// only place a member can carry them.
+    /// method, or field). Leading doc comments are consumed; a method's or a
+    /// field's annotations travel onto its own node, and one before any other
+    /// item is refused rather than silently dropped.
     fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
         let member_annotations = self.parse_annotations()?;
@@ -132,16 +132,19 @@ impl Parser {
         if matches!(self.peek(), Token::Identifier(s) if s == "when")
             && matches!(self.peek_ahead(1), Token::Identifier(_))
         {
+            self.refuse_orphan_annotations(&member_annotations, "a `when` block header")?;
             return Ok(BodyItem::When(self.parse_when_block()?));
         }
 
         if self.check(&Token::Constructor) {
+            self.refuse_orphan_annotations(&member_annotations, "a constructor")?;
             return Ok(BodyItem::Member(ClassMember::Constructor(
                 self.parse_constructor()?,
             )));
         }
 
         if self.check(&Token::Drop) {
+            self.refuse_orphan_annotations(&member_annotations, "a destructor")?;
             return Ok(BodyItem::Member(ClassMember::Destructor(
                 self.parse_destructor()?,
             )));
@@ -310,6 +313,29 @@ mod destructor_tests {
         let tokens = tokenize("fn drop() : i32 { return 0; }").expect("lex");
         let mut parser = Parser::new(tokens);
         assert!(parser.parse_declaration().is_err());
+    }
+
+    #[test]
+    fn test_parse_annotation_before_constructor_is_rejected() {
+        let tokens = tokenize("class C { @fastt constructor() { return; } }").expect("lex");
+        assert!(crate::parse(tokens).is_err());
+    }
+
+    #[test]
+    fn test_parse_annotation_before_destructor_is_rejected() {
+        let tokens =
+            tokenize("class C { constructor() {} @fastt drop() { return; } }").expect("lex");
+        assert!(crate::parse(tokens).is_err());
+    }
+
+    /// Only the methods inside a `when` block carry annotations, not its header.
+    #[test]
+    fn test_parse_annotation_before_when_header_is_rejected() {
+        let tokens = tokenize(
+            "class C<T> { constructor() {} @fastt when T: Ord { fn m() : i32 { return 1; } } }",
+        )
+        .expect("lex");
+        assert!(crate::parse(tokens).is_err());
     }
 
     #[test]

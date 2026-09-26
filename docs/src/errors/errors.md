@@ -84,7 +84,7 @@ The catalogue is organised by concern, not by phase:
 
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
-| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, and literal division by zero (`E0019`) |
+| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, literal division by zero (`E0019`), and an unrecognised declaration annotation (`E0011`) |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is a reserved slot, never emitted.) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …) |
@@ -317,6 +317,28 @@ fn main() : i32 {
 
 **Fix:** box the value behind a heap pointer (or a small class) and
 spawn / await that.
+
+### E0011 — an unrecognised declaration annotation
+
+An `@name` on a function, a class, a method, or a field that is not one of
+the compiler's fixed set of annotations:
+
+```axle
+@fastt
+fn dot(a : f64, b : f64) : f64 {
+    return a * b;
+}
+```
+
+```
+✗ E0011 — `@fastt` is not a recognised annotation
+  Help: did you mean `@fast`? The recognised annotations are @target,
+        @link_name, @fast, @strict, @upsert, @packed, @derive.
+```
+
+**Fix:** spell it as one of the recognised names, or remove it — an
+annotation outside this list is rejected rather than compiled away with
+its intent silently unapplied.
 
 ## When the message isn't enough
 
