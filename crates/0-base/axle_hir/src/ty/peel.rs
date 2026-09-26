@@ -1,6 +1,6 @@
 //! Wrapper-peeling helpers on [`HirType`].
 //!
-//! All four methods preserve the exhaustive-match discipline (no `_`
+//! Every method preserves the exhaustive-match discipline (no `_`
 //! arm) so adding a new `HirType` variant forces a compile-time
 //! decision per peeler.
 
@@ -363,87 +363,6 @@ impl HirType {
             Some(elem)
         } else {
             None
-        }
-    }
-
-    /// Element type of an indexable value: array element, or the
-    /// element type behind a pointer wrapper. `Heap<Array<T>>` and
-    /// `Heap<T>` both peel to `T` — `malloc<T>(count)` produces the
-    /// latter, `T[count]` the former, and indexing wants `T` either
-    /// way. Peels through `Nullable` wrappers.
-    ///
-    /// A typed raw pointer `ptr<T>` peels to `T`, the same projection
-    /// [`HirType::peel_pointer`] performs for `*p`: `p[i]` is that
-    /// deref at a stride, so the two must agree on the pointee or
-    /// sema types one of the forms as `Unit` and the shape reaches a
-    /// backend that cannot emit it. Opaque `ptr` (`Ptr(None)`) stays
-    /// `None` — a flat element GEP has no stride without a pointee.
-    pub fn peel_indexable(&self) -> Option<&HirType> {
-        match self {
-            HirType::Array { elem, .. } => Some(elem),
-            HirType::Ptr(Some(inner)) => Some(inner),
-            HirType::HeapOwned(inner)
-            | HirType::HeapShared(inner)
-            | HirType::HeapWeak(inner)
-            | HirType::Borrow(inner)
-            | HirType::ArenaRef(inner, _) => Some(match inner.as_ref() {
-                HirType::Array { elem, .. } => elem,
-                inner_ty @ (HirType::I8
-                | HirType::I16
-                | HirType::I32
-                | HirType::I64
-                | HirType::U8
-                | HirType::U16
-                | HirType::U32
-                | HirType::U64
-                | HirType::F32
-                | HirType::F64
-                | HirType::Bool
-                | HirType::Char
-                | HirType::Unit
-                | HirType::String
-                | HirType::ArenaRef(..)
-                | HirType::HeapOwned(_)
-                | HirType::HeapShared(_)
-                | HirType::HeapWeak(_)
-                | HirType::Borrow(_)
-                | HirType::Tuple(_)
-                | HirType::Function(_)
-                | HirType::Task(_)
-                | HirType::Future(_)
-                | HirType::Nullable(_)
-                | HirType::Range(_)
-                | HirType::Vec { .. }
-                | HirType::User(_)
-                | HirType::Error
-                | HirType::Ptr(_)
-                | HirType::TypeParam(_)) => inner_ty,
-            }),
-            HirType::Nullable(inner) => inner.peel_indexable(),
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::String
-            | HirType::Tuple(_)
-            | HirType::Function(_)
-            | HirType::Task(_)
-            | HirType::Future(_)
-            | HirType::Range(_)
-            | HirType::Vec { .. }
-            | HirType::User(_)
-            | HirType::Error
-            | HirType::Ptr(None)
-            | HirType::TypeParam(_) => None,
         }
     }
 }

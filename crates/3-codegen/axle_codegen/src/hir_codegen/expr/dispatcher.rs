@@ -175,7 +175,7 @@ fn lower_kind<'ctx, 'hir>(
             m.strategy,
             m.runtime_check,
             m.zero_data,
-            m.supersedes.as_ref().map(|r| &*r.old),
+            m.supersedes.as_deref(),
         ),
 
         HirExprKind::RefcountInc {

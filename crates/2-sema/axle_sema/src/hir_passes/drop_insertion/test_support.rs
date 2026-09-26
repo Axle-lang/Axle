@@ -79,6 +79,7 @@ impl Fixture {
             scopes: Vec::new(),
             next_scope_serial: ScopeSerial(0),
             local_tys: HashMap::new(),
+            local_nullability: HashMap::new(),
             errors: &mut self.errors,
             fn_span: Span::new(0, 1),
             loop_scope_depth: Vec::new(),

@@ -20,7 +20,7 @@ use axle_lexer::tokenize;
 use axle_parser::parse;
 
 use crate::error::SemanticError;
-use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult};
+use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult, Transform};
 
 /// How many statements of the named function's body, at any depth, `counted`
 /// accepts — the observation the release tests make, since a leak and a
@@ -80,6 +80,23 @@ pub(super) fn analyze_code(source: &str) -> SemanticResult<HirProgram> {
     )
 }
 
+/// [`analyze_code`] with the named transforms left out, so the pass under test
+/// sees the fixture as written — more durable than a fixture hand-picked to
+/// slip past a transform whose reach may grow.
+pub(super) fn analyze_code_without_transforms(
+    source: &str,
+    disabled: &[Transform],
+) -> SemanticResult<HirProgram> {
+    let tokens = tokenize(source).map_err(|_| vec![])?;
+    let program = parse(tokens).map_err(|_| vec![])?;
+    analyze_with_opts(
+        &program,
+        AnalyzeOptions::with_stdlib(stdlib_metadata())
+            .with_require_main(false)
+            .with_disabled_transforms(disabled),
+    )
+}
+
 /// [`analyze_code`] with trivial-function inlining off — the LSP's preset.
 ///
 /// A fixture whose call exists only to *have* a parameter loses it otherwise:
@@ -120,6 +137,7 @@ pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> 
 
 mod array_literal_element_width;
 mod async_handle_move;
+mod auto_vectorize_const_global_bound;
 mod core;
 mod enum_payload_coercion;
 mod enumerated_calls;
@@ -128,6 +146,9 @@ mod escape_stamp;
 mod extern_layout;
 mod field_inline;
 mod invariants;
+mod local_nullability;
+mod loop_hoist_displaced;
+mod loop_hoist_purity;
 mod param_alias_release;
 mod pipeline_gating;
 mod relational_class_invariant_stamp;

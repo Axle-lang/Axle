@@ -16,6 +16,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::mem::shared_array;
 use crate::hir_builder::scope::SymbolKind;
 
 pub(crate) fn convert(ctx: &mut LowerCtx, expr: &AstExpression) -> HirLValue {
@@ -131,6 +132,7 @@ fn index_access_lvalue(
     span: Span,
 ) -> HirLValue {
     let receiver = convert_expression(ctx, object);
+    let receiver = shared_array::array_view(ctx, receiver);
     // Indexing through a raw `ptr<T>` is unchecked pointer arithmetic —
     // only legal inside `unsafe` (mirror of `deref_lvalue` and
     // `field_access_lvalue`).

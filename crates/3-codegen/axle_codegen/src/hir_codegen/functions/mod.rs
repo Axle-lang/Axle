@@ -329,6 +329,7 @@ mod tests {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }
     }
 
@@ -460,6 +461,7 @@ mod tests {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

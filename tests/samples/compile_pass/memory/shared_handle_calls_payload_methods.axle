@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 25
+// ALLOC_BALANCED
+// A `Shared<T>` handle is the payload's address, so a method of `T` is called
+// on it directly — `self` and `mut self` borrow the object for the call while
+// the handle keeps it alive. Two owners write through their own handles and
+// the third reads the result: one object, released once.
+class VoxStore {
+    vox : i32[],
+    constructor(n : i32) {
+        self.vox = malloc<i32>(n);
+    }
+
+    pub fn getVox(self, i : i32) : i32 {
+        return self.vox[i];
+    }
+
+    pub fn setVox(mut self, i : i32, v : i32) : void {
+        self.vox[i] = v;
+    }
+}
+
+class Light {
+    store : Shared<VoxStore>,
+    constructor(own s : Shared<VoxStore>) {
+        self.store = s;
+    }
+
+    pub fn brighten(mut self, i : i32) : void {
+        self.store.setVox(i, self.store.getVox(i) + 10);
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<VoxStore> = new shared VoxStore(8);
+    s.setVox(2, 5);
+    let a : Light = new Light(s);
+    let b : Light = new Light(s);
+    a.brighten(2);
+    b.brighten(2);
+    return s.getVox(2);
+}

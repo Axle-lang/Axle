@@ -19,7 +19,7 @@ use axle_hir::{
 };
 use axle_hir_facts::cfg::unwind;
 
-use super::{array_buf_binding, array_concat};
+use super::{array_buf_binding, array_concat, shared_array};
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::bounds::check_index_access;
@@ -429,6 +429,7 @@ pub(crate) fn index_access(
     span: Span,
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
+    let receiver = shared_array::array_view(ctx, receiver);
     // Reading through a raw `ptr<T>` index is unchecked pointer
     // arithmetic — the same operation `index_access_lvalue` gates on
     // the write side, and legal only inside `unsafe`. Both directions

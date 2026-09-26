@@ -4,6 +4,7 @@
 //! instruction to emit — sema already classified the (source,
 //! target) pair.
 
+use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_hir::{CastKind, NarrowingFit, ScalarSignedness};
 
 use axle_codegen_kernel::calls::CallArgs;
@@ -83,7 +84,24 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             Some(_) => nullable::extract_value(cg, v),
             None => Ok(v),
         },
+        CastKind::SharedArrayPayload => shared_array_payload(cg, v),
+        CastKind::SharedPayload => Ok(v),
     }
+}
+
+/// The elements of a `Shared<T[]>`: its handle addresses the array's
+/// `[capacity | length]` header, so the array's own pointer is the handle
+/// advanced past it — the pointer every array reader expects, the length one
+/// word before it.
+fn shared_array_payload<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    handle: Value<'ctx>,
+) -> Result<Value<'ctx>, CodegenError> {
+    let handle = downcast::expect_ptr(handle, "a `Shared<T[]>` handle is a pointer")?;
+    let payload =
+        cg.ir()
+            .payload_past_header(handle, ARRAY_HEADER_SIZE, labels::LL_SHARED_ARRAY_PAYLOAD)?;
+    Ok(payload.into())
 }
 
 /// Widen an integer whose source signedness is the sema stamp — a thin

@@ -132,6 +132,10 @@ pub enum Reason {
     /// what makes the load worth anticipating; the second is what makes
     /// anticipating it possible.
     ScatteredReadWithAffineIndex,
+
+    /// The allocation is typed as the `Shared<T[]>` handle that holds it, so its
+    /// block comes from the shared tier, whose count releases it.
+    SharedHandleHoldsTheArray,
 }
 
 impl Reason {
@@ -185,7 +189,8 @@ impl Reason {
             | Reason::DeclaringInitConstCount
             | Reason::ReboundBufferHeader
             | Reason::HeaderedBuffer
-            | Reason::HugeTierExactSize => Invalidates::BindingIdentity,
+            | Reason::HugeTierExactSize
+            | Reason::SharedHandleHoldsTheArray => Invalidates::BindingIdentity,
 
             // Rest on the set of call sites reaching a function, which cloning,
             // splicing and monomorphisation all change.

@@ -17,6 +17,7 @@ use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
+use crate::verdict::PointerNullability;
 use crate::verdict::SelfAbiKind;
 
 /// Floating-point precision contract for a [`HirFunction`].

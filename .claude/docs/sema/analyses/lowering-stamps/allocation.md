@@ -45,7 +45,7 @@ prefix across, release the old one — into a single stamped allocation, and
 
 | Stamps onto | Field | Meaning |
 |---|---|---|
-| `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`) + the element count the deleted copy preserved (`preserved`, the soundness witness) |
+| `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`), the element count the deleted copy preserved (`preserved`), and whether that copy was proven in bounds or guarded (`copy_bounds: CopyBounds`) |
 | `HirProgram` | `has_buffer_realloc: bool` | this program holds at least one of those stamps |
 
 The program-level flag is the withdrawal half. A stamped allocation grows the
@@ -88,6 +88,17 @@ each spelling brings its own proof:
 | Old block's only name after the allocation | the local `old` | `self.data` itself, until the store |
 | Proof required | scan the block for every other mention of that local (a local is unreachable from a callee) | the allocation → copy → free → store span is straight-line and inert: no call, no other mention of the old buffer, between the allocation and the copy |
 | Why the name-based proof fails here | — | a place hanging off `self` is reachable from any callee, so absence-of-mention on the local alone proves nothing |
+
+**A guarded copy keeps its guard.** A copy loop whose accesses are `Checked`
+aborts at the first index past either buffer, and `realloc` aborts on nothing,
+so such a copy is stamped `CopyBounds::Checked` and codegen
+(`mem::realloc_guard`) compares the count, before the `realloc`, to the old
+length (0 for a null buffer) and the new count — aborting at
+`min(old, new)` as the loop did. The count is evaluated at the allocation, so
+the fold requires it to read there what it reads at the copy: a literal, or a
+pure read of a place that no statement between the allocation and the copy can
+write (a binding, or a call-free store into another place). A bulk
+`ArrayCopy` is folded only when `BulkBounds::Proven`.
 
 The remaining gates are shared and each defaults to leaving the statements
 alone: the copy runs source-to-destination at the same offsets, the free

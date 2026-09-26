@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 15
+// ALLOC_BALANCED
+// A struct method takes `self` by address, and a `Shared<Rect>` handle
+// already is the struct's address: the call goes through the handle, and a
+// `mut self` write lands in the one shared struct every handle reads.
+struct Rect {
+    w : i32;
+    h : i32;
+
+    pub fn area(self) : i32 {
+        return self.w * self.h;
+    }
+
+    pub fn grow(mut self, by : i32) : void {
+        self.w = self.w + by;
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<Rect> = new shared Rect();
+    s.w = 2;
+    s.h = 3;
+    let t : Shared<Rect> = s;
+    t.grow(3);
+    return s.area();
+}

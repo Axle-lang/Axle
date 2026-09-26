@@ -40,7 +40,8 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind, HirType, TypeId,
+    visitor, HirExpr, HirExprKind, HirFieldExpr, HirProgram, HirStmtKind, HirType,
+    PointerNullability, TypeId,
 };
 
 /// The pointee class id when `ty` is an `own` / `shared` / `borrow` /
@@ -63,7 +64,9 @@ fn deref_class(ty: &HirType) -> Option<TypeId> {
 /// bindings. Field accesses carry an access-node payload
 /// (`HirFieldExpr.load_attrs`); a bare `Local(id)` read does not, so its
 /// load-nonnull fact lives on the binding (`HirLocal.load_nonnull`),
-/// computed from the local's own type.
+/// computed from the local's type and `HirLocal::nullability`: `!nonnull` on
+/// an unproven binding that holds a zeroed slot's null is UB that lets the
+/// optimiser delete the refcount null guards.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut p = LoadAbiAttrsPass {
         nullable_fields: nullable_fields(program),
@@ -72,7 +75,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     p.visit_program(program);
     for f in program.functions.iter_mut() {
         for local in f.locals.iter_mut() {
-            local.load_nonnull = local.ty.is_nonnull_pointer();
+            local.load_nonnull =
+                local.ty.is_nonnull_pointer() && local.nullability == PointerNullability::NonNull;
         }
     }
 }
@@ -430,6 +434,7 @@ mod tests {
         f.locals.push(HirLocal {
             id: LocalId::new(0),
             ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            nullability: PointerNullability::NonNull,
             ..Default::default()
         });
         f.locals.push(HirLocal {
@@ -447,5 +452,21 @@ mod tests {
             !p.functions[0].locals[1].load_nonnull,
             "i32 local load is not a pointer"
         );
+    }
+
+    #[test]
+    fn test_local_load_nonnull_unproven_pointer_local_is_not_stamped() {
+        use axle_hir::{HirLocal, LocalId};
+        let mut p = HirProgram::new();
+        let mut f = HirFunction::default();
+        f.locals.push(HirLocal {
+            id: LocalId::new(0),
+            ty: HirType::HeapShared(Box::new(HirType::I32)),
+            nullability: PointerNullability::MaybeNull,
+            ..Default::default()
+        });
+        p.push_function(f);
+        run(&mut p);
+        assert!(!p.functions[0].locals[0].load_nonnull);
     }
 }

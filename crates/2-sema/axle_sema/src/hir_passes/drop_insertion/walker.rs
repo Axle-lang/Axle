@@ -25,7 +25,7 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite};
 use axle_hir::{
     FunctionId, HirBlock, HirNodeId, HirStmt, HirType, HirTypeDef, LocalId, NodeBuilder,
-    NodeIdAllocator, ParamId, TypeId,
+    NodeIdAllocator, ParamId, PointerNullability, TypeId,
 };
 use axle_hir_facts::ownership::retention::OwnershipFacts;
 use axle_hir_facts::ownership::strings::OwnedStringProducers;
@@ -72,6 +72,9 @@ pub(super) struct Walker<'a> {
     /// cleanup shape. A map (not a `Vec`) so the emit-time lookup is O(1)
     /// rather than a linear scan per dec (O(n²) over a function's decs).
     pub(super) local_tys: HashMap<LocalId, HirType>,
+    /// `LocalId → nullability` stamped by `local_nullability`, so a scope-exit
+    /// dec keeps the null guard its co-owning inc kept.
+    pub(super) local_nullability: HashMap<LocalId, PointerNullability>,
     pub(super) errors: &'a mut Vec<SemanticError>,
     /// Span anchoring `cleanup_local_type_missing` diagnostics when
     /// the per-function local-type table loses a binding registered

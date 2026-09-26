@@ -102,6 +102,7 @@ impl HirVisitMut for AllocRouter {
         // the canonical exhaustive walk so every nested allocation is
         // reached — including those in lvalue targets and deep
         // expression positions a hand-rolled walk could miss.
+        let holder = strategy::ArrayHolder::of(&expr.ty);
         match &mut expr.kind {
             // A prefetch reads no value, writes nothing, allocates nothing and
             // runs no user code: there is nothing here to note. Its address
@@ -121,7 +122,7 @@ impl HirVisitMut for AllocRouter {
                 a.strategy = HirAllocStrategy::ArenaBump;
             }
             HirExprKind::MallocArray(m) => {
-                let (strat, check) = strategy::decide_malloc_array(m);
+                let (strat, check) = strategy::decide_malloc_array(m, holder);
                 m.strategy = strat;
                 m.runtime_check = check;
                 m.zero_data = self.zero_data_for(&m.elem);

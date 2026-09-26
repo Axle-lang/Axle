@@ -9,7 +9,9 @@ use axle_hir::{
     MallocRuntimeCheck,
 };
 
-use super::strategy::{array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array};
+use super::strategy::{
+    array_repeat_freed_when_uninit, decide_array_repeat, decide_malloc_array, ArrayHolder,
+};
 
 fn lit_int(v: i128, ty: HirType) -> HirExpr {
     HirExpr::new(
@@ -180,7 +182,7 @@ fn malloc_array_positive_literal_skips_runtime_check() {
         zero_data: false,
         supersedes: None,
     };
-    let (_, check) = decide_malloc_array(&m);
+    let (_, check) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(check, MallocRuntimeCheck::None);
 }
 
@@ -199,7 +201,7 @@ fn malloc_array_dynamic_count_keeps_runtime_check() {
         zero_data: false,
         supersedes: None,
     };
-    let (_, check) = decide_malloc_array(&m);
+    let (_, check) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
 }
 
@@ -214,7 +216,7 @@ fn malloc_array_huge_total_routes_huge_alloc() {
         zero_data: false,
         supersedes: None,
     };
-    let (strat, _) = decide_malloc_array(&m);
+    let (strat, _) = decide_malloc_array(&m, ArrayHolder::Owned);
     assert_eq!(strat, HirAllocStrategy::HugeAlloc);
 }
 

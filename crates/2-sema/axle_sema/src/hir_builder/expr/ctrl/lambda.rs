@@ -30,7 +30,6 @@ use std::collections::HashMap;
 use std::mem;
 
 use axle_ast::expression::{LambdaBody, LambdaParam};
-use axle_ast::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
     naming, Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, FnAbi, FunctionId,
@@ -42,7 +41,7 @@ use super::lambda_capture::{reject_capture, rewrite_body_captures, scan_captures
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
-use crate::hir_builder::scope::{Symbol, SymbolKind};
+use crate::hir_builder::function::lower_param::bind_param;
 use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
 
@@ -175,6 +174,8 @@ pub(crate) fn check(
             ty: c.ty.clone(),
             mode: CaptureMode::ByValueCopy,
             refcount_on_capture: false,
+            // Stamped later by `hir_passes::local_nullability`.
+            nullability: Default::default(),
         })
         .collect();
     let layout = ClosureEnvLayout {
@@ -284,13 +285,8 @@ fn hoist_to_function(
     ctx.program.push_function(hf)
 }
 
-/// Scan a lambda body for the enclosing bindings it touches: the ordered,
-/// de-duplicated set of captured reads (first-seen order = environment
-/// field order), whether it reads `self`, and whether it writes any
-/// captured binding. A `Local` / `Param` whose id is below the pre-lambda
-/// high-water mark belongs to an enclosing scope. A nested lambda is a leaf
-/// (`FnValue` / `Closure` / `Lambda`), so this scan never descends into
-/// another lambda's body.
+/// Lower a lambda's parameter list and bind each name through the same
+/// [`bind_param`] a function signature uses; only the typing differs.
 fn lower_params(
     ctx: &mut LowerCtx,
     params: &[LambdaParam],
@@ -316,14 +312,7 @@ fn lower_params(
                     .unwrap_or(HirType::Error),
             };
             let id = ctx.alloc_param_id();
-            ctx.fn_ctx.scope.declare(
-                p.name.clone(),
-                Symbol {
-                    kind: SymbolKind::Param(id),
-                    ty: ty.clone(),
-                    mutability: Mutability::Mutable,
-                },
-            );
+            bind_param(ctx, &p.name, id, &ty, span);
             HirParameter::new(id, p.name.clone(), ty, Default::default(), span)
         })
         .collect()
@@ -358,9 +347,12 @@ mod tests {
     use axle_ast::expression::{Expression, ExpressionKind};
     use axle_ast::statement::Block as AstBlock;
     use axle_ast::types::AxleType;
+    use axle_ast::Mutability;
     use axle_common::NodeId;
 
     use super::*;
+    use crate::error::ErrorCode;
+    use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -529,5 +521,56 @@ mod tests {
         }];
         let _ = check(&mut ctx, &params, &body, false, sp());
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
+    }
+
+    #[test]
+    fn test_lambda_duplicate_param_name_reports_e0003() {
+        let mut ctx = LowerCtx::new();
+        let body = LambdaBody::Expression(Box::new(Expression::new(
+            ExpressionKind::IntLiteral(0),
+            sp(),
+            NodeId::new(0),
+        )));
+        let params = vec![
+            LambdaParam {
+                name: "x".into(),
+                param_type: Some(AxleType::I32),
+            },
+            LambdaParam {
+                name: "x".into(),
+                param_type: Some(AxleType::I32),
+            },
+        ];
+        let _ = check(&mut ctx, &params, &body, false, sp());
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter().any(|e| e.code == ErrorCode::E0003),
+            "expected E0003 for a real duplicate lambda parameter name, got {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_lambda_repeated_discard_param_is_not_a_duplicate() {
+        let mut ctx = LowerCtx::new();
+        let body = LambdaBody::Expression(Box::new(Expression::new(
+            ExpressionKind::IntLiteral(0),
+            sp(),
+            NodeId::new(0),
+        )));
+        let params = vec![
+            LambdaParam {
+                name: "_".into(),
+                param_type: Some(AxleType::I32),
+            },
+            LambdaParam {
+                name: "_".into(),
+                param_type: Some(AxleType::I32),
+            },
+        ];
+        let _ = check(&mut ctx, &params, &body, false, sp());
+        assert!(
+            ctx.take_errors().is_empty(),
+            "two `_` lambda parameters are not a name collision"
+        );
     }
 }

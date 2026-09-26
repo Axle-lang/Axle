@@ -10,6 +10,7 @@ use axle_diagnostics::Span;
 
 use crate::ids::{LocalId, MethodId, ParamId};
 use crate::ty::HirType;
+use crate::verdict::PointerNullability;
 
 /// Storage class for a parameter — picked by sema's
 /// `slot_class_annotate` pass and consumed by codegen's
@@ -121,6 +122,13 @@ pub struct HirParameter {
     /// [`ParamRcConvention`].
     #[serde(default)]
     pub rc_convention: ParamRcConvention,
+    /// Whether the argument can be null its type denies: `NonNull` when every
+    /// call site hands a value its frame proves, stamped by
+    /// `hir_passes::local_nullability` and read wherever a local's stamp is.
+    /// Not persisted — it is a proof over one program's call sites, and the
+    /// `MaybeNull` default withholds it until a compilation makes it.
+    #[serde(skip)]
+    pub nullability: PointerNullability,
     /// Storage class decided by sema's `slot_class_annotate` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
@@ -259,6 +267,14 @@ pub struct HirLocal {
     /// `analysis::load_abi_attrs` (mirror of the field-load
     /// `HirFieldExpr.load_attrs.nonnull`).
     pub load_nonnull: bool,
+    /// Whether the binding can hold a null its type denies: a `Shared<T>` local
+    /// bound from an unwritten `malloc<Shared<T>>(n)` slot needs the refcount
+    /// null guard and must not load with `!nonnull`. Stamped by
+    /// `hir_passes::local_nullability`, read through
+    /// [`PointerNullability::of_operand_with`]; the `MaybeNull` default costs a
+    /// guard where a wrong `NonNull` would cost a fault.
+    #[serde(default)]
+    pub nullability: PointerNullability,
 }
 
 impl Default for HirLocal {
@@ -273,6 +289,7 @@ impl Default for HirLocal {
             frame_reclaims_owned_graph: false,
             static_buf_count: None,
             load_nonnull: false,
+            nullability: PointerNullability::default(),
         }
     }
 }

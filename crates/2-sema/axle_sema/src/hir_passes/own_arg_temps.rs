@@ -54,7 +54,7 @@ use std::mem;
 use axle_common::lang::Mutability;
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_hir::{
-    ArraySize, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
+    ArraySize, CastKind, HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType,
     HirVariableDecl, NodeIdAllocator,
 };
 
@@ -205,18 +205,27 @@ fn needs_a_name(arg: &HirExpr) -> bool {
     owned && !is_already_named(arg)
 }
 
-/// Whether the expression is a place the program already has a name for.
+/// Whether the expression is a place the program already has a name for — or
+/// a view of one: a `Shared<T>` handle seen as its payload is the handle's
+/// object lent for one call, whose count the handle keeps; naming the view
+/// would give that object a second owner.
 fn is_already_named(e: &HirExpr) -> bool {
-    matches!(
-        e.kind,
-        HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::Global(_)
-    )
+    match &e.kind {
+        HirExprKind::Cast(c) => matches!(
+            c.kind,
+            CastKind::SharedPayload | CastKind::SharedArrayPayload
+        ),
+        kind => matches!(
+            kind,
+            HirExprKind::Local(_)
+                | HirExprKind::Param(_)
+                | HirExprKind::SelfExpr
+                | HirExprKind::Field(_)
+                | HirExprKind::SafeField(_)
+                | HirExprKind::Index(_)
+                | HirExprKind::Global(_)
+        ),
+    }
 }
 
 #[cfg(test)]

@@ -94,6 +94,18 @@ impl PointerNullability {
         matches!(self, PointerNullability::MaybeNull)
     }
 
+    /// Whether a value of type `ty`, proven `self`, may be declared `nonnull`
+    /// across a function boundary — a parameter or a return.
+    ///
+    /// A pointer type is non-null by construction except `Shared<T>`, which a
+    /// zeroed `malloc<Shared<T>>(n)` slot hands out as a null: that one needs
+    /// the proof. A wrong `nonnull` lets LLVM fold the refcount null guards the
+    /// value's own operations keep, so the default runs towards withholding it.
+    pub fn admits_nonnull_attr(self, ty: &crate::HirType) -> bool {
+        ty.is_nonnull_pointer()
+            && (self == PointerNullability::NonNull || !ty.is_strong_refcounted())
+    }
+
     /// The verdict for a pointer whose provenance the caller already knows to be
     /// direct — a value it holds, not one it reads out of a container. Only the
     /// type's own nullability is left to ask.
@@ -131,6 +143,111 @@ impl PointerNullability {
             PointerNullability::MaybeNull
         } else {
             Self::of_direct_type(&operand.ty)
+        }
+    }
+
+    /// [`Self::of_operand`], but a local answers with its own
+    /// [`crate::HirLocal::nullability`] (via `local`), since a local bound from
+    /// a zeroed slot holds a null its type denies. `Cast` is peeled first, or an
+    /// upcast would be proven non-null from the cast's type alone. An unknown
+    /// local and a bare `Param` (its argument may be such a slot read) answer
+    /// `MaybeNull`: a guard too many, never a fault.
+    pub fn of_operand_with(
+        operand: &crate::HirExpr,
+        local: impl Fn(crate::LocalId) -> Option<Self>,
+    ) -> Self {
+        Self::of_binding_operand(operand, local, |_| None)
+    }
+
+    /// [`Self::of_operand_with`], where a parameter also answers with its own
+    /// [`crate::HirParameter::nullability`] (via `param`) — `NonNull` when every
+    /// call site proved its argument.
+    pub fn of_binding_operand(
+        operand: &crate::HirExpr,
+        local: impl Fn(crate::LocalId) -> Option<Self>,
+        param: impl Fn(crate::ParamId) -> Option<Self>,
+    ) -> Self {
+        let mut peeled = operand;
+        while let crate::HirExprKind::Cast(c) = &peeled.kind {
+            peeled = &*c.expr;
+        }
+        match &peeled.kind {
+            crate::HirExprKind::Local(id) => match local(*id) {
+                Some(PointerNullability::NonNull) => Self::of_direct_type(&operand.ty),
+                Some(PointerNullability::MaybeNull) | None => PointerNullability::MaybeNull,
+            },
+            crate::HirExprKind::Param(id) => match param(*id) {
+                Some(PointerNullability::NonNull) => Self::of_direct_type(&operand.ty),
+                Some(PointerNullability::MaybeNull) | None => PointerNullability::MaybeNull,
+            },
+            crate::HirExprKind::IntLiteral(_)
+            | crate::HirExprKind::FloatLiteral(_)
+            | crate::HirExprKind::BoolLiteral(_)
+            | crate::HirExprKind::CharLiteral(_)
+            | crate::HirExprKind::StringLiteral(_)
+            | crate::HirExprKind::NullLiteral
+            | crate::HirExprKind::Global(_)
+            | crate::HirExprKind::Field(_)
+            | crate::HirExprKind::SafeField(_)
+            | crate::HirExprKind::Index(_)
+            | crate::HirExprKind::ArrayLen(_)
+            | crate::HirExprKind::ScopedPath { .. }
+            | crate::HirExprKind::EnumCtor { .. }
+            | crate::HirExprKind::SelfExpr
+            | crate::HirExprKind::ArithBinary(_)
+            | crate::HirExprKind::CmpBinary(_)
+            | crate::HirExprKind::LogicBinary(_)
+            | crate::HirExprKind::BitBinary(_)
+            | crate::HirExprKind::RangeBinary(_)
+            | crate::HirExprKind::StringConcat { .. }
+            | crate::HirExprKind::Unary(_)
+            | crate::HirExprKind::Call(_)
+            | crate::HirExprKind::StackAlloc(_)
+            | crate::HirExprKind::ArenaAlloc(_)
+            | crate::HirExprKind::HeapAlloc(_)
+            | crate::HirExprKind::SharedAlloc(_)
+            | crate::HirExprKind::MallocArray(_)
+            | crate::HirExprKind::StructInit(_)
+            | crate::HirExprKind::ArrayInit(_)
+            | crate::HirExprKind::HeapArrayInit { .. }
+            | crate::HirExprKind::ArrayRepeat { .. }
+            | crate::HirExprKind::ArrayConcat { .. }
+            | crate::HirExprKind::TupleInit(_)
+            | crate::HirExprKind::TupleAccess { .. }
+            | crate::HirExprKind::Block(_)
+            | crate::HirExprKind::Ternary(_)
+            | crate::HirExprKind::Match(_)
+            | crate::HirExprKind::MatchType(_)
+            | crate::HirExprKind::NullCoalesce(_)
+            | crate::HirExprKind::Assign(_)
+            | crate::HirExprKind::Compound(_)
+            | crate::HirExprKind::IncDec(_)
+            | crate::HirExprKind::Deref(_)
+            | crate::HirExprKind::AddrOf(_)
+            | crate::HirExprKind::RefcountInc { .. }
+            | crate::HirExprKind::RefcountDec { .. }
+            | crate::HirExprKind::ShareOwned(_)
+            | crate::HirExprKind::TryUnwrapShared(_)
+            | crate::HirExprKind::Downgrade(_)
+            | crate::HirExprKind::UpgradeWeak(_)
+            | crate::HirExprKind::WeakDec(_)
+            | crate::HirExprKind::LayoutQuery(_)
+            | crate::HirExprKind::Cast(_)
+            | crate::HirExprKind::TypeCheck(_)
+            | crate::HirExprKind::Spawn(_)
+            | crate::HirExprKind::AsyncBlock(_)
+            | crate::HirExprKind::Await(_)
+            | crate::HirExprKind::TaskIsAlive(_)
+            | crate::HirExprKind::FutureIsDone(_)
+            | crate::HirExprKind::AwaitTimeout(_)
+            | crate::HirExprKind::CoroCreate(_)
+            | crate::HirExprKind::JoinCreate(_)
+            | crate::HirExprKind::Lambda(_)
+            | crate::HirExprKind::FnValue(_)
+            | crate::HirExprKind::Closure(_)
+            | crate::HirExprKind::EnvCapture(_)
+            | crate::HirExprKind::Prefetch(_)
+            | crate::HirExprKind::Error => Self::of_operand(operand),
         }
     }
 }
@@ -255,6 +372,61 @@ mod tests {
         assert_eq!(n, PointerNullability::MaybeNull);
         assert!(n.emits_null_guard());
         assert!(!PointerNullability::NonNull.emits_null_guard());
+    }
+
+    #[test]
+    fn test_pointer_nullability_of_operand_with_reads_the_local_stamp() {
+        let shared = crate::HirType::HeapShared(Box::new(crate::HirType::I32));
+        let local = crate::HirExpr::new(
+            crate::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            shared,
+            crate::HirExprKind::Local(crate::LocalId::new(3)),
+        );
+        let proven = |_| Some(PointerNullability::NonNull);
+        let unproven = |_| Some(PointerNullability::MaybeNull);
+        assert_eq!(
+            PointerNullability::of_operand_with(&local, proven),
+            PointerNullability::NonNull
+        );
+        assert_eq!(
+            PointerNullability::of_operand_with(&local, unproven),
+            PointerNullability::MaybeNull
+        );
+        assert_eq!(
+            PointerNullability::of_operand_with(&local, |_| None),
+            PointerNullability::MaybeNull
+        );
+    }
+
+    /// Without the peel, `p as Shared<Base>` answers from the cast's
+    /// non-nullable type and drops the guard `p` needs.
+    #[test]
+    fn test_pointer_nullability_of_operand_with_peels_cast_to_read_the_local_stamp() {
+        let base =
+            crate::HirType::HeapShared(Box::new(crate::HirType::User(crate::TypeId::new(1))));
+        let p = crate::HirExpr::new(
+            crate::HirNodeId::new(0),
+            axle_diagnostics::Span::dummy(),
+            base.clone(),
+            crate::HirExprKind::Local(crate::LocalId::new(3)),
+        );
+        let cast = crate::HirExpr::new(
+            crate::HirNodeId::new(1),
+            axle_diagnostics::Span::dummy(),
+            base.clone(),
+            crate::HirExprKind::Cast(crate::HirCastExpr {
+                expr: Box::new(p),
+                to: base,
+                kind: crate::CastKind::Upcast,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        );
+        assert_eq!(
+            PointerNullability::of_operand_with(&cast, |_| Some(PointerNullability::MaybeNull)),
+            PointerNullability::MaybeNull
+        );
     }
 
     #[test]

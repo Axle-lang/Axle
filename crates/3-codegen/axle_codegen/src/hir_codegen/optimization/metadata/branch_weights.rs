@@ -288,6 +288,7 @@ mod tests {
                     abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
+                    nullability: Default::default(),
                 },
                 HirParameter {
                     id: ParamId::new(1),
@@ -299,6 +300,7 @@ mod tests {
                     abi_attrs: ParamAbiAttrs::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
+                    nullability: Default::default(),
                 },
             ],
             return_type: HirType::String,

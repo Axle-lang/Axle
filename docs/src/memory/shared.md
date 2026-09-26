@@ -157,49 +157,66 @@ must write the annotation when:
 
 ---
 
-## Using a `Shared<T>`: fields, not methods
+## Using a `Shared<T>`: fields and methods
 
-A `Shared<T>` is a distinct type from a plain `T` — a refcounted handle
-in front of the payload, not the payload itself — and there is **no
-automatic unwrap** from the handle to the underlying object. Two rules
-follow from that, and they shape how you write shared code:
+A `Shared<T>` is a refcounted handle in front of the payload, and the handle
+*is* the payload's address — the count sits just before the object. So the
+object is used through the handle exactly as it is used directly:
 
-- **Read and write the payload's fields directly on the handle** —
-  `cache.hits` and `cache.hits = 1` both work, exactly as on a plain
-  object.
-- **Reach behaviour through free functions typed `Shared<T>`**, not
-  through the class's own instance methods.
+- **its fields** read and write on the handle — `cache.hits`, `cache.hits = 1`;
+- **its methods** are called on the handle — `cache.record()`. A `self` or
+  `mut self` method borrows the object for the call while the handle keeps it
+  alive.
 
 ```axle
 class Cache {
-    pub hits : i32,
+    hits : i32,
     constructor() { self.hits = 0; }
-}
 
-// operate on a Shared<Cache> through a free function that takes it
-fn record_hit(c : Shared<Cache>) : void {
-    c.hits = c.hits + 1;          // field access on the handle — fine from
-                                  // a single thread; see the warning below
-                                  // if `c` is shared across `spawn`
+    pub fn record(mut self) : void { self.hits = self.hits + 1; }
+    pub fn count(self) : i32 { return self.hits; }
 }
 
 fn main() : i32 {
     let c = new shared Cache();
-    record_hit(c);
-    return c.hits - 1;            // reads the field back → 0
+    c.record();                   // a `mut self` method, through the handle
+    return c.count() - 1;         // → 0
 }
 ```
 
-**Current limitation.** An instance method declared on the class
-(`fn get(self) …`, `fn bump(mut self) …`) cannot be called on a
-`Shared<T>` receiver: the method's `self` is typed as the plain object, and
-the handle does not coerce to it (**E0001**, an argument-type mismatch on
-the receiver). A `Shared<T>` also does not pass where a plain `T` parameter
-is expected. Until handle-to-object coercion lands, model behaviour on a
-shared value as free functions that take the `Shared<T>` and touch its
-fields — the form the [thread example below](#passing-sharedt-across-threads)
-uses. Instance methods remain fully available on the stack / arena / heap
-tiers, where the receiver *is* the object.
+The one method a handle cannot call is an `own self` one: it would take the
+object away from every other handle still holding it (**E0504**). Declare it
+`self` or `mut self`, or call it on an owned object.
+
+A mutation through a handle is an ordinary memory access — see the warning in
+[Passing `Shared<T>` across threads](#passing-sharedt-across-threads) before
+two threads write through handles to one object.
+
+## Sharing an array
+
+An array is shared by allocating it in the shared tier:
+
+```axle
+let s : Shared<i32[]> = Shared::wrap(malloc<i32>(4096));
+s[0] = 7;                       // read and write through the handle
+let n : i64 = s.length;
+```
+
+`s[i]`, `s[i] = v` and `s.length` work on the handle exactly as on the array,
+and the handle is passed, stored and released like any other `Shared<T>`: the
+last owner frees the buffer. Two rules follow from the buffer being shared
+from its allocation on (**E0766** otherwise):
+
+- **the allocation is written inside the call** — `Shared::wrap(malloc<T>(n))`,
+  not `Shared::wrap(a)` for an array allocated earlier, which belongs to a tier
+  with its own release;
+- **the elements own nothing** — numbers, `bool`, `char`, or a struct of those.
+  The last owner frees the buffer and nothing inside it; to share strings or
+  objects, share a class holding the array. Nor may they hold a SIMD vector
+  wider than 16 bytes: the elements sit at a 16-byte alignment.
+
+A shared array is not an array: pass `s` where a `T[]` is expected and it is a
+type error. Index it, or read its length, through the handle.
 
 ## Storing `Shared<T>` in fields
 
@@ -234,11 +251,14 @@ fn main() : i32 {
 }
 ```
 
-A field store takes ownership of one reference, so the parameter
-feeding the field is declared `own` — a default (borrowed)
-parameter may not be stored into a field (E0513). Each `Service`
-holds its own refcount on the cache; destroying a `Service`
-releases its reference, and the last drop frees the `Cache`.
+A field store takes one reference, so the parameter feeding the field is
+declared `own` — a default (borrowed) parameter may not be stored into a
+field (E0513). `own` on a `Shared<T>` hands the callee **one more
+reference**, not the object: the caller's handle stays live, which is why `c`
+is handed to both services above. The same holds for a `Shared<T>` field of
+`self` handed on (`new Service(self.cache)`). Each `Service` holds its own
+count on the cache; destroying a `Service` releases its reference, and the
+last drop frees the `Cache`.
 
 ---
 
@@ -295,8 +315,6 @@ class Cache {
 
 // Read-only sharing: every participant only reads `cache.hits`, so no
 // synchronization is needed beyond the atomic refcount.
-// (A Shared<T> is operated on through free functions typed `Shared<T>`
-// — see the limitation note below — not through instance methods.)
 fn lookup(cache : Shared<Cache>, key : i32) : i32 {
     return cache.hits + key;
 }

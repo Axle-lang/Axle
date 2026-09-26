@@ -18,7 +18,7 @@
 
 use crate::ids::{FunctionId, LocalId, ParamId, TypeId};
 use crate::ty::HirType;
-use crate::verdict::AllocEscape;
+use crate::verdict::{AllocEscape, PointerNullability};
 
 /// The field types of a closure's captured environment, in capture
 /// order. Empty for a non-capturing function value (the env pointer is
@@ -94,6 +94,13 @@ pub struct Capture {
     /// environment, which merely *borrows* the source binding's reference.
     /// Stamped by escape analysis once the environment tier is known.
     pub refcount_on_capture: bool,
+    /// Whether the captured value can be null despite its `HeapShared` type (its
+    /// source bound from an unwritten `malloc<Shared<T>>(n)` slot), so the
+    /// capture-time increment and the env teardown's decrement share one guard.
+    /// Copied from [`crate::HirLocal::nullability`] by `hir_passes::local_nullability`
+    /// for a [`CaptureSource::Local`]; a [`CaptureSource::Param`] keeps `MaybeNull`.
+    #[serde(default)]
+    pub nullability: PointerNullability,
 }
 
 /// A co-owned `Shared<T>` field of a closure environment that the env
@@ -108,6 +115,10 @@ pub struct OwnedEnvField {
     /// The `Shared<T>` payload class carrying a destructor, if any —
     /// invoked on the last-strong drop before `axle_shared_free`.
     pub class_id: Option<TypeId>,
+    /// [`Capture::nullability`] of the source capture, read by the env
+    /// teardown's `RefcountDec` for its null guard.
+    #[serde(default)]
+    pub nullability: PointerNullability,
 }
 
 /// A capturing lambda value: the hoisted code (`fid`), its ordered

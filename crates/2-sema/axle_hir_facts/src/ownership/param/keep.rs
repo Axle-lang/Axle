@@ -38,7 +38,9 @@
 //! the value alive, which is the answer the boolean owed, while `Sole` would
 //! reject a program on a claim nothing supports.
 
-use axle_hir::{HirProgram, HirType, TypeId};
+use axle_common::OwnershipKind;
+use axle_hir::builtins::builtin_retains_arg;
+use axle_hir::{BuiltinId, HirParameter, HirProgram, HirType, TypeId};
 
 /// The type-definition questions [`Keep::of_stored_type`] cannot answer from
 /// the `HirType` alone.
@@ -93,10 +95,10 @@ pub enum Keep {
 }
 
 impl Keep {
-    /// The rung of a callee that declares only whether it keeps the argument —
-    /// a builtin's table row: it never takes sole possession.
-    pub fn retained_if(keeps: bool) -> Keep {
-        if keeps {
+    /// The rung of a builtin, read off its table row: a row declares only
+    /// whether the builtin keeps an argument, and none takes sole possession.
+    pub fn of_builtin(id: BuiltinId) -> Keep {
+        if builtin_retains_arg(id) {
             Keep::Retained
         } else {
             Keep::Nothing
@@ -122,6 +124,37 @@ impl Keep {
     /// kept.
     pub fn retains(self) -> bool {
         !matches!(self, Keep::Nothing)
+    }
+
+    /// The rung a parameter's declaration keeps its argument at.
+    ///
+    /// `own` transfers the value: the callee may park it in a long-lived
+    /// container, so the caller's binding does not survive the call — for a
+    /// value the callee then holds alone. A strong-refcounted handle is not that
+    /// value: `own` on a `Shared<T>` hands the callee one more reference, the
+    /// store that parks it raises the count, and the caller's handle stays as
+    /// live as before — the co-ownership [`Keep::of_stored_type`] reads for the
+    /// same value stored in a field. Read as `Sole`, it would refuse a second
+    /// use of the caller's handle as a use-after-move (E0501), and a `Shared<T>`
+    /// field handed on as a transfer out of `self` (E0765).
+    pub(crate) fn declared(p: &HirParameter) -> Keep {
+        Keep::of_declaration(p.ownership, &p.ty)
+    }
+
+    /// [`Keep::declared`] of a parameter declared `own` over `ty`.
+    pub(crate) fn of_declaration(own: OwnershipKind, ty: &HirType) -> Keep {
+        match own {
+            OwnershipKind::Owned if ty.is_strong_refcounted() => Keep::Retained,
+            own => Keep::of_ownership(own),
+        }
+    }
+
+    /// The rung an ownership keyword alone implies, the type unread.
+    pub(crate) fn of_ownership(own: OwnershipKind) -> Keep {
+        match own {
+            OwnershipKind::Owned => Keep::Sole,
+            OwnershipKind::Borrowed | OwnershipKind::Mutable => Keep::Nothing,
+        }
     }
 
     /// The rung a store of a value of type `ty` lands on.

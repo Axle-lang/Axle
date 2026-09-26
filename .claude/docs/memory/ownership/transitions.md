@@ -24,9 +24,11 @@ if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
 
 Sema recognises the stdlib static methods `Shared::wrap` and `Shared::try_unwrap` via the stdlib metadata and routes them to the dedicated HIR forms rather than treating them as regular FFI calls. The dispatch lives in `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
+**An array is not a transition.** `Shared::wrap(malloc<T>(n))` produces no `ShareOwned`: `shared_transition_call` retypes the `MallocArray` itself as the handle, and `alloc_routing` places it in the shared tier (`HirAllocStrategy::SharedAlloc`), so the array is born shared and nothing is copied or freed at the call — the layout is in [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md). The two array shapes a transition would have to copy are refused there with **E0766**: `Shared::wrap` of an array allocated anywhere but inside the call, and `Shared::try_unwrap` of a `Shared<T[]>`. So is a shared array whose elements own something.
+
 ## Ownership-flow handling
 
-The flow lattice (`hir_checks::ownership::flow`) handles the two transition variants directly in its expression walk ; there are **no dedicated diagnostic codes** for them — a misuse surfaces through the existing `own`-flow codes (E0501 / E0504 / E0505 / E0506).
+The flow lattice (`hir_checks::ownership::flow`) handles the two transition variants directly in its expression walk ; there are **no dedicated diagnostic codes** for a class payload — a misuse surfaces through the existing `own`-flow codes (E0501 / E0504 / E0505 / E0506). The one dedicated code, E0766, is the array refusal above, raised before either variant is built.
 
 | Variant | Flow-lattice effect |
 |---|---|

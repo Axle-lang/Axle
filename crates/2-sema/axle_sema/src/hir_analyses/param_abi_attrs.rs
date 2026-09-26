@@ -5,10 +5,12 @@
 //! parameter attribute rather than re-inspecting the HIR. The three
 //! fields:
 //!
-//! - `nonnull` — `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` /
-//!   `ArenaRef<T>` lower to LLVM pointers Axle's ownership rules
-//!   guarantee non-null; every other type is a non-pointer primitive
-//!   or an explicitly nullable wrapper, so `nonnull` does not apply.
+//! - `nonnull` — `HeapOwned<T>` / `Borrow<T>` / `ArenaRef<T>` lower to LLVM
+//!   pointers Axle's ownership rules guarantee non-null; a `HeapShared<T>`
+//!   also needs its call-site proof (`HirParameter::nullability`), since a
+//!   zeroed slot hands one out as null; every other type is a non-pointer
+//!   primitive or an explicitly nullable wrapper, so `nonnull` does not
+//!   apply.
 //! - `noundef` — applies universally: Axle parameters are always fully
 //!   initialised by the caller (no `mem::uninitialized` surface).
 //! - `noalias` — see the dedicated note below.
@@ -77,11 +79,13 @@ use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
-    nullable, FunctionId, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason, TypeId,
+    nullable, FunctionId, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, PointerNullability,
+    Reason, TypeId,
 };
 
 /// Stamp `abi_attrs` on every parameter of every function in
-/// `program`. `nonnull` / `noundef` are type-derived; `noalias`
+/// `program`. `nonnull` / `noundef` are type-derived (`nonnull` on a
+/// `Shared<T>` also reads the parameter's nullability proof); `noalias`
 /// combines the source `@noalias` annotation with the structural
 /// lone-pointer rule (see the module doc).
 pub(crate) fn run(program: &mut HirProgram) {
@@ -111,7 +115,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // "lone parameter" alone does not make it non-aliasing.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-            p.abi_attrs = derive(&p.ty, annotated || structural);
+            p.abi_attrs = derive(&p.ty, p.nullability, annotated || structural);
         }
     }
 }
@@ -384,11 +388,18 @@ fn wraps_handle_class(inner: &HirType, handle_ids: &HashSet<TypeId>) -> bool {
 }
 
 /// Per-type rule for `nonnull` / `noundef`, with the already-decided
-/// `noalias` threaded through. Pulled out as a `pub(super)` fn so unit
-/// tests can inspect a single type without rebuilding a `HirProgram`.
-pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
+/// `noalias` threaded through. `nullability` is the parameter's call-site
+/// proof, which a `Shared<T>` needs before it is declared `nonnull`
+/// ([`PointerNullability::admits_nonnull_attr`]). Pulled out as a
+/// `pub(super)` fn so unit tests can inspect a single type without rebuilding
+/// a `HirProgram`.
+pub(super) fn derive(
+    ty: &HirType,
+    nullability: PointerNullability,
+    noalias: bool,
+) -> ParamAbiAttrs {
     ParamAbiAttrs {
-        nonnull: ty.is_nonnull_pointer(),
+        nonnull: nullability.admits_nonnull_attr(ty),
         // Axle guarantees every parameter is initialised at the
         // call site — `noundef` is safe across the board.
         noundef: true,
@@ -413,16 +424,25 @@ mod tests {
             HirType::Borrow(Box::new(HirType::I32)),
             HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
         ] {
-            let attrs = derive(&ty, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
             assert!(attrs.nonnull, "nonnull must hold for {:?}", ty);
             assert!(attrs.noundef);
         }
     }
 
+    /// A zeroed `malloc<Shared<T>>(n)` slot hands out a null `Shared<T>`, so
+    /// only the call-site proof earns it `nonnull`.
+    #[test]
+    fn test_derive_shared_pointer_is_nonnull_only_when_proven() {
+        let ty = HirType::HeapShared(Box::new(HirType::I32));
+        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
+        assert!(derive(&ty, PointerNullability::NonNull, false).nonnull);
+    }
+
     #[test]
     fn nullable_pointer_drops_nonnull() {
         let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
-        let attrs = derive(&ty, false);
+        let attrs = derive(&ty, PointerNullability::MaybeNull, false);
         assert!(!attrs.nonnull);
         assert!(attrs.noundef);
     }
@@ -430,7 +450,7 @@ mod tests {
     #[test]
     fn primitives_are_noundef_but_not_nonnull() {
         for ty in [HirType::I32, HirType::Bool, HirType::String] {
-            let attrs = derive(&ty, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
             assert!(!attrs.nonnull);
             assert!(attrs.noundef);
         }
@@ -439,8 +459,8 @@ mod tests {
     #[test]
     fn noalias_annotation_is_threaded_through() {
         // `noalias` is decided by `run`; `derive` only carries it.
-        assert!(derive(&HirType::I32, true).noalias);
-        assert!(!derive(&HirType::I32, false).noalias);
+        assert!(derive(&HirType::I32, PointerNullability::MaybeNull, true).noalias);
+        assert!(!derive(&HirType::I32, PointerNullability::MaybeNull, false).noalias);
     }
 
     #[test]
@@ -448,7 +468,7 @@ mod tests {
         // Bare `User(id)` is the i32-handle form for stdlib classes
         // — not a pointer at the LLVM level. `nonnull` doesn't apply.
         let ty = HirType::User(TypeId::new(0));
-        assert!(!derive(&ty, false).nonnull);
+        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
     }
 
     fn class_set(ids: &[u32]) -> HashSet<TypeId> {

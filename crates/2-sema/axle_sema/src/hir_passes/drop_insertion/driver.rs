@@ -24,7 +24,8 @@ use axle_diagnostics::Span;
 use axle_hir::visitor::{self, HirStmtRewrite, HirVisitMut};
 use axle_hir::{
     naming, FunctionId, HirExpr, HirFunction, HirFunctionKind, HirNodeId, HirProgram, HirStmt,
-    HirType, HirTypeDef, LocalId, NodeIdAllocator, PassId, Reason, Stamped, TypeId, TypeIndices,
+    HirType, HirTypeDef, LocalId, NodeIdAllocator, PassId, PointerNullability, Reason, Stamped,
+    TypeId, TypeIndices,
 };
 use axle_hir_facts::cfg::unwind;
 use axle_hir_facts::ownership::retention::OwnershipFacts;
@@ -296,6 +297,8 @@ pub(super) fn rewrite_function(
     first_store::fold_into_declarations(&mut f.body);
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    let local_nullability: HashMap<LocalId, PointerNullability> =
+        f.locals.iter().map(|l| (l.id, l.nullability)).collect();
     // Container locals whose destructor the escape passes elided (their owned
     // graph is fully off the heap) — read off each binding's own stamp, so the
     // fact travels with the node rather than being looked up by id in a table
@@ -365,6 +368,7 @@ pub(super) fn rewrite_function(
         self_param: f.receiver_param(),
         adopted_params: HashSet::new(),
         local_tys,
+        local_nullability,
         errors,
         fn_span: f.span,
         dtor_elided_containers,

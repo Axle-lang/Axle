@@ -197,6 +197,7 @@ mod tests {
                     ty: HirType::I32,
                     mode,
                     refcount_on_capture: false,
+                    nullability: Default::default(),
                 }],
                 env_tier: EnvTier::Stack,
             }),

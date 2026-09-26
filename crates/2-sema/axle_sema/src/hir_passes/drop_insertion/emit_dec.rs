@@ -208,7 +208,9 @@ impl Walker<'_> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
-                nullability: PointerNullability::of_operand(&inner),
+                nullability: PointerNullability::of_operand_with(&inner, |id| {
+                    self.local_nullability.get(&id).copied()
+                }),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),

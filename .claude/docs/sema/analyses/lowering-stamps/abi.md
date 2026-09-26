@@ -13,8 +13,10 @@ attribute without re-inspecting the HIR type — `ParamAbiAttrs` is the
 single ABI-attribute surface a parameter carries.
 
 `nonnull` / `noundef` are type-derived (predicate
-`HirType::is_nonnull_pointer`, the single source of truth shared with
-the load-side analysis below; `noundef` holds universally). `noalias`
+`PointerNullability::admits_nonnull_attr` over `HirType::is_nonnull_pointer`,
+the single source of truth shared with the load-side analysis below; a
+`Shared<T>` also needs the parameter's `nullability` proof, since a zeroed
+slot hands one out as null; `noundef` holds universally). `noalias`
 combines two sound sources, OR-ed, and this is the **only** place it is
 decided:
 
@@ -106,7 +108,16 @@ via the `HirType::is_nonnull_pointer` predicate shared with
 - **Local loads** — `HirLocal::load_nonnull: bool`. The bare `Local(id)`
   read carries no access-node payload, so the fact lives on the binding;
   codegen reads `cg.current_local(id).load_nonnull` and stamps `!nonnull`
-  on the local-load instruction (mirror of the field-load path, §6.2).
+  on the local-load instruction (mirror of the field-load path, §6.2). The
+  type alone is not the answer here either: a `Shared<T>` local bound from a
+  zeroed slot (`let x = cells[i]`) holds a null its type denies, so the bit
+  also requires `HirLocal::nullability == NonNull`, stamped by
+  `hir_passes::local_nullability` — the proof that every value the binding
+  can hold traces to a closed list of trusted producers (a fresh allocation,
+  another proven local, a `Cast` of one, or a runtime branch every arm of
+  which qualifies). A call result, a parameter read or any other opaque
+  value leaves the binding unproven, because this function's own body cannot
+  see whether that value itself came from a container read.
 
 The `dereferenceable` fact rides the field-load path only:
 `load_attrs.dereferenceable: Option<TypeId>` holds the **pointee class

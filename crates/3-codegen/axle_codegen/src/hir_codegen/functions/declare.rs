@@ -326,7 +326,7 @@ impl DeclaredAttrs for FnAttrPlan {
 
     fn with_return(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, ret: &HirType) -> Self {
         if !f.is_native {
-            self.ret = return_attrs::plan(cg, ret, *f.returns_fresh_alloc, f.may_throw);
+            self.ret = return_attrs::plan(cg, ret, f);
         }
         self
     }

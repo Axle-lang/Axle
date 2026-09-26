@@ -32,9 +32,9 @@ use crate::labels;
 /// The runtime allocator / deallocator symbol pair and header prefix for
 /// one allocation tier. `allocator` / `deallocator` are
 /// `axle_common::abi::symbol` names (CONV-005). `header_size` is the
-/// byte prefix the buffer carries ahead of the user pointer — the
-/// `[capacity|length]` header for a dynamic array, `0` for a headerless
-/// refcount slot.
+/// `[capacity|length]` prefix a dynamic array carries ahead of its elements;
+/// in the shared tier that prefix sits behind the allocator's own refcount
+/// header, at the start of the payload it hands back.
 pub(in crate::hir_codegen) struct TierOps {
     /// Runtime allocator symbol (`malloc` / `calloc` / `huge_alloc` / …).
     pub allocator: &'static str,
@@ -86,10 +86,13 @@ pub(in crate::hir_codegen) fn resolve_tier(
             deallocator: symbol::HUGE_FREE,
             header_size: ARRAY_HEADER_SIZE,
         },
+        // An array in the shared tier (`Shared::wrap(malloc<T>(n))`) lays its
+        // own `[capacity | length]` header at the start of the shared payload;
+        // the refcount header in front of it is the allocator's.
         HirAllocStrategy::SharedAlloc => TierOps {
             allocator: symbol::SHARED_ALLOC,
             deallocator: symbol::SHARED_FREE,
-            header_size: 0,
+            header_size: ARRAY_HEADER_SIZE,
         },
         HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump

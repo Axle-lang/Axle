@@ -7,6 +7,7 @@ mod array_buf_binding;
 pub mod array_concat;
 pub mod collections;
 mod ctor_check;
+pub(crate) mod shared_array;
 pub mod struct_literal;
 
 // `allocation_tests.rs` is included by `allocation.rs` via

@@ -216,6 +216,7 @@ mod tests {
             span: sp(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
             abi_attrs: Default::default(),
             slot_class: Default::default(),
         }
