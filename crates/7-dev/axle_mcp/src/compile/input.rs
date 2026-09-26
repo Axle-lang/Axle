@@ -51,16 +51,33 @@ pub fn compile_input_profiled(
     args: &Value,
     profiler: Option<&axle_common::Profiler>,
 ) -> Result<Unit, CompileFail> {
+    compile_input_with(args, &[], profiler)
+}
+
+/// [`compile_input`] with the transforms `without` left out — for a tool that
+/// reads the program as the author wrote it rather than as it was rewritten.
+pub fn compile_input_without(
+    args: &Value,
+    without: &[axle_sema::Transform],
+) -> Result<Unit, CompileFail> {
+    compile_input_with(args, without, None)
+}
+
+fn compile_input_with(
+    args: &Value,
+    without: &[axle_sema::Transform],
+    profiler: Option<&axle_common::Profiler>,
+) -> Result<Unit, CompileFail> {
     if let Some(src) = args.get("inline").and_then(Value::as_str) {
-        return super::compile_once_profiled(src, "<inline>.axle", &[], profiler);
+        return super::compile_once_profiled(src, "<inline>.axle", without, profiler);
     }
     if let Some(file) = args.get("file").and_then(Value::as_str) {
         let content = fs::read_to_string(file)
             .map_err(|e| input_fail(format!("cannot read file `{file}`: {e}")))?;
-        return super::compile_once_profiled(&content, file, &[], profiler);
+        return super::compile_once_profiled(&content, file, without, profiler);
     }
     if let Some(dir) = args.get("project").and_then(Value::as_str) {
-        return compile_project(dir, profiler);
+        return compile_project(dir, without, profiler);
     }
     Err(input_fail(
         "input must specify one of `inline`, `file`, or `project`".to_string(),
@@ -71,6 +88,7 @@ pub fn compile_input_profiled(
 /// typed diagnostics against the offending crate's source.
 fn compile_project(
     dir: &str,
+    without: &[axle_sema::Transform],
     profiler: Option<&axle_common::Profiler>,
 ) -> Result<Unit, CompileFail> {
     let meta = super::stdlib_metadata().ok_or_else(|| CompileFail {
@@ -136,6 +154,7 @@ fn compile_project(
     }
 
     let mut opts = AnalyzeOptions::with_stdlib(meta);
+    opts.disabled_transforms = without;
     opts.profiler = profiler;
     opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_workspace(&crate_inputs, opts) {

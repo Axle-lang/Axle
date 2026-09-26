@@ -4,10 +4,10 @@
 //! (throwables), and no tag at all (`RttiLayout::Tagless`). The descriptor
 //! checks the LLVM slot count against the layout it reconstructs and refuses
 //! the struct on a mismatch. Reading "no leading header" as "trailing tag"
-//! made every tagless class expect one slot too many, so the refusal fired
-//! for exactly the monomorphic classes path-aware TBAA pays off on: their
-//! field stores then carried the flat scalar tag, and may-aliased every array
-//! element of the same type.
+//! would make every tagless class expect one slot too many, so the refusal
+//! would fire for exactly the monomorphic classes path-aware TBAA pays off on:
+//! their field stores would carry the flat scalar tag, and may-alias every
+//! array element of the same type.
 //!
 //! Read on the **raw** (pre-pipeline) module at `-O0`, where field accesses
 //! stay in memory and keep their tags.
@@ -27,8 +27,8 @@ fn test_tbaa_tagless_class_gets_a_struct_path_node() {
 
     assert!(
         ir.contains("%T.Box = type { i32, i32 }"),
-        "the guard reads a tagless layout; `Box` is no longer one, so this \
-         test no longer covers the case it was written for"
+        "the guard reads a tagless layout and `Box` is not one, so this test \
+         does not cover the case it was written for"
     );
     let node = ir
         .lines()

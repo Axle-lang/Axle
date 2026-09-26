@@ -40,7 +40,7 @@ fn assert_selects(asm: &str, cpu: &str, wanted: &[(&str, &str)]) {
     for (mnemonic, what) in wanted {
         assert!(
             selects(asm, mnemonic),
-            "{cpu}: {what} no longer selects `{mnemonic}`"
+            "{cpu}: {what} does not select `{mnemonic}`"
         );
     }
 }
@@ -64,7 +64,7 @@ fn test_simd_isel_avx512_selects_the_integer_kernel_instructions() {
     );
     assert!(
         selects(&asm, "vpermt2w") || selects(&asm, "vpermi2w"),
-        "znver5: the two-source `i16x32` shuffle no longer selects a two-table permute"
+        "znver5: the two-source `i16x32` shuffle selects no two-table permute"
     );
 }
 

@@ -426,18 +426,18 @@ fn main() : i32 {
 "#;
 
 /// A global read from two functions — proves the global spy scans the whole
-/// program, not just the named function. The `const` is a float because
-/// `const_fold` substitutes an integer one at every read, which would leave
-/// the spy no read to find.
+/// program, not just the named function. An integer `const`, the kind
+/// `const_fold` substitutes at every read: the spy reads the program before
+/// that rewrite, so the sites are still there.
 const SPY_GLOBAL_PROG: &str = r#"
-const LIMIT : f64 = 100.0;
+const LIMIT : i32 = 100;
 
-fn other() : f64 {
-    return LIMIT + 1.0;
+fn other() : i32 {
+    return LIMIT + 1;
 }
 
 fn main() : i32 {
-    if (LIMIT > 50.0) {
+    if (LIMIT > 50) {
         return 0;
     }
     return 1;
