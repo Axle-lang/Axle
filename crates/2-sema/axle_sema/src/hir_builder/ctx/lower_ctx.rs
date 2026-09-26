@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::mem;
+use std::sync::Arc;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
@@ -70,7 +71,11 @@ pub(crate) struct LowerCtx {
     /// `axle_cli::pipeline::stdlib_metadata`). Tests that need
     /// prelude behaviour inject their own metadata; no hardcoded
     /// fallback list lives in sema.
-    pub stdlib_meta: StdlibMetadata,
+    ///
+    /// Shared rather than owned: the table is read-only once lowering starts,
+    /// and several steps hold a copy of it across a `&mut` borrow of the
+    /// context, which a copy of the whole decoded blob would pay for each time.
+    pub stdlib_meta: Arc<StdlibMetadata>,
 
     /// The HIR node-id minter (the same `NodeIdAllocator` the post-lowering
     /// passes use, so both halves of sema share one fresh-id mechanism).
@@ -136,7 +141,7 @@ impl LowerCtx {
             program: HirProgram::new(),
             errors: Vec::new(),
             naming: NamingCache::default(),
-            stdlib_meta: StdlibMetadata::empty(),
+            stdlib_meta: Arc::new(StdlibMetadata::empty()),
             node_ids: NodeIdAllocator::new(HirNodeId::FIRST.0),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
@@ -260,7 +265,7 @@ impl LowerCtx {
     /// deserialized from `stdlib_meta.bin`).
     pub(crate) fn with_stdlib_metadata(meta: StdlibMetadata) -> Self {
         let mut ctx = Self::new();
-        ctx.stdlib_meta = meta;
+        ctx.stdlib_meta = Arc::new(meta);
         ctx
     }
 
@@ -431,10 +436,12 @@ mod tests {
             "a stdlib source with no module view has no table to ask"
         );
 
-        ctx.stdlib_meta.modules.push(StdlibModule {
-            path: "std/lang".into(),
-            hir: Default::default(),
-        });
+        Arc::make_mut(&mut ctx.stdlib_meta)
+            .modules
+            .push(StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
         assert!(
             !ctx.may_drop_unresolved_name(),
             "with the sibling view in hand, an unresolved name is wrong"
@@ -451,10 +458,12 @@ mod tests {
             ctx.unknown_exception_policy(),
             UnknownExceptionPolicy::Degrade
         ));
-        ctx.stdlib_meta.modules.push(StdlibModule {
-            path: "std/lang".into(),
-            hir: Default::default(),
-        });
+        Arc::make_mut(&mut ctx.stdlib_meta)
+            .modules
+            .push(StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
         assert!(matches!(
             ctx.unknown_exception_policy(),
             UnknownExceptionPolicy::Reject

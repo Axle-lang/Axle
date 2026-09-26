@@ -318,6 +318,8 @@ fn resolve_trait_supertype(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axle_hir::stdlib_metadata::StdlibModule;
 
     use super::*;
@@ -343,10 +345,12 @@ mod tests {
     fn test_resolve_trait_supertype_stdlib_with_sibling_view_reports_a_non_trait() {
         let mut ctx = LowerCtx::new();
         ctx.opts.is_stdlib_module = true;
-        ctx.stdlib_meta.modules.push(StdlibModule {
-            path: "std/lang".into(),
-            hir: Default::default(),
-        });
+        Arc::make_mut(&mut ctx.stdlib_meta)
+            .modules
+            .push(StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
         // A registered class, so the name resolves — to the wrong kind.
         let id = ctx.program.push_type(HirTypeDef::Class {
             name: "NotATrait".into(),
