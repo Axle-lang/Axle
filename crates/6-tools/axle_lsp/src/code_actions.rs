@@ -10,7 +10,9 @@
 //!   `use`. The path is the full module path the compiler's own
 //!   diagnostic hint suggests, so the inserted import always resolves.
 //! - *Replace* — the closest user-declared local / param / top-level
-//!   function by Levenshtein distance (≤ 3), for typos.
+//!   function that reads as a typo of the name
+//!   ([`edit_distance::typo_distance`], the compiler's own rule); never the
+//!   name itself (distance `0`).
 //!
 //! Each action emits a single-file `WorkspaceEdit`. More codes can be
 //! added without touching the dispatcher — `candidates_for`
@@ -19,13 +21,13 @@
 mod unused;
 
 use std::collections::HashMap;
-use std::mem;
 
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, NumberOrString, Position,
     Range, TextEdit, Url, WorkspaceEdit,
 };
 
+use axle_common::edit_distance;
 use axle_hir::{naming, HirProgram};
 
 use axle_lexer::token::kw;
@@ -36,7 +38,6 @@ use crate::imports::{self, module_use_path};
 use crate::stdlib::stdlib;
 use crate::{code_actions_gen, conversions, lints};
 
-const MAX_LEVENSHTEIN_DISTANCE: usize = 3;
 const MAX_SUGGESTIONS: usize = 3;
 
 pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
@@ -300,29 +301,23 @@ fn suggest_replacements(
     uri: &Url,
     hir: &HirProgram,
 ) -> Vec<CodeAction> {
-    let mut candidates: Vec<(usize, String)> = Vec::new();
-    for f in &hir.functions {
-        if naming::is_synthetic_function(&f.name) {
-            continue;
-        }
-        let d = levenshtein(undefined, &f.name);
-        if d <= MAX_LEVENSHTEIN_DISTANCE {
-            candidates.push((d, f.name.clone()));
-        }
-        for p in &f.params {
-            let d = levenshtein(undefined, &p.name);
-            if d <= MAX_LEVENSHTEIN_DISTANCE {
-                candidates.push((d, p.name.clone()));
-            }
-        }
-        for l in &f.locals {
-            let d = levenshtein(undefined, &l.name);
-            if d <= MAX_LEVENSHTEIN_DISTANCE {
-                candidates.push((d, l.name.clone()));
-            }
-        }
-    }
-    candidates.sort_by_key(|(d, _)| *d);
+    let names = hir
+        .functions
+        .iter()
+        .filter(|f| !naming::is_synthetic_function(&f.name))
+        .flat_map(|f| {
+            let params = f.params.iter().map(|p| &p.name);
+            let locals = f.locals.iter().map(|l| &l.name);
+            std::iter::once(&f.name).chain(params).chain(locals)
+        });
+    let mut candidates: Vec<(usize, String)> = names
+        .filter_map(|name| Some((edit_distance::typo_distance(undefined, name)?, name.clone())))
+        .collect();
+    // Distance 0 is the name itself: offering it back replaces nothing.
+    candidates.retain(|(d, _)| *d > 0);
+    // Tie-break on the name so duplicates are adjacent: `dedup_by` sees only
+    // neighbours.
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     candidates.dedup_by(|a, b| a.1 == b.1);
     candidates.truncate(MAX_SUGGESTIONS);
 
@@ -355,30 +350,4 @@ fn replace_action(uri: &Url, range: Range, undefined: &str, replacement: &str) -
         disabled: None,
         data: None,
     }
-}
-
-/// Plain Levenshtein distance on byte-level characters. Sufficient
-/// for identifier fuzzy-matching where everything's ASCII.
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let n = a.len();
-    let m = b.len();
-    if n == 0 {
-        return m;
-    }
-    if m == 0 {
-        return n;
-    }
-    let mut prev: Vec<usize> = (0..=m).collect();
-    let mut curr: Vec<usize> = vec![0; m + 1];
-    for i in 1..=n {
-        curr[0] = i;
-        for j in 1..=m {
-            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
-        }
-        mem::swap(&mut prev, &mut curr);
-    }
-    prev[m]
 }

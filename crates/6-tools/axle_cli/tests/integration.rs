@@ -33,7 +33,7 @@
 //!   reached codegen, and every refusal a declared port buys stays one.
 //! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
 //!   `nonneg_values` upper bound (masked/induction index, not just sign).
-//! - [`fast_float_reduction`] — the `@fast`-gated float accumulator
+//! - [`fast_float_reduction`] — the `@float(fast)`-gated float accumulator
 //!   reduction's IR-shape guard (vectorized main loop + horizontal fold
 //!   vs. the un-annotated scalar control).
 //! - [`refcount_nullability`] — the refcount inc/dec null-check elision
@@ -67,6 +67,9 @@
 //! - [`return_summary_tail_ir`] — a function's return summary covers **both**
 //!   return carriers; the pair fails in opposite directions without it, and the
 //!   unsound half is invisible to the run corpus.
+//! - [`native_malloc_import_keeps_allocator_attrs_ir`] — a native binding of a
+//!   catalogued symbol shares the allocator's declaration and its attributes,
+//!   and adds none of its own parameter facts to it.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -95,8 +98,12 @@ mod emit;
 #[path = "integration/ports.rs"]
 mod ports;
 
+
+
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
+
+
 
 #[path = "integration/tbaa_type_identity_ir.rs"]
 mod tbaa_type_identity_ir;
@@ -266,6 +273,7 @@ mod attribution_ir;
 
 #[path = "integration/upsert_idiom_ir.rs"]
 mod upsert_idiom_ir;
+
 
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;

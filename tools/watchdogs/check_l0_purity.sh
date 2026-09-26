@@ -85,22 +85,25 @@ for crate in "${L0_CRATES[@]}"; do
 
     # `axle_common` is an allowed edge, but not all of it. The kernels read its
     # MECHANISM — `IntKind` / `IntBits` / `strength_reduce`, the vocabulary of a
-    # machine integer, which names no language. Two of its modules are POLICY:
-    # `limits` states where a field of an *Axle* object lives (an array's
-    # `[cap|len]` prefix, a `Shared<T>`'s refcount header, a string's tagged
-    # length), and `abi` names the symbols of Axle's runtime. A kernel that
-    # reads either is a kernel a back end for another language cannot reuse,
-    # which is the whole of R-09.
+    # machine integer; `word`, a machine word's width and byte order;
+    # `span_width`, the width a span is formed in; and `edit_distance`, the
+    # metric a "did you mean" hint ranks names by — none of which names a
+    # language. Three of its modules are POLICY: `limits` states
+    # where a field of an *Axle* object lives (an array's `[cap|len]` prefix, a
+    # `Shared<T>`'s refcount header, a string's tagged length), `abi` names the
+    # symbols of Axle's runtime, and `word_access` names the word intrinsics a
+    # program calls. A kernel that reads any of them is a kernel a back end for
+    # another language cannot reuse, which is the whole of R-09.
     #
     # This half is why the type scan above is not enough: it looks for Axle
     # type NAMES, and `ARRAY_CAP_OFFSET` is not one. The layout constants
     # crossed the boundary for the life of the repository with the gate green.
-    for f in $(grep -rlE "axle_common::(limits|abi)\b" "$src" || true); do
-        policy_hits=$(grep -nE "axle_common::(limits|abi)\b" "$f" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
+    for f in $(grep -rlE "axle_common::(limits|abi|word_access)\b" "$src" || true); do
+        policy_hits=$(grep -nE "axle_common::(limits|abi|word_access)\b" "$f" | grep -vE '^[0-9]+:[[:space:]]*//' || true)
         if [[ -n "$policy_hits" ]]; then
             echo "[L0 PURITY] ${crate}/src reads Axle policy out of axle_common (R-09) in ${f}:"
             echo "$policy_hits"
-            echo "  (the mechanism half — IntKind / IntBits / strength_reduce — is the allowed edge)"
+            echo "  (the mechanism half — IntKind / IntBits / strength_reduce / word / span_width / edit_distance — is the allowed edge)"
             EXIT=1
         fi
     done
@@ -119,6 +122,27 @@ for crate in "${L0_CRATES[@]}"; do
         fi
     done
 done
+
+# The mechanism half must be mechanism all the way down. A kernel reading
+# `edit_distance` reads whatever `edit_distance` imports, so a policy module
+# reached from one of these crosses the boundary the scan above guards one hop
+# further out, where a grep of the kernel's own sources cannot see it.
+MECHANISM_MODULES=(int_kind strength_reduce word span_width edit_distance)
+common_manifest=$(find "$CRATES_DIR" -maxdepth 3 -type f -path "*/axle_common/Cargo.toml" | head -n1)
+if [[ -n "$common_manifest" ]]; then
+    common_src="$(dirname "$common_manifest")/src"
+    for module in "${MECHANISM_MODULES[@]}"; do
+        for f in "${common_src}/${module}.rs" "${common_src}/${module}"; do
+            [[ -e "$f" ]] || continue
+            policy_hits=$(grep -rnE "(crate|axle_common)::(limits|abi|word_access)\b" "$f" | grep -vE ':[0-9]+:[[:space:]]*//|^[0-9]+:[[:space:]]*//' || true)
+            if [[ -n "$policy_hits" ]]; then
+                echo "[L0 PURITY] axle_common's mechanism module \`${module}\` reads Axle policy (R-09) — every kernel reading it inherits the edge:"
+                echo "$policy_hits"
+                EXIT=1
+            fi
+        done
+    done
+fi
 
 # Tripwire: if neither kernel resolved, the gate scanned nothing and its green
 # certifies R-09 over zero crates. Fail loudly on such a path drift.
