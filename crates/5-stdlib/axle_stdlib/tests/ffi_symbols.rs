@@ -408,7 +408,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 44;
+    const PINNED_SCHEMA_VERSION: u32 = 51;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",

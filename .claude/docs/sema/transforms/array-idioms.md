@@ -88,7 +88,7 @@ for (i of 0..N) {
     dst[i] = src[i];
 }
 ```
-→ `HirStmtKind::ArrayCopy { dst, src, count: N }`
+→ `HirStmtKind::ArrayCopy { dst, src, range, lower_mode, bounds }`
 
 Codegen emits:
 ```llvm
@@ -96,7 +96,17 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
 ```
 
 **Conditions**:
-- `dst` and `src` are arrays / pointers of the same type.
+- `dst` and `src` are indexable buffers of the same element type — pointers,
+  or arrays with a header or a static count (a dynamic `u8[]` included).
+- **Bounds.** When the range lies inside both buffers' static counts the copy
+  is `BulkBounds::Proven`. Otherwise it is `BulkBounds::Checked`, carrying
+  the length source each replaced guard read; `hir_analyses::len_source`
+  completes those two exactly as it completes the guards', and codegen checks
+  the range once before copying (`loops/bulk_bounds.rs`). The loop stopped the
+  program at the first index past either buffer; the copy stops it on the same
+  input, before copying rather than after the in-range prefix — a difference no
+  program can observe once it has stopped. A side left `Unknown` had no guard,
+  and gets no check (`arrays/array_copy_short_source_traps.axle`).
 - **No aliasing.** `@llvm.memcpy` is undefined behaviour on overlapping
   operands, and an array value is a pointer — so `let b = a; for i {
   b[i] = a[i] }` would memcpy a buffer onto itself. `array_idioms`
@@ -109,8 +119,20 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
   (`foo(a = other)`, `let z = (a = other)`), a `Compound` assign, or an
   `IncDec` rebind also collapses the local's origin to `Unknown`. A
   statement-only scan would let such a sub-expression rebind keep a stale
-  `Fresh` origin and admit an overlapping `@llvm.memcpy`. When distinctness
-  is not provable the loop is left as a plain element copy (always correct).
+  `Fresh` origin and admit an overlapping `@llvm.memcpy`.
+
+  A second proof admits the growth step, whose source is a field: `dst` is a
+  fresh allocation **declared earlier in the loop's own block**, and, in the
+  body's order, named only as an indexed receiver or for its length until at
+  most one escape — the store that publishes it — and never after
+  (`AliasMap::unshared_until_escape`); `src` does not name it. Until it escapes
+  nothing else holds that buffer, so no source can be it. The declaration
+  being a sibling is what makes "before" hold on every execution: a loop
+  around both re-declares the buffer each round, where one declared outside
+  would be copied into again after it escaped. When distinctness is not
+  provable the loop is left as a plain element copy (always correct).
+- **`realloc_idiom` takes only a proven copy.** It deletes the copy it
+  subsumes, and a checked copy's check would go with it.
   Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
 
 ## See also

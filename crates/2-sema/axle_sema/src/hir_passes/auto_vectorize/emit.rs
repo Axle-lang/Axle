@@ -85,7 +85,8 @@ impl Vectorizer<'_> {
                 len_source,
                 ..
             }) => {
-                if !is_local(idx, ctx.induction) {
+                // Evaluated once per vector, not once per element.
+                if !is_local(idx, ctx.induction) || !receiver.names_one_buffer() {
                     return None;
                 }
                 let src_elem = receiver.ty.peel_indexable()?;

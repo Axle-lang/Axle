@@ -53,7 +53,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 44;
+pub const CURRENT_SCHEMA_VERSION: u32 = 51;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.

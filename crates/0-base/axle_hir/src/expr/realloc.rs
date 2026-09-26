@@ -13,10 +13,12 @@
 //!
 //! **What the stamp asserts, and who owes it.** The recogniser
 //! (`axle_sema::hir_passes::realloc_idiom`) is the sole writer and discharges
-//! every obligation before stamping: the copy preserves a prefix that fits in
-//! the old buffer, the free releases the block and nothing inside it, and the
-//! allocation sits in a tier the C allocator owns. A consumer reads the field
-//! and re-derives none of it.
+//! every obligation before stamping: the copy carries a prefix at the same
+//! offsets, the free releases the block and nothing inside it, and the
+//! allocation sits in a tier the C allocator owns. Whether that prefix fits
+//! both buffers is either proven or checked ([`CopyBounds`]): a copy whose
+//! accesses were guarded keeps its guard, as one comparison in front of the
+//! `realloc`. A consumer reads the fields and re-derives none of it.
 
 use crate::expr::HirExpr;
 
@@ -40,9 +42,28 @@ pub struct HirReallocSource {
 
     /// How many elements the copy this replaces preserved.
     ///
-    /// Not an input to the emission — `realloc` keeps `min(old, new)` bytes on
-    /// its own — but the witness for why dropping the copy is sound, kept so the
-    /// claim can be re-checked rather than trusted. `axle_sema`'s invariant
-    /// suite reads it.
+    /// `realloc` keeps `min(old, new)` bytes on its own, so a [`CopyBounds::Proven`]
+    /// copy needs nothing more from it: it is the witness for why dropping the
+    /// copy is sound. A [`CopyBounds::Checked`] copy is evaluated at the
+    /// allocation, where the recogniser proved it has the value it had at the
+    /// copy, and its guard compares it to both lengths.
     pub preserved: Box<HirExpr>,
+
+    /// Whether the copy's accesses were proven inside both buffers.
+    pub copy_bounds: CopyBounds,
+}
+
+/// Whether the copy a `realloc` replaces was proven inside both buffers, or
+/// guarded.
+///
+/// A guarded copy aborts at the first index past either buffer; `realloc`
+/// aborts on nothing. So a `Checked` copy keeps its guard: before the
+/// `realloc`, a count past either length aborts exactly where the loop would
+/// have, and a count within both copies exactly what the loop copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyBounds {
+    /// Every access was proven in bounds (or waived by its author).
+    Proven,
+    /// An access carried a guard, which the `realloc` carries in its stead.
+    Checked,
 }

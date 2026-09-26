@@ -38,6 +38,7 @@ mod index;
 mod malloc_array;
 mod object_header;
 pub(in crate::hir_codegen) mod prefetch;
+mod realloc_guard;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 

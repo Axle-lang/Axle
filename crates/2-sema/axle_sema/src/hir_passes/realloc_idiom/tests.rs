@@ -7,12 +7,12 @@
 use axle_common::lang::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy, CmpOp,
-    FunctionId, HirAllocStrategy, HirArithBinary, HirArrayCopyStmt, HirAssignExpr, HirCallExpr,
-    HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr, HirFunctionKind, HirIndexExpr, HirLValue,
-    HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId, HirRangeBinary, HirType, HirTypeDef,
-    HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId, MallocRuntimeCheck, ParamId,
-    RefcountAtomicity, TypeId,
+    AccessBytes, ArithOp, ArrayBulkMode, ArrayElementCleanup, ArraySize, BoundsCheckPolicy,
+    BulkBounds, CmpOp, CopyBounds, FunctionId, HirAllocStrategy, HirArithBinary, HirArrayCopyStmt,
+    HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary, HirExpr, HirFieldExpr,
+    HirFunctionKind, HirIndexExpr, HirLValue, HirLenSource, HirLoopMeta, HirMallocArray, HirNodeId,
+    HirRangeBinary, HirType, HirTypeDef, HirVariableDecl, HirWhileStmt, IndexSignedness, LocalId,
+    MallocRuntimeCheck, ParamId, RefcountAtomicity, TypeId,
 };
 
 use super::*;
@@ -143,13 +143,28 @@ fn array_copy(dst: HirExpr, src: HirExpr) -> HirStmt {
                 signedness: Default::default(),
             },
             lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+            bounds: BulkBounds::Proven,
         }),
         sp(),
     )
 }
 
+/// The two accesses of a copy loop's store: the write into the new buffer
+/// and the read out of the old one.
+#[derive(Clone, Copy)]
+struct CopyChecks {
+    write: BoundsCheckPolicy,
+    read: BoundsCheckPolicy,
+}
+
+/// Both accesses proven in bounds — the copy a `realloc` subsumes.
+const PROVEN: CopyChecks = CopyChecks {
+    write: BoundsCheckPolicy::Elided,
+    read: BoundsCheckPolicy::Elided,
+};
+
 /// `dst[i] = src[i]` — the loop body's single store.
-fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
+fn copy_store(dst: HirExpr, src: HirExpr, checks: CopyChecks) -> HirStmt {
     HirStmt::new(
         HirStmtKind::Expression(expr(
             HirType::I64,
@@ -158,7 +173,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                     receiver: Box::new(dst),
                     idx: Box::new(counter()),
                     idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::default(),
+                    check: checks.write,
                     len_source: HirLenSource::Unknown,
                     bytes: AccessBytes::default(),
                 },
@@ -168,7 +183,7 @@ fn copy_store(dst: HirExpr, src: HirExpr) -> HirStmt {
                         receiver: Box::new(src),
                         idx: Box::new(counter()),
                         idx_signedness: IndexSignedness::default(),
-                        check: BoundsCheckPolicy::default(),
+                        check: checks.read,
                         len_source: HirLenSource::Unknown,
                         bytes: AccessBytes::default(),
                     }),
@@ -209,12 +224,17 @@ fn bump() -> HirExpr {
 /// the increment is the block's trailing expression (how a bump without a
 /// semicolon lowers) or a statement.
 fn copy_while_between(dst: HirExpr, src: HirExpr, tail_bump: bool) -> HirStmt {
+    copy_while_checked(dst, src, tail_bump, PROVEN)
+}
+
+/// [`copy_while_between`] with the store's two accesses under `checks`.
+fn copy_while_checked(dst: HirExpr, src: HirExpr, tail_bump: bool, checks: CopyChecks) -> HirStmt {
     let body = if tail_bump {
-        HirBlock::with_result(vec![copy_store(dst, src)], bump(), sp())
+        HirBlock::with_result(vec![copy_store(dst, src, checks)], bump(), sp())
     } else {
         HirBlock::new(
             vec![
-                copy_store(dst, src),
+                copy_store(dst, src, checks),
                 HirStmt::new(HirStmtKind::Expression(bump()), sp()),
             ],
             sp(),
@@ -403,6 +423,108 @@ fn test_realloc_idiom_copy_loop_with_statement_bump_is_stamped_and_folded() {
         "a bump in statement position is accepted"
     );
     assert_eq!(block.stmts.len(), 2);
+}
+
+/// A checked access aborts when the count passes a buffer's length, and
+/// `realloc` aborts on nothing: the fold keeps the guard by stamping the copy
+/// `Checked`, for codegen to compare the count before the `realloc`. Either
+/// access checked is enough; a waived one carried no guard.
+#[test]
+fn test_realloc_idiom_copy_loop_with_a_checked_access_keeps_its_guard() {
+    let checked = BoundsCheckPolicy::Checked;
+    for checks in [
+        CopyChecks {
+            write: checked,
+            ..PROVEN
+        },
+        CopyChecks {
+            read: checked,
+            ..PROVEN
+        },
+    ] {
+        let mut block = idiom(copy_while_checked(self_data(), local(0), false, checks));
+        rewrite_block(&mut block);
+        let stamp = stamp_of(&block).expect("a checked copy with a literal count folds");
+        assert_eq!(stamp.copy_bounds, CopyBounds::Checked);
+    }
+    let waived = CopyChecks {
+        write: BoundsCheckPolicy::Waived,
+        read: BoundsCheckPolicy::Waived,
+    };
+    let mut block = idiom(copy_while_checked(self_data(), local(0), false, waived));
+    rewrite_block(&mut block);
+    let stamp = stamp_of(&block).expect("a waived copy folds");
+    assert_eq!(stamp.copy_bounds, CopyBounds::Proven);
+}
+
+/// The guard reads the count at the allocation, so a count the window between
+/// the allocation and the copy writes would be read before it changes: such a
+/// checked copy is left as it is.
+#[test]
+fn test_realloc_idiom_checked_copy_whose_count_changes_before_it_is_refused() {
+    let checks = CopyChecks {
+        read: BoundsCheckPolicy::Checked,
+        ..PROVEN
+    };
+    let count = expr(HirType::I64, HirExprKind::Local(LocalId::new(5)));
+    let mut copy = copy_while_checked(self_data(), local(0), false, checks);
+    if let HirStmtKind::While(w) = &mut copy.kind {
+        if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
+            *c.rhs = count;
+        }
+    }
+    let bump_count = HirStmt::new(
+        HirStmtKind::Expression(expr(
+            HirType::I64,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(5)),
+                value: Box::new(int(16)),
+            }),
+        )),
+        sp(),
+    );
+    let mut block = idiom(copy);
+    block.stmts.insert(2, bump_count);
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_none(),
+        "a count written after the allocation cannot be read there"
+    );
+    assert_eq!(block.stmts.len(), 5, "nothing is deleted");
+}
+
+/// The count's own binding between the allocation and the copy: the guard
+/// evaluates the count at the allocation, where that local is not bound yet.
+#[test]
+fn test_realloc_idiom_checked_copy_whose_count_is_declared_after_the_allocation_is_refused() {
+    let checks = CopyChecks {
+        read: BoundsCheckPolicy::Checked,
+        ..PROVEN
+    };
+    let count = expr(HirType::I64, HirExprKind::Local(LocalId::new(5)));
+    let mut copy = copy_while_checked(self_data(), local(0), false, checks);
+    if let HirStmtKind::While(w) = &mut copy.kind {
+        if let HirExprKind::CmpBinary(c) = &mut w.condition.kind {
+            *c.rhs = count;
+        }
+    }
+    let declare_count = HirStmt::new(
+        HirStmtKind::VariableDecl(HirVariableDecl {
+            local: LocalId::new(5),
+            name: "n".to_string(),
+            ty: HirType::I64,
+            init: Some(int(16)),
+            mutability: Mutability::Mutable,
+        }),
+        sp(),
+    );
+    let mut block = idiom(copy);
+    block.stmts.insert(2, declare_count);
+    rewrite_block(&mut block);
+    assert!(
+        stamp_of(&block).is_none(),
+        "a count bound after the allocation cannot be read there"
+    );
 }
 
 #[test]

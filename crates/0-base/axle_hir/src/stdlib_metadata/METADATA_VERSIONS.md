@@ -545,3 +545,106 @@ arena flags read from the wrong bytes.
 **Why the field exists.** The vector lanes of an auto-vectorised loop carry no
 per-access guard. A buffer whose scalar access was guarded is restated as a
 precheck on the loop that replaced it, instead of the guard being dropped.
+
+## 45 — a hoisted bounds precheck can cover a displaced index
+
+**What changed:** `HirBoundsPrecheck` gained `displacement:
+Option<HirBoundsDisplacement>`, carrying the loop-invariant `offset` and the
+literal `start` of a loop whose guarded accesses are `receiver[offset + i]`
+rather than `receiver[i]`. Stamped by `hir_analyses::loop_bounds_hoist` and
+reachable through the `bounds_prechecks` of `HirForOfStmt`, `HirWhileStmt` and
+`HirForLoopStmt`.
+
+**Why the bytes move:** an option discriminant, and behind it an expression and
+an integer, are inserted into every precheck those statements already carry —
+so everything after the first precheck in a loop shifts.
+
+**What the mis-decode would have cost:** a stale reader would take the
+discriminant as the first byte of the following field and read a precheck's
+`bound` from the wrong offset, comparing a length against garbage. The benign
+half of that is a spurious abort; the half that matters is a displaced precheck
+read as `None`, which emits the *direct* obligation `bound <= length` — true of
+a loop the displaced access does not stay inside, so the guards it replaced are
+gone with no check that covers them.
+
+## 46 — the loop's start moves to the precheck, and a displacement carries a stride
+
+**What changed:** `HirBoundsPrecheck` gained `start: i64`; `HirBoundsDisplacement`
+lost it and gained `stride: u32` (`receiver[offset + stride * i]`). Both forms now
+test `bound > start` at runtime, since a range that forms no index owes nothing.
+
+**Why the bytes move:** an integer is inserted between `len_source` and the
+`displacement` discriminant; inside a displacement, the eight-byte start becomes a
+four-byte stride.
+
+**What the mis-decode would have cost:** a non-zero start read as the
+discriminant's `Some` decodes `bound` from the wrong offset, or a displaced loop is
+checked as a direct one, or as unit-stride — each dropping guards nothing covers.
+
+## 47 — a displacement carries its index type's limit
+
+**What changed:** `HirBoundsDisplacement` gained `index_limit: Option<i64>` —
+`2^(bits - 1)` for a signed index narrower than 64 bits, the ceiling the
+precheck also holds so the narrow access forms the value it checked.
+
+**Why the bytes move:** an option discriminant, and behind it an integer, are
+appended to every displacement a precheck carries, so everything after the
+first displaced precheck in a loop shifts.
+
+**What the mis-decode would have cost:** a limit read as absent drops the check
+that keeps a wrapped narrow index from reaching an unguarded GEP; a following
+field read from the limit's bytes misplaces the rest of the precheck.
+
+## 48 — a local knows whether it can hold a null its type denies
+
+**What changed:** `HirLocal`, `Capture` and `OwnedEnvField` gained `nullability:
+PointerNullability`, stamped by `hir_passes::local_nullability` and read for the
+refcount null guard and the `!nonnull` load stamp.
+
+**Why the bytes move:** an enum is appended to every local, capture and co-owned
+env field of the generic bodies the blob carries, so everything after the first
+one shifts by its variant index.
+
+**What the mis-decode would have cost:** the tag read as the next local's id, a
+capture's `mode` or a field's `index` — a `Local` read, refcount operation or env
+layout aimed at the neighbouring slot.
+
+## 49 — a precheck spans a nest and a window
+
+**What changed:** `HirBoundsPrecheck` replaced `bound`, `start` and
+`displacement` with `levels` (each loop of the nest it spans: first value,
+limit, step, stride), `base` (the reference index on the first iteration),
+`window`, `extent` and `index_limit`. `HirBoundsDisplacement` is gone.
+
+**Why the bytes move:** every field after `len_source` is new or reshaped, and
+the precheck vector rides on every counted loop of the generic bodies the blob
+carries.
+
+**What the mis-decode would have cost:** a level's limit read from a bound's
+bytes, a base read from an offset — a precheck counting iterations the loop does
+not run, or measuring a span the accesses do not form, over guards it already
+elided.
+
+## 50 — a precheck names the width of its span
+
+**What changed:** `HirBoundsPrecheck` gained `width`, the `SpanWidth` sema picks
+from the widths of the values the precheck reads.
+
+**Why the bytes move:** an enum is appended to every precheck, and the precheck
+vector rides on every counted loop of the generic bodies the blob carries.
+
+**What the mis-decode would have cost:** the next precheck's receiver read one
+position out — a length compared against the wrong buffer, over guards the
+precheck already elided.
+
+## 51 — a bulk copy says whether its range is checked
+
+**What changed:** `HirArrayCopyStmt` gained `bounds`, a `BulkBounds` — proven,
+or checked against the two lengths (`HirLenSource` each) before the copy.
+
+**Why the bytes move:** an enum, with a payload in one variant, is appended to
+every `ArrayCopy` statement of the generic bodies the blob carries.
+
+**What the mis-decode would have cost:** a copy read as proven with a length
+source's bytes taken for the next statement — a `memcpy` past a buffer with the
+check that stood for its guards gone.

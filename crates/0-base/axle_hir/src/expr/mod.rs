@@ -61,7 +61,7 @@ pub use payloads::{
     IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
-pub use realloc::HirReallocSource;
+pub use realloc::{CopyBounds, HirReallocSource};
 pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,

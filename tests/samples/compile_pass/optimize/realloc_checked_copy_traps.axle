@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A grow whose copy runs past the old buffer: `len` claims 16 elements, the
+// buffer holds 4. The loop aborts at index 4, and folded into a `realloc` the
+// copy keeps that abort — the guard in front of the `realloc` compares the
+// count to both lengths — rather than reading past the old block.
+class Buf {
+    data : i32[],
+    len : i64,
+
+    constructor() {
+        self.data = malloc<i32>(4);
+        self.len = 16;
+    }
+
+    pub fn grow(mut self) : void {
+        let old : i32[] = self.data;
+        self.data = malloc<i32>(8);
+        let i : i64 = 0;
+        while (i < self.len) {
+            self.data[i] = old[i];
+            i = i + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.grow();
+    return 0;
+}

@@ -24,15 +24,14 @@
 //! [`super::fission::try_peel`] instead, exactly as the `for-of` path
 //! does — see the module-level fission section in `super`.
 
-use std::collections::HashMap;
-
 use axle_hir::{
     CmpOp, HirBlock, HirExpr, HirExprKind, HirRangeBinary, HirStmt, HirStmtKind, HirVariableDecl,
     LocalId, RangeSignedness,
 };
 
-use super::alias::AliasMap;
-use super::{fission, recognise};
+use axle_hir_facts::loops::counted::{step_delta, writes_to};
+
+use super::{fission, recognise, BodyFacts};
 
 /// Rewrite a counted C-style `for` whose body matches the fill / copy
 /// idiom into an `ArrayFill` / `ArrayCopy` (a single-statement body) or
@@ -41,11 +40,7 @@ use super::{fission, recognise};
 /// or the body matches neither directly nor via fission. Delegates the
 /// body recognition to [`super::recognise::recognise_fill_or_copy`] /
 /// [`super::fission::try_peel`].
-pub(super) fn try_rewrite_for_loop(
-    stmt: &HirStmt,
-    aliases: &AliasMap,
-    buf_counts: &HashMap<LocalId, u64>,
-) -> Option<Vec<HirStmt>> {
+pub(super) fn try_rewrite_for_loop(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Option<Vec<HirStmt>> {
     let HirStmtKind::ForLoop(for_loop) = &stmt.kind else {
         return None;
     };
@@ -68,18 +63,12 @@ pub(super) fn try_rewrite_for_loop(
         hi: Box::new(hi.clone()),
         signedness: RangeSignedness::default(),
     };
-    if let Some(one) = recognise::recognise_fill_or_copy(
-        induction,
-        &range,
-        &for_loop.body,
-        stmt.span,
-        aliases,
-        buf_counts,
-    ) {
+    if let Some(one) =
+        recognise::recognise_fill_or_copy(induction, &range, &for_loop.body, stmt.span, facts)
+    {
         return Some(vec![one]);
     }
-    let (bulk, residual) =
-        fission::try_peel(induction, &range, &for_loop.body, aliases, buf_counts)?;
+    let (bulk, residual) = fission::try_peel(induction, &range, &for_loop.body, facts)?;
     let mut residual_for_loop = for_loop.clone();
     residual_for_loop.body = residual;
     Some(vec![
@@ -132,16 +121,10 @@ fn is_local(expr: &HirExpr, target: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
 }
 
-fn lvalue_is_local(lvalue: &HirLValue, target: LocalId) -> bool {
-    lvalue.as_local() == Some(target)
-}
-
-fn is_int_one(expr: &HirExpr) -> bool {
-    matches!(expr.as_int_literal(), Some(1))
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir::{
@@ -150,6 +133,7 @@ mod tests {
         HirNodeId, HirType, IncDecOp, IndexSignedness,
     };
 
+    use super::super::alias::AliasMap;
     use super::*;
 
     fn sp() -> Span {
@@ -272,8 +256,11 @@ mod tests {
     fn test_c_style_zero_fill_rewrites_to_array_fill() {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let mut rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-            .expect("C-style fill must rewrite");
+        let mut rewritten = try_rewrite_for_loop(
+            &stmt,
+            &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new()),
+        )
+        .expect("C-style fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
@@ -287,8 +274,11 @@ mod tests {
     fn test_c_style_runtime_byte_fill_rewrites_to_runtime_fill() {
         let body = store_i8(1, local(2, HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
-        let mut rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-            .expect("C-style runtime fill must rewrite");
+        let mut rewritten = try_rewrite_for_loop(
+            &stmt,
+            &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new()),
+        )
+        .expect("C-style runtime fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
@@ -313,7 +303,11 @@ mod tests {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond, update_inc(1), body);
         assert!(
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)])).is_none(),
+            try_rewrite_for_loop(
+                &stmt,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
             "a descending C-style loop must not become a memset"
         );
     }
@@ -342,7 +336,11 @@ mod tests {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond_lt(1, 8), update, body);
         assert!(
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)])).is_none(),
+            try_rewrite_for_loop(
+                &stmt,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
             "a non-unit-step C-style loop must not become a memset"
         );
     }
@@ -376,7 +374,11 @@ mod tests {
         let body = store_i8(1, e(HirExprKind::IntLiteral(0), HirType::I8));
         let stmt = for_loop(init_let(1), cond, update_inc(1), body);
         assert!(
-            try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)])).is_none(),
+            try_rewrite_for_loop(
+                &stmt,
+                &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new())
+            )
+            .is_none(),
             "a loop whose bound reads the induction var must not be rewritten"
         );
     }
@@ -426,8 +428,11 @@ mod tests {
         let loop_stmt = for_loop(init_let(1), cond_lt(1, 8), update_inc(1), body);
         let block = HirBlock::new(vec![fresh(0), fresh(3), loop_stmt.clone()], sp());
         let aliases = AliasMap::build(&block);
-        let mut rewritten = try_rewrite_for_loop(&loop_stmt, &aliases, &counts(&[(0, 8), (3, 8)]))
-            .expect("distinct-buffer copy must rewrite");
+        let mut rewritten = try_rewrite_for_loop(
+            &loop_stmt,
+            &BodyFacts::of(&aliases, &counts(&[(0, 8), (3, 8)]), &HashSet::new()),
+        )
+        .expect("distinct-buffer copy must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         assert!(matches!(
             rewritten.remove(0).kind,
@@ -467,8 +472,11 @@ mod tests {
             update_inc(1),
             vec![body, counter_stmt],
         );
-        let rewritten = try_rewrite_for_loop(&stmt, &no_aliases(), &counts(&[(0, 8)]))
-            .expect("independent counter must fission");
+        let rewritten = try_rewrite_for_loop(
+            &stmt,
+            &BodyFacts::of(&no_aliases(), &counts(&[(0, 8)]), &HashSet::new()),
+        )
+        .expect("independent counter must fission");
         assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
         assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
         let HirStmtKind::ForLoop(residual) = &rewritten[1].kind else {

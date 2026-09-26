@@ -22,14 +22,15 @@
 
 use axle_common::IntBits;
 use axle_hir::{
-    ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirExpr,
-    HirRangeBinary, HirType,
+    ArrayBulkMode, BulkBounds, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
+    HirExpr, HirRangeBinary, HirType,
 };
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::ir::{Int, Pointer};
 
+use super::bulk_bounds::{self, BulkSide};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::aggregates::array;
 use crate::hir_codegen::{mem, ProgramCodegen};
@@ -66,17 +67,19 @@ pub(in crate::hir_codegen) fn lower_array_fill<'ctx, 'hir>(
 }
 
 /// Entry point for `HirStmtKind::ArrayCopy`. Sema guarantees both
-/// receivers are pointer-like and share the same element type. The
+/// receivers are indexable buffers and share the same element type. The
 /// same-SSA-pointer guard remains here as a defensive check — sema
-/// can only filter on textual identity, not LLVM SSA identity.
+/// can only filter on textual identity, not LLVM SSA identity. A
+/// [`BulkBounds::Checked`] copy traps before copying when its range
+/// passes either buffer ([`bulk_bounds::trap_outside`]).
 pub(in crate::hir_codegen) fn lower_array_copy<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ac: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
-    if !ac.dst.ty.is_pointer_like() || !ac.src.ty.is_pointer_like() {
-        return Err(internal_err(msg::ARRAY_COPY_NON_POINTER_RECEIVER));
+    if ac.dst.ty.peel_indexable().is_none() || ac.src.ty.peel_indexable().is_none() {
+        return Err(internal_err(msg::ARRAY_COPY_NON_INDEXABLE_RECEIVER));
     }
-    emit_memcpy_for_range(cg, &ac.dst, &ac.src, &ac.range, &ac.elem_ty, ac.lower_mode)
+    emit_memcpy_for_range(cg, ac)
 }
 
 /// Entry point for `HirStmtKind::ArrayMove`. Sema's `array_idioms`
@@ -129,7 +132,7 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
 /// Lower `range.lo` / `range.hi` to the `i64` induction start and the
 /// non-negative-clamped element count — the one door every bulk lowerer in
 /// this file takes, `ArrayMove` for both of its sides and
-/// [`compute_byte_extent`] for the single-side `memset` / `memcpy`.
+/// [`scale_extent`] for the single-side `memset` / `memcpy`.
 ///
 /// One door because each bound is lowered **exactly once**: a bound is an
 /// arbitrary expression the original `for i of lo..hi` header evaluated once,
@@ -177,7 +180,7 @@ fn lower_range_bounds<'ctx, 'hir>(
 
 /// `(lo_i64 + index_offset) * elem_size`, constant-folded when both
 /// the shifted start and the element size are statically known.
-/// Mirrors the start-offset half of [`compute_byte_extent`], extended
+/// Mirrors the start-offset half of [`scale_extent`], extended
 /// with the compile-time `index_offset` an `ArrayMove` settles on
 /// `dst_offset` / `src_offset`.
 fn offset_bytes_from_lo<'ctx, 'hir>(
@@ -229,7 +232,8 @@ fn emit_memset_for_range<'ctx, 'hir>(
     // the lowered memset to vector stores ; aggregates fall back to 1.
     let align = array::elem_align_bytes(cg, elem_hir);
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, elem_hir)?;
+    let (lo_i64, count) = lower_range_bounds(cg, range)?;
+    let (start_offset_bytes, total_bytes) = scale_extent(cg, lo_i64, count, elem_size, elem_hir)?;
     let dst = offset_buffer(cg, buffer, start_offset_bytes)?;
     cg.memset_buffer(dst, align, byte, total_bytes)?;
     Ok(())
@@ -237,13 +241,9 @@ fn emit_memset_for_range<'ctx, 'hir>(
 
 fn emit_memcpy_for_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    dst_recv: &HirExpr,
-    src_recv: &HirExpr,
-    range: &HirRangeBinary,
-    elem_hir: &HirType,
-    lower_mode: ArrayBulkMode,
+    ac: &HirArrayCopyStmt,
 ) -> Result<(), CodegenError> {
-    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(elem_hir)?;
+    let storage_ty = cg.mcg.type_mapper.array_elem_storage_type(&ac.elem_ty)?;
     let elem_size = cg
         .ir()
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
@@ -251,9 +251,9 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // Same natural-alignment logic as `emit_memset_for_range` —
     // both arrays carry the same element type so a single align
     // value applies to both `dst` and `src`.
-    let align = array::elem_align_bytes(cg, elem_hir);
-    let dst_buffer = resolve_array_buffer_ptr(cg, dst_recv)?;
-    let src_buffer = resolve_array_buffer_ptr(cg, src_recv)?;
+    let align = array::elem_align_bytes(cg, &ac.elem_ty);
+    let dst_buffer = resolve_array_buffer_ptr(cg, &ac.dst)?;
+    let src_buffer = resolve_array_buffer_ptr(cg, &ac.src)?;
     if is_same_buffer(dst_buffer, src_buffer) {
         // Source and destination resolve to the same SSA buffer:
         // `arr[i] = arr[i]` is a no-op, but `llvm.memcpy` over an
@@ -261,7 +261,20 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         return Ok(());
     }
 
-    let (start_offset_bytes, total_bytes) = compute_byte_extent(cg, range, elem_size, elem_hir)?;
+    let (lo_i64, count) = lower_range_bounds(cg, &ac.range)?;
+    if let BulkBounds::Checked { dst_len, src_len } = ac.bounds {
+        let dst = BulkSide {
+            receiver: &ac.dst,
+            len: dst_len,
+        };
+        let src = BulkSide {
+            receiver: &ac.src,
+            len: src_len,
+        };
+        bulk_bounds::trap_outside(cg, lo_i64, count, dst, src)?;
+    }
+    let (start_offset_bytes, total_bytes) =
+        scale_extent(cg, lo_i64, count, elem_size, &ac.elem_ty)?;
     let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
     // Sema picked the lowering shape : `Inline { bytes }` routes
@@ -270,7 +283,7 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
     // `@llvm.memcpy` where LLVM's own heuristics pick the form.
     use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
 
-    match lower_mode {
+    match ac.lower_mode {
         ArrayBulkMode::Inline { bytes } => {
             emit_memcpy_inline(cg, dst_ptr, src_ptr, bytes as u64, align)?;
         }
@@ -297,9 +310,11 @@ fn offset_buffer<'ctx, 'hir>(
     // it has proven the loop's `[lo, hi)` span lies within the buffer's
     // element count (`recognise::range_within_buffer` /
     // `array_move::shifted_span_within_buffer`, reading the declared
-    // `static_buf_count`); an unproven span keeps the guarded scalar loop
-    // upstream and never reaches here. `compute_byte_extent` additionally
-    // clamps a reversed range to a zero length.
+    // `static_buf_count`), or — for a `BulkBounds::Checked` copy — after
+    // `bulk_bounds::trap_outside` stopped the program on a span past either
+    // buffer; an unproven span keeps the guarded scalar loop upstream and
+    // never reaches here. `lower_range_bounds` additionally clamps a
+    // reversed range to a zero length.
     let gep = unsafe {
         cg.ir()
             .byte_gep(buffer, start_offset_bytes, labels::LL_INDEX_GEP)?
@@ -327,22 +342,22 @@ fn resolve_array_buffer_ptr<'ctx, 'hir>(
 }
 
 /// The `(start offset, total length)` byte pair a single-side `memset` /
-/// `memcpy` takes, which is [`lower_range_bounds`]'s element pair scaled by
-/// the element width.
+/// `memcpy` takes: [`lower_range_bounds`]'s element pair scaled by the element
+/// width.
 ///
 /// The scaling is const-folded when both the start and the count are known and
 /// the element carries a static width; otherwise both become real multiplies.
 /// The bounds themselves are not computed here — they come through the one
 /// door, so this side and `ArrayMove`'s cannot evaluate a bound a different
-/// number of times.
-fn compute_byte_extent<'ctx, 'hir>(
+/// number of times, and a checked copy tests the same values it copies.
+fn scale_extent<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    range: &HirRangeBinary,
+    lo_i64: Int<'ctx>,
+    count: Int<'ctx>,
     elem_size: Int<'ctx>,
     elem: &HirType,
 ) -> Result<(Int<'ctx>, Int<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    let (lo_i64, count) = lower_range_bounds(cg, range)?;
     if let Some(s) = array::elem_size_bytes(cg, elem) {
         if let (Some(lo_const), Some(count_const)) = (lo_i64.sign_extended(), count.sign_extended())
         {

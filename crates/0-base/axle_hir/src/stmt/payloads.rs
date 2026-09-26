@@ -6,7 +6,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 
 use super::{HirBlock, HirBoundsPrecheck, HirStmt, LoopUnrollDirective};
-use crate::expr::{HirExpr, HirRangeBinary};
+use crate::expr::{HirExpr, HirLenSource, HirRangeBinary};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 
@@ -373,10 +373,11 @@ pub enum FillByte {
 
 /// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.
 /// Sema's synthesiser guarantees `dst.ty` and `src.ty` are both
-/// pointer-like, `elem_ty == dst.ty.peel_indexable()`, and that
+/// indexable buffers, `elem_ty == dst.ty.peel_indexable()`, and that
 /// `dst` / `src` denote distinct buffers wherever statically
 /// observable; codegen still rejects same-SSA-pointer cases at
-/// emission time as a defensive guard.
+/// emission time as a defensive guard. Whether the range lies inside both
+/// buffers is [`Self::bounds`]: proven, or checked before the copy.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayCopyStmt {
     pub dst: HirExpr,
@@ -390,6 +391,29 @@ pub struct HirArrayCopyStmt {
     /// otherwise (dynamic count, large count, or non-primitive
     /// element whose storage size sema can't fold).
     pub lower_mode: ArrayBulkMode,
+    /// Whether the copied range is proven inside both buffers or must be
+    /// checked against their lengths before the copy.
+    pub bounds: BulkBounds,
+}
+
+/// What stands for the per-element guards a bulk copy replaced.
+///
+/// The loop it replaces checked each index and stopped the program at the
+/// first one past either buffer. A copy checked once before it stops the
+/// program on the same input — before copying anything rather than after the
+/// in-range prefix, a difference no program can observe once it has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BulkBounds {
+    /// The range is proven inside both buffers; nothing is checked.
+    Proven,
+    /// The range is checked against both lengths, read where these sources
+    /// say — the ones the guards it replaces read.
+    Checked {
+        /// Where the destination's element count lives.
+        dst_len: HirLenSource,
+        /// Where the source's element count lives.
+        src_len: HirLenSource,
+    },
 }
 
 /// Lowering shape for a bulk memory operation (`ArrayCopy`).

@@ -11,14 +11,15 @@
 //! allocation and the store is required to be inert instead of merely
 //! unmentioned.
 
+use axle_common::IntKind;
 use axle_hir::{
-    HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray, HirStmt, HirStmtKind,
-    HirType, LocalId,
+    CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray, HirStmt,
+    HirStmtKind, HirType, LocalId,
 };
 
 use crate::hir_passes::realloc_idiom::places::{
     copy_between, expr_mentions_place, freed_local, freed_place, freed_ptr, lvalue_key,
-    mentions_place, place_key, PlaceKey,
+    mentions_place, place_key, CopiedPrefix, PlaceKey,
 };
 
 /// A recognised rewrite: which statements to delete, and what to stamp.
@@ -35,6 +36,8 @@ pub(crate) struct Plan {
     pub(crate) free: usize,
     /// The copy's element count — the witness kept on the stamp.
     pub(crate) preserved: HirExpr,
+    /// Whether the copy's accesses were proven, or keep their guard.
+    pub(crate) copy_bounds: CopyBounds,
 }
 
 /// The plan for `block`, if its statement list holds one recognisable idiom.
@@ -71,7 +74,10 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
     let alloc = (decl + 1..free).find(|&i| allocates_into(&stmts[i], &place))?;
     let bound = PlaceKey::of_local(old);
     let copy = (alloc + 1..free).find(|&i| copy_between(&stmts[i], &place, &bound).is_some())?;
-    let preserved = copy_between(&stmts[copy], &place, &bound)?;
+    let prefix = copy_between(&stmts[copy], &place, &bound)?;
+    if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
+        return None;
+    }
     // Nowhere else may name the old buffer: after the rewrite it is memory the
     // allocator may have moved, and the free that bounded its life is gone.
     // The block's tail counts as "elsewhere" — it is an expression of this
@@ -96,7 +102,8 @@ fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
         alloc,
         copy,
         free,
-        preserved,
+        preserved: prefix.count,
+        copy_bounds: prefix.bounds,
     })
 }
 
@@ -124,15 +131,19 @@ fn published_at(stmts: &[HirStmt], store: usize) -> Option<Plan> {
         return None;
     }
     let copy = free.checked_sub(1)?;
-    let preserved = copy_between(&stmts[copy], &PlaceKey::of_local(new), &old)?;
+    let prefix = copy_between(&stmts[copy], &PlaceKey::of_local(new), &old)?;
     let alloc = allocation_before(stmts, copy, new, old)?;
+    if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
+        return None;
+    }
     let old_expr = freed_ptr(&stmts[free])?.clone();
     Some(Plan {
         old_expr,
         alloc,
         copy,
         free,
-        preserved,
+        preserved: prefix.count,
+        copy_bounds: prefix.bounds,
     })
 }
 
@@ -167,6 +178,56 @@ fn inert_between(st: &HirStmt, place: PlaceKey) -> bool {
         None => true,
         Some(init) => init.is_pure_arith_leaf() && !expr_mentions_place(init, place),
     }
+}
+
+/// Whether a checked copy's guard can move from the copy to the allocation.
+///
+/// The guard compares the count to both lengths at the allocation, so the
+/// count must read there what it reads at the copy: a literal, or a pure read
+/// of a place no statement of `window` — the span between the two — can
+/// write. A window statement qualifies when it is a binding, or a store into
+/// another place, and computes nothing that could call: then no callee runs
+/// in the window to reach the place either. The count is signed, as the
+/// loop's `i < n` compared it. A proven copy has no guard to move.
+fn guard_can_move(prefix: &CopiedPrefix, window: &[HirStmt]) -> bool {
+    match prefix.bounds {
+        CopyBounds::Proven => true,
+        CopyBounds::Checked => count_is_stable(&prefix.count, window),
+    }
+}
+
+fn count_is_stable(count: &HirExpr, window: &[HirStmt]) -> bool {
+    if !count.ty.int_kind().is_some_and(IntKind::is_signed) {
+        return false;
+    }
+    if matches!(count.kind, HirExprKind::IntLiteral(_)) {
+        return true;
+    }
+    let Some(place) = place_key(count) else {
+        return false;
+    };
+    window.iter().all(|st| leaves_place(st, place))
+}
+
+/// A window statement that cannot change `place`: a binding of another local
+/// with a call-free initialiser, or a call-free store into another place. The
+/// count's own binding is refused with the rest — the guard reads the count at
+/// the allocation, where a local declared later is not bound yet. Every other
+/// statement
+/// is refused — control flow may call, and a release runs a destructor — which
+/// leaves the loop in place rather than read a count that moved.
+fn leaves_place(st: &HirStmt, place: PlaceKey) -> bool {
+    if let HirStmtKind::VariableDecl(d) = &st.kind {
+        return PlaceKey::of_local(d.local) != place
+            && d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
+    }
+    let HirStmtKind::Expression(e) = &st.kind else {
+        return false;
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        return false;
+    };
+    lvalue_key(&a.target).is_some_and(|written| written != place) && a.value.is_pure_arith_leaf()
 }
 
 /// `place = local` — the store that republishes the place with the new buffer.

@@ -29,8 +29,8 @@ pub use element_cleanup::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 pub use loop_unroll::LoopUnrollDirective;
 pub use loops::{HirLoop, HirLoopMut};
 pub use payloads::{
-    ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
-    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
+    ArrayBulkMode, BulkBounds, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
+    HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
     HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirSuperCall,
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, NestedItemRef,

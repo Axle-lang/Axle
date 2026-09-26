@@ -115,6 +115,19 @@ pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
 pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
 pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
 pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+/// The blocks a hoisted precheck wraps its guards in: `idx.nonvacuous` runs
+/// them, `idx.nonvacuous.join` is where a loop that never runs skips them.
+pub const LL_IDX_NONVACUOUS_BB: &str = "idx.nonvacuous";
+pub const LL_IDX_NONVACUOUS_JOIN_BB: &str = "idx.nonvacuous.join";
+/// The values a hoisted precheck forms over the nest it covers: each level's
+/// last iteration number, and the lowest and highest index the group reaches.
+pub const LL_IDX_SPAN_LAST: &str = "idx.span.last";
+pub const LL_IDX_SPAN_MIN: &str = "idx.span.min";
+pub const LL_IDX_SPAN_MAX: &str = "idx.span.max";
+/// A checked bulk copy's report: the shorter of its two lengths, and the
+/// index the loop it replaced would have stopped at.
+pub const LL_BULK_SHORTER: &str = "bulk.shorter";
+pub const LL_BULK_REPORTED: &str = "bulk.reported";
 /// A word access into a byte buffer: the buffer's base, the span guard's
 /// operands, and the load or store itself.
 pub const LL_WORD_BASE: &str = "word.base";

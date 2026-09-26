@@ -94,7 +94,7 @@ pub use build::{
 };
 pub use expr::{
     AccessBytes, AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprWrite, HirAllocation,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, EnvTier, ExprWrite, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
@@ -131,10 +131,11 @@ pub use query::{
 pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
-    ArrayBulkMode, ArrayElementCleanup, ColdArm, ElementOwnership, FillByte, HirArrayCopyStmt,
-    HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause,
-    HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
-    HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
+    ArrayBulkMode, ArrayElementCleanup, BulkBounds, ColdArm, ElementOwnership, FillByte,
+    HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
+    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
+    HirPrecheckWindow, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
     HirThrowStmt, HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, LoopUnrollDirective, NestedItemRef, SlotOwnership,
 };

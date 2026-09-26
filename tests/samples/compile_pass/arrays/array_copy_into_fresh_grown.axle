@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// The growth step of a byte buffer: a fresh, larger array, the live prefix
+// copied across element by element, then published over the old one. The copy
+// is one bulk move, checked once against both lengths; the contents must come
+// out as the loop wrote them.
+class Sink {
+    pub(file) bytes : u8[];
+    pub(file) length : i32;
+
+    constructor() {
+        self.bytes = malloc<u8>(4);
+        self.length = 0;
+    }
+
+    fn grow(mut self, needed : i32) : void {
+        let capacity : i32 = (self.bytes.length as i32) * 2;
+        if (capacity < needed) {
+            capacity = needed;
+        }
+        let grown : u8[] = malloc<u8>(capacity);
+        for (i of 0..self.length) {
+            grown[i] = self.bytes[i];
+        }
+        self.bytes = grown;
+    }
+
+    pub(file) fn put(mut self, value : i32) : void {
+        if (self.length + 1 > (self.bytes.length as i32)) {
+            self.grow(self.length + 1);
+        }
+        self.bytes[self.length] = (value & 255) as u8;
+        self.length = self.length + 1;
+    }
+}
+
+fn main() : i32 {
+    let sink : Sink = new Sink();
+    for (k of 0..100) {
+        sink.put(k);
+    }
+    let total : i32 = 0;
+    for (k of 0..100) {
+        total = total + (sink.bytes[k] as i32);
+    }
+    return total - 4950;
+}

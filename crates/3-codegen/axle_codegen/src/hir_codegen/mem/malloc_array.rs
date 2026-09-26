@@ -35,7 +35,9 @@
 use axle_common::abi::symbol;
 use axle_common::limits::ARRAY_HEADER_SIZE;
 use axle_common::IntBits;
-use axle_hir::{HirAllocStrategy, HirExpr, HirType, MallocRuntimeCheck};
+use axle_hir::{
+    CopyBounds, HirAllocStrategy, HirExpr, HirReallocSource, HirType, MallocRuntimeCheck,
+};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::IntCmp;
@@ -48,8 +50,11 @@ use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::array_size::{
     array_total_bytes, widen_count_to_i64, ArraySize, CountBound,
 };
-use crate::hir_codegen::mem::{array_alloc_guards, dynamic_array_alloc_base, ObjectHeaders};
+use crate::hir_codegen::mem::{
+    array_alloc_guards, dynamic_array_alloc_base, realloc_guard, ObjectHeaders,
+};
 use crate::hir_codegen::read::program::proven_count_ceiling;
+use crate::hir_codegen::runtime::call_builder::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -57,7 +62,9 @@ use crate::labels;
 /// `@malloc` declaration the single-element `HeapAlloc` path uses, so
 /// the buffer survives the function that asked for it. Allocates the
 /// `[ capacity | length ]` header plus `count * sizeof(T)` data bytes
-/// and returns the pointer to element 0 (past the header).
+/// and returns the pointer to element 0 (past the header) — or, in the shared
+/// tier, the handle, which addresses the header itself (see
+/// [`malloc_array_core`]).
 ///
 /// Emits a runtime `count >= 0` guard when sema stamped
 /// `MallocRuntimeCheck::RequireNonNegative` — see module docs.
@@ -79,18 +86,20 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
     strategy: HirAllocStrategy,
     runtime_check: MallocRuntimeCheck,
     zero_data: bool,
-    supersedes: Option<&HirExpr>,
+    supersedes: Option<&HirReallocSource>,
 ) -> Result<Value<'ctx>, CodegenError> {
     // Lowered before the count so the superseded pointer is read from the
     // binding that still names it: nothing bounds that pointer's life here,
     // and `realloc` may move the block.
-    let old = match supersedes {
-        Some(e) => Some(downcast::expect_ptr(
-            cg.lower_expr(e)?,
-            msg::MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER,
-        )?),
-        None => None,
-    };
+    let superseded = supersedes
+        .map(|source| {
+            let old = downcast::expect_ptr(
+                cg.lower_expr(&source.old)?,
+                msg::MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER,
+            )?;
+            Ok::<_, CodegenError>((source, old))
+        })
+        .transpose()?;
     let count_raw = cg.lower_int(count)?;
     // Guard at the source width: after widening a negative count would
     // read as a huge positive value and slip past the `SLT 0` test.
@@ -104,6 +113,13 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
         None => CountBound::Unproven,
     };
     let count = widen_count_to_i64(cg, count_raw)?;
+    // The guard the replaced copy carried, kept in front of the `realloc`
+    // while the old buffer is still there to measure.
+    if let Some((source, old_user)) = superseded {
+        if source.copy_bounds == CopyBounds::Checked {
+            realloc_guard::emit_realloc_copy_guard(cg, old_user, &source.preserved, count)?;
+        }
+    }
     malloc_array_core_with(
         cg,
         ArrayAlloc {
@@ -111,7 +127,7 @@ pub(in crate::hir_codegen) fn malloc_array<'ctx, 'hir>(
             count,
             strategy,
             zero_data,
-            supersedes: old,
+            supersedes: superseded.map(|(_, old)| old),
             bound,
         },
     )
@@ -141,7 +157,10 @@ struct ArrayAlloc<'ctx, 'a> {
 
 /// Allocate the `[ header | data ]` heap array for an already-lowered,
 /// i64-widened, **positive** element `count` and return the user pointer past
-/// the `[ capacity | length ]` header. Shared by [`malloc_array`] (which lowers
+/// the `[ capacity | length ]` header — except in the shared tier, whose handle
+/// is the header's own address: the refcount header must sit right in front of
+/// what a handle addresses, and `CastKind::SharedArrayPayload` steps from there
+/// to the elements. Shared by [`malloc_array`] (which lowers
 /// and guards the count first) and the dynamic `T[]` literal
 /// (`aggregates::array::heap_array_init`, whose count is the constant element
 /// count so it needs no runtime guard).
@@ -226,7 +245,23 @@ fn malloc_array_core_with<'ctx, 'hir>(
         let zero = cg.types().int(IntBits::B8).const_zero();
         cg.memset_buffer(base, 8, zero, total)?;
     }
-    write_array_header(cg, base, count).map(Into::into)
+    let elements = write_array_header(cg, base, count)?;
+    // A shared array's handle is its header, not its elements: the refcount
+    // header must sit right in front of what the handle addresses, and
+    // `CastKind::SharedArrayPayload` steps from there to the elements.
+    let handle = match strategy {
+        HirAllocStrategy::SharedAlloc => base,
+        HirAllocStrategy::LibcMalloc
+        | HirAllocStrategy::LibcCalloc
+        | HirAllocStrategy::HugeAlloc
+        | HirAllocStrategy::HugeCalloc => elements,
+        HirAllocStrategy::StackAlloca
+        | HirAllocStrategy::ArenaBump
+        | HirAllocStrategy::StdlibFfiHandle => {
+            return Err(internal_err(msg::MALLOC_ARRAY_UNEXPECTED_TIER));
+        }
+    };
+    Ok(handle.into())
 }
 
 /// Grow the block behind `old_user` to `total` bytes through libc `realloc`,
@@ -292,7 +327,7 @@ fn emit_buffer_realloc<'ctx, 'hir>(
 /// `malloc<T>(count)` is an uninitialised 1-arg heap allocation: only
 /// the malloc-family tiers back it. [`resolve_tier`] supplies the huge
 /// allocator symbol and rejects the storage-only tiers (stack / arena /
-/// FFI); a calloc / shared tier at this site is a sema/codegen drift,
+/// FFI); a calloc tier at this site is a sema/codegen drift,
 /// refused with a typed error rather than collapsed to libc malloc —
 /// which would mismatch the paired scope-exit free and silently corrupt
 /// the heap (CONV-001).
@@ -317,12 +352,23 @@ fn emit_buffer_alloc<'ctx, 'hir>(
             )
         }
         HirAllocStrategy::LibcMalloc => cg.emit_libc_malloc(total, align),
-        // Calloc / shared tiers own a valid allocator but not for an
-        // uninitialised `malloc<T>(n)`; the storage-only tiers were
-        // already refused by `resolve_tier`. Both are sema drift here.
+        // `Shared::wrap(malloc<T>(n))`. The shared allocator aborts on
+        // out-of-memory rather than answer null, and hands back the payload
+        // past its refcount header — where the array header is laid.
+        HirAllocStrategy::SharedAlloc => {
+            let shared = RuntimeCall::new(cg, ops.allocator)
+                .arg(total)
+                .build_basic(labels::LL_SHARED_ALLOC)?;
+            Ok(downcast::expect_ptr(
+                shared,
+                "axle_shared_alloc returns a pointer",
+            )?)
+        }
+        // The calloc tiers own a valid allocator but not for an uninitialised
+        // `malloc<T>(n)`; the storage-only tiers were already refused by
+        // `resolve_tier`. Both are sema drift here.
         HirAllocStrategy::LibcCalloc
         | HirAllocStrategy::HugeCalloc
-        | HirAllocStrategy::SharedAlloc
         | HirAllocStrategy::StackAlloca
         | HirAllocStrategy::ArenaBump
         | HirAllocStrategy::StdlibFfiHandle => Err(internal_err(msg::MALLOC_ARRAY_UNEXPECTED_TIER)),

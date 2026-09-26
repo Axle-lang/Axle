@@ -739,6 +739,7 @@ mod tests {
                     signedness: Default::default(),
                 },
                 lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+                bounds: crate::BulkBounds::Proven,
             }),
             Span::dummy(),
         );

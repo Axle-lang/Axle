@@ -12,9 +12,9 @@
 //! body-local property) and is purely conservative : anything it
 //! cannot prove fresh-and-distinct is assumed to alias.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId};
 
 use axle_hir_facts::place::addr_taken;
@@ -35,6 +35,9 @@ use axle_hir_facts::place::addr_taken;
 ///   body. Treated as possibly aliasing every other buffer.
 pub(super) struct AliasMap {
     origins: HashMap<u32, Origin>,
+    /// The fresh locals named only as an indexed receiver (or for their
+    /// length) until one escape, and not at all after it.
+    unshared: HashSet<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,7 +72,29 @@ impl AliasMap {
         for local in addr_taken::collect(body).locals {
             b.origins.insert(local.0, Origin::Unknown);
         }
-        AliasMap { origins: b.origins }
+        let mut order = UseOrder::default();
+        order.visit_block(body);
+        let unshared = b
+            .origins
+            .iter()
+            .filter(|(id, origin)| {
+                matches!(origin, Origin::Fresh(_))
+                    && !matches!(order.state.get(id), Some(UseState::Disqualified))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        AliasMap {
+            origins: b.origins,
+            unshared,
+        }
+    }
+
+    /// `true` when `local` is a fresh allocation that, in the body's order, is
+    /// named only as an indexed receiver or for its length until at most one
+    /// other use — its escape — after which it is named no more. Until that
+    /// escape no other binding, field or argument holds its buffer.
+    pub(super) fn unshared_until_escape(&self, local: u32) -> bool {
+        self.unshared.contains(&local)
     }
 
     /// Resolve a local to its root fresh-allocation id, following
@@ -135,6 +160,75 @@ impl HirVisit for AliasBuilder {
             self.reassigned.push(dst.0);
         }
         walk_hir_expr(self, expr);
+    }
+}
+
+/// Where a local stands in the body's order of uses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UseState {
+    /// Named so far only as an indexed receiver or for its length.
+    Accessed,
+    /// Named once otherwise — its escape.
+    Escaped,
+    /// Named after its escape, or escaped twice.
+    Disqualified,
+}
+
+/// Walks the body in order and classifies every use of every local.
+#[derive(Default)]
+struct UseOrder {
+    state: HashMap<u32, UseState>,
+}
+
+impl UseOrder {
+    fn accessed(&mut self, local: LocalId) {
+        let next = match self.state.get(&local.0) {
+            None | Some(UseState::Accessed) => UseState::Accessed,
+            Some(UseState::Escaped | UseState::Disqualified) => UseState::Disqualified,
+        };
+        self.state.insert(local.0, next);
+    }
+
+    fn escaped(&mut self, local: LocalId) {
+        let next = match self.state.get(&local.0) {
+            None | Some(UseState::Accessed) => UseState::Escaped,
+            Some(UseState::Escaped | UseState::Disqualified) => UseState::Disqualified,
+        };
+        self.state.insert(local.0, next);
+    }
+}
+
+impl HirVisit for UseOrder {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Index(i) = &expr.kind {
+            if let HirExprKind::Local(local) = i.receiver.kind {
+                self.accessed(local);
+                self.visit_expr(&i.idx);
+                return;
+            }
+        }
+        if let HirExprKind::ArrayLen(l) = &expr.kind {
+            if let HirExprKind::Local(local) = l.receiver.kind {
+                self.accessed(local);
+                return;
+            }
+        }
+        if let HirExprKind::Local(local) = expr.kind {
+            self.escaped(local);
+            return;
+        }
+        walk_hir_expr(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        if let HirLValue::Index { receiver, idx, .. } = lvalue {
+            if let HirExprKind::Local(local) = receiver.kind {
+                self.accessed(local);
+                self.visit_expr(idx);
+                return;
+            }
+        }
+        walk_hir_lvalue(self, lvalue);
     }
 }
 

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A copy loop reaching past its source: the loop stops the program at index 4,
+// the length of the source. Rewritten into one bulk copy, the range is checked
+// against both lengths before copying, and the program still stops.
+fn copyInto(count : i32) : i32 {
+    let source : u8[] = malloc<u8>(4);
+    for (k of 0..4) {
+        source[k] = 1 as u8;
+    }
+    let target : u8[] = malloc<u8>(16);
+    for (i of 0..count) {
+        target[i] = source[i];
+    }
+    return target[0] as i32;
+}
+
+fn main() : i32 {
+    return copyInto(8);
+}

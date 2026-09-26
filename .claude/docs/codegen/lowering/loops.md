@@ -153,6 +153,13 @@ zero-extends, an `i8` is used as-is).
 for small constant byte counts ; `RuntimeIntrinsic` falls back to
 `@llvm.memcpy`. The cutoff lives in `axle_common::limits::MEMCPY_INLINE_MAX_BYTES`.
 
+A copy stamped `BulkBounds::Checked` checks its range before copying
+(`loops/bulk_bounds.rs`, `array_copy_checked_ir`): nothing when the count is
+zero, else a trap when `lo < 0` or the count passes either length from `lo`
+(`count > len − lo`, so `lo + count` is never formed). It reports the index the
+loop would have stopped at against the shorter length. The bounds are the ones
+`lower_range_bounds` lowered once, the same values the copy then uses.
+
 ### Every operand is lowered exactly once
 
 The rewrite replaces a loop whose header evaluated `lo`, `hi` and the receiver
