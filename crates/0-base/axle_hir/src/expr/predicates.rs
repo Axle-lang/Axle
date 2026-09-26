@@ -131,6 +131,7 @@ impl HirExpr {
             | HirExprKind::CharLiteral(_)
             | HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
+            | HirExprKind::Global(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             // A closure env read is a pure load — no write / call / alloc.
@@ -157,8 +158,7 @@ impl HirExpr {
             // carries control flow this flat predicate does not track —
             // listed explicitly so the deny-lint forces a decision when
             // a new variant lands.
-            HirExprKind::Global(_)
-            | HirExprKind::ScopedPath { .. }
+            HirExprKind::ScopedPath { .. }
             | HirExprKind::EnumCtor { .. }
             | HirExprKind::RangeBinary(_)
             | HirExprKind::StringConcat { .. }
@@ -213,8 +213,8 @@ impl HirExpr {
     /// Returns:
     /// - `None` — `self` is **outside** the trivial-leaf whitelist;
     ///   callers reject the whole expression.
-    /// - `Some(vec![])` — pure leaf (literal / `Local` / `Param` /
-    ///   `SelfExpr`); no children to recurse into.
+    /// - `Some(vec![])` — pure leaf (literal / scalar `Global` / `Local` /
+    ///   `Param` / `SelfExpr`); no children to recurse into.
     /// - `Some(...)` — recursive case (`Unary`, `ArithBinary`,
     ///   `CmpBinary`, `BitBinary`); children to descend into.
     ///
@@ -226,11 +226,16 @@ impl HirExpr {
             // Not a leaf shape the inliner substitutes: a prefetch is minted
             // against one loop's induction and means nothing moved elsewhere.
             HirExprKind::Prefetch(_) => None,
+            // A string global stands where a `StringLiteral` would, and is
+            // kept out of the whitelist with it.
+            HirExprKind::Global(_) if self.ty.is_string() => None,
+            // A scalar global use materialises its stamped constant: no load.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
+            | HirExprKind::Global(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             | HirExprKind::SelfExpr => Some(Vec::new()),
@@ -246,7 +251,6 @@ impl HirExpr {
             // a leaf, a parent, or non-trivial.
             HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
-            | HirExprKind::Global(_)
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
@@ -308,15 +312,19 @@ impl HirExpr {
     /// `Vec` borrows from `self`, so callers consume children
     /// in-place without re-matching the variant.
     pub fn trivial_leaf_children_mut(&mut self) -> Option<Vec<&mut HirExpr>> {
+        let is_string = self.ty.is_string();
         match &mut self.kind {
             // Not a leaf shape the inliner substitutes: a prefetch is minted
             // against one loop's induction and means nothing moved elsewhere.
             HirExprKind::Prefetch(_) => None,
+            HirExprKind::Global(_) if is_string => None,
+            // A scalar global use materialises its stamped constant: no load.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
             | HirExprKind::CharLiteral(_)
+            | HirExprKind::Global(_)
             | HirExprKind::Local(_)
             | HirExprKind::Param(_)
             | HirExprKind::SelfExpr => Some(Vec::new()),
@@ -328,7 +336,6 @@ impl HirExpr {
             // non-trivial variant so the deny-lint flags drift.
             HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
-            | HirExprKind::Global(_)
             | HirExprKind::Field(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Index(_)
@@ -480,5 +487,29 @@ mod tests {
     #[test]
     fn test_as_local_param_returns_none() {
         assert!(HirLValue::Param(ParamId::new(0)).as_local().is_none());
+    }
+
+    fn global_of(ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Global(crate::GlobalId::new(0)),
+        )
+    }
+
+    #[test]
+    fn test_trivial_leaf_children_scalar_global_is_a_leaf() {
+        let mut global = global_of(HirType::I32);
+        assert!(global.trivial_leaf_children().is_some_and(|c| c.is_empty()));
+        assert!(global.trivial_leaf_children_mut().is_some());
+    }
+
+    /// A string global is refused exactly as a `StringLiteral` is.
+    #[test]
+    fn test_trivial_leaf_children_string_global_is_refused() {
+        let mut global = global_of(HirType::String);
+        assert!(global.trivial_leaf_children().is_none());
+        assert!(global.trivial_leaf_children_mut().is_none());
     }
 }

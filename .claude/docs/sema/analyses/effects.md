@@ -115,10 +115,42 @@ pub struct PurityInfo {
 The classifier walks a flat body (variable declarations + expression
 statements + `Return`) over the effect-free expression whitelist and
 maps it to one of three refined effects; anything that assigns, calls,
-allocates, throws, or branches falls back to `Unknown`:
+allocates, throws, or branches via `if`/loop/`switch`/`try`/`defer` falls
+back to `Unknown` — with two exceptions.
 
-- `None` — purely arithmetic over locals + params + literals + `self`
-  (`HirExpr::is_pure_arith_leaf`); touches no memory.
+A **direct call** (`HirCallTarget::Function`) to a callee whose summary reads
+at most is composed rather than refused (`purity_compose`): the call is taken
+out of the expression, the callee's effect is folded in — a callee that reads
+is charged as a read outside the caller's parameters, since its arguments are
+not necessarily the caller's — and its arguments are classified on their own.
+The table is iterated to its fixed point from "nothing is known", so `top`
+calling only a `memory(none)` `mid` reaches `memory(none)` itself, and a call
+cycle is never classified. The second exception follows. A value-position `if` lowers to
+`HirExprKind::Ternary` (a condition plus two equal-typed branches), which
+is on neither `is_pure_arith_leaf`'s nor `is_read_only_expr`'s whitelist;
+rather than let that default every ternary body to `Unknown`, the walker
+intercepts the node itself and visits `cond` / `then_expr` / `else_expr`
+each through itself, folding the coarsest effect across the three exactly
+as it folds one across a sequence of statements. `return x < 0 ? -x : x;`
+— arithmetic in every branch — reaches `None`; a branch reading a field
+through a pointer parameter reaches `ArgMemRead`
+instead of the two of them defaulting to `Unknown` together for the sole
+reason that the value was chosen by a condition rather than bound by a
+statement. The interception does not reach a ternary nested as an operand
+of `ArithBinary` / `Unary` / other combinators — that shape still falls to
+`Unknown`, since those predicates' own recursion does not know this shape
+either — and a `match` expression is a wider shape (an arbitrary arm
+count, patterns that may bind) left classified `Unknown` for the same
+reason those combinators are.
+
+- `None` — purely arithmetic over locals + params + literals + `self`,
+  and scalar global uses (`HirExpr::is_pure_arith_leaf`); touches no
+  memory. A global carries its value as the `HirConstValue` sema stamped
+  on the `HirGlobal`, and codegen materialises that constant inline rather
+  than loading storage, so reading one is the literal it stands for —
+  which is how a fixed-point kernel spells its scale factors. A string
+  global is the one exception: it stands where a string literal would, and
+  stays outside the leaf set with it (`ReadOnly` below).
 - `ArgMemRead` — reads memory, but **every** access is reached through
   the function's own pointer parameters (`self` included) —
   `p.field`, `p[i]`, `*p`, and projections thereof

@@ -57,6 +57,26 @@ pub enum MemoryEffect {
     Unknown,
 }
 
+impl MemoryEffect {
+    /// Whether a function with this summary writes no memory at all — the
+    /// read-shaped variants and `None`. Exhaustive, so a new variant must be
+    /// classified: a wrongly excluded one only costs an optimisation, a wrongly
+    /// admitted one lets a consumer look through a write.
+    pub fn writes_nothing(self) -> bool {
+        match self {
+            MemoryEffect::None
+            | MemoryEffect::ReadOnly
+            | MemoryEffect::ArgMemRead
+            | MemoryEffect::InaccessibleMemRead => true,
+            MemoryEffect::WriteOnly
+            | MemoryEffect::ArgMemWrite
+            | MemoryEffect::InaccessibleMem
+            | MemoryEffect::ArgAndInaccessibleMem
+            | MemoryEffect::Unknown => false,
+        }
+    }
+}
+
 /// Per-function purity result. Currently just wraps [`MemoryEffect`]
 /// plus a few orthogonal flags; later phases extend with
 /// thread-safety and side-effect categorisation.

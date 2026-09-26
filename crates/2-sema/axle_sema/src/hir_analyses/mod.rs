@@ -81,6 +81,7 @@ pub mod param_abi_attrs;
 pub mod param_ref_attrs;
 pub mod positive_range;
 pub mod purity;
+mod purity_compose;
 pub mod range;
 pub mod relational;
 pub mod returns_owned_string;
