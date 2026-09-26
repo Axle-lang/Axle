@@ -16,6 +16,8 @@
 pub(crate) const LANG_AXLE: &str = "axle";
 pub(crate) const LANG_CPP: &str = "cpp";
 pub(crate) const LANG_RUST: &str = "rust";
+/// The label of the Axle input built by the `--baseline` compiler.
+pub(crate) const LANG_BASELINE: &str = "base";
 
 /// Aliases the CLI's `--compare` parser accepts, normalised to
 /// lower-case before matching.
@@ -122,7 +124,7 @@ pub(crate) const FLAMEGRAPH_TITLE: &str = "axle profile";
 /// JSON `schema_version` field for `BenchReport` / `ProfileReport`.
 /// Bump when the public payload shape changes in an
 /// externally-visible way.
-pub(crate) const SCHEMA_VERSION: u32 = 1;
+pub(crate) const SCHEMA_VERSION: u32 = 2;
 
 // ── Report formatting ─────────────────────────────────────────────
 
@@ -140,5 +142,11 @@ pub(crate) const COL_USER: &str = "user";
 pub(crate) const COL_SYSTEM: &str = "system";
 pub(crate) const COL_MAX_RAM: &str = "max ram";
 pub(crate) const COL_SIZE: &str = "size (B)";
+/// Between the two sides of a `--baseline` verdict line.
+pub(crate) const VERSUS: &str = "vs";
+/// Names the interval on a `--baseline` verdict line.
+pub(crate) const CI_LABEL: &str = "95% CI";
+/// A `--baseline` verdict whose interval contains 1.
+pub(crate) const NOT_SIGNIFICANT: &str = "not significant";
 pub(crate) const OUTPUTS_DIVERGED_BANNER: &str =
     "variants produced different stdout — see JSON report";

@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use axle_cli::pipeline::EmitKind;
 
-use crate::commands::CliBenchFormat;
+use crate::commands::BenchRequest;
 
 #[derive(Parser)]
 #[command(name = "axle")]
@@ -293,48 +293,7 @@ pub(crate) enum Commands {
     },
 
     /// Compile and benchmark an Axle program (and optionally compare with C++/Rust)
-    Bench {
-        /// Input source file (.axle)
-        input: PathBuf,
-
-        /// Optimisation level (see `build -O`). Omit to sweep the full O0..O3
-        /// range in a single invocation.
-        #[arg(short = 'O', value_name = "LEVEL")]
-        opt_level: Option<u8>,
-
-        /// Number of measured runs (after warmup). Becomes the floor
-        /// when `--min-seconds` is set.
-        #[arg(long, default_value_t = 10)]
-        runs: u32,
-
-        /// Number of warmup runs (discarded from stats; their average
-        /// calibrates `--min-seconds`).
-        #[arg(long, default_value_t = 3)]
-        warmup: u32,
-
-        /// Auto-size the measured run count from warmup timings so the
-        /// total wall-clock spent measuring stays close to this budget
-        /// (in seconds). Short programs get more runs, long programs
-        /// fewer. Capped at 5000 runs to avoid runaway loops on
-        /// sub-millisecond programs.
-        #[arg(long, value_name = "SECS")]
-        min_seconds: Option<f64>,
-
-        /// Comma-separated languages to compare against (e.g. `cpp,rust`).
-        /// Sources are read from `<stem>.cpp` and `<stem>.rs` next to the
-        /// `.axle` input. Skipped with a warning if compiler/source missing.
-        #[arg(long, value_name = "LANGS")]
-        compare: Option<String>,
-
-        /// Output format. `json` writes the structured report to `--output`
-        /// (or stdout if `--output` is omitted).
-        #[arg(long, value_enum, default_value_t = CliBenchFormat::Text)]
-        format: CliBenchFormat,
-
-        /// JSON output file path (only used with `--format json`).
-        #[arg(long)]
-        output: Option<PathBuf>,
-    },
+    Bench(BenchRequest),
 
     /// Run a program and report where its time and its memory went.
     ///

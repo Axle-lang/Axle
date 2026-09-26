@@ -66,7 +66,7 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
         Commands::Build { .. }
         | Commands::Run { .. }
         | Commands::Check { .. }
-        | Commands::Bench { .. }
+        | Commands::Bench(_)
         | Commands::Profile { .. } => true,
         // `ports` resolves the crate graph — it reads the same units a
         // build does, so it reads the same stdlib contracts.
@@ -318,26 +318,8 @@ fn main() {
                 process::exit(1);
             }
         }
-        Some(Commands::Bench {
-            input,
-            opt_level,
-            runs,
-            warmup,
-            min_seconds,
-            compare,
-            format,
-            output,
-        }) => {
-            if let Err(e) = bench_command(
-                input,
-                opt_level,
-                runs,
-                warmup,
-                min_seconds,
-                compare,
-                format,
-                output,
-            ) {
+        Some(Commands::Bench(request)) => {
+            if let Err(e) = bench_command(request) {
                 eprintln!("{}", format!("error: {}", e).red());
                 process::exit(1);
             }

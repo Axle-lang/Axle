@@ -11,11 +11,15 @@ pub(crate) mod consts;
 pub mod error;
 pub mod lang;
 pub mod meta;
+pub mod pin;
 pub mod process;
 pub mod profile;
 pub mod report;
+pub mod resample;
 pub mod runner;
+pub mod schedule;
 pub mod stats;
+mod variants;
 
 /// Backwards-compatible alias for the old `compare` module path.
 /// Preserves `axle_bench::compare::*` imports across the
@@ -30,5 +34,8 @@ pub use lang::Lang;
 pub use process::{time_command, RunOutcome};
 pub use profile::{profile_program, Ended, HotFunction, ProfileReport, ProfileSpec, Sampler};
 pub use report::{BenchReport, LangReport};
-pub use runner::{run_benchmark, run_benchmark_with_progress, BenchEvent, BenchSpec};
+pub use runner::{
+    run_benchmark, run_benchmark_with_progress, BenchEvent, BenchSpec, CompileTiming, Phase,
+    Pinning,
+};
 pub use stats::Stats;
