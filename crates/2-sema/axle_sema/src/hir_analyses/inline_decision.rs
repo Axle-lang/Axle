@@ -111,6 +111,7 @@ pub(super) fn decide(
             InlineHint::Hint => Outcome::Applied(Reason::ProvenBoundIsInert),
             InlineHint::None if opaque => Outcome::Declined(Blocker::BodyNotAnalysable),
             InlineHint::None => Outcome::Declined(Blocker::BodyTooLarge),
+            InlineHint::Never => Outcome::Declined(Blocker::SplitOutOfItsCaller),
         },
         detail: format!("expanded body is {expanded} statement(s)"),
     });
@@ -122,6 +123,9 @@ pub(super) fn decide(
 fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
+    }
+    if f.split_from.is_some() {
+        return InlineHint::Never;
     }
     if folds_into_caller(f, unfoldable) {
         return InlineHint::Always;
@@ -160,9 +164,19 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 ///
 /// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
 /// an arena body folded into its caller merges the two arena scopes; a native or
-/// async body has no Axle-side body to fold at all.
-pub(super) fn folds_into_caller(f: &HirFunction, recursive: &HashSet<FunctionId>) -> bool {
-    if f.is_native || f.is_async || f.uses_arena || recursive.contains(&f.id) {
+/// async body has no Axle-side body to fold at all, and a body split out of its
+/// caller (`HirFunction::split_from`) would undo the split. The gates bind an
+/// explicit `inline fn` too; [`verdict`] then gives it `Hint`. `unfoldable`
+/// carries the cycle members and the bodies over the growth budget — never an
+/// `inline fn` for the budget's reason, since the keyword is the author's own
+/// measurement.
+pub(super) fn folds_into_caller(f: &HirFunction, unfoldable: &HashSet<FunctionId>) -> bool {
+    if f.is_native
+        || f.is_async
+        || f.uses_arena
+        || f.split_from.is_some()
+        || unfoldable.contains(&f.id)
+    {
         return false;
     }
     f.is_inline || f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD

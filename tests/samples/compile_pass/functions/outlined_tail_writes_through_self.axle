@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A small growth method's heavy tail — the allocation and the copy loop after
+// the fits-already guard — is moved into a function of its own. The moved
+// statements write through the receiver and read a local declared before the
+// guard; every byte written before a growth must still be there after it.
+class Sink {
+    pub bytes : u8[];
+    pub length : i32;
+
+    constructor() {
+        self.bytes = malloc<u8>(4);
+        self.length = 0;
+    }
+
+    pub fn reserve(mut self, count : i32) : void {
+        let needed : i32 = self.length + count;
+        if (needed <= self.bytes.length) {
+            return;
+        }
+        let capacity : i32 = (self.bytes.length as i32) * 2;
+        if (capacity < needed) {
+            capacity = needed;
+        }
+        let grown : u8[] = malloc<u8>(capacity);
+        for (i of 0..self.length) {
+            grown[i] = self.bytes[i];
+        }
+        self.bytes = grown;
+    }
+
+    pub fn put(mut self, value : i32) : void {
+        self.reserve(1);
+        self.bytes[self.length] = (value & 255) as u8;
+        self.length = self.length + 1;
+    }
+}
+
+fn main() : i32 {
+    let s : Sink = new Sink();
+    for (k of 0..1000) {
+        s.put(k * 7);
+    }
+    let sum : i32 = 0;
+    for (k of 0..1000) {
+        if ((s.bytes[k] as i32) != ((k * 7) & 255)) {
+            return 1;
+        }
+        sum = sum + (s.bytes[k] as i32);
+    }
+    if (s.bytes.length < 1000) {
+        return 2;
+    }
+    return sum - 126516;
+}

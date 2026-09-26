@@ -44,8 +44,7 @@ mod substitute;
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
     MethodId, NodeIdAllocator, TypeId,
@@ -53,6 +52,7 @@ use axle_hir::{
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
+use crate::hir_analyses::inline_decision::kept_out_of_line;
 use substitute::substitute_call;
 
 /// Public entry point: walk every function body and inline trivial
@@ -261,7 +261,7 @@ fn inline_to_fixpoint(
 /// `get(i)` at the call, and opening it would hand them a field read they do
 /// not. A struct of reads is a shape nothing models across a call.
 fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&'f HirExpr> {
-    if f.is_native || f.is_async {
+    if f.is_native || f.is_async || kept_out_of_line(f) {
         return None;
     }
     if f.body.stmts.len() != 1 || f.body.result.is_some() {
@@ -891,8 +891,7 @@ mod tests {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::Call(call) = &e.kind {
                     if let Some(fid) = self.program.resolve_call_fid(&call.target) {
-                        self.names
-                            .push(self.program.functions[fid.0 as usize].name.clone());
+                        self.names.push(self.program.function(fid).name.clone());
                     }
                 }
                 walk_hir_expr(self, e);

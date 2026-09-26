@@ -61,18 +61,26 @@ needs:
 `is_native` / `is_async` short-circuit to `None` ahead of all three: there is no
 Axle-side body to fold.
 
+`Never` sits ahead of the three as well, and is not a size verdict: it is the
+answer for a body `branch_outline` moved out of a small caller
+(`HirFunction::split_from`), the heavy half of a growth path. Folding it back
+would undo the split the caller was made small by, so it carries `noinline` and
+`folds_into_caller` refuses it — the journal names the refusal
+`SplitOutOfItsCaller`. See [`../transforms/branch-outline.md`](../transforms/branch-outline.md).
+
 There is no shape recognition: a `return <leaf>`, a `return g(args)` wrapper and
 an `if (c) return X; return Y` all measure few enough statements for the
 `Always` budget, which then covers them under the *same* gates a shape test
 would have bypassed.
 
-Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) on the LLVM declaration.
+Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) / `noinline` on the LLVM declaration.
 
 ```rust
 pub enum InlineHint {
     None,    // nothing: LLVM's cost model decides (default)
     Hint,    // inlinehint attribute
     Always,  // alwaysinline attribute
+    Never,   // noinline attribute: a body split out of its caller
 }
 ```
 

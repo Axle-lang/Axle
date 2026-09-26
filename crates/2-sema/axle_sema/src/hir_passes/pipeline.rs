@@ -113,6 +113,11 @@ pub struct TransformsToggle {
     // decided here: codegen guards it against the host's last-level
     // cache, read at run time.
     pub gather_prefetch: bool,
+
+    // Moves the heavy branch of a small function — a growth path's allocation
+    // and copy loop — into `<name>$tail`, kept out of line, so every caller
+    // folds the test and not the loop (`transforms::branch_outline`).
+    pub branch_outline: bool,
 }
 
 impl TransformsToggle {
@@ -169,6 +174,7 @@ impl TransformsToggle {
             Transform::MonotonicBreak => &mut self.monotonic_break,
             Transform::SafeFieldNarrow => &mut self.safe_field_narrow,
             Transform::GatherPrefetch => &mut self.gather_prefetch,
+            Transform::BranchOutline => &mut self.branch_outline,
         }
     }
     /// Every transform on — the set `-O1` and above run.
@@ -197,6 +203,7 @@ impl TransformsToggle {
             cse: true,
             safe_field_narrow: true,
             gather_prefetch: true,
+            branch_outline: true,
         }
     }
 
@@ -329,6 +336,9 @@ impl PipelineConfig {
         // then answer hover and go-to-definition from a synthesised node, and
         // an editor never codegens, so the hint buys it nothing to offset that.
         cfg.transforms.gather_prefetch = false;
+        // A split moves user statements into a synthesised function; hover on
+        // them would resolve inside a body the user never wrote.
+        cfg.transforms.branch_outline = false;
         cfg.diagnostics = DiagnosticToggle::ErrorsOnly;
         cfg
     }
@@ -604,7 +614,8 @@ mod tests {
         }
         assert!(
             Transform::ALL.into_iter().any(Transform::is_mandatory),
-            "no transform is classified mandatory, so the refusal above can never              fire and the guard is decoration"
+            "no transform is classified mandatory, so the refusal above can never \
+             fire and the guard is decoration"
         );
     }
 }

@@ -208,6 +208,13 @@ pub fn is_synthetic_function(name: &str) -> bool {
     name.ends_with(CTOR_SUFFIX) || name.ends_with(DTOR_SUFFIX)
 }
 
+/// The function a heavy branch of `parent` is moved into so `parent` folds
+/// small (`axle_sema::hir_passes::branch_outline`). The `$` cannot appear in a
+/// source identifier, so the name never collides with user code.
+pub fn outlined_tail(parent: &str) -> String {
+    format!("{parent}$tail")
+}
+
 /// Synthetic class name for the coroutine frame of an `async fn` —
 /// the heap struct holding `__state` (word 0), the moved-in params,
 /// the frame-resident locals and the pending-handle slots. The `$`

@@ -37,11 +37,13 @@ pub enum Transform {
     MonotonicBreak,
     SafeFieldNarrow,
     GatherPrefetch,
+    /// Moves a small function's heavy branch into a function of its own.
+    BranchOutline,
 }
 
 impl Transform {
     /// Every transform, for a caller listing what can be turned off.
-    pub const ALL: [Transform; 18] = [
+    pub const ALL: [Transform; 19] = [
         Transform::ConstFold,
         Transform::Peephole,
         Transform::EscapeAnalyse,
@@ -60,6 +62,7 @@ impl Transform {
         Transform::MonotonicBreak,
         Transform::SafeFieldNarrow,
         Transform::GatherPrefetch,
+        Transform::BranchOutline,
     ];
 
     /// Whether this transform may be left out.
@@ -143,7 +146,8 @@ impl Transform {
             | Transform::Licm
             | Transform::AutoVectorize
             | Transform::MonotonicBreak
-            | Transform::SafeFieldNarrow => PassTier::Optimise,
+            | Transform::SafeFieldNarrow
+            | Transform::BranchOutline => PassTier::Optimise,
         }
     }
 
@@ -177,6 +181,7 @@ impl Transform {
             Transform::MonotonicBreak => "monotonic_break",
             Transform::SafeFieldNarrow => "safe_field_narrow",
             Transform::GatherPrefetch => "gather_prefetch",
+            Transform::BranchOutline => "branch_outline",
         }
     }
 

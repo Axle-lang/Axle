@@ -238,10 +238,9 @@ pub struct HirFunction {
     pub c_export: bool,
     pub is_async: bool,
     pub is_native: bool,
-    /// `true` when the source declared `inline fn`. Read by
-    /// `inline_decision::decide` to escalate `inline_hint` to at least
-    /// `Hint`. A source fact (carried from the AST), not an analysis
-    /// output — defaults to `false`.
+    /// `true` when the source declared `inline fn`: `inline_decision::decide`
+    /// then stamps `InlineHint::Always`, or `Hint` where folding is illegal (a
+    /// call cycle, an arena body). A source fact, not an analysis output.
     pub is_inline: bool,
     /// Source-declared visibility, materialised from the member-naming
     /// convention (`__`-prefixed simple name ⇒ `Private`, else `Public`)
@@ -597,6 +596,20 @@ pub struct HirFunction {
     /// consuming compilation, which runs the pass itself.
     #[serde(skip)]
     pub expanded_size: u32,
+    /// Whether the returned value can be the null a zeroed `Shared<T>` slot
+    /// holds: `NonNull` when every value the body returns is one its frame
+    /// proves. Stamped by `hir_passes::local_nullability`, read through
+    /// [`PointerNullability::admits_nonnull_attr`] for the return's `nonnull`.
+    /// Not persisted, for the reason a parameter's is not.
+    #[serde(skip)]
+    pub return_nullability: PointerNullability,
+    /// The function a heavy branch of which this body is — set by
+    /// `axle_sema::hir_passes::branch_outline` on the function it creates,
+    /// `None` on every function written in source. `inline_decision` reads it
+    /// to keep the body out of line. Not persisted: a generic template or a
+    /// carried body is never split, so no body the blob carries has one.
+    #[serde(skip)]
+    pub split_from: Option<FunctionId>,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -612,6 +625,9 @@ pub enum InlineHint {
     /// `alwaysinline` — body is a single trivial expression, must
     /// inline regardless of opt level (the `is_trivial` rule).
     Always,
+    /// `noinline` — the body was moved out of a caller so the caller folds
+    /// small (`HirFunction::split_from`); folding it back undoes the move.
+    Never,
 }
 
 impl HirFunction {

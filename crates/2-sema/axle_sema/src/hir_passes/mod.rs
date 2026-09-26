@@ -7,6 +7,7 @@ pub mod abs_idiom;
 pub mod array_idioms;
 pub mod async_lowering;
 pub mod auto_vectorize;
+pub(crate) mod branch_outline;
 pub mod const_fold;
 pub mod container_acquire;
 pub mod cse;

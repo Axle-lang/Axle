@@ -80,6 +80,9 @@ pub enum Blocker {
     /// The body is opaque to this analysis — a native shim has none, and an
     /// async body is a coroutine machine after lowering.
     BodyNotAnalysable,
+    /// The body was moved out of its caller so the caller folds small;
+    /// folding it back would undo the move.
+    SplitOutOfItsCaller,
     /// The callee's body is not a single returned owned allocation, which is
     /// the only shape whose splice invents no ownership edge at the caller.
     CalleeIsNotAFactory,
@@ -249,6 +252,9 @@ impl Blocker {
             }
             Blocker::BodyNotAnalysable => {
                 "nothing — a native or async body has no shape to measure"
+            }
+            Blocker::SplitOutOfItsCaller => {
+                "nothing — the branch left its caller so the caller could be folded"
             }
             Blocker::EscapesFrame => {
                 "stop the value escaping (do not return or store it), or accept the heap"

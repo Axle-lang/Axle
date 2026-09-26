@@ -252,7 +252,7 @@ fn test_the_floor_is_a_strict_middle() {
 /// `(code, span)` pairs can report a difference at all. That the difference
 /// survives while the transform set is provably inert is itself the reading: the
 /// editor and the build disagree about this corpus, and not through any of the
-/// eighteen transforms.
+/// transforms.
 #[test]
 fn test_the_comparison_detects_a_configuration_that_does_differ() {
     let meta = support::stdlib_metadata();

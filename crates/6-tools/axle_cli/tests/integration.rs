@@ -112,6 +112,8 @@ mod tbaa_type_identity_ir;
 mod array_copy_checked_ir;
 #[path = "integration/array_length_range_ir.rs"]
 mod array_length_range_ir;
+#[path = "integration/branch_outline_ir.rs"]
+mod branch_outline_ir;
 #[path = "integration/index_exactness_ir.rs"]
 mod index_exactness_ir;
 #[path = "integration/precheck_width_ir.rs"]

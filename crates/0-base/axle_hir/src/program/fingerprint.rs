@@ -281,6 +281,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         type_params,
         closure_env,
         expanded_size,
+        return_nullability,
+        split_from,
     } = function;
 
     debug_hash(id, h);
@@ -333,6 +335,8 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     // program is split across codegen units — but it is a stamp a pass
     // writes, so a run that changes it is a run that changed the program.
     debug_hash(expanded_size, h);
+    debug_hash(return_nullability, h);
+    debug_hash(split_from, h);
 }
 
 /// The same for a lambda: everything but the body, which the walk takes.

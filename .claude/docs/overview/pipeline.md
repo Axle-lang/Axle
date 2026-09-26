@@ -206,6 +206,7 @@ The HIR-level passes that run by default:
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `gather_prefetch` | Prepends a statement built out of copies of the table, the index array and the affine index, ending in a `Prefetch` leaf |
+| `branch_outline` | Moves a small function's heavy branch into a synthesised `<name>$tail`, kept out of line |
 | `abs_idiom` | Recognises hand-written `abs` |
 | `array_idioms` | Recognises common array initialisation / copy patterns |
 | `refcount_balance` | Inserts `RefcountInc` at every alias site of a `Shared<T>` binding (check-interleaved) |

@@ -299,6 +299,7 @@ pub(crate) fn convert_enum_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
+    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -306,7 +307,8 @@ pub(crate) fn convert_enum_method(
         .async_flag(decl.is_async)
         .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
         .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
-        .inline_flag(decl.is_inline);
+        .inline_flag(decl.is_inline)
+        .declared(declared);
     let builder = if is_instance {
         // A by-value enum receiver: `self` is the enum value, not a pointer.
         // The `Method` kind keeps dispatch on `HirCallTarget::Method`, and

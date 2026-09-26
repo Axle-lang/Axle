@@ -79,6 +79,7 @@ workaround.
 - @.claude/docs/sema/transforms/cse.md — intra-block common-subexpression elimination, its key and its write analysis.
 - @.claude/docs/sema/transforms/structural.md — `dce`, `inline_trivial`, `uninit_alloc`.
 - @.claude/docs/sema/transforms/tail-call-tre.md — direct self-recursive tail calls rewritten into a loop.
+- @.claude/docs/sema/transforms/branch-outline.md — a small function's heavy branch moved into `<name>$tail`, kept out of line.
 - @.claude/docs/sema/transforms/monotonic-break.md — the early-exit rewrite `for { if (!flag) … }` → `for { if (flag) break; … }`.
 - @.claude/docs/sema/transforms/gather-prefetch.md — anticipating the one load the hardware cannot.
 - @.claude/docs/sema/transforms/slot-class.md — annotating each parameter and local with its final `SlotClass`.
