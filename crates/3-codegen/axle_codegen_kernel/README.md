@@ -32,9 +32,9 @@ Its fixtures are in
 
 ## `unsafe`
 
-`#![deny(unsafe_code)]`, with five audited `#[allow]`s in production —
+`#![deny(unsafe_code)]`, with six audited `#[allow]`s in production —
 `builder/gep.rs`, `builder/flags.rs`, `metadata/distinct.rs`, `ir_module.rs`,
-`lld.rs` — and no others. (`src/tests/gep.rs` carries one too, to exercise the
+`lld.rs`, `link_needed.rs` — and no others. (`src/tests/gep.rs` carries one too, to exercise the
 `unsafe fn` GEP family the first of them owns.)
 
 Each covers an operation LLVM offers no safe path to, and each is here rather
@@ -59,9 +59,12 @@ re-deriving the same raw plumbing behind its own `// SAFETY:` note.
 - **`lld.rs`** — LLD's entry point is C++, so the call crosses a shim and
   reaching it is `unsafe`. Driving the linker in-process is what keeps it from
   being a version other than the one the compiler was built against.
+- **`link_needed.rs`** — lazy bitcode loading and `Linker::LinkOnlyNeeded` have
+  no C API, so the fold by need crosses a second shim (`link_shim.cpp`), whose
+  order handle `NeededFold` owns and frees exactly once.
 
 Centralising `unsafe` is what `unsafe` encapsulation is for; `deny` rather than
-`forbid` exists only to make those five `allow`s expressible.
+`forbid` exists only to make those six `allow`s expressible.
 
 ## The surface
 
@@ -255,7 +258,10 @@ a `PassPipeline` carrying the spec and every option the spec string does not,
 so two sites wanting the same pipeline cannot disagree about the option bag one
 of them forgot to set.
 
-`link` folds one module into another, `lld` drives the linker over a set of
+`link` folds one module into another, `link_bitcodes_by_need` folds only what a
+module reaches of a set of blobs and lays it out as the whole fold would
+([`.claude/docs/codegen/pipeline/bitcode-fold.md`](../../../.claude/docs/codegen/pipeline/bitcode-fold.md)),
+`lld` drives the linker over a set of
 objects, `redirect` points every call to one function at another, and
 `native_ir` is the registry behind folding a named Rust leaf into the IR.
 `globals` carries `define_content_addressed` — a global defined `private

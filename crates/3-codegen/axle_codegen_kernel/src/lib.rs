@@ -67,6 +67,7 @@ mod intrinsics;
 mod ir_module;
 mod layout;
 mod link;
+mod link_needed;
 mod lld;
 mod metadata;
 mod native_ir;
@@ -271,6 +272,7 @@ pub mod module {
         import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
         LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
     };
+    pub use crate::link_needed::{bitcode_in_creation_order, link_bitcodes_by_need, NeededFold};
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
     pub use crate::redirect::redirect_symbols;
 }

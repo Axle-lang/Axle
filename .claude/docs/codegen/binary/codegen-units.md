@@ -149,8 +149,11 @@ observes nothing.
 
 ### 4. The stdlib merge is paid per unit
 
-Each unit merges the stdlib and runtime bitcode into its own module and prunes
-it. K units pay that K times, concurrently. The same applies to any merged
+Each unit folds the stdlib and runtime bitcode into its own module and prunes
+it. The fold reads only the bodies the unit reaches
+([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)), but reading the
+blobs' symbol lists and chasing the references is still paid once per unit: K
+units pay it K times, concurrently. The same applies to any merged
 stdlib body two units both reach: each keeps its own internalised copy, so the
 binary grows.
 

@@ -79,6 +79,7 @@ mod instruction_of;
 mod int_flags;
 mod layout;
 mod link;
+mod link_needed;
 mod md_builder;
 mod mulhi;
 mod ops_coverage;

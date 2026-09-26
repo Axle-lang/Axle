@@ -44,8 +44,10 @@ own refusal keeps the `LlvmError` mapping, a shape the kernel refused to
 assemble becomes an `Internal` — so call sites use `?` without naming either.
 Production bitcode merging goes through `with_extra_bitcode`: the CLI
 folds `STDLIB_BITCODE` + `RUNTIME_BITCODE` in, and
-`compiler/pipeline.rs::prepare_user_module` links every blob into the
-user module (then prunes dead externals) before the pass pipeline runs.
+`compiler/pipeline.rs::prepare_user_module` folds what the user module
+reaches of every blob into it, by need and in blob order
+([`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md)), then prunes
+dead externals, before the pass pipeline runs.
 `bitcode_link.rs` exposes the public `link_with_stdlib` /
 `merge_bitcodes` helpers for the single-blob (test) path. Separately,
 `with_native_ir_leaves` (fed `axle_runtime::RUNTIME_NATIVE_IR`) registers
@@ -69,6 +71,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
 - [`pipeline/`](pipeline/) — 3-pass orchestration + state carriers
   - [`pipeline/dispatch.md`](pipeline/dispatch.md) → [`pipeline/dispatch/routing.md`](pipeline/dispatch/routing.md) (stmt/expr tables) + [`pipeline/dispatch/contract.md`](pipeline/dispatch/contract.md) (CONV-002, exhaustiveness, CONV-001 facts)
   - [`pipeline/overview.md`](pipeline/overview.md) — the 3-pass structure
+  - [`pipeline/bitcode-fold.md`](pipeline/bitcode-fold.md) — folding the stdlib / runtime bitcode by need, in blob order
   - [`pipeline/state-carriers.md`](pipeline/state-carriers.md) — `EmitState`
 - [`types/`](types/) — type mapping, naming, labels
 - [`lowering/`](lowering/) — control-flow, loops, memory, calls, exceptions, concurrency

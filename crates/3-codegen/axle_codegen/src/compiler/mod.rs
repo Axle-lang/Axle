@@ -17,6 +17,7 @@
 mod alloc_stats;
 mod codegen_options;
 mod emit;
+mod fold;
 mod parallel;
 mod pipeline;
 
