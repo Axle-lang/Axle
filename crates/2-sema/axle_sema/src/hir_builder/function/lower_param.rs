@@ -1,9 +1,11 @@
-//! Single-`Parameter` lowering helper shared by the function /
-//! method / constructor entry points.
+//! Single-`Parameter` lowering shared by the function / method / constructor
+//! entry points, and the name binding lambdas share too.
 
 use axle_ast::declaration::Parameter;
 use axle_ast::Mutability;
-use axle_hir::HirParameter;
+use axle_common::abi::fn_name;
+use axle_diagnostics::Span;
+use axle_hir::{HirParameter, HirType, ParamId};
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -18,44 +20,104 @@ use crate::hir_builder::types::resolve_type;
 /// no type wrapper). `Shared<T>` arrives as a regular type — sema's
 /// type resolver lowers it to `HirType::HeapShared(T)` directly, so
 /// nothing extra is needed here.
-pub(in super::super) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
+pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
     let ty = resolve_type(ctx, &p.param_type, p.span);
     let id = ctx.alloc_param_id();
-    // Duplicate parameter names in the same signature are rejected.
-    // Emits one diagnostic per collision; the first occurrence keeps
-    // the binding so references in the body resolve to a stable
-    // ParamId (see the `is_duplicate` skip on `scope.declare` below).
-    // Uses E0003 (duplicate declaration) so param collisions share a
-    // code with other "same name twice" errors.
-    let is_duplicate = ctx.fn_ctx.scope.has_in_top_frame(&p.name);
-    if is_duplicate {
-        ctx.err(SemanticError::duplicate_parameter(&p.name, p.span));
+    bind_param(ctx, &p.name, id, &ty, p.span);
+    // `noalias` is a source annotation carried here; `param_abi_attrs::run`
+    // keeps it except on a native that does not speak for its symbol, and
+    // derives the rest of `abi_attrs` from the type.
+    HirParameter::new(id, p.name.clone(), ty, p.ownership, p.span).with_noalias(p.noalias)
+}
+
+/// Bind a parameter's name in the current scope frame, for functions and
+/// lambdas alike. A repeat is E0003 and the first occurrence keeps the binding,
+/// so references agree with its ABI slot; [`fn_name::DISCARD_PARAM`] never binds,
+/// so reading `_` is an undefined variable. Bound mutable, like a `let`: the
+/// callee owns a copy, and `OwnershipKind` still carries the calling convention.
+pub(in crate::hir_builder) fn bind_param(
+    ctx: &mut LowerCtx,
+    name: &str,
+    id: ParamId,
+    ty: &HirType,
+    span: Span,
+) {
+    if name == fn_name::DISCARD_PARAM {
+        return;
     }
-    // Parameters bind like `let`: mutable by default. Axle has no
-    // by-reference parameter passing today — every callee receives a
-    // local copy of the argument, so reassigning the parameter inside
-    // the function does not leak back to the caller. Treating params
-    // as mutable matches the natural digit-extraction / accumulator
-    // patterns (`while (n > 0) { … n = n / 10; }`). `OwnershipKind`
-    // still carries the calling convention; only the writeability of
-    // the local copy is relaxed here.
-    let mutability = Mutability::Mutable;
-    // Skip the declaration on duplicate so the first occurrence
-    // remains the canonical binding for the rest of the body —
-    // otherwise the second param would silently overwrite it and
-    // every reference to the name would resolve to a `ParamId` that
-    // disagrees with the codegen ABI slot of the first occurrence.
-    if !is_duplicate {
-        ctx.fn_ctx.scope.declare(
-            p.name.clone(),
-            Symbol {
-                kind: SymbolKind::Param(id),
-                ty: ty.clone(),
-                mutability,
-            },
+    if ctx.fn_ctx.scope.has_in_top_frame(name) {
+        ctx.err(SemanticError::duplicate_parameter(name, span));
+        return;
+    }
+    ctx.fn_ctx.scope.declare(
+        name.to_string(),
+        Symbol {
+            kind: SymbolKind::Param(id),
+            ty: ty.clone(),
+            mutability: Mutability::Mutable,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_ast::declaration::Parameter;
+    use axle_ast::types::AxleType;
+    use axle_ast::OwnershipKind;
+    use axle_diagnostics::Span;
+
+    use super::*;
+    use crate::error::ErrorCode;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn param(name: &str) -> Parameter {
+        Parameter {
+            name: name.into(),
+            param_type: AxleType::I32,
+            ownership: OwnershipKind::default(),
+            span: sp(),
+            noalias: false,
+        }
+    }
+
+    #[test]
+    fn test_lower_param_repeated_discard_mints_distinct_ids_with_no_errors() {
+        let mut ctx = LowerCtx::new();
+        let first = lower_param(&mut ctx, &param("_"));
+        let second = lower_param(&mut ctx, &param("_"));
+        assert_ne!(
+            first.id, second.id,
+            "each `_` parameter keeps its own ParamId / ABI slot"
+        );
+        assert!(
+            ctx.take_errors().is_empty(),
+            "two `_` parameters are not a name collision"
         );
     }
-    // `noalias` is a source annotation, carried here and preserved by
-    // `param_abi_attrs::run`; the rest of `abi_attrs` is type-derived there.
-    HirParameter::new(id, p.name.clone(), ty, p.ownership, p.span).with_noalias(p.noalias)
+
+    #[test]
+    fn test_lower_param_discard_name_never_resolves_in_scope() {
+        let mut ctx = LowerCtx::new();
+        let _ = lower_param(&mut ctx, &param("_"));
+        let _ = lower_param(&mut ctx, &param("_"));
+        assert!(
+            ctx.fn_ctx.scope.lookup("_").is_none(),
+            "`_` must not bind a name a body can read, even once"
+        );
+    }
+
+    #[test]
+    fn test_lower_param_real_duplicate_name_still_reports_e0003() {
+        let mut ctx = LowerCtx::new();
+        let _ = lower_param(&mut ctx, &param("x"));
+        let _ = lower_param(&mut ctx, &param("x"));
+        let errs = ctx.take_errors();
+        assert!(
+            errs.iter().any(|e| e.code == ErrorCode::E0003),
+            "expected E0003 for a real duplicate parameter name, got {errs:?}"
+        );
+    }
 }

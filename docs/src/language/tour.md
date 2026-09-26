@@ -772,6 +772,13 @@ See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
 for the refcount lifecycle in detail.
 
+A parameter named `_` is the discard marker: it still takes its slot in the
+signature, but binds no name the body can read, so `fn f(_: u32, _: u32) : void { … }`
+is legal — two `_` parameters are not a name collision, since neither is
+reachable by name. A lambda's parameter list follows the same rule
+(`(_, _) => …` is fine), but repeating any other name, in a function's
+parameter list or a lambda's, is an error (E0003).
+
 ## Naming arguments at the call site
 
 Six positional arguments of the same type is how a light and an eye end up

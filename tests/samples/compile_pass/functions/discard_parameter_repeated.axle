@@ -1,0 +1,12 @@
+// EXPECTED_EXIT: 5
+// Repeated `_` parameters are not a name collision, and each keeps its own
+// ABI slot: the named parameters keep their positions around them.
+fn addOuter(a : i32, _ : i32, _ : i32, b : i32) : i32 {
+    return a + b;
+}
+
+fn main() : i32 {
+    let total : i32 = addOuter(2, 100, 200, 3);
+    if (total != 5) { exit(101); }
+    return total;
+}

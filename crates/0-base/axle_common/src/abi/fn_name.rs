@@ -153,6 +153,12 @@ pub const STRING_WORD_AT: &str = "__string_word_at";
 /// receiver slot (`axle_hir::naming::SELF_PARAM_NAME`).
 pub const SELF_RECEIVER: &str = "self";
 
+/// Spelling of a parameter the body does not read. It keeps its slot but
+/// binds no name, so it may repeat in one signature: sema never declares it
+/// (`hir_builder::function::lower_param`), and a C prototype leaves it unnamed
+/// rather than naming two parameters alike.
+pub const DISCARD_PARAM: &str = "_";
+
 /// Duplicate a `string` into a fresh heap buffer the caller owns —
 /// the acquisition operation a container performs on a `string`
 /// element it stores.

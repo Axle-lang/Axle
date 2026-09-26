@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0003
+// A lambda's parameter list can't reuse a name either — same rule as a
+// function signature.
+fn main() : void {
+    let f : (i32, i32) => i32 = (x : i32, x : i32) => x;
+    let _ : i32 = f(1, 2);
+}

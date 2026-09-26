@@ -147,7 +147,7 @@ fn emit_record(hir: &HirProgram, id: TypeId, out: &mut String) {
     }
     let _ = writeln!(out, "typedef struct {name} {{");
     for f in fields {
-        let _ = writeln!(out, "    {};", declarator(hir, &f.ty, &f.name));
+        let _ = writeln!(out, "    {};", declarator(hir, &f.ty, Some(&f.name)));
     }
     let attr = if packed {
         " __attribute__((packed))"
@@ -168,7 +168,7 @@ fn emit_function(hir: &HirProgram, f: &axle_hir::HirFunction, out: &mut String) 
     let params: Vec<String> = f
         .params
         .iter()
-        .map(|p| declarator(hir, &p.ty, &p.name))
+        .map(|p| declarator(hir, &p.ty, p.bound_name()))
         .collect();
     // A C function taking nothing is `(void)`, not `()` — the latter
     // declares a function whose parameters are unspecified, which turns
@@ -187,19 +187,21 @@ fn emit_function(hir: &HirProgram, f: &axle_hir::HirFunction, out: &mut String) 
 }
 
 /// `<type> <name>` — with the array brackets, and the function-pointer
-/// parentheses, where C puts them.
+/// parentheses, where C puts them. With no `name` it is the abstract
+/// declarator a prototype takes for an unnamed parameter: two `_` parameters
+/// named alike would redefine one another.
 ///
 /// C declarator syntax is not "type, then name": an array's extent goes
 /// after the name, and a function pointer's name goes *inside* the
 /// parentheses. `int32_t (*)(int32_t) f` is not a parameter, it is a
 /// syntax error, so building either by pasting a name after a rendered
 /// type produces a header the consumer cannot compile.
-fn declarator(hir: &HirProgram, ty: &HirType, name: &str) -> String {
+fn declarator(hir: &HirProgram, ty: &HirType, name: Option<&str>) -> String {
     match ty {
         HirType::Array {
             elem,
             size: ArraySize::Static(n),
-        } => format!("{} {name}[{n}]", c_type(hir, elem, "void")),
+        } => format!("{}{}[{n}]", c_type(hir, elem, "void"), spaced(name)),
         HirType::Function(sig) if sig.abi.is_thin() => {
             let params: Vec<String> = sig.params.iter().map(|p| c_type(hir, p, "void")).collect();
             let list = if params.is_empty() {
@@ -208,12 +210,18 @@ fn declarator(hir: &HirProgram, ty: &HirType, name: &str) -> String {
                 params.join(", ")
             };
             format!(
-                "{} (*{name})({list})",
-                c_type(hir, &sig.return_type, "void")
+                "{} (*{})({list})",
+                c_type(hir, &sig.return_type, "void"),
+                name.unwrap_or_default()
             )
         }
-        _ => format!("{} {name}", c_type(hir, ty, "void")),
+        _ => format!("{}{}", c_type(hir, ty, "void"), spaced(name)),
     }
+}
+
+/// ` name` after a type, or nothing for an unnamed parameter.
+fn spaced(name: Option<&str>) -> String {
+    name.map(|n| format!(" {n}")).unwrap_or_default()
 }
 
 /// The C spelling of `ty`. `fallback` is what an unrepresentable type
@@ -318,7 +326,33 @@ mod tests {
             is_variadic: false,
             abi: FnAbi::C,
         });
-        assert_eq!(declarator(&hir, &ty, "f"), "int32_t (*f)(int32_t)");
+        assert_eq!(declarator(&hir, &ty, Some("f")), "int32_t (*f)(int32_t)");
+    }
+
+    /// `fn cb(_ : i32, _ : i32)`: naming both `_` redefines a parameter, which
+    /// a C compiler rejects.
+    #[test]
+    fn test_render_discarded_parameters_are_left_unnamed() {
+        let mut hir = HirProgram::default();
+        let discard = |id| {
+            axle_hir::HirParameter::new(
+                axle_hir::ParamId::new(id),
+                "_".into(),
+                HirType::I32,
+                Default::default(),
+                axle_diagnostics::Span::dummy(),
+            )
+        };
+        let mut f = axle_hir::HirFunction {
+            name: "cb".into(),
+            return_type: HirType::I32,
+            params: vec![discard(0), discard(1)],
+            ..Default::default()
+        };
+        f.c_export = true;
+        hir.functions.push(f);
+        let h = render(&hir, "lib");
+        assert!(h.contains("int32_t cb(int32_t, int32_t);"), "{h}");
     }
 
     #[test]
