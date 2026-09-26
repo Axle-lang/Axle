@@ -115,6 +115,10 @@
 //! ever a `Call` — the only node kind keyed by id (`tail_call_sites`).
 //! A future pass that keys non-`Call` nodes by `HirNodeId` must run
 //! before `auto_vectorize` or account for this duplication.
+//!
+//! A `const`-global range bound reaches that gate as an `IntLiteral`:
+//! `hir_passes::const_fold` substitutes every integer global read on the
+//! codegen path.
 
 mod bounds;
 mod emit;

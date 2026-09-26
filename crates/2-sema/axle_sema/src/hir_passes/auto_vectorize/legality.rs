@@ -86,6 +86,8 @@ pub(super) fn tail_is_statically_empty(
 /// no local, so a bound local holds the same value across both the main
 /// loop and the tail. If `single_index_assign` is ever widened to admit
 /// multi-statement bodies, this assumption must be revisited.
+///
+/// A `const`-global bound arrives already a literal (`hir_passes::const_fold`).
 pub(super) fn is_pure_bound(expr: &HirExpr) -> bool {
     matches!(
         &expr.kind,
