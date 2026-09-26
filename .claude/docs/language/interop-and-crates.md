@@ -196,6 +196,19 @@ has `main`, the default) or a library (`lib` — exports `pub` items, entry
 `src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
 whether `src/main.axle` or `src/lib.axle` exists when omitted).
 
+A crate in the graph has **one** entry, hence one kind — chosen by how it is
+reached (`workspace::builder::Reach`). Built for itself (the root, a workspace
+member) it is read from `Manifest::own_root`: a crate holding both
+`src/main.axle` and `src/lib.axle` infers `bin` and builds its program. Reached
+through a dependent's `[dependencies]` it is read from
+`Manifest::dependency_root`: its `src/lib.axle` when it has one, so a dependent
+sees what the library root reaches and re-exports, never the program's `main`.
+Rooted at `main.axle`, a dependency would hide every item the program happens
+not to call — a scalar oracle, a test helper — behind an `E0036` far from its
+cause, and a package would have to split in two just to be tested. The graph
+memoises a crate on its directory, so a workspace member the root also depends
+on is met first as a dependency, and is read as its library.
+
 ```toml
 # app/axle.toml
 [package]

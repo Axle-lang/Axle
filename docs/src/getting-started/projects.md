@@ -62,14 +62,15 @@ build does.
   `targets` list of triples the project promises to serve (see [code
   that differs by operating system](#code-that-differs-by-operating-system)).
 - **`[dependencies]`** — local path dependencies. A dependency is itself
-  a project (its own `axle.toml` and `src/`). A **library** dependency
-  has `src/lib.axle` as its entry file (and no `src/main.axle`) — the
-  compiler treats a project as a library exactly when `src/lib.axle` is
-  present and `src/main.axle` is not. A symbol becomes importable with
-  `use <name>::Symbol;` when it is marked `pub` **and** reachable from
-  `lib.axle`'s import closure (declared in `lib.axle`, or pulled in there
-  with a `use crate::…`). A dependency's own `main.axle` is never pulled
-  into your build, so its `main` can't collide with yours.
+  a project (its own `axle.toml` and `src/`), seen through its
+  `src/lib.axle` when it has one — a project with a `src/main.axle` too is
+  a program when you build it, and a library to the projects that depend
+  on it. A symbol becomes importable with `use <name>::Symbol;` when it is
+  marked `pub` **and** reachable from `lib.axle`'s import closure
+  (declared in `lib.axle`, or pulled in there with a `use crate::…`). Such
+  a dependency's `main.axle` is never pulled into your build, so its
+  `main` can't collide with yours. A dependency whose manifest names its
+  `entry` or `kind` is seen through that root instead.
 - **`[features]`** and **`[port.<name>]`** — the backends this project
   has, and when each applies. Both are optional and most projects have
   neither; the section below covers them.

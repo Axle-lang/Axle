@@ -177,6 +177,16 @@ pub enum CrateKind {
     Lib,
 }
 
+/// The file a crate is read from and the kind that makes it — the two answers
+/// that always travel together, whichever way the crate is reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrateRoot {
+    /// The source file the crate is read from, joined onto the crate's directory.
+    pub entry: PathBuf,
+    /// Whether that file is a program's `main` or a library's root.
+    pub kind: CrateKind,
+}
+
 /// The `[package]` table.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -325,6 +335,40 @@ impl Manifest {
         project_dir.join(layout::SRC_DIR).join(default)
     }
 
+    /// The root this crate is read from when it is built for itself — its
+    /// own entry and kind.
+    pub fn own_root(&self, project_dir: &Path) -> CrateRoot {
+        CrateRoot {
+            entry: self.entry_path(project_dir),
+            kind: self.crate_kind(project_dir),
+        }
+    }
+
+    /// The root a dependent reaches this crate through.
+    ///
+    /// A crate with a `src/lib.axle` is a library to the crates that depend
+    /// on it, even when a `src/main.axle` makes it a program to its own
+    /// build: a dependent sees what the library root reaches and re-exports,
+    /// never the program's `main`. Rooted at `main.axle`, it would hide every
+    /// item the program happens not to call — a scalar oracle, a test helper
+    /// — from the crates written to exercise them. Without a library root
+    /// the crate's own root stands, and so does a root the manifest names:
+    /// an explicit `[package] entry` or `kind` is the author's answer, which
+    /// a file that happens to sit at the library path does not overrule.
+    pub fn dependency_root(&self, project_dir: &Path) -> CrateRoot {
+        let declared = self.package.entry.is_some() || self.package.kind.is_some();
+        let library = project_dir
+            .join(layout::SRC_DIR)
+            .join(layout::LIB_ENTRY_FILE);
+        if !declared && library.is_file() {
+            return CrateRoot {
+                entry: library,
+                kind: CrateKind::Lib,
+            };
+        }
+        self.own_root(project_dir)
+    }
+
     /// Each dependency as `(name, src-root)`, where the source root is
     /// `<dep>/src`. The whole tree under each root is merged into the
     /// build, so `use <name>::Symbol;` resolves into it.
@@ -377,6 +421,54 @@ mod tests {
         assert_eq!(manifest.package.name, "demo");
         assert_eq!(manifest.fmt.max_line_width, Some(100));
         assert!(manifest.port.contains_key("win32"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dependency_root_explicit_entry_wins_over_a_library_file() {
+        let dir = scratch("entry");
+        fs::create_dir_all(dir.join(layout::SRC_DIR)).expect("create src");
+        fs::write(dir.join("src/app.axle"), "").expect("write entry");
+        fs::write(dir.join("src/lib.axle"), "").expect("write stray library");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+entry = \"src/app.axle\"
+",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        assert_eq!(
+            manifest.dependency_root(&dir).entry,
+            dir.join("src/app.axle")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dependency_root_library_file_roots_an_undeclared_crate() {
+        let dir = scratch("library");
+        fs::create_dir_all(dir.join(layout::SRC_DIR)).expect("create src");
+        fs::write(dir.join("src/main.axle"), "").expect("write program");
+        fs::write(dir.join("src/lib.axle"), "").expect("write library");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        let root = manifest.dependency_root(&dir);
+        assert_eq!(root.entry, dir.join("src/lib.axle"));
+        assert_eq!(root.kind, CrateKind::Lib);
 
         let _ = fs::remove_dir_all(&dir);
     }

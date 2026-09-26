@@ -55,7 +55,10 @@ max_line_width = 100
 | `src/main.axle` present | `bin` | `src/main.axle` |
 | only `src/lib.axle` | `lib` | `src/lib.axle` |
 
-If both files exist, the crate is a `bin`. A `lib` exports `pub` items
+If both files exist, the crate builds as a `bin` from `src/main.axle`, and
+a crate that depends on it sees its library: `src/lib.axle` and what it
+re-exports, never the program's `main` — so one package holds a program
+together with the library its tests import. A `lib` exports `pub` items
 for dependents to import and is never a build's entry point.
 
 `targets` is a promise, not a build setting: listing a triple is what

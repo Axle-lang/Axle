@@ -259,7 +259,8 @@ mod tests {
                 assert_eq!(
                     candidates.len(),
                     1,
-                    "the refusal names where the hole could be filled,                      one file per directory the port declares"
+                    "the refusal names where the hole could be filled, \
+                     one file per directory the port declares"
                 );
             }
             other => panic!("expected one IncompletePort, got {other:?}"),
