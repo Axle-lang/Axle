@@ -75,13 +75,16 @@ only the producers, `select` and the conversions (delegating to `splat.rs` /
 `memory.rs::build_load` / `blend.rs::build_select` / `convert.rs`) and rejects
 every instance op's type-name spelling with **E0714**. The conversions and the
 general shuffle carry data on the op (`Convert { to }`, `Permute { lanes }`),
-so they are built by their modules rather than named by `method_to_op`. The instance path `dispatch_vec_instance`
-validates the value-receiver ops inline, assembling the HIR args in the
-order codegen reads them (e.g. `v.store(buf, i)` → `[buf, idx, v]`) and
-rejecting producers + `Select` with **E0714**; it defers the lane ops to
-the SSOT builders `lane::build_lane_extract` / `build_lane_insert`
-(shared with the index `v[k]` form) and the movemask shape check to
-`mask::check_movemask_shape`. Shared validators live in `shape.rs`
+so they are built by their modules rather than named by `method_to_op`.
+
+The instance path `instance::dispatch_vec_instance` rejects producers,
+`Select` and the conversions with **E0714**, then hands every other op to
+`instance::route` — one exhaustive `match`, one arm per `VectorOp`, each
+calling the builder that assembles the HIR args in the order codegen reads
+them (e.g. `memory::build_store` → `[buf, idx, v]`). The lane ops go to the
+SSOT builders `lane::build_lane_extract` / `build_lane_insert` (shared with
+the index `v[k]` form). A new `VectorOp` breaks the table until it is routed.
+Shared validators live in `shape.rs`
 (`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`,
 `check_shuffle_indices_arg`).
 

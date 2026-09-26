@@ -14,7 +14,7 @@
 //! is the lane's, read off the shape sema built the call on.
 
 use axle_common::IntBits;
-use axle_hir::{HirExpr, VectorShape};
+use axle_hir::{HirExpr, VectorOp, VectorShape};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::compare::Signedness;
@@ -69,17 +69,6 @@ impl LaneIntrinsic {
         }
     }
 
-    /// How many vector operands the op takes.
-    fn operands(self) -> usize {
-        match self {
-            LaneIntrinsic::Abs | LaneIntrinsic::LeadingZeros | LaneIntrinsic::PopCount => 1,
-            LaneIntrinsic::Min
-            | LaneIntrinsic::Max
-            | LaneIntrinsic::AddSaturating
-            | LaneIntrinsic::SubSaturating => 2,
-        }
-    }
-
     /// `llvm.abs` and `llvm.ctlz` take a trailing "is poison" flag. Both are
     /// passed `false`, so `INT_MIN` stays `INT_MIN` and a zero lane answers
     /// its width, as the ops promise.
@@ -91,11 +80,12 @@ impl LaneIntrinsic {
 /// `recv.op(args…)` for an op that is one lane-generic intrinsic.
 pub(super) fn lower_intrinsic<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
+    op: VectorOp,
     shape: VectorShape,
     args: &[HirExpr],
     intrinsic: LaneIntrinsic,
 ) -> Result<Value<'ctx>, CodegenError> {
-    if args.len() != intrinsic.operands() {
+    if op.lanewise_operands() != Some(args.len()) {
         return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA));
     }
     let mut call = CallArgs::new();

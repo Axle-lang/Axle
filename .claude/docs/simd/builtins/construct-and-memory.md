@@ -42,7 +42,7 @@ Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Un
 
 - **Arity**: 3.
 - **Args**: `(buf : elem[] | elem[N], i : integer, v : Vec<elem, lanes>)`. Same buf/idx checks as `Load`; `v` validated via `shape.matches_vec`.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` (args assembled as `[buf, idx, v]`). `VectorOp::has_side_effect() == true` — codegen will NOT treat the call as side-effect-free.
+- **Sema**: `vector_builtins/memory.rs::build_store` (args assembled as `[buf, idx, v]`). `VectorOp::has_side_effect() == true` — codegen will NOT treat the call as side-effect-free.
 - **Codegen**: `vector_builtins/memory.rs::lower_store`:
   1. `compute_index_gep`;
   2. `store <L x elem> %v, ptr %gep`;
@@ -71,7 +71,7 @@ output — the non-zero coefficients of a block, the matches of a scan.
 
 ## Dispatch and receiver conventions
 
-Producers (`Splat`, `LiteralConstruct`, `Load`), `Store` and `StoreCompressed` all route through the **type-name receiver** form:
+Producers route by the form a program writes them in, and a store by its receiver:
 - `Splat` and `Load` take the **vector type name** as the receiver.
 - `LiteralConstruct` is a bare constructor, not a method.
 - `Store` and `StoreCompressed` are instance methods (`v.store(…)`, `v.storeCompressed(…)`).

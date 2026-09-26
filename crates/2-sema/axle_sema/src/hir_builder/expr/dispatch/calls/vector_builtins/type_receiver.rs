@@ -25,17 +25,14 @@ pub(super) fn dispatch_method(
         return convert::build_conversion(ctx, shape, conversion, args, span);
     }
     // Resolve `method` → `VectorOp` via the centralised mapping.
-    let op = match method_to_op(method) {
-        Some(op) => op,
-        None => {
-            ctx.err(SemanticError::vector_method_unknown(
-                &shape.name(),
-                method,
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Unit);
-        }
+    let Some(op) = method_to_op(method) else {
+        ctx.err(SemanticError::vector_method_unknown(
+            &shape.name(),
+            method,
+            span,
+        ));
+        ctx.walk_args_for_errors(args);
+        return ctx.make_error(span, HirType::Unit);
     };
     match op {
         // Producers fabricate a vector, so the receiver is genuinely

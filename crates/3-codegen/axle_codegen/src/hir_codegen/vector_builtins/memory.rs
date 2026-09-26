@@ -41,16 +41,19 @@
 //!
 //! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
 //!
-//! Both ops pass `BoundsCheckPolicy::Elided` to `compute_index_gep`, so
-//! no `axle_panic_oob` guard is emitted: a vector `load`/`store` reads or
-//! writes `L` lanes from `i`, and a single-element bounds check against
-//! `i` would be the wrong shape (it would not cover lanes `i+1..i+L`).
+//! The three ops — `load`, `store`, `storeCompressed` — pass
+//! `BoundsCheckPolicy::Elided` to `compute_index_gep`, so no `axle_panic_oob`
+//! guard is emitted: a vector access reads or writes up to `L` lanes from `i`,
+//! and a single-element bounds check against `i` would be the wrong shape (it
+//! would not cover lanes `i+1..i+L`).
 //! The absence of a guard is **not** a shape decision taken by codegen
 //! (which would breach CONV-001) — it is an invariant of the builtin's
 //! contract that the *emitting sema pass guarantees*:
 //!
-//! - A user-written `f32x8.load(buf, i)` is explicitly unchecked at the
-//!   language level — the programmer owns keeping `i` in range.
+//! - A user-written `f32x8.load(buf, i)`, `v.store(buf, i)` or
+//!   `v.storeCompressed(buf, i, mask)` is explicitly unchecked at the
+//!   language level — the programmer owns keeping `i` in range. Only `store`
+//!   is ever written by a pass, and only under the precondition below.
 //! - The `auto_vectorize` pass only rewrites a scalar store into this
 //!   builtin once its `dst_bounds_proven_safe` predicate has proven the
 //!   access in-bounds (`hi ≤ static_buf_count(dst)`), i.e. only where

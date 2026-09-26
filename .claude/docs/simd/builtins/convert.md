@@ -11,7 +11,7 @@ for an unsigned multiply.
 All three are **type-name forms**: the receiver names the destination shape
 and the argument is the vector converted — `i16x32.convert(bytes)`, like
 `splat` and `load`. The instance spelling `v.convert()` is **E0714**
-(`vector_op_needs_type_receiver`); `vector_builtins/mod.rs::dispatch_vec_instance`
+(`vector_op_needs_type_receiver`); `vector_builtins/instance.rs::dispatch_vec_instance`
 refuses the three names before looking them up.
 
 The HIR call is built on the **operand** shape, the destination riding on the

@@ -12,31 +12,27 @@
 //!
 //! # Layout
 //!
-//! Ops that act on an existing vector are instance methods, routed by
-//! [`dispatch_vec_instance`]. The type-name form ([`type_receiver`]) is
-//! reserved for the ops that name the shape they produce — the producers,
-//! `select` and the conversions — split by family:
+//! Ops that act on an existing vector are instance methods, routed by the
+//! one exhaustive table of [`instance`]. The type-name form
+//! ([`type_receiver`]) is reserved for the ops that name the shape they
+//! produce — the producers, `select` and the conversions. The builders, by
+//! family:
 //!
 //! - [`splat`]  — `Splat`, `LiteralConstruct`
-//! - [`memory`] — `Load` (the producer; `store` is the instance form) and
-//!   `storeCompressed`
+//! - [`memory`] — `Load`, `Store`, `StoreCompressed`
 //! - [`blend`]  — `Select`
 //! - [`lane`]   — the `Extract` / `Insert` SSOT builders (shared by the
 //!   index `v[k]` and instance `v.lane(k)` / `v.withLane(k, x)` forms)
-//! - [`mask`]   — the `v.movemask()` receiver-shape validator
-//! - [`shape`]  — shared type-shape helpers + the `make_vec_call`
-//!   factory and `check_*_arg` validators reused across op modules
-//! - [`convert`] — `convert` / `saturate` / `reinterpret`, type-name forms
-//!   whose receiver is the destination shape
+//! - [`mask`]   — `Movemask`
+//! - [`convert`] — `Convert` / `Saturate` / `Reinterpret`, whose receiver is
+//!   the destination shape
 //! - [`lanewise`] — the lane-by-lane integer ops (`laneMin`, `mulHigh`,
 //!   `dotPairs`, `leadingZeros`, …)
 //! - [`shuffle`] — `Shuffle` and its general form `Permute`
-//!
-//! Ops with no sub-module are validated inline in
-//! [`dispatch_vec_instance`]: the reductions `Sum` / `Max` / `Min`, the
-//! lane-wise comparisons `Eq` / `Lt` / `Gt` (`a.eq(b)`, `a.lt(b)`,
-//! `a.gt(b)`, via `check_vec_operands`), and
-//! `Movemask` (shape check delegated to [`mask`]).
+//! - [`instance`] — the reductions, the comparisons and `Fma`, small enough
+//!   to live beside the table that routes them
+//! - [`shape`]  — shared type-shape helpers and the `check_*_arg`
+//!   validators reused across op modules
 //!
 //! # Diagnostics
 //!
@@ -48,6 +44,7 @@
 mod blend;
 mod convert;
 mod helpers;
+mod instance;
 mod lane;
 mod lanewise;
 mod mask;
@@ -57,10 +54,7 @@ mod shuffle;
 mod splat;
 mod type_receiver;
 
-use helpers::{
-    check_vec_operands, expect_arity, extra_into_1, extra_into_2, internal_dispatch_invariant,
-    rec_err,
-};
+pub(crate) use instance::dispatch_vec_instance;
 pub(crate) use lane::build_lane_extract;
 pub(crate) use splat::splat_lane_scalar;
 
@@ -71,7 +65,6 @@ use axle_hir::{HirCallTarget, HirExpr, HirType, VectorOp, VectorShape};
 use super::return_ty;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types;
 
 /// Detect `f32x8.method(args)` where the receiver name parses as a
@@ -182,188 +175,4 @@ pub(super) fn make_vec_call(
 /// `Vec`-typed receiver (`v[k]`, `v.method(..)`) into the SIMD path.
 pub(crate) fn vec_shape(ty: &HirType) -> Option<VectorShape> {
     VectorShape::from_vec_type(ty)
-}
-
-/// Instance-form vector dispatch — `v.sum()`, `v.fma(b,c)`, `v.lane(k)`, …
-/// `recv` is the already-lowered `Vec` receiver; `args` are the trailing
-/// (still-AST) arguments. Producers (`splat`/`load`/literal) have no
-/// instance form — the receiver is a *value*, not a type name — so they
-/// emit E0714. The static `f64x4.op(v, …)` form (via `dispatch_method`)
-/// stays as a transitional alias.
-pub(crate) fn dispatch_vec_instance(
-    ctx: &mut LowerCtx,
-    recv: HirExpr,
-    shape: VectorShape,
-    method: &str,
-    args: &[AstExpression],
-    span: Span,
-) -> HirExpr {
-    if convert::Conversion::named(method).is_some() {
-        ctx.err(SemanticError::vector_op_needs_type_receiver(
-            &shape.name(),
-            method,
-            span,
-        ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    }
-    let op = match method_to_op(method) {
-        Some(op) => op,
-        None => {
-            ctx.err(SemanticError::vector_method_unknown(
-                &shape.name(),
-                method,
-                span,
-            ));
-            ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Unit);
-        }
-    };
-    // Producers have no instance form (the receiver is a value, not a
-    // type name). `Select` is excluded too: its receiver is the *mask*
-    // (integer shape), so an instance `mask.select(a,b)` would blend in
-    // the mask's shape, not the value shape — keep the static
-    // `f32x4.select(mask,a,b)` form for blends.
-    if matches!(
-        op,
-        VectorOp::Splat | VectorOp::Load | VectorOp::LiteralConstruct | VectorOp::Select
-    ) {
-        ctx.err(SemanticError::vector_op_needs_type_receiver(
-            &shape.name(),
-            method,
-            span,
-        ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
-    }
-    let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-
-    match op {
-        VectorOp::Extract => {
-            if !expect_arity(ctx, shape, op, &extra, 1, span) {
-                return ctx.make_error(span, shape.elem.to_hir_type());
-            }
-            return lane::build_lane_extract(ctx, shape, recv, extra_into_1(extra), span);
-        }
-        VectorOp::Insert => {
-            if !expect_arity(ctx, shape, op, &extra, 2, span) {
-                return ctx.make_error(span, shape.vec());
-            }
-            let (k, x) = extra_into_2(extra);
-            return lane::build_lane_insert(ctx, shape, recv, k, x, span);
-        }
-        VectorOp::Shuffle => return shuffle::build_shuffle(ctx, shape, recv, extra, span),
-        VectorOp::StoreCompressed => {
-            return memory::build_store_compressed(ctx, shape, recv, extra, span)
-        }
-        op if lanewise::is_lanewise(op) => {
-            return lanewise::build_lanewise(ctx, shape, op, recv, extra, span)
-        }
-        _ => {}
-    }
-
-    // Remaining ops: assemble HIR args in the order codegen reads them,
-    // then validate operand shapes via shape.rs helpers.
-    let hir_args: Vec<HirExpr> = match op {
-        // receiver only
-        VectorOp::Sum | VectorOp::Max | VectorOp::Min => {
-            if !expect_arity(ctx, shape, op, &extra, 0, span) {
-                return rec_err(ctx, shape, op, span);
-            }
-            vec![recv]
-        }
-        // `v.movemask()` — receiver only, integer lanes, or codegen's MSB
-        // pack trips.
-        VectorOp::Movemask => {
-            if !expect_arity(ctx, shape, op, &extra, 0, span) {
-                return rec_err(ctx, shape, op, span);
-            }
-            if !mask::check_movemask_shape(ctx, shape, span) {
-                return ctx.make_error(span, HirType::I32);
-            }
-            vec![recv]
-        }
-        // a.eq(b) / a.lt(b) / a.gt(b) — receiver is operand 0, one more
-        // vector operand of the receiver's exact shape
-        VectorOp::Eq | VectorOp::Lt | VectorOp::Gt => {
-            if !expect_arity(ctx, shape, op, &extra, 1, span) {
-                return rec_err(ctx, shape, op, span);
-            }
-            if !check_vec_operands(ctx, shape, op, &extra, span) {
-                return rec_err(ctx, shape, op, span);
-            }
-            let mut a = vec![recv];
-            a.extend(extra);
-            a
-        }
-        // a.fma(b, c) — float only, 3 vector operands total
-        VectorOp::Fma => {
-            if !shape.elem.is_float() {
-                ctx.err(SemanticError::vector_op_requires_float(
-                    &shape.name(),
-                    op.method_name(),
-                    span,
-                ));
-                return ctx.make_error(span, shape.vec());
-            }
-            if !expect_arity(ctx, shape, op, &extra, 2, span) {
-                return ctx.make_error(span, shape.vec());
-            }
-            if !check_vec_operands(ctx, shape, op, &extra, span) {
-                return ctx.make_error(span, shape.vec());
-            }
-            let mut a = vec![recv];
-            a.extend(extra);
-            a
-        }
-        // v.store(buf, i) — codegen reads [buf, idx, v]; receiver goes LAST
-        VectorOp::Store => {
-            if !expect_arity(ctx, shape, op, &extra, 2, span) {
-                return ctx.make_error(span, HirType::Unit);
-            }
-            let buf_ok = shape::check_array_buf_arg(ctx, &extra[0], shape, op, span);
-            let idx_ok = shape::check_integer_index_arg(ctx, &extra[1], shape, op, span);
-            if !buf_ok || !idx_ok {
-                return ctx.make_error(span, HirType::Unit);
-            }
-            let mut a = extra;
-            a.push(recv);
-            a
-        }
-        VectorOp::Extract
-        | VectorOp::Insert
-        | VectorOp::Select
-        | VectorOp::Splat
-        | VectorOp::Load
-        | VectorOp::LiteralConstruct
-        | VectorOp::EqMovemask
-        | VectorOp::Shuffle
-        | VectorOp::StoreCompressed
-        | VectorOp::Convert { .. }
-        | VectorOp::Saturate { .. }
-        | VectorOp::Reinterpret { .. }
-        | VectorOp::Permute { .. }
-        | VectorOp::LaneMin
-        | VectorOp::LaneMax
-        | VectorOp::Abs
-        | VectorOp::AddSaturating
-        | VectorOp::SubSaturating
-        | VectorOp::MulHigh
-        | VectorOp::DotPairs
-        | VectorOp::LeadingZeros
-        | VectorOp::PopCount => {
-            // Exhaustiveness anchor (CONV-003): every op here is already
-            // handled earlier (lane ops returned in the match above;
-            // producers + `Select` rejected by the guard near the top;
-            // `EqMovemask` has no surface spelling at all — it is built by
-            // `hir_passes::peephole` out of an `Eq` and a `Movemask` this
-            // dispatcher already produced), so a new `VectorOp` breaks the
-            // build until routed. If routing regresses to here, name the
-            // real op in an internal-dispatch diagnostic, not a misleading
-            // `method unknown`, and recover.
-            internal_dispatch_invariant(ctx, shape, op, span);
-            return ctx.make_error(span, HirType::Unit);
-        }
-    };
-    make_vec_call(ctx, shape, op, hir_args, span)
 }

@@ -11,7 +11,7 @@ emits the matching `sext`, so the two crates agree.
 
 - **Arity**: 2.
 - **Args**: each `Vec<elem, lanes>`.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`.
+- **Sema**: `vector_builtins/instance.rs::build_compare`.
 - **Result**: integer-mask `Vec<int_elem, lanes>` (= `shape.integer_mask().vec()`). For float-lane operands, the result is the bit-equivalent integer vector (`f32xN` → `i32xN`, `f64xN` → `i64xN`); integer shapes result in themselves.
 - **Codegen**: `vector_builtins/cmp.rs::lower_eq`:
   - Float lanes: `fcmp oeq` (**O**rdered — both operands non-NaN) → `<Nxi1>`.
@@ -38,7 +38,7 @@ the relation holds and `0` elsewhere, so the result feeds `select` and
   included — `i32x8.gt(u32x8)` is **E0716**, because the two lane types order
   the same bits differently. The type-name spelling `i32x4.lt(a, b)` is
   **E0714**.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`,
+- **Sema**: `vector_builtins/instance.rs::build_compare`,
   in the same arm as `Eq` (`check_vec_operands`); result type from
   `return_ty::vector_builtin_return_type` (`shape.integer_mask().vec()`).
 - **Codegen**: `vector_builtins/cmp.rs::lower_compare` with
@@ -76,7 +76,7 @@ bitmap of a JPEG block (`u8x64` / two `i16x32` compares).
 - **Arity**: 0 (receiver only — `v.movemask()`).
 - **Args**: the receiver `v : Vec<elem, lanes>`. **Integer lanes only**: a float-lane receiver is rejected in sema with **E0718** (`vector_op_requires_integer`) — codegen's MSB pack (`icmp slt v, 0`) has no float-lane sign-bit bitcast. No lane count is refused: the widest shape, `u8x64`, fills the `i64` word exactly, so **E0727** is retired. Float-lane support would need a sign-bit bitcast to the integer-lane shape before the compare; the path is intentionally deferred.
 - **Result**: `i32` for ≤ 32 lanes, `i64` for 64.
-- **Sema**: receiver-shape check in `vector_builtins/mask.rs::check_movemask_shape`, called from `dispatch_vec_instance`. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
+- **Sema**: `vector_builtins/mask.rs::build_movemask`, whose `check_movemask_shape` holds the lane rule; a refusal recovers with a node of the mask word's type. The integer-lanes-only restriction is enforced there, not through `VectorOp::requires_float()` (that predicate names only `Fma`, the one float-restricted op).
 - **Codegen**: `vector_builtins/mask.rs::lower_movemask`:
   1. `icmp slt v, 0` → `<lanes x i1>` (bit set ⇔ lane MSB was set);
   2. `bitcast <lanes x i1>` → `i<lanes>` (via `Context::custom_width_int_type(NonZeroU32::new(lanes))`);

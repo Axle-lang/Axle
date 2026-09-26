@@ -116,19 +116,21 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         VectorOp::Saturate { to } => convert::lower_saturate(cg, shape, to, args),
         VectorOp::Reinterpret { to } => convert::lower_reinterpret(cg, to, args),
         VectorOp::Permute { lanes } => blend::lower_permute(cg, shape, lanes, args),
-        VectorOp::LaneMin => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Min),
-        VectorOp::LaneMax => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Max),
-        VectorOp::Abs => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::Abs),
+        VectorOp::LaneMin => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Min),
+        VectorOp::LaneMax => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Max),
+        VectorOp::Abs => lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::Abs),
         VectorOp::AddSaturating => {
-            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::AddSaturating)
+            lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::AddSaturating)
         }
         VectorOp::SubSaturating => {
-            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::SubSaturating)
+            lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::SubSaturating)
         }
         VectorOp::LeadingZeros => {
-            lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::LeadingZeros)
+            lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::LeadingZeros)
         }
-        VectorOp::PopCount => lanewise::lower_intrinsic(cg, shape, args, LaneIntrinsic::PopCount),
+        VectorOp::PopCount => {
+            lanewise::lower_intrinsic(cg, op, shape, args, LaneIntrinsic::PopCount)
+        }
         VectorOp::MulHigh => lanewise::lower_mul_high(cg, shape, args),
         VectorOp::DotPairs => lanewise::lower_dot_pairs(cg, shape, args),
         VectorOp::StoreCompressed => memory::lower_store_compressed(cg, shape, args),

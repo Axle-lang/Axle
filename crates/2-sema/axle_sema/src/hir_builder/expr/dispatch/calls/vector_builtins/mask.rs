@@ -13,9 +13,27 @@
 //! to the mask word — see `axle_codegen::hir_codegen::vector_builtins::mask`.
 
 use axle_diagnostics::Span;
-use axle_hir::{VectorOp, VectorShape};
+use axle_hir::{HirExpr, VectorOp, VectorShape};
 
-use super::{LowerCtx, SemanticError};
+use super::helpers::{expect_arity, rec_err};
+use super::{make_vec_call, LowerCtx, SemanticError};
+
+/// `v.movemask()` — the receiver alone, on integer lanes. A refusal recovers
+/// with a node of the mask word's type, so a 64-lane receiver's error still
+/// reads as the `i64` it would have produced.
+pub(super) fn build_movemask(
+    ctx: &mut LowerCtx,
+    shape: VectorShape,
+    recv: HirExpr,
+    extra: Vec<HirExpr>,
+    span: Span,
+) -> HirExpr {
+    let op = VectorOp::Movemask;
+    if !expect_arity(ctx, shape, op, &extra, 0, span) || !check_movemask_shape(ctx, shape, span) {
+        return rec_err(ctx, shape, op, span);
+    }
+    make_vec_call(ctx, shape, op, vec![recv], span)
+}
 
 /// Validate the receiver shape of `v.movemask()` — integer lanes only.
 /// Returns `true` when admissible; otherwise emits the diagnostic and
@@ -23,7 +41,7 @@ use super::{LowerCtx, SemanticError};
 ///
 /// No lane count is refused: the widest shape, `u8x64`, fills the `i64`
 /// mask word exactly.
-pub(super) fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span: Span) -> bool {
+fn check_movemask_shape(ctx: &mut LowerCtx, shape: VectorShape, span: Span) -> bool {
     if shape.elem.is_float() {
         ctx.err(SemanticError::vector_op_requires_integer(
             &shape.name(),

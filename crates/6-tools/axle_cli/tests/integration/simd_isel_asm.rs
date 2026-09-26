@@ -11,8 +11,11 @@
 //! assembly, per CPU level.
 //!
 //! The same file doubles as the guard that `--emit=asm` honours
-//! `--target-cpu`: an AVX2 build on an AVX-512 host must hold no `zmm`
-//! register and none of the AVX-512-only instructions.
+//! `--target-cpu`, read in both directions so no host can pass it with the
+//! target ignored: a CPU above the host must reach its instructions (the
+//! `znver5` test, red on a host without AVX-512), and one below it must not
+//! borrow the host's — no `zmm` in an AVX2 build, no `ymm` in a baseline
+//! `x86-64` one, red on any host with AVX2.
 
 use axle_codegen::OptLevel;
 
@@ -96,4 +99,16 @@ fn test_simd_isel_avx2_selects_the_integer_kernel_instructions_and_no_avx512() {
         !asm.contains("%zmm"),
         "x86-64-v3: a `zmm` register — the build did not honour `--target-cpu`"
     );
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_simd_isel_baseline_x86_64_uses_no_avx_register() {
+    let asm = asm_for("x86-64");
+    for wide in ["%ymm", "%zmm"] {
+        assert!(
+            !asm.contains(wide),
+            "x86-64: a `{wide}` register — the build did not honour `--target-cpu`"
+        );
+    }
 }

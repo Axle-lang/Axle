@@ -11,24 +11,8 @@
 use axle_diagnostics::Span;
 use axle_hir::{HirExpr, VectorOp, VectorShape};
 
-use super::helpers::{check_vec_operands, expect_arity, rec_err};
+use super::helpers::{check_vec_operands, expect_arity, internal_dispatch_invariant, rec_err};
 use super::{make_vec_call, LowerCtx, SemanticError};
-
-/// `true` for the ops this module builds.
-pub(super) fn is_lanewise(op: VectorOp) -> bool {
-    matches!(
-        op,
-        VectorOp::LaneMin
-            | VectorOp::LaneMax
-            | VectorOp::Abs
-            | VectorOp::AddSaturating
-            | VectorOp::SubSaturating
-            | VectorOp::MulHigh
-            | VectorOp::DotPairs
-            | VectorOp::LeadingZeros
-            | VectorOp::PopCount
-    )
-}
 
 /// `recv.op(extra…)` for a lane-wise `op`.
 pub(super) fn build_lanewise(
@@ -39,7 +23,8 @@ pub(super) fn build_lanewise(
     extra: Vec<HirExpr>,
     span: Span,
 ) -> HirExpr {
-    let operands = if is_unary(op) { 0 } else { 1 };
+    // The receiver is one of the op's operands; the rest are arguments.
+    let operands = op.lanewise_operands().map_or(0, |n| n - 1);
     if !expect_arity(ctx, shape, op, &extra, operands, span)
         || !lane_kind_admits(ctx, shape, op, span)
         || !check_vec_operands(ctx, shape, op, &extra, span)
@@ -49,13 +34,6 @@ pub(super) fn build_lanewise(
     let mut args = vec![recv];
     args.extend(extra);
     make_vec_call(ctx, shape, op, args, span)
-}
-
-fn is_unary(op: VectorOp) -> bool {
-    matches!(
-        op,
-        VectorOp::Abs | VectorOp::LeadingZeros | VectorOp::PopCount
-    )
 }
 
 /// `true` when `shape`'s lane kind is one `op` is defined on; otherwise
@@ -83,6 +61,41 @@ fn lane_kind_admits(ctx: &mut LowerCtx, shape: VectorShape, op: VectorOp, span: 
             ctx.err(SemanticError::vector_dot_pairs_lanes(&name, span));
             false
         }
-        _ => true,
+        VectorOp::Abs
+        | VectorOp::DotPairs
+        | VectorOp::LaneMin
+        | VectorOp::LaneMax
+        | VectorOp::AddSaturating
+        | VectorOp::SubSaturating
+        | VectorOp::MulHigh
+        | VectorOp::LeadingZeros
+        | VectorOp::PopCount => true,
+        // Routed elsewhere by `instance`: reaching here is a routing fault,
+        // refused rather than admitted without its lane rule.
+        VectorOp::Splat
+        | VectorOp::Load
+        | VectorOp::Store
+        | VectorOp::Fma
+        | VectorOp::Sum
+        | VectorOp::Max
+        | VectorOp::Min
+        | VectorOp::Select
+        | VectorOp::Shuffle
+        | VectorOp::LiteralConstruct
+        | VectorOp::Eq
+        | VectorOp::Movemask
+        | VectorOp::EqMovemask
+        | VectorOp::Extract
+        | VectorOp::Insert
+        | VectorOp::Lt
+        | VectorOp::Gt
+        | VectorOp::Convert { .. }
+        | VectorOp::Saturate { .. }
+        | VectorOp::Reinterpret { .. }
+        | VectorOp::Permute { .. }
+        | VectorOp::StoreCompressed => {
+            internal_dispatch_invariant(ctx, shape, op, span);
+            false
+        }
     }
 }

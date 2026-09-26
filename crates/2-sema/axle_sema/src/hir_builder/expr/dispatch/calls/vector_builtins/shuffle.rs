@@ -54,7 +54,10 @@ pub(super) fn build_shuffle(
         return ctx.make_error(span, shape.vec());
     };
     let count = values.len();
-    let result = VectorShape::new(shape.elem, count as u32);
+    // A count past `u32` saturates to a width no vector has, so it is refused
+    // below with the others rather than wrapped into a small, legal one.
+    let lanes = u32::try_from(count).unwrap_or(u32::MAX);
+    let result = VectorShape::new(shape.elem, lanes);
     if !result.is_representable() {
         ctx.err(SemanticError::vector_shuffle_result_shape(
             &shape.name(),

@@ -13,7 +13,7 @@
 
 use axle_ast::Expression as AstExpression;
 use axle_diagnostics::Span;
-use axle_hir::{HirExpr, VectorOp, VectorShape};
+use axle_hir::{HirExpr, VectorElem, VectorOp, VectorShape};
 
 use super::{make_vec_call, vec_shape, LowerCtx, SemanticError};
 use crate::hir_builder::expr;
@@ -38,13 +38,12 @@ impl Conversion {
         .find(|c| c.method_name() == method)
     }
 
-    /// The spelling [`VectorOp::method_name`] gives the op this builds.
+    /// The spelling [`VectorOp::method_name`] gives the op this builds — read
+    /// from it, not restated: the target shape carried in the op does not
+    /// bear on its name, so any shape asks the question.
     fn method_name(self) -> &'static str {
-        match self {
-            Conversion::Convert => "convert",
-            Conversion::Saturate => "saturate",
-            Conversion::Reinterpret => "reinterpret",
-        }
+        self.op_to(VectorShape::new(VectorElem::I32, 4))
+            .method_name()
     }
 
     fn op_to(self, to: VectorShape) -> VectorOp {
@@ -77,7 +76,10 @@ pub(super) fn build_conversion(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, to.vec());
     }
-    let arg = expr::convert_expression(ctx, &args[0]);
+    let [arg] = args else {
+        return ctx.make_error(span, to.vec());
+    };
+    let arg = expr::convert_expression(ctx, arg);
     let Some(from) = vec_shape(&arg.ty) else {
         ctx.err(SemanticError::vector_method_arg_type(
             &to.name(),
@@ -105,17 +107,18 @@ fn admissible(
 ) -> bool {
     let method = conv.method_name();
     if conv == Conversion::Reinterpret {
-        if from.bits() != to.bits() {
-            ctx.err(SemanticError::vector_reinterpret_width(
-                &to.name(),
-                &from.name(),
-                from.bits(),
-                to.bits(),
-                span,
-            ));
-            return false;
+        let (from_bits, to_bits) = (from.bits(), to.bits());
+        if from_bits.is_some() && from_bits == to_bits {
+            return true;
         }
-        return true;
+        ctx.err(SemanticError::vector_reinterpret_width(
+            &to.name(),
+            &from.name(),
+            from_bits.unwrap_or_default(),
+            to_bits.unwrap_or_default(),
+            span,
+        ));
+        return false;
     }
     for side in [from, to] {
         if side.elem.is_float() {
@@ -147,4 +150,27 @@ fn admissible(
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::VectorElem;
+
+    use super::*;
+
+    /// The dispatcher finds a conversion by the name its op answers to, so the
+    /// two spellings are one: a drift would route a method to nothing.
+    #[test]
+    fn test_conversion_named_by_the_op_it_builds() {
+        let shape = VectorShape::new(VectorElem::I32, 8);
+        for conv in [
+            Conversion::Convert,
+            Conversion::Saturate,
+            Conversion::Reinterpret,
+        ] {
+            let name = conv.op_to(shape).method_name();
+            assert_eq!(conv.method_name(), name);
+            assert_eq!(Conversion::named(name), Some(conv));
+        }
+    }
 }
