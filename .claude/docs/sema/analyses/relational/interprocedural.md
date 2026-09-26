@@ -24,6 +24,13 @@ body reassigns or address-takes, or a container it can **shrink**, has its whole
 interface key group `forget_keys`-ed — a projection, so the gate constrains every
 fact the store carries rather than one relation.
 
+Outside a closed world nothing is proposed, so the fixpoint is the plain
+per-function solve, and a function's states are read by that function's harvest
+alone: `whole_program::solve_each_alone` harvests each unit as soon as it is
+solved and drops its states, rather than holding every unit's at once — the
+container tier is solved the same way. One unit that does not converge still
+leaves every unit unconverged, as a failed scouting round does.
+
 ## The dijkstra wall
 
 The heap `set`-path index throws in `dijkstra_heap` do not elide. The reason is

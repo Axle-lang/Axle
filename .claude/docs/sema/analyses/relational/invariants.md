@@ -48,7 +48,7 @@ bounds while the engine trusts `mask == cap - 1` — cannot exist, and the class
 own code is the *complete* set of writers — **with one caveat**: verification
 only models a same-class method it can analyse. A same-class **`async` / `native`
 / generic-template** method is skipped by the fixpoint, so
-`externally_written_fields` treats its field rebinds exactly like a foreign
+`FieldWrites::externally_written_fields` treats its field rebinds exactly like a foreign
 store (an `async fn evict() { self.cap = 0; self.mask = -1 }` would otherwise
 break `mask == cap - 1` invisibly and elide `probe`'s masked read — a silent
 OOB). Locked by `test_async_same_class_mutator_drops_the_invariant`. This rests on the visibility being

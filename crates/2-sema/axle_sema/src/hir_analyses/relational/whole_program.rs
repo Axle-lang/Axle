@@ -321,17 +321,38 @@ fn holds(units: &[Unit], round: &Round, c: &Candidate) -> bool {
 }
 
 /// Solve each unit once with **nothing assumed** — the ordinary per-function
-/// analysis, for units that take no part in the whole-program fixpoint.
-pub(super) fn solve_locally(
+/// analysis, for units that take no part in the whole-program fixpoint — and
+/// hand its state to `read` before solving the next.
+///
+/// Nothing but the unit itself reads a state solved alone, so no two units'
+/// states need to be held at once: each is read and dropped. `None` as soon as
+/// one unit does not converge, which a caller reads exactly as a failed scouting
+/// round — every unit unconverged, nothing trusted.
+pub(super) fn solve_each_alone<T>(
     units: &mut [Unit],
     helpers: &HashMap<FunctionId, grow::GrowHelper>,
     table: &grow::MethodTable,
-) -> Vec<UnitState> {
-    let none = assumptions_for(units, &[], &[]);
-    match scout(units, &none, helpers, table) {
-        Some(round) => round.states,
-        None => units.iter().map(|_| None).collect(),
+    mut read: impl FnMut(&Unit, &UnitState) -> T,
+) -> Option<Vec<T>> {
+    let mut read_out = Vec::with_capacity(units.len());
+    for unit in units.iter_mut() {
+        let nodes = unit.scan.preds().len();
+        let none = Assumed {
+            entry: Vec::new(),
+            headers: vec![Vec::new(); nodes],
+            summaries: vec![Vec::new(); nodes],
+        };
+        let state = solve_unit(SolveInputs {
+            scan: &mut unit.scan,
+            nonneg: &unit.nonneg,
+            inv: &unit.inv,
+            helpers,
+            table,
+            assumed: &none,
+        })?;
+        read_out.push(read(unit, &Some(state)));
     }
+    Some(read_out)
 }
 
 /// Refine the whole-program candidate set to its greatest self-supporting subset,

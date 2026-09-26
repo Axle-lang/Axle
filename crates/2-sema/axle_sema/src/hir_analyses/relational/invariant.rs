@@ -30,7 +30,7 @@ use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
 use axle_sema_kernel::dataflow::refine_greatest_fixpoint_batch;
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::relational::external_write::externally_written_fields;
+use crate::hir_analyses::relational::external_write::FieldWrites;
 use crate::hir_analyses::relational::field_mutation::{address_escaped_fields, rebound_fields};
 use crate::hir_analyses::relational::grow::{GrowHelper, MethodTable};
 use crate::hir_analyses::relational::grow_precondition::precondition_edges;
@@ -111,6 +111,8 @@ pub(super) fn class_invariants(
     // rebinding method, and the answer is a property of the program's call graph,
     // not of the class being verified.
     let calls = EnumeratedCalls::build(program);
+    // Likewise every field store: each class asks the same walk its own question.
+    let writes = FieldWrites::build(program);
     let mut by_class: HashMap<TypeId, Vec<&HirFunction>> = HashMap::new();
     for f in program.iter_user_functions() {
         // Skip async/native and un-instantiated generic **templates**: a
@@ -209,7 +211,7 @@ pub(super) fn class_invariants(
         // cannot store its private fields — E0004), so its invariant is kept; a
         // user container whose fields a sibling mutates loses it. Structural, not
         // stdlib-vs-user.
-        let external = externally_written_fields(program, class);
+        let external = writes.externally_written_fields(class);
         if !external.is_empty() {
             let before = verified.len();
             verified.retain(|&e| !edge_names_field(e, &external));
