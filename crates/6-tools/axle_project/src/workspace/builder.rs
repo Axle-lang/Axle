@@ -61,8 +61,8 @@ pub(super) fn assemble(dir: &Path, enable: &[String]) -> Result<Workspace, Works
     builder.request(dir, enable);
     let root_raw = builder.load(dir, Reach::Root)?;
 
-    // Members are extra graph roots — compiled even if the root bin does
-    // not depend on them — mirroring a Cargo workspace.
+    // Members are extra graph roots, compiled even when the root does not
+    // depend on them — as libraries: the build's one program is the root's.
     for member in builder.root_workspace_members.clone().unwrap_or_default() {
         builder.load(&dir.join(member), Reach::Library)?;
     }
@@ -131,8 +131,8 @@ impl Builder {
     /// Load the crate at `dir` and, recursively, its dependencies.
     /// Returns the crate's raw index. Memoised on the canonical dir: the root
     /// is loaded first and every other crate as a library, so a directory is
-    /// read one way whichever path reaches it — except the root itself, which
-    /// a crate depending on it reaches through its own root.
+    /// read one way whichever path reaches it. A crate that depends on the
+    /// root gets the root as it was loaded, from its own root.
     fn load(&mut self, dir: &Path, reach: Reach) -> Result<usize, WorkspaceError> {
         let key = canon(dir);
         if let Some(&idx) = self.seen.get(&key) {

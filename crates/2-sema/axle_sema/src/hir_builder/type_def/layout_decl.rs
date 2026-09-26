@@ -55,8 +55,8 @@ pub(in crate::hir_builder) fn record_declared_layout(
         }
         return;
     };
-    // One ABI today, and the match is exhaustive so a second one has to
-    // answer this question rather than inherit C's answer by default.
+    // The match is exhaustive, so a second ABI has to answer this question
+    // rather than inherit C's answer by default.
     let repr = match abi {
         ExternAbi::C if packed => LayoutRepr::CPacked,
         ExternAbi::C => LayoutRepr::C,

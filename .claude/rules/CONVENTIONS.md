@@ -940,11 +940,14 @@ dependency, so the group is empty there and full in the kernel. Between 3 and
 *through*, and a reader scanning for one should not have to sort the other out
 of the same alphabetical run.
 
-One `use` per path prefix: a second line naming a prefix the block already has
-is a merge nobody made — `use core::ptr;` beside `use core::str;` makes a reader
-scan two lines to learn what this file takes from `core`, and
+One `use` per module, one module per `use`: each line names the module it
+takes from, and a second line naming the same module is a merge nobody made —
 `use k::machine;` beside `use k::machine::{Machine};` is the same line twice
-where `use k::machine::{self, Machine};` is one.
+where `use k::machine::{self, Machine};` is one. Distinct modules stay on
+distinct lines, not nested into one tree: `use core::ptr;` beside
+`use core::str;`, `use crate::error::{…};` beside `use crate::labels;`. A line
+then reads as its own answer to *where does this come from*, and a diff that
+adds a module adds a line instead of re-indenting a block.
 
 ### G-7 — A path stops where the name starts speaking
 The `use` carries the addressing; the call site keeps the part that says *what

@@ -13,10 +13,11 @@
 //! construction on it), and `i` is a free *element* index, so the address is
 //! `base + i·sizeof(elem)` and its guaranteed alignment is
 //! `gcd(align(base), sizeof(elem))`. Every backing-storage tier aligns the
-//! base to at least the element — `ARRAY_HEADER_SIZE` is a multiple of 16 and
-//! `attach_alloc_align` stamps `layout::elem_align_bytes` on the allocation,
-//! a static `T[N]` is naturally `alignof(T)` — so the gcd is the element
-//! alignment, and that is what both ops write.
+//! base to at least the element — `ARRAY_HEADER_SIZE` is a multiple of 16, the
+//! array builders (`emit_buffer_alloc` / `emit_buffer_realloc` in
+//! `mem::malloc_array`) hand `layout::elem_align_bytes` to the allocation call
+//! itself, and a static `T[N]` is naturally `alignof(T)` — so the gcd is the
+//! element alignment, and that is what both ops write.
 //!
 //! The two neighbouring claims are both wrong. Claiming the *vector*
 //! alignment is unsound for an arbitrary `i`: `f32x8.load(buf, 1)` is
