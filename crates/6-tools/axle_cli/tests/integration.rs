@@ -103,6 +103,8 @@ mod ports;
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
 
+#[path = "integration/tbaa_tagless_class_ir.rs"]
+mod tbaa_tagless_class_ir;
 
 
 #[path = "integration/tbaa_type_identity_ir.rs"]

@@ -171,9 +171,11 @@ flat tag with the field tag. This proves:
 **Soundness (a wrong tree miscompiles silently, `verify()` won't catch
 it):** a struct node is built only when *every* physical field is a
 single known scalar/pointer slot (`class::field_leaf`) **and** the LLVM
-slot count matches the expected `header + fields (+ trailing tag)`
-layout; offsets come from the same `TargetData` oracle the field GEPs
-use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
+slot count matches the layout reconstructed from the class's facts — a
+leading `__type_id` header for a `Tagged` class, a trailing tag for a
+throwable, and no tag slot at all for a `Tagless` one (so "no header" is
+never read as "trailing tag": that reading refused every tagless class);
+offsets come from the same `TargetData` oracle the field GEPs use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
 `Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
 struct opt back to the flat scheme, so a whole-aggregate access is never
 falsely disjoined from a field access. Value structs are held in SSA
