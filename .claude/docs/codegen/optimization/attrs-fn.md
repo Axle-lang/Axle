@@ -18,8 +18,8 @@ substring search cannot answer.
 
 | Attribute | When | Source |
 |---|---|---|
-| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` (body-shape: a single trivial expression, non-recursive) |
-| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — size heuristic, **or** a source `inline fn` keyword (escalates the hint to `Hint`) |
+| `alwaysinline` | `inline_hint == Always` | `hir_analyses::inline_decision` — a source `inline fn`, or a body within `INLINE_ALWAYS_STMT_THRESHOLD`; both refused on a call cycle or an arena body |
+| `inlinehint` | `inline_hint == Hint` | `hir_analyses::inline_decision` — expanded size within `INLINE_HINT_STMT_THRESHOLD`, or an `inline fn` the `Always` gates refused |
 | `cold` | function always throws (+ transitive callers) | `hir_analyses::cold_fn` (`HirProgram::cold_functions`) |
 | `nounwind` | `may_throw == false` | `hir_analyses::may_throw` |
 | `willreturn` | `termination.will_return` | `hir_analyses::termination` |
