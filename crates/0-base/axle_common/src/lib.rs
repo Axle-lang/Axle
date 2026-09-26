@@ -37,10 +37,12 @@ pub mod limits;
 pub mod node_id;
 pub mod profiling;
 pub mod redact;
+pub mod span_width;
 pub mod strength_reduce;
 pub mod target;
 pub mod target_features;
 pub mod vectorize;
+pub mod word;
 pub mod word_access;
 
 /// Cross-crate ABI / layout contract tests — runtime-checked companions to the

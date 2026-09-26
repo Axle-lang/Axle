@@ -9,8 +9,8 @@ use crate::expr::{
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
-    HirBlock, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind,
-    NestedItemRef,
+    HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt,
+    HirStmtKind, NestedItemRef,
 };
 
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
@@ -126,9 +126,12 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         }
         HirStmtKind::While(w) => {
             v.visit_expr(&mut w.condition);
-            for pc in &mut w.bounds_prechecks {
-                v.visit_expr(&mut pc.receiver);
-                v.visit_expr(&mut pc.bound);
+            for e in w
+                .bounds_prechecks
+                .iter_mut()
+                .flat_map(HirBoundsPrecheck::exprs_mut)
+            {
+                v.visit_expr(e);
             }
             v.visit_block(&mut w.body);
         }
@@ -140,9 +143,12 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
             if let Some(s) = &mut fl.init {
                 v.visit_stmt(s);
             }
-            for pc in &mut fl.bounds_prechecks {
-                v.visit_expr(&mut pc.receiver);
-                v.visit_expr(&mut pc.bound);
+            for e in fl
+                .bounds_prechecks
+                .iter_mut()
+                .flat_map(HirBoundsPrecheck::exprs_mut)
+            {
+                v.visit_expr(e);
             }
             if let Some(c) = &mut fl.condition {
                 v.visit_expr(c);
@@ -155,9 +161,12 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
         HirStmtKind::ForOf(fo) => {
             v.visit_for_pattern(&mut fo.pattern);
             v.visit_expr(&mut fo.iterable);
-            for pc in &mut fo.bounds_prechecks {
-                v.visit_expr(&mut pc.receiver);
-                v.visit_expr(&mut pc.bound);
+            for e in fo
+                .bounds_prechecks
+                .iter_mut()
+                .flat_map(HirBoundsPrecheck::exprs_mut)
+            {
+                v.visit_expr(e);
             }
             v.visit_block(&mut fo.body);
         }

@@ -198,6 +198,7 @@ fn bump() -> HirExpr {
                     rhs: Box::new(expr(HirType::I64, HirExprKind::IntLiteral(1))),
                     unified_ty: HirType::I64,
                     signedness: Default::default(),
+                    exactness: Default::default(),
                 }),
             )),
         }),

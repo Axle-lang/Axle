@@ -142,6 +142,7 @@ pub(crate) fn check(
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty,
+            exactness: Default::default(),
         }),
     )
 }

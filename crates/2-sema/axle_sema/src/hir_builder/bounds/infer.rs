@@ -151,6 +151,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         // 2 + 3 = exact 5 → [5, 6[
@@ -258,6 +259,7 @@ mod tests {
                 lhs: Box::new(lit(i128::from(i64::MAX))),
                 rhs: Box::new(lit(1)),
                 unified_ty: HirType::I64,
+                exactness: Default::default(),
             }),
         );
         assert_eq!(infer_range(&add, &s), IntRange::unknown());
@@ -333,6 +335,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -465,6 +468,7 @@ mod tests {
                 lhs: Box::new(local),
                 rhs: Box::new(lit(1)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         assert_eq!(infer_range(&add, &s), IntRange::unknown());

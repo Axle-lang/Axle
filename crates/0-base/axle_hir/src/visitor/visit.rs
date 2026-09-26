@@ -9,8 +9,8 @@ use crate::expr::{
 use crate::pattern::HirPattern;
 use crate::program::{HirFunction, HirLambda, HirProgram};
 use crate::stmt::{
-    HirBlock, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt, HirStmtKind,
-    NestedItemRef,
+    HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirResourceDecl, HirStmt,
+    HirStmtKind, NestedItemRef,
 };
 
 /// Traverses a HIR tree without modifying it.
@@ -138,9 +138,8 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         }
         HirStmtKind::While(w) => {
             v.visit_expr(&w.condition);
-            for pc in &w.bounds_prechecks {
-                v.visit_expr(&pc.receiver);
-                v.visit_expr(&pc.bound);
+            for e in w.bounds_prechecks.iter().flat_map(HirBoundsPrecheck::exprs) {
+                v.visit_expr(e);
             }
             v.visit_block(&w.body);
         }
@@ -152,9 +151,12 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
             if let Some(s) = &fl.init {
                 v.visit_stmt(s);
             }
-            for pc in &fl.bounds_prechecks {
-                v.visit_expr(&pc.receiver);
-                v.visit_expr(&pc.bound);
+            for e in fl
+                .bounds_prechecks
+                .iter()
+                .flat_map(HirBoundsPrecheck::exprs)
+            {
+                v.visit_expr(e);
             }
             if let Some(c) = &fl.condition {
                 v.visit_expr(c);
@@ -167,9 +169,12 @@ pub fn walk_hir_stmt<V: HirVisit + ?Sized>(v: &mut V, stmt: &HirStmt) {
         HirStmtKind::ForOf(fo) => {
             v.visit_for_pattern(&fo.pattern);
             v.visit_expr(&fo.iterable);
-            for pc in &fo.bounds_prechecks {
-                v.visit_expr(&pc.receiver);
-                v.visit_expr(&pc.bound);
+            for e in fo
+                .bounds_prechecks
+                .iter()
+                .flat_map(HirBoundsPrecheck::exprs)
+            {
+                v.visit_expr(e);
             }
             v.visit_block(&fo.body);
         }

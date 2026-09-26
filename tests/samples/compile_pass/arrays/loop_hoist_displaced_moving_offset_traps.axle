@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The offset `at` is written in the body, so the index walks by two while the
+// loop counts by one. A preheader precheck would prove `0 + 3 <= 4` and elide the
+// guard; kept, it aborts at `a[4]` on the third iteration.
+fn drift(a : i32[], base : i32, n : i32) : i32 {
+    let total : i32 = 0;
+    let at : i32 = base;
+    for (i of 0..n) {
+        total = total + a[at + i];
+        at = at + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return drift(a, 0, 3);
+}

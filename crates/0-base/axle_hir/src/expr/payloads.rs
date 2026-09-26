@@ -31,7 +31,7 @@ use crate::pattern::HirPattern;
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::stamp::Stamped;
 use crate::ty::HirType;
-use crate::verdict::{AllocEscape, CtorDisposition, DivFacts};
+use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts};
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -199,6 +199,11 @@ pub struct HirArithBinary {
     /// overwhelmingly common case costs a pointer and no allocation.
     #[serde(skip)]
     pub div: Option<Box<DivFacts>>,
+    /// What is proven about this operation's overflow — see
+    /// [`ArithExactness`]. Not persisted: the claim is made against one
+    /// body's hoisted precheck.
+    #[serde(skip)]
+    pub exactness: ArithExactness,
 }
 
 impl HirArithBinary {

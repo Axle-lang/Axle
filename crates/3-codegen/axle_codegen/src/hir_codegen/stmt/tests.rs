@@ -181,6 +181,7 @@ fn sparse_local_ids_resolve_to_correct_binding() {
                 HirExprKind::Local(LocalId::new(5)),
             )),
             unified_ty: HirType::I32,
+            exactness: Default::default(),
         }),
     );
     let stmts = vec![

@@ -194,6 +194,7 @@ mod tests {
             lhs: Box::new(local(target)),
             rhs: Box::new(by),
             unified_ty: HirType::I64,
+            exactness: Default::default(),
         }));
         let assign = expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Local(LocalId(target)),

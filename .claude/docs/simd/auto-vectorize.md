@@ -73,9 +73,15 @@ rebuilds the vector value (`VecBuild::buffers`) — is asked what its scalar
 access was stamped (`hir_passes/auto_vectorize/bounds.rs`):
 
 - **Nothing is owed** when that access emitted no guard: its `check` is
-  `Elided` (sema proved the index) or `Waived` (`unsafe`), or the buffer is
-  a `malloc<T>(N)` local with constant `N` and the span is literal, starts
-  at or above zero, and ends at or below `N`.
+  `Elided` (sema proved the index) or `Waived` (`unsafe`), or its
+  `len_source` is `Unknown` — a bare `ptr<T>`, which codegen addresses with
+  the flat `T [i]` GEP and guards against nothing — or the buffer is a
+  `malloc<T>(N)` local with constant `N` and the span is literal, starts at
+  or above zero, and ends at or below `N`. The `Unknown` case is asked before
+  `check`, because `check` alone reads it as owed: codegen refuses a precheck
+  whose stamp names no length (`mem::index::stamped_array_len`), so building
+  one aborts a program that compiles at `-O0`. `loop_bounds_hoist` refuses
+  the same stamp on the same grounds.
 - **Otherwise a precheck is owed.** The vector main loop — a C-style `for`,
   which carries `bounds_prechecks` like `while` and `for-of` do — gets a
   `HirBoundsPrecheck` per such buffer, against `n_vec`, the exclusive end

@@ -649,6 +649,7 @@ mod tests {
                             lhs: Box::new(local(count_id, HirType::I32)),
                             rhs: Box::new(int_lit(1)),
                             unified_ty: HirType::I32,
+                            exactness: Default::default(),
                         }),
                     )),
                 }),

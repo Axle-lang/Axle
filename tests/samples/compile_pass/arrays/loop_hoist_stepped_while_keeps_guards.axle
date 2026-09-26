@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 22
+// A `while` stepping by 3 visits 0, 3, 6, 9 of a length-11 array under bound 12.
+// `n <= a.length` holds only for a unit step, so the loop must keep its guards
+// rather than abort a program they let run.
+fn gather(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let i : i32 = 0;
+    while (i < n) {
+        total = total + a[i];
+        i = i + 3;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    return gather(a, 12);
+}

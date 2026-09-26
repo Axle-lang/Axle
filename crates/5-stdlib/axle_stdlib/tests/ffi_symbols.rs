@@ -440,6 +440,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // serialisable field still needs its own `#[serde(default)]` on its
         // own account: `stdlib_metadata()` panics on a blob missing one.
         ("HirFunction", size_of::<axle_hir::HirFunction>()),
+        // Reached through a `Vec` on three statement payloads, so a field added
+        // to it moves the blob without moving `HirStmt`.
+        (
+            "HirBoundsPrecheck",
+            size_of::<axle_hir::HirBoundsPrecheck>(),
+        ),
         ("HirType", size_of::<axle_hir::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),
         ("HirStmt", size_of::<axle_hir::HirStmt>()),

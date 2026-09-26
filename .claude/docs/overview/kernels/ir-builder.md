@@ -7,7 +7,7 @@ five audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
 no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
-- `builder/flags.rs` — no constructor builds an `add` carrying both `nsw` and `nuw`
+- `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
@@ -342,9 +342,11 @@ the door emits no metadata: it hands back the access instruction (`WordLoad`
 for a read, the store for a write) for the caller to tag with the buffer
 element's type through `stamp_byte_type_on_word` — never the word's, which
 would tell the optimiser the byte accesses cannot see it. A byte
-order other than the target's (`AbiLayout::byte_order`) passes the declared
-`llvm.bswap.iN` in (`byte_swap_type` is its signature); the declaration stays
-module state, as every intrinsic's does.
+order other than the target's (`AbiLayout::byte_order`) swaps through a
+`ByteSwap`, which only `WordShape::swap` mints from the access's order and the
+target's — so the swap and the order cannot disagree. The `llvm.bswap.iN`
+declaration stays module state, as every intrinsic's does: the caller's closure
+declares it at `byte_swap_type`'s signature.
 
 ## `diamond` — the φ-join every region shares
 

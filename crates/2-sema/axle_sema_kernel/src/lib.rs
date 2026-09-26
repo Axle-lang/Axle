@@ -81,6 +81,11 @@
 //!   interval half — several sources deposit, the store intersects — so
 //!   [`bounds::is_nonneg`] is a lookup over one arithmetic instead of a proof
 //!   each consumer re-derives.
+//! - [`induction`] — the induction algebra: canonical polynomials over opaque
+//!   keys ([`induction::Poly`]), the affine recurrence an index follows across
+//!   a loop nest ([`induction::Recurrence`]), and the span a group of such
+//!   indices covers, with the wrap argument that lets one precheck stand for a
+//!   guard on every access ([`induction::wrap_exact_limit`]).
 //! - [`provenance`] — [`provenance::Why`] and [`provenance::Proven`], the
 //!   justification an engine reports beside its answer, so a caller can tell an
 //!   exhausted hop budget from a fact nothing bounds from a store that
@@ -109,6 +114,7 @@ pub mod bounds;
 pub mod dataflow;
 pub mod error;
 pub mod graph;
+pub mod induction;
 pub mod interval;
 pub mod ownership;
 pub mod pass;

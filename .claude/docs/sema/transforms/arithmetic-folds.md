@@ -20,6 +20,15 @@ A `const x : iN = <init>` binding whose `init` is const-foldable (any tree
 value must fit the binding's declared integer type, or it is not recorded
 (a substitution that overflowed the type would miscompile).
 
+On the codegen path (`LetPropagation::Substitute`) a read of an integer
+top-level global becomes the literal sema stamped on its `HirGlobal`, under the
+same fit rule. Every global is a constant — `HirLValue` has no `Global`
+variant — so `for (i of 0..N)` and `a[base + i * K]` reach every later pass as
+the literal loop they are: the vectoriser's bound gate and the bounds hoist's
+stride reader see one spelling of a constant and read no globals table. The
+editor path (`ConstOnly`) leaves the name standing, as it does for a `let`, so
+hover still resolves it.
+
 ## `peephole`
 
 `hir_passes/peephole.rs` — expression rewriting patterns.

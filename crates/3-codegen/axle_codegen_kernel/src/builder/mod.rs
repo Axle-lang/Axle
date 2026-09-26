@@ -135,7 +135,7 @@ pub(crate) use error::{
     TERMINATED_RET, TERMINATED_SWITCH,
 };
 pub use fat_ptr::fat_pointer_type;
-pub use flags::IntWrapFlags;
+pub use flags::{FlaggedOp, IntWrapFlags};
 pub use fp_flags::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 pub use gep::global_byte_offset;
 pub use instruction::{CallSite, Instruction};

@@ -17,16 +17,20 @@
 //! its classifier requires live in [`element_cleanup`], for the same reason
 //! and with the same re-export.
 
+mod bounds_precheck;
 mod element_cleanup;
 mod loop_unroll;
+mod loops;
 mod payloads;
 mod trip_count;
 
+pub use bounds_precheck::{HirBoundsPrecheck, HirPrecheckLevel, HirPrecheckWindow};
 pub use element_cleanup::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 pub use loop_unroll::LoopUnrollDirective;
+pub use loops::{HirLoop, HirLoopMut};
 pub use payloads::{
     ArrayBulkMode, ColdArm, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt,
-    HirBoundsPrecheck, HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
+    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt,
     HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta, HirResourceDecl, HirSuperCall,
     HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, NestedItemRef,

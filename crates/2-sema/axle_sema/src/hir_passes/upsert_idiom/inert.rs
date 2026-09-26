@@ -401,6 +401,7 @@ mod tests {
             unified_ty: HirType::I64,
             signedness: Default::default(),
             div: None,
+            exactness: Default::default(),
         }));
         assert!(in_place(sum));
     }
@@ -424,6 +425,7 @@ mod tests {
             unified_ty: HirType::I64,
             signedness: Default::default(),
             div: None,
+            exactness: Default::default(),
         }));
         assert!(!in_place(sum));
     }

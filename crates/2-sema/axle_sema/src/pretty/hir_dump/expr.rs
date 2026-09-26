@@ -600,6 +600,7 @@ mod tests {
             lhs: Box::new(expr(HirExprKind::IntLiteral(2))),
             rhs: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
             unified_ty: HirType::I64,
+            exactness: Default::default(),
         });
         assert_eq!(s(e), "(2 * local#0)");
     }

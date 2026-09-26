@@ -152,6 +152,7 @@ mod tests {
                 rhs: Box::new(local_read(1, divisor_node)),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }
@@ -216,6 +217,7 @@ mod tests {
                 rhs: Box::new(local_read(1, 12)),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         );
         let mut p = program_with_div(add, vec![(12, Interval::range(1, 100))]);

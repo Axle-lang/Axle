@@ -113,6 +113,7 @@ mod tests {
                 rhs: Box::new(expr(HirExprKind::IntLiteral(1), HirType::I32)),
                 unified_ty: HirType::I32,
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
             HirType::I32,
         );

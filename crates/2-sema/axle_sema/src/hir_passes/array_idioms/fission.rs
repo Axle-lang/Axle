@@ -257,6 +257,7 @@ mod tests {
                             lhs: Box::new(local(id, HirType::I32)),
                             rhs: Box::new(int_lit(1)),
                             unified_ty: HirType::I32,
+                            exactness: Default::default(),
                         }),
                     )),
                 }),
@@ -394,6 +395,7 @@ mod tests {
                 lhs: Box::new(local(1, HirType::I64)),
                 rhs: Box::new(int_lit(1)),
                 unified_ty: HirType::I64,
+                exactness: Default::default(),
             }),
         );
         let src_load = HirExpr::new(

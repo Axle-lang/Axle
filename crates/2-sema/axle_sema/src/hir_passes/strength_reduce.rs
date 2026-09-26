@@ -362,6 +362,7 @@ impl StrengthReducer<'_> {
             lhs: Box::new(var_node),
             rhs: Box::new(lit_node),
             unified_ty: lit_ty,
+            exactness: Default::default(),
         });
         true
     }
@@ -448,6 +449,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
+                exactness: Default::default(),
             }),
         )
     }

@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 10
+// ALLOC_BALANCED
+// Four-byte reads at a stride of four: one group whose precheck owes the
+// word's whole span, `max + 4 <= length`, after which every read runs through
+// its unchecked builtin.
+fn sum(buf : u8[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + (getU32LE(buf, i * 4) as i32);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(16);
+    for (k of 0..4) {
+        setU32LE(buf, k * 4, (k + 1) as u32);
+    }
+    return sum(buf, 4);
+}

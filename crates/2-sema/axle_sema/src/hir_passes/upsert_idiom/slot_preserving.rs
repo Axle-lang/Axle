@@ -907,6 +907,7 @@ mod tests {
             unified_ty: HirType::I64,
             div: Default::default(),
             signedness: Default::default(),
+            exactness: Default::default(),
         }));
         assert!(expr_preserves(a.kind));
     }
@@ -971,6 +972,7 @@ mod tests {
             unified_ty: HirType::I64,
             div: Default::default(),
             signedness: Default::default(),
+            exactness: Default::default(),
         }));
         assert!(!expr_preserves(nested.kind));
     }

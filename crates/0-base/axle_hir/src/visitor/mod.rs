@@ -73,6 +73,7 @@ mod tests {
                 lhs: Box::new(one),
                 rhs: Box::new(two),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
 
@@ -146,6 +147,7 @@ mod tests {
                 lhs: Box::new(one),
                 rhs: Box::new(two),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
 

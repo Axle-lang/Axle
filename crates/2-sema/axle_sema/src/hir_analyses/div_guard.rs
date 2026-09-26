@@ -146,6 +146,7 @@ mod tests {
                 rhs: Box::new(rhs),
                 unified_ty: ty,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }

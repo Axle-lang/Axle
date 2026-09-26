@@ -108,6 +108,10 @@ mod tbaa_o3;
 #[path = "integration/tbaa_type_identity_ir.rs"]
 mod tbaa_type_identity_ir;
 
+#[path = "integration/index_exactness_ir.rs"]
+mod index_exactness_ir;
+#[path = "integration/precheck_width_ir.rs"]
+mod precheck_width_ir;
 #[path = "integration/string_byte_length_ir.rs"]
 mod string_byte_length_ir;
 #[path = "integration/word_access_tbaa_ir.rs"]

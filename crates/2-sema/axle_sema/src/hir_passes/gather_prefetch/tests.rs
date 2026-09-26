@@ -832,6 +832,7 @@ fn arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
             div: None,
+            exactness: Default::default(),
         }),
     )
 }

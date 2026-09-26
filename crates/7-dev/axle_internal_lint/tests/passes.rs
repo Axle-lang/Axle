@@ -1659,7 +1659,7 @@ pub fn key(ty: BasicTypeEnum) -> LlvmTypeId {
 }
 
 pub fn inc(cg: &Cg, i: IntValue, one: IntValue) -> Result<IntValue, E> {
-    Ok(cg.ir().int_add_flags(i, one, IntWrapFlags::NSW_NUW, "inc")?)
+    Ok(cg.ir().int_arith_flags(FlaggedOp::Add, i, one, IntWrapFlags::NSW_NUW, "inc")?)
 }
 
 pub fn cache(p: PointerValue) -> SsaId {

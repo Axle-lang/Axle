@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 90
+// ALLOC_BALANCED
+// The displaced form `a[base + i]` with runtime `base` and `n`: the pass stamps
+// one two-sided precheck (`0 <= base + start`, `base + n <= a.length`). The
+// non-zero offset keeps the displaced path the one exercised. 20+30+40 = 90.
+fn sum_from(a : i32[], base : i32, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[base + i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [10, 20, 30, 40];
+    return sum_from(a, 1, 3);
+}

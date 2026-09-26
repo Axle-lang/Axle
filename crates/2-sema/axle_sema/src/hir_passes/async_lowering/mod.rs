@@ -339,6 +339,7 @@ mod tests {
                     HirExprKind::Param(ParamId::new(0)),
                 )),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(sum)), sp());

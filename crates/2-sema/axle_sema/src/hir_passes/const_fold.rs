@@ -26,7 +26,10 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::Mutability;
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
-use axle_hir::{visitor, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    visitor, GlobalId, HirConstValue, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt,
+    HirStmtKind,
+};
 
 use axle_hir_facts::place::writes::written_locals;
 use axle_sema_kernel::pass::Changed;
@@ -41,12 +44,14 @@ use crate::hir_builder::int_eval;
 /// the language it is answering for (CONV-015).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LetPropagation {
-    /// Substitute an unwritten `let` for its literal. The codegen path: the two
+    /// Substitute an unwritten `let` for its literal, and an integer global
+    /// for the constant sema stamped on it. The codegen path: the two
     /// spellings mean the same constant, so they should compile to the same
-    /// facts.
+    /// facts — `for (i of 0..N)` is the loop `0..64` is to the vectoriser and
+    /// the bounds hoist.
     Substitute,
     /// Leave the identifier standing, and fold only what the user declared
-    /// `const`. The editor path: a `let` replaced by its literal is a name the
+    /// `const` inside a body. The editor path: a `let` replaced by its literal is a name the
     /// span index no longer holds, so hover and go-to-definition on it resolve
     /// to nothing — the same trade the `dce` / `peephole` / `licm` toggles make
     /// for the LSP.
@@ -85,6 +90,7 @@ pub(super) fn fold_program(program: &mut HirProgram, lets: LetPropagation) -> Ch
     let mut folder = ConstFolder {
         lets,
         freeze_allocations: true,
+        globals: integer_globals(program),
         ..Default::default()
     };
     folder.visit_program(program);
@@ -115,6 +121,7 @@ pub(super) fn fold_program_preserving_allocations(
     let mut folder = ConstFolder {
         lets,
         freeze_allocations: false,
+        globals: integer_globals(program),
         ..Default::default()
     };
     folder.visit_program(program);
@@ -191,6 +198,10 @@ struct ConstFolder {
     /// constant directly. The map is reset per function so an id
     /// from a previous body can't bleed across.
     constants: HashMap<u32, i128>,
+    /// The value of every integer global, read once before the bodies are
+    /// rewritten. Every global is a compile-time constant: `HirLValue` has no
+    /// `Global` variant.
+    globals: HashMap<GlobalId, i128>,
 }
 
 impl HirVisitMut for ConstFolder {
@@ -259,6 +270,9 @@ impl HirVisitMut for ConstFolder {
         // even when the outer add can't collapse.
         walk_hir_expr_mut(self, expr);
         substitute_const_local(expr, &self.constants);
+        if self.lets.substitutes() {
+            substitute_const_global(expr, &self.globals);
+        }
         try_fold_in_place(expr);
         if let (Some(was), Some(now)) = (before, allocation_operands_are_constant(expr)) {
             // Only a `None → Some` transition counts. An operand that was
@@ -326,6 +340,37 @@ fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<u32, i128>) {
     expr.kind = HirExprKind::IntLiteral(value);
 }
 
+/// The integer globals' values, keyed by id — what [`substitute_const_global`]
+/// reads while the bodies it rewrites are borrowed mutably.
+fn integer_globals(program: &HirProgram) -> HashMap<GlobalId, i128> {
+    program
+        .globals
+        .iter()
+        .filter_map(|global| match global.init {
+            HirConstValue::Int(value) => Some((global.id, value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Replace an integer global read with the constant it names, under the same
+/// fit rule as a local: the literal must be the value the program would load.
+fn substitute_const_global(expr: &mut HirExpr, globals: &HashMap<GlobalId, i128>) {
+    let HirExprKind::Global(id) = expr.kind else {
+        return;
+    };
+    if !expr.ty.is_integer() {
+        return;
+    }
+    let Some(&value) = globals.get(&id) else {
+        return;
+    };
+    if !int_eval::limits::fits(value, &expr.ty) {
+        return;
+    }
+    expr.kind = HirExprKind::IntLiteral(value);
+}
+
 /// Replace `expr` with a single `IntLiteral` when [`int_eval::try_eval`]
 /// can produce a value AND the expression's HIR type is one of the
 /// integer types we trust the literal-with-target lowerer to widen
@@ -357,6 +402,8 @@ mod tests {
         HirType, IncDecOp, ScalarSignedness, SlotClass,
     };
 
+    use axle_hir::HirGlobal;
+
     use super::*;
 
     fn lit(v: i128) -> HirExpr {
@@ -380,6 +427,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -423,6 +471,7 @@ mod tests {
                     HirExprKind::IntLiteral(1),
                 )),
                 unified_ty: HirType::I8,
+                exactness: Default::default(),
             }),
         );
         try_fold_in_place(&mut e);
@@ -441,6 +490,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -510,6 +560,7 @@ mod tests {
                 lhs: Box::new(i8_lit(100)),
                 rhs: Box::new(i8_lit(100)),
                 unified_ty: HirType::I8,
+                exactness: Default::default(),
             }),
         );
         let stmt = HirStmt::new(
@@ -890,5 +941,63 @@ mod tests {
                 e.kind
             );
         }
+    }
+
+    /// A body whose one statement reads global `0`, typed `ty`, declared with
+    /// `init`.
+    fn program_reading_a_global(ty: HirType, init: axle_hir::HirConstValue) -> HirProgram {
+        let mut program = HirProgram::new();
+        program.globals.push(HirGlobal {
+            id: axle_hir::GlobalId::new(0),
+            name: "N".into(),
+            ty: ty.clone(),
+            init,
+            span: Span::dummy(),
+        });
+        let read = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Global(axle_hir::GlobalId::new(0)),
+        );
+        program.push_function(HirFunction {
+            id: FunctionId::new(0),
+            name: "f".into(),
+            kind: HirFunctionKind::Free,
+            body: axle_hir::HirBlock::new(vec![stmt_of(read)], Span::dummy()),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        program
+    }
+
+    fn only_expr(program: &HirProgram) -> &HirExprKind {
+        let HirStmtKind::Expression(e) = &program.functions[0].body.stmts[0].kind else {
+            panic!("the only statement is the global read");
+        };
+        &e.kind
+    }
+
+    #[test]
+    fn test_substitute_integer_global_becomes_its_literal() {
+        let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
+        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        assert!(matches!(only_expr(&program), HirExprKind::IntLiteral(64)));
+    }
+
+    /// The editor keeps the name, as it does for a `let`.
+    #[test]
+    fn test_const_only_leaves_a_global_read_standing() {
+        let mut program = program_reading_a_global(HirType::I32, axle_hir::HirConstValue::Int(64));
+        let _ = fold_program(&mut program, LetPropagation::ConstOnly);
+        assert!(matches!(only_expr(&program), HirExprKind::Global(_)));
+    }
+
+    #[test]
+    fn test_substitute_non_integer_global_is_left_standing() {
+        let mut program =
+            program_reading_a_global(HirType::F64, axle_hir::HirConstValue::Float(1.5));
+        let _ = fold_program(&mut program, LetPropagation::Substitute);
+        assert!(matches!(only_expr(&program), HirExprKind::Global(_)));
     }
 }

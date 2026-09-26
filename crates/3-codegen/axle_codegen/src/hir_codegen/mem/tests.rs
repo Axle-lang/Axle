@@ -715,6 +715,7 @@ fn heap_ptr_load_is_cached_within_block() {
             lhs: Box::new(read(0)),
             rhs: Box::new(read(1)),
             unified_ty: HirType::I32,
+            exactness: Default::default(),
         }),
     );
     let stmts = vec![

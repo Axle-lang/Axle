@@ -152,6 +152,7 @@ mod tests {
                 rhs: i64_lit(2),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Unsigned,
+                exactness: Default::default(),
             }),
         );
         stamper().visit_expr(&mut e);

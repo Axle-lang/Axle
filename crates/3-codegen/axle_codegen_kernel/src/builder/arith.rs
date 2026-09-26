@@ -19,7 +19,8 @@ use inkwell::values::IntValue;
 use super::sealed::Wraps;
 use super::typed;
 use super::{
-    Cond, FloatOperand, FnBuilder, FromValue, Int, IntOperand, IrError, IrResult, Value, Vector,
+    Cond, FloatOperand, FnBuilder, FromValue, Int, IntCmp, IntOperand, IrError, IrResult, OrderRel,
+    Signedness, Value, Vector,
 };
 
 /// The LLVM constructor a two-operand door names, at the operand's own type.
@@ -273,6 +274,26 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
                 name,
             )
         })?)
+    }
+
+    /// The smaller of `a` and `b` read with `signedness` — one compare and a
+    /// `select`, the shape LLVM canonicalises to its `smin` / `umin`.
+    ///
+    /// # Errors
+    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    pub fn int_min(
+        &self,
+        signedness: Signedness,
+        a: Int<'ctx>,
+        b: Int<'ctx>,
+        name: &str,
+    ) -> IrResult<Int<'ctx>> {
+        let order = IntCmp::Ordered {
+            rel: OrderRel::Lt,
+            of: signedness,
+        };
+        let a_first = self.int_compare(order, a, b, name)?;
+        self.select(a_first, a, b, name)
     }
 
     /// `a || b`, as a predicate.

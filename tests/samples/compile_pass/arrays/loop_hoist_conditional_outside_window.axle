@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 12
+// ALLOC_BALANCED
+// The unconditional reads `a[i]` and `a[i + 1]` draw the window. `a[i + 5]`
+// sits outside it, under a condition that never holds: prechecking it would
+// abort a program that never formed the index, so it keeps its own guard and
+// the window stays the unconditional one.
+fn pairs(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[i] + a[i + 1];
+        if (total > 1000) {
+            total = total + a[i + 5];
+        }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(5);
+    for (k of 0..5) {
+        a[k] = k;
+    }
+    return pairs(a, 4) - 4;
+}

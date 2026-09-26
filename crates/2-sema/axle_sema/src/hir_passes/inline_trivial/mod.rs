@@ -303,6 +303,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -361,6 +362,7 @@ mod tests {
                 lhs: Box::new(param(0)),
                 rhs: Box::new(lit(31)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let body = HirBlock::new(

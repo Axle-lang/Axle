@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// A covered index is proven in range as a whole, not operation by operation:
+// its machine value equals its true value only modulo the width. Each loop
+// below reaches its elements through an operation whose operands' signs decide
+// what may be claimed about it — an offset of unknown sign, an inner sum that
+// overflows on the way to an in-range index, an induction plus a literal, an
+// induction minus a literal, and a count minus an induction.
+// Every loop must read exactly the elements the source names.
+fn window(a : i32[], d : i32, n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 1..n) {
+        s = s + a[i + d];
+    }
+    return s;
+}
+
+fn wrapped(a : i32[], n : i32, big : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        s = s + a[(i + big) + big + 2];
+    }
+    return s;
+}
+
+fn shifted(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        s = s + a[i + 1];
+    }
+    return s;
+}
+
+fn backward(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 1..n) {
+        s = s + a[i - 1];
+    }
+    return s;
+}
+
+fn mirrored(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        s = s + a[n - 1 - i];
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(16);
+    for (k of 0..16) {
+        a[k] = k;
+    }
+    if (window(a, -1, 16) != 105) {
+        return 1;
+    }
+    if (wrapped(a, 16, 2147483647) != 120) {
+        return 2;
+    }
+    if (shifted(a, 15) != 120) {
+        return 3;
+    }
+    if (backward(a, 16) != 105) {
+        return 4;
+    }
+    if (mirrored(a, 16) != 120) {
+        return 5;
+    }
+    return 0;
+}

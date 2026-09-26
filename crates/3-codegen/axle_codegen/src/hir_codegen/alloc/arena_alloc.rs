@@ -41,7 +41,7 @@ use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::heap::AllocRequest;
 use axle_codegen_kernel::ir::{Addr, Function, Int, Pointer};
 use axle_codegen_kernel::regions::{CondBranch, CondBranchElse, CondBranchLabels};
-use axle_codegen_kernel::widths::{IntWrapFlags, SignFill};
+use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags, SignFill};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::alloc::arena_inline::{
@@ -153,14 +153,16 @@ fn emit_bump_check<'ctx, 'hir>(
     let cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
     let align_minus_one = i64_ty.const_bits(align - 1, SignFill::Zeroed);
     let neg_align = i64_ty.const_bits(!(align - 1), SignFill::Zeroed);
-    let cur_plus = cg.ir().int_add_flags(
+    let cur_plus = cg.ir().int_arith_flags(
+        FlaggedOp::Add,
         cur,
         align_minus_one,
         IntWrapFlags::NSW_NUW,
         labels::LL_ARENA_CUR_BUMPED,
     )?;
     let aligned = cg.ir().and(cur_plus, neg_align, labels::LL_ARENA_ALIGNED)?;
-    let new_cur = cg.ir().int_add_flags(
+    let new_cur = cg.ir().int_arith_flags(
+        FlaggedOp::Add,
         aligned,
         size_const,
         IntWrapFlags::NSW_NUW,

@@ -322,6 +322,7 @@ mod tests {
                 rhs: Box::new(leaf()),
                 unified_ty: HirType::I32,
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
         );
         assert_eq!(

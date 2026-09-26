@@ -1,0 +1,21 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The same triangle run past the buffer: the inner index reaches 8 on an
+// eight-element array, and its own guard stops it there.
+fn triangle(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        for (j of 0..i) {
+            s = s + a[j] * j;
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(8);
+    for (k of 0..8) {
+        a[k] = 1;
+    }
+    return triangle(a, 10);
+}

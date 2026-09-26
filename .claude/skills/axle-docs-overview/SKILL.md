@@ -29,6 +29,7 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 26 crates, L0–L4, R-01…R-
 - @.claude/docs/overview/kernels.md — the two crates below every Axle domain type (`axle_sema_kernel`, `axle_codegen_kernel`) and what "language-agnostic mechanism" buys.
 - @.claude/docs/overview/kernels/pass-scheduler.md — the pass driver every sema table rides: entries, tiers, ordering constraints, the opaque unit/sink/context it threads.
 - @.claude/docs/overview/kernels/dataflow.md — the reusable fixpoint solver skeletons (least fixpoint of a monotone predicate, per-domain instantiations).
+- @.claude/docs/overview/kernels/induction.md — the induction algebra: polynomials over opaque keys, affine recurrences over a loop nest, the covered span and the wrap argument a precheck rests on.
 - @.claude/docs/overview/kernels/domains.md — the abstract domains: the interval lattice, the difference-bound constraints, the bounds oracle.
 - @.claude/docs/overview/kernels/graph.md — control-flow graphs and the dominance oracle over caller-minted node ids.
 - @.claude/docs/overview/kernels/ir-builder.md — the guarded LLVM construction kernel `axle_codegen` builds its lowerers on.

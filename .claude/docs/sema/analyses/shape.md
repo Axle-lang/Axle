@@ -71,8 +71,8 @@ loop-shape fact is a field on the loop statement itself, in
 `axle_hir::stmt::payloads`:
 
 - `HirForOfStmt::has_outer_continue` — this analysis' single stamp.
-- `HirForOfStmt::bounds_prechecks` — the arrays whose length is
-  prechecked once before the loop (`hir_analyses::loop_bounds_hoist`).
+- `bounds_prechecks` (on `for-of`, `while` and C-style `for`) — the access
+  groups checked once before the loop nest (`hir_analyses::loop_bounds_hoist`).
 - `HirLoopMeta` (`.meta` on every loop payload) — `vectorize_hint`
   (copied from the AST), `arena_per_iteration`
   (`hir_analyses::loop_arena_scope`), `unroll_directive`

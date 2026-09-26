@@ -424,6 +424,7 @@ mod tests {
                             lhs: Box::new(local_expr(2)),
                             rhs: Box::new(lit_int(1)),
                             unified_ty: HirType::I32,
+                            exactness: Default::default(),
                         }),
                     )),
                 }),

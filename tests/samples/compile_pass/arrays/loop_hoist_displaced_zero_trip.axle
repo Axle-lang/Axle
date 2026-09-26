@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 42
+// ALLOC_BALANCED
+// With `base = 1000000` and `n = 0` the loop never touches `a`, yet the displaced
+// ceiling reads `1000000 > 4`. The check must sit behind a runtime `n > start`
+// test, or it aborts a correct program. `n` comes from `a.length`, not a literal.
+fn sum_from(a : i32[], base : i32, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[base + i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    let n : i32 = a.length as i32 - 4;
+    return sum_from(a, 1000000, n) + 42;
+}

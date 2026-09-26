@@ -333,6 +333,7 @@ mod tests {
                 lhs: Box::new(x),
                 rhs: Box::new(zero),
                 unified_ty: HirType::I64,
+                exactness: Default::default(),
             }),
         );
         let mut program = HirProgram::new();

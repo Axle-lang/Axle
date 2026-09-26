@@ -99,3 +99,29 @@ pub struct TerminationInfo {
     /// `will_return`.
     pub must_progress: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_memory_effect_writes_nothing_admits_exactly_the_read_shaped_variants() {
+        for effect in [
+            MemoryEffect::None,
+            MemoryEffect::ReadOnly,
+            MemoryEffect::ArgMemRead,
+            MemoryEffect::InaccessibleMemRead,
+        ] {
+            assert!(effect.writes_nothing(), "{effect:?}");
+        }
+        for effect in [
+            MemoryEffect::WriteOnly,
+            MemoryEffect::ArgMemWrite,
+            MemoryEffect::InaccessibleMem,
+            MemoryEffect::ArgAndInaccessibleMem,
+            MemoryEffect::Unknown,
+        ] {
+            assert!(!effect.writes_nothing(), "{effect:?}");
+        }
+    }
+}

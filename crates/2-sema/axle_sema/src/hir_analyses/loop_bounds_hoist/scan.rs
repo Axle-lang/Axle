@@ -1,162 +1,88 @@
-//! The HIR walkers shared by every loop shape: gather the body's
-//! candidate accesses + relocation facts, and flip the proven-safe guards
-//! to `Elided`. The bound's own invariance proof lives beside it in
-//! [`super::bound_invariance`].
+//! Gather a loop region's disqualifiers, shared by every loop form: the places
+//! written, the locals declared inside, and whether anything can relocate or
+//! release a buffer. [`super::groups`] reads the answer against each access
+//! group; a call is judged off the purity stamp [`super::run`] hands in
+//! ([`BodyScan::call_can_move_an_array`]).
 //!
-//! The for-of and while hoisters differ only in how they recognise the
-//! induction variable and its bound; once they have those, the body
-//! analysis and the guard rewrite are identical and live here.
+//! The walk sees the whole region, branches included: a relocation that only
+//! happens sometimes still relocates. Which accesses happen *always* is the
+//! opposite claim, and [`super::unconditional`] is what establishes it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir::builtins::builtin_writes_caller_memory;
-use axle_hir::decision::record;
-use axle_hir::visitor::{
-    walk_hir_expr, walk_hir_expr_mut, walk_hir_lvalue, walk_hir_lvalue_mut, walk_hir_stmt,
-    HirVisit, HirVisitMut,
-};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    refresh_subtree_ids, BoundsCheckPolicy, HirBlock, HirBoundsPrecheck, HirCallTarget, HirExpr,
-    HirExprKind, HirLValue, HirLenSource, HirStmt, HirStmtKind, LocalId, NodeIdAllocator,
+    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirExpr, HirLValue, HirStmt, HirStmtKind,
+    LocalId, NodeEffect,
 };
 
-use super::keys::{array_key, declared_in_body, field_base, is_mutated, ArrayKey, FieldBase};
-use super::{every_iteration, verdict};
+use super::keys::{array_key, ArrayKey, FieldSlot};
+use super::writes::Mutated;
+use super::ProgramFacts;
 
-/// Finalise a hoist once the loop shape and bound are validated: keep only
-/// the arrays that are loop-invariant and live before the loop, flip their
-/// `arr[i]` guards to `Elided`, and return one [`HirBoundsPrecheck`] per
-/// safe array (each carrying `bound`), in a deterministic order. Returns an
-/// empty vec — and flips nothing — when no array survives.
-///
-/// Each precheck's `receiver` and `bound` are clones of a body access and the
-/// loop bound, so both are re-stamped from `ids` to keep node ids unique
-/// program-wide (I-SEMA-5).
-pub(super) fn commit_hoist(
-    induction: LocalId,
-    facts: BodyFacts,
-    bound: &HirExpr,
-    body: &mut HirBlock,
-    ids: &mut NodeIdAllocator,
-) -> Vec<HirBoundsPrecheck> {
-    let safe: HashSet<ArrayKey> = facts
-        .indexed
-        .keys()
-        .copied()
-        .filter(|k| !is_mutated(k, &facts.mutated) && !declared_in_body(k, &facts.declared_in_body))
-        .collect();
-    if safe.is_empty() {
-        return Vec::new();
-    }
-    flip_guards(induction, &safe, body);
-
-    let mut prechecks: Vec<(ArrayKey, Candidate)> = facts
-        .indexed
-        .into_iter()
-        .filter(|(k, _)| safe.contains(k))
-        .collect();
-    prechecks.sort_by_key(|(k, _)| match k {
-        ArrayKey::Local(id) => (0u8, 0u32, *id),
-        ArrayKey::Param(id) => (1u8, 0u32, *id),
-        ArrayKey::Field { base, index } => {
-            let base_id = match base {
-                FieldBase::SelfExpr => 0,
-                FieldBase::Local(id) | FieldBase::Param(id) => *id,
-            };
-            (2u8, base_id, *index)
-        }
-    });
-    prechecks
-        .into_iter()
-        .map(|(_, candidate)| {
-            let Candidate {
-                mut receiver,
-                len_source,
-            } = candidate;
-            let mut bound = bound.clone();
-            refresh_subtree_ids(&mut receiver, ids);
-            refresh_subtree_ids(&mut bound, ids);
-            HirBoundsPrecheck {
-                receiver,
-                bound,
-                len_source,
-            }
-        })
-        .collect()
-}
-
-/// A candidate array: a representative receiver expression for it, plus where
-/// that access read its length from. The length source travels with the
-/// receiver so the hoisted precheck reads the *same* source as the guard it
-/// subsumes — a precheck loading a header the guard would not have loaded reads
-/// whatever precedes the buffer.
-#[derive(Clone)]
-pub(super) struct Candidate {
-    pub(super) receiver: HirExpr,
-    pub(super) len_source: HirLenSource,
-}
-
-/// What a scan of a loop body found: arrays indexed by the induction
-/// variable (with a representative receiver), arrays whose length may have
-/// changed, locals declared in the body, and whether anything in the body can
-/// relocate or release an array buffer behind the hoister's back.
-pub(super) struct BodyFacts {
-    pub(super) indexed: HashMap<ArrayKey, Candidate>,
-    pub(super) mutated: HashSet<ArrayKey>,
-    pub(super) declared_in_body: HashSet<u32>,
+/// What a scan of a loop region found: the places it writes, the locals it
+/// declares, and whether anything in it can relocate or release an array
+/// buffer behind the hoister's back.
+pub(super) struct RegionFacts<'f> {
+    pub(super) mutated: Mutated<'f>,
+    pub(super) declared: HashSet<LocalId>,
     /// The body shape that can move an array behind the hoister's back, named
     /// rather than flagged: this is the premise the reader has to make untrue,
     /// and "the body may relocate the array" does not say whether to hoist a
-    /// call out or an `await`. The first one found stands for the body — a
+    /// call out or an `await`. The first one found stands for the region — a
     /// second one changes nothing about what has to go.
     pub(super) relocator: Option<&'static str>,
 }
 
-/// Walk `body`, collecting the facts a hoist decision needs about the
-/// induction variable `induction`.
-///
-/// Two walks, because they need opposite reaches. The **disqualifiers** — a
-/// call, a suspension point, a write to an array binding, a local declared
-/// inside — have to be seen wherever they are, including under a branch nobody
-/// proved runs: a relocation that only happens sometimes still relocates. The
-/// **candidates** are the opposite claim, that an access happens *always*, and
-/// [`every_iteration::candidates`] is what establishes it.
-pub(super) fn scan_body(induction: LocalId, body: &HirBlock) -> BodyFacts {
+/// Walk a loop's `body` and the `header` expressions it re-evaluates each
+/// iteration (a `while`'s condition, a `for`'s condition and update).
+pub(super) fn scan_region<'f>(
+    body: &HirBlock,
+    header: &[&HirExpr],
+    program: &'f ProgramFacts,
+) -> RegionFacts<'f> {
     let mut scan = BodyScan {
-        facts: BodyFacts {
-            indexed: HashMap::new(),
-            mutated: HashSet::new(),
-            declared_in_body: HashSet::new(),
+        facts: RegionFacts {
+            mutated: Mutated::new(&program.families),
+            declared: HashSet::new(),
             relocator: None,
         },
+        pure: &program.pure,
     };
     scan.visit_block(body);
-    BodyFacts {
-        indexed: every_iteration::candidates(induction, body),
-        ..scan.facts
+    for e in header {
+        scan.visit_expr(e);
     }
+    scan.facts
 }
 
-/// Flip the guard to `Elided` on every `arr[i]` (read or element store)
-/// whose array is in `safe` and whose index is `induction` — the exact
-/// accesses [`scan_body`] collected as candidates.
-pub(super) fn flip_guards(induction: LocalId, safe: &HashSet<ArrayKey>, body: &mut HirBlock) {
-    let mut flip = GuardFlipper { induction, safe };
-    flip.visit_block(body);
+struct BodyScan<'a> {
+    facts: RegionFacts<'a>,
+    pure: &'a HashSet<FunctionId>,
 }
 
-struct BodyScan {
-    facts: BodyFacts,
-}
-
-impl BodyScan {
+impl BodyScan<'_> {
     /// Note the body shape that disqualifies the hoist, keeping the first.
     fn note_relocator(&mut self, what: &'static str) {
         self.facts.relocator.get_or_insert(what);
     }
+
+    /// Whether this call can move an array the precheck speaks for, read off
+    /// `self.pure`. A target with no referenceable `FunctionId` (`Method`,
+    /// `Indirect`, …) has no stamp to read and keeps the guard.
+    fn call_can_move_an_array(&self, c: &HirCallExpr) -> bool {
+        if !runs_user_code(&c.target) {
+            return false;
+        }
+        let Some(callee) = c.target.referenceable_function_id() else {
+            return true;
+        };
+        !self.pure.contains(&callee)
+    }
 }
 
-impl HirVisit for BodyScan {
+impl HirVisit for BodyScan<'_> {
     /// Enumerated for the same reason [`BodyScan::visit_expr`] is: a statement
     /// left unclassified leaves `relocator` empty, and the loop is hoisted.
     ///
@@ -169,7 +95,7 @@ impl HirVisit for BodyScan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
-                self.facts.declared_in_body.insert(decl.local.0);
+                self.facts.declared.insert(decl.local);
             }
             // Runs a user destructor, or releases a block the allocator may
             // hand straight back to the next allocation.
@@ -190,9 +116,13 @@ impl HirVisit for BodyScan {
             HirStmtKind::SuperCall(_) => self.note_relocator("a constructor call in the body"),
             // Its implicit `close()` on each resource is a user call.
             HirStmtKind::TryResources(_) => self.note_relocator("a resource close in the body"),
+            // A monitor is a synchronisation point: another thread that holds
+            // it may reallocate a shared array between two iterations, and
+            // the program is race-free by the lock, not by accident.
+            HirStmtKind::Synchronized(_) => self.note_relocator("a synchronized block in the body"),
             // Everything else reaches an array only through the expressions the
             // walk below visits: the control-flow statements, `Expression`,
-            // `Return`, `Throw`, `Block`, `Synchronized`, `Defer` (whose block
+            // `Return`, `Throw`, `Block`, `Defer` (whose block
             // is walked here even though it runs at scope exit), the bulk
             // element writes, a nested item, and a statement that failed to
             // lower.
@@ -207,7 +137,6 @@ impl HirVisit for BodyScan {
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)
-            | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::ArrayFill(_)
@@ -219,134 +148,46 @@ impl HirVisit for BodyScan {
         walk_hir_stmt(self, stmt);
     }
 
-    /// Enumerated (not `_`) because the default runs the *unsafe* way: an
-    /// unclassified kind leaves `relocator` empty, the per-iteration
-    /// guard is replaced by one preheader precheck, and an access past the
-    /// relocated buffer's end is then unguarded — an out-of-bounds write, not
-    /// a lost elision. A new `HirExprKind` must break this match and be
-    /// classified, exactly as `loop_arena_scope::checker` enumerates.
+    /// Matched exhaustively over [`NodeEffect`] because the default runs the
+    /// *unsafe* way: an unclassified node leaves `relocator` empty, the
+    /// per-iteration guard is replaced by one preheader precheck, and an access
+    /// past the relocated buffer's end is then unguarded — an out-of-bounds
+    /// write, not a lost elision.
     fn visit_expr(&mut self, expr: &HirExpr) {
-        match &expr.kind {
-            // A prefetch reads no value, writes nothing, allocates nothing and
-            // runs no user code: there is nothing here to note. Its address
-            // expression is reached by the descent like any other child.
-            HirExprKind::Prefetch(_) => {}
-            // An index reaches nothing that can move an array; whether it is a
-            // hoist candidate is decided in `every_iteration`, against the
-            // control flow this walk deliberately ignores.
-            HirExprKind::Index(_) => {}
-            // A call that runs user code can reach an array through an
-            // alias and reallocate it. A pure builtin / SIMD op cannot
-            // (it computes over values), so it is not counted — this is
-            // what lets a loop body call `sortKey` / `compare` and still
-            // hoist.
-            HirExprKind::Call(c) => {
-                if runs_user_code(&c.target) {
-                    self.note_relocator("a call to user code in the body");
+        match expr.kind.effect() {
+            // A call that runs user code can reach an array through an alias
+            // and reallocate it; see `BodyScan::call_can_move_an_array`.
+            NodeEffect::Call(c) => {
+                if self.call_can_move_an_array(c) {
+                    self.note_relocator("a call that can free or reallocate the array");
                 }
             }
-            // A concurrency op yields a point where another thread / task
-            // could reallocate the array — keep the guard.
-            // A constructor is an ordinary call: it can reach an array through
-            // an alias and reallocate it, exactly as a named call can. Only two
-            // dispositions are inert, and for different reasons —
-            // `NoConstructor` has nothing to call, and `InlinedAtSite` had its
-            // body spliced into *this* block as ordinary statements
-            // (`ctor_inline` returns them to the caller, which inserts them
-            // beside the allocation), so this same walk sees whatever they do.
-            HirExprKind::StackAlloc(a)
-            | HirExprKind::HeapAlloc(a)
-            | HirExprKind::SharedAlloc(a) => {
-                if a.ctor.emits_call() {
-                    self.note_relocator("a constructor call in the body");
-                }
-            }
-            // The arena tier carries no disposition: it always invokes.
-            HirExprKind::ArenaAlloc(_) => self.note_relocator("a constructor call in the body"),
-            HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::TaskIsAlive(_)
-            | HirExprKind::FutureIsDone(_) => {
+            // A constructor is an ordinary call. A disposition that emits none
+            // is `Pure`: `InlinedAtSite` spliced its body into this block as
+            // ordinary statements, so this same walk sees whatever it does.
+            NodeEffect::Construct => self.note_relocator("a constructor call in the body"),
+            // Another thread or task can reallocate the array at this point.
+            NodeEffect::Suspend => {
                 self.note_relocator("a concurrency suspension point in the body")
             }
-            // Each releases a heap buffer or can run a user destructor at the
-            // last release, which is arbitrary code with the same reach as a
-            // call: `ShareOwned` frees the original `own` buffer,
-            // `TryUnwrapShared` moves the payload out of the refcount block,
-            // and a `RefcountDec` / `WeakDec` hitting zero runs the class
-            // `drop()`.
-            HirExprKind::ShareOwned(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::WeakDec(_) => {
+            // At the last owner a release runs the class `drop()`, arbitrary
+            // code with the same reach as a call.
+            NodeEffect::Release => {
                 self.note_relocator("a buffer release in the body, which can run a destructor")
             }
             // `&arr` opens an opaque mutation channel to the array binding.
-            HirExprKind::AddrOf(inner) => {
+            NodeEffect::AddressOf(inner) => {
                 if let Some(key) = array_key(inner) {
-                    self.facts.mutated.insert(key);
+                    self.facts.mutated.record(key);
                 }
             }
-            // Nothing here reaches an array binding's backing buffer on its
-            // own: literals, place reads, operators, aggregate construction
-            // (which allocates a *fresh* buffer), casts, and the closure /
-            // refcount-increment nodes that build a value without running one.
-            // Their children are reached by `walk_hir_expr` below, so a call
-            // nested in any of them is still seen.
-            HirExprKind::IntLiteral(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::MallocArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Lambda(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => {}
+            // An index's coverage is decided in `groups`, against the control
+            // flow this walk ignores; a store is recorded by `visit_lvalue`;
+            // a read moves nothing.
+            NodeEffect::ReadIndirect
+            | NodeEffect::ReadField
+            | NodeEffect::Write
+            | NodeEffect::Pure => {}
         }
         walk_hir_expr(self, expr);
     }
@@ -354,26 +195,26 @@ impl HirVisit for BodyScan {
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         match lvalue {
             HirLValue::Local(id) => {
-                self.facts.mutated.insert(ArrayKey::Local(id.0));
+                self.facts.mutated.record(ArrayKey::Local(*id));
             }
             HirLValue::Param(id) => {
-                self.facts.mutated.insert(ArrayKey::Param(id.0));
+                self.facts.mutated.record(ArrayKey::Param(*id));
             }
-            // Reassigning a field (`self.data = other`) swaps the array.
-            HirLValue::Field {
-                receiver, index, ..
-            } => {
-                if let Some(base) = field_base(receiver) {
-                    self.facts.mutated.insert(ArrayKey::Field {
-                        base,
-                        index: *index,
-                    });
-                }
-            }
+            // Reassigning a field swaps the array every receiver of that
+            // storage reads, whichever receiver the store names — `(*p).data`
+            // included (`super::writes`).
+            HirLValue::Field { index, origin, .. } => self.facts.mutated.record_slot(FieldSlot {
+                origin: *origin,
+                index: *index,
+            }),
             // An element store `arr[i] = v` leaves the length untouched, so it
             // disqualifies nothing.
             HirLValue::Index { .. } => {}
-            _ => {}
+            // A write through a pointer can rebind a struct owning a tracked
+            // array field, and no `ArrayKey` names the pointee.
+            HirLValue::Deref(_) => self.note_relocator("a store through an unkeyed place"),
+            // A statement that failed to lower writes no binding.
+            HirLValue::Error => {}
         }
         walk_hir_lvalue(self, lvalue);
     }
@@ -383,60 +224,24 @@ impl HirVisit for BodyScan {
 /// an array through an alias). Pure builtins and SIMD ops compute over
 /// values and never reach the caller's array bindings, so they are safe in
 /// a hoisted loop body.
+///
+/// The coarse half: [`BodyScan::call_can_move_an_array`] still exempts a
+/// callee proven write-free and `no_free`.
 pub(super) fn runs_user_code(target: &HirCallTarget) -> bool {
     // Read the effect off the SSOT builtin table rather than the `Builtin`
-    // spelling: the append-only `BUILTINS` table means a future builtin that
-    // writes caller memory (an array relocation) must reach the "runs user
-    // code" branch, or an elided bound turns into an OOB.
+    // spelling: the append-only `BUILTINS` table means a builtin that writes
+    // caller memory (an array relocation) must reach the "runs user code"
+    // branch, or an elided bound turns into an OOB. No `_`: a new target
+    // must be classified.
     match target {
         HirCallTarget::Builtin(id) => builtin_writes_caller_memory(*id),
         HirCallTarget::VectorBuiltin { op, .. } => op.has_side_effect(),
-        _ => true,
-    }
-}
-
-struct GuardFlipper<'a> {
-    induction: LocalId,
-    safe: &'a HashSet<ArrayKey>,
-}
-
-impl GuardFlipper<'_> {
-    fn should_elide(&self, receiver: &HirExpr, idx: &HirExpr, check: BoundsCheckPolicy) -> bool {
-        matches!(check, BoundsCheckPolicy::Checked)
-            && matches!(&idx.kind, HirExprKind::Local(i) if *i == self.induction)
-            && array_key(receiver).is_some_and(|k| self.safe.contains(&k))
-    }
-}
-
-impl HirVisitMut for GuardFlipper<'_> {
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let HirExprKind::Index(i) = &mut expr.kind {
-            let elide = self.should_elide(&i.receiver, &i.idx, i.check);
-            if elide {
-                i.check = BoundsCheckPolicy::Elided;
-            }
-            let node = expr.id;
-            record(move || verdict::access(node, elide));
-        }
-        walk_hir_expr_mut(self, expr);
-    }
-
-    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
-        if let HirLValue::Index {
-            receiver,
-            idx,
-            check,
-            ..
-        } = lvalue
-        {
-            let elide = self.should_elide(receiver, idx, *check);
-            if elide {
-                *check = BoundsCheckPolicy::Elided;
-            }
-            let node = receiver.id;
-            record(move || verdict::access(node, elide));
-        }
-        walk_hir_lvalue_mut(self, lvalue);
+        HirCallTarget::Function(_)
+        | HirCallTarget::Method { .. }
+        | HirCallTarget::TraitMethod { .. }
+        | HirCallTarget::Constructor(_)
+        | HirCallTarget::Indirect(_)
+        | HirCallTarget::Import(_) => true,
     }
 }
 
@@ -444,11 +249,23 @@ impl HirVisitMut for GuardFlipper<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArraySize, BuiltinId, FunctionId, HirAssignExpr, HirIndexExpr, HirNodeId,
-        HirType, IndexSignedness,
+        AccessBytes, ArraySize, BoundsCheckPolicy, BuiltinId, CallEffect, FunctionId,
+        HirAssignExpr, HirExprKind, HirIndexExpr, HirLenSource, HirNodeId, HirSynchronizedStmt,
+        HirType, IndexSignedness, MethodId, TypeId,
     };
 
     use super::*;
+
+    fn no_pure_callees() -> ProgramFacts {
+        ProgramFacts::default()
+    }
+
+    fn pure_callee(function: u32) -> ProgramFacts {
+        ProgramFacts {
+            pure: HashSet::from([FunctionId::new(function)]),
+            ..Default::default()
+        }
+    }
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -465,6 +282,15 @@ mod tests {
             Span::dummy(),
             HirType::I32,
             HirExprKind::IntLiteral(v),
+        )
+    }
+
+    fn deref_of(inner: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Deref(Box::new(inner)),
         )
     }
 
@@ -503,57 +329,72 @@ mod tests {
         )
     }
 
-    /// The nominal case: an access whose length codegen can read is a
-    /// precheck candidate.
     #[test]
-    fn test_note_index_stamped_length_is_a_hoist_candidate() {
-        let facts = scan_body(LocalId::new(1), &body_indexing_by(HirLenSource::Header));
-        assert_eq!(facts.indexed.len(), 1);
+    fn test_runs_user_code_builtin_calls_do_not_disqualify_the_loop() {
+        assert!(!runs_user_code(&HirCallTarget::Builtin(BuiltinId::new(0))));
+        assert!(runs_user_code(&HirCallTarget::Function(FunctionId::new(0))));
     }
 
-    /// The gate: an `Unknown` length source is refused even though every other
-    /// clause holds (array-typed receiver, `Checked` guard, index is exactly
-    /// the induction variable). Hoisting it would stamp a precheck codegen can
-    /// only answer with `HOISTED_PRECHECK_LENGTH_UNSTAMPED` — a compiler abort,
-    /// not a missed elision. Without the gate this collects a candidate.
     #[test]
-    fn test_note_index_unstamped_length_is_not_a_hoist_candidate() {
-        let facts = scan_body(LocalId::new(1), &body_indexing_by(HirLenSource::Unknown));
-        assert!(facts.indexed.is_empty());
+    fn test_scan_region_call_to_a_memory_none_callee_leaves_it_hoistable() {
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(HirStmt::new(
+            HirStmtKind::Expression(plain_call(4)),
+            Span::dummy(),
+        ));
+        let program = pure_callee(4);
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(facts.relocator, None);
     }
 
-    /// The same gate on the write path — an element store `arr[i] = v` is
-    /// admitted through `visit_lvalue`, and a precheck stamped off one whose
-    /// length is unreadable would fail codegen identically.
     #[test]
-    fn test_note_index_unstamped_length_element_store_is_not_a_candidate() {
-        let store = HirExpr::new(
+    fn test_scan_region_call_to_a_callee_purity_declined_keeps_the_guard() {
+        let program = no_pure_callees();
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(HirStmt::new(
+            HirStmtKind::Expression(plain_call(4)),
+            Span::dummy(),
+        ));
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(
+            facts.relocator,
+            Some("a call that can free or reallocate the array")
+        );
+    }
+
+    /// A method call is never looked up in the set, whatever it holds.
+    #[test]
+    fn test_scan_region_method_call_keeps_the_guard() {
+        let mut body = body_indexing_by(HirLenSource::Header);
+        let mut call = plain_call(4);
+        if let HirExprKind::Call(c) = &mut call.kind {
+            c.target = HirCallTarget::Method {
+                class: TypeId::new(3),
+                method: MethodId::new(0),
+            };
+        }
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(call), Span::dummy()));
+        let program = pure_callee(4);
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(
+            facts.relocator,
+            Some("a call that can free or reallocate the array")
+        );
+    }
+
+    fn plain_call(function: u32) -> HirExpr {
+        HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
             HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Index {
-                    receiver: Box::new(array_local(0)),
-                    idx: Box::new(local(1)),
-                    idx_signedness: IndexSignedness::default(),
-                    check: BoundsCheckPolicy::Checked,
-                    len_source: HirLenSource::Unknown,
-                    bytes: AccessBytes::default(),
-                },
-                value: Box::new(int(7)),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(function)),
+                args: Vec::new(),
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
             }),
-        );
-        let body = HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Expression(store), Span::dummy())],
-            Span::dummy(),
-        );
-        assert!(scan_body(LocalId::new(1), &body).indexed.is_empty());
-    }
-
-    #[test]
-    fn builtin_calls_do_not_disqualify_the_loop() {
-        assert!(!runs_user_code(&HirCallTarget::Builtin(BuiltinId::new(0))));
-        assert!(runs_user_code(&HirCallTarget::Function(FunctionId::new(0))));
+        )
     }
 
     /// The body `arr[i]; refdec(x);` — a `RefcountDec` runs the class `drop()`
@@ -561,7 +402,8 @@ mod tests {
     /// and can free the array behind the hoist. Without the classification it
     /// falls through as inert and the loop is hoisted.
     #[test]
-    fn test_scan_body_refcount_dec_may_relocate_the_array() {
+    fn test_scan_region_refcount_dec_may_relocate_the_array() {
+        let program = no_pure_callees();
         let dec = HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
@@ -576,7 +418,7 @@ mod tests {
         let mut body = body_indexing_by(HirLenSource::Header);
         body.stmts
             .push(HirStmt::new(HirStmtKind::Expression(dec), Span::dummy()));
-        let facts = scan_body(LocalId::new(1), &body);
+        let facts = scan_region(&body, &[], &program);
         assert_eq!(
             facts.relocator,
             Some("a buffer release in the body, which can run a destructor"),
@@ -584,15 +426,80 @@ mod tests {
         );
     }
 
-    /// The mirror: an arithmetic body leaves the array where it is, so the
-    /// candidate survives and the loop stays hoistable.
+    /// `(*p).x = v`: no key names the receiver, but the store still reaches
+    /// its field's storage, which every alias of `*p` reads.
     #[test]
-    fn test_scan_body_pure_arithmetic_does_not_relocate_the_array() {
+    fn test_scan_region_field_store_through_unkeyed_deref_receiver_records_its_slot() {
+        let program = no_pure_callees();
+        let store = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(deref_of(local(2))),
+                    index: 0,
+                    origin: TypeId::new(1),
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(int(7)),
+            }),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(store), Span::dummy()));
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(facts.relocator, None);
+        assert!(facts.mutated.stores_to(FieldSlot {
+            origin: TypeId::new(1),
+            index: 0,
+        }));
+    }
+
+    #[test]
+    fn test_scan_region_deref_store_poisons_the_loop() {
+        let program = no_pure_callees();
+        let store = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Deref(Box::new(local(2))),
+                value: Box::new(int(7)),
+            }),
+        );
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts
+            .push(HirStmt::new(HirStmtKind::Expression(store), Span::dummy()));
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(facts.relocator, Some("a store through an unkeyed place"));
+    }
+
+    /// The mirror: an arithmetic body leaves the array where it is.
+    #[test]
+    fn test_scan_region_pure_arithmetic_does_not_relocate_the_array() {
+        let program = no_pure_callees();
         let mut body = body_indexing_by(HirLenSource::Header);
         body.stmts
             .push(HirStmt::new(HirStmtKind::Expression(int(3)), Span::dummy()));
-        let facts = scan_body(LocalId::new(1), &body);
+        let facts = scan_region(&body, &[], &program);
         assert_eq!(facts.relocator, None);
-        assert_eq!(facts.indexed.len(), 1);
+    }
+
+    /// A `synchronized` block is where another thread may have reallocated a
+    /// shared array; a precheck taken before it says nothing after it.
+    #[test]
+    fn test_scan_region_synchronized_block_may_relocate_the_array() {
+        let program = no_pure_callees();
+        let mut body = body_indexing_by(HirLenSource::Header);
+        body.stmts.push(HirStmt::new(
+            HirStmtKind::Synchronized(HirSynchronizedStmt {
+                lock: Some(local(2)),
+                body: HirBlock::empty(Span::dummy()),
+            }),
+            Span::dummy(),
+        ));
+        let facts = scan_region(&body, &[], &program);
+        assert_eq!(facts.relocator, Some("a synchronized block in the body"));
     }
 }

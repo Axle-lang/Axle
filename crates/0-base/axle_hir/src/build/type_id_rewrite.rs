@@ -515,6 +515,7 @@ mod tests {
                 rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
         );
         let mut block = HirBlock::empty(Span::dummy());

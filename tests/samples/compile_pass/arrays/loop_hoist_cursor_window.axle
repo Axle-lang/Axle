@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 36
+// ALLOC_BALANCED
+// Three reads through a cursor stepped by three once per iteration — the
+// colour-conversion shape. One group, window `[0, 2]`, stride 3: one precheck
+// covers the three guards, and the sum is the program's.
+fn luma(px : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let source : i32 = 0;
+    for (i of 0..n) {
+        total = total + px[source] + px[source + 1] + px[source + 2];
+        source = source + 3;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let px : i32[] = malloc<i32>(9);
+    for (k of 0..9) {
+        px[k] = k;
+    }
+    return luma(px, 3);
+}

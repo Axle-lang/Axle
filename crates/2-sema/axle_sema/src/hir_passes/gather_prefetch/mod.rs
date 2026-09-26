@@ -203,6 +203,7 @@ impl Prefetcher<'_> {
                     unified_ty: HirType::I64,
                     signedness: ScalarSignedness::Signed,
                     div: None,
+                    exactness: Default::default(),
                 }),
             )
         };

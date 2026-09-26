@@ -463,6 +463,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy());

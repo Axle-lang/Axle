@@ -48,7 +48,7 @@ lowered body — the escape hatch exists for the graph, not for the language.
 
 ## An oracle without a reader stays unwired
 
-`PostDomTree` has one: `loop_bounds_hoist::every_iteration` asks whether an
+`PostDomTree` has one: `loop_bounds_hoist::unconditional` asks whether an
 access runs on **every** iteration, and without that answer an `arr[i]` under an
 `if` justified a precheck that abandoned a faultless program.
 

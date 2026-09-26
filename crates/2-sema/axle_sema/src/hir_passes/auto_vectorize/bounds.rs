@@ -8,9 +8,10 @@
 //! was stamped, and the answer is one of two:
 //!
 //! - **nothing owed** — the scalar access emitted no guard either: sema proved
-//!   the index in range (`Elided`), the author waived it (`Waived`), or `hi`
-//!   is a literal within the constant `malloc<T>(N)` count of a local the body
-//!   never re-binds (see `counts`);
+//!   the index in range (`Elided`), the author waived it (`Waived`), `hi` is a
+//!   literal within the constant `malloc<T>(N)` count of a local the body never
+//!   re-binds (see `counts`), or the receiver names no length (`Unknown`, a
+//!   bare `ptr<T>`);
 //! - **a precheck** — the vector main loop carries a `HirBoundsPrecheck`
 //!   against the buffer's length, emitted once after its induction is seeded.
 //!   It traps when the span the vector loop covers leaves the buffer, which is
@@ -24,7 +25,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLenSource, LocalId};
+use axle_common::span_width::SpanWidth;
+use axle_hir::{
+    BoundsCheckPolicy, HirBoundsPrecheck, HirExpr, HirExprKind, HirLenSource, HirPrecheckLevel,
+    HirPrecheckWindow, LocalId,
+};
+
+use crate::hir_analyses::loop_bounds_hoist::{self, nonneg_literal};
 
 /// One buffer an indexed read or write of the loop goes through, with the
 /// guard policy and length source its scalar access was stamped with.
@@ -50,16 +57,38 @@ pub(super) struct LaneSpan<'e> {
 pub(super) struct OwedPrecheck {
     receiver: HirExpr,
     len_source: HirLenSource,
+    /// The span's literal start: an empty span (`lo == hi`) traps on nothing.
+    start: i64,
 }
 
 impl OwedPrecheck {
-    /// The precheck against `bound`, the exclusive end of the vector span.
-    pub(super) fn against(&self, bound: HirExpr) -> HirBoundsPrecheck {
-        HirBoundsPrecheck {
+    /// The precheck against `end`, the exclusive end of the vector span: one
+    /// level from the literal start, stepping by one, the index the bare
+    /// induction. `literal` mints the start's two copies, each with an id of
+    /// its own.
+    pub(super) fn against(
+        &self,
+        end: HirExpr,
+        literal: &mut dyn FnMut(i128) -> HirExpr,
+    ) -> HirBoundsPrecheck {
+        let mut precheck = HirBoundsPrecheck {
             receiver: self.receiver.clone(),
-            bound,
             len_source: self.len_source,
-        }
+            levels: vec![HirPrecheckLevel {
+                first: literal(i128::from(self.start)),
+                limit: end,
+                step: 1,
+                stride: 1,
+            }],
+            base: literal(i128::from(self.start)),
+            window: HirPrecheckWindow::default(),
+            extent: 1,
+            // The vector body indexes by the bare induction, an exact integer.
+            index_limit: None,
+            width: SpanWidth::default(),
+        };
+        precheck.width = loop_bounds_hoist::width_of(&precheck);
+        precheck
     }
 }
 
@@ -80,28 +109,40 @@ pub(super) fn owed_prechecks(
     span: LaneSpan<'_>,
     counts: &HashMap<LocalId, u64>,
 ) -> Option<Vec<OwedPrecheck>> {
-    let owed: Vec<OwedPrecheck> = buffers
+    let owed_buffers: Vec<&IndexedBuffer<'_>> = buffers
         .iter()
         .filter(|b| owes_a_guard(b, span, counts))
-        .map(|b| OwedPrecheck {
-            receiver: b.receiver.clone(),
-            len_source: b.len_source,
-        })
         .collect();
-    if owed.is_empty() || non_negative_literal(span.lo) {
-        Some(owed)
-    } else {
-        None
+    if owed_buffers.is_empty() {
+        return Some(Vec::new());
     }
+    let start = nonneg_literal(span.lo).and_then(|v| i64::try_from(v).ok())?;
+    Some(
+        owed_buffers
+            .into_iter()
+            .map(|b| OwedPrecheck {
+                receiver: b.receiver.clone(),
+                len_source: b.len_source,
+                start,
+            })
+            .collect(),
+    )
 }
 
 /// Whether the scalar access to `buffer` emitted a guard the vector lanes
 /// would drop.
+///
+/// An `Unknown` length source owes nothing whatever `check` says: its access
+/// emits no guard, and a precheck on it aborts codegen with
+/// `HOISTED_PRECHECK_LENGTH_UNSTAMPED`.
 fn owes_a_guard(
     buffer: &IndexedBuffer<'_>,
     span: LaneSpan<'_>,
     counts: &HashMap<LocalId, u64>,
 ) -> bool {
+    if matches!(buffer.len_source, HirLenSource::Unknown) {
+        return false;
+    }
     match buffer.check {
         BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
         BoundsCheckPolicy::Checked => !constant_count_covers(buffer.receiver, span, counts),
@@ -130,11 +171,7 @@ fn constant_count_covers(
     } else {
         Some(hi)
     };
-    non_negative_literal(span.lo) && end.is_some_and(|e| e <= count)
-}
-
-fn non_negative_literal(e: &HirExpr) -> bool {
-    e.as_int_literal().is_some_and(|v| v >= 0)
+    nonneg_literal(span.lo).is_some() && end.is_some_and(|e| e <= count)
 }
 
 #[cfg(test)]
@@ -204,7 +241,7 @@ mod tests {
         IndexedBuffer {
             receiver,
             check,
-            len_source: HirLenSource::default(),
+            len_source: HirLenSource::Header,
         }
     }
 
@@ -214,6 +251,21 @@ mod tests {
             hi,
             inclusive: false,
         }
+    }
+
+    fn cast_i64_zero() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Cast(axle_hir::HirCastExpr {
+                expr: Box::new(lit(0)),
+                to: HirType::I64,
+                kind: axle_hir::CastKind::IntWidening,
+                signedness: Default::default(),
+                narrowing_fit: Default::default(),
+            }),
+        )
     }
 
     /// `fn sum(a : i32[], n : i32)` indexing `a[i]` for `i of 0..n`: the
@@ -232,6 +284,23 @@ mod tests {
         )
         .expect("a literal-zero start admits a precheck");
         assert_eq!(owed.len(), 1);
+    }
+
+    /// `(0 as i64)..n`, the stdlib's `i64` range: the start is read through the
+    /// widening cast.
+    #[test]
+    fn test_owed_prechecks_widening_cast_lower_bound_is_accepted() {
+        let a = array(HirExprKind::Param(ParamId::new(0)));
+        let n = array(HirExprKind::Param(ParamId::new(1)));
+        let zero = cast_i64_zero();
+        let owed = owed_prechecks(
+            &[buffer(&a, BoundsCheckPolicy::Checked)],
+            span(&zero, &n),
+            &counts_of(&[]),
+        )
+        .expect("a widening-cast literal-zero start admits a precheck");
+        assert_eq!(owed.len(), 1);
+        assert_eq!(owed[0].start, 0);
     }
 
     /// A local with no constant count is guarded like any other buffer.
@@ -302,6 +371,19 @@ mod tests {
                     .is_some_and(|o| o.is_empty())
             );
         }
+    }
+
+    /// A `ptr<T>` receiver has no guard to drop; a precheck on it aborts codegen.
+    #[test]
+    fn test_owed_prechecks_checked_ptr_receiver_owes_nothing() {
+        let buf = array(HirExprKind::Local(LocalId::new(0)));
+        let mut indexed = buffer(&buf, BoundsCheckPolicy::Checked);
+        indexed.len_source = HirLenSource::Unknown;
+        let (zero, hi) = (lit(0), lit(64));
+        assert!(
+            owed_prechecks(&[indexed], span(&zero, &hi), &counts_of(&[]))
+                .is_some_and(|o| o.is_empty())
+        );
     }
 
     /// A precheck bounds the span from above only: with a start that could

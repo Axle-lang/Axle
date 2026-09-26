@@ -40,18 +40,45 @@ and walk off the end freeing whatever follows.
 
 ## Hoisted bounds prechecks — `precheck.rs`
 
-When `hir_analyses::loop_bounds_hoist` proves a counted loop's `arr[i]`
-guards loop-invariant (a `for (i of L..n)` or a counted `while`), it stamps
-one `HirBoundsPrecheck { receiver, bound }` per array on the loop node and
-flips those guards to `Elided`. `precheck::emit_bounds_prechecks` transcribes
-each into the **preheader**: `if (bound sgt arr.length) axle_panic_oob(bound,
-length)` — a **signed** compare so an empty / negative bound never traps. It
-is called by both `HirLoopBuilder::build` (while / for) and `for_of_range`,
-so one trap covers both loop shapes. A C-style `for` carries the list too:
-`hir_passes::auto_vectorize` writes it on the vector main loop, whose lane
-loads and stores carry no per-access guard, and the builder emits it after
-the loop's `init` has seeded the induction. Codegen makes no shape decision
-— it reads the stamped list (CONV-001).
+`hir_analyses::loop_bounds_hoist` stamps one `HirBoundsPrecheck` per access
+group on the outermost loop of the nest the group spans, and flips the group's
+guards to `Elided` (a covered word read becomes its unchecked builtin).
+`precheck::emit_bounds_prechecks` transcribes each into the **preheader**. It is
+called by both `HirLoopBuilder::build` (while / for) and `for_of_range`. A C-style
+`for` also carries the prechecks `hir_passes::auto_vectorize` writes on its vector
+main loop — one level from the span's literal start, stride one — and the builder
+emits them after the loop's `init` has seeded the induction. Codegen makes no
+shape decision — it reads the stamped fields (CONV-001).
+
+A precheck names the nest's levels (`first`, `limit`, `step`, `stride`), the
+group's index on the first iteration of every level (`base`), the window of
+offsets past it, the extent one access spans and the width to form the span
+in (`width`). Codegen forms, in that width:
+
+```text
+T_l − 1 = (limit_l − first_l − 1) / step_l          (unsigned: limit > first here)
+min     = base + window.lo + Σ_{stride<0} stride_l · (T_l − 1)
+max     = base + window.hi + Σ_{stride>0} stride_l · (T_l − 1)
+```
+
+and traps unless `min ≥ 0`, `max + extent ≤ length` and — when sema stamped an
+`index_limit` for an index computed in a narrow width — `max + 1 ≤ index_limit`.
+Every operand is widened by its own type's signedness, so the compares are
+signed on exact integers; sema bounds the strides, the window and the depth so
+no sum leaves `i128` (`axle_sema_kernel::induction::span::admit`), and stamps
+`i64` instead when the operands are narrow enough that no sum can pass `2^63`
+(`span::span_width`) — the common case, an `i32` index with small strides,
+which then costs one register per value instead of two (`precheck_width_ir`).
+The report
+passes the offending extreme, truncated to the runtime's width, against the
+length.
+
+All of it sits behind the non-vacuity test `first_l < limit_l` for every level,
+in blocks `idx.nonvacuous` / `idx.nonvacuous.join`: a nest one of whose levels
+runs no iteration runs none of the group's accesses, and a precheck that ran
+anyway would trap where no guard ever fired. `base` and the length are
+evaluated inside it. The obligations are
+[`../../sema/typing/bounds-analysis.md`](../../sema/typing/bounds-analysis.md).
 
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering
@@ -77,7 +104,7 @@ the shape `mem2reg` produces at every level. The post-increment
   can start negative (`for i of -5..5`) steps through `-1 → 0`
   (`add 0xFFFF_FFFF, 1`), an unsigned wrap that `nuw` would poison; the
   header then branches on that poison — immediate UB. The step is one
-  `int_add_flags` carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
+  `int_arith_flags` (`FlaggedOp::Add`) carrying `IntWrapFlags::NSW_NUW` or `IntWrapFlags::NSW`.
 
 The comparison predicate (`compare.rs::emit_range_compare`) reads the same
 stamp. `range/mod.rs` turns it into the two answers once each —

@@ -102,7 +102,7 @@ pub use expr::{
     HirLayoutQuery, HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
     HirReallocSource, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, OperatorRef,
+    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
     OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition,
     UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
 };
@@ -144,9 +144,9 @@ pub use ty::{
     TupleShape,
 };
 pub use verdict::{
-    AllocEscape, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop,
-    CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
+    AllocEscape, ArithExactness, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan,
+    AsyncResultDrop, CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
+    DtorOrigin, Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
     VectorDispatch, ZeroInitPolicy,
 };
 

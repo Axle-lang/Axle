@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The cursor's window runs one element past the buffer on the last iteration
+// (`source + 2 == 9`): the precheck `max + 1 <= length` fails before the loop,
+// the same abort the guard on `px[9]` would raise.
+fn luma(px : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let source : i32 = 1;
+    for (i of 0..n) {
+        total = total + px[source] + px[source + 1] + px[source + 2];
+        source = source + 3;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let px : i32[] = malloc<i32>(9);
+    for (k of 0..9) {
+        px[k] = k;
+    }
+    return luma(px, 3);
+}

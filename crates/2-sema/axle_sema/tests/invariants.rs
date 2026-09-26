@@ -846,6 +846,131 @@ fn loop_bounds_hoist_prechecks_have_unique_ids() {
     );
 }
 
+/// **Invariant**: the array-length premise reads the purity memo, so a body
+/// calling a `memory(none)` callee keeps its hoist. The callee reads a `const`
+/// global: classified as a memory access, it would lose `memory(none)`.
+#[test]
+fn loop_bounds_hoist_survives_a_call_to_a_const_reading_callee() {
+    use axle_hir::visitor::HirVisit;
+    use axle_hir::{HirForOfStmt, HirStmt, HirStmtKind};
+
+    let hir = analyze_hir(
+        r#"
+        const SCALE_BITS : i32 = 3;
+
+        fn scaled(v : i32) : i32 {
+            return v << SCALE_BITS;
+        }
+
+        fn main() : i32 {
+            let a : i32[] = [1, 2];
+            let b : i32[] = [3, 4];
+            let data : i32[] = a + b;
+            let n : i32 = data.length as i32;
+            let sum : i32 = 0;
+            for (i of 0..n) {
+                sum = sum + scaled(data[i]);
+            }
+            return sum;
+        }
+    "#,
+    );
+
+    struct Prechecks {
+        count: usize,
+    }
+    impl HirVisit for Prechecks {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::ForOf(HirForOfStmt {
+                bounds_prechecks, ..
+            }) = &stmt.kind
+            {
+                self.count += bounds_prechecks.len();
+            }
+            axle_hir::visitor::walk_hir_stmt(self, stmt);
+        }
+    }
+
+    let mut w = Prechecks { count: 0 };
+    w.visit_program(&hir);
+    assert!(
+        w.count > 0,
+        "a counted loop whose body only calls a `memory(none)` callee over a \
+         dynamic array must still earn a preheader precheck"
+    );
+}
+
+/// **Invariant**: the hoist reads the array's place through a whole chain of
+/// fields (`self.luma.samples`), not one level of it. The rebind half is pinned
+/// in `loop_bounds_hoist::keys`.
+#[test]
+fn loop_bounds_hoist_reaches_a_nested_field_array() {
+    use axle_hir::visitor::HirVisit;
+    use axle_hir::{HirForOfStmt, HirStmt, HirStmtKind};
+
+    let hir = analyze_hir(
+        r#"
+        class Plane {
+            pub(file) samples : i32[];
+            constructor(s : i32[]) { self.samples = s; }
+        }
+
+        class Rows {
+            pub(file) luma : Plane;
+            constructor(own p : Plane) { self.luma = p; }
+
+            pub fn sum(self, n : i32) : i32 {
+                let total : i32 = 0;
+                for (i of 0..n) {
+                    total = total + self.luma.samples[i];
+                    if (total > 1000000) { total = 0; }
+                }
+                return total;
+            }
+        }
+
+        fn main() : i32 {
+            let samples : i32[] = [10, 20, 30, 40];
+            let p : Plane = new Plane(samples);
+            let r : Rows = new Rows(p);
+            return r.sum(4);
+        }
+    "#,
+    );
+
+    // The reset is a loop-carried dependence, so `auto_vectorize` leaves the
+    // loop alone.
+    struct Prechecks {
+        loops: usize,
+        count: usize,
+    }
+    impl HirVisit for Prechecks {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if let HirStmtKind::ForOf(HirForOfStmt {
+                bounds_prechecks, ..
+            }) = &stmt.kind
+            {
+                self.loops += 1;
+                self.count += bounds_prechecks.len();
+            }
+            axle_hir::visitor::walk_hir_stmt(self, stmt);
+        }
+    }
+
+    let mut w = Prechecks { loops: 0, count: 0 };
+    w.visit_program(&hir);
+    assert_eq!(
+        w.loops, 1,
+        "the program holds exactly one counted loop, so the precheck count below \
+         is about that loop and not about another"
+    );
+    assert!(
+        w.count > 0,
+        "a counted loop over a field of a field must still earn a preheader \
+         precheck"
+    );
+}
+
 /// The two destructor facts agree on every class of a real program, not only
 /// on `ClassFacts::default()`.
 ///
