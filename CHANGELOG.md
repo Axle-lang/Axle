@@ -12,6 +12,368 @@ under **Breaking**.
 
 ## [Unreleased]
 
+### Breaking
+
+- **The floating-point mode is written `@float(fast)` / `@float(strict)`.**
+  `@fast` and `@strict` were two annotations answering one question, so nothing
+  in their form kept a function from carrying both. They are now the values of
+  one annotation, `@float(…)`, beside `@float(contract)` for the default mode;
+  two different values on one function are refused (`E0001`), and a word
+  `@float` does not have is refused with the closest one suggested (`E0011`).
+  Migration: `@fast` → `@float(fast)`, `@strict` → `@float(strict)` — the
+  compiler names the replacement on each old spelling.
+
+- **A native symbol is named with `@link(symbol = "…")`.** `@link` gathers what
+  binds a declaration to the world outside the program as named, optional
+  fields; `symbol` is the first. A field it does not have is refused with the
+  closest one suggested (`E0011`); a `@link` that names nothing, a positional
+  value or a field written twice is `E0001`. Migration: `@link_name("write")` →
+  `@link(symbol = "write")` — the compiler points `@link_name` at `@link`.
+
+- **Record padding is refused with `@layout(packed)`.** `packed` is a value of
+  the record's layout, not an annotation of its own. Migration: `@packed` →
+  `@layout(packed)` — the compiler names the replacement.
+
+- **An annotation where it does not apply is an error (`E0012`).** Each
+  annotation concerns some sites only — `@layout` a class or a struct, `@link`
+  a function, `@float` / `@heat` a function or a method, `@upsert` a method,
+  `@derive` a class, `@target` any declaration or method — and elsewhere
+  nothing read it: `@derive` on a struct, `@layout(packed)` on a function or
+  `@link` on a method compiled as if absent. It is now refused, naming where
+  the annotation applies. `@target` on a field moves from `E0757` to `E0012`.
+  Migration: move the annotation onto the declaration it names, or remove it.
+
+- **A second `@target` or `@upsert` on one declaration is an error
+  (`E0001`).** Only the first `@target` was read, so
+  `@target(os = linux) @target(arch = x86_64)` compiled on Linux for every
+  architecture — and
+  of two `@upsert`, only the last. Migration: merge them into one
+  (`@target(os = linux, arch = x86_64)`). `@derive` may still be written
+  several times.
+
+- **An unknown declaration annotation is an error (`E0011`).** `@fastmath` on a
+  function compiled and did nothing, reading exactly like an honoured mode.
+  A name outside `@target`, `@link`, `@float`, `@heat`, `@layout`, `@upsert`
+  and `@derive` is now refused, with the closest known name
+  suggested when one is a plausible typo away. Migration: correct or remove the
+  annotation.
+
+- **An annotation with nothing to attach to is a parse error.** An `@name`
+  written before a `constructor`, a `drop`, a `when` block or a trait member
+  was parsed and thrown away. It is now refused where it is written. Migration:
+  delete it, or move it onto the method or field it was meant for.
+
+- **A lambda that repeats a parameter name is an error (`E0003`).**
+  `(x : i32, x : i32) => x` let the second `x` shadow the first; it now reports
+  the same error a function signature does. Migration: rename one of the two.
+
+- **An unknown key inside a known `axle.toml` table is an error.** A typo such
+  as `whe` for `when` in a `[port.*]` table, or `max_line_with` in `[fmt]`, was
+  ignored — a port then applied on every target, a formatting rule never fired.
+  `[package]`, `[workspace]`, `[link]`, `[fmt]`, `[port.*]` and `when` now refuse
+  a key they do not know, naming it and its line. A whole table the compiler
+  does not know is still accepted. Migration: correct or remove the named key.
+
+- **A dependency is seen through its `src/lib.axle`.** A project with both a
+  `src/main.axle` and a `src/lib.axle` still builds its program, but a project
+  that depends on it now sees its library — what `lib.axle` declares and
+  re-exports — instead of only what the program's `main` happens to reach. An
+  item the program stopped calling no longer vanishes from its dependents with
+  an `E0036`, and one package can hold a program and the library its tests
+  import. Every crate but the one being built is read this way — a workspace
+  member included — whatever order `[members]` lists them in — unless its
+  manifest names its `entry` or `kind`, which stays the root it is seen through.
+  Migration: an item a dependent uses and only `main.axle` reached is declared
+  in, or re-exported from, `lib.axle`; a dependent naming it otherwise gets
+  `E0036`.
+
+- **Two ways to give an object a second owner are refused.** Both compiled, and
+  freed the same object twice at teardown (`STATUS_HEAP_CORRUPTION` on Windows):
+  - a field of a class or array type read out of a borrowed parameter and
+    stored into a field — `self.store = m.store` — is `E0513`, like storing
+    `m` itself. Returning it (a getter) stays legal;
+  - a field of `self` handed to a new owner — `new Holder(self.store)` into an
+    `own` parameter, `other.f = self.store`, directly or through a local bound
+    to the field — is `E0765`: `self` still releases it at its own teardown.
+  Migration: create the value where it is to live, give each owner its own, or
+  share it as a `Shared<T>`.
+
+### Added
+
+- **Arrays can be shared.** `Shared::wrap(malloc<i32>(n))` allocates the array
+  in the shared tier; `s[i]`, `s[i] = v` and `s.length` work through the
+  handle, which is passed and stored like any `Shared<T>`, and the last owner
+  frees the buffer. The elements must own nothing nor hold a SIMD vector wider
+  than 16 bytes, and the allocation is written inside the call (`E0766`).
+
+- **A `Shared<T>` handle calls its object's methods.** `s.getVox(i)` and
+  `s.setVox(i, v)` on a `Shared<VoxStore>` call `VoxStore`'s own `self` /
+  `mut self` methods, as field access already did. An `own self` method stays
+  out of reach (`E0504`): a handle lends its object, it cannot give it away.
+
+- **`@heat(cold)` declares a function rarely run.** It is never inlined,
+  whatever its size, and reaches LLVM marked `cold`, so the branch that calls it
+  is laid out as the unlikely one and stays off the hot loop's code. A function
+  whose every path throws was already treated this way; `@heat(cold)` says it
+  for one that returns — an error report, a slow fallback, a rare resize. On an
+  `inline fn` it contradicts the keyword and is refused (`E0001`).
+
+- **Word access into a byte buffer.** `getU16LE` / `getU16BE` / `getU32LE` /
+  `getU32BE` / `getU64LE` / `getU64BE` read an unsigned word at a byte index of
+  a `u8[]` or `i8[]`, in the byte order named; `setU16LE` … `setU64BE` write one.
+  Each checks that the whole word lies in the buffer, and compiles to one load or
+  store plus a byte swap when the order is not the machine's. The `…Unchecked`
+  forms skip the check inside `unsafe { }`. The buffer must be a variable or a
+  field (`E0763`).
+
+- **`_` may name more than one parameter.** `fn f(_ : i32, _ : i32)` was a
+  duplicate-name error. `_` marks a parameter the body does not read: it keeps
+  its slot, binds no name, and may repeat — in functions, methods and lambdas.
+  An exported function's C header leaves such a parameter unnamed.
+
+- **Integer SIMD kernels.** Vectors gain the operations an integer image or
+  codec kernel is written in:
+  - lane conversions — `T.convert(v)` (widen by the source's signedness, or
+    keep the low bits), `T.saturate(v)` (narrow with clamping: the pack back to
+    8 or 16 bits) and `T.reinterpret(v)` (the same bits as another shape);
+  - `a.shuffle(b, indices)` over two vectors, and a `shuffle` whose index count
+    sets the result width — split, join and interleave vectors;
+  - `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`
+    (the high half of each product), `dotPairs` (adjacent products summed at
+    twice the width), `leadingZeros` and `popcount`, lane by lane;
+  - `v.storeCompressed(buf, i, mask)`, which writes only the selected lanes,
+    packed;
+  - `movemask` on a 64-lane vector, answering an `i64`.
+
+  On x86 each maps to one instruction where one exists — `dotPairs` on `i16`
+  lanes is `pmaddwd`, `mulHigh` is `pmulhw` / `pmulhuw`, `saturate` a
+  saturating pack — and every target computes the same values.
+
+- **`axle bench` compares compilers and takes its sources from anywhere.**
+  `--baseline <axle>` also builds the input with another `axle` binary and
+  reports, per `-O` level, the speed ratio with its 95 % interval — or "not
+  significant" when the two cannot be told apart. `--cpp-source` /
+  `--rust-source` name the comparison sources wherever they are, instead of
+  requiring `<stem>.cpp` / `<stem>.rs` beside the input. `--build-once` builds
+  each variant once; `--no-compile-timing` also leaves compile times out.
+  `--pin` runs the measured programs on one core at raised priority.
+
+### Changed
+
+- **`axle bench` interleaves its measurements.** Every variant is built first,
+  then all of them run in rounds — one run of each per round, the starting
+  variant rotating — so a drift of the machine is spread over every variant
+  instead of reading as a difference between two of them. Times are shown as
+  median ± median absolute deviation, which one interrupted run cannot move;
+  the table layout is unchanged. The JSON report is `schema_version` 2: each
+  `Stats` gains `mad_ms` and `median_ci95_ms`, `compile` is absent under
+  `--no-compile-timing`, and a `comparisons` array carries the `--baseline`
+  verdicts.
+
+- **`axle build` is faster, and uses less memory, on every program.** The
+  stdlib is folded into a program by need: only the stdlib bodies the program
+  reaches are read, where the whole stdlib was parsed and then discarded on
+  every build. The relational bounds analysis runs its solver without
+  recomputing nodes whose inputs did not change and over a cheaper
+  representation of its constraint store. Measured with `-O3 -v` on the 45
+  programs of `tests/bench` (Windows, x86-64): total compile time 4.6 s → 2.7 s;
+  the fixed IR-preparation cost ~37 ms → ~4 ms per build (and its memory growth
+  ~18 MB → ~4 MB); the relational analysis on collection-heavy programs
+  25–60 ms → 7–16 ms. The produced executables hold the same code and data; only
+  the numeric suffixes of private names can differ — in `--emit=llvm` text, and
+  in the local symbols of an unstripped binary.
+
+- **Reading a top-level numeric `const` is no longer a memory access.** A
+  helper built over named constants — a colour transform, a forward DCT — now
+  carries the sharpest memory attribute the optimiser can use, which lets it
+  hoist, fold and reorder across the call.
+
+- **A counted loop keeps its hoisted bounds check when it calls a function that
+  only reads.** Hoisting replaces the per-iteration bounds check with one check
+  before the loop, and needs to know nothing in the body can move or free the
+  array. A call no longer disqualifies the loop when the callee provably writes
+  no memory and frees nothing — including a callee that reads its arguments'
+  fields, and one whose body chooses a value with a conditional expression
+  (`x < 0 ? -x : x`), which is now recognised as pure.
+
+- **Bounds-check hoisting reaches an array through a chain of fields**
+  (`rows.luma.samples[i]`). A shared object anywhere in the chain, or a body
+  that rebinds any link of it, keeps the per-iteration guard.
+
+- **Bounds-check hoisting reads the indices real loops write.** A counted loop
+  now checks each group of accesses to an array once, before the loop, when the
+  index is any sum of the loop counters times literals plus values the loop does
+  not change: `arr[base + k * i]`, `arr[n - 1 - i]`, `samples[(y * 8 + x) * 16 +
+  lane]` across a nest of loops (checked once for the whole nest), a cursor
+  stepped once per iteration (`px[source]`, `px[source + 1]`, `px[source + 2]`
+  with `source += 3` — one check for the three), `out[pos++] = v`, a local
+  computed afresh each iteration (`let at = first + lane * 64`), and
+  `getU32LE(buf, i * 4)`. `while` and C-style `for` loops qualify, including
+  ones stepping by more than one. An access under a condition is covered only
+  when it stays within the range the unconditional ones reach.
+
+- **Every function is `nounwind`.** A function that may throw lost the
+  attribute, although an Axle throw returns rather than unwinding; the optimiser
+  now treats every call as unable to unwind.
+
+- **Purity composes across calls.** A function whose only calls are to
+  functions that write no memory is itself recognised as not writing memory, so
+  a chain of small pure helpers keeps the strongest attribute at every level.
+
+- **Small functions called from many places are no longer always inlined.** A
+  body of nine to sixteen statements that folding into every caller would grow
+  the program by more than a fixed budget is now suggested for inlining rather
+  than forced, so a helper used from dozens of sites does not multiply a
+  program's size. Bodies of eight statements or fewer, and every `inline fn`,
+  are still always inlined.
+
+- **A small function's heavy branch is kept out of line.** A method such as a
+  buffer's `reserve` — a capacity test, then an allocation and a copy loop when
+  it fails — is split: the test is inlined into every caller, the growth path
+  becomes one shared function the optimiser does not fold back. A function that
+  calls such a method in many places no longer carries a copy of the growth path
+  at each one.
+
+- **A copy loop into a freshly allocated array is one block copy** even when
+  the two lengths are only known at run time (`grown[i] = self.bytes[i]`). The
+  range is checked once, before copying, and a copy that would have gone out of
+  bounds stops the program exactly as the loop did.
+
+- **An index addition covered by a hoisted bounds check is marked as not
+  overflowing** when the signs of its operands prove it, which lets the
+  optimiser see `px[source]`, `px[source + 1]`, `px[source + 2]` as consecutive
+  and load them together. The hoisted check itself is computed in 64-bit
+  arithmetic whenever the values it combines fit.
+
+- **An accessor method returning a plain struct of reads is opened at its call
+  site** (`table.at(p)` returning three fields' elements), so the loop around
+  the call sees the reads as its own and checks their bounds once.
+
+- **A word store into a byte buffer no longer forces the fields around it to be
+  reloaded.** The access now tells the optimiser it touches only the buffer's
+  bytes, so a writer's cursor and accumulator stay in registers across it.
+
+- **A `Shared<T>` parameter that every caller passes a fresh or proven value
+  drops its null test** on each reference-count operation.
+
+- **`std::core::bits::byteSwap32` is one instruction.**
+
+- **A loop bounded by a `const` vectorises like one bounded by a literal.**
+  `for (i of 0..N)` with `const N : i32 = 64;` stayed scalar where
+  `for (i of 0..64)` became vector code.
+
+- **Importing `libc_malloc` no longer weakens every allocation.** The binding
+  and the compiler's own allocations share one declaration of `malloc`, and it
+  now always carries the allocator attributes (`noalias`, `allocsize`, the
+  allocation family) that let the optimiser reason about fresh memory — the
+  import had stripped them from every allocation in the program.
+
+- **`inline fn` now forces inlining.** The keyword emitted `inlinehint`, which
+  the optimiser's cost model may decline; it now emits `alwaysinline`. A
+  function on a call cycle and a body that uses the arena keep `inlinehint`,
+  the strongest claim either can take. On an image-compression benchmark at
+  `-O3`, with byte-identical output, this cut the run time by 8.6 %.
+
+### Fixed
+
+- **A grow whose copy runs past the old buffer still aborts.** A hand-written
+  grow (`let old = self.data; self.data = malloc<T>(n); while (i < len) …`)
+  is folded into one `realloc`; when the copy's accesses were bounds-checked,
+  the fold dropped the check and read past the old block. The check is now
+  kept, in front of the `realloc`.
+
+- **`own` on a `Shared<T>` parameter co-owns instead of moving.** Handing the
+  same `Shared` local to two `own` parameters was refused as a use after move
+  (`E0501`), and a `Shared` field of `self` handed on as a move out of `self`
+  (`E0765`), though each owner raises the count and the handle stays live —
+  the pattern the `Shared<T>` guide itself shows. Both compile now.
+
+- **A binding that contradicts a runtime symbol points at itself (`E0764`).**
+  `@link(symbol = "malloc") extern "C" fn m(n : i32) : ptr;` passed sema and
+  failed in codegen with an internal error and no position, reading like a
+  compiler bug. The symbols the runtime declares (`malloc`, `free`, `memcpy`,
+  …) are now checked at the declaration — a binding's or an export's — naming
+  the parameter or return that
+  differs.
+
+- **A `u32` range past `i32::MAX` runs.** `for (i of 0 as u32..n)` compared its
+  header signed, so an `n` above `2147483647` read negative and the loop ran
+  no iteration, silently. A range whose bounds are of an unsigned type now
+  compares unsigned.
+
+- **`--emit asm` and `--emit object` honour `--target-cpu`.** At `-O2` and
+  above they wrote the artefact through a machine rebuilt for the host, whose
+  features every function borrowed when only a CPU was named — so
+  `--target-cpu x86-64-v3` on an AVX-512 machine produced AVX-512 code that
+  faults on an AVX2 CPU. They now write through the machine the optimiser ran
+  on, as a linked build always did.
+
+- **A `Shared<T>` local bound from an unwritten array slot no longer crashes
+  when it is released.** `let x = cells[i]` over `malloc<Shared<Cell>>(n)`
+  binds `x` to a null the slot was zeroed to. Taking the reference skipped the
+  null, releasing it did not, and the program wrote below address zero at the
+  end of `x`'s scope. Both now skip it — for a local bound from a slot, a call
+  result, a parameter or a conditional expression, and for one captured by a
+  closure.
+
+- **A `Shared<T>` passed from or returned out of an unwritten slot no longer
+  crashes at `-O2`.** `keep(cells[1])`, or `return cells[i]` from a helper,
+  over `malloc<Shared<Cell>>(n)` hands a null across the call. The function
+  was declared as never receiving or returning one, so the optimiser removed
+  the null test its reference counting kept, and the release wrote below
+  address zero. A `Shared<T>` parameter or result is now declared non-null
+  only when every caller, or every returned value, is proven to hold an object.
+
+- **An out-of-range index inside a small function reports it again at `-O2`.**
+  `fn readAt(a : i32[], i : i64) : i32 { return a[i]; }` called with an index
+  past the array read memory it does not own instead of stopping with
+  `index out of bounds`: the function was declared as always returning, and a
+  bounds check that ends the program contradicts that, so the optimiser deleted
+  the check. The claim is no longer made; the optimiser infers it where no check
+  can stop the program.
+
+- **A loop that runs no iteration no longer aborts on an index it never forms.**
+  `for (i of 2..n) { a[i] }` with `n == 2` on a one-element array reported
+  `index 2 out of bounds for length 1`, although the loop reads nothing. The
+  hoisted check now runs only when the range reaches a value, the same test the
+  loop header makes.
+
+- **A `while` loop stepping by more than one no longer aborts early.**
+  `while (i < n) { a[i]; i = i + 3; }` visits only every third index, but the
+  hoisted check asserted `n <= a.length` as if it visited all of them. The check
+  now counts the iterations the step takes, and a loop whose step could carry
+  its counter past the type's maximum keeps its per-iteration checks.
+
+- **A `while` loop whose counter is narrower than its bound keeps its checks.**
+  `let i : i8 = 0; while (i < n) { a[i]; i = i + 1; }` with `n` an `i32` of 200
+  wraps `i` to `-128`; the hoisted check had let the negative index through
+  unchecked. Such a loop now keeps every check, and reports the negative index.
+
+- **An unsigned array index above the signed half of its width no longer
+  traps.** `a[off]` with `off : u8 = 250` read the index as `-6` and reported it
+  out of bounds; an index of an unsigned type is now widened as the unsigned
+  value it is.
+
+- **A loop containing a `synchronized` block keeps its bounds checks.** Another
+  thread holding the monitor may resize a shared array between iterations.
+
+- **`axle run file.axle` runs the program.** A single file went through
+  LLVM's JIT, which cannot reach the runtime libraries every program calls
+  into, and failed on its first `axle_*` symbol. It now builds a native binary
+  in a temporary directory, as `axle run` already did for a project, runs it
+  and exits with its code.
+
+- **A loop no longer reads past an array that another reference shrank.**
+  `for (i of 0..n) { t = t + a.samples[i]; b.samples = short; }` with `a` and
+  `b` the same object checked `n` against the original length once, before
+  the loop, and then read the shorter array without a check. A store to a
+  field through any reference now keeps the per-iteration check on every
+  array read through that field.
+
+- **Two stdlib bindings of `strlen` in one program link.** `std::ffi::libc`
+  binds `strlen` twice (over a `string` and over a `ptr`); importing both gave
+  the second a renamed symbol the linker could not resolve.
+
 ## [0.13.3] - 2026-09-22
 
 ### Added
