@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use super::poly::Poly;
+use super::poly::{Poly, COEFF_BOUND};
 
 /// Identifies one loop level in the caller's numbering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,9 +116,11 @@ impl<K: Ord + Clone> Recurrence<K> {
         }
     }
 
-    /// `self · 2^shift`.
+    /// `self · 2^shift`, or `None` past [`COEFF_BOUND`] — the bound
+    /// [`Poly::shl`] holds too, and the one that keeps `2^127` from reading as
+    /// the negative `i128::MIN`.
     pub fn shl(&self, shift: u32) -> Option<Self> {
-        let factor = 1i128.checked_shl(shift)?;
+        let factor = 1i128.checked_shl(shift).filter(|f| *f <= COEFF_BOUND)?;
         self.scale(factor)
     }
 

@@ -11,6 +11,8 @@
 //! Language-agnostic (L0, R-09): the CFG is predecessor lists of bare `usize`,
 //! the state is a caller generic, and the meet / widen / transfer are closures.
 
+use std::borrow::Borrow;
+
 use crate::dataflow::lattice::Lattice;
 use crate::dataflow::{iterate_to_fixpoint, Fixpoint};
 
@@ -47,9 +49,12 @@ impl EdgeKind {
 
 /// The lattice meet of a set of states — [`Lattice::join`] folded from
 /// [`Lattice::bottom`], which is its identity. An empty slice is therefore ⊥,
-/// the correct reading of "no path contributes here".
-pub fn meet_all<S: Lattice>(states: &[S]) -> S {
-    states.iter().fold(S::bottom(), |acc, s| acc.join(s))
+/// the correct reading of "no path contributes here". Owned states or
+/// references into a solver's state vector alike.
+pub fn meet_all<S: Lattice, B: Borrow<S>>(states: &[B]) -> S {
+    states
+        .iter()
+        .fold(S::bottom(), |acc, s| acc.join(s.borrow()))
 }
 
 /// The state arriving at `node`: the meet of every predecessor's out-state, or
@@ -260,6 +265,17 @@ pub fn back_edge_targets(preds: &[Vec<usize>]) -> Vec<bool> {
 /// two apart only if it knows the provenance, and `pred >= node` is exactly the
 /// back-edge test [`back_edge_targets`] already uses. Keeping the pairing in the
 /// kernel means no caller has to reconstruct the adjacency it was built from.
+/// The states are lent, not copied: a merge that needs a state of its own clones
+/// the one it keeps, and the transfer takes its in-state by value.
+///
+/// # A node whose inputs did not move is not recomputed
+///
+/// `meet`, `transfer` and `widen` MUST be pure functions of their arguments.
+/// Given that, a node none of whose predecessors changed since its last
+/// evaluation would recompute exactly the out-state it already holds, so it is
+/// skipped — the rounds, the `stable` verdict and every state are those of the
+/// full sweep. A widening point is always recomputed once widening is on,
+/// because its result also reads its own previous value.
 #[allow(clippy::too_many_arguments)]
 pub fn forward_dataflow_widened<S, M, W, T>(
     preds: &[Vec<usize>],
@@ -274,15 +290,20 @@ pub fn forward_dataflow_widened<S, M, W, T>(
 ) -> Fixpoint<Vec<S>>
 where
     S: Clone + PartialEq,
-    M: Fn(usize, &[(usize, S)]) -> S,
+    M: Fn(usize, &[(usize, &S)]) -> S,
     W: Fn(usize, &S, &S) -> S,
-    T: Fn(usize, &S) -> S,
+    T: Fn(usize, S) -> S,
 {
     let n = preds.len();
     let seed_state = init.clone();
     let mut state = vec![init; n];
     let mut iterations = 0;
     let mut converged = false;
+    // A logical clock: `changed_at[p]` is when `p`'s out-state last moved,
+    // `evaluated_at[node]` when `node` last read its inputs.
+    let mut clock: u64 = 0;
+    let mut changed_at = vec![0u64; n];
+    let mut evaluated_at: Vec<Option<u64>> = vec![None; n];
     for r in 0..max_iters {
         iterations += 1;
         let widening = r >= widen_delay;
@@ -302,12 +323,24 @@ where
         // order, and the order here is fixed (`0..n`), so the result stays
         // deterministic.
         for node in 0..n {
+            let widens_here = widening && widen_at.get(node).copied().unwrap_or(false);
+            let inputs_moved = match evaluated_at[node] {
+                None => true,
+                Some(seen) => preds[node]
+                    .iter()
+                    .any(|&p| changed_at.get(p).is_some_and(|&at| at > seen)),
+            };
+            if !inputs_moved && !widens_here {
+                continue;
+            }
+            clock += 1;
+            evaluated_at[node] = Some(clock);
             let in_state = if preds[node].is_empty() {
                 entry.clone()
             } else {
-                let pred_outs: Vec<(usize, S)> = preds[node]
+                let pred_outs: Vec<(usize, &S)> = preds[node]
                     .iter()
-                    .filter_map(|&p| state.get(p).map(|s| (p, s.clone())))
+                    .filter_map(|&p| state.get(p).map(|s| (p, s)))
                     .collect();
                 if pred_outs.is_empty() {
                     seed_state.clone()
@@ -315,16 +348,18 @@ where
                     meet(node, &pred_outs)
                 }
             };
-            let cand = transfer(node, &in_state);
+            let cand = transfer(node, in_state);
             // Widen against this node's value from the previous round — the
             // in-place write below is what makes `state[node]` still hold it.
-            let next = if widening && widen_at.get(node).copied().unwrap_or(false) {
+            let next = if widens_here {
                 widen(node, &state[node], &cand)
             } else {
                 cand
             };
             if next != state[node] {
                 stable = false;
+                clock += 1;
+                changed_at[node] = clock;
                 state[node] = next;
             }
         }
@@ -362,7 +397,7 @@ mod in_state_tests {
 
     #[test]
     fn test_meet_all_of_an_empty_slice_is_bottom() {
-        assert_eq!(meet_all::<S>(&[]), Lifted::Unreached);
+        assert_eq!(meet_all::<S, S>(&[]), Lifted::Unreached);
     }
 
     #[test]
@@ -545,17 +580,123 @@ mod solver_tests {
             Lifted::Unreached,
             &widen_at,
             1,
-            |_, ins: &[(usize, S)]| {
-                let states: Vec<S> = ins.iter().map(|(_, s)| s.clone()).collect();
+            |_, ins: &[(usize, &S)]| {
+                let states: Vec<&S> = ins.iter().map(|&(_, s)| s).collect();
                 meet_all(&states)
             },
             |_, prev: &S, cand: &S| prev.widen(cand),
-            |_, s: &S| s.clone(),
+            |_, s: S| s,
             8,
         );
         assert_eq!(fx.state[1], facts(7));
         assert_eq!(fx.state[2], Lifted::Unreached);
         assert!(fx.converged);
+    }
+
+    /// The widened solve as a full Gauss–Seidel sweep that recomputes every node
+    /// every round — the oracle the input-tracking skip must reproduce.
+    fn full_sweep(
+        preds: &[Vec<usize>],
+        widen_at: &[bool],
+        widen_delay: u32,
+        transfer: impl Fn(usize, u32) -> u32,
+        max_iters: u32,
+    ) -> Fixpoint<Vec<u32>> {
+        let mut state = vec![0u32; preds.len()];
+        let mut iterations = 0;
+        let mut converged = false;
+        for r in 0..max_iters {
+            iterations += 1;
+            let mut stable = true;
+            for node in 0..preds.len() {
+                let ins: Vec<u32> = preds[node]
+                    .iter()
+                    .filter_map(|&p| state.get(p).copied())
+                    .collect();
+                let in_state = if preds[node].is_empty() {
+                    1
+                } else {
+                    ins.iter().copied().max().unwrap_or(0)
+                };
+                let cand = transfer(node, in_state);
+                let next = if r >= widen_delay && widen_at[node] && cand > state[node] {
+                    u32::MAX
+                } else {
+                    cand
+                };
+                if next != state[node] {
+                    stable = false;
+                    state[node] = next;
+                }
+            }
+            if stable {
+                converged = true;
+                break;
+            }
+        }
+        Fixpoint {
+            state,
+            iterations,
+            converged,
+        }
+    }
+
+    #[test]
+    fn test_forward_dataflow_widened_skipping_unmoved_nodes_equals_the_full_sweep() {
+        // Random graphs with back edges and self-loops, a transfer that is not
+        // monotone, and every widening delay: the states, the round count and the
+        // convergence verdict must all be the full sweep's. Purity is the only
+        // property the skip rests on, so a non-monotone transfer is the harder test.
+        let mut seed: u64 = 0x9E3779B97F4A7C15;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..300 {
+            let n = (next() % 9) as usize + 1;
+            let preds: Vec<Vec<usize>> = (0..n)
+                .map(|node| {
+                    if node == 0 {
+                        return Vec::new();
+                    }
+                    let mut ps = vec![(next() as usize) % node];
+                    if next().is_multiple_of(3) {
+                        ps.push((next() as usize) % n);
+                    }
+                    ps
+                })
+                .collect();
+            let widen_at = back_edge_targets(&preds);
+            let salt: Vec<u32> = (0..n).map(|_| (next() % 7) as u32).collect();
+            let transfer = |node: usize, i: u32| match salt[node] {
+                0 => i.saturating_add(1),
+                1 => i.saturating_add(2).min(9),
+                2 => (i / 2).saturating_add(3),
+                3 => 9u32.saturating_sub(i.min(9)),
+                _ => i,
+            };
+            for delay in [0, 1, 3, 40] {
+                let want = full_sweep(&preds, &widen_at, delay, transfer, 24);
+                let got = forward_dataflow_widened(
+                    &preds,
+                    1u32,
+                    0u32,
+                    &widen_at,
+                    delay,
+                    |_, ins: &[(usize, &u32)]| ins.iter().map(|&(_, &s)| s).max().unwrap_or(0),
+                    |_, prev: &u32, cand: &u32| if cand > prev { u32::MAX } else { *cand },
+                    transfer,
+                    24,
+                );
+                assert_eq!(
+                    (got.state, got.iterations, got.converged),
+                    (want.state, want.iterations, want.converged),
+                    "preds={preds:?} salt={salt:?} delay={delay}"
+                );
+            }
+        }
     }
 
     #[test]

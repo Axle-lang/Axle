@@ -170,7 +170,10 @@ pub fn span_width(
         .try_fold(operand, |acc, s| {
             acc.checked_add(reach_per_stride.checked_mul(i128::try_from(s.unsigned_abs()).ok()?)?)
         })
-        .and_then(|acc| acc.checked_add(window.0.abs().max(window.1.abs())))
+        .and_then(|acc| {
+            let reach = window.0.unsigned_abs().max(window.1.unsigned_abs());
+            acc.checked_add(i128::try_from(reach).ok()?)
+        })
         .and_then(|acc| acc.checked_add(i128::from(extent) + 1));
     match bound {
         Some(b) if b < (1i128 << 63) => SpanWidth::Bits64,

@@ -336,9 +336,13 @@ fn prop_worklist_and_round_based_solvers_agree_on_the_same_graph() {
                 Count::bottom(),
                 &g.widen_at(),
                 1000,
-                join_all,
+                |_, pairs: &[(usize, &Count)]| {
+                    pairs
+                        .iter()
+                        .fold(Count::bottom(), |acc, &(_, s)| acc.join(s))
+                },
                 widen_to_top,
-                step,
+                |node, s: Count| step(node, &s),
                 1000,
             );
             assert!(rounds.converged, "the reference solve must converge too");

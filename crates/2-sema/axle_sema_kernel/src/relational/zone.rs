@@ -32,19 +32,25 @@
 //! proved. `eliminate_key` / `pin_pairs` add only bounds the graph already
 //! entails. None of them can invent a bound the seeds do not support.
 
+use std::borrow::Borrow;
+
 use crate::dataflow::lattice::{Lattice, Lifted};
 use crate::dataflow::meet_all;
 use crate::interval::POS_INF;
-use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
+use crate::relational::{relax_from, row_bound, Dbc, DiffKey, Graph, MaxBound, SENTINEL_KEY};
 
 /// Narrow the bound on `dk` toward `c`, keeping the **tighter** (smaller) of the
 /// current and new bound — the domain's single-edge meet. Every seed / assumed
 /// guard / re-injected summary adds a proven difference through this, so a looser
 /// bound can never clobber a tighter one already established.
-pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) {
-    if c < dbc.get(&dk).0 {
+///
+/// Answers whether the bound narrowed.
+pub fn tighten(dbc: &mut Dbc, dk: DiffKey, c: i128) -> bool {
+    let narrows = c < dbc.get(&dk).0;
+    if narrows {
         dbc.set(dk, MaxBound(c));
     }
+    narrows
 }
 
 /// [`tighten`] over a batch of edges — absorb a whole seed / invariant /
@@ -279,17 +285,32 @@ pub fn pin_pairs(dbc: &mut Dbc, his: &[u32], los: &[u32], max_hops: u32) {
     if his.is_empty() || los.is_empty() {
         return;
     }
+    let mut graph = Graph::of(dbc);
+    pin_pairs_on(dbc, &mut graph, his, los, max_hops);
+}
+
+/// [`pin_pairs`] over a graph already laid out for `dbc`, which it keeps in
+/// step with every edge it pins — so a caller pinning several rectangles in a
+/// row lays the graph out once.
+fn pin_pairs_on(dbc: &mut Dbc, graph: &mut Graph, his: &[u32], los: &[u32], max_hops: u32) {
+    // Each row reads the store as the rows before it left it, so every
+    // tightening is mirrored into the graph the next row walks.
     for &lo in los {
         // One relaxation yields `hi − lo` for every `hi` at once.
-        let row = relax_from(dbc, lo, max_hops);
+        let (row, _) = graph.relax(lo, max_hops);
+        let mut stale = false;
         for &hi in his {
             if hi == lo {
                 continue;
             }
             let q = row_bound(&row, hi);
-            if q <= 0 {
-                tighten(dbc, DiffKey::new(hi, lo), q);
+            let dk = DiffKey::new(hi, lo);
+            if q <= 0 && tighten(dbc, dk, q) {
+                stale |= !graph.tighten(dk, q);
             }
+        }
+        if stale {
+            *graph = Graph::of(dbc);
         }
     }
 }
@@ -310,25 +331,31 @@ pub fn pin_pairs(dbc: &mut Dbc, his: &[u32], los: &[u32], max_hops: u32) {
 ///
 /// Sound: [`pin_pairs`] only materialises bounds the state already entails, so
 /// this cannot make a merge keep a relation neither path proved.
-pub fn meet_pinned(states: &[Lifted<Dbc>], his: &[u32], los: &[u32], max_hops: u32) -> Lifted<Dbc> {
+pub fn meet_pinned<B: Borrow<Lifted<Dbc>>>(
+    states: &[B],
+    his: &[u32],
+    los: &[u32],
+    max_hops: u32,
+) -> Lifted<Dbc> {
     let reached = states
         .iter()
-        .filter(|s| matches!(s, Lifted::Facts(_)))
+        .filter(|&s| matches!(s.borrow(), Lifted::Facts(_)))
         .count();
     if reached <= 1 || his.is_empty() || los.is_empty() {
         return meet_all(states);
     }
     let pinned: Vec<Lifted<Dbc>> = states
         .iter()
-        .map(|s| match s {
+        .map(|s: &B| match s.borrow() {
             Lifted::Facts(d) => {
                 let mut d = d.clone();
-                pin_pairs(&mut d, his, los, max_hops);
+                let mut graph = Graph::of(&d);
+                pin_pairs_on(&mut d, &mut graph, his, los, max_hops);
                 // The matching **lower** half, `κ0 − hi`. An access needs both
                 // bounds and the join loses this one for the same reason: on one
                 // path the fact is stored against a rebound name and reachable
                 // only through the equality, on the other it is stored directly.
-                pin_pairs(&mut d, &[SENTINEL_KEY], his, max_hops);
+                pin_pairs_on(&mut d, &mut graph, &[SENTINEL_KEY], his, max_hops);
                 Lifted::Facts(d)
             }
             Lifted::Unreached => Lifted::Unreached,
@@ -705,7 +732,10 @@ mod tests {
         let two = [Lifted::Facts(d.clone()), Lifted::Facts(d)];
         assert_eq!(meet_pinned(&two, &[], &[3], 4), meet_all(&two));
         assert_eq!(meet_pinned(&two, &[1], &[], 4), meet_all(&two));
-        assert_eq!(meet_pinned(&[], &[1], &[3], 4), Lifted::Unreached);
+        assert_eq!(
+            meet_pinned::<Lifted<Dbc>>(&[], &[1], &[3], 4),
+            Lifted::Unreached
+        );
     }
 
     #[test]

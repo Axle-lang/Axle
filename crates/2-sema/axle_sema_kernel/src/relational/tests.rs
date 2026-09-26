@@ -666,8 +666,129 @@ fn test_relax_from_an_isolated_key_reaches_only_itself() {
     let mut d = Dbc::new();
     edge(&mut d, 1, 2, -1);
     let row = relax_from(&d, 9, 4);
-    assert_eq!(row.get(&9), Some(&0), "the source is always at distance 0");
+    assert_eq!(row.get(9), Some(0), "the source is always at distance 0");
     assert_eq!(row_bound(&row, 1), POS_INF, "nothing else is reachable");
+}
+
+/// The relaxation as a scan of every edge each round, against a map of the
+/// previous round's distances — the literal statement of the ≤ k-edge
+/// contract, kept as the oracle the frontier walk is checked against.
+fn reference_relax(dbc: &Dbc, lo: u32, max_hops: u32) -> (Vec<(u32, i128)>, BudgetUse) {
+    let mut dist: std::collections::BTreeMap<u32, i128> = std::collections::BTreeMap::new();
+    dist.insert(lo, 0);
+    let mut budget = BudgetUse::Exhausted;
+    for _ in 0..max_hops {
+        let mut pending = Vec::new();
+        for (edge, bound) in dbc.iter() {
+            if let Some(&d_src) = dist.get(&edge.lo) {
+                let cand = d_src.saturating_add(bound.0);
+                if cand < dist.get(&edge.hi).copied().unwrap_or(POS_INF) {
+                    pending.push((edge.hi, cand));
+                }
+            }
+        }
+        if pending.is_empty() {
+            budget = BudgetUse::Converged;
+            break;
+        }
+        for (v, d) in pending {
+            if d < dist.get(&v).copied().unwrap_or(POS_INF) {
+                dist.insert(v, d);
+            }
+        }
+    }
+    (dist.into_iter().collect(), budget)
+}
+
+#[test]
+fn test_relax_from_over_a_sparse_key_space_equals_the_full_edge_scan() {
+    // Keys far apart take the sorted-search layout instead of the key-indexed
+    // table; the rows must not notice which one was used.
+    const KEYS: u32 = 5;
+    const SPREAD: u32 = 5000;
+    for d in random_graphs(80, KEYS) {
+        let mut sparse = Dbc::new();
+        for (k, v) in d.iter() {
+            sparse.set(DiffKey::new(k.hi * SPREAD, k.lo * SPREAD), *v);
+        }
+        for lo in 0..KEYS {
+            let (row, budget) = relax_from_traced(&sparse, lo * SPREAD, 4);
+            assert_eq!(
+                (row.iter().collect::<Vec<_>>(), budget),
+                reference_relax(&sparse, lo * SPREAD, 4)
+            );
+        }
+    }
+}
+
+#[test]
+fn test_pin_pairs_mirroring_its_tightenings_equals_relaxing_the_store_afresh() {
+    // `pin_pairs` keeps one graph in step with the edges it pins instead of
+    // re-reading the store per row. Each row must still see every earlier row's
+    // pins, so the result must be the literal loop over a freshly read store. A
+    // pin is a shortcut, so it only changes a later row whose walk it brings
+    // under the hop budget — hence the small budgets.
+    const KEYS: u32 = 6;
+    let all: Vec<u32> = (0..KEYS).collect();
+    for d in random_graphs(200, KEYS) {
+        for hops in 1..=4 {
+            for (his, los) in [
+                (&all[..3], &all[3..]),
+                (&all[..], &all[..]),
+                (&all[1..2], &all[..]),
+            ] {
+                let mut want = d.clone();
+                for &lo in los {
+                    let row = relax_from(&want, lo, hops);
+                    for &hi in his {
+                        let q = row_bound(&row, hi);
+                        if hi != lo && q <= 0 {
+                            tighten(&mut want, DiffKey::new(hi, lo), q);
+                        }
+                    }
+                }
+                let mut got = d.clone();
+                pin_pairs(&mut got, his, los, hops);
+                assert_eq!(
+                    got,
+                    want,
+                    "hops={hops} his={his:?} los={los:?} over {:?}",
+                    d.iter().collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_relax_from_frontier_walk_equals_the_full_edge_scan_row_and_budget() {
+    // Skipping a node whose distance did not move is exact only if the whole row
+    // AND the stopping reason match the full scan, at every budget — including a
+    // zero budget, an absent source, ⊥ edges and negative cycles.
+    const KEYS: u32 = 7;
+    let mut graphs = random_graphs(150, KEYS);
+    let mut with_bottom = Dbc::new();
+    edge(&mut with_bottom, 1, 0, NEG_INF);
+    edge(&mut with_bottom, 2, 1, -1);
+    edge(&mut with_bottom, 0, 2, 3);
+    graphs.push(with_bottom);
+    for d in &graphs {
+        let graph = Graph::of(d);
+        for lo in 0..=KEYS + 1 {
+            for hops in 0..6 {
+                let (row, budget) = relax_from_traced(d, lo, hops);
+                let (want, want_budget) = reference_relax(d, lo, hops);
+                assert_eq!(
+                    row.iter().collect::<Vec<_>>(),
+                    want,
+                    "row({lo}, {hops}) over {:?}",
+                    d.iter().collect::<Vec<_>>()
+                );
+                assert_eq!(budget, want_budget, "budget({lo}, {hops})");
+                assert_eq!(graph.relax(lo, hops), (row, budget), "shared graph");
+            }
+        }
+    }
 }
 
 #[test]

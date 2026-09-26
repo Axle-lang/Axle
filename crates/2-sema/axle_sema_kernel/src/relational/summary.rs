@@ -9,42 +9,51 @@
 //! the caller state — none of which requires the kernel to know a key is an
 //! Axle `ContainerSize` or a loop index. The whole interprocedural mechanism is
 //! three sound, deterministic operations on [`Dbc`], property-tested here against
-//! the same brute-force oracle [`query_diff`] is.
+//! the same brute-force oracle `query_diff` is.
 
 use std::collections::BTreeMap;
 
 use crate::interval::POS_INF;
-use crate::relational::{relax_from, row_bound, Dbc, DiffKey, MaxBound};
+use crate::relational::zone::tighten;
+use crate::relational::{row_bound, Dbc, DiffKey, Graph, MaxBound};
 
 /// Project `dbc` onto its `interface` keys: a fresh [`Dbc`] over **only** those
 /// keys, carrying — for each ordered pair — the tightest bound transitively
 /// provable in `dbc` within `max_hops`. Every internal key is eliminated, so the
 /// result is a self-contained **procedure summary** over its interface.
 ///
-/// Sound by construction: each emitted edge is a [`query_diff`] answer, itself a
-/// sound upper bound, so a query on the summary can only ever *raise* (weaken)
-/// the answer versus the original — never invent a tighter one.
+/// Sound by construction: each emitted edge is a path the bounded relaxation
+/// walked, so a query on the summary can only ever *raise* (weaken) the answer
+/// versus the original — never invent a tighter one.
 ///
-/// One [`relax_from`] per interface key, not one per *pair*: the row from `lo`
-/// carries every `hi − lo` at once, so the projection costs
-/// `O(|interface| · max_hops · E)` instead of `O(|interface|² · max_hops · E)`.
-/// That factor is what makes [`close_over`] affordable inside a per-node
-/// transfer.
+/// One relaxation per interface key over one shared [`Graph`], not one per
+/// *pair*: the row from `lo` carries every `hi − lo` at once, so the projection
+/// costs `O(|interface| · max_hops · E)` instead of
+/// `O(|interface|² · max_hops · E)`. That factor is what makes [`close_over`]
+/// affordable inside a per-node transfer.
 pub fn summarize(dbc: &Dbc, interface: &[u32], max_hops: u32) -> Dbc {
     let mut out = Dbc::new();
-    for &lo in interface {
-        let row = relax_from(dbc, lo, max_hops);
-        for &hi in interface {
-            if hi == lo {
-                continue;
-            }
-            let c = row_bound(&row, hi);
-            if c < POS_INF {
-                out.set(DiffKey::new(hi, lo), MaxBound(c));
-            }
-        }
+    for (dk, c) in closure_edges(&Graph::of(dbc), interface, max_hops) {
+        out.set(dk, MaxBound(c));
     }
     out
+}
+
+/// Every finite `hi − lo` bound among `keys` the relaxation proves within
+/// `max_hops`, one relaxation per `lo`.
+fn closure_edges<'a>(
+    graph: &'a Graph,
+    keys: &'a [u32],
+    max_hops: u32,
+) -> impl Iterator<Item = (DiffKey, i128)> + 'a {
+    keys.iter().flat_map(move |&lo| {
+        let (row, _) = graph.relax(lo, max_hops);
+        keys.iter()
+            .filter(move |&&hi| hi != lo)
+            .map(move |&hi| (DiffKey::new(hi, lo), row_bound(&row, hi)))
+            .filter(|&(_, c)| c < POS_INF)
+            .collect::<Vec<_>>()
+    })
 }
 
 /// Rename every key of `dbc` through `map` (a formal → actual substitution),
@@ -75,10 +84,7 @@ pub fn rename(dbc: &Dbc, map: &BTreeMap<u32, u32>) -> Dbc {
 /// narrowing it. The generic "apply a summary / assumption to the caller state".
 pub fn tighten_into(into: &mut Dbc, from: &Dbc) {
     for (edge, bound) in from.iter() {
-        let cur = into.get(edge).0;
-        if bound.0 < cur {
-            into.set(*edge, MaxBound(bound.0));
-        }
+        tighten(into, *edge, bound.0);
     }
 }
 
@@ -88,9 +94,18 @@ pub fn tighten_into(into: &mut Dbc, from: &Dbc) {
 /// transitive forms would not survive their syntactic merge; closing the key
 /// subgraph first pins each such relation as a one-hop edge. Only ever tightens,
 /// so it changes what a *capped* query can reach, never soundness.
+///
+/// Every row is read off the store as it stood on entry, and only then applied,
+/// so the result is exactly that summary absorbed — without materialising it.
 pub fn close_over(dbc: &mut Dbc, keys: &[u32], max_hops: u32) {
-    let summary = summarize(dbc, keys, max_hops);
-    tighten_into(dbc, &summary);
+    if keys.is_empty() {
+        return;
+    }
+    let graph = Graph::of(dbc);
+    let found: Vec<_> = closure_edges(&graph, keys, max_hops).collect();
+    for (dk, c) in found {
+        tighten(dbc, dk, c);
+    }
 }
 
 /// Instantiate `summary` (a callee's postcondition over its formal interface)
