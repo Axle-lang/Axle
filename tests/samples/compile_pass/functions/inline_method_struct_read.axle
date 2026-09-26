@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// An accessor that reads two fields' elements into a plain struct is opened at
+// its call site, so the loop sees the reads as its own; one that returns a
+// string keeps its call. Both must answer what the calls answered.
+struct Pair {
+    pub a : i32;
+    pub b : i32;
+}
+
+class Table {
+    pub(file) xs : i32[];
+    pub(file) ys : i32[];
+    pub(file) label : string;
+
+    constructor() {
+        self.xs = malloc<i32>(64);
+        self.ys = malloc<i32>(64);
+        for (k of 0..64) {
+            self.xs[k] = k;
+            self.ys[k] = 2 * k;
+        }
+        self.label = "table";
+    }
+
+    pub(file) fn at(self, p : i32) : Pair {
+        return Pair { a: self.xs[p], b: self.ys[p] };
+    }
+
+    pub(file) fn name(self) : string {
+        return self.label;
+    }
+}
+
+fn main() : i32 {
+    let t : Table = new Table();
+    let s : i32 = 0;
+    for (p of 0..64) {
+        let q : Pair = t.at(p);
+        s = s + q.a + q.b;
+    }
+    if (t.name().length != 5) {
+        return 1;
+    }
+    return s - 6048;
+}
