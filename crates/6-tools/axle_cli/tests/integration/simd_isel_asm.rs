@@ -9,6 +9,10 @@
 //! instruction selection, which a change to the pattern (or to what the
 //! optimiser does to it first) can quietly lose, so it is read here in the
 //! assembly, per CPU level.
+//!
+//! The same file doubles as the guard that `--emit=asm` honours
+//! `--target-cpu`: an AVX2 build on an AVX-512 host must hold no `zmm`
+//! register and none of the AVX-512-only instructions.
 
 use axle_codegen::OptLevel;
 
@@ -58,5 +62,38 @@ fn test_simd_isel_avx512_selects_the_integer_kernel_instructions() {
     assert!(
         selects(&asm, "vpermt2w") || selects(&asm, "vpermi2w"),
         "znver5: the two-source `i16x32` shuffle no longer selects a two-table permute"
+    );
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn test_simd_isel_avx2_selects_the_integer_kernel_instructions_and_no_avx512() {
+    let asm = asm_for("x86-64-v3");
+    assert_selects(
+        &asm,
+        "x86-64-v3",
+        &[
+            ("vpmaddwd", "`dotPairs`"),
+            ("vpmulhw", "signed `mulHigh`"),
+            ("vpmulhuw", "unsigned `mulHigh`"),
+            ("vpackssdw", "`i16x8.saturate` of `i32x8`"),
+            ("vpmovzxbw", "`i16x32.convert` of `u8x32`"),
+        ],
+    );
+    for avx512 in [
+        "vpcompressw",
+        "vplzcntd",
+        "vpmovsdw",
+        "vpermt2w",
+        "vpermi2w",
+    ] {
+        assert!(
+            !selects(&asm, avx512),
+            "x86-64-v3: `{avx512}` is AVX-512 — the build did not honour `--target-cpu`"
+        );
+    }
+    assert!(
+        !asm.contains("%zmm"),
+        "x86-64-v3: a `zmm` register — the build did not honour `--target-cpu`"
     );
 }
