@@ -31,8 +31,7 @@ impl HirVisitMut for IndexStamper<'_> {
                 i.idx_signedness = classify_idx(&i.idx, self.nonneg);
             }
             HirExprKind::RangeBinary(r) => {
-                let both_nonneg =
-                    idx_is_nonneg(&r.lo, self.nonneg) && idx_is_nonneg(&r.hi, self.nonneg);
+                let both_nonneg = is_nonneg(&r.lo, self.nonneg) && is_nonneg(&r.hi, self.nonneg);
                 r.signedness = if both_nonneg {
                     RangeSignedness::BothNonNeg
                 } else {
@@ -58,11 +57,21 @@ impl HirVisitMut for IndexStamper<'_> {
 }
 
 fn classify_idx(idx: &HirExpr, nonneg: &HashSet<LocalId>) -> IndexSignedness {
-    if idx_is_nonneg(idx, nonneg) {
+    if is_nonneg(idx, nonneg) {
         IndexSignedness::KnownNonNeg
     } else {
         IndexSignedness::Signed
     }
+}
+
+/// `true` when `expr` is ≥ 0 by its type or by proof.
+///
+/// A value of an unsigned type is non-negative by its type, and reading it
+/// signed is wrong rather than merely slower: `250u8` sign-extended is `-6`,
+/// which traps an index that is in bounds, and a `u32` range bound past
+/// `i32::MAX` compared signed reads negative, so the loop runs no iteration.
+fn is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
+    expr.ty.int_kind().is_some_and(|k| !k.is_signed()) || proven_nonneg(expr, nonneg)
 }
 
 /// `true` when `expr` is provably ≥ 0 — a non-negative literal or a
@@ -71,7 +80,7 @@ fn classify_idx(idx: &HirExpr, nonneg: &HashSet<LocalId>) -> IndexSignedness {
 /// The literal half asks the one reader ([`literal_proves_nonneg`]) rather
 /// than comparing here; the local half is a membership test in the set the
 /// collector already deposited and read back.
-fn idx_is_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
+fn proven_nonneg(expr: &HirExpr, nonneg: &HashSet<LocalId>) -> bool {
     if literal_proves_nonneg(expr).is_some() {
         return true;
     }
@@ -155,6 +164,28 @@ mod tests {
         }
     }
 
+    /// A `u32` bound past `i32::MAX` is still a count: compared signed it reads
+    /// negative and the loop runs no iteration.
+    #[test]
+    fn test_stamp_range_unsigned_bounds_are_both_nonneg() {
+        let unsigned = |kind| HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::U32, kind);
+        let mut e = expr(HirExprKind::RangeBinary(HirRangeBinary {
+            inclusive: false,
+            lo: Box::new(unsigned(HirExprKind::Local(LocalId::new(1)))),
+            hi: Box::new(unsigned(HirExprKind::Local(LocalId::new(2)))),
+            signedness: RangeSignedness::MixedSigned,
+        }));
+        let nonneg = HashSet::new();
+        let mut stamper = IndexStamper { nonneg: &nonneg };
+        stamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::RangeBinary(r) => {
+                assert_eq!(r.signedness, RangeSignedness::BothNonNeg)
+            }
+            _ => panic!("expected RangeBinary"),
+        }
+    }
+
     #[test]
     fn test_stamp_range_negative_lo_is_mixed_signed() {
         let mut e = expr(HirExprKind::RangeBinary(HirRangeBinary {
@@ -172,5 +203,28 @@ mod tests {
             }
             _ => panic!("expected RangeBinary"),
         }
+    }
+
+    /// A `u8` index widens by zero-extension whatever its value, where an
+    /// `i8` one of unknown sign keeps the sign-extension.
+    #[test]
+    fn test_classify_idx_unsigned_type_is_known_nonneg() {
+        let param = |ty| {
+            HirExpr::new(
+                HirNodeId::new(0),
+                Span::dummy(),
+                ty,
+                HirExprKind::Param(ParamId::new(0)),
+            )
+        };
+        let nothing = HashSet::new();
+        assert_eq!(
+            classify_idx(&param(HirType::U8), &nothing),
+            IndexSignedness::KnownNonNeg
+        );
+        assert_eq!(
+            classify_idx(&param(HirType::I8), &nothing),
+            IndexSignedness::Signed
+        );
     }
 }

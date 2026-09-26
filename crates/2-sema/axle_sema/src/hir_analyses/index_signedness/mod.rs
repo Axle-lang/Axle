@@ -56,9 +56,8 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 /// `true` when `expr` is a literal integer ≥ 0. The `nonneg`
 /// collector consults it to seed the non-negative-local set from init
-/// shapes; `stamp` proves a range bound non-negative through
-/// `idx_is_nonneg`, which subsumes this literal check with the proven
-/// `nonneg` set.
+/// shapes; `stamp` answers a range bound through `is_nonneg`, which subsumes
+/// this literal check with the unsigned type and the proven `nonneg` set.
 ///
 /// The verdict is the one reader's ([`literal_proves_nonneg`]), not a
 /// comparison written here: a literal is the narrowest deposit there is, and it
