@@ -365,7 +365,8 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
         .find(|t| t.name == CLOSEABLE_TRAIT_NAME)
         .unwrap_or_else(|| {
             panic!(
-                "the runtime must declare the reserved `{CLOSEABLE_TRAIT_NAME}` trait;                  it declares {:?}",
+                "the runtime must declare the reserved `{CLOSEABLE_TRAIT_NAME}` trait; \
+                 it declares {:?}",
                 meta.modules
                     .iter()
                     .flat_map(|m| m.hir.traits.iter())
@@ -376,7 +377,8 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
     let names: Vec<&str> = declared.methods.iter().map(|m| m.name.as_str()).collect();
     assert!(
         names.contains(&CLOSEABLE_RELEASE_METHOD),
-        "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`;          it declares {names:?}"
+        "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`; \
+         it declares {names:?}"
     );
 }
 
@@ -408,7 +410,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 51;
+    const PINNED_SCHEMA_VERSION: u32 = 52;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -476,6 +478,37 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         sizes, EXPECTED,
         "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \
          CURRENT_SCHEMA_VERSION too unless every moved field is `#[serde(skip)]`",
+    );
+
+    // The encoded length of a default value moves where `size_of` does not: a
+    // one-byte field absorbed by padding leaves the size alone and still adds a
+    // byte to every record the blob carries. Pinned for the two records a
+    // stdlib body repeats most — a function and a call's effect summary.
+    let config = bincode::config::standard();
+    let encoded_len = |bytes: Result<Vec<u8>, bincode::error::EncodeError>| {
+        bytes.expect("a default record encodes").len()
+    };
+    let encoded: &[(&str, usize)] = &[
+        (
+            "HirFunction",
+            encoded_len(bincode::serde::encode_to_vec(
+                axle_hir::HirFunction::default(),
+                config,
+            )),
+        ),
+        (
+            "CallEffect",
+            encoded_len(bincode::serde::encode_to_vec(
+                axle_hir::CallEffect::default(),
+                config,
+            )),
+        ),
+    ];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 71), ("CallEffect", 3)];
+    assert_eq!(
+        encoded, EXPECTED_ENCODED,
+        "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \
+         bump CURRENT_SCHEMA_VERSION",
     );
 }
 

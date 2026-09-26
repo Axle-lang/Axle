@@ -648,3 +648,24 @@ every `ArrayCopy` statement of the generic bodies the blob carries.
 **What the mis-decode would have cost:** a copy read as proven with a length
 source's bytes taken for the next statement — a `memcpy` past a buffer with the
 check that stood for its guards gone.
+
+## 52 — a lane access names its bytes, a function its heat, and two views and the integer lane ops join their enums
+
+**What changed:** `CallEffect` gained `buffer_bytes`, the `AccessBytes` verdict
+a vector `load` / `store` carries for its buffer; `HirFunction` gained `heat`,
+the `@heat(…)` a declaration states; `VectorOp` gained the integer lane
+operations (`Convert`, `Saturate`, `Reinterpret`, `Permute`, the lane-wise
+arithmetic, `StoreCompressed`), appended; `CastKind` gained
+`SharedArrayPayload` and `SharedPayload`, and `Reason` gained
+`SharedHandleHoldsTheArray`, both appended.
+
+**Why the bytes move:** `buffer_bytes` is inserted in the middle of every call's
+effect summary, and `heat` is appended to every carried function; the enum
+variants are appended, so no existing index moves, but a stale reader meeting a
+new index fails to decode rather than read it.
+
+**What the mis-decode would have cost:** every field of a call's effect after
+`preserves_caller_locals` read one position out — a fault disposition or an
+argument range taken from the verdict's byte, over a stdlib body's calls — and
+a carried function's trailing byte taken for the next record's first.
+

@@ -36,6 +36,7 @@
 //! text compiles in both contexts.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 /// Every input the stdlib build pipeline reads, relative to
@@ -57,6 +58,10 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 const SEP_PATH: u8 = 0xff;
 /// Framing byte between one hashed file and the next.
 const SEP_FILE: u8 = 0xfe;
+
+/// The most threads [`read_all`] spreads the source reads over. Past a handful
+/// the reads contend for the same disk queue and add only spawn cost.
+const READ_THREADS_MAX: usize = 8;
 
 /// How the artefacts embedded in this binary relate to the stdlib sources
 /// currently on disk.
@@ -103,17 +108,58 @@ pub fn fingerprint_tree(manifest_dir: &Path) -> Option<String> {
     // digest a function of the tree's contents alone.
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
+    let contents = read_all(&files)?;
     let mut hash = FNV_OFFSET_BASIS;
-    for (rel, path) in &files {
-        let bytes = fs::read(path).ok()?;
+    for ((rel, _), bytes) in files.iter().zip(&contents) {
         // Frame path and contents apart so renaming a file across a
         // boundary cannot produce the same byte stream as editing it.
         hash = fnv1a(hash, rel.as_bytes());
         hash = fnv1a(hash, &[SEP_PATH]);
-        hash = fnv1a(hash, &bytes);
+        hash = fnv1a(hash, bytes);
         hash = fnv1a(hash, &[SEP_FILE]);
     }
     Some(format!("{:016x}", hash))
+}
+
+/// Read every file of `files`, in order, spreading the reads over a few
+/// threads.
+///
+/// The compiler runs this guard before every build of a checkout, and the
+/// time goes to opening and reading a hundred-odd small files one after
+/// another; the reads are independent, so they overlap. The digest is folded
+/// afterwards, in the sorted order, so it does not depend on which thread read
+/// what. `None` as soon as any file is unreadable. A thread the platform
+/// refuses to start leaves its share to the calling thread: the guard degrades
+/// to a slower read, never to a panic.
+fn read_all(files: &[(String, PathBuf)]) -> Option<Vec<Vec<u8>>> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(READ_THREADS_MAX);
+    let chunk = files.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, move || read_part(part))
+                    .map_err(|_| part)
+            })
+            .collect();
+        let mut contents = Vec::with_capacity(files.len());
+        for reader in readers {
+            let part = match reader {
+                Ok(handle) => handle.join().ok()?,
+                Err(part) => read_part(part),
+            };
+            contents.extend(part?);
+        }
+        Some(contents)
+    })
+}
+
+/// Read `part`'s files in order; `None` when one is unreadable.
+fn read_part(part: &[(String, PathBuf)]) -> Option<Vec<Vec<u8>>> {
+    part.iter().map(|(_, path)| fs::read(path).ok()).collect()
 }
 
 /// Compare the tree at `manifest_dir` against a digest stamped in at build
@@ -160,9 +206,21 @@ fn collect_files(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) -> O
     Some(())
 }
 
-/// Fold `bytes` into an FNV-1a 64 accumulator.
+/// Fold `bytes` into an FNV-1a 64 accumulator, eight bytes (little-endian) per
+/// step and the tail a byte at a time.
+///
+/// A word per step keeps FNV's one multiply per step while taking an eighth of
+/// the steps; the digest only has to change when a byte does, which a step that
+/// xors the whole word in still guarantees for any single edit.
 fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
-    for b in bytes {
+    let mut words = bytes.chunks_exact(8);
+    for word in &mut words {
+        let mut le = [0u8; 8];
+        le.copy_from_slice(word);
+        hash ^= u64::from_le_bytes(le);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    for b in words.remainder() {
         hash ^= u64::from(*b);
         hash = hash.wrapping_mul(FNV_PRIME);
     }
