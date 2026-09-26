@@ -109,6 +109,14 @@ les valeurs prouvées non-négatives, et InstCombine choisit le magic non signé
 C'est l'entrée la plus tractable de la section : la preuve existe, il manque le
 canal.
 
+Le canal est plus étroit que « les valeurs » : sur un programme entier de compression d'image, le
+`!range` **est** stampé et il ne survit nulle part — zéro occurrence dans l'IR
+final. Quatre sites de lecture d'un `bool` / `char` le méritent et **un seul
+l'obtient** (`p36_bool_array`) ; l'unique producteur est `mem/index/read.rs`, donc
+tout autre chemin de lecture d'une valeur dont le domaine est `[0,1]` ou
+`[0,255]` ne l'atteint pas. La longueur d'en-tête porte son `!range [0, i64::MAX)`
+(`array_length_range_ir`) ; ce sont les valeurs, pas la longueur, qui restent.
+
 ### 1.4 — Guard-narrowing et inductions `while`
 
 Une garde de boucle `i < N` borne `i` par le haut ; une induction
@@ -256,17 +264,26 @@ Trois sites d'un programme md5 le paient, chacun contourné dans la source :
 | site | garde conservée | contournement |
 |---|---|---|
 | `tail[len - (len / 64) * 64]` sur un `i8[64]` | la borne : `len ≥ 0` inconnu, et l'identité `a - (a / b) * b ∈ [0, b)` n'est pas modélisée | `len & 63`, que la règle du masque borne |
-| un mot lu en quatre octets indexés `data[base + 64·blk + 4·k + j]` | quatre gardes contre la longueur d'en-tête par mot, qui empêchent LLVM de fusionner les quatre lectures en un `load i32` | une lecture typée par `ptr<u32>`, dans un `unsafe` : un accès par pointeur brut ne revendique ni le type des octets ni l'alignement, donc le mot est un `load` et rien ne le contredit |
+| un mot lu en quatre octets indexés `data[base + 64·blk + 4·k + j]` | quatre gardes contre la longueur d'en-tête par mot | une lecture typée par `ptr<u32>` dans un `unsafe` ; `getU32LE` en fait maintenant un accès vérifié, que le hissage des bornes couvre dans la boucle |
 | `self.block[self.blockLen] = 0x80` | `blockLen < block.length` : `update` écrit `blockLen = left` avec `left = len - (len / 64) * 64`, et l'invariant de classe ne se referme pas sans l'identité ci-dessus | aucun — une comparaison par `finish` |
 
 `toHex` ajoute une variante : `out[2 * i]` avec `out.length == 2 * bytes.length`,
 une relation à coefficient que le domaine des différences n'exprime pas.
 
+Le même fait manque sous une autre forme dans un tampon d'écriture qui grandit :
+`putWord` appelle `reserve(4)` puis écrit un mot à `length`, et la garde
+d'étendue de l'écriture survit à chaque site (`length + 4` en `i32` peut boucler,
+et rien ne sait que `reserve` a établi `length + count ≤ bytes.length`). C'est une
+postcondition de méthode sur un champ, pas une comparaison écrite dans le corps
+appelant. Contourné dans la source : `reserve` compare en `i64`, et les écritures
+qui la suivent sont non vérifiées sous `unsafe`, justifiées par sa postcondition.
+
 **Fait manquant** : projeter au site `if (!f(args)) { sortie }` la postcondition
 d'un prédicat pur dont le corps est une conjonction de comparaisons ; et, dans
 `range`, l'intervalle `[0, b)` de `a - (a / b) * b` quand `a ≥ 0` et `b > 0` est
-constant. **Bloqué sur** le premier point de §1.12 pour la projection ; la
-seconde règle ne dépend de rien.
+constant ; et, pour le cas `reserve`, la postcondition d'une méthode projetée
+sur les champs de son receveur au site d'appel. **Bloqué sur** le premier point
+de §1.12 pour les deux projections ; la règle de `range` ne dépend de rien.
 
 ---
 
@@ -309,6 +326,46 @@ comptage sont disjointes). Même forme, plus petite, sur `fill` puis `consume`
 du même tableau.
 **Fait manquant** : la preuve d'absence de dépendance entre les deux corps.
 
+### 2.5 — Le quantiseur n'a aucune forme vectorisable : c'est une transposition
+
+`quantizeBatchScalar` n'est pas bloqué par un pas d'induction mais par la forme
+des données. Vectorisé sur `lane`, le store `coefficients[… + 64·lane + …]` est un
+scatter à pas 64 (la pire instruction de §2.7) ; vectorisé sur `position`, c'est
+la lecture `samples[16·position + lane]` qui devient un gather à pas 16. Aucun
+ordre de boucle n'est contigu aux deux bouts : le passage SoA → bloc est une
+transposition, et le noyau vectoriel la ferait en registres.
+
+`auto_vectorize` refuse de plus, dans l'ordre où il les teste : l'index de
+destination non nu, la source déplacée (`16·position + lane`), le `Cast` et
+l'appel `quantizeWith` dans la valeur, les largeurs mixtes (i32 → i16), et un
+corps à ternaires, multiplications i64 et décalages variables une fois inliné.
+`pmullw` demanderait en outre une preuve d'intervalle 16 bits (§1) et l'idiome
+`(a*b)>>16`.
+
+**Fait manquant** : une transposition en registres reconnue ou écrite en
+surface (`shuffle` sur des `Vec`), plutôt qu'un vectoriseur de boucle.
+Admettre la source déplacée `s[offset + i]` seule ne vectorise qu'une boucle
+froide d'un lecteur d'image (le parseur d'en-tête) et casse l'argument « même index » d'absence de
+dépendance du module : il faudrait `offset ≥ 0` ou deux tampons prouvés
+distincts.
+
+### 2.7 — Le vectoriseur choisit la mauvaise boucle du nid
+
+`BlockBatch.fill` remplit un tableau par blocs (`samples[p · 16 + b]`). À l'IR
+brut, la fonction ne contient **aucun** `masked.scatter` ; l'IR final en porte
+**252** `vpscatterqd`. C'est LLVM qui les a créés : devant un nid de trois
+boucles, il a vectorisé la boucle intérieure `x` (pas 16 en mémoire) au lieu de
+la boucle `lane` (pas 1), et une vectorisation à pas 16 est un scatter.
+`vpscatterqd` est la pire instruction vectorielle de Zen — centré sur un
+`vpscatterqd` matériel, puis sur une boucle scalaire déroulée, pour un
+remplissage de huit octets.
+
+**Fait manquant** : un ordre d'échange (`llvm.loop.interleave` / l'échange du
+nid) — ou, côté Axle, la reconnaissance que la boucle contiguë du nid est
+l'extérieure et le stamp d'un hint en conséquence. `loop_unroll` stampe déjà un
+`LoopUnrollDirective` par boucle ; il n'a pas de verdict pour « cette boucle est
+la mauvaise ».
+
 ---
 
 ## 3. Les effets — ce qu'un appel ne fait pas
@@ -320,31 +377,19 @@ itération le plus élevé du bench**. Une fois les bornes prouvées, `set()` es
 prouvablement non-throwing — le poll et la chaîne d'unwind partent.
 **Où** : `may_throw` / inférence d'effets. Dépend de §1.1.
 
-### 3.2 — Hot/cold split pour ré-ouvrir l'inline
+### 3.4 — Le chemin froid d'un `catch` n'est pas marqué froid
 
-`hashset.add` n'est pas inliné (2,5 M appels) : la queue grow/rehash est dans le
-corps, donc l'inliner décline sur la taille. Sortir cette queue en
-`cold noinline` réduit `add` à la sonde, qui s'inline.
-**Où** : `inline_decision`.
+Toute fonction est `nounwind` et `axle_register_exception_class` porte sa ligne
+de catalogue ; restent deux points. Les points d'entrée du `try`/`catch` ne
+portent pas d'attributs, et le lowerer n'émet aucun `branch_weights` là où tout
+le reste du code en a — la branche d'un `catch` n'est pas marquée froide. Et la
+table des classes d'exception est enregistrée une fois par processus dans tout
+programme qui contient un `try` — une vingtaine d'appels dans `main` qui
+survivent à `-O3`.
 
-### 3.3 — Un `inline fn` écrit ne dépasse pas l'indice
-
-`inline_decision::verdict` rend `InlineHint::Always` au seul corps de
-`INLINE_ALWAYS_STMT_THRESHOLD` instructions au plus ; un `inline fn` source
-monte à `Hint` et s'arrête là (`.claude/docs/codegen/optimization/attrs-fn.md`,
-table des attributs). LLVM pèse alors l'indice contre la taille et peut refuser :
-la source n'a aucune orthographe pour « toujours ».
-
-Mesuré sur un programme md5 : les 64 pas d'un bloc dans un `inline fn`
-appelé depuis la boucle multi-blocs restent hors ligne à `-O3` (une fonction de
-571 instructions, un appel par bloc, l'état de quatre mots reconstruit à chaque
-tour) — débit de 1013 à 985 MiB/s. Le programme contourne en mettant la boucle
-et les pas dans une seule fonction, qui ne demande plus d'inline.
-
-**Fait manquant** : qu'un appelé a un site d'appel unique, dans le corps d'une
-boucle d'une seule fonction — ce qui justifie `Always` quelle que soit la taille,
-puisque la copie ne se multiplie pas. `call_graph` connaît les sites ; rien ne
-stampe qu'un site est dans une boucle.
+**Fait manquant** : pour l'enregistrement, la même question que §7 — *ce
+programme peut-il lever cette classe* — posée au moment de l'émission ; pour le
+`catch`, un `BranchProfile` sur le test du poll.
 
 ---
 
@@ -376,6 +421,28 @@ tableaux dont sema sait qu'ils sont disjoints.
 
 `huge_calloc` rend des pages ; les vecteurs sont stampés `align 8`, jamais 64.
 Le fait existe côté allocateur, il n'est pas stampé.
+
+Le défaut est plus large que les grandes allocations : **toute** allocation
+revendique l'alignement de l'**élément** et rien de plus — `align 1` sur un
+`u8[]`, `align 2` sur un `i16[]`, `align 4` sur un `i32[]` — alors que `malloc`
+garantit 16 et que la table de classes de l'allocateur en garantit davantage au
+palier suivant. Le module de `vector_builtins::memory` énonce la règle et la
+justifie (la borne basse est *sûre*, la borne haute serait fausse pour un `i`
+libre), donc le manque n'est pas dans la formule mais dans le **fait qui
+l'alimente** : `align(base)` vaut aujourd'hui « ce que l'allocation a revendiqué »
+et devrait valoir « ce que l'allocateur a promis à ce palier ». Un
+`load <16 x i32>` sur un `i32[]` sort à `align 4` ; le binaire en contient 1 584.
+
+Et la formule elle-même est conservatrice sur un point que le DCT paie : elle
+calcule `gcd(align(base), sizeof(elem))`, correct pour un `i` **libre**, mais
+l'index d'une boucle DCT est `i ≡ 0 (mod 16)`. La garantie réelle est alors
+`min(align(base), align(elem) << ctz(i))` — le `gcd` ignore les bits bas nuls de
+l'index, qui sont exactement l'information disponible.
+
+**Fait manquant** : un stamp `AllocGuarantee` (ce que l'allocateur promet pour ce
+palier), lu par `lane_align` à la place de l'alignement revendiqué ; et le
+`ctz` de l'index quand il en a un. Même sujet que §6.0 (l'`align(n)` en position
+retour, bloqué côté kernel).
 
 ### 5.3 — `noalias` au **site d'appel** d'une allocation qui ne s'échappe pas
 
@@ -438,8 +505,8 @@ const-fold de `cbrt`/`hypot`, FFI `readnone` / sans errno, `round` →
 fusion `sincos`) — environ un tiers du temps trigonométrique.
 
 Les réductions **flottantes** ne sont pas ici : la réassociation est illégale
-sous `FpMode::Contract`, et `@fast` n'est pas branché — aucune source ne peut
-opter-in.
+sous `FpMode::Contract`, et c'est `@float(fast)` qui l'ouvre, à la seule source
+qui l'écrit.
 
 ---
 
@@ -485,7 +552,7 @@ Gardé pour que la raison ne soit pas redécouverte à chaque audit.
 | `SharedAlloc` → `HeapOwned` | L'escape est function-local ; un alias hors-vue casserait le refcount (UAF / double-free). |
 | `MallocArray` → tier arène | Le codegen n'a **pas** de tier array-arène : `aggregates/array/repeat.rs` hard-error sur `HirAllocStrategy::ArenaBump` (verrouillé par test). Stamper `ArenaBump` serait un miscompile, et violerait CONV-001. |
 | `x * (2^k ± 1)` → shift+add | Exact sous wrap, mais le gain dépend de la cible : un `imul` pipeliné bat souvent shift+add sur un cœur OoO. À gater derrière un bench. |
-| Réductions flottantes | Réassociation illégale sous `FpMode::Contract`, et `@fast` n'est pas branché. |
+| Réductions flottantes | Réassociation illégale sous `FpMode::Contract` ; `@float(fast)` l'ouvre à la source qui l'écrit. |
 | `uninit_alloc` sur compte dynamique | **Finding fantôme.** Sema rejette `T[n]` à compte non littéral (E0001), donc un `ArrayRepeat` symbolique n'existe pas dans un programme valide. Le tableau dynamique est `malloc<T>(n)` → `MallocArray`, routé `LibcMalloc` / `HugeAlloc` — jamais `calloc`. Il n'y a aucun memset à supprimer. |
 | `uninit_alloc` : cover multi-store | La preuve de couverture d'index ne vaut pas son coût. |
 | `monotonic_break` : ne tuer que le flag libre dans un corps de lambda | Précision résiduelle ; faible fréquence. |
