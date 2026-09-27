@@ -28,7 +28,7 @@
 //! Each `trait_impl_closure[trait]` is sorted by `TypeId.0` so the
 //! emitted `(tag == c1) || …` chain is deterministic and the build is
 //! bit-reproducible — the boolean result is order-independent (`||` is
-//! commutative), matching `rtti::collect_descendants`.
+//! commutative), matching `subclass_closure::descendants_within`.
 
 use std::collections::HashMap;
 

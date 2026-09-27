@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// `a[n - 1 - i]` runs down the array; with `n` one past the length its first
+// read is out of bounds, and so is the precheck's maximum.
+fn reverse_sum(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[n - 1 - i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(4);
+    for (k of 0..4) {
+        a[k] = k;
+    }
+    return reverse_sum(a, 5);
+}

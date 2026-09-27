@@ -100,8 +100,10 @@ The same field rides `HirArrayLen` (`arr.length`) and `HirBoundsPrecheck` (the
 hoisted once-per-loop check), written through the one classifier
 `bounds::len_source_of`, so a program cannot guard an access against one length
 while reading another for the same buffer. On the precheck an unstamped source
-is a **typed internal error**, not a fallback: that pass hoists only accesses
-whose length it could read, and the tempting fallback — load the header anyway —
+is a **typed internal error**, not a fallback: `loop_bounds_hoist` and
+`auto_vectorize` are the two passes that build one, and each hoists only
+accesses whose length it could read, so a precheck an `Unknown` receiver reaches
+is one codegen refuses. The tempting fallback — load the header anyway —
 is exactly the crash a previous attempt produced (`index 13 out of bounds for
 length 0`, a header read off a buffer that carries none).
 

@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // Phase 1 : `fnv1aBytes` is now pure Axle. Validates byte-iteration
 // + cross-module FFI (`__stringLength` / `__stringByteAt` bound via
-// `@link_name`).
+// `@link(symbol = …)`).
 
 use std::text::hashing::fnv1aBytes;
 use std::text::hashing::djb2Bytes;

@@ -18,6 +18,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::dispatch::calls::named_args;
 use crate::hir_builder::expr::dispatch::calls::resolution::ResolvedMethod;
 use crate::hir_builder::expr::dispatch::calls::return_ty::fn_return_type;
+use crate::hir_builder::expr::dispatch::calls::shared_receiver::shared_receiver_as_payload;
 use crate::hir_builder::expr::dispatch::calls::signature::check_call_signature_subst;
 use crate::hir_builder::expr::dispatch::calls::struct_receiver::value_receiver_as_ptr;
 use crate::hir_builder::stdlib_class;
@@ -117,7 +118,10 @@ pub(in crate::hir_builder::expr::dispatch::calls) fn finish_method_call(
         user_hir_args
     } else {
         let recv = match receiver {
-            ReceiverSource::Value(r) => value_receiver_as_ptr(ctx, r),
+            ReceiverSource::Value(r) => {
+                let r = shared_receiver_as_payload(ctx, r, fn_id, method_name, method_span);
+                value_receiver_as_ptr(ctx, r)
+            }
             ReceiverSource::SynthAlloc(cid) => ctx.make_expr(
                 span,
                 HirType::User(cid),

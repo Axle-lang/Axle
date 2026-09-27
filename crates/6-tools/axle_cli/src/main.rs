@@ -8,7 +8,7 @@ mod cli_args;
 mod commands;
 
 use std::path::{Path, PathBuf};
-use std::process::{self, Command};
+use std::process;
 
 use clap::Parser;
 use colored::*;
@@ -19,7 +19,8 @@ use axle_codegen::{OptLevel, TargetSpec};
 use cli_args::{Cli, Commands};
 use commands::{
     bench_command, build_command, build_project_command, check_command, fmt_command, new_command,
-    new_workspace_command, ports_command, profile_command, run_command,
+    new_workspace_command, ports_command, profile_command, run_command, run_project_command,
+    BuildCache, RunOptions,
 };
 
 /// The level a build with no `-O` compiles at: every HIR transform, no LLVM IR
@@ -65,7 +66,7 @@ fn reads_stdlib_contracts(command: &Commands) -> bool {
         Commands::Build { .. }
         | Commands::Run { .. }
         | Commands::Check { .. }
-        | Commands::Bench { .. }
+        | Commands::Bench(_)
         | Commands::Profile { .. } => true,
         // `ports` resolves the crate graph — it reads the same units a
         // build does, so it reads the same stdlib contracts.
@@ -189,8 +190,9 @@ fn main() {
                     features: features.clone(),
                     codegen_units,
                 };
+                let cache = BuildCache::of_flag(incremental);
                 if let Err(e) =
-                    build_project_command(&dir, output, emit, opts, link_lib, lib_path, incremental)
+                    build_project_command(&dir, output, emit, opts, link_lib, lib_path, cache)
                 {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
@@ -224,7 +226,8 @@ fn main() {
                     features: features.clone(),
                     codegen_units,
                 };
-                if let Err(e) = build_command(&input, &output_name, emit, opts, incremental) {
+                let cache = BuildCache::of_flag(incremental);
+                if let Err(e) = build_command(&input, &output_name, emit, opts, cache) {
                     if !e.is_empty() {
                         eprintln!("{}", format!("error: {}", e).red());
                     }
@@ -241,96 +244,27 @@ fn main() {
             features,
             args,
         }) => {
-            let opt = OptLevel::from_u8(opt_level);
-            let is_project = input.as_ref().map(|p| p.is_dir()).unwrap_or(true);
-            if is_project {
-                // Build an AOT binary (so native libs link), then run it.
-                let dir = input.unwrap_or_else(|| PathBuf::from("."));
-                let opts = PipelineOptions {
-                    opt_level: opt,
-                    verbose: 0,
-                    timings: false,
-                    target: None,
-                    link_libs: Vec::new(),
-                    lib_paths: Vec::new(),
-                    target_cpu: None,
-                    target_features: None,
-                    pie,
-                    // `run` has no `--alloc-stats`: the tally goes to the
-                    // program's stderr, which `run` interleaves with its own
-                    // output. Build it, then run the binary.
-                    alloc_stats: false,
-                    // `run` and `check` never carry the profiler's hooks:
-                    // `axle profile` is the one command that asks for them,
-                    // and it asks through `build`.
-                    profile: false,
-                    features: features.clone(),
-                    // `run` has no `--codegen-units` either: it builds to run,
-                    // so the default — sized from the program — is the answer.
-                    codegen_units: None,
-                };
-                // `run` always builds fresh — the incremental cache is a
-                // `build`-only opt-in, so a stale-looking binary is never
-                // executed off a cache hit here.
-                match build_project_command(
-                    &dir,
-                    None,
-                    EmitKind::Binary,
-                    opts,
-                    link_lib,
-                    lib_path,
-                    false,
-                ) {
-                    Ok(bin) => {
-                        println!("{}", format!("Running {}", bin).cyan());
-                        // argv forwarded verbatim; env + stdio inherited.
-                        match Command::new(&bin).args(&args).status() {
-                            Ok(status) => process::exit(status.code().unwrap_or(1)),
-                            Err(e) => {
-                                eprintln!(
-                                    "{}",
-                                    format!("error: failed to run {}: {}", bin, e).red()
-                                );
-                                process::exit(1);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        if !e.is_empty() {
-                            eprintln!("{}", format!("error: {}", e).red());
-                        }
-                        process::exit(1);
-                    }
+            let options = RunOptions {
+                opt_level: OptLevel::from_u8(opt_level),
+                pie,
+                features,
+                link_libs: link_lib,
+                lib_paths: lib_path,
+            };
+            let outcome = match input {
+                Some(file) if !file.is_dir() => {
+                    println!("{}", format!("Running {}", file.display()).cyan());
+                    run_command(&file, options, &args)
                 }
-            } else if let Some(input) = input {
-                println!("{}", format!("Running {}", input.display()).cyan());
-                let opts = PipelineOptions {
-                    opt_level: opt,
-                    verbose: 0,
-                    timings: false,
-                    target: None,
-                    link_libs: link_lib,
-                    lib_paths: lib_path,
-                    target_cpu: None,
-                    target_features: None,
-                    pie,
-                    // `run` has no `--alloc-stats`: the tally goes to the
-                    // program's stderr, which `run` interleaves with its own
-                    // output. Build it, then run the binary.
-                    alloc_stats: false,
-                    // `run` and `check` never carry the profiler's hooks:
-                    // `axle profile` is the one command that asks for them,
-                    // and it asks through `build`.
-                    profile: false,
-                    features: features.clone(),
-                    // `run` has no `--codegen-units` either: it builds to run,
-                    // so the default — sized from the program — is the answer.
-                    codegen_units: None,
-                };
-                if let Err(e) = run_command(&input, opts, &args) {
+                dir => {
+                    run_project_command(&dir.unwrap_or_else(|| PathBuf::from(".")), options, &args)
+                }
+            };
+            if let Err(e) = outcome {
+                if !e.is_empty() {
                     eprintln!("{}", format!("error: {}", e).red());
-                    process::exit(1);
                 }
+                process::exit(1);
             }
         }
         Some(Commands::Check {
@@ -384,26 +318,8 @@ fn main() {
                 process::exit(1);
             }
         }
-        Some(Commands::Bench {
-            input,
-            opt_level,
-            runs,
-            warmup,
-            min_seconds,
-            compare,
-            format,
-            output,
-        }) => {
-            if let Err(e) = bench_command(
-                input,
-                opt_level,
-                runs,
-                warmup,
-                min_seconds,
-                compare,
-                format,
-                output,
-            ) {
+        Some(Commands::Bench(request)) => {
+            if let Err(e) = bench_command(request) {
                 eprintln!("{}", format!("error: {}", e).red());
                 process::exit(1);
             }

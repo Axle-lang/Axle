@@ -6,7 +6,7 @@
  * "ab"/"r+b"…) and each platform's libc maps it to its own native
  * open flags internally. `remove` / `rename` are ISO C too.
  *
- * All bindings use `@link_name` to resolve directly against libc —
+ * All bindings use `@link(symbol = …)` to resolve directly against libc —
  * no Rust wrapper. Path / content arguments are Axle `string`
  * (marshalled as a NUL-terminated `i8*`); read buffers are raw `ptr`.
  * Use binary modes ("rb"/"wb"/"ab") for byte-exact I/O — text mode
@@ -20,47 +20,47 @@
  * and return its `FILE*` stream, or `NULL` on failure.
  * @param mode  prefer binary ("rb"/"wb"/"ab") for byte-exact I/O.
  */
-@link_name("fopen")
+@link(symbol = "fopen")
 extern "C" fn fopen(path : string, mode : string) : ptr;
 
 /**
  * Flush and close the `FILE*` `stream`. Returns `0` on success, `EOF` on error.
  */
-@link_name("fclose")
+@link(symbol = "fclose")
 extern "C" fn fclose(stream : ptr) : i32;
 
 /**
  * Flush buffered writes of `stream` to the OS. Returns `0` on success, `EOF` on error.
  */
-@link_name("fflush")
+@link(symbol = "fflush")
 extern "C" fn fflush(stream : ptr) : i32;
 
 /**
  * Read up to `count` items of `size` bytes each from `stream` into `buf`.
  * @return number of complete items read (`< count` at EOF or on error).
  */
-@link_name("fread")
+@link(symbol = "fread")
 extern "C" fn fread(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
 
 /**
  * Write `count` items of `size` bytes each from `buf` to `stream`.
  * @return number of complete items written (`< count` on error).
  */
-@link_name("fwrite")
+@link(symbol = "fwrite")
 extern "C" fn fwrite(buf : ptr, size : i64, count : i64, stream : ptr) : i64;
 
 /**
  * Write the `string` `s` (without its terminating NUL) to `stream`.
  * @return non-negative on success, `EOF` on error.
  */
-@link_name("fputs")
+@link(symbol = "fputs")
 extern "C" fn fputs(s : string, stream : ptr) : i32;
 
 /**
  * Read one byte from `stream` as an unsigned value widened to `i32`.
  * @return the byte read, or `EOF` at end of stream / on error.
  */
-@link_name("fgetc")
+@link(symbol = "fgetc")
 extern "C" fn fgetc(stream : ptr) : i32;
 
 /**
@@ -70,46 +70,46 @@ extern "C" fn fgetc(stream : ptr) : i32;
  * @param stream  open FILE* the byte is pushed back onto
  * @return the byte pushed back, or `EOF` on error.
  */
-@link_name("ungetc")
+@link(symbol = "ungetc")
 extern "C" fn ungetc(c : i32, stream : ptr) : i32;
 
 /**
  * Write the low byte of `c` to `stream`.
  * @return the byte written, or `EOF` on error.
  */
-@link_name("fputc")
+@link(symbol = "fputc")
 extern "C" fn fputc(c : i32, stream : ptr) : i32;
 
 /**
  * Reposition `stream` to `off` bytes relative to `whence`
  * (`SEEK_SET` / `SEEK_CUR` / `SEEK_END`). Returns `0` on success, non-zero on error.
  */
-@link_name("fseek")
+@link(symbol = "fseek")
 extern "C" fn fseek(stream : ptr, off : i64, whence : i32) : i32;
 
 /**
  * Current byte offset of `stream` from its start, or `-1` on error.
  */
-@link_name("ftell")
+@link(symbol = "ftell")
 extern "C" fn ftell(stream : ptr) : i64;
 
 /**
  * Non-zero once `stream`'s end-of-file indicator is set (after a read
  * past the end), `0` otherwise.
  */
-@link_name("feof")
+@link(symbol = "feof")
 extern "C" fn feof(stream : ptr) : i32;
 
 /**
  * Delete the file at `path`. Returns `0` on success, non-zero on error.
  */
-@link_name("remove")
+@link(symbol = "remove")
 extern "C" fn remove(path : string) : i32;
 
 /**
  * Rename / move `old_path` to `new_path`. Returns `0` on success, non-zero on error.
  */
-@link_name("rename")
+@link(symbol = "rename")
 extern "C" fn rename(old_path : string, new_path : string) : i32;
 
 /**

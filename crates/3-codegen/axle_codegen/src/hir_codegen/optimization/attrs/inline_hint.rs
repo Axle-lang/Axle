@@ -27,5 +27,6 @@ pub(in crate::hir_codegen) fn attr(f: &HirFunction) -> Option<AttrKind> {
         InlineHint::Always => Some(AttrKind::Alwaysinline),
         InlineHint::Hint => Some(AttrKind::Inlinehint),
         InlineHint::None => None,
+        InlineHint::Never => Some(AttrKind::Noinline),
     }
 }

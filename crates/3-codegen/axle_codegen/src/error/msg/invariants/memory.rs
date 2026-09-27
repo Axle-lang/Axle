@@ -88,6 +88,13 @@ pub const PREFETCH_HOST_QUERY_NO_VALUE: &str =
 pub const HOISTED_PRECHECK_LENGTH_UNSTAMPED: &str =
     "internal: a hoisted loop bounds precheck carries no length source — \
      `loop_bounds_hoist` hoists only accesses whose length it can read";
+/// A precheck's span is formed in the width sema stamped; a context that will not
+/// build one leaves the hoisted check with nothing to compare in.
+pub const PRECHECK_SPAN_WIDTH_UNAVAILABLE: &str =
+    "internal: a hoisted bounds precheck found no integer of its stamped width to form its span in";
+/// Sema stamps a precheck on a loop nest, so it names at least the loop it is
+/// stamped on; one with no level has no iteration to be vacuous over.
+pub const PRECHECK_WITHOUT_LEVEL: &str = "internal: a hoisted bounds precheck names no loop level";
 
 /// A pointer is being stored into a binding whose slot is an inline array.
 /// `var_decl::promote_array_size` gives a `T[]` binding inline storage only when

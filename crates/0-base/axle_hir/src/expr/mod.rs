@@ -34,6 +34,7 @@ mod arg_mem;
 mod call_effect;
 mod call_target;
 mod closure;
+mod effect;
 mod payloads;
 mod predicates;
 mod project;
@@ -41,6 +42,7 @@ mod realloc;
 mod signedness;
 mod unwind_edge;
 mod vector_op;
+mod vector_shape;
 mod writes;
 
 pub use access_bytes::AccessBytes;
@@ -49,6 +51,7 @@ pub use call_target::{HirCallTarget, HirLValue};
 pub use closure::{
     Capture, CaptureMode, CaptureSource, ClosureEnvLayout, EnvTier, HirClosure, OwnedEnvField,
 };
+pub use effect::NodeEffect;
 pub use payloads::{
     AwaitRuntime, CompoundOp, HirAllocation, HirArenaAllocation, HirArithBinary, HirArrayLen,
     HirArraySegment, HirAssignExpr, HirAwait, HirAwaitTimeout, HirBitBinary, HirCallExpr,
@@ -59,13 +62,14 @@ pub use payloads::{
     IncDecOp, LoadAbiAttrs,
 };
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, OperatorRef, PlaceRef};
-pub use realloc::HirReallocSource;
+pub use realloc::{CopyBounds, HirReallocSource};
 pub use signedness::{
     BoundsCheckPolicy, HirLenSource, IndexSignedness, NarrowingFit, RangeSignedness,
     RefcountAtomicity, ScalarSignedness,
 };
 pub use unwind_edge::{UnwindCleanups, UnwindEdge};
-pub use vector_op::{VectorElem, VectorOp, VectorShape};
+pub use vector_op::VectorOp;
+pub use vector_shape::{VectorElem, VectorShape};
 pub use writes::ExprWrite;
 
 use axle_diagnostics::Span;
@@ -235,7 +239,7 @@ pub enum HirExprKind {
         count: Box<HirExpr>,
         uninit_ok: bool,
         /// Routing strategy finalised by
-        /// `axle_sema::hir_analyses::alloc_routing::decide_array_repeat`.
+        /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
         /// The repeating fill byte when `value` is a byte-replicable
@@ -273,7 +277,7 @@ pub enum HirExprKind {
     ArrayConcat {
         segments: Vec<HirArraySegment>,
         /// Alloc tier, finalised by
-        /// `hir_analyses::alloc_routing::decide_array_concat`. Always a
+        /// `alloc_routing::strategy::decide_array_concat`. Always a
         /// header-bearing heap tier; the libc-vs-huge choice is a runtime
         /// decision inside `malloc_array_core` (total size is not a
         /// compile-time constant when a spread is present).
@@ -461,7 +465,7 @@ pub enum HirExprKind {
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing
     /// lambda is hoisted to a top-level `HirFunction` by
-    /// `hir_builder::lambda_hoist` and this node is rewritten to
+    /// `hir_builder::expr::ctrl::lambda` and this node is rewritten to
     /// [`HirExprKind::FnValue`]; a `Lambda` surviving into a function body
     /// is a capturing/rejected one and never reaches codegen.
     Lambda(LambdaId),

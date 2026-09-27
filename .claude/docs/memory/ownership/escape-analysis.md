@@ -60,12 +60,14 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
 
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
-  unknown target (a constructor / builtin / vector / lambda / import, with
-  no static `HirParameter` list), or **any** argument of an `async` callee
+  unknown target (a constructor / vector / lambda / import, with no static
+  `HirParameter` list), or **any** argument of an `async` callee
   (moved into the heap coroutine frame the caller's `Future` owns). The
   decision is `OwnershipFacts::retains_arg_async` — a borrow / `mut` param
   of a known synchronous callee does not retain, **unless the callee's body
-  writes it somewhere that outlives the call**
+  writes it somewhere that outlives the call**. A builtin has no parameter
+  list either, but its table row declares whether it keeps an argument
+  (`BuiltinEffect::retains_arg`), and that row is the answer
 - Stored in a struct field (assignment or `StructInit`)
 
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its

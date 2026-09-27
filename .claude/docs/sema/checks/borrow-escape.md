@@ -36,9 +36,10 @@ The four escape positions map 1:1 to the assignment-target shapes
 `Return` site); a `Local` / `Param` target is an in-frame rebind and is
 safe.
 
-The check keys on **reference identity** — it fires only when the
-escaping expression *is* the borrow binding (a bare `Param`/`Local`).
-A *value read out of* the borrow is always legal:
+The check keys on **reference identity** — it fires when the escaping
+expression *is* the borrow binding (a bare `Param`/`Local`, or a local aliasing
+it), and when it is an **owning field read out of one**. A *value copied out of*
+the borrow is legal:
 
 ```axle
 // copies the i32 — legal
@@ -50,6 +51,15 @@ fn bad(b : Box) : Box {
     return b;
 }
 ```
+
+A field of a class type (`m.store`) or an array type (`m.buf`) is not a copy:
+it is the object `m`'s owner releases at its teardown. Stored into a field, an
+array element or through a pointer, it gains a second owner and is released
+twice, so it is refused in those **store** positions exactly as the borrow is —
+through a field chain (`m.inner.store`) and through a local bound to one. A
+**return** of it stays legal: it is the getter shape the `self` exemption below
+admits, and `drop_insertion` answers it at the caller. A `Shared<T>` / `Weak<T>`
+field, `| null` or not, is refcounted and stays out.
 
 ## Three deliberate exemptions (keep it non-breaking)
 
@@ -68,7 +78,7 @@ fn bad(b : Box) : Box {
    ([`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md)),
    and the cost is a leak until the callee's return is proven fresh — never
    a use-after-free.
-2. **Only reference-typed borrows are tracked** (`is_escapable_ref`:
+2. **Only reference-typed borrows are tracked** (`HirType::is_escapable_ref`:
    `HeapOwned` / `HeapShared` / `HeapWeak` / `Borrow` / `ArenaRef` / `User`,
    and `Nullable` of those). A `borrowed i32`, `string`, `TypeParam`, or raw
    `ptr<T>` is passed by value — returning or storing it copies the value,
@@ -92,7 +102,7 @@ fn bad(b : Box) : Box {
    a cycle) answers `false`.
 
    The exemption is applied at the tracking site rather than inside
-   `is_escapable_ref`, because that predicate has a second reader:
+   `HirType::is_escapable_ref`, because that predicate has a second reader:
    `hir_analyses::param_ref_attrs` uses it to stamp `nocapture`, which
    asks a different question (is this parameter a pointer nobody keeps)
    and must keep its own answer.
@@ -109,9 +119,12 @@ The reachable, common dangling shapes (return / field-store / array-store
 
 ## Tripwires
 
-`tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned}.axle`
+`tests/samples/compile_fail/ownership/{return_borrow,store_borrow_in_field,let_alias_of_borrow_returned,store_field_of_borrow_in_field}.axle`
 → E0513, plus `store_owning_struct_in_field.axle` for the boundary of the
 value-type exemption (a `struct` carrying a `string` is still gated).
+`tests/samples/compile_pass/ownership/{copy_value_field_out_of_a_borrow,nullable_shared_field_of_a_borrow_stored}.axle`
+hold the two edges of the owning-field rule: a scalar field stores freely, and a
+`Shared<T> | null` field is co-owned rather than refused.
 `tests/samples/compile_pass/ownership/{copy_value_out_of_borrow,return_self_chaining,store_value_struct_in_field}.axle`
 lock the three exemptions (value-copy-out stays legal; `return self` stays
 legal; an inert `struct` stores into a field and an array element with no

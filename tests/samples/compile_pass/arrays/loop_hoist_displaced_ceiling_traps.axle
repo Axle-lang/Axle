@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The displaced ceiling alone: `base = 2`, `n = 4` reaches `a[5]` on a length-4
+// array, so `base + n <= a.length` must fail at the preheader. The floor
+// (`base + start = 2`) is in range.
+fn sum_from(a : i32[], base : i32, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[base + i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return sum_from(a, 2, 4);
+}

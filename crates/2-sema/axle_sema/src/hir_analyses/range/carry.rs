@@ -191,6 +191,7 @@ mod tests {
             rhs: lit(2),
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
         }
     }
 

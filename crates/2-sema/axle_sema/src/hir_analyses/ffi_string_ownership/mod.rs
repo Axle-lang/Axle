@@ -42,7 +42,7 @@
 //! A candidate passed as a direct argument to an **`own`** parameter
 //! is a *move*: the callee takes ownership of the buffer. Such a
 //! candidate is disqualified (the scope-exit free flag is dropped),
-//! exactly as `drop_insertion::collect_moved_out` treats an `own`
+//! exactly as `moved_out::collect_moved_out` treats an `own`
 //! argument. The two passes read the same fact — callee parameter
 //! ownership — so a moved-in FFI string is never freed twice: once by
 //! the callee (if it ever releases its `own` parameter) and once by

@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// The copy's count is a local bound after the new buffer is allocated. A
+// guard folded in front of a `realloc` would read it before it exists, so the
+// loop stays a loop — and still aborts where the old buffer ends.
+class Buf {
+    data : i32[],
+
+    constructor() {
+        self.data = malloc<i32>(4);
+    }
+
+    pub fn grow(mut self, len : i64) : void {
+        let old : i32[] = self.data;
+        self.data = malloc<i32>(32);
+        let n : i64 = len;
+        let i : i64 = 0;
+        while (i < n) {
+            self.data[i] = old[i];
+            i = i + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    b.grow(16);
+    return 0;
+}

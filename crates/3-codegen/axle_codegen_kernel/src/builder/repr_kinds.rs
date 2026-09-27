@@ -103,6 +103,18 @@ impl<'ctx> VectorRepr<'ctx> {
         Vector::wrap(inkwell::types::VectorType::const_vector(&lanes))
     }
 
+    /// The constant vector whose lane `i` holds `lanes[i]` — a `shufflevector`
+    /// mask, or any other constant that varies by lane. `None` when `lanes`
+    /// does not hold exactly this bundle's lane count.
+    #[must_use]
+    pub fn const_lanes(self, lanes: &[Int<'ctx>]) -> Option<Vector<'ctx>> {
+        if lanes.len() != self.lanes() as usize {
+            return None;
+        }
+        let raw: Vec<_> = lanes.iter().map(|lane| lane.llvm()).collect();
+        Some(Vector::wrap(inkwell::types::VectorType::const_vector(&raw)))
+    }
+
     /// The all-zero value of this lane bundle.
     #[must_use]
     pub fn const_zero(self) -> Vector<'ctx> {

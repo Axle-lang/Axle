@@ -45,7 +45,7 @@ const HOSTNAME_CAP : i64 = 256;
  * whole.
  */
 @target(os=windows)
-@link_name("GetActiveProcessorCount")
+@link(symbol = "GetActiveProcessorCount")
 extern "C" fn __activeProcessorCount(group : i32) : i32;
 
 /** Number of hardware threads available; never below `1`. */
@@ -64,7 +64,7 @@ fn cpuCount() : i32 {
  * the platform declining rather than a machine with no processors.
  */
 @target(os=[linux, macos])
-@link_name("sysconf")
+@link(symbol = "sysconf")
 extern "C" fn __sysconf(name : i32) : i64;
 
 /**
@@ -127,7 +127,7 @@ fn pageSize() : i64 {
  * holds and the scan below stops inside it either way.
  */
 @target(os=[linux, macos])
-@link_name("gethostname")
+@link(symbol = "gethostname")
 extern "C" fn __gethostname(buf : ptr, cap : i64) : i32;
 
 /**

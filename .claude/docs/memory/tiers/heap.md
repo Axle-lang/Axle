@@ -37,7 +37,7 @@ A heap array carries three guards, and they answer three different questions. Th
 |---|---|---|---|---|
 | Non-negativity | `count >= 0` | `alloc_routing` on a dynamic or negative-literal count | codegen | An unsigned read of a negative count is a huge size |
 | Bounds | `count x sizeof(elem) + header <= u64::MAX` | `malloc_check_downgrade` after `range` interval analysis | codegen | A wrapped product under-allocates a buffer whose header still records the full count |
-| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`hir_codegen::mem::array_alloc_guards::emit_null_guard`) | The header write goes to `ptr - 8`; through a null pointer that is a store near the top of the address space, so the failure is a segfault with no message rather than the abort every other refusal produces |
+| Allocation refused | the returned pointer is not null | nothing — unconditional | codegen (`hir_codegen::mem::array_alloc_guards::emit_checked_alloc`) | The header write goes to `ptr - 8`; through a null pointer that is a store near the top of the address space, so the failure is a segfault with no message rather than the abort every other refusal produces |
 
 The third is unconditional because there is no fact to stamp: a machine can refuse any request. It is emitted once per **emitter**, in front of the three allocator tiers rather than inside them — `malloc<T>(n)` guards in `mem::malloc_array`, `T[N](v)` in `aggregates::array::alloc::malloc_array_buffer`. Both message with `ARRAY_ALLOC_OUT_OF_MEMORY_MSG` and exit 1, which is what separates it at an abort site from the two above: those name a request the program should never have made, this one a request the machine could not honour.
 
@@ -48,7 +48,7 @@ The overflow guard is never elided on the strength of non-negativity: non-negati
 | `CountBound` | Held by | Discharges the trap when |
 |---|---|---|
 | `Unproven` | any count nothing was proven about, and every un-run analysis | never — the cost of not knowing is two intrinsics and a branch |
-| `Ceiling(hi)` | `malloc_array`, from `read::proven_count_ceiling` (the interval `range` recorded for the count node) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
+| `Ceiling(hi)` | `malloc_array`, from `program::proven_count_ceiling` (the interval `range` recorded for the count node) | `hi x sizeof(elem) + header` fits, decided by the same `checked_mul` / `checked_add` on the same element size the request is built from, and only when that size is statically known to the HIR |
 | `HeaderRoundTrip` | the teardown (`array_free::free_dynamic_array_buffer`), whose count is a capacity read back out of a live header | always — the header holds that capacity because an allocation put it there, and that allocation computed this same total through this same function and trapped rather than wrap |
 
 A constant count folds through `checked_mul` / `checked_add` ahead of all three: LLVM rejects `mul` / `add` constant *expressions* in bitcode, so a const-count allocation must not emit one.

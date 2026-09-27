@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A `Shared<T>` parameter handed an unwritten (null) slot: the alias `d` and
+// the inc over the bare parameter `c` both keep the null guard.
+class Cell {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn keep(c : Shared<Cell>) : i32 {
+    let d : Shared<Cell> = c;
+    return 0;
+}
+
+fn main() : i32 {
+    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    return keep(cells[1]);
+}

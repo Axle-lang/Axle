@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// `i : i8` compared against an `i32` bound: `i` climbs to 127, wraps to -128
+// and reads `a[-128]`, which traps. The header's `i < 200` holds all the way,
+// so a precheck counting `0..200` against a 300-element buffer passes — and
+// the wrapped index runs with no guard. A `while` is counted only when it
+// compares in its induction's own type.
+fn walk(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let i : i8 = 0 as i8;
+    while (i < n) {
+        total = total + a[i];
+        i = i + (1 as i8);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(300);
+    for (k of 0..300) {
+        a[k] = 0;
+    }
+    return walk(a, 200);
+}

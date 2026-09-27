@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 65
+// `for (i of 0..N)` with `const N : i32 = 64` must vectorise like `0..64`:
+// `const_fold` substitutes the global's value at every read, so the bound the
+// vectoriser sees is the literal.
+// `d[0]` and `d[63]` check the first and last vector lanes.
+const N : i32 = 64;
+
+fn main() : i32 {
+    let s : i32[] = malloc<i32>(N as i64);
+    let d : i32[] = malloc<i32>(N as i64);
+
+    for (i of 0..N) {
+        s[i] = i; // scalar seed: s = [0, 1, …, 63]
+    }
+
+    // Element-wise store, same-index load plus a loop-invariant splat —
+    // exactly the shape `hir_passes::auto_vectorize` rewrites.
+    for (i of 0..N) {
+        d[i] = s[i] + 1;
+    }
+
+    return d[0] + d[63]; // 1 + 64 = 65
+}

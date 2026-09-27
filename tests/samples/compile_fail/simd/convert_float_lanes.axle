@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0718
+// `convert` is defined on integer lanes; a float lane has no integer width
+// to extend or truncate.
+
+fn main() : i32 {
+    let a : f32x4 = f32x4.splat(1.0);
+    let b : i32x4 = i32x4.convert(a);
+    return 0;
+}

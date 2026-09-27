@@ -55,7 +55,7 @@ section covers it.
 | `Async::sleep(ms)` (cooperative delay) | [Multithreading → Async world](../concurrency/multithreading.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
-| `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link_name) |
+| `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link) |
 | `extern "C" fn … { … }` (export a symbol) | [Exporting to C](../interop/exporting.md) |
 | `extern "C" struct` / `class` (C layout) | [FFI → a layout you did not choose](../interop/ffi.md#extern-c-struct--extern-c-class--a-layout-you-did-not-choose) |
 | `extern "C" (A, B) => R` (thin C function pointer) | [FFI → Callbacks](../interop/ffi.md#callbacks) |
@@ -94,8 +94,8 @@ section covers it.
 |---|---|---|
 | `@vectorize` / `@vectorize(width: N)` / `@vectorize(disable)` | Enable / pin / disable loop vectorisation | [SIMD → Auto-vectorisation](../vectorisation/simd.md#auto-vectorisation) · [Annotations](../vectorisation/annotations.md#vectorize) |
 | `@unroll(N)` | Pin loop unroll factor | [SIMD → @unroll](../vectorisation/simd.md#unrolln) · [Annotations](../vectorisation/annotations.md#unrolln) |
-| `@link_name("symbol")` | Pin the C-side symbol when it differs from the Axle name — on an import *or* an export | [FFI → extern "C" fn + @link_name](../interop/ffi.md#extern-c-fn--link_name) · [Exporting → Choosing the symbol name](../interop/exporting.md#choosing-the-symbol-name) |
-| `@packed` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
+| `@link(symbol = "symbol")` | Pin the C-side symbol when it differs from the Axle name — on an import *or* an export | [FFI → extern "C" fn + @link(symbol = …)](../interop/ffi.md#extern-c-fn--link) · [Exporting → Choosing the symbol name](../interop/exporting.md#choosing-the-symbol-name) |
+| `@layout(packed)` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
 
 ## Memory tiers
@@ -162,7 +162,8 @@ section covers it.
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
-| `E0708` | `getUnchecked` / `setUnchecked` outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
+| `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729` | Concurrency verbs + async structural gates + handle portability | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0738`–`E0739` | `Async::all` / `await all` operand and arity | [Multithreading → `await all`](../concurrency/multithreading.md) |

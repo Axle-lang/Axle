@@ -65,7 +65,7 @@ the copying hazard in the preamble does not apply: a type is not spliced or renu
 
 | Table | Stamped by | Read by |
 |---|---|---|
-| `layout_repr: HashMap<TypeId, LayoutRepr>` | `type_def::{class,struct_}`, from the `extern "<abi>"` marker (`CPacked` when `@packed` joins it) | both passes below — it is the author's refusal of each |
+| `layout_repr: HashMap<TypeId, LayoutRepr>` | `type_def::{class,struct_}`, from the `extern "<abi>"` marker (`CPacked` when `@layout(packed)` joins it) | both passes below — it is the author's refusal of each |
 | `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::field_inline` | `decl_types`, `mem::field`, `assignment`, `alloc::free` |
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::field_layout` | `ProgramCodegen::phys_field_index`, the single translation point |
 
@@ -216,7 +216,7 @@ keeps every function `ccc` — correct, merely unoptimised.
 ## `intrinsic_lowering`
 
 Per-function stamp on every faithful-libm `extern "C" fn` binding. Reads
-`HirFunction::link_name` and, when the symbol is one of the
+`HirFunction::link_symbol` and, when the symbol is one of the
 whitelisted 1:1 IEEE operations (`sqrt` / `fabs` / `floor` / `ceil` /
 `trunc` — the single source of truth is `axle_common::abi::libm_symbol`),
 stamps `HirFunction::intrinsic: Option<IntrinsicLowering>` with the

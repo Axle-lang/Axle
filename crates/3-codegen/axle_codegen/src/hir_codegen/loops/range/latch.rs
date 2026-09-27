@@ -7,7 +7,7 @@
 
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Block, Int, Value};
-use axle_codegen_kernel::widths::IntWrapFlags;
+use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use crate::error::CodegenError;
 use crate::hir_codegen::loops::metadata;
@@ -62,7 +62,7 @@ fn build_induction_inc<'ctx, 'hir>(
     };
     Ok(cg
         .ir()
-        .int_add_flags(i_int, one, flags, labels::LL_LOOP_IND_INC)?)
+        .int_arith_flags(FlaggedOp::Add, i_int, one, flags, labels::LL_LOOP_IND_INC)?)
 }
 
 /// Update step — emit `next = i + 1` in a dedicated `update_bb` and

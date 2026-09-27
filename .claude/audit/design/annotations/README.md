@@ -7,6 +7,16 @@
 > de liste d'attributs. La campagne n'est pas non plus inscrite au ledger vivant
 > `.claude/roadmap/README.md` : elle n'a jamais été prise.
 >
+> **Premier socle posé le 27 septembre 2026.** Le moteur de résolution existe,
+> sous une autre forme que `axle_attr` : `axle_sema_kernel::annotation` (L0 —
+> `Registry` de `Spec`s, `resolve` qui rend en une passe les valeurs et les refus
+> typés) et, côté politique, `axle_sema::hir_builder::annotation` (la table des
+> sept annotations, les `Site`s, la vérification `passes::annotation_check`, la
+> lecture `annotation::read`). Il ferme I-1, I-2 et I-4 du rapport 01. Rien n'est
+> encore porté sur le HIR (`AttrSet`), `@vectorize` / `@unroll` restent hors du
+> moteur, et `@target` / `@upsert` / `@derive` y sont en forme `Free`. Voir
+> `.claude/docs/overview/kernels/annotations.md`.
+>
 > **Mandat d'origine** : consolidation, aucune feature de langage, iso-sémantique.
 
 ---

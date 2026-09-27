@@ -43,6 +43,11 @@ A **non-capturing** lambda (reads nothing from its enclosing scope) hoists
 to a plain top-level function — `add` above is exactly a named `fn` in
 disguise, with no closure environment at all.
 
+A lambda's parameter list follows the same naming rule as a function's
+(**E0003** on a real duplicate — [§Declarations](declarations.md#function-declarations)):
+`_` may repeat freely, since neither occurrence binds a name the body could
+read, but any other name reused in the same list is a collision.
+
 A lambda that reads an outer binding **captures** it, by value:
 
 ```axle

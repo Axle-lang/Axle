@@ -38,23 +38,40 @@ fn triples_as_facts(
         })
         .collect()
 }
-/// Intermediate node addressed by a raw insertion index (before the
+
+/// How a crate enters the graph, which decides the root it is read from.
+///
+/// A build links one program, the root's. Every other crate — a workspace
+/// member as much as a dependency — is a library to that program, so it is
+/// read from its library root when it has one: its own `main.axle` is never
+/// this build's program. Deciding by role rather than by the edge that
+/// reached the crate first is what keeps the answer independent of the order
+/// `[members]` lists the crates in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// The crate the build is for: [`Manifest::own_root`].
+    Root,
+    /// Any other crate: [`Manifest::dependency_root`].
+    Library,
+}
+
 /// Assemble the graph rooted at `dir`, with `enable` asked of the root.
 pub(super) fn assemble(dir: &Path, enable: &[String]) -> Result<Workspace, WorkspaceError> {
     let mut builder = Builder::default();
     builder.request(dir, enable);
-    let root_raw = builder.load(dir)?;
+    let root_raw = builder.load(dir, Reach::Root)?;
 
-    // Members are extra graph roots — compiled even if the root bin does
-    // not depend on them — mirroring a Cargo workspace.
+    // Members are extra graph roots, compiled even when the root does not
+    // depend on them — as libraries: the build's one program is the root's.
     for member in builder.root_workspace_members.clone().unwrap_or_default() {
-        builder.load(&dir.join(member))?;
+        builder.load(&dir.join(member), Reach::Library)?;
     }
 
     let order = builder.toposort(root_raw)?;
     builder.finish(order, root_raw)
 }
 
+/// Intermediate node addressed by a raw insertion index (before the
 /// topological [`CrateId`] is assigned).
 struct RawNode {
     name: String,
@@ -112,8 +129,11 @@ impl Builder {
     }
 
     /// Load the crate at `dir` and, recursively, its dependencies.
-    /// Returns the crate's raw index. Memoised on the canonical dir.
-    fn load(&mut self, dir: &Path) -> Result<usize, WorkspaceError> {
+    /// Returns the crate's raw index. Memoised on the canonical dir: the root
+    /// is loaded first and every other crate as a library, so a directory is
+    /// read one way whichever path reaches it. A crate that depends on the
+    /// root gets the root as it was loaded, from its own root.
+    fn load(&mut self, dir: &Path, reach: Reach) -> Result<usize, WorkspaceError> {
         let key = canon(dir);
         if let Some(&idx) = self.seen.get(&key) {
             return Ok(idx);
@@ -127,12 +147,16 @@ impl Builder {
             self.root_workspace_members = manifest.workspace.as_ref().map(|w| w.members.clone());
         }
 
+        let crate_root = match reach {
+            Reach::Root => manifest.own_root(dir),
+            Reach::Library => manifest.dependency_root(dir),
+        };
         let node = RawNode {
             name: manifest.package.name.clone(),
             manifest_dir: key.clone(),
             root: dir.join(layout::SRC_DIR),
-            entry: manifest.entry_path(dir),
-            kind: manifest.crate_kind(dir),
+            entry: crate_root.entry,
+            kind: crate_root.kind,
             deps: Vec::new(),
             libs: manifest.link.libs.clone(),
             lib_paths: manifest.link.paths.clone(),
@@ -175,7 +199,7 @@ impl Builder {
             // second edge's request would otherwise arrive after its node
             // was already built.
             self.request(&dep_dir, dep.features());
-            let child = self.load(&dep_dir)?;
+            let child = self.load(&dep_dir, Reach::Library)?;
             edges.push((name.clone(), child));
         }
         self.nodes[idx].deps = edges;
@@ -384,6 +408,96 @@ mod tests {
         assert_eq!(app.deps[0].1, mathx.id);
 
         let _ = fs::remove_dir_all(&ws);
+    }
+
+    /// A crate with both roots is a library to its dependents and a program
+    /// to its own build: rooted at `main.axle`, a dependent would see only
+    /// what the program calls, and lose every item written for it to test.
+    #[test]
+    fn test_load_workspace_roots_a_dependency_at_its_library() {
+        let ws = scratch("dual");
+        write_crate(
+            &ws,
+            "codec",
+            "[package]\nname = \"codec\"\n",
+            "main.axle",
+            "fn main() : i32 { return 0; }\n",
+        );
+        fs::write(
+            ws.join("codec").join("src").join("lib.axle"),
+            "pub fn oracle() : i32 { return 1; }\n",
+        )
+        .unwrap();
+        write_crate(
+            &ws,
+            "check",
+            "[package]\nname = \"check\"\n\n[dependencies]\ncodec = { path = \"../codec\" }\n",
+            "main.axle",
+            "fn main() : i32 { return 0; }\n",
+        );
+
+        let resolved = load_workspace(&ws.join("check")).expect("workspace");
+        let codec = resolved.crates.iter().find(|c| c.name == "codec").unwrap();
+        assert_eq!(codec.kind, CrateKind::Lib);
+        assert!(codec.entry.ends_with("lib.axle"), "{:?}", codec.entry);
+
+        let alone = load_workspace(&ws.join("codec")).expect("workspace");
+        let program = alone.crates.iter().find(|c| c.name == "codec").unwrap();
+        assert_eq!(program.kind, CrateKind::Bin);
+        assert!(program.entry.ends_with("main.axle"), "{:?}", program.entry);
+
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    /// A member that is also a dependency is read from its library root in
+    /// every order `[members]` lists it: the program is the root's, and the
+    /// dependent needs the items `main.axle` never calls.
+    #[test]
+    fn test_load_workspace_reads_a_member_at_its_library_in_any_order() {
+        for (tag, members) in [
+            ("member_first", r#""codec", "check""#),
+            ("dependent_first", r#""check", "codec""#),
+        ] {
+            let ws = scratch(tag);
+            fs::create_dir_all(ws.join("src")).unwrap();
+            let root = format!("[package]\nname = \"app\"\n\n[workspace]\nmembers = [{members}]\n");
+            fs::write(ws.join("axle.toml"), root).unwrap();
+            fs::write(
+                ws.join("src").join("main.axle"),
+                "fn main() : i32 { return 0; }\n",
+            )
+            .unwrap();
+            write_crate(
+                &ws,
+                "codec",
+                "[package]\nname = \"codec\"\n",
+                "main.axle",
+                "fn main() : i32 { return 0; }\n",
+            );
+            fs::write(
+                ws.join("codec").join("src").join("lib.axle"),
+                "pub fn oracle() : i32 { return 1; }\n",
+            )
+            .unwrap();
+            write_crate(
+                &ws,
+                "check",
+                "[package]\nname = \"check\"\n\n[dependencies]\ncodec = { path = \"../codec\" }\n",
+                "main.axle",
+                "fn main() : i32 { return 0; }\n",
+            );
+
+            let resolved = load_workspace(&ws).expect("workspace");
+            let codec = resolved.crates.iter().find(|c| c.name == "codec").unwrap();
+            assert_eq!(codec.kind, CrateKind::Lib, "{tag}");
+            assert!(
+                codec.entry.ends_with("lib.axle"),
+                "{tag}: {:?}",
+                codec.entry
+            );
+
+            let _ = fs::remove_dir_all(&ws);
+        }
     }
 
     #[test]

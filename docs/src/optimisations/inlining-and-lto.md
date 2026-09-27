@@ -25,18 +25,18 @@ surrounding optimiser now reasons about `x` as *the field itself*.
 Every function is classified at compile time into one of three inline
 hints:
 
-- **Trivial shape → always inline.** A body that is a single
-  `return <leaf>` (an accessor, a thin forwarder, a cast) is inlined
-  everywhere, even at `-O0`.
-- **`inline fn` keyword, or a small body → hint.** The compiler asks
-  the optimiser to prefer inlining. The explicit keyword escalates a
-  function regardless of its size.
+- **`inline fn` keyword, or a small body → always inline.** The
+  keyword is an explicit request and is honoured whatever the body
+  measures, even at `-O0`; a body within a small statement budget is
+  folded on the compiler's own judgement.
+- **A larger body → hint.** The compiler asks the optimiser to prefer
+  inlining.
 - **Anything larger → no hint.** The body is left to LLVM's cost
   model, which weighs the code-size cost of duplicating it.
 
 The trade-off is code size: paste a large body into a thousand call
-sites and the binary balloons, so only small bodies are inlined
-eagerly. The full three-tier rule, and how the hint is stamped, is in
+sites and the binary balloons, so a body nobody marked is inlined
+eagerly only while it stays small. The full three-tier rule, and how the hint is stamped, is in
 [Inlining and tail calls](../internals/inlining-and-tail-calls.md#inline-decision).
 
 ## Self-tail-recursion becomes a loop

@@ -123,11 +123,15 @@ pub enum TargetCpu { Generic, Native }   // default: Generic
 An explicit `--target-cpu` / `--target-features`
 (`Compiler::with_target_cpu_attrs`) overrides the host-tuned default. It
 reaches codegen as the per-fn `"target-cpu"` / `"target-features"`
-attributes (which LLVM honours over the machine's own CPU during isel)
-and as the pass machine's CPU string, so the object-emit machine's
-`TargetCpu` enum need not carry it. Priority: explicit flag > host-tuned
-(when target == host, `-O ≥ 2`) > generic; the generic default on a
-cross target with no flag guards bitcode reproducibility.
+attributes and as the pass machine's CPU and feature strings. Every
+`-O ≥ 2` artefact — the linked binary and `--emit=asm|object` alike — is
+written through that pass machine (`MachineSource::Shared`), so the
+`TargetCpu` enum need not carry the flags. A machine rebuilt as `Native`
+would not do: a function whose attributes name only a CPU takes its
+features from the machine, so `--target-cpu x86-64-v3` on an AVX-512 host
+would emit AVX-512 into a binary meant for AVX2. Priority: explicit flag >
+host-tuned (when target == host, `-O ≥ 2`) > generic; the generic default
+on a cross target with no flag guards bitcode reproducibility.
 
 ## Optimization level
 

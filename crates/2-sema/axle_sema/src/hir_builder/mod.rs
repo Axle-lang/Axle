@@ -7,7 +7,7 @@
 //! [`stmt`]; the phase orchestration lives in [`pipeline`] and
 //! [`passes`].
 
-pub(crate) mod annotation;
+pub mod annotation;
 pub mod bounds;
 pub mod ctx;
 pub mod declaration_visitor;
@@ -302,24 +302,28 @@ pub fn build_hir_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> Result<HirProgram, Vec<SemanticError>> {
-    let (ast, target_errors) = select_for_target(ast, &opts);
-    if !target_errors.is_empty() {
-        return Err(target_errors);
+    let (ast, pre_lower_errors) = vet_and_select(ast, &opts);
+    if !pre_lower_errors.is_empty() {
+        return Err(pre_lower_errors);
     }
     let ctx = ctx_from_opts(&opts);
     build_with_ctx(&ast, ctx, opts.profiler)
 }
 
-/// Drop the declarations this build's target does not select, before a
-/// single name is registered.
+/// Refuse any unknown `@<name>`, then drop the declarations this build's target
+/// does not select — both before a single name is registered.
 ///
-/// The one door: the single-crate, recovering and workspace paths all
-/// come through here, so one source cannot compile to two programs.
-fn select_for_target<'a>(
+/// The one door for every entry path, so one source cannot compile to two
+/// programs. The vocabulary check reads the *unfiltered* `ast`: a misspelling
+/// is wrong on every target.
+fn vet_and_select<'a>(
     ast: &'a Program,
     opts: &AnalyzeOptions<'_>,
 ) -> (Cow<'a, Program>, Vec<SemanticError>) {
-    passes::target_filter::apply(ast, &opts.target_facts())
+    let mut errors = passes::annotation_check::check(ast);
+    let (filtered, target_errors) = passes::target_filter::apply(ast, &opts.target_facts());
+    errors.extend(target_errors);
+    (filtered, errors)
 }
 
 fn build_with_ctx(
@@ -340,11 +344,11 @@ pub fn build_hir_recovering_with_opts(
     ast: &Program,
     opts: AnalyzeOptions<'_>,
 ) -> (HirProgram, Vec<SemanticError>) {
-    let (ast, mut target_errors) = select_for_target(ast, &opts);
+    let (ast, mut pre_lower_errors) = vet_and_select(ast, &opts);
     let ctx = ctx_from_opts(&opts);
     let (hir, errors) = SemaPipeline::new(&ast, ctx, opts.profiler).run_recovering();
-    target_errors.extend(errors);
-    (hir, target_errors)
+    pre_lower_errors.extend(errors);
+    (hir, pre_lower_errors)
 }
 
 /// Workspace entry point — lower N dependency-ordered crates into one
@@ -354,7 +358,7 @@ pub fn build_hir_recovering_with_opts(
 /// symbols are crate-mangled so nothing collides at link time.
 ///
 /// `crates` must be dependency-first (the order
-/// `axle_project::resolve_workspace` produces). `opts` configures the
+/// `axle_cli::project::resolve_workspace` produces). `opts` configures the
 /// run exactly as [`build_hir_with_opts`] does for a single crate.
 ///
 /// # Errors
@@ -376,14 +380,14 @@ pub fn build_workspace_with_opts(
     // and reading it only for the root would compile a library's Windows
     // half into a Linux program.
     let mut selected = Vec::with_capacity(crates.len());
-    let mut target_errors = Vec::new();
+    let mut pre_lower_errors = Vec::new();
     for c in crates {
-        let (ast, errors) = select_for_target(&c.program, &opts);
-        target_errors.extend(errors);
+        let (ast, errors) = vet_and_select(&c.program, &opts);
+        pre_lower_errors.extend(errors);
         selected.push(ast);
     }
-    if !target_errors.is_empty() {
-        return Err(target_errors);
+    if !pre_lower_errors.is_empty() {
+        return Err(pre_lower_errors);
     }
     let fronts = crates
         .iter()

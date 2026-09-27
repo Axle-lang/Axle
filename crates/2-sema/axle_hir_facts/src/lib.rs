@@ -57,6 +57,7 @@
 pub mod call;
 pub mod cfg;
 pub mod int;
+pub mod loops;
 pub mod ownership;
 pub mod place;
 

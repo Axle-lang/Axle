@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::{fs, iter};
 
-use axle_ast::{AxleType, ClassMember, DeclarationKind, ExternLink};
+use axle_ast::{link_symbol, AxleType, ClassMember, DeclarationKind, ExternLink};
 use axle_common::abi::stdlib_symbol;
 
 use super::{metadata, BuildError};
@@ -260,12 +260,12 @@ struct NativeFnRef {
     user_param_count: usize,
 }
 
-/// Return `true` if a declaration carries a `@link_name("symbol")`
-/// annotation — those declarations resolve to a direct linker symbol
-/// (libc, libm, …) and do not require a matching Rust `#[axle_native]`
-/// export. The coherence check skips them.
-fn has_link_name_attr(decl: &axle_ast::Declaration) -> bool {
-    decl.annotations.iter().any(|a| a.name == "link_name")
+/// Return `true` if a declaration names its symbol with
+/// `@link(symbol = "…")` — those declarations resolve to a direct linker
+/// symbol (libc, libm, …) and do not require a matching Rust
+/// `#[axle_native]` export. The coherence check skips them.
+fn names_its_symbol(decl: &axle_ast::Declaration) -> bool {
+    link_symbol(&decl.annotations).is_some()
 }
 
 /// Collect every `extern "C" fn` in an `.axle` file using the real
@@ -285,11 +285,11 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
         .map_err(|errs| format!("parse error(s) in .axle source: {} error(s)", errs.len()))?;
     let mut out = Vec::new();
     for decl in &program.declarations {
-        // `@link_name(...)` bypasses the standard
+        // `@link(...)` bypasses the standard
         // `__axle_stdlib_*` mangling and resolves to a direct linker
         // symbol (libc / libm). No Rust `#[axle_native]` export is
         // expected — skip the coherence check.
-        if has_link_name_attr(decl) {
+        if names_its_symbol(decl) {
             continue;
         }
         match &decl.kind {

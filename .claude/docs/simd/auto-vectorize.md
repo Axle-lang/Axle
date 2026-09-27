@@ -29,7 +29,7 @@ Axle vectorises along two complementary paths:
      `auto_vectorize/reduce.rs`) — the addend is vectorised into a lane-wise
      partial-sum accumulator closed by a horizontal `sum()`. An integer
      accumulator is rewritten unconditionally; a float accumulator only
-     under `FpMode::Fast` (`@fast`), since splitting an FP sum into per-lane
+     under `FpMode::Fast` (`@float(fast)`), since splitting an FP sum into per-lane
      partials reassociates it.
 
    The vector body uses the existing `VectorBuiltin` load/store and the
@@ -73,9 +73,15 @@ rebuilds the vector value (`VecBuild::buffers`) — is asked what its scalar
 access was stamped (`hir_passes/auto_vectorize/bounds.rs`):
 
 - **Nothing is owed** when that access emitted no guard: its `check` is
-  `Elided` (sema proved the index) or `Waived` (`unsafe`), or the buffer is
-  a `malloc<T>(N)` local with constant `N` and the span is literal, starts
-  at or above zero, and ends at or below `N`.
+  `Elided` (sema proved the index) or `Waived` (`unsafe`), or its
+  `len_source` is `Unknown` — a bare `ptr<T>`, which codegen addresses with
+  the flat `T [i]` GEP and guards against nothing — or the buffer is a
+  `malloc<T>(N)` local with constant `N` and the span is literal, starts at
+  or above zero, and ends at or below `N`. The `Unknown` case is asked before
+  `check`, because `check` alone reads it as owed: codegen refuses a precheck
+  whose stamp names no length (`mem::index::stamped_array_len`), so building
+  one aborts a program that compiles at `-O0`. `loop_bounds_hoist` refuses
+  the same stamp on the same grounds.
 - **Otherwise a precheck is owed.** The vector main loop — a C-style `for`,
   which carries `bounds_prechecks` like `while` and `for-of` do — gets a
   `HirBoundsPrecheck` per such buffer, against `n_vec`, the exclusive end
@@ -163,10 +169,11 @@ conservatism runs towards *not vectorising*, never towards dropping a guard.
 |---|---|---|
 | Body is not a single same-index element-wise store | `single_index_assign` | The soundness argument is "lane `i` touches only column `i`". A multi-statement body has no such argument, and this pass carries no alias or dependence analysis. |
 | Any access is shifted or uses another index (`s[i-1]`, `s[j]`) | index-shape check | A shifted access is a loop-carried dependence; lanes stop being independent. |
+| A load whose buffer is not one place (`c.next()[i]`, `t[k][i]`) | `emit::build_vec` via `HirExpr::names_one_buffer` | The vector loop evaluates the receiver once per `lanes` elements where the scalar loop evaluated it per element: a call would run fewer times, and an indexed buffer could change under the loop. Only a binding, `self` or a global reached through fields, tuple elements and casts is read once. |
 | The induction `i` appears as a *value*, not only as an index | index-shape check | A lane's value of `i` differs from the scalar loop's, so any use as data changes the result. |
 | Constant trip count below `AUTOVEC_MIN_TRIP_COUNT` (8) or below the lane count | `is_profitable_trip` | A vector loop plus a tail costs more than the scalar loop it replaces. A **runtime** trip count is always considered profitable — the tail absorbs a small remainder. |
 | No lane count ≥ 2 fills the trip count, down to `SIMD_BASELINE_LANE_BITS` (128) | `select_lanes` | Halving from the host's widest register stops at the baseline. Taking the widest unconditionally would *lose* loops: 12 iterations fill eight `i32` lanes but not sixteen, so an AVX-512 host would refuse what a baseline host vectorises. |
-| A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. |
+| A loop bound that could carry a side effect (a call, an index) | `is_pure_bound` | The bound is duplicated across the main-loop condition and the tail's lower bound. Only a local read, a parameter, or an integer literal may be duplicated. A read of a top-level `const` global reaches this gate already resolved to the literal it names — `hir_passes::const_fold` substitutes every integer global read on the codegen path, from the value sema stamped on the `HirGlobal`. |
 | A reduction whose operator is not `+` (`max`, `min`, `*`, `-`) | `reduce` | The pass recognises one accumulator shape, `acc = acc + <elementwise>`, and splits it into per-lane partials plus a horizontal add. Every other operator needs its own identity seed and its own horizontal-reduce lowering. |
 | Float negation inside a vectorised addend | `emit::build_vec` | Integer `-x` becomes `0 - x`, exact under wraparound. Float negation is *not* `0.0 - x` — they differ at `x = +0.0`, which IEEE distinguishes from `-0.0` — and the HIR carries no vector unary op, so the loop stays scalar. |
 

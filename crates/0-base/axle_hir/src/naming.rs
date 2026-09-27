@@ -2,7 +2,7 @@
 //!
 //! These are HIR-internal identifiers — distinct from FFI mangling
 //! (which lives in `axle_common::abi::stdlib_symbol`). They are used as
-//! `HashMap` keys in `hir_builder::functions_by_name` and resolved
+//! keys of sema's `hir_builder::tables::IdTable` and resolved
 //! identically by the HIR codegen.
 //!
 //! Keeping all format strings in one place means changing the convention
@@ -206,6 +206,13 @@ pub fn is_internal(name: &str) -> bool {
 /// appears mid-string is not synthetic.
 pub fn is_synthetic_function(name: &str) -> bool {
     name.ends_with(CTOR_SUFFIX) || name.ends_with(DTOR_SUFFIX)
+}
+
+/// The function a heavy branch of `parent` is moved into so `parent` folds
+/// small (`axle_sema::hir_passes::branch_outline`). The `$` cannot appear in a
+/// source identifier, so the name never collides with user code.
+pub fn outlined_tail(parent: &str) -> String {
+    format!("{parent}$tail")
 }
 
 /// Synthetic class name for the coroutine frame of an `async fn` —

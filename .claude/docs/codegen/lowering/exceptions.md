@@ -38,7 +38,7 @@ plain `i32 == expected_id` compare (see below).
 
 `HirStmtKind::Throw(HirThrowStmt { value, thrown_class })` carries
 both the operand and the resolved class id. Sema's
-`stmt::exceptions::throw_stmt` peels the value's `HirType` through
+`stmt::exceptions::throw` peels the value's `HirType` through
 `peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)`
 without re-walking the type. `None` means a non-class throw — the
 abort path doesn't need a class id, and the dispatch chain treats
@@ -132,8 +132,8 @@ points-to analysis over function values, and assuming non-throwing there would
 drop a live poll and let an exception skip its handler.
 
 Per CONV-001 ("sema decides, codegen reads"), codegen never re-derives
-throwing-ness: `may_throw` (per callee, drives the poll + the `nounwind`
-attribute) and `uses_exceptions` (per program, gates the class-registry
+throwing-ness: `may_throw` (per callee, drives the poll; `nounwind` is on every
+function, since no Axle function unwinds) and `uses_exceptions` (per program, gates the class-registry
 prologue) are both stamped by sema and read off the field. The
 `subclass_closure` is the same idiom — computed once in sema, read by
 the dispatch chain, never re-walked in the backend.
@@ -350,7 +350,7 @@ class:
 call void @axle_register_exception_class(class_name_ptr, class_id)
 ```
 
-The runtime registry (`axle_runtime::exception::EXCEPTION_REGISTRY`)
+The runtime registry (`axle_runtime::exception::registry::EXCEPTION_REGISTRY`)
 maps `class_name → class_id` so `axle_native_throw` can resolve the
 class id from the Rust side.
 

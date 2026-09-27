@@ -336,6 +336,7 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
     }
 }
 
+mod bulk_bounds;
 mod emit;
 mod idiom;
 mod metadata;

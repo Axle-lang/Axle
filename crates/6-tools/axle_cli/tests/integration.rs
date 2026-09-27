@@ -33,7 +33,7 @@
 //!   reached codegen, and every refusal a declared port buys stays one.
 //! - [`nonneg_upper_bound`] — the IR-text guard for the full-interval
 //!   `nonneg_values` upper bound (masked/induction index, not just sign).
-//! - [`fast_float_reduction`] — the `@fast`-gated float accumulator
+//! - [`fast_float_reduction`] — the `@float(fast)`-gated float accumulator
 //!   reduction's IR-shape guard (vectorized main loop + horizontal fold
 //!   vs. the un-annotated scalar control).
 //! - [`refcount_nullability`] — the refcount inc/dec null-check elision
@@ -67,6 +67,9 @@
 //! - [`return_summary_tail_ir`] — a function's return summary covers **both**
 //!   return carriers; the pair fails in opposite directions without it, and the
 //!   unsound half is invisible to the run corpus.
+//! - [`native_malloc_import_keeps_allocator_attrs_ir`] — a native binding of a
+//!   catalogued symbol shares the allocator's declaration and its attributes,
+//!   and adds none of its own parameter facts to it.
 
 #[path = "integration/support.rs"]
 mod support;
@@ -95,14 +98,38 @@ mod emit;
 #[path = "integration/ports.rs"]
 mod ports;
 
+#[path = "integration/cold_annotation_ir.rs"]
+mod cold_annotation_ir;
+
+#[path = "integration/simd_isel_asm.rs"]
+mod simd_isel_asm;
+
 #[path = "integration/tbaa_o3.rs"]
 mod tbaa_o3;
+
+#[path = "integration/tbaa_tagless_class_ir.rs"]
+mod tbaa_tagless_class_ir;
+
+#[path = "integration/lane_access_alias_tag_ir.rs"]
+mod lane_access_alias_tag_ir;
 
 #[path = "integration/tbaa_type_identity_ir.rs"]
 mod tbaa_type_identity_ir;
 
+#[path = "integration/array_copy_checked_ir.rs"]
+mod array_copy_checked_ir;
+#[path = "integration/array_length_range_ir.rs"]
+mod array_length_range_ir;
+#[path = "integration/branch_outline_ir.rs"]
+mod branch_outline_ir;
+#[path = "integration/index_exactness_ir.rs"]
+mod index_exactness_ir;
+#[path = "integration/precheck_width_ir.rs"]
+mod precheck_width_ir;
 #[path = "integration/string_byte_length_ir.rs"]
 mod string_byte_length_ir;
+#[path = "integration/word_access_tbaa_ir.rs"]
+mod word_access_tbaa_ir;
 
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
@@ -266,6 +293,9 @@ mod attribution_ir;
 
 #[path = "integration/upsert_idiom_ir.rs"]
 mod upsert_idiom_ir;
+
+#[path = "integration/native_malloc_import_keeps_allocator_attrs_ir.rs"]
+mod native_malloc_import_keeps_allocator_attrs_ir;
 
 #[path = "integration/profile_deadline.rs"]
 mod profile_deadline;

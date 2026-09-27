@@ -180,7 +180,7 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 // === `@derive(...)` desugaring ===
 // One message per derivable trait's hand-written-collision case, plus the
 // generic-class refusal. The "unknown trait" message is built dynamically
-// from the registry in `derive::Parser::unknown_trait_msg` (it lists the
+// from the registry in `parser::Parser::unknown_trait_msg` (it lists the
 // available set), so it has no constant here.
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =
@@ -219,6 +219,38 @@ pub const ERR_EXPECTED_ARM_ARROW: &str = "expected `=>` before the arm body";
 
 // === `when` conditional-method block ===
 pub const ERR_EXPECTED_METHOD_IN_WHEN: &str = "expected a method inside a `when` block";
+
+// === Annotation placement ===
+/// A construct an `@<name>` can be written before but that has no annotation
+/// list in the AST: the annotation is refused rather than silently dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrphanAnnotationSite {
+    WhenHeader,
+    Constructor,
+    Destructor,
+    TraitMember,
+    EnumVariant,
+}
+
+impl OrphanAnnotationSite {
+    fn noun(self) -> &'static str {
+        match self {
+            OrphanAnnotationSite::WhenHeader => "a `when` block header",
+            OrphanAnnotationSite::Constructor => "a constructor",
+            OrphanAnnotationSite::Destructor => "a destructor",
+            OrphanAnnotationSite::TraitMember => "a trait member",
+            OrphanAnnotationSite::EnumVariant => "an enum variant",
+        }
+    }
+}
+
+/// The refusal of an annotation written before `site`.
+pub fn annotation_has_no_destination(site: OrphanAnnotationSite) -> String {
+    format!(
+        "an annotation here has nowhere to attach: {} carries no annotation list",
+        site.noun()
+    )
+}
 
 // === Additional pattern and statement messages ===
 pub const ERR_EXPECTED_PATTERN: &str = "Expected pattern";

@@ -2,7 +2,7 @@
 //!
 //! Pipeline role: written by `axle_sema::hir_builder::type_def` at the
 //! single point an `extern "<abi>"` type declaration is read, and by the
-//! `@packed` annotation beside it; read by `hir_analyses::field_layout`
+//! `@layout(packed)` annotation beside it; read by `hir_analyses::field_layout`
 //! to pick the policy it hands the layout solver, and by
 //! `hir_analyses::field_inline` to refuse folding a child through either
 //! side of such a field.
@@ -13,6 +13,18 @@
 //! types whose arrangement is a promise to something outside the program.
 
 use axle_common::layout::LayoutPolicy;
+
+/// What the source declared of a record's padding, written `@layout(…)` — the
+/// words are [`crate::AnnotationValue`]'s. Sema folds it with the `extern`
+/// marker into a [`LayoutRepr`]; nothing past that reads it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum RecordPacking {
+    /// Nothing declared: each field is padded to its alignment.
+    #[default]
+    Padded,
+    /// `@layout(packed)`: no padding, record alignment 1.
+    Packed,
+}
 
 /// The arrangement a type's fields are guaranteed to have.
 ///

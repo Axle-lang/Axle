@@ -510,7 +510,8 @@ mod tests {
         );
         assert!(
             Fine::class_bytes(usize::MAX) > isize::MAX as usize,
-            "the rounding saturates upward, so an absurd total stays absurd              instead of wrapping to a small one"
+            "the rounding saturates upward, so an absurd total stays absurd \
+             instead of wrapping to a small one"
         );
         assert!(
             Fine::class_layout(Fine::class_bytes(usize::MAX)).is_none(),

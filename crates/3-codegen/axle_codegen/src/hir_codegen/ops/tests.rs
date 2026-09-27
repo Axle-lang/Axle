@@ -6,9 +6,9 @@
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir::{
-    AccessBytes, ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind, HirLenSource,
-    HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType, IndexSignedness,
-    ParamAbiAttrs, ParamId, ScalarSignedness, SlotClass, UnaryOp,
+    AccessBytes, ArithExactness, ArithOp, BitOp, BoundsCheckPolicy, CmpOp, HirExpr, HirExprKind,
+    HirLenSource, HirNodeId, HirParameter, HirProgram, HirStmt, HirStmtKind, HirType,
+    IndexSignedness, ParamAbiAttrs, ParamId, ScalarSignedness, SlotClass, UnaryOp,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -39,6 +39,7 @@ fn arith_add_compiles() {
             lhs: Box::new(int_lit(2)),
             rhs: Box::new(int_lit(3)),
             unified_ty: HirType::I32,
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -122,6 +123,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty: HirType::I64,
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -136,6 +138,7 @@ fn arith_i32_plus_i64_sign_extends_lhs() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -179,6 +182,7 @@ fn arith_int_plus_float_converts_int_to_float() {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty: HirType::F64,
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -193,6 +197,7 @@ fn arith_int_plus_float_converts_int_to_float() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -291,6 +296,7 @@ fn unary_logical_not_over_bool_index_verifies() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -399,6 +405,11 @@ fn unary_neg_compiles() {
 /// emitted IR. Used by the division-guard tests.
 #[cfg(test)]
 fn binop_over_two_params_ir(op: ArithOp) -> String {
+    binop_with_claim_ir(op, ArithExactness::Wrapping)
+}
+
+/// [`binop_over_two_params_ir`] with `exactness` stamped on the operation.
+fn binop_with_claim_ir(op: ArithOp, exactness: ArithExactness) -> String {
     let ctx = Context::new();
     let mk_param = |i: u32| {
         HirExpr::new(
@@ -419,6 +430,7 @@ fn binop_over_two_params_ir(op: ArithOp) -> String {
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
             unified_ty: HirType::I32,
+            exactness,
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(arith)), Span::dummy());
@@ -478,6 +490,7 @@ fn arith_div_const_divisor_elides_guard() {
             lhs: Box::new(lhs),
             rhs: Box::new(int_lit(7)),
             unified_ty: HirType::I32,
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(div)), Span::dummy());
@@ -537,6 +550,7 @@ fn arith_vector_unsigned_div_guards_zero_only() {
             lhs: Box::new(mk_param(0)),
             rhs: Box::new(mk_param(1)),
             unified_ty: vec_ty.clone(),
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(div)), Span::dummy());
@@ -705,6 +719,7 @@ fn arith_char_add_compiles_as_i32() {
             lhs: Box::new(lhs),
             rhs: Box::new(rhs),
             unified_ty: HirType::Char,
+            exactness: Default::default(),
         }),
     );
     let ret = HirStmt::new(HirStmtKind::Return(Some(add)), Span::dummy());
@@ -767,6 +782,7 @@ fn shift_right_ir(ty: HirType, signedness: axle_hir::ScalarSignedness) -> String
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -849,6 +865,7 @@ fn test_unsigned_shift_operator_is_logical_on_a_signed_type() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -1044,6 +1061,7 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
         abi_attrs: ParamAbiAttrs::default(),
         container_move: Default::default(),
         rc_convention: Default::default(),
+        nullability: Default::default(),
     });
     let mut hir = HirProgram::new();
     hir.push_function(f);
@@ -1057,5 +1075,39 @@ fn test_bitand_widening_zero_extends_an_unsigned_operand() {
     assert!(
         !ir.contains("sext"),
         "sign-extending an unsigned operand invents high bits `&` then keeps; IR was:\n{ir}"
+    );
+}
+
+/// Each claim transcribes to exactly its flags: `NoSignedWrap` is `nsw` and
+/// never `nuw` — `i + (-1)` is an unsigned wrap `nuw` would make poison — and
+/// `NoWrap` is both.
+#[test]
+fn test_exactness_claim_transcribes_to_exactly_its_flags() {
+    let signed = binop_with_claim_ir(ArithOp::Add, ArithExactness::NoSignedWrap);
+    assert!(
+        signed.contains("add nsw i32") && !signed.contains("nuw"),
+        "`NoSignedWrap` must be `nsw` alone:\n{signed}"
+    );
+    let both = binop_with_claim_ir(ArithOp::Sub, ArithExactness::NoWrap);
+    assert!(
+        both.contains("sub nuw nsw i32"),
+        "`NoWrap` must be `nuw nsw`:\n{both}"
+    );
+    let none = binop_with_claim_ir(ArithOp::Add, ArithExactness::Wrapping);
+    assert!(
+        !none.contains("nsw") && !none.contains("nuw"),
+        "no claim, no flag:\n{none}"
+    );
+}
+
+/// A product carries no flag whatever it is stamped: it can wrap onto any
+/// value, so no sign argument reaches it, and the reader must not transcribe
+/// a claim a writer could only have made in error.
+#[test]
+fn test_exactness_claim_on_a_product_emits_no_flag() {
+    let ir = binop_with_claim_ir(ArithOp::Mul, ArithExactness::NoWrap);
+    assert!(
+        ir.contains("mul i32") && !ir.contains("nsw") && !ir.contains("nuw"),
+        "a product stays wrapping:\n{ir}"
     );
 }

@@ -1,6 +1,6 @@
 //! Internal pipeline machinery behind [`Compiler`]: HIR → module
-//! lowering, bitcode folding + post-link pruning, and the New Pass
-//! Manager drive. Entry invariant: callers hold a configured
+//! lowering, the fold of foreign code (`fold.rs`) + post-link pruning, and
+//! the New Pass Manager drive. Entry invariant: callers hold a configured
 //! [`Compiler`]; exit invariant: the returned module carries the
 //! pinned triple/layout and (when stdlib bitcode was merged) no dead
 //! `Internal` stdlib bodies.
@@ -15,7 +15,7 @@ use axle_codegen_kernel::ir::Context;
 use axle_codegen_kernel::machine::{
     self, Machine, MachineCache, MachineKey, PassPipeline, TargetMachineError,
 };
-use axle_codegen_kernel::module::{self, Module, ModuleLinkError};
+use axle_codegen_kernel::module::{Module, ModuleLinkError};
 
 use super::{alloc_stats, Compiler};
 use crate::error::{llvm_err_vec as codegen_err_vec, msg, CodegenError};
@@ -89,12 +89,8 @@ impl Compiler {
         // no relocation context, so it deliberately omits them.
         machine::pin_reloc_flags(&module, self.reloc_mode(), context.types());
         let stdlib_merged = !self.extra_bitcodes.is_empty();
-        self.link_extra_bitcodes(&module, context)?;
-        // Import native hot leaves as `available_externally` (gated to `-O ≥ 2`
-        // on a host target inside the method) so `run_passes` inlines them.
-        // Kept out of `extra_bitcodes` because those blobs are merged verbatim,
-        // whereas these are also defined in the linked staticlib.
-        self.import_native_ir(&module, context)?;
+        let visible = link_visible_symbols(hir, unit);
+        self.fold_foreign_code(&module, context, &visible)?;
         // After **every** body has been folded in — the merged bitcodes above
         // and the native leaves just imported — so no later fold reintroduces a
         // reference the rename never saw. Placed before this, it misses the
@@ -120,7 +116,7 @@ impl Compiler {
         // `Internal` would silently change the linkage of helpers
         // the caller may still want externally visible.
         if stdlib_merged {
-            internalize_post_link(&module, &link_visible_symbols(hir, unit));
+            internalize_post_link(&module, &visible);
             // Drop the pre-monomorphised stdlib / runtime bodies the user
             // never reaches now — before the (later) `default<O…>` pipeline —
             // at every level. Where the LLVM pipeline runs (`-O ≥ 2`) this is
@@ -194,69 +190,6 @@ impl Compiler {
         let machine = self.generic_target_machine()?;
         machine::run_pipeline(module, &machine, PassPipeline::plain("globaldce"))
             .map_err(|e| vec![CodegenError::from(e)])
-    }
-
-    /// Fold every `native_ir` blob into `module` as `available_externally`,
-    /// so LLVM **inlines** these native hot leaves (`axle_shared_free`, …) at
-    /// the call site instead of calling across the opaque `libaxle_runtime.a`
-    /// boundary. The real definitions stay in the staticlib, so
-    /// `available_externally` emits no competing symbol and any non-inlined
-    /// call still resolves.
-    ///
-    /// Gated to `-O ≥ 2` on a **host** target: only `-O ≥ 2` runs the inliner
-    /// (`run_passes` later), and the IR carries the host datalayout/triple
-    /// (`build.rs` builds it for the host `TARGET`), so a cross-target user
-    /// module would mismatch. A cross or `-O0` build keeps the calls
-    /// out-of-line — a perf difference, never a correctness one.
-    ///
-    /// Each imported definition is set to `available_externally` and has its
-    /// rustc-baked `target-cpu` / `target-features` string attributes
-    /// stripped: an empty feature set is a subset of every caller's, so the
-    /// leaf inlines regardless of the user function's host-CPU tuning (LLVM
-    /// refuses to inline a callee whose target-features the caller lacks).
-    fn import_native_ir<'ctx>(
-        &self,
-        module: &Module<'ctx>,
-        context: &'ctx Context,
-    ) -> Result<(), Vec<CodegenError>> {
-        // The mechanism — parse → re-tag `available_externally` (target
-        // attrs stripped) → `link_in_module`, one leaf at a time — is
-        // Axle-agnostic LLVM plumbing owned by the kernel's
-        // `NativeIrRegistry`. The gate below is the Axle decision (only
-        // `-O ≥ 2` runs the inliner; the IR carries the host layout/triple)
-        // and stays here.
-        if !self.opt_level.enables_passes() || self.effective_target() != TargetSpec::host() {
-            return Ok(());
-        }
-        if !self.native_ir.is_empty() {
-            self.native_ir
-                .fold_into(module, context)
-                .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))?;
-        }
-        // Out-of-line leaves (`linkonce_odr`): a real in-module symbol LICM can
-        // hoist the call to, never inlined into the caller (see `linkonce_ir`).
-        if !self.linkonce_ir.is_empty() {
-            self.linkonce_ir
-                .fold_into_linkonce(module, context)
-                .map_err(|e| codegen_err_vec(module_link_error(e.leaf_name, e.source)))?;
-        }
-        Ok(())
-    }
-
-    /// Fold every `extra_bitcodes` blob into `module` so passes see
-    /// stdlib / runtime bodies (cross-module inlining, IPO) and lld
-    /// finds every Axle-defined non-extern "C" fn at link time.
-    fn link_extra_bitcodes<'ctx>(
-        &self,
-        module: &Module<'ctx>,
-        context: &'ctx Context,
-    ) -> Result<(), Vec<CodegenError>> {
-        for (idx, bc) in self.extra_bitcodes.iter().enumerate() {
-            let name = format!("extra-bitcode-{}", idx);
-            module::link_bitcode_module(module, context, bc, &name)
-                .map_err(|e| codegen_err_vec(module_link_error(&name, e)))?;
-        }
-        Ok(())
     }
 
     /// Build the host-tuned target machine — `None` below `-O2`, so callers

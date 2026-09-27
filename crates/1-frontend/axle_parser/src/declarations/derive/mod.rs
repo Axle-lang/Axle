@@ -26,7 +26,7 @@ mod ord;
 mod tostring;
 
 use axle_ast::declaration::ClassDecl;
-use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span};
+use axle_ast::{Annotation, AnnotationArg, DeclarationKind, ExpressionKind, Span, DERIVE};
 
 use crate::error::ParseError;
 use crate::messages;
@@ -130,7 +130,7 @@ impl Parser {
         class_span: Span,
     ) -> Result<Vec<String>, ParseError> {
         let mut out = Vec::new();
-        for a in annotations.iter().filter(|a| a.name == "derive") {
+        for a in annotations.iter().filter(|a| a.name == DERIVE) {
             for arg in &a.args {
                 let expr = match arg {
                     AnnotationArg::Positional(e) => e,

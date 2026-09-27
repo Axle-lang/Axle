@@ -7,9 +7,11 @@
 //! caller can invoke. Each message here guards one way such a promise
 //! could be made and then quietly broken: a function that cannot be one
 //! word (E0748), a field the other side cannot read (E0749), an inherited
-//! RTTI word that shifts every offset (E0750), a `@packed` with no
-//! audience (E0751), and a measurement of a type nothing promised
-//! anything about (E0752).
+//! RTTI word that shifts every offset (E0750), a `@layout(packed)` with no
+//! audience (E0751), a measurement of a type nothing promised anything
+//! about (E0752), an exported signature the other side cannot build or read
+//! (E0753), and a binding to a catalogued runtime symbol that contradicts the
+//! one signature that symbol has (E0764).
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -69,10 +71,10 @@ impl SemanticError {
 
     def_error!(
         packed_without_extern(name: &str) = E0751,
-        "`@packed` on `{name}`, which is not an `extern \"<abi>\"` record",
+        "`@layout(packed)` on `{name}`, which is not an `extern \"<abi>\"` record",
         hint = "padding is only observable to something outside the program \
                 reading the bytes. Add the `extern \"C\"` marker if this type \
-                crosses the boundary, or drop `@packed`."
+                crosses the boundary, or drop `@layout(packed)`."
     );
 
     def_error!(
@@ -82,6 +84,36 @@ impl SemanticError {
                 caller has no way to build or read an Axle-managed value. \
                 Cross the boundary with primitives, `ptr`, and `extern \
                 \"C\"` records; marshal on the Axle side."
+    );
+
+    def_error!(
+        catalogued_binding_arity(func: &str, symbol: &str, written: usize, expected: usize) = E0764,
+        "`{func}` binds `{symbol}` with {written} parameters, and `{symbol}` takes {expected}",
+        hint = "`{symbol}` is a symbol the Axle runtime already declares, with \
+                one signature; a binding that disagrees with it cannot be \
+                linked. Declare the parameters `{symbol}` takes."
+    );
+
+    def_error!(
+        catalogued_binding_param(
+            func: &str,
+            symbol: &str,
+            index: usize,
+            ty: &str,
+            expected: &str
+        ) = E0764,
+        "`{func}` passes `{ty}` as parameter {index} of `{symbol}`, which takes {expected}",
+        hint = "`{symbol}` is a symbol the Axle runtime already declares, with \
+                one signature; a binding that disagrees with it cannot be \
+                linked. Declare parameter {index} as {expected}."
+    );
+
+    def_error!(
+        catalogued_binding_return(func: &str, symbol: &str, ty: &str, expected: &str) = E0764,
+        "`{func}` reads `{ty}` back from `{symbol}`, which returns {expected}",
+        hint = "`{symbol}` is a symbol the Axle runtime already declares, with \
+                one signature; a binding that disagrees with it cannot be \
+                linked. Declare the return as {expected}."
     );
 
     def_error!(

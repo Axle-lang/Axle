@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0764
+// An export that defines `malloc` defines the symbol the Axle runtime already
+// declares with a 64-bit size: a definition taking an `i32` is the same
+// conflict a binding of that shape is, refused at the declaration.
+@link(symbol = "malloc")
+extern "C" fn narrowMalloc(n : i32) : i32 {
+    return n;
+}
+
+fn main() : i32 {
+    return 0;
+}

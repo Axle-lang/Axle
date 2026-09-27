@@ -399,6 +399,7 @@ mod tests {
                 lhs: Box::new(local_read(0)),
                 rhs: Box::new(lit(1)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         assert_eq!(expr_to_str(&p, &e), "(local#0 + 1)");

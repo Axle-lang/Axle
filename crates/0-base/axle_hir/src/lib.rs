@@ -94,7 +94,7 @@ pub use build::{
 };
 pub use expr::{
     AccessBytes, AwaitRuntime, BoundsCheckPolicy, CallEffect, Capture, CaptureMode, CaptureSource,
-    ClosureEnvLayout, CompoundOp, ControlFlowRef, EnvTier, ExprWrite, HirAllocation,
+    ClosureEnvLayout, CompoundOp, ControlFlowRef, CopyBounds, EnvTier, ExprWrite, HirAllocation,
     HirArenaAllocation, HirArithBinary, HirArrayLen, HirArraySegment, HirAssignExpr, HirAwait,
     HirAwaitTimeout, HirBitBinary, HirCallExpr, HirCallTarget, HirCastExpr, HirClosure,
     HirCmpBinary, HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirExprKind,
@@ -102,7 +102,7 @@ pub use expr::{
     HirLayoutQuery, HirLenSource, HirLogicBinary, HirMallocArray, HirMatch, HirMatchArm,
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNullCoalesce, HirRangeBinary,
     HirReallocSource, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, IncDecOp,
-    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, OperatorRef,
+    IndexSignedness, LiteralRef, LoadAbiAttrs, MutationRef, NarrowingFit, NodeEffect, OperatorRef,
     OwnedEnvField, PlaceRef, RangeSignedness, RefcountAtomicity, ScalarSignedness, TailPosition,
     UnwindCleanups, UnwindEdge, VectorElem, VectorOp, VectorShape,
 };
@@ -113,10 +113,10 @@ pub use ids::{
 pub use ops::{ArithOp, BitOp, CastKind, CmpOp, LogicOp, UnaryOp};
 pub use pattern::HirPattern;
 pub use program::{
-    duplicate_node_ids, AsyncDropKind, AsyncFrameDrop, ClassFacts, ContainerMove, DeclaredKind,
-    FpMode, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue, HirEnumVariant,
-    HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda, HirLocal,
-    HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod,
+    duplicate_node_ids, AnnotationValue, AsyncDropKind, AsyncFrameDrop, ClassFacts, ContainerMove,
+    DeclaredKind, FpMode, Heat, HirAccessor, HirAllocStrategy, HirClassInvariant, HirConstValue,
+    HirEnumVariant, HirField, HirFieldTerm, HirFunction, HirFunctionKind, HirGlobal, HirLambda,
+    HirLocal, HirParameter, HirProgram, HirReturnBound, HirTraitMethod, HirTypeDef, ImplSelfMethod,
     InlineHint, IntrinsicLowering, MallocRuntimeCheck, MapUpsertOps, NodeIdAllocator,
     ParamAbiAttrs, ParamRcConvention, SlotClass, TraitBoxRow, TraitDefaultImpl, UpsertRole,
     WhenMethod,
@@ -131,22 +131,23 @@ pub use query::{
 pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
-    ArrayBulkMode, ArrayElementCleanup, ColdArm, ElementOwnership, FillByte, HirArrayCopyStmt,
-    HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck, HirCatchClause,
-    HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
-    HirLoopMeta, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
+    ArrayBulkMode, ArrayElementCleanup, BulkBounds, ColdArm, ElementOwnership, FillByte,
+    HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirBoundsPrecheck,
+    HirCatchClause, HirDoWhileStmt, HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt,
+    HirForPattern, HirIfStmt, HirLoop, HirLoopMeta, HirLoopMut, HirPrecheckLevel,
+    HirPrecheckWindow, HirResourceDecl, HirStmt, HirStmtKind, HirSuperCall, HirSynchronizedStmt,
     HirThrowStmt, HirTripCount, HirTryCatchStmt, HirTryResourcesStmt, HirVariableDecl,
     HirWhileStmt, LoopUnrollDirective, NestedItemRef, SlotOwnership,
 };
 pub use ty::nullable;
 pub use ty::{
-    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, TupleLabels,
-    TupleShape,
+    AliasClass, ArraySize, EnumPayloadDrop, FnAbi, FunctionSig, HirType, LayoutRepr, RecordPacking,
+    TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan, AsyncResultDrop,
-    CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
-    Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
+    AllocEscape, ArithExactness, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan,
+    AsyncResultDrop, CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
+    DtorOrigin, Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
     VectorDispatch, ZeroInitPolicy,
 };
 

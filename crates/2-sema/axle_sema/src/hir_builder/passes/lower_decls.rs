@@ -251,7 +251,7 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
 /// [`SignatureTable::class_methods_with_fids`] iterator — the single
 /// source of truth for the positional `(method, fid)` matching, also
 /// consumed by `type_def::class::lower_class_members`. Relying on the
-/// IdTable's `lookup_function(class::name)` instead would write every
+/// IdTable's `lookup_function(<class>::<name>)` instead would write every
 /// overload's body to the same (last-inserted) slot. Constructors /
 /// destructors have a single name, so they resolve through the IdTable
 /// directly. Each member lowers into a disjoint reserved slot, so methods
@@ -422,7 +422,7 @@ mod tests {
     /// Two overloaded class methods (same name, different signature) each
     /// lower into their OWN reserved `FunctionId` slot, with genuinely
     /// distinct bodies. `lower_class_members`'s doc warns that resolving
-    /// each member through `IdTable::lookup_function(class::name)` instead
+    /// each member through `IdTable::lookup_function(<class>::<name>)` instead
     /// of the position-paired `class_methods_with_fids` iterator would
     /// write every overload's body into the same (last-inserted) slot —
     /// this locks the position-paired pairing against that regression by

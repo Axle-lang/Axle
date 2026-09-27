@@ -14,7 +14,7 @@
 //! Three doors, because three kinds of declaration may read the table and they
 //! may not read the same rows: [`apply`] for a symbol codegen emits the call
 //! sites of, [`apply_if_readonly_query`] and [`apply_if_native_producer`] for a
-//! native `@link_name` binding, where the allocator-shaping columns would
+//! native `@link(symbol = …)` binding, where the allocator-shaping columns would
 //! describe an ABI codegen does not control.
 
 use axle_common::abi::runtime_fn::never_returns;
@@ -43,7 +43,7 @@ pub(in crate::hir_codegen) fn apply<'ctx>(
 }
 
 /// Apply the catalogued attribute set for `symbol` to a *native*
-/// (`@link_name`) declaration, but only when the entry is a pure
+/// (`@link(symbol = …)`) declaration, but only when the entry is a pure
 /// `memory(read)` query. No-op for any other symbol.
 ///
 /// Native FFI declarations carry no analysed body, so the sema purity
@@ -78,7 +78,7 @@ pub(in crate::hir_codegen) fn apply_if_readonly_query<'ctx>(
 }
 
 /// Stamp the producer attributes (`noalias` return / `nofree` /
-/// `willreturn`) on a *native* (`@link_name`) stdlib string producer whose
+/// `willreturn`) on a *native* (`@link(symbol = …)`) stdlib string producer whose
 /// linked symbol is a catalogued `native_producer` row. No-op for any other
 /// symbol.
 ///
@@ -412,7 +412,7 @@ mod tests {
     }
 
     /// The native-binding gate only fires for `readonly` rows, so the
-    /// `malloc` / `calloc` / `free` libc bindings (also `@link_name`
+    /// `malloc` / `calloc` / `free` libc bindings (also `@link(symbol = …)`
     /// native fns) are never re-shaped through this path.
     #[test]
     fn readonly_query_gate_skips_allocators_and_free() {
@@ -803,6 +803,15 @@ mod tests {
                     nounwind: true,
                     cold: true,
                     memory: unbounded,
+                    ..STUB
+                },
+            ),
+            (
+                sym::REGISTER_EXCEPTION_CLASS,
+                RuntimeAttrSet {
+                    nounwind: true,
+                    cold: true,
+                    memory: argpriv,
                     ..STUB
                 },
             ),
@@ -1525,7 +1534,8 @@ mod tests {
         assert!(!never_returns(sym::NATIVE_THROW), "native throw returns");
     }
 
-    /// `cold` is stamped on EXACTLY the exception / panic paths, and on NO
+    /// `cold` is stamped on EXACTLY the exception / panic paths and the
+    /// once-per-process exception registration, and on NO
     /// allocator (a cold allocator would be laid off the hot path it drives).
     #[test]
     fn cold_is_carried_by_exactly_the_exception_paths() {
@@ -1533,6 +1543,7 @@ mod tests {
             sym::UNHANDLED_EXCEPTION,
             sym::THROW,
             sym::NATIVE_THROW,
+            sym::REGISTER_EXCEPTION_CLASS,
             sym::EXCEPTION_FREE,
             sym::PANIC_MSG,
             sym::PANIC_OOB,
@@ -1693,6 +1704,7 @@ mod tests {
             sym::FREE,
             sym::HUGE_FREE,
             sym::SPAWN_ARGS_FREE,
+            sym::REGISTER_EXCEPTION_CLASS,
             sym::EXCEPTION_FREE,
             sym::ARENA_ALLOC_SLOW,
             sym::ARENA_RESET,

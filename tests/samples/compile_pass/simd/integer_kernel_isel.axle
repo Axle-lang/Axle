@@ -1,0 +1,82 @@
+// EXPECTED_EXIT: 0
+// The lane operations an integer image kernel is written in — the multiply-add
+// of a colour transform, the reciprocal multiply of a quantiser, the saturating
+// pack back to 16 bits, the byte widening of a sample load, the per-lane bit
+// length of an entropy coder, a two-source shuffle and a compressed store —
+// each run as a kernel loop over buffers filled at run time.
+//
+// `simd_isel_asm` reads this file's assembly for the instruction each one must
+// select, and the shape is chosen so the optimiser keeps every one of them:
+// the operands differ lane by lane and are unknown (a constant or uniform
+// operand is folded, or computed once in a scalar register), and every output
+// buffer is read back whole by a checksum loop whose trip count is only known
+// at run time, so no store is forwarded into its reader and no vector result
+// is narrowed to the one lane a reader happens to need. The fill and checksum
+// loops only shift, xor, widen and add, so nothing but the kernels can select
+// the instructions the test looks for. The values themselves are held by
+// `lane_conversions`, `lanewise_integer_ops`, `shuffle_two_sources` and
+// `movemask_and_compress`.
+
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let seed : i32 = argc();
+    let blocks : i32 = 4 * seed;
+    let words : i16[] = malloc<i16>(64 * blocks);
+    let bytes : u8[] = malloc<u8>(32 * blocks);
+    let longs : i32[] = malloc<i32>(16 * blocks);
+    for (i of 0..64 * blocks) {
+        words[i] = ((i << 9) ^ (seed << 3) ^ (i + 7)) as i16;
+    }
+    for (i of 0..32 * blocks) {
+        bytes[i] = ((i << 3) ^ seed) as u8;
+    }
+    for (i of 0..16 * blocks) {
+        longs[i] = (seed << (i % 29)) ^ (i + 1);
+    }
+
+    let pairs : i32[] = malloc<i32>(8 * blocks);
+    let high : i16[] = malloc<i16>(16 * blocks);
+    let unsigned_high : u16[] = malloc<u16>(16 * blocks);
+    let packed : i16[] = malloc<i16>(8 * blocks);
+    let widened : i16[] = malloc<i16>(32 * blocks);
+    let lengths : i32[] = malloc<i32>(16 * blocks);
+    let interleaved : i16[] = malloc<i16>(32 * blocks);
+    let kept : i16[] = malloc<i16>(32 * blocks);
+    for (block of 0..blocks) {
+        let a : i16x16 = i16x16.load(words, 64 * block);
+        let b : i16x16 = i16x16.load(words, 64 * block + 16);
+        let c : i16x16 = i16x16.load(words, 64 * block + 32);
+        let d : i16x16 = i16x16.load(words, 64 * block + 48);
+        let sums : i32x8 = a.dotPairs(b);
+        sums.store(pairs, 8 * block);
+        c.mulHigh(d).store(high, 16 * block);
+        u16x16.reinterpret(c).mulHigh(u16x16.reinterpret(d)).store(unsigned_high, 16 * block);
+        i16x8.saturate(sums).store(packed, 8 * block);
+        i16x32.convert(u8x32.load(bytes, 32 * block)).store(widened, 32 * block);
+        i32x16.load(longs, 16 * block).leadingZeros().store(lengths, 16 * block);
+        let lo : i16x32 = i16x32.load(words, 64 * block);
+        let hi : i16x32 = i16x32.load(words, 64 * block + 32);
+        let mixed : i16x32 = lo.shuffle(hi, [
+            0, 32, 1, 33, 2, 34, 3, 35, 4, 36, 5, 37, 6, 38, 7, 39,
+            8, 40, 9, 41, 10, 42, 11, 43, 12, 44, 13, 45, 14, 46, 15, 47,
+        ]);
+        mixed.store(interleaved, 32 * block);
+        mixed.storeCompressed(kept, 32 * block, mixed.gt(i16x32.splat(0)));
+    }
+
+    let live : i32 = 0;
+    for (i of 0..8 * blocks) {
+        live = live + pairs[i] + (packed[i] as i32);
+    }
+    for (i of 0..16 * blocks) {
+        live = live + (high[i] as i32) + (unsigned_high[i] as i32) + lengths[i];
+    }
+    for (i of 0..32 * blocks) {
+        live = live + (widened[i] as i32) + (interleaved[i] as i32) + (kept[i] as i32);
+    }
+    if (live == 123456789) {
+        return 1;
+    }
+    return 0;
+}

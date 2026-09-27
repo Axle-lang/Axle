@@ -1,4 +1,5 @@
-//! Lane-blending ops: `Select` (masked) and `Shuffle` (permute).
+//! Lane-blending ops: `Select` (masked), `Shuffle` (permute) and its general
+//! form `Permute` (two sources, any result lane count).
 //!
 //! These reuse pure LLVM ops (`select` / `shufflevector`) with no
 //! runtime trampoline — neither benefits from CPU-specific kernels at
@@ -82,6 +83,38 @@ pub(super) fn lower_shuffle<'ctx, 'hir>(
     // width from the index mask, so a mask whose lane count drifts from
     // `shape` would silently yield the wrong vector width.
     if out.repr() != want {
+        return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
+    }
+    Ok(out.into())
+}
+
+/// `a.shuffle(b, indices)` / `a.shuffle(indices)` into another lane count —
+/// [`axle_hir::VectorOp::Permute`]. Args `[a, mask]` or `[a, b, mask]`; the
+/// mask is the constant `<lanes x i32>` sema built from the indices, and its
+/// length is the result's lane count. A one-source permute passes `a`'s own
+/// `undef` as the second operand, which sema's index bound never reaches.
+pub(super) fn lower_permute<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    shape: VectorShape,
+    lanes: u32,
+    args: &[HirExpr],
+) -> Result<Value<'ctx>, CodegenError> {
+    let (first, second, mask) = match args {
+        [a, mask] => (a, None, mask),
+        [a, b, mask] => (a, Some(b), mask),
+        _ => return Err(internal_err(msg::VECTOR_BUILTIN_ARITY_LEAKED_PAST_SEMA)),
+    };
+    let a = downcast::expect_vector(cg.lower_expr(first)?, "shuffle source is a vector")?;
+    let b = match second {
+        Some(b) => downcast::expect_vector(cg.lower_expr(b)?, "shuffle second source is a vector")?,
+        None => a.repr().undef(),
+    };
+    let mask = cg
+        .lower_expr(mask)?
+        .as_vector()
+        .ok_or_else(|| internal_err(msg::VECTOR_SHUFFLE_MASK_NOT_VECTOR))?;
+    let out = cg.ir().shuffle_vector(a, b, mask, labels::LL_VEC_PERMUTE)?;
+    if out.repr() != vec_llvm_ty(cg, VectorShape::new(shape.elem, lanes))? {
         return Err(internal_err(msg::VECTOR_BUILTIN_BAD_LANE_TYPE));
     }
     Ok(out.into())

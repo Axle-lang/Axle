@@ -5,8 +5,8 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 
-use super::{HirBlock, HirStmt, LoopUnrollDirective};
-use crate::expr::{HirExpr, HirRangeBinary};
+use super::{HirBlock, HirBoundsPrecheck, HirStmt, LoopUnrollDirective};
+use crate::expr::{HirExpr, HirLenSource, HirRangeBinary};
 use crate::ids::{FunctionId, LocalId, TypeId};
 use crate::ty::HirType;
 
@@ -214,10 +214,10 @@ impl HirLoopMeta {
 pub struct HirWhileStmt {
     pub condition: HirExpr,
     pub body: HirBlock,
-    /// Arrays whose length is prechecked once before the loop so their
-    /// `arr[i]` accesses skip the per-iteration guard — the counted
-    /// `i = L; while (i < n) { …; i = i + step }` shape recognised by
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`]. Empty otherwise.
+    /// Access groups prechecked once before the loop, whose guards the body
+    /// then runs `Elided` — stamped by
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] on the outermost loop of
+    /// the nest a group spans. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
@@ -240,36 +240,15 @@ pub struct HirForLoopStmt {
     pub condition: Option<HirExpr>,
     pub update: Option<HirExpr>,
     pub body: HirBlock,
-    /// Arrays whose length is prechecked once, after `init` and before the
-    /// first test — the guard an access the body makes unchecked stands on.
-    /// Written by `hir_passes::auto_vectorize` for the vector main loop, whose
-    /// lane loads and stores carry no per-access guard. Empty otherwise.
+    /// Access groups prechecked once, after `init` and before the first test
+    /// — the guard an access the body makes unchecked stands on. Written by
+    /// `hir_passes::auto_vectorize` for the vector main loop, whose lane loads
+    /// and stores carry no per-access guard, and appended to by
+    /// `loop_bounds_hoist`. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
-}
-
-/// One array whose length must clear a counted loop's exclusive upper
-/// bound before the loop runs — the hoisted, once-per-loop form of the
-/// per-iteration `arr[i]` bounds guard. `receiver` is the array place (a
-/// `Local` / `Param` / field of one); `bound` is the loop's strict upper
-/// bound (`n` in `for (i of L..n)` or `while (i < n)`). Codegen loads
-/// `receiver.length`, traps when `bound` exceeds it (a signed compare, so
-/// an empty / negative bound never traps), after which every `arr[i]` in
-/// the body (with `i` the induction variable) is emitted with its guard
-/// `Elided`. Stamped by [`axle_sema::hir_analyses::loop_bounds_hoist`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct HirBoundsPrecheck {
-    pub receiver: HirExpr,
-    pub bound: HirExpr,
-    /// Where the precheck reads `receiver`'s element count from — copied from
-    /// the very access it subsumes, so the hoisted check and the per-iteration
-    /// guard it replaces can never disagree about which length they mean. A
-    /// precheck that loaded a header the guard would not have loaded reads
-    /// whatever precedes the buffer.
-    #[serde(default)]
-    pub len_source: crate::HirLenSource,
 }
 
 /// `for x of iterable { body }` payload.
@@ -278,11 +257,10 @@ pub struct HirForOfStmt {
     pub pattern: HirForPattern,
     pub iterable: HirExpr,
     pub body: HirBlock,
-    /// Arrays whose length is prechecked once before the loop so their
-    /// `arr[i]` accesses skip the per-iteration guard. Empty unless
-    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved the loop bound
-    /// and each array loop-invariant. Defaults to empty; meaningful only
-    /// after the analysis ran.
+    /// Access groups prechecked once before the loop, whose guards the body
+    /// then runs `Elided`. Empty unless
+    /// [`axle_sema::hir_analyses::loop_bounds_hoist`] proved them; meaningful
+    /// only after the analysis ran.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     /// `true` when `body` reaches an outer-`continue` (i.e. one
@@ -395,10 +373,11 @@ pub enum FillByte {
 
 /// `for i of lo..hi { dst[i] = src[i]; }` payload — a memcpy idiom.
 /// Sema's synthesiser guarantees `dst.ty` and `src.ty` are both
-/// pointer-like, `elem_ty == dst.ty.peel_indexable()`, and that
+/// indexable buffers, `elem_ty == dst.ty.peel_indexable()`, and that
 /// `dst` / `src` denote distinct buffers wherever statically
 /// observable; codegen still rejects same-SSA-pointer cases at
-/// emission time as a defensive guard.
+/// emission time as a defensive guard. Whether the range lies inside both
+/// buffers is [`Self::bounds`]: proven, or checked before the copy.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirArrayCopyStmt {
     pub dst: HirExpr,
@@ -412,6 +391,29 @@ pub struct HirArrayCopyStmt {
     /// otherwise (dynamic count, large count, or non-primitive
     /// element whose storage size sema can't fold).
     pub lower_mode: ArrayBulkMode,
+    /// Whether the copied range is proven inside both buffers or must be
+    /// checked against their lengths before the copy.
+    pub bounds: BulkBounds,
+}
+
+/// What stands for the per-element guards a bulk copy replaced.
+///
+/// The loop it replaces checked each index and stopped the program at the
+/// first one past either buffer. A copy checked once before it stops the
+/// program on the same input — before copying anything rather than after the
+/// in-range prefix, a difference no program can observe once it has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BulkBounds {
+    /// The range is proven inside both buffers; nothing is checked.
+    Proven,
+    /// The range is checked against both lengths, read where these sources
+    /// say — the ones the guards it replaces read.
+    Checked {
+        /// Where the destination's element count lives.
+        dst_len: HirLenSource,
+        /// Where the source's element count lives.
+        src_len: HirLenSource,
+    },
 }
 
 /// Lowering shape for a bulk memory operation (`ArrayCopy`).

@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 21
+// ALLOC_BALANCED
+// `own` on a `Shared<T>` parameter asks for one more reference, not the
+// object: the caller's handle stays live after the call. So one local handed
+// twice to a free function, and to a method that parks it in a field, is not
+// a use after move — and every count raised by a store is released once.
+class Data {
+    pub v : i32,
+    constructor() {
+        self.v = 7;
+    }
+}
+
+class Slot {
+    d : Shared<Data> | null,
+    constructor() {
+        self.d = null;
+    }
+
+    pub fn adopt(mut self, own d : Shared<Data>) : void {
+        self.d = d;
+    }
+}
+
+fn peek(own d : Shared<Data>) : i32 {
+    return d.v;
+}
+
+fn main() : i32 {
+    let d : Shared<Data> = new shared Data();
+    let a : Slot = new Slot();
+    let b : Slot = new Slot();
+    a.adopt(d);
+    b.adopt(d);
+    return peek(d) + peek(d) + d.v;
+}

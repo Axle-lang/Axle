@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A closure captures a `Shared<Cell>` local bound from the unwritten (null)
+// `cells[1]`. The capture-time inc, the result's release and the env teardown's
+// dec must all keep the null guard the capture's type would drop; `identity`
+// never dereferences, so a fault can only be a missing guard.
+class Cell {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn identity(own c : Shared<Cell>) : Shared<Cell> {
+    return c;
+}
+
+fn make(cells : Shared<Cell>[]) : () => Shared<Cell> {
+    let x : Shared<Cell> = cells[1];
+    return () => identity(x);
+}
+
+fn main() : i32 {
+    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    let f : () => Shared<Cell> = make(cells);
+    let r : Shared<Cell> = f();
+    return 0;
+}

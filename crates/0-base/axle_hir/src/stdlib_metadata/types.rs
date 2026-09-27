@@ -53,7 +53,7 @@ where
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 44;
+pub const CURRENT_SCHEMA_VERSION: u32 = 52;
 
 /// Top-level container — everything `axle.exe` needs to know about
 /// its stdlib, bincode-serialized into a single blob.
@@ -444,14 +444,14 @@ pub struct HirFunctionExport {
     pub is_static: bool,
     /// Mangled `extern "C"` symbol — present iff `is_native`.
     pub ffi_symbol: Option<String>,
-    /// Explicit LLVM symbol override from a `@link_name("...")`
+    /// Explicit LLVM symbol override from a `@link(symbol = "...")`
     /// annotation. When `Some`, user-compilation sema and codegen
     /// emit the symbol verbatim, skipping the usual
     /// `__axle_stdlib_*` mangling. This is the mechanism that lets
     /// stdlib FFI modules declare direct libc / libm bindings
     /// (`malloc`, `read`, `sin`, …) without a Rust wrapper.
     #[serde(default)]
-    pub link_name: Option<String>,
+    pub link_symbol: Option<String>,
     pub visibility: Visibility,
     /// Raw `/** … */` doc text recovered from the `.axle` source at
     /// build time. Surfaced by the LSP on hover / completion.

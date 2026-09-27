@@ -173,7 +173,8 @@ mod tests {
         apply(&mut program, FactSet::of(&[SemaFact::DropPlan]));
         assert!(
             !program.analyses_run.drop_plan,
-            "a rewrite that declares the drop plan must leave it unavailable, so              the debug invariant at the end of sema has something to report"
+            "a rewrite that declares the drop plan must leave it unavailable, so \
+             the debug invariant at the end of sema has something to report"
         );
     }
 

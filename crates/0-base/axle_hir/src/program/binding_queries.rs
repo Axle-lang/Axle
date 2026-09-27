@@ -7,6 +7,7 @@
 //! different responsibility. Entry: a binding. Exit: a fact about it, folded
 //! from its type and its stamps; nothing here mutates.
 
+use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
@@ -16,6 +17,13 @@ use crate::naming;
 use crate::ty::HirType;
 
 impl HirParameter {
+    /// The name the parameter binds, or `None` for a `_` parameter: it keeps
+    /// its slot and binds nothing, so two of them share the spelling and
+    /// neither may be named downstream.
+    pub fn bound_name(&self) -> Option<&str> {
+        (self.name != fn_name::DISCARD_PARAM).then_some(self.name.as_str())
+    }
+
     /// Build the implicit `self` parameter for an instance method
     /// on `class`. Uses [`ParamId::new(0)`] (always the first slot),
     /// the canonical `SELF_PARAM_NAME`, and `OwnershipKind::Borrowed`.

@@ -203,17 +203,17 @@ fn envOrDefault(key : string, fallback : string) : string {
 
 /** The unix spelling of this process's own id. */
 @target(os=[linux, macos])
-@link_name("getpid")
+@link(symbol = "getpid")
 extern "C" fn __getProcessId() : i32;
 
 /** The unix spelling of the id of the process that started this one. */
 @target(os=[linux, macos])
-@link_name("getppid")
+@link(symbol = "getppid")
 extern "C" fn __getParentProcessId() : i32;
 
 /** The Windows CRT's spelling of the same query. */
 @target(os=windows)
-@link_name("_getpid")
+@link(symbol = "_getpid")
 extern "C" fn __getProcessId() : i32;
 
 /** This process's own process ID. */

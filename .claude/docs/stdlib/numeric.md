@@ -59,7 +59,7 @@ LLVM do not exist. Under `nnan` / `ninf` the compiler is entitled to fold both
 comparisons to `false`, and a predicate whose entire job is to detect those
 values would then answer "no" for every input, with nothing going red. A
 classification written in float arithmetic is a bet on which relaxations never
-reach it, and `@fast` is a source annotation the user controls
+reach it, and `@float(fast)` is a source annotation the user controls
 ([`../codegen/optimization/metadata.md`](../codegen/optimization/metadata.md#fast-math-flags)).
 
 Read off the encoding there is no float instruction to carry such a flag.

@@ -6,7 +6,7 @@
 //! class_id)` per exception carrier sema recorded in `HirProgram.types`,
 //! enumerated by [`read::class::exception_registrations`]. The runtime
 //! stashes the pair in a name→id `HashMap` that `axle_native_throw`
-//! (called by `axle_stdlib::native::marshal::raise`) consults when
+//! (called by `axle_runtime::marshal::raise`) consults when
 //! a native FFI function needs to surface an error as a catchable
 //! Axle exception.
 //!

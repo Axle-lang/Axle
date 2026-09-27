@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A lane load or store over a buffer the program declared states the alias
+// class of the buffer's element type, as a scalar `buf[i]` does: a field of
+// another type read beside it need not be reloaded after the store. The same
+// access to a buffer reached through a raw pointer states nothing, because the
+// bytes may have been written under another type. `lane_access_alias_tag_ir`
+// holds the tags; this sample holds that the lanes land where they should.
+
+struct Planes {
+    pub bytes : u8[];
+    pub words : i16[];
+}
+
+/** Doubles the first lanes of each buffer into the lanes after them. */
+fn declaredLanes(bytes : u8[], words : i16[]) : void {
+    let b : u8x32 = u8x32.load(bytes, 0);
+    (b + b).store(bytes, 32);
+    let w : i16x16 = i16x16.load(words, 0);
+    (w + w).store(words, 16);
+}
+
+/** The same byte lanes, the buffer reached through `p`. */
+fn lanesThroughPointer(p : ptr<Planes>) : void {
+    unsafe {
+        let b : u8x32 = u8x32.load((*p).bytes, 0);
+        (b + b + b).store((*p).bytes, 32);
+    }
+}
+
+fn main() : i32 {
+    let planes : Planes = Planes { bytes: malloc<u8>(64), words: malloc<i16>(32) };
+    for (i of 0..32) {
+        planes.bytes[i] = i as u8;
+        planes.words[i] = (i * 100) as i16;
+    }
+    declaredLanes(planes.bytes, planes.words);
+    for (i of 0..32) {
+        if (planes.bytes[32 + i] != (2 * i) as u8) {
+            return 1;
+        }
+    }
+    for (i of 0..16) {
+        if (planes.words[16 + i] != (i * 200) as i16) {
+            return 2;
+        }
+    }
+    unsafe {
+        lanesThroughPointer((&planes) as ptr<Planes>);
+    }
+    for (i of 0..32) {
+        if (planes.bytes[32 + i] != (3 * i) as u8) {
+            return 3;
+        }
+    }
+    return 0;
+}

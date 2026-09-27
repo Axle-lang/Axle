@@ -62,16 +62,25 @@ pub(super) fn build_native_hir_function(
 
 /// Resolve the LLVM symbol an `HirFunctionExport` lowers to. When
 /// the original `extern "C" fn` declaration carried a
-/// `@link_name("...")` annotation, the stdlib build skipped its
+/// `@link(symbol = "...")` annotation, the stdlib build skipped its
 /// standard `__axle_stdlib_*` mangling (see `rewrite_stdlib_names`
 /// in `axle_stdlib/build.rs`) and emitted the user-supplied symbol
 /// verbatim — match that here so the user-side extern decl
 /// resolves at link time.
 fn ffi_symbol_for(module_path: &str, export: &HirFunctionExport) -> String {
-    match &export.link_name {
+    match &export.link_symbol {
         Some(sym) => sym.clone(),
         None => symbol_dispatch::mangle(module_path, &export.name),
     }
+}
+
+/// The identity of a stdlib binding: its module and its Axle name, spelled as
+/// the owner-module mangling. Not its FFI symbol — `cstr::strlen(string)` and
+/// `mem::libc_strlen(ptr)` link one `strlen` through two signatures, and each
+/// call must be typed against its own; the one C declaration they share is
+/// codegen's (`functions::declare`).
+fn binding_key(module_path: &str, export: &HirFunctionExport) -> String {
+    symbol_dispatch::mangle(module_path, &export.name)
 }
 
 /// Lower an `HirFunctionExport` (signature only, params + return +
@@ -119,13 +128,13 @@ fn push_native_fn(
         // FFI mangling.
         hf.name = export.name.clone();
         // `ffi_symbol` is already the callee's FINAL symbol (its owner's
-        // `@link_name`, or the owner-module mangling). Pin it as
-        // `link_name` so codegen emits it verbatim (`link_name ?? name`),
+        // `@link(symbol = …)`, or the owner-module mangling). Pin it as
+        // `link_symbol` so codegen emits it verbatim (`link_symbol ?? name`),
         // and so that when this synthesised extern is itself compiled
         // inside a *consuming* stdlib module, `build.rs`'s
         // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
         // the name under the consuming module's stem.
-        hf.link_name = Some(ffi_symbol);
+        hf.link_symbol = Some(ffi_symbol);
         hf.returns_fresh_alloc = export.returns_fresh_alloc_stamp();
         ctx.program.push_function(hf)
     })
@@ -158,22 +167,15 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     if naming::is_qualified_method_key(&export.name) {
         return false;
     }
-    let ffi_symbol = ffi_symbol_for(&module_path, &export);
-    // Dedup on the FFI symbol: the same binding can be reached
-    // through more than one import name in a module — reuse the
-    // existing id so codegen sees a single extern declaration.
-    if let Some(fid) = ctx.naming.ids.lookup_synth_ffi(&ffi_symbol) {
+    let binding = binding_key(&module_path, &export);
+    // One binding reached through more than one import name reuses its id.
+    if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
         ctx.naming.ids.insert_function(name.to_string(), fid);
         return true;
     }
-    let fid = push_native_fn(ctx, &export, ffi_symbol.clone(), span);
-    // Register under the import name so the call site resolves. The
-    // FFI symbol (the binding's `@link_name`, e.g. the bare `"sqrt"`)
-    // is tracked in a dedicated dedup map, NOT in the user-callable
-    // namespace — otherwise importing libm's `sqrt` (symbol `"sqrt"`)
-    // would collide with a same-module `fn sqrt`.
+    let fid = push_native_fn(ctx, &export, ffi_symbol_for(&module_path, &export), span);
     ctx.naming.ids.insert_function(name.to_string(), fid);
-    ctx.naming.ids.insert_synth_ffi(ffi_symbol, fid);
+    ctx.naming.ids.insert_synth_binding(binding, fid);
     true
 }
 
@@ -185,7 +187,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
 /// `qualified_key` is what callers look up at the call site via
 /// the flattened `ScopedPath` chain. The function's `name` is the
 /// source spelling (for display) and the stdlib-mangled FFI symbol
-/// lives in `link_name`, so codegen links against the correct native
+/// lives in `link_symbol`, so codegen links against the correct native
 /// entry point.
 pub(super) fn synthesize_qualified(
     ctx: &mut LowerCtx,
@@ -197,19 +199,18 @@ pub(super) fn synthesize_qualified(
     if ctx.naming.ids.lookup_function(qualified_key).is_some() {
         return;
     }
-    let ffi_symbol = ffi_symbol_for(module_path, export);
-    // If the same FFI symbol was already synthesised under a
-    // different qualified key (or import name), reuse the existing
-    // FunctionId so codegen sees one declaration.
-    if let Some(fid) = ctx.naming.ids.lookup_synth_ffi(&ffi_symbol) {
+    let binding = binding_key(module_path, export);
+    // The same binding synthesised under another key or import name keeps
+    // its id.
+    if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
         ctx.naming
             .ids
             .insert_function(qualified_key.to_string(), fid);
         return;
     }
-    let fid = push_native_fn(ctx, export, ffi_symbol.clone(), span);
+    let fid = push_native_fn(ctx, export, ffi_symbol_for(module_path, export), span);
     ctx.naming
         .ids
         .insert_function(qualified_key.to_string(), fid);
-    ctx.naming.ids.insert_synth_ffi(ffi_symbol, fid);
+    ctx.naming.ids.insert_synth_binding(binding, fid);
 }

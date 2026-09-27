@@ -227,6 +227,7 @@ mod tests {
                 rhs: Box::new(int_lit(k.abs())),
                 unified_ty: HirType::I64,
                 signedness: Default::default(),
+                exactness: Default::default(),
             }),
             HirType::I64,
         )

@@ -68,6 +68,14 @@ ordinary English prose. A scanner that checked those would produce noise enough
 that the gate would end up suffixed with `|| true`. This tool's silence means
 something because it refuses to guess.
 
+**A path into the module tree is closed.** `hir_builder::annotation::read` is
+checkable where `read` alone is not: the modules of every workspace crate and
+the names each defines are enumerable (`src/modules.rs`, read with `syn`). A
+backticked path whose head is a workspace crate or module is walked to its
+first item (`unknown-module-path`); a head that belongs to std, a dependency,
+the Axle source language or a relative path is left alone, and so is a module
+whose names come from a macro. See `.claude/docs/overview/doc-integrity.md`.
+
 ## The exceptions
 
 `tools/doccheck.toml`. One entry per silenced finding, each with its `why` —

@@ -1,12 +1,12 @@
 # SIMD builtins — every `VectorOp` variant end-to-end
 
-The 17 [`axle_hir::VectorOp`] variants are organized into four pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
+The 31 [`axle_hir::VectorOp`] variants are organized into six pages by operation family. Each variant is documented with its surface syntax, sema arity / arg validators, codegen lowering (LLVM op or runtime trampoline), result type, and error codes.
 
 `HirCallTarget::VectorBuiltin { shape: VectorShape, op: VectorOp }` is
 the single HIR variant covering every SIMD op (sema's `make_vec_call`
 builds it, codegen's `vector_builtins::lower` consumes it).
 
-## Master matrix — all 17 operations
+## Master matrix — all 31 operations
 
 | Op | Surface form | Arity | Sema check | LLVM / Runtime | Result | Errors |
 |---|---|---|---|---|---|---|
@@ -20,20 +20,33 @@ builds it, codegen's `vector_builtins::lower` consumes it).
 | **Min** | `v.min()` | 1 | receiver shape only | runtime kernel OR `llvm.vector.reduce.fmin` / `{s,u}min` | `elem` | none |
 | **Eq** | `a.eq(b)` | 2 | per-arg shape E0716 | `{i,f}cmp` + `sext` to integer-mask | `Vec<int_elem,L>` | E0716 |
 | **Lt** / **Gt** | `a.lt(b)` / `a.gt(b)` | 2 | per-arg shape E0716 (signedness included) | `icmp {s,u}lt` / `{s,u}gt` by lane signedness, or ordered `fcmp olt` / `ogt`, + `sext` to integer-mask | `Vec<int_elem,L>` | E0714, E0715, E0716 |
-| **Movemask** | `v.movemask()` | 0 | integer-only E0718, ≤32 lanes E0727 | `icmp slt` + `bitcast` + `zext` to `i32` | `i32` | E0718, E0727 |
-| **EqMovemask** | fusion of `a.eq(b).movemask()` | 2 | integer-only (fusion) | `icmp eq` + `bitcast` + `zext` | `i32` | none |
+| **Movemask** | `v.movemask()` | 0 | integer-only E0718 | `icmp slt` + `bitcast` + `zext` to the mask word | `i32`, `i64` above 32 lanes | E0718 |
+| **EqMovemask** | fusion of `a.eq(b).movemask()` | 2 | integer-only (fusion) | `icmp eq` + `bitcast` + `zext` | the mask word | none |
 | **Select** | `Tx<L>.select(mask,a,b)` | 3 | mask shape E0716, per-arg shape E0716 | `icmp ne` + `select <Nxi1>` | `Vec<elem,L>` | E0716 |
 | **Shuffle** | `v.shuffle([i₀,…,i_{L-1}])` | 2 | indices literal-only E0716, in-range E0716 | indices → `LiteralConstruct`, `shufflevector` | `Vec<elem,L>` | E0716 |
 | **Extract** | `v[k]` / `v.lane(k)` | 1 | const-folding E0716, in-range E0716 | `extractelement <L x elem>` | `elem` | E0716 |
 | **Insert** | `v.withLane(k, x)` | 2 | Extract's `k` checks, `type_matches_scalar` E0716 | `insertelement <L x elem>` | `Vec<elem,L>` | E0716 |
+| **Permute** | `a.shuffle(b, idx)` / `v.shuffle(idx)` of another length | 2–3 | indices literal-only, below `lanes` or `2·lanes` E0716, result shape nameable E0716 | two-source `shufflevector` | `Vec<elem,n>` | E0715, E0716 |
+| **StoreCompressed** | `v.storeCompressed(buf, i, mask)` | 4 | buf/idx as Store, mask = integer-mask shape E0716 | `llvm.masked.compressstore` | `Unit` | E0716 |
+| **Convert** | `T.convert(v)` | 1 | same lanes E0716, integer lanes E0718 | `sext` / `zext` / `trunc` | `Vec<to,L>` | E0714–E0718 |
+| **Saturate** | `T.saturate(v)` | 1 | as Convert, and narrowing E0716 | `{s,u}max` + `{s,u}min` + `trunc` | `Vec<to,L>` | E0714–E0718 |
+| **Reinterpret** | `T.reinterpret(v)` | 1 | same whole width E0716 | `bitcast` | `T` | E0714–E0716 |
+| **LaneMin** / **LaneMax** | `a.laneMin(b)` / `a.laneMax(b)` | 2 | integer lanes E0718, shape E0716 | `llvm.{s,u}{min,max}` | `Vec<elem,L>` | E0715, E0716, E0718 |
+| **Abs** | `v.abs()` | 1 | signed lanes E0718 | `llvm.abs` | `Vec<elem,L>` | E0715, E0718 |
+| **AddSaturating** / **SubSaturating** | `a.addSaturating(b)` / `a.subSaturating(b)` | 2 | integer lanes E0718, shape E0716 | `llvm.{s,u}{add,sub}.sat` | `Vec<elem,L>` | E0715, E0716, E0718 |
+| **MulHigh** | `a.mulHigh(b)` | 2 | integer lanes E0718, shape E0716 | ext + `mul` + `lshr` + `trunc` | `Vec<elem,L>` | E0715, E0716, E0718 |
+| **DotPairs** | `a.dotPairs(b)` | 2 | signed 8/16/32-bit lanes E0718, shape E0716 | `sext` + `mul` + even/odd `shufflevector` + `add` | `pair_sums` | E0715, E0716, E0718 |
+| **LeadingZeros** / **PopCount** | `v.leadingZeros()` / `v.popcount()` | 1 | integer lanes E0718 | `llvm.ctlz` / `llvm.ctpop` | `Vec<elem,L>` | E0715, E0718 |
 
 ## Pages by operation family
 
 | Page | Covers |
 |---|---|
-| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store** — vector construction and memory I/O |
+| [`builtins/construct-and-memory.md`](builtins/construct-and-memory.md) | **Splat**, **LiteralConstruct**, **Load**, **Store**, **StoreCompressed** — vector construction and memory I/O |
 | [`builtins/arithmetic-and-reduction.md`](builtins/arithmetic-and-reduction.md) | **Fma**, **Sum**, **Max**, **Min** — arithmetic and horizontal reductions |
-| [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Lt**, **Gt**, **Movemask**, **EqMovemask**, **Select**, **Shuffle** — comparison, masking, and permutation |
+| [`builtins/compare-and-mask.md`](builtins/compare-and-mask.md) | **Eq**, **Lt**, **Gt**, **Movemask**, **EqMovemask**, **Select**, **Shuffle**, **Permute** — comparison, masking, and permutation |
+| [`builtins/convert.md`](builtins/convert.md) | **Convert**, **Saturate**, **Reinterpret** — lane-type changes: widen, narrow, pack |
+| [`builtins/lanewise.md`](builtins/lanewise.md) | **LaneMin**, **LaneMax**, **Abs**, **AddSaturating**, **SubSaturating**, **MulHigh**, **DotPairs**, **LeadingZeros**, **PopCount** — lane-by-lane integer arithmetic |
 | [`builtins/lanes.md`](builtins/lanes.md) | **Extract**, **Insert** — lane read / write |
 
 ## Dispatch model
@@ -57,16 +70,21 @@ Detection at the call site:
 | `vec ⊕ vec`, `vec << n`, `~vec` (bitwise) | `expr::binary::bit_vector::check_operands` — see [`vector-arith.md`](vector-arith.md); a scalar shift count becomes a `Splat` built by `make_vec_call` |
 
 `vector_builtins/mod.rs` resolves `method` → `VectorOp` via
-`method_to_op`. The type-name path `dispatch_method` handles only the
-producers + `select` (delegating to `splat.rs` / `memory.rs::build_load`
-/ `blend.rs::build_select`) and rejects every instance op's type-name
-spelling with **E0714**. The instance path `dispatch_vec_instance`
-validates the value-receiver ops inline, assembling the HIR args in the
-order codegen reads them (e.g. `v.store(buf, i)` → `[buf, idx, v]`) and
-rejecting producers + `Select` with **E0714**; it defers the lane ops to
-the SSOT builders `lane::build_lane_extract` / `build_lane_insert`
-(shared with the index `v[k]` form) and the movemask shape check to
-`mask::check_movemask_shape`. Shared validators live in `shape.rs`
+`method_to_op`. The type-name path `type_receiver::dispatch_method` handles
+only the producers, `select` and the conversions (delegating to `splat.rs` /
+`memory.rs::build_load` / `blend.rs::build_select` / `convert.rs`) and rejects
+every instance op's type-name spelling with **E0714**. The conversions and the
+general shuffle carry data on the op (`Convert { to }`, `Permute { lanes }`),
+so they are built by their modules rather than named by `method_to_op`.
+
+The instance path `instance::dispatch_vec_instance` rejects producers,
+`Select` and the conversions with **E0714**, then hands every other op to
+`instance::route` — one exhaustive `match`, one arm per `VectorOp`, each
+calling the builder that assembles the HIR args in the order codegen reads
+them (e.g. `memory::build_store` → `[buf, idx, v]`). The lane ops go to the
+SSOT builders `lane::build_lane_extract` / `build_lane_insert` (shared with
+the index `v[k]` form). A new `VectorOp` breaks the table until it is routed.
+Shared validators live in `shape.rs`
 (`type_matches_scalar`, `check_array_buf_arg`, `check_integer_index_arg`,
 `check_shuffle_indices_arg`).
 
@@ -77,15 +95,15 @@ one match arm per `VectorOp` calling into the matching file.
 
 Operations follow two receiver patterns:
 
-- **Type-name receiver** — `Tx<L>.method(args)`: `Splat`, `Load`, `LiteralConstruct`, `Select`. The type name (`Identifier("f32x8")`) is keyed on by `try_vector_method` / `try_vector_construct`. An instance spelling of a type-name op (e.g. `v.splat(x)`) is rejected with **E0714**.
+- **Type-name receiver** — `Tx<L>.method(args)`: `Splat`, `Load`, `LiteralConstruct`, `Select`, `Convert`, `Saturate`, `Reinterpret` — the receiver names the shape produced. The type name (`Identifier("f32x8")`) is keyed on by `try_vector_method` / `try_vector_construct`. An instance spelling of a type-name op (e.g. `v.splat(x)`) is rejected with **E0714**.
 
-- **Instance receiver** — `v.method(args)`: `Store`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Lt`, `Gt`, `Movemask`, `Shuffle`, `Extract`, `Insert`. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8.sum(v)`) is rejected with **E0714**.
+- **Instance receiver** — `v.method(args)`: `Store`, `StoreCompressed`, `Fma`, `Sum`, `Max`, `Min`, `Eq`, `Lt`, `Gt`, `Movemask`, `Shuffle`, `Permute`, `Extract`, `Insert`, and the lane-wise integer ops. The vector value is the receiver, routed through `dispatch_vec_instance`. A type-name spelling (e.g. `f32x8.sum(v)`) is rejected with **E0714**.
 
 - **Index sugar** — `v[k]`: a type-safe spelling of `v.lane(k)`, intercepted before the array index path.
 
 ## Error codes
 
-Error codes **E0714**–**E0718** and **E0727** cover:
+Error codes **E0714**–**E0718** cover (**E0727** is retired: `movemask` above 32 lanes answers an `i64`):
 
 | Code | Factory | Trigger |
 |---|---|---|
@@ -97,9 +115,16 @@ Error codes **E0714**–**E0718** and **E0727** cover:
 | **E0716** | `vector_lane_index_not_const(vec_type)` | `v[i]` with non-const `i` |
 | **E0716** | `vector_shuffle_index_out_of_range(vec_type, idx, lanes)` | `v.shuffle([4, …])` with out-of-range literal |
 | **E0716** | `vector_shuffle_index_not_const(vec_type)` | `v.shuffle(idx)` with variable or non-const-foldable mask |
+| **E0716** | `vector_shuffle_result_shape(vec_type, count, result)` | `v.shuffle([0, 1, 2])` on `i32x4` — 96 bits is no vector |
+| **E0716** | `vector_convert_lane_count(to, method, from, from_lanes, to_lanes)` | `i32x4.convert(i16x8)` |
+| **E0716** | `vector_saturate_not_narrowing(to, from)` | `i32x8.saturate(i16x8)` |
+| **E0716** | `vector_reinterpret_width(to, from, from_bits, to_bits)` | `i32x8.reinterpret(i16x8)` |
 | **E0717** | `vector_literal_lane_mismatch(vec_type, expected, got)` | `f32x8(1.0, 2.0)` — literal-list arity ≠ `lanes` |
-| **E0718** | `vector_op_requires_float(vec_type, op)` | `a.fma(b, c)` on `i32x4`, or `v.movemask()` on float |
-| **E0727** | `movemask_lanes_exceed_i32(vec_type, lanes)` | `v.movemask()` on >32-lane shape — mask can't fit `i32` |
+| **E0718** | `vector_op_requires_float(vec_type, op)` | `a.fma(b, c)` on `i32x4` |
+| **E0718** | `vector_op_requires_integer(vec_type, op)` | `v.movemask()` on float lanes |
+| **E0718** | `vector_lane_op_requires_integer(vec_type, op)` | `i32x4.convert(f32x4)`, `f32x4.laneMin(…)` |
+| **E0718** | `vector_op_requires_signed(vec_type, op)` | `v.abs()` on `u16x8` |
+| **E0718** | `vector_dot_pairs_lanes(vec_type)` | `a.dotPairs(b)` on `u16x8` or `i64x4` |
 
 Diagnostic recovery: every per-op `build_*` returns a typed `Error`
 HIR expression (with the per-op result type) on rejection so

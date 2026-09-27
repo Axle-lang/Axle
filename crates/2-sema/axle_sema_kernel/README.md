@@ -1,19 +1,36 @@
 # axle_sema_kernel — L0 semantic construction kernel
 
-The low-level, **language-agnostic** mechanism on which `axle_sema`
-builds. It owns the machinery a semantic phase repeats; the policy
-(which passes, which order, what a lattice means) stays in `axle_sema`.
+The low-level, **language-agnostic** mechanism on which `axle_sema` builds. It
+owns the machinery a semantic phase repeats — driving an ordered table of
+passes, solving a monotone fixpoint, building a control-flow graph and asking
+it about dominance, reasoning in an abstract domain, filing a release exactly
+once — while the *policy* (which passes, in which order, what a lattice means,
+which HIR shape becomes which key) stays in the consumer. Nothing here names an
+Axle type: every engine is parameterised over the caller's own unit, node,
+key, lattice and payload types (rule **R-09**).
 
-Depends only on `axle_common`. References no Axle domain type
-(`HirProgram`, `HirExpr`, …) — enforced by `tools/watchdogs/check_l0_purity.sh`
-(rule R-09) and `tools/watchdogs/check_layers.sh`.
+| | |
+|---|---|
+| **Layer** | L0 — kernel |
+| **Depends on** | `axle_common`, its mechanism half only (`IntKind`, `span_width::SpanWidth`, the `Profiler`) |
+| **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../axle_fuzz_kernel/README.md) |
+| **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
+| **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
+| **Design pages** | [`.claude/docs/overview/kernels.md`](../../../.claude/docs/overview/kernels.md) and its sub-pages |
+
+The authoritative module map is the `//!` header of [`src/lib.rs`](src/lib.rs);
+the design lives under [`.claude/docs/overview/kernels/`](../../../.claude/docs/overview/kernels/).
+This page summarises both and links to them — where it and a design page
+disagree, the design page wins.
+
+---
 
 ## The membership rule
 
 **Mechanism a static analysis repeats, expressed without naming a language.**
 Abstract domains, fixpoint engines, the graphs a flow-sensitive walker runs
-over, the scheduler that drives them, the justification an engine reports beside
-its answer. What you would reach for to build a linter, a verifier or an
+over, the scheduler that drives them, the justification an engine reports
+beside its answer. What you would reach for to build a linter, a verifier or an
 abstract interpreter — never to produce code.
 
 The rule is written here because R-09 alone does not decide membership.
@@ -23,128 +40,372 @@ nothing about a program either — it computes a target's arithmetic, so it live
 with the other target arithmetic in `axle_common::layout`, beside
 `strength_reduce` and `target`.
 
-The other half of the pairing is `axle_hir_facts`: this crate holds mechanism
-that names no program, that one holds facts derived *from* a program. Neither
-holds a pass.
+The other half of the pairing is [`axle_hir_facts`](../axle_hir_facts/): this
+crate holds mechanism that names no program, that one holds facts derived
+*from* a program. Neither holds a pass.
 
-## Modules
+## Layering
 
-- **`pass`** — the pass schedulers, sharing one ordering walk
-  (`order::check_order`). A pass is identified by its `&'static str`
-  label (the label is the id, so there is no parallel enum to sync), and
-  `try_new` is the sole constructor of both schedulers, so a live one is
-  well-ordered by construction — in every build profile, without ever
-  re-sorting.
+```
+L2  axle_sema ─────────┐   policy: the pass tables, the HIR → key mapping,
+    axle_hir_facts ────┤           the widening thresholds, the verdicts
+L1  axle_hir ──────────┤   data:   re-exports `Interval` / `POS_INF` for its stamps
+                       ▼
+L0  axle_sema_kernel       mechanism: this crate
+                       │
+                       ▼
+L1  axle_common            mechanism half only — never `limits`, never `abi`
+```
 
-  `Schedule<U, S, C>` runs an ordered list of `PassEntry` over a unit
-  `U`, writing into a sink `S`, gated by a context `C`: declared-order
-  execution, per-pass timing (via `axle_common::Profiler`), conditional
-  `gate`, and a post-run `on_ran` hook (e.g. flipping an "analysis ran"
-  bit). It is the phase-level driver, for passes whose results only
-  accumulate.
+`axle_common` is split in two by R-09. `IntKind`, `span_width` and the
+`Profiler` name no language, so a kernel reads them. `limits` states where a
+field of an *Axle* object lives and `abi` names Axle's runtime symbols: a kernel
+reading either is one another language's front end cannot reuse. So a budget
+that is Axle policy — the relational analysis's `axle_common::limits::REL_MAX_HOPS`
+— is chosen above and handed in; the kernel only recommends a default
+(`error::defaults`). The full statement is R-09 in
+[`crate-layout.md`](../../../.claude/docs/overview/crate-layout.md).
 
-  `Pipeline<U, S, C, Inv>` is the program-level driver, for passes that
-  **rewrite** the unit — and it is the one that invalidates. A pass
-  implements `ScheduledPass`, whose two methods are both required: it
-  declares what it destroys (`invalidates`) and reports whether it
-  destroyed anything (`Changed::Yes` / `Changed::No`). The driver, not
-  the pass, applies the caller-supplied `ApplyInvalidation` after every
-  changed run, so a stale fact cannot survive a rewrite because someone
-  forgot a call. `Changed` leans one way on purpose: a `Yes` that
-  changed nothing costs one recomputation, a `No` that changed something
-  is a miscompile. `run_to_fixpoint` repeats the table until a round
-  rewrites nothing and refuses with `NotConverged` rather than looping,
-  and both entry points return a `PipelineReport` (runs and changes per
-  pass) beside the profiler samples.
+The sibling kernel on the back-end side is
+[`axle_codegen_kernel`](../../3-codegen/axle_codegen_kernel/README.md). The two
+do not depend on each other.
 
-  Ordering carries three edge kinds: `requires` (positive), `provides`
-  (the labels a wrapper entry re-exports from the sub-schedule it drives,
-  so a dependency can cross a phase boundary) and `forbids` — the
-  negative precondition, "this pass must run *before* that one, because
-  that one erases the shape it matches on".
+## Module map
 
-- **`dataflow`** — the fixpoint engines and the `Lattice` interface they
-  compose with. Upward, from "nothing proven": `grow_fixpoint(candidates,
-  admits)` iterates a whole-set membership predicate to a least fixpoint,
-  `propagate(seeds, successors)` is worklist reachability over a sparse
-  edge relation, `iterate_to_fixpoint` folds an arbitrary lattice under a
-  caller step and a hard cap, and `forward_dataflow_widened` solves a
-  per-node state over a CFG with delayed widening (terminating by
-  construction). Downward, for facts that are mutually inductive with no
-  base case a least fixpoint could bootstrap: `gfp` refines a candidate
-  set to its largest self-consistent subset, and `loop_invariant` applies
-  the same guess-and-verify around a loop. `lattice` holds `Lattice`,
-  `MapLattice` (canonical-⊤, deterministic iteration) and `Lifted` (the
-  ⊥-lift that models reachability).
+| Module | Holds | Main public entry points |
+|---|---|---|
+| [`pass`](src/pass.rs) | the pass driver and the ordering walk it validates against | `Pipeline`, `PipelineEntry`, `ScheduledPass`, `Changed`, `PassTier`, `check_order` |
+| [`dataflow`](src/dataflow/mod.rs) | the fixpoint engines and the lattice interface they are generic over | `Lattice`, `MapLattice`, `Lifted`, `grow_fixpoint`, `propagate`, `solve_forward`, `forward_dataflow_widened`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
+| [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
+| [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
+| [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
+| [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once | `Obligation`, `Stores`, `discharge`, `verdict`, `FactStore`, `is_nonneg` |
+| [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `covered_range`, `wrap_exact_limit`, `admit` |
+| [`ownership`](src/ownership/mod.rs) | exactly-once release | `Backings`, `BackingId`, `ReleaseLedger`, `Claim`, `ResourceState` |
+| [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
+| [`scope`](src/scope.rs) | the lexically-scoped shadowing key → value stack | `ScopeStack` |
+| [`error`](src/error.rs) | the one refusal type, its message table, the recommended defaults | `KernelError`, `error::msg`, `error::defaults` |
 
-- **`graph`** — the structures a flow-sensitive analysis runs over:
-  `cfg::CfgGraph` (the predecessor accumulator), `structured::StructuredCfg`
-  (the loop-frame / `break`-`continue` / exit discipline of lowering
-  structured source into it), and `dominators` (the immediate-dominator
-  tree derived from it).
+`Lattice`, `MapLattice` and `KernelError` are re-exported at the crate root.
 
-- **`interval`** — the integer interval domain. `Interval` is `[lo, hi]`
-  over `i128` with ∓∞ sentinels and an explicit ⊥, plus the join / meet /
-  widening lattice and the monotone arithmetic transfers. All arithmetic
-  saturates to the sentinels rather than wrapping: an abstract bound that
-  overflows is "unbounded on that side", which is sound.
+---
 
-- **`relational`** — the difference-bound domain: the between-variables
-  layer `interval` cannot express. `Dbc` is a sparse set of constraints
-  `hi − lo ≤ c` over opaque `u32` keys, never eagerly closed; the
-  transitive answer is computed lazily by a hop-capped Bellman–Ford
-  (`query_diff` for one pair, `relax_from` for a whole row at once).
-  Beside it: the zone transfers that move a state along a program
-  (`tighten` / `forget_keys` / `eliminate_key` / `shifted_edges` /
-  `lower_edges` / `pin_pairs` / `scale_bound`), the interprocedural
-  summarize / rename / instantiate trio, and `KeyIntern` — the term →
-  key table with a reserved sentinel, a hard cap and deterministic
-  iteration.
+## Pass scheduler — `pass`
 
-- **`bounds`** — the proof obligation an indexed access poses:
-  `0 ≤ index < bound` (`Obligation`), discharged by `discharge` from the
-  `interval` **and** `relational` stores at once, over one shared key
-  space. Both halves reduce to a single primitive, `diff_ub` — the
-  tightest bound on `hi − lo`, the *minimum* of what the two stores say —
-  so a term bounded above by one and below by the other is bounded here,
-  which neither domain concludes alone. Key `SENTINEL_KEY` is the
-  constant zero, which is what lets a three-term index (`base + shift`)
-  be answered by splitting the sum, and a plain non-negativity proof be
-  carried as the ordinary interval `[0, +∞)` rather than a boolean
-  consulted beside the query.
+One driver, `Pipeline<U, S, C, Inv>`, runs an ordered table of passes over a
+unit `U`, writing into a sink `S`, gated by a context `C`, invalidating facts of
+a caller-defined domain `Inv`. A pass is identified by its `&'static str` label —
+the label is the id, so there is no parallel enum to keep in sync.
 
-- **`ownership`** — the exactly-once release discipline. `Backings`
-  collapses every name that reaches one piece of storage onto a single
-  `BackingId`, and `ReleaseLedger` files at most one release against
-  each, carrying the plan its allocation determined. A second filing is
-  **refused** (`Claim::Held`) rather than created, and storage released
-  outside the ledger is withheld from filing whichever order the two
-  facts are discovered in — so a double free stops being a defect a
-  producer must remember to avoid and becomes a state the structure
-  cannot hold.
+| Item | Role |
+|---|---|
+| `Pipeline::try_new` | the **sole** constructor; validates the whole table through `check_order` in every build profile, so a live `Pipeline` is well-ordered by construction. It never re-sorts: order is authored, not inferred |
+| `PipelineEntry` | one row: `label`, `tier`, `requires`, `provides`, `forbids`, `gate` (over the context **and the sink so far**), `pass`, `on_ran` |
+| `Pipeline::run` / `run_observed` | one pass over the table, with per-pass timing through `axle_common::Profiler`; the observed form hands each entry to a `PassObserver` |
+| `Pipeline::run_to_fixpoint` | repeats the table until a round rewrites nothing, and refuses with `KernelError::NotConverged` rather than looping |
+| `PipelineReport` / `PassRun` | what ran, how often, and how often it rewrote something |
+| `Pipeline::order_specs` | the order-relevant face of every row, so a caller driving several tables in sequence can validate the *concatenation* |
+| `ScheduledPass` | the pass contract — `invalidates` and `run`, both **required** |
+| `Changed` | `Yes` / `No`; leans one way on purpose: a `Yes` that changed nothing costs one recomputation, a `No` that changed something is a miscompile |
+| `VerifyPass` / `StampPass` / `RewritePass` / `FnPass` | the four adapters; the adapter constrains the body's signature, so "a check cannot rewrite" is a type fact |
+| `always` / `no_hook` | the default gate and the default post-run hook |
 
-- **`provenance`** — `Why` and `Proven`, the justification an engine
-  reports beside its answer, so a caller can tell an exhausted hop
-  budget from a fact nothing bounds from a store that contradicts
-  itself. Three refusals a bare `false` collapses into one, and the
-  distinction is the difference between "raise the budget" and "this
-  cannot be proven".
+**The driver invalidates, not the pass.** A pass declares what it destroys and
+reports whether it destroyed anything; the driver applies the caller-supplied
+`ApplyInvalidation` after every run that answers `Changed::Yes`. A stale fact
+therefore cannot survive a rewrite because someone forgot a call.
 
-- **`scope`** — the lexically-scoped shadowing key→value stack
-  (`ScopeStack`): push/pop a nested frame, inner bindings shadow outer,
-  clear-across-all-frames on invalidation — the discipline a
-  flow-sensitive walker repeats for every scoped fact.
+**Ordering** (`order::check_order` over `OrderSpec`) is one forward walk with
+three edge kinds and two tier rules:
 
-- **`error`** — `KernelError`, the one refusal every engine returns, so
-  a caller composing several of them propagates with `?` instead of
-  reconciling three error types. Carries the message table and the
-  recommended numeric defaults.
+| Edge / rule | Meaning |
+|---|---|
+| `requires` | positive precondition — this label ran earlier |
+| `provides` | labels a wrapper entry re-exports from the sub-schedule it drives, so a dependency can cross a phase boundary |
+| `forbids` | negative precondition — this label has **not** run yet, because it erases the shape this pass matches on |
+| no `Optimise` before a `Verify` | a verifier reports on the unit as authored, never on what the configuration produced |
+| no `Verify` / `Lower` `requires` an `Optimise` | this is what makes an optional pass removable (CONV-037) |
+
+`PassTier` is `Verify` (reads, rewrites nothing), `Lower` (mandatory) or
+`Optimise` (removable with no change to any diagnostic or behaviour). A
+malformed table is an `OrderError`, converted into `KernelError` — never a
+panic. Design: [`pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass-scheduler.md).
+
+## Fixpoint engines — `dataflow`
+
+### The lattice interface
+
+| Item | Role |
+|---|---|
+| `Lattice` | bottom, top, join, order, widening — the algebra a monotone analysis rides |
+| `MapLattice<K, V>` | a per-key environment `K → V` with the canonical-⊤ discipline **in the type**: an absent key reads as ⊤ and a ⊤ value is never stored, so structural equality is a sound fixpoint test; iteration is in key order |
+| `Lifted<L>` | the ⊥-lift that models reachability: `Unreached` or `Facts(L)` |
+
+### The engines
+
+| Engine | Direction | Shape |
+|---|---|---|
+| `grow_fixpoint(candidates, admits)` | upward | least fixpoint of a whole-set membership predicate over `u32` ids |
+| `propagate(seeds, successors)` | upward | worklist reachability over a sparse edge relation; each node enqueued once |
+| `worklist::propagate_bounded` / `propagate_joined` / `grow_worklist` | upward | the same three set-growth shapes with the universe, a label lattice, or the dependency edges handed to the engine, so termination and cost do not rest on the caller's discipline |
+| `solve_forward` + `ForwardPlan` + `FixpointSpec` | upward | the general forward solve over a `BuiltCfg`: re-evaluates only what a change reached, under a **proved** budget |
+| `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
+| `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
+| `forward_dataflow` / `forward_dataflow_converged` / `forward_dataflow_widened` | upward | per-node state over predecessor lists; the widened form applies delayed widening at loop headers, so an infinite-height lattice terminates by construction |
+| `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
+| `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |
+
+The downward engines exist for facts that are **mutually inductive with no base
+case**: a least fixpoint from "nothing proven" can never bootstrap them. A
+survivor is sound because it was verified under the very set returned; a
+`survives` predicate that credits more than it can justify is the caller's
+soundness burden, not the driver's.
+
+**`Solved` has three outcomes, because they mean three things.** `Converged`
+is a fixpoint. `Capped` is a truncated ascent — not an over-approximation of
+anything. `NonMonotone` means a transfer moved a state *down* the lattice, a
+broken caller invariant. `Solved::trusted` hands the state back for `Converged`
+and nothing else, so reading a truncated state as a proof is not expressible.
+
+### Graph queries beside the engines
+
+| Item | Answers |
+|---|---|
+| `nodes_on_cycle` | which nodes lie on a directed cycle (about nodes, not edges) |
+| `walk_ordered` + `Order` | reachability whose **visit order is the answer** (`Depth` / `Breadth`), for a caller that resolves a conflict by "first one wins" |
+| `transitive::accumulate_transitive` | a node's weight including its successors', memoised; cycles and bad ids contribute nothing |
+| `meet_all` / `in_state` / `back_edge_targets` / `EdgeKind` | the building blocks the forward solvers share |
+
+Design: [`dataflow.md`](../../../.claude/docs/overview/kernels/dataflow.md).
+
+## Graphs — `graph`
+
+| Item | Role |
+|---|---|
+| `build::StructuredBuilder` | the descent driver: the caller describes a construct's **shape** (`Shape`, `LoopPlan`, `BranchArms`) and never a node number |
+| `build::BuiltCfg` | the finished graph; every predecessor is in range because the builder minted every id, a node exists only if control reaches it, and every cycle passes a header (`widen_at`); `seeds` records where control enters |
+| `build::Frontier` | the nodes control can be at after a construct; `entry` (reached, empty) and `dead` (unreached) are two facts, not one |
+| `cfg::CfgGraph` | the predecessor accumulator; rejects an id no `push` minted (`CfgError`) |
+| `structured::StructuredCfg` | loop frames, `break` / `continue` targets, exits; `jump` reports a missing enclosing loop (`JumpError`) rather than dropping the edge |
+| `dominators::DomTree` | immediate dominators (Cooper–Harvey–Kennedy), `dominates`, `reachable` |
+| `dominance::DomFrontier` | where a fact proven at `b` stops being guaranteed |
+| `dominance::PostDomTree` | "does `a` always run after `b`?", rooted at one virtual exit that never surfaces |
+| `dominance::LoopForest` / `NaturalLoop` | the *body* of each natural loop; a retreating edge whose target does not dominate its source goes to `irreducible_edges` and into **no** loop |
+| `chain::walk_chain` → `Chain` / `ChainEnd` | a bounded single-successor walk that ends at a `Root`, a reported `Cycle`, or the caller's `DepthLimit` |
+
+Design: [`graph.md`](../../../.claude/docs/overview/kernels/graph.md).
+
+## Abstract domains — `interval`, `relational`, `bounds`
+
+### `interval`
+
+`Interval` is `Empty` (⊥) or `Range { lo, hi }` over `i128`, wide enough to hold
+both `u64::MAX` and `i64::MIN`; `NEG_INF` / `POS_INF` (`i128::MIN` / `i128::MAX`)
+are the ∓∞ sentinels. All arithmetic **saturates** to the sentinels rather than
+wrapping: an abstract bound that overflows is "unbounded on that side", which is
+sound.
+
+| Group | Members |
+|---|---|
+| construction | `top`, `empty`, `constant`, `range` (normalises a crossed range to ⊥), `nonneg_upto`, `of_kind` / `fit_in` (width and signedness through `IntKind`) |
+| lattice | `le`, `join`, `meet`, `widen`, `widen_thresholds`, `narrow` |
+| branch refinement | `narrow_lt`, `narrow_le`, `narrow_gt`, `narrow_ge`, `narrow_eq`, `narrow_ne` |
+| arithmetic | `add`, `sub`, `neg`, `mul`, `div`, `rem_const`, `rem_by` |
+| bitwise | `bitand`, `and_mask`, `bitor`, `bitor_mask`, `bitxor`, `shl_by`, `shl_const`, `shr_by`, `shr`, `ushr_by` |
+| queries | `is_nonneg`, `is_positive`, `excludes_zero`, `excludes_neg_one`, `fits_index` |
+
+The bitwise transfers take intervals for the mask and the shift count too; the
+constant forms are projections of those, so a bound has one definition whatever
+the operand's spelling.
+
+### `relational`
+
+`Dbc = MapLattice<DiffKey, MaxBound>` — a sparse set of constraints `hi − lo ≤ c`
+over opaque `u32` keys, the edge `lo →(c) hi`. A weaker bound is higher, so a
+merge keeps only what both paths prove. The transitive closure is **never**
+maintained; it is computed lazily by a hop-capped Bellman–Ford, each round
+reading the previous round's distances so the answer does not depend on how the
+caller numbered its keys.
+
+| Group | Members |
+|---|---|
+| queries | `query_diff` (one pair), `query_diff_bound` → `DiffBound` (`Proven` / `Unproven` / `Infeasible`), `relax_from` + `row_bound` (a whole row), `Graph` + `Row` (the store laid out once for several rows, mirrored by `Graph::tighten`), `*_traced` forms reporting `BudgetUse` |
+| narrow | `tighten`, `tighten_all` |
+| forget | `forget_keys`, `eliminate_key` (the exact projection: paths through the key become direct edges first) |
+| re-assert | `shifted_edges` (`x := x + c`), `lower_edges` |
+| precision | `pin_pairs`, `meet_pinned`, `widen_pinned` — stored copies of transitive bounds, so they survive the sparse domain's syntactic merge |
+| scaling | `scale_bound` → `ScaleOutcome`, the one transfer that can refuse |
+| interprocedural | `summarize`, `rename`, `tighten_into`, `instantiate_into`, `close_over`, `intersect` |
+| keys | `KeyIntern` — term → key with `SENTINEL_KEY` (κ0, the constant zero) reserved at 0, a hard cap refused as `None`, first-sight order |
+
+The hop budget is the caller's argument; `error::defaults::DIFF_MAX_HOPS` is the
+kernel's recommendation, and lowering it can only prove less.
+
+### `bounds`
+
+An indexed access poses one question — **is `0 ≤ index < bound`?** — stated
+once as `Obligation` (over `Index` and `Bound`) and answered by `discharge` (or
+`verdict`, which keeps the two halves apart in a `Verdict`) from the interval
+**and** relational stores together (`Stores`), over one shared key space. Each
+half is the minimum of what the two stores say about `hi − lo`, so a term
+bounded above by one and below by the other is bounded here, which neither
+domain concludes alone. Because κ0 has the interval `[0, 0]`, a constant bound
+needs no separate machinery and a plain non-negativity proof is the ordinary
+interval `[0, +∞)`.
+
+- `false` means **unproven**, never violated — the caller keeps its check.
+- ⊥ proves nothing, in either store: an empty interval or an infeasible
+  difference store is read as unproven, because a ⊥ reached by accident would
+  otherwise unguard every access on the term.
+- `FactStore` fills the interval half: sources deposit (`meet_in`), the store
+  intersects, and `is_nonneg` / `lower_of` / `upper_of` / `nonneg_proof` read
+  the answer off the same arithmetic the obligation's lower half runs.
+
+Design: [`domains.md`](../../../.claude/docs/overview/kernels/domains.md).
+
+## Induction algebra — `induction`
+
+| Item | Role |
+|---|---|
+| `Poly` / `Monomial` | sparse integer polynomials over opaque keys — the canonical value of a loop-invariant expression, so two spellings of one value compare equal; capped by `COEFF_BOUND`, `MAX_TERMS`, `MAX_DEGREE` |
+| `Recurrence` / `LevelId` | `invariant + Σ stride_l · j_l` with literal strides — an induction, a cursor, or any index built from them by `+`, `−`, a literal factor or shift |
+| `covered_range` | the `(min, max)` a group of indices reaches over the nest |
+| `wrap_exact_limit` / `admit` / `SpanLevel` / `SpanRefusal` | when one precheck before the nest is exact in wrapping machine arithmetic, and the door a group is admitted through |
+| `span_width` | the narrowest width (`SpanWidth`) the span arithmetic stays exact in |
+
+Every operation is checked: an overflow, a degree past the cap or a non-literal
+stride answers `None`, read as "no canonical form — keep the guards". Design:
+[`induction.md`](../../../.claude/docs/overview/kernels/induction.md).
+
+## Exactly-once release — `ownership`
+
+| Item | Role |
+|---|---|
+| `Backings` / `BackingId` | **identity**: a union–find collapsing every name that reaches one storage (`intern`, `union`, `repoint`, `rebind`, `resolve`, `members`) |
+| `ReleaseLedger` | **arity**: at most one release per backing, filed with the plan its allocation determined (`declare`, `originate`, `alias`, `claim`, `withhold`, `withdraw`, `repoint`, `rebind`) |
+| `Origin` | `Acquired` or `Held` — how this body came to hold the storage; a release is granted only against an acquisition |
+| `Claim` | `Granted` / `Held` / `Withheld` / `Unproven` — four answers, because they mean four things |
+| `Displaced` / `Repointed` / `Merge` / `Moved` | what an operation did to the filings already in place |
+| `Resource` / `ResourceState` | a handle addressed to the storage, and the three states of a backing (`Claimed`, `Withheld`, `Unaccounted`) |
+| `unaccounted` / `unaccounted_acquired` / `unproven` / `withhold_unaccounted` | the floor: storage nobody decided about |
+
+A second filing is **refused** rather than created, and storage released outside
+the ledger is withheld from filing whichever order the two facts are discovered
+in — so a double free stops being a defect a producer must remember to avoid and
+becomes a state the structure cannot hold. `Claim`, `Displaced` and `Repointed`
+are `#[must_use]`: a verdict nobody reads is the mechanism switched off. The
+consumer keeps *ordering* (LIFO within a scope, before a `return`, at a
+`break`); the ledger answers whether and what, never when. Design:
+[`ownership.md`](../../../.claude/docs/overview/kernels/ownership.md).
+
+## Supporting modules — `provenance`, `scope`, `error`
+
+**`provenance`** — `Why` and `Proven<T>`, the reason an answer is what it is:
+`Interval` (with its `SourceTag`), `Relational`, `Composed`, or one of three
+refusals a bare `false` collapses into one — `Unbounded` (no budget helps),
+`HopBudgetExhausted` (a larger budget might), `RefusedVacuous` (the store
+contradicts itself). The traced entry points pay for it; the boolean and numeric
+paths do not.
+
+**`scope`** — `ScopeStack<K, V>`, a non-empty stack of frames with a permanent
+root: `push` / `pop` a nested scope, `get` searches inner frames first so an
+inner binding shadows an outer one, `remove_all` clears a key across every
+frame on invalidation. The consumer wraps it in its own vocabulary (a type
+narrowing, a null-ness proof).
+
+**`error`** — `KernelError`, the one refusal every engine returns, so a caller
+composing several engines propagates with `?`:
+
+| Variants | Refuses |
+|---|---|
+| `NodeOutOfRange`, `JumpOutsideLoop`, `LoopFrameMismatch` | a malformed graph: an id nobody minted, a `break` / `continue` with no enclosing loop, unbalanced loop frames |
+| `ScheduleMissingRequire`, `ScheduleDuplicateLabel`, `ScheduleForbiddenPredecessor`, `ScheduleOptimiseBeforeVerify`, `ScheduleRequiresOptionalPass` | a malformed pass table (`Pipeline::try_new` / `check_order`) |
+| `OutOfDomain`, `ContradictoryState` | a parameter outside the domain a relation holds on, and a constraint state no valuation satisfies |
+| `NotConverged`, `NonMonotone` | a fixpoint that exhausted its budget, and a transfer that descended the lattice |
+
+A `KernelError` borrows and allocates nothing, so it crosses a phase boundary
+unchanged. Its text lives in `error::msg` (CONV-008). `error::defaults` carries
+the recommended numbers — `DIFF_MAX_HOPS`, `WIDEN_DELAY`, `NO_IDOM` — each with
+the direction its conservativity runs written beside it.
+
+---
+
+## Contracts
+
+| Contract | What it means |
+|---|---|
+| **Soundness split** | The kernel owns *termination* (bounded working sets, hard caps, proved budgets) and the *algebra*. The consumer owns *soundness*: monotone transfers, the widening thresholds, the mapping of HIR onto keys and payloads. A non-monotone consumer still terminates; it converges to an order-dependent result — or, under `solve_forward`, is told `NonMonotone` |
+| **Refusal is a value** | Every engine that cannot answer returns `KernelError` (CONV-020); nothing panics on a malformed graph, table or store |
+| **Unproven is not violated** | A `false`, a `POS_INF` or a `None` from a query means "keep the check". Every conservative default errs towards keeping a guard, never towards removing one |
+| **Canonical ⊤** | `MapLattice` never stores ⊤, so `==` is a sound convergence test; `Dbc` inherits it |
+| **Determinism** | Key-ordered iteration, first-sight key interning, round-by-round relaxation, Jacobi rounds in `forward_dataflow`, and an explicit `Order` wherever the visit order is the answer: the same input yields the same answer, and a relaxation or a base forward solve does not depend on how the caller numbered its nodes or keys |
+| **Budgets are arguments** | Hop budgets, iteration caps and widening delays are handed in; `error::defaults` recommends, the consumer decides. Exhausting a budget is reported (`HopBudgetExhausted`, `Capped`, `NotConverged`), never read as a fact |
+| **Ids come from the kernel** | `StructuredBuilder` mints every node id, `KeyIntern` every key, `Backings::intern` every backing — a caller never supplies the number it could get wrong |
+| **Invalidation is structural** | A pass declares what it destroys; the driver applies it. A pass has no hand to forget with |
 
 ## Consumers
 
-`axle_sema` uses `pass::Schedule` to drive its analyses / checks /
-transforms tables; `dataflow::grow_fixpoint` for `returns_owned_string`;
-`dataflow::propagate` for `may_throw` (taint along inverse call edges);
-`interval` under `hir_analyses::range`; and `graph` + `relational` +
-`bounds` under `hir_analyses::relational`, whose per-function CFG solve
-and whole-program greatest fixpoint are policy over exactly these parts.
+| Consumer | Rides |
+|---|---|
+| `axle_sema`'s analysis / check / transform tables | `pass::Pipeline` |
+| `returns_owned_string`, `relational::nonneg` | `dataflow::grow_fixpoint` |
+| `may_throw` | `dataflow::propagate` — taint along inverse call edges |
+| the ownership flow analysis, `nonneg_params` | `dataflow::iterate_to_fixpoint` |
+| `hir_analyses::range` | `interval` over the `dataflow` solvers |
+| `hir_analyses::relational` | `graph` + `relational` + `bounds`; its per-function CFG solve and whole-program greatest fixpoint are policy over exactly these parts |
+| `loop_bounds_hoist`, with `axle_hir_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
+| `drop_insertion` | `ownership::ReleaseLedger` |
+| the null-ness and bounds scopes of `hir_builder` | `scope::ScopeStack` |
+
+The per-engine consumer lists, and why each consumer is shaped the way it is,
+are kept on the design pages rather than here.
+
+## Testing
+
+Every module carries its own unit tests in `src` (inline `#[cfg(test)]`
+modules, or a sibling `tests.rs`), over toy lattices, toy graphs and toy keys —
+so a bug in a convergence loop cannot hide behind a bug in the sema policy that
+rides it.
+
+- **Brute-force oracles.** The properties that decide whether a guard may be
+  removed are confronted with enumeration rather than examples:
+  [`src/interval/soundness_tests.rs`](src/interval/soundness_tests.rs) checks
+  every transfer's result contains every concrete result over an endpoint
+  ladder including both sentinels, plus the lattice laws, monotonicity and
+  widening / narrowing termination; the relational query and the
+  interprocedural trio are property-tested against a brute-force shortest-path
+  oracle ([`src/relational/tests.rs`](src/relational/tests.rs)); the dominance
+  oracle, the natural loops, the frontier and post-dominance are checked against
+  path-enumeration definitions; the induction wrap argument is tested
+  exhaustively at a small width.
+- **Every ordering.** The ownership ledger's guarantees are exercised over every
+  permutation of an operation soup
+  ([`src/ownership/ledger/tests.rs`](src/ownership/ledger/tests.rs)), because
+  the failure it prevents is two producers meeting in an order nobody drew. Each
+  such property also asserts it exercised the case it guards, so a green result
+  cannot mean "compared nothing".
+- **Fuzzing.** [`axle_fuzz_kernel`](../../axle_fuzz_kernel/README.md) (nightly,
+  outside the workspace) fuzzes `interval` and `relational` for concretisation
+  soundness and the lattice laws — precision is deliberately not asserted.
+
+```bash
+cargo test -p axle_sema_kernel
+```
+
+## Where to read more
+
+| Page | Covers |
+|---|---|
+| [`overview/kernels.md`](../../../.claude/docs/overview/kernels.md) | the two L0 kernels, why they exist, the purity boundary |
+| [`kernels/pass-scheduler.md`](../../../.claude/docs/overview/kernels/pass-scheduler.md) | `Pipeline`, the tiers, the four adapters, the refusals, the observer |
+| [`kernels/dataflow.md`](../../../.claude/docs/overview/kernels/dataflow.md) | every fixpoint engine, its termination argument and its consumers |
+| [`kernels/graph.md`](../../../.claude/docs/overview/kernels/graph.md) | `BuiltCfg`'s invariants, irreducibility, which oracles have a reader |
+| [`kernels/domains.md`](../../../.claude/docs/overview/kernels/domains.md) | `interval`, `relational`, `bounds`, `provenance` |
+| [`kernels/induction.md`](../../../.claude/docs/overview/kernels/induction.md) | the wrap argument and the span arithmetic |
+| [`kernels/ownership.md`](../../../.claude/docs/overview/kernels/ownership.md) | the ledger's operations, answers, asymmetries and invariants |
+| [`overview/crate-layout.md`](../../../.claude/docs/overview/crate-layout.md) | the L0–L4 layers and R-09 |
+| [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) | the workspace and where L0 sits in it |
+| [`sema/analyses/value-range.md`](../../../.claude/docs/sema/analyses/value-range.md) | the range analysis riding `interval` |
+| [`sema/analyses/relational.md`](../../../.claude/docs/sema/analyses/relational.md) | the relational analysis riding `graph` + `relational` + `bounds` |
+| [`memory/ownership/flow-lattice.md`](../../../.claude/docs/memory/ownership/flow-lattice.md) | the ownership flow analysis riding `iterate_to_fixpoint` |
+| [`sema/pipeline/overview.md`](../../../.claude/docs/sema/pipeline/overview.md) | the Axle tables that ride `Pipeline` |

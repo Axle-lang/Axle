@@ -122,33 +122,27 @@ pub enum AssignContext {
     /// must be ≤ target), f32 → f64 accepted, pointer wrappers peel,
     /// `Array<Static>` flows into `Array<Dynamic>` when elements are
     /// assignable, `Nullable` flows into any slot, `Unit`-as-source
-    /// absorbs (already-errored guard). Matches former
-    /// `stmt::var_decl::hir_assignable`.
+    /// absorbs (already-errored guard).
     VariableInit,
 
     /// Function / method call argument. Loose numeric↔numeric,
     /// pointer-wrapper peel, User↔User, `Unit` absorbs both dirs.
-    /// Matches former `expr::calls::hir_types_assignable`.
     CallArgument,
 
     /// `return e` where the function returns `T`. Loose numeric,
     /// pointer-wrapper peel, User↔User, `Nullable` both dirs,
     /// `Unit`-source absorbs but `Unit`-target rejects (so
-    /// `fn f(): void { return 42; }` still diagnoses). Matches former
-    /// `type_check::return_compatible`.
+    /// `fn f(): void { return 42; }` still diagnoses).
     Return,
 
     /// `cond ? a : b` — exact / both-numeric / User↔User only. No
-    /// pointer peel, no `Unit` absorb. Matches former
-    /// `expr::control::types_compatible`.
+    /// pointer peel, no `Unit` absorb.
     TernaryBranch,
 
     /// `match e { p => body, … }` arm body unification, `[a, b, c]`
-    /// element unification, and equality / ordering operand checks —
-    /// these three helpers shared the same rules: exact /
-    /// both-numeric / User↔User / `Unit` both dirs. Matches former
-    /// `match_expr::arm_types_compatible`, `collections::elems_compatible`,
-    /// `cmp_binary::cmp_compatible`.
+    /// element unification, and equality / ordering operand checks — the
+    /// same rules for all three: exact / both-numeric / User↔User / `Unit`
+    /// both dirs.
     MatchArm,
 }
 

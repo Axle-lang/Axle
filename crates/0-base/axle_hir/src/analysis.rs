@@ -57,6 +57,26 @@ pub enum MemoryEffect {
     Unknown,
 }
 
+impl MemoryEffect {
+    /// Whether a function with this summary writes no memory at all — the
+    /// read-shaped variants and `None`. Exhaustive, so a new variant must be
+    /// classified: a wrongly excluded one only costs an optimisation, a wrongly
+    /// admitted one lets a consumer look through a write.
+    pub fn writes_nothing(self) -> bool {
+        match self {
+            MemoryEffect::None
+            | MemoryEffect::ReadOnly
+            | MemoryEffect::ArgMemRead
+            | MemoryEffect::InaccessibleMemRead => true,
+            MemoryEffect::WriteOnly
+            | MemoryEffect::ArgMemWrite
+            | MemoryEffect::InaccessibleMem
+            | MemoryEffect::ArgAndInaccessibleMem
+            | MemoryEffect::Unknown => false,
+        }
+    }
+}
+
 /// Per-function purity result. Currently just wraps [`MemoryEffect`]
 /// plus a few orthogonal flags; later phases extend with
 /// thread-safety and side-effect categorisation.
@@ -67,15 +87,47 @@ pub struct PurityInfo {
     pub no_sync: bool,
 }
 
-/// Per-function termination result — drives `willreturn` /
-/// `mustprogress`.
+/// Per-function termination result — drives `mustprogress`.
+///
+/// `will_return` is not LLVM's `willreturn`. Every path it proves ends, but a
+/// path may end in a trap — a bounds or refcount check calling a `noreturn`
+/// abort — and `willreturn` makes reaching one undefined, which licenses LLVM
+/// to delete the check. So the attribute is never stamped from it: LLVM infers
+/// `willreturn` where no trap is reachable, since the abort entry points do not
+/// carry it.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TerminationInfo {
-    /// `true` when every reachable path proves to terminate (no
-    /// infinite loop, no unbounded recursion).
+    /// `true` when every reachable path ends — returns or traps (no infinite
+    /// loop, no unbounded recursion). The callee gate of `must_progress`.
     pub will_return: bool,
     /// `true` when even non-terminating paths progress (forward
     /// progress is observable from the caller). Subset of
     /// `will_return`.
     pub must_progress: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_memory_effect_writes_nothing_admits_exactly_the_read_shaped_variants() {
+        for effect in [
+            MemoryEffect::None,
+            MemoryEffect::ReadOnly,
+            MemoryEffect::ArgMemRead,
+            MemoryEffect::InaccessibleMemRead,
+        ] {
+            assert!(effect.writes_nothing(), "{effect:?}");
+        }
+        for effect in [
+            MemoryEffect::WriteOnly,
+            MemoryEffect::ArgMemWrite,
+            MemoryEffect::InaccessibleMem,
+            MemoryEffect::ArgAndInaccessibleMem,
+            MemoryEffect::Unknown,
+        ] {
+            assert!(!effect.writes_nothing(), "{effect:?}");
+        }
+    }
 }

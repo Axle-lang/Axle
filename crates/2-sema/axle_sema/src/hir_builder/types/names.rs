@@ -5,7 +5,7 @@
 
 use axle_ast::types::AxleType;
 use axle_hir::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, TASK_TYPE_NAME, WEAK_TYPE_NAME};
-use axle_hir::HirType;
+use axle_hir::{HirType, VectorElem, VectorShape};
 
 /// Parse a SIMD vector type name (`<scalar>x<lanes>`) into its
 /// `HirType::Vec` shape. Returns `None` for any other name.
@@ -23,27 +23,21 @@ pub(crate) fn parse_simd_vec_name(name: &str) -> Option<HirType> {
     }
     // The lane spelling is the lane type — `u8x16` is sixteen `u8`s, not
     // sixteen `i8`s under an unsigned flag.
-    let (elem, scalar_bits) = match scalar_str {
-        "i8" => (HirType::I8, 8u32),
-        "i16" => (HirType::I16, 16),
-        "i32" => (HirType::I32, 32),
-        "i64" => (HirType::I64, 64),
-        "u8" => (HirType::U8, 8),
-        "u16" => (HirType::U16, 16),
-        "u32" => (HirType::U32, 32),
-        "u64" => (HirType::U64, 64),
-        "f32" => (HirType::F32, 32),
-        "f64" => (HirType::F64, 64),
+    let elem = match scalar_str {
+        "i8" => VectorElem::I8,
+        "i16" => VectorElem::I16,
+        "i32" => VectorElem::I32,
+        "i64" => VectorElem::I64,
+        "u8" => VectorElem::U8,
+        "u16" => VectorElem::U16,
+        "u32" => VectorElem::U32,
+        "u64" => VectorElem::U64,
+        "f32" => VectorElem::F32,
+        "f64" => VectorElem::F64,
         _ => return None,
     };
-    let total_bits = scalar_bits.checked_mul(lanes)?;
-    if !matches!(total_bits, 64 | 128 | 256 | 512) {
-        return None;
-    }
-    Some(HirType::Vec {
-        elem: Box::new(elem),
-        lanes,
-    })
+    let shape = VectorShape::new(elem, lanes);
+    shape.is_representable().then(|| shape.vec())
 }
 
 /// If `name<generic_args>` spells a builtin single-arg generic

@@ -48,7 +48,7 @@ pub(crate) struct LoopContext<'ctx> {
     pub(crate) finally_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
     /// `HirLoopMeta::arena_per_iteration = true` by sema's
-    /// `analysis::loop_arena_scope`. The runtime `mark` value is
+    /// `hir_analyses::loop_arena_scope`. The runtime `mark` value is
     /// emitted at body entry ; every exit edge (break / continue /
     /// fall-through) calls `axle_arena_reset_to_mark(mark, …)` to
     /// rewind the bump allocator to its pre-iteration state.

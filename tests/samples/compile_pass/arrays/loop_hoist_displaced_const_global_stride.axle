@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 150
+// ALLOC_BALANCED
+// `a[base + i * K]` with `const K : i32 = 4` hoists like a literal stride of 4,
+// the stride read off `K`'s stamped constant. a[1] + a[5] + a[9] = 10 + 50 + 90.
+const K : i32 = 4;
+
+fn gather(a : i32[], base : i32, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a[base + i * K];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110];
+    return gather(a, 1, 3);
+}

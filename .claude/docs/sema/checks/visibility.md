@@ -40,7 +40,7 @@ is the class's own. A `struct` *is* its state — it declares nothing else
 — so hiding its fields from the code that declared it would leave
 `Vec2 { x, y }` unreadable in the file that wrote it.
 
-`type_def::struct_field_visibility` resolves that when the declaration is
+`visibility::resolve_rung` resolves that when the declaration is
 lowered, so what reaches the check is the resolved rung and the check has
 no second question to ask. Resolving it at the parser instead would put
 `pub(file)` into `axle fmt`'s output on every struct field, rewriting a

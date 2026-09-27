@@ -16,13 +16,13 @@ use std::collections::HashMap;
 use axle_common::limits::MEMCPY_INLINE_MAX_BYTES;
 use axle_diagnostics::Span;
 use axle_hir::{
-    array_fill, ArrayBulkMode, FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirAssignExpr,
-    HirBlock, HirExpr, HirExprKind, HirLValue, HirRangeBinary, HirStmt, HirStmtKind, HirType,
-    LiteralRef, LocalId, PlaceRef,
+    array_fill, ArrayBulkMode, BulkBounds, FillByte, HirArrayCopyStmt, HirArrayFillStmt,
+    HirAssignExpr, HirBlock, HirExpr, HirExprKind, HirLValue, HirLenSource, HirRangeBinary,
+    HirStmt, HirStmtKind, HirType, LiteralRef, LocalId,
 };
 
-use super::alias::{peel_local, AliasMap};
-use super::array_move;
+use super::alias::peel_local;
+use super::{array_move, BodyFacts};
 
 /// The shared body matcher both loop forms feed once they have
 /// normalised to the same `(induction, range)` couple: extracts the
@@ -32,11 +32,10 @@ pub(super) fn recognise_fill_or_copy(
     range: &HirRangeBinary,
     body: &HirBlock,
     span: Span,
-    aliases: &AliasMap,
-    buf_counts: &HashMap<LocalId, u64>,
+    facts: &BodyFacts<'_>,
 ) -> Option<HirStmt> {
     let assign = single_index_assign(body)?;
-    recognise_assign(induction, range, assign, span, aliases, buf_counts)
+    recognise_assign(induction, range, assign, span, facts)
 }
 
 /// The shared assignment matcher both [`recognise_fill_or_copy`] (a
@@ -56,11 +55,15 @@ pub(super) fn recognise_assign(
     range: &HirRangeBinary,
     assign: &HirAssignExpr,
     span: Span,
-    aliases: &AliasMap,
-    buf_counts: &HashMap<LocalId, u64>,
+    facts: &BodyFacts<'_>,
 ) -> Option<HirStmt> {
-    let (receiver, idx) = match &assign.target {
-        HirLValue::Index { receiver, idx, .. } => (receiver.as_ref(), idx.as_ref()),
+    let (receiver, idx, dst_len) = match &assign.target {
+        HirLValue::Index {
+            receiver,
+            idx,
+            len_source,
+            ..
+        } => (receiver.as_ref(), idx.as_ref(), *len_source),
         _ => return None,
     };
 
@@ -75,13 +78,15 @@ pub(super) fn recognise_assign(
         idx,
         &assign.value,
         span,
-        buf_counts,
+        facts.buf_counts,
     ) {
         return Some(mv);
     }
-
     if !is_local_with_id(idx, induction) {
         return None;
+    }
+    if let Some(copy) = recognise_copy(induction, range, receiver, dst_len, assign, span, facts) {
+        return Some(copy);
     }
     if !receiver.ty.is_pointer_like() {
         return None;
@@ -89,18 +94,16 @@ pub(super) fn recognise_assign(
     let elem_ty = receiver.ty.peel_indexable()?.clone();
 
     // Memory-safety gate: the rewrite collapses the whole loop into one
-    // `@llvm.memset` / `@llvm.memcpy` over `[lo, hi)`, which — unlike the
-    // per-iteration scalar store it replaces — carries NO bounds guard.
-    // Rewrite only when sema can prove that range lies within the
-    // destination buffer; otherwise the scalar loop is kept, and its
-    // `Checked` store traps a genuine out-of-bounds access through
-    // `axle_panic_oob`. The per-iteration guard's own `BoundsCheckPolicy`
-    // is not yet stamped at this pre-check pass, so the proof reads the
-    // buffer's proven element count — the projection of `static_buf_count`
-    // over the bindings this body never re-binds, collected into
-    // `buf_counts` (CONV-001).
-    let dst_count = proven_buffer_count(receiver, buf_counts)?;
-    if !range_within_buffer(range, dst_count) {
+    // `@llvm.memset` over `[lo, hi)`, which — unlike the per-iteration scalar
+    // store it replaces — carries NO bounds guard. Rewrite only when sema can
+    // prove that range lies within the destination buffer; otherwise the
+    // scalar loop is kept, and its `Checked` store traps a genuine
+    // out-of-bounds access through `axle_panic_oob`. The per-iteration guard's
+    // own `BoundsCheckPolicy` is not yet stamped at this pre-check pass, so the
+    // proof reads the buffer's proven element count — the projection of
+    // `static_buf_count` over the bindings this body never re-binds, collected
+    // into `buf_counts` (CONV-001).
+    if !statically_within(receiver, range, facts) {
         return None;
     }
 
@@ -130,49 +133,76 @@ pub(super) fn recognise_assign(
         ));
     }
 
-    if let Some(src_recv) = assign
-        .value
-        .as_place()
-        .and_then(|p| matching_index_load(p, induction))
-    {
-        if !src_recv.ty.is_pointer_like() {
-            return None;
-        }
-        if !same_element_type(&receiver.ty, &src_recv.ty) {
-            return None;
-        }
-        // `@llvm.memcpy` is UB on overlapping operands. An array value
-        // is a pointer, so `dst` and `src` aliasing the same buffer
-        // (`let b = a; for i { b[i] = a[i] }`) would memcpy a buffer
-        // onto itself. Only rewrite when both receivers are bare
-        // locals proven to root at distinct fresh allocations; any
-        // other shape (a field, a parameter, an unproven local) keeps
-        // the safe element-wise loop.
-        if !receivers_provably_distinct(receiver, src_recv, aliases) {
-            return None;
-        }
-        // The `@llvm.memcpy` reads `[lo, hi)` from `src` with no bounds
-        // guard, exactly as it writes `dst` — so the source buffer must
-        // carry the same in-range proof (a source whose scalar load would
-        // have trapped keeps the guarded loop).
-        let src_count = proven_buffer_count(src_recv, buf_counts)?;
-        if !range_within_buffer(range, src_count) {
-            return None;
-        }
-        let lower_mode = pick_bulk_mode(range, &elem_ty);
-        return Some(HirStmt::new(
-            HirStmtKind::ArrayCopy(HirArrayCopyStmt {
-                dst: receiver.clone(),
-                src: src_recv.clone(),
-                elem_ty,
-                range: clone_range(range),
-                lower_mode,
-            }),
-            span,
-        ));
-    }
-
     None
+}
+
+/// `dst[i] = src[i]` as an `ArrayCopy`, or `None` for any other assignment or
+/// when the two buffers are not provably distinct.
+///
+/// `@llvm.memcpy` is UB on overlapping operands, and an array value is a
+/// pointer, so `let b = a; for i { b[i] = a[i] }` would copy a buffer onto
+/// itself: the copy is rewritten only when [`receivers_provably_distinct`]
+/// holds. Its bounds are [`BulkBounds::Proven`] when the range lies inside
+/// both buffers' static counts, else [`BulkBounds::Checked`] against the
+/// lengths the two replaced guards read — a copy that would have trapped still
+/// traps, before copying rather than after the in-range prefix. The sources are
+/// the lowering-time stamps, completed later by `hir_analyses::len_source` by
+/// the rule the guards' are; a side that ends `Unknown` had no guard to replace.
+fn recognise_copy(
+    induction: LocalId,
+    range: &HirRangeBinary,
+    receiver: &HirExpr,
+    dst_len: HirLenSource,
+    assign: &HirAssignExpr,
+    span: Span,
+    facts: &BodyFacts<'_>,
+) -> Option<HirStmt> {
+    let HirExprKind::Index(read) = &assign.value.kind else {
+        return None;
+    };
+    if !is_local_with_id(&read.idx, induction) {
+        return None;
+    }
+    // Any indexable buffer — a pointer-like one or an array with a header or a
+    // static count — resolves to its element 0 at codegen.
+    let src_recv = read.receiver.as_ref();
+    if !src_recv.names_one_buffer() || super::references_local(src_recv, induction) {
+        return None;
+    }
+    if !same_element_type(&receiver.ty, &src_recv.ty) {
+        return None;
+    }
+    if !receivers_provably_distinct(receiver, src_recv, facts) {
+        return None;
+    }
+    let bounds =
+        if statically_within(receiver, range, facts) && statically_within(src_recv, range, facts) {
+            BulkBounds::Proven
+        } else {
+            BulkBounds::Checked {
+                dst_len,
+                src_len: read.len_source,
+            }
+        };
+    let elem_ty = receiver.ty.peel_indexable()?.clone();
+    let lower_mode = pick_bulk_mode(range, &elem_ty);
+    Some(HirStmt::new(
+        HirStmtKind::ArrayCopy(HirArrayCopyStmt {
+            dst: receiver.clone(),
+            src: src_recv.clone(),
+            elem_ty,
+            range: clone_range(range),
+            lower_mode,
+            bounds,
+        }),
+        span,
+    ))
+}
+
+/// Whether `range` lies inside the static element count of `receiver`'s
+/// buffer (see [`proven_buffer_count`]).
+fn statically_within(receiver: &HirExpr, range: &HirRangeBinary, facts: &BodyFacts<'_>) -> bool {
+    proven_buffer_count(receiver, facts.buf_counts).is_some_and(|n| range_within_buffer(range, n))
 }
 
 /// Assemble an `ArrayFill` stmt from the matched pieces. `value` keeps
@@ -218,16 +248,28 @@ fn runtime_fill_admissible(value: &HirExpr, elem_ty: &HirType, induction: LocalI
         && !super::references_local(value, induction)
 }
 
-/// `true` when the `dst` and `src` array receivers are provably
-/// distinct buffers. Conservative: both must be bare local reads
-/// (`Cast`/rebind peeled) whose `AliasMap` roots are different fresh
-/// allocations. A non-local receiver, an unknown origin, or a shared
-/// root all return `false` (assume overlap, keep the loop).
-fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, aliases: &AliasMap) -> bool {
-    let (Some(d), Some(s)) = (peel_local(dst), peel_local(src)) else {
+/// `true` when the `dst` and `src` array receivers are provably distinct
+/// buffers. Two ways, both conservative — anything unproven answers `false`
+/// (assume overlap, keep the loop):
+///
+/// - both are bare local reads (`Cast`/rebind peeled) whose `AliasMap` roots
+///   are different fresh allocations;
+/// - `dst` is a fresh allocation declared earlier in the loop's own block and
+///   named nowhere but as an indexed receiver until its one escape, after the
+///   copy ([`AliasMap::unshared_until_escape`]), and `src` does not name it.
+///   Until it escapes nothing else holds that buffer, so no source can be it.
+///   The declaration being a sibling is what makes "before" mean every
+///   execution: a loop around both re-declares the buffer each time round.
+fn receivers_provably_distinct(dst: &HirExpr, src: &HirExpr, facts: &BodyFacts<'_>) -> bool {
+    let Some(d) = peel_local(dst) else {
         return false;
     };
-    aliases.provably_distinct(d.0, s.0)
+    if peel_local(src).is_some_and(|s| facts.aliases.provably_distinct(d.0, s.0)) {
+        return true;
+    }
+    facts.earlier_decls.contains(&d)
+        && facts.aliases.unshared_until_escape(d.0)
+        && !super::references_local(src, d)
 }
 
 /// The proven element count of the buffer `receiver` denotes, or `None`
@@ -287,21 +329,6 @@ fn single_index_assign(body: &HirBlock) -> Option<&HirAssignExpr> {
 
 pub(super) fn is_local_with_id(expr: &HirExpr, target: LocalId) -> bool {
     matches!(&expr.kind, HirExprKind::Local(id) if *id == target)
-}
-
-fn matching_index_load<'a>(place: PlaceRef<'a>, induction: LocalId) -> Option<&'a HirExpr> {
-    match place {
-        PlaceRef::Index(i) if is_local_with_id(&i.idx, induction) => Some(i.receiver.as_ref()),
-        PlaceRef::Local(_)
-        | PlaceRef::Param(_)
-        | PlaceRef::Global(_)
-        | PlaceRef::Field(_)
-        | PlaceRef::SafeField(_)
-        | PlaceRef::Index(_)
-        | PlaceRef::ScopedPath { .. }
-        | PlaceRef::SelfExpr
-        | PlaceRef::TupleAccess { .. } => None,
-    }
 }
 
 pub(super) fn same_element_type(a: &HirType, b: &HirType) -> bool {

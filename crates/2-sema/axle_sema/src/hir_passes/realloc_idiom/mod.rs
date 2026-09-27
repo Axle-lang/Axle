@@ -243,6 +243,7 @@ fn apply(block: &mut HirBlock, plan: Plan) -> bool {
     alloc.supersedes = Some(Box::new(HirReallocSource {
         old: Box::new(plan.old_expr),
         preserved: Box::new(plan.preserved),
+        copy_bounds: plan.copy_bounds,
     }));
     // Descending, so the earlier index stays valid.
     block.stmts.remove(plan.free);

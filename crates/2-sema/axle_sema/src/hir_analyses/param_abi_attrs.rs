@@ -5,10 +5,12 @@
 //! parameter attribute rather than re-inspecting the HIR. The three
 //! fields:
 //!
-//! - `nonnull` — `HeapOwned<T>` / `HeapShared<T>` / `Borrow<T>` /
-//!   `ArenaRef<T>` lower to LLVM pointers Axle's ownership rules
-//!   guarantee non-null; every other type is a non-pointer primitive
-//!   or an explicitly nullable wrapper, so `nonnull` does not apply.
+//! - `nonnull` — `HeapOwned<T>` / `Borrow<T>` / `ArenaRef<T>` lower to LLVM
+//!   pointers Axle's ownership rules guarantee non-null; a `HeapShared<T>`
+//!   also needs its call-site proof (`HirParameter::nullability`), since a
+//!   zeroed slot hands one out as null; every other type is a non-pointer
+//!   primitive or an explicitly nullable wrapper, so `nonnull` does not
+//!   apply.
 //! - `noundef` — applies universally: Axle parameters are always fully
 //!   initialised by the caller (no `mem::uninitialized` surface).
 //! - `noalias` — see the dedicated note below.
@@ -59,20 +61,43 @@
 //! Centralising every rule here means codegen reads three booleans per
 //! parameter and never re-inspects `HirType` — "codegen reads, sema
 //! decides".
+//!
+//! ## A native binding speaks for its symbol only when it is the only one
+//!
+//! A native's parameter claims are read off its **Axle** types, but they land
+//! on the declaration of a C symbol, and that declaration is one per symbol:
+//! `cstr::strlen(string)` and `mem::libc_strlen(ptr)` both call `@strlen`, and
+//! a `noundef` the first earns is a promise about every call the second makes.
+//! So a native stamps its claims only when no other native links the same
+//! symbol and the runtime catalogue (`abi::runtime_fn`, which declares its own
+//! rows) does not own it; otherwise its parameters stamp none
+//! ([`bindings_speaking_for_their_symbol`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_common::OwnershipKind;
 use axle_hir::decision::{record, recording, Blocker, Decision, Outcome, Subject};
-use axle_hir::{nullable, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, Reason, TypeId};
+use axle_hir::{
+    nullable, FunctionId, HirProgram, HirType, HirTypeDef, ParamAbiAttrs, PointerNullability,
+    Reason, TypeId,
+};
 
 /// Stamp `abi_attrs` on every parameter of every function in
-/// `program`. `nonnull` / `noundef` are type-derived; `noalias`
+/// `program`. `nonnull` / `noundef` are type-derived (`nonnull` on a
+/// `Shared<T>` also reads the parameter's nullability proof); `noalias`
 /// combines the source `@noalias` annotation with the structural
 /// lone-pointer rule (see the module doc).
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = AbiTypeIds::of(program);
+    let speaking = bindings_speaking_for_their_symbol(program);
     for f in program.functions.iter_mut() {
+        if f.is_native && !speaking.contains(&f.id) {
+            for p in f.params.iter_mut() {
+                p.abi_attrs = ParamAbiAttrs::default();
+            }
+            continue;
+        }
         let pointer_params = f
             .params
             .iter()
@@ -90,9 +115,23 @@ pub(crate) fn run(program: &mut HirProgram) {
             // "lone parameter" alone does not make it non-aliasing.
             let structural = pointer_params == 1 && param_is_unique_owner(&p.ty, p.ownership);
             noalias_verdict(&fname, fid, p, annotated, structural, pointer_params, &ids);
-            p.abi_attrs = derive(&p.ty, annotated || structural);
+            p.abi_attrs = derive(&p.ty, p.nullability, annotated || structural);
         }
     }
+}
+
+/// The native bindings whose parameter claims may describe their symbol's one
+/// declaration: the sole native linking an uncatalogued symbol.
+fn bindings_speaking_for_their_symbol(program: &HirProgram) -> HashSet<FunctionId> {
+    let mut by_symbol: HashMap<&str, Vec<FunctionId>> = HashMap::new();
+    for f in program.functions.iter().filter(|f| f.is_native) {
+        by_symbol.entry(f.linked_symbol()).or_default().push(f.id);
+    }
+    by_symbol
+        .into_iter()
+        .filter(|(symbol, bindings)| bindings.len() == 1 && def_for_symbol(symbol).is_none())
+        .flat_map(|(_, bindings)| bindings)
+        .collect()
 }
 
 /// File one parameter's `noalias` verdict.
@@ -349,11 +388,18 @@ fn wraps_handle_class(inner: &HirType, handle_ids: &HashSet<TypeId>) -> bool {
 }
 
 /// Per-type rule for `nonnull` / `noundef`, with the already-decided
-/// `noalias` threaded through. Pulled out as a `pub(super)` fn so unit
-/// tests can inspect a single type without rebuilding a `HirProgram`.
-pub(super) fn derive(ty: &HirType, noalias: bool) -> ParamAbiAttrs {
+/// `noalias` threaded through. `nullability` is the parameter's call-site
+/// proof, which a `Shared<T>` needs before it is declared `nonnull`
+/// ([`PointerNullability::admits_nonnull_attr`]). Pulled out as a
+/// `pub(super)` fn so unit tests can inspect a single type without rebuilding
+/// a `HirProgram`.
+pub(super) fn derive(
+    ty: &HirType,
+    nullability: PointerNullability,
+    noalias: bool,
+) -> ParamAbiAttrs {
     ParamAbiAttrs {
-        nonnull: ty.is_nonnull_pointer(),
+        nonnull: nullability.admits_nonnull_attr(ty),
         // Axle guarantees every parameter is initialised at the
         // call site — `noundef` is safe across the board.
         noundef: true,
@@ -375,20 +421,28 @@ mod tests {
     fn nonnull_for_owning_pointers() {
         for ty in [
             HirType::HeapOwned(Box::new(HirType::I32)),
-            HirType::HeapShared(Box::new(HirType::I32)),
             HirType::Borrow(Box::new(HirType::I32)),
             HirType::ArenaRef(Box::new(HirType::I32), ArenaId::new(0)),
         ] {
-            let attrs = derive(&ty, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
             assert!(attrs.nonnull, "nonnull must hold for {:?}", ty);
             assert!(attrs.noundef);
         }
     }
 
+    /// A zeroed `malloc<Shared<T>>(n)` slot hands out a null `Shared<T>`, so
+    /// only the call-site proof earns it `nonnull`.
+    #[test]
+    fn test_derive_shared_pointer_is_nonnull_only_when_proven() {
+        let ty = HirType::HeapShared(Box::new(HirType::I32));
+        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
+        assert!(derive(&ty, PointerNullability::NonNull, false).nonnull);
+    }
+
     #[test]
     fn nullable_pointer_drops_nonnull() {
         let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::I32))));
-        let attrs = derive(&ty, false);
+        let attrs = derive(&ty, PointerNullability::MaybeNull, false);
         assert!(!attrs.nonnull);
         assert!(attrs.noundef);
     }
@@ -396,7 +450,7 @@ mod tests {
     #[test]
     fn primitives_are_noundef_but_not_nonnull() {
         for ty in [HirType::I32, HirType::Bool, HirType::String] {
-            let attrs = derive(&ty, false);
+            let attrs = derive(&ty, PointerNullability::MaybeNull, false);
             assert!(!attrs.nonnull);
             assert!(attrs.noundef);
         }
@@ -405,8 +459,8 @@ mod tests {
     #[test]
     fn noalias_annotation_is_threaded_through() {
         // `noalias` is decided by `run`; `derive` only carries it.
-        assert!(derive(&HirType::I32, true).noalias);
-        assert!(!derive(&HirType::I32, false).noalias);
+        assert!(derive(&HirType::I32, PointerNullability::MaybeNull, true).noalias);
+        assert!(!derive(&HirType::I32, PointerNullability::MaybeNull, false).noalias);
     }
 
     #[test]
@@ -414,7 +468,7 @@ mod tests {
         // Bare `User(id)` is the i32-handle form for stdlib classes
         // — not a pointer at the LLVM level. `nonnull` doesn't apply.
         let ty = HirType::User(TypeId::new(0));
-        assert!(!derive(&ty, false).nonnull);
+        assert!(!derive(&ty, PointerNullability::MaybeNull, false).nonnull);
     }
 
     fn class_set(ids: &[u32]) -> HashSet<TypeId> {
@@ -822,5 +876,52 @@ mod tests {
     fn test_journal_costs_nothing_when_not_recording() {
         assert!(!decision::recording());
         let _ = stamp_one_function(vec![own_ptr_param(0)]);
+    }
+
+    /// A native binding `@link(symbol = …)` taking one owned pointer, the
+    /// shape that would earn `nonnull`.
+    fn native_binding(symbol: &str) -> axle_hir::HirFunction {
+        axle_hir::HirFunction {
+            is_native: true,
+            link_symbol: Some(symbol.to_string()),
+            params: vec![own_ptr_param(0)],
+            ..Default::default()
+        }
+    }
+
+    fn stamped_nonnull(program: &HirProgram) -> Vec<bool> {
+        program
+            .functions
+            .iter()
+            .map(|f| f.params[0].abi_attrs.nonnull)
+            .collect()
+    }
+
+    #[test]
+    fn test_run_sole_native_binding_stamps_its_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding("my_c_fn"));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![true]);
+    }
+
+    /// `strlen(string)` beside `strlen(ptr)`: one declaration, so neither
+    /// binding's claim may land on it.
+    #[test]
+    fn test_run_two_native_bindings_of_one_symbol_stamp_no_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding("my_c_fn"));
+        program.push_function(native_binding("my_c_fn"));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![false, false]);
+    }
+
+    /// The runtime catalogue declares its own rows; a binding of one adds none.
+    #[test]
+    fn test_run_native_binding_of_a_catalogued_symbol_stamps_no_claims() {
+        let mut program = HirProgram::default();
+        program.push_function(native_binding(axle_common::abi::symbol::FREE));
+        run(&mut program);
+        assert_eq!(stamped_nonnull(&program), vec![false]);
     }
 }

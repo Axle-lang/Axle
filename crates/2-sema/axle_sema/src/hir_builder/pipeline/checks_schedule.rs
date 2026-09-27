@@ -1,6 +1,6 @@
 //! The blocking-check table — the ordered check/transform sequence as data.
 //!
-//! Nineteen blocking checks plus five interleaved mutating transforms, run in
+//! The blocking checks and the mutating transforms interleaved with them, run in
 //! declared order by [`axle_sema_kernel::pass::Pipeline`]. The *mechanism*
 //! (declared order, per-step timing, gating, order validation) is the kernel;
 //! the *policy* (which steps, in which order, their `requires` edges and the one
@@ -132,10 +132,17 @@ fn blocking_checks(
             &["ownership"],
             transforms::param_rc_convention::run,
         ),
+        // Mutating transform: local nullability — before refcount_balance and
+        // drop_insertion, whose refcount nodes read it for their null guard.
+        transform(
+            "local_nullability",
+            &["ownership"],
+            transforms::local_nullability::run,
+        ),
         // Mutating transform: refcount balancing — after ownership settled the moves.
         transform(
             "refcount_balance",
-            &["param_rc_convention"],
+            &["param_rc_convention", "local_nullability"],
             transforms::refcount_balance::run,
         ),
         // Mutating transform: drop insertion — the one transform that also
@@ -199,6 +206,9 @@ fn blocking_checks(
         // answered by every *other* declaration — so neither can be a rule at
         // the marked declaration itself.
         check("extern_layout", &[], checks::extern_layout::check),
+        // A binding reads its bound symbol (`link_symbol`), stamped at
+        // lowering; the catalogue row it is held to is static.
+        check("catalogued_import", &[], checks::catalogued_import::check),
         check(
             "unsupported_features",
             &[],
@@ -255,6 +265,7 @@ mod tests {
         "ownership",
         "own_arg_temps",
         "param_rc_convention",
+        "local_nullability",
         "refcount_balance",
         "drop_insertion",
         "exception_check",
@@ -272,6 +283,7 @@ mod tests {
         "enum_payload",
         "nullable_repr",
         "extern_layout",
+        "catalogued_import",
         "unsupported_features",
         "aggregate_equality",
         "allocation_count",

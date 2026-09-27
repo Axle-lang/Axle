@@ -25,10 +25,10 @@ use std::collections::HashSet;
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{
-    ArithOp, CmpOp, CompoundOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue,
-    HirStmtKind, IncDecOp, LocalId, ParamId,
+    CmpOp, HirBlock, HirExpr, HirExprKind, HirForLoopStmt, HirLValue, HirStmtKind, LocalId, ParamId,
 };
 
+use axle_hir_facts::loops::counted::step_delta;
 use axle_hir_facts::place::addr_taken;
 
 /// A scalar binding root — the only lvalues whose whole value a plain
@@ -111,59 +111,17 @@ fn condition_dir_and_bound(fl: &HirForLoopStmt, iv: LocalId) -> Option<(Dir, &Hi
 }
 
 /// `true` when the header update advances `iv` by exactly +1 (`Up`) or
-/// −1 (`Down`) and touches nothing else. Accepts `i++` / `i += 1` /
-/// `i = i + 1` (and the decrement mirrors).
+/// −1 (`Down`), read by the one step reader the loop facts share
+/// ([`step_delta`]): `i++` / `i += 1` / `i = i + 1` / `i = 1 + i` and the
+/// decrement mirrors, never `i = 1 - i`.
 fn update_is_unit_step(fl: &HirForLoopStmt, iv: LocalId, dir: Dir) -> bool {
-    let Some(update) = fl.update.as_ref() else {
-        return false;
+    let unit = match dir {
+        Dir::Up => 1,
+        Dir::Down => -1,
     };
-    match &update.kind {
-        HirExprKind::IncDec(d) => targets_local(&d.target, iv) && incdec_matches(d.op, dir),
-        HirExprKind::Compound(c) => {
-            targets_local(&c.target, iv)
-                && matches!(
-                    (c.op, dir),
-                    (CompoundOp::Arith(ArithOp::Add), Dir::Up)
-                        | (CompoundOp::Arith(ArithOp::Sub), Dir::Down)
-                )
-                && is_int_one(&c.value)
-        }
-        HirExprKind::Assign(a) => {
-            targets_local(&a.target, iv) && assign_is_unit_step(&a.value, iv, dir)
-        }
-        _ => false,
-    }
-}
-
-fn targets_local(lv: &HirLValue, iv: LocalId) -> bool {
-    matches!(lv, HirLValue::Local(l) if *l == iv)
-}
-
-fn incdec_matches(op: IncDecOp, dir: Dir) -> bool {
-    match dir {
-        Dir::Up => matches!(op, IncDecOp::PreInc | IncDecOp::PostInc),
-        Dir::Down => matches!(op, IncDecOp::PreDec | IncDecOp::PostDec),
-    }
-}
-
-fn is_int_one(e: &HirExpr) -> bool {
-    e.as_int_literal() == Some(1)
-}
-
-/// `i = i + 1` (`Up`) or `i = i - 1` (`Down`), with `i` the induction.
-/// `Add` is commutative so `1 + i` is accepted; `Sub` is not, so only
-/// `i - 1` counts (`1 - i` would flip direction).
-fn assign_is_unit_step(value: &HirExpr, iv: LocalId, dir: Dir) -> bool {
-    let HirExprKind::ArithBinary(b) = &value.kind else {
-        return false;
-    };
-    let lhs_iv = matches!(&b.lhs.kind, HirExprKind::Local(l) if *l == iv);
-    let rhs_iv = matches!(&b.rhs.kind, HirExprKind::Local(l) if *l == iv);
-    match (b.op, dir) {
-        (ArithOp::Add, Dir::Up) => (lhs_iv && is_int_one(&b.rhs)) || (rhs_iv && is_int_one(&b.lhs)),
-        (ArithOp::Sub, Dir::Down) => lhs_iv && is_int_one(&b.rhs),
-        _ => false,
-    }
+    fl.update
+        .as_ref()
+        .is_some_and(|update| step_delta(update, iv) == Some(unit))
 }
 
 /// `true` when the bound cannot move while the loop runs: a literal, or a

@@ -153,6 +153,15 @@ impl SemanticError {
     );
 
     def_error!(
+        shared_wrap_handle_class(name: &str) = E0031,
+        "`Shared::wrap` cannot take a `{name}` — `{name}` is a stdlib handle class \
+         (an `i64` registry handle), which cannot live inside a refcounted \
+         `Shared<...>` header",
+        hint = "Pass the handle itself where it is needed, or wrap a user-defined \
+                class that holds it."
+    );
+
+    def_error!(
         plain_new_into_shared(name: &str) = E0034,
         "`new {name}(...)` allocates a plain owned object, but it is assigned to a \
          `Shared<{name}>` slot — a non-shared allocation carries no reference-count \
@@ -172,8 +181,12 @@ impl SemanticError {
 
     def_error!(
         inheritance_too_deep(name: &str, limit: usize) = E0032,
-        "class `{name}` has a base chain the compiler stopped following after          {limit} steps — past that point it can neither reach a root class nor          rule out a cycle",
-        hint = "Flatten the hierarchy, or compose instead of extending. Every                 base-chain walk in the compiler is bounded by this limit, so a                 chain that reaches it is not analysed past it."
+        "class `{name}` has a base chain the compiler stopped following after \
+         {limit} steps — past that point it can neither reach a root class nor \
+         rule out a cycle",
+        hint = "Flatten the hierarchy, or compose instead of extending. Every \
+                base-chain walk in the compiler is bounded by this limit, so a \
+                chain that reaches it is not analysed past it."
     );
 
     def_error!(

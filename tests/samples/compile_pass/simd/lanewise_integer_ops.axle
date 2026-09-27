@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// The lane-by-lane integer ops against the values each lane must hold:
+// `laneMin` / `laneMax` / `abs` / `addSaturating` / `subSaturating` /
+// `mulHigh` / `dotPairs` / `leadingZeros` / `popcount`, including the edges a
+// wrong lowering would get wrong — `abs(INT_MIN)` staying `INT_MIN`, a sum
+// clamping at the lane bounds, the high half of a negative product rounding
+// toward minus infinity, and a pair sum of 2^31 wrapping. `argc()` keeps the
+// operands opaque so the target's instructions compute them.
+
+use std::sys::process::argc;
+
+fn main() : i32 {
+    let one : i16 = argc() as i16;
+    let k : i16x8 = i16x8.splat(one);
+    let x : i16x8 = i16x8(5, -7, 32767, -32768, 100, -100, 0, 3) * k;
+    let y : i16x8 = i16x8(3, -9, 1, -1, 200, -50, 0, -3) * k;
+
+    let low : i16x8 = x.laneMin(y);
+    if (low[1] != -9) { return 1; }
+    if (low[3] != -32768) { return 2; }
+    let high : i16x8 = x.laneMax(y);
+    if (high[2] != 32767) { return 3; }
+    if (high[5] != -50) { return 4; }
+
+    let magnitude : i16x8 = x.abs();
+    if (magnitude[1] != 7) { return 5; }
+    if (magnitude[3] != -32768) { return 6; }
+
+    let sum : i16x8 = x.addSaturating(y);
+    if (sum[2] != 32767) { return 7; }
+    if (sum[3] != -32768) { return 8; }
+    if (sum[4] != 300) { return 9; }
+    let difference : i16x8 = x.subSaturating(y);
+    if (difference[3] != -32767) { return 10; }
+    if (difference[7] != 6) { return 11; }
+
+    let bytes : u8x16 = u8x16.splat(250) * u8x16.splat(one as u8);
+    let capped : u8x16 = bytes.addSaturating(u8x16.splat(10));
+    if (capped[0] != 255) { return 12; }
+    let floored : u8x16 = u8x16.splat(one as u8).subSaturating(u8x16.splat(9));
+    if (floored[15] != 0) { return 13; }
+
+    let m1 : i16x8 = i16x8(1000, -1000, 32767, -32768, 256, -256, 12345, 3) * k;
+    let m2 : i16x8 = i16x8(1000, 1000, 32767, -32768, 256, 256, -321, 3) * k;
+    let top : i16x8 = m1.mulHigh(m2);
+    if (top[0] != 15) { return 14; }
+    if (top[1] != -16) { return 15; }
+    if (top[2] != 16383) { return 16; }
+    if (top[3] != 16384) { return 17; }
+    if (top[5] != -1) { return 18; }
+    if (top[6] != -61) { return 19; }
+    let u1 : u16x8 = u16x8(65535, 40000, 1, 0, 2, 3, 4, 5) * u16x8.splat(one as u16);
+    let u2 : u16x8 = u16x8(65535, 3, 1, 0, 2, 3, 4, 5);
+    let utop : u16x8 = u1.mulHigh(u2);
+    if (utop[0] != 65534) { return 20; }
+    if (utop[1] != 1) { return 21; }
+
+    let p : i16x8 = i16x8(1, 2, 3, 4, -5, 6, -32768, -32768) * k;
+    let q : i16x8 = i16x8(10, 20, 30, 40, 7, -8, -32768, -32768);
+    let pairs : i32x4 = p.dotPairs(q);
+    if (pairs[0] != 50) { return 22; }
+    if (pairs[1] != 250) { return 23; }
+    if (pairs[2] != -83) { return 24; }
+    if (pairs[3] != -2147483647 - 1) { return 25; }
+
+    let words : i32x4 = i32x4(0, 1, -1, 65536) * i32x4.splat(argc());
+    let zeros : i32x4 = words.leadingZeros();
+    if (zeros[0] != 32) { return 26; }
+    if (zeros[1] != 31) { return 27; }
+    if (zeros[2] != 0) { return 28; }
+    if (zeros[3] != 15) { return 29; }
+    let ones : i32x4 = words.popcount();
+    if (ones[2] != 32) { return 30; }
+    if (ones[3] != 1) { return 31; }
+
+    return 0;
+}

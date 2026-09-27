@@ -44,7 +44,7 @@ modules compose cleanly with no forward-reference surprises.
 ## How the terminal pieces work
 
 - **Raw input** binds the C runtime's `_kbhit` (is a key waiting?) and
-  `_getch` (read one key, no echo) via `@link_name` — plain FFI against
+  `_getch` (read one key, no echo) via `@link(symbol = …)` — plain FFI against
   libraries the binary already links. Arrow keys arrive as a two-byte
   `0`/`224` prefix plus a scan code.
 - **Timing** binds the runtime's `__axle_sleep` for the frame period.

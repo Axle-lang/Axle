@@ -126,6 +126,17 @@ pub(super) fn post_check_schedule(
             |t, _| t.dce,
             dce::run,
         ),
+        // After `dce`, so the region it measures is the final one and a
+        // statement about to be deleted does not make it heavy; before the
+        // loop-shaping rows, which then see the split bodies.
+        xform_req(
+            "branch_outline",
+            PassTier::Optimise,
+            FactSet::NONE,
+            &["dce"],
+            |t, _| t.branch_outline,
+            branch_outline::run,
+        ),
         // Runs after DCE (so an about-to-be-deleted bind isn't rewritten).
         xform_req(
             "uninit_alloc",

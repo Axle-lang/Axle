@@ -10,7 +10,7 @@ use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
     Annotation, AnnotationArg, AxleType, Declaration, DeclarationKind, DestructureDecl, ExternLink,
     FunctionDecl, GenericParam, Mutability, OwnershipKind, Parameter, TypeAliasDecl, VariableDecl,
-    SELF_RECEIVER_NAME,
+    DERIVE, SELF_RECEIVER_NAME,
 };
 
 use crate::doc::{concat, text, Doc};
@@ -50,7 +50,7 @@ pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
 fn is_verbatim_decl(decl: &Declaration) -> bool {
     matches!(decl.kind, DeclarationKind::Trait(_))
         || (matches!(decl.kind, DeclarationKind::Class(_))
-            && decl.annotations.iter().any(|a| a.name == "derive"))
+            && decl.annotations.iter().any(|a| a.name == DERIVE))
 }
 
 /// Re-emit a declaration's exact source text, from its first token to the

@@ -263,6 +263,7 @@ mod tests {
             unified_ty: HirType::I32,
             signedness: Default::default(),
             div: None,
+            exactness: Default::default(),
         }));
         assert!(!carries_unwind_edge(&nested));
         assert!(subtree_unwinds(&nested));
@@ -299,6 +300,7 @@ mod tests {
             unified_ty: HirType::I32,
             signedness: Default::default(),
             div: None,
+            exactness: Default::default(),
         }));
         assert!(!subtree_unwinds(&quiet));
         assert!(!subtree_unwinds(&expr(HirExprKind::IntLiteral(3))));

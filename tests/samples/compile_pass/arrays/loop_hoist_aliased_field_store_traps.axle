@@ -1,0 +1,31 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// `a` and `b` are one object, so storing a one-slot array through `b` shrinks
+// the array `a.samples` reads. The store names another receiver but the same
+// field, and the guards on `a.samples[i]` must stay: a precheck against the
+// first four-slot buffer would read past the end of the new one.
+class Plane {
+    pub(file) samples : i32[];
+
+    constructor(s : i32[]) {
+        self.samples = s;
+    }
+}
+
+fn sum(a : Plane, b : Plane, short : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        total = total + a.samples[i];
+        if (i == 0) {
+            b.samples = short;
+        }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let samples : i32[] = [10, 20, 30, 40];
+    let short : i32[] = [1];
+    let p : Plane = new Plane(samples);
+    return sum(p, p, short, 4);
+}

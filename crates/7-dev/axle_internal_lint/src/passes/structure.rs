@@ -31,7 +31,7 @@ use crate::report::{Finding, Report, Rule};
 /// The analysis-phase fields, each with the **default** a hand-written literal
 /// would be restating.
 ///
-/// The rule is not "never mention this field": `link_name: Some(symbol)` and
+/// The rule is not "never mention this field": `link_symbol: Some(symbol)` and
 /// `fp_mode: declared.fp_mode` state real facts the site knows, and a literal
 /// that also carries `..Default::default()` is exactly the prescribed shape.
 /// What costs is writing the default *out*, because the next analysis field
@@ -47,7 +47,7 @@ const ANALYSIS_DEFAULTS: [(&str, &str); 7] = [
     ("effective_return_type", "HirType::Unit"),
     ("inline_hint", "InlineHint::None"),
     ("fp_mode", "FpMode::default()"),
-    ("link_name", "None"),
+    ("link_symbol", "None"),
 ];
 
 pub struct HandwrittenHirFunction;

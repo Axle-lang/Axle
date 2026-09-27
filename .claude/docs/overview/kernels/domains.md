@@ -81,12 +81,14 @@ composed bound is computed lazily by a hop-capped Bellman–Ford:
 |---|---|---|
 | `query_diff(src, dst)` | one pair | `O(V)` hops |
 | `relax_from(row)` | whole row | `O(V²)` for all pairs from one key |
+| `Graph::relax(row)` | whole row, store laid out once | per round, only the edges leaving what the last round improved |
 
 The distinction is compile time, not precision — a `K × K` closure pair-by-pair
 costs a factor `K` more. Each round reads the *previous* round's distances, so
 after `k` rounds the answer is exactly the tightest bound over walks of ≤ `k`
 edges; relaxing in place would make the result depend on how the caller numbered
-its keys.
+its keys. A round that skips the nodes the previous round left unchanged gives
+the same answer: those nodes offer nothing they did not already offer.
 
 ### Transfer functions
 

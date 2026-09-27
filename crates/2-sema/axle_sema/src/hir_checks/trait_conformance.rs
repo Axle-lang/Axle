@@ -110,7 +110,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 ///
 /// The origin is read, never inferred from a method's spelling: a synthesised
 /// stdlib method keeps its source name and carries its FFI symbol in
-/// `link_name`, so nothing about a name distinguishes one from a locally
+/// `link_symbol`, so nothing about a name distinguishes one from a locally
 /// declared method.
 fn is_synthesized_stdlib_class(program: &HirProgram, class_id: TypeId) -> bool {
     program
@@ -442,6 +442,7 @@ mod tests {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         };
         let rest: Vec<HirParameter> = params
             .into_iter()
@@ -456,6 +457,7 @@ mod tests {
                 abi_attrs: Default::default(),
                 container_move: Default::default(),
                 rc_convention: Default::default(),
+                nullability: Default::default(),
             })
             .collect();
         HirFunction {
@@ -506,6 +508,7 @@ mod tests {
                     abi_attrs: Default::default(),
                     container_move: Default::default(),
                     rc_convention: Default::default(),
+                    nullability: Default::default(),
                 })
                 .collect(),
             return_type: ret,

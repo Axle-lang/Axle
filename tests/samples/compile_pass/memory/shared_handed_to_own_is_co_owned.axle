@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 35
+// ALLOC_BALANCED
+// `own` on a `Shared<T>` parameter hands the callee one more reference: the
+// store that parks it raises the count, and the caller's handle stays live.
+// So the same local handed to two owners is legal, and so is a `Shared` field
+// of `self` handed on — neither is a transfer out of anything. Every
+// allocation is released once, after its last reader.
+class Data {
+    pub v : i32,
+    constructor() {
+        self.v = 7;
+    }
+}
+
+class Holder {
+    d : Shared<Data>,
+    constructor(own d : Shared<Data>) {
+        self.d = d;
+    }
+
+    pub fn get(self) : i32 {
+        return self.d.v;
+    }
+}
+
+class Owner {
+    shared : Shared<Data>,
+    user : Holder,
+    constructor() {
+        self.shared = new shared Data();
+        self.user = new Holder(self.shared);
+    }
+
+    pub fn sum(self) : i32 {
+        return self.user.get() + self.shared.v;
+    }
+}
+
+fn locals() : i32 {
+    let d : Shared<Data> = new shared Data();
+    let a : Holder = new Holder(d);
+    let b : Holder = new Holder(d);
+    return a.get() + b.get() + d.v;
+}
+
+fn fields() : i32 {
+    let o : Owner = new Owner();
+    return o.sum();
+}
+
+fn main() : i32 {
+    return locals() + fields();
+}

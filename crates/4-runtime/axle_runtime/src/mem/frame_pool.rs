@@ -64,7 +64,7 @@ thread_local! {
     // by `teardown`.
     //
     // `Cell<*mut _>` and not `RefCell<_>`, on the same single-mutator-TLS
-    // precedent as the arena (`arena::ARENA`): every access below takes a
+    // precedent as the arena (`state::ARENA`): every access below takes a
     // transient `&mut` inside a `with_pool` closure that makes no call able
     // to re-enter the pool, so no two live borrows ever overlap, and no
     // per-access borrow-flag check-and-branch lands on the

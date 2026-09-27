@@ -75,7 +75,13 @@ the same door.
 |---|---|
 | `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
 | `emit_runtime_guard(cg, bad: Cond, panic_bb_label, ok_bb_label, abort_label, panic_msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
-| `emit_oob_guard(cg, bad: Cond, index, len, panic_bb_label, ok_bb_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
+
+The array-bounds trap is not in this table either: every guard that aborts
+through `axle_panic_oob(index, len)` — an element access, a word's span, a
+bulk copy's range, a hoisted precheck, a checked `realloc` copy — goes through
+`mem::emit_bounds_trap`, which takes an `IndexGuard` (an index against a
+length, or a fault condition the caller computed) and names its compare,
+blocks and call with `labels::IDX_BOUNDS_GUARD`.
 
 The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
 is declared and called from `expr/casts.rs`, not from this module. It names
@@ -179,6 +185,63 @@ describe it and no runtime attribute set applies. `axle_internal_lint`'s
 `inline-symbol-literal` rejects any `"axle_*"` / `"__axle_*"` string literal
 outside `axle_common::abi::symbol`, which forces every site to import the typed
 constant.
+
+## A native `@link(symbol = …)` import is the same door
+
+A source program can bind a runtime-catalogued symbol directly — the stdlib's
+`libc_malloc` is `@link(symbol = "malloc") extern "C" fn libc_malloc(n: i64): ptr`.
+That binding is an ordinary `HirFunction`, declared like any other in pass 2
+(`functions::declare`), and its linked name is `"malloc"` whether or not the
+program ever calls `libc_malloc` — the same symbol codegen's own allocation
+lowering reaches through `declare_runtime(symbol::MALLOC)`.
+
+`functions::declare` reads the linked name against `abi::runtime_fn::def_for_symbol`
+before declaring anything: a row found means the ABI, not the FFI binding,
+owns the declaration, and the native is declared through `declare_runtime`
+exactly as a codegen-emitted call site would be. Declaring it by hand instead —
+building the `FunctionType` from the native's own HIR signature, as any other
+`extern "C"` fn is — would mint a *second* `add_function` under one name: LLVM
+does not merge the two into a single, more-conservative declaration, it
+renames the second (`@malloc.1`), a distinct symbol the linker cannot resolve
+against libc's real `malloc`. Routing the catalogued native through
+`declare_runtime` instead of past this is what keeps the module carrying
+exactly one `@malloc`, with the row's `noalias` / `allocsize` / `alloc-family`
+attached to it. A signature disagreement between the native's own binding and
+the row is `msg::runtime_signature_conflict` — a real ABI mismatch, refused
+rather than silently accepted under the row's shape.
+
+Such a native also carries no parameter claim of its own: the facts it would
+earn (`nonnull`, `dereferenceable`, …) describe only this one binding's Axle
+types, and the declaration is shared with every `declare_runtime` call site in
+the program. A `release(own p : Foo)` binding of `free` must not stamp
+`nonnull` on the one `@free` every allocator teardown calls with a
+possibly-null pointer. The decision is sema's — see below.
+
+## Two native imports of one uncatalogued external symbol
+
+A symbol with no row in `abi::runtime_fn` is still one C symbol whichever
+Axle name imports it — the stdlib binds libc's `strlen` twice, once as
+`string`-typed (`cstr::strlen`) and once as `ptr`-typed (`mem::libc_strlen`). Sema keeps them two functions, each call typed against its own signature:
+a stdlib import is deduplicated by **binding** — its module and Axle name
+(`stdlib_class::free_function::binding_key`) — never by the symbol it links.
+Merging the symbol is this page's job.
+`functions::declare` (`native_declaration`) hands a second binding the
+existing declaration when its LLVM type matches, rather than minting an
+unresolvable `@strlen.1`. A binding whose marshalled type differs gets a
+declaration of its own, which the module names with a suffix: that is how two
+overloads of one stdlib method, sharing a mangled stem, stay apart, in the
+order the stdlib's own build declared them. A user binding that disagrees with
+another over one uncatalogued C symbol takes the same path, and fails at the
+link on the suffixed name: nothing in sema compares the two.
+
+Which of those bindings may put a parameter claim on the declaration is
+decided in sema, before any of them is declared: `hir_analyses::param_abi_attrs`
+stamps a native's parameters only when it is the sole native linking an
+uncatalogued symbol (`HirFunction::linked_symbol`), and stamps them with no
+claim otherwise. `cstr::strlen(string)` would earn a `noundef` its `ptr` twin
+never promised, and a claim on a shared declaration is a promise about every
+call to it. `functions::declare` then attaches what it reads for every
+declaration alike, in whatever order the bindings arrive.
 
 ## See also
 

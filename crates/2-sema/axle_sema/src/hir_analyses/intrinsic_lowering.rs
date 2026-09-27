@@ -5,17 +5,17 @@
 //! `trunc`) are 1:1 IEEE-754 operations whose LLVM intrinsic is a
 //! correctness-preserving identity for the libm call. This read-only
 //! pass walks every function and, for each that carries one of those
-//! `@link_name` symbols, stamps [`HirFunction::intrinsic`] with the
+//! `@link` symbols, stamps [`HirFunction::intrinsic`] with the
 //! matching [`IntrinsicLowering`]. Codegen's function-call lowerer
 //! reads the field off the resolved callee and emits
 //! `@llvm.<op>.f64` instead of a `call @<sym>` into libm — keeping the
 //! shape decision in sema (CONV-001) so codegen never inspects the
 //! symbol name itself.
 //!
-//! Entry/exit invariant: on exit every `HirFunction` whose `link_name`
+//! Entry/exit invariant: on exit every `HirFunction` whose `link_symbol`
 //! is a whitelisted faithful symbol carries `intrinsic = Some(_)`;
 //! every other function carries `intrinsic = None`. The pass is
-//! idempotent and order-independent (it reads only `link_name`, a
+//! idempotent and order-independent (it reads only `link_symbol`, a
 //! source fact settled at HIR-build time).
 
 use axle_hir::{HirProgram, IntrinsicLowering};
@@ -23,16 +23,16 @@ use axle_hir::{HirProgram, IntrinsicLowering};
 /// Stamp `intrinsic` on every faithful-libm binding in `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
-        // Only `extern "C" fn`s carry a libm `@link_name`; a non-native
+        // Only `extern "C" fn`s carry a libm `@link(symbol = …)`; a non-native
         // function never maps to a libm intrinsic, so skip the symbol
         // classification entirely for the dominant case.
         if !f.is_native {
             continue;
         }
         f.intrinsic = f
-            .link_name
+            .link_symbol
             .as_deref()
-            .and_then(IntrinsicLowering::for_link_name);
+            .and_then(IntrinsicLowering::for_symbol);
     }
 }
 
@@ -46,7 +46,7 @@ mod tests {
         HirFunction {
             name: link.to_string(),
             is_native: true,
-            link_name: Some(link.to_string()),
+            link_symbol: Some(link.to_string()),
             ..Default::default()
         }
     }
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn test_run_non_native_with_matching_name_stays_none() {
-        // A user-defined `fn sqrt(...)` (non-native, no link_name) must
+        // A user-defined `fn sqrt(...)` (non-native, no link_symbol) must
         // never be redirected to the intrinsic.
         let mut p = HirProgram::new();
         p.push_function(HirFunction {

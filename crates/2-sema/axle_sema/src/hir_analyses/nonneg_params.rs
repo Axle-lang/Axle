@@ -24,7 +24,7 @@
 //!
 //!   * The function is a plain **free** function (`kind == Free`), so its call
 //!     arguments map 1:1 to its parameters with no implicit `self` to shift;
-//!     it is non-native, not `main`, carries no `@link_name`, and is neither a
+//!     it is non-native, not `main`, carries no `@link(symbol = …)`, and is neither a
 //!     generic template nor a carried / async body.
 //!   * It is **not** [`HirProgram::address_taken`]. That set captures every
 //!     reference other than a direct call (vtable slot, `spawn` thunk, async

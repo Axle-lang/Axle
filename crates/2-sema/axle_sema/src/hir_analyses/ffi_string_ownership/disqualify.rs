@@ -172,7 +172,7 @@ pub(super) fn disqualified_locals(
             // *move*: the callee takes the buffer, so flagging the local for
             // a scope-exit `axle_string_free` would risk a second free. Drop
             // the flag (leak, memory-safe), matching
-            // `drop_insertion::collect_moved_out`.
+            // `moved_out::collect_moved_out`.
             match &expr.kind {
                 HirExprKind::Call(call) => {
                     for (i, arg) in call.args.iter().enumerate() {

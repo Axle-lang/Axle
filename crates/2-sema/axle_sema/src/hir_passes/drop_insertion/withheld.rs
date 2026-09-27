@@ -96,7 +96,7 @@ pub(super) fn withheld_ledger(
     // Every displacement is discarded deliberately here and below: this runs
     // *before* the walk, so no name is on the emission stack yet and there is
     // nothing a revoked filing could strand. During the walk the answer is the
-    // opposite one — see `release::Walker::honour`.
+    // opposite one — see `Walker::honour` (`drop_insertion::release`).
     for (local, reason) in released.iter().copied() {
         let _ = ledger.withhold(Backed::Local(local), reason);
     }

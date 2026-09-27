@@ -49,9 +49,9 @@ use axle_sema_kernel::pass::{
 use super::const_fold::{self, LetPropagation};
 use super::pipeline::{PipelineConfig, TransformsToggle};
 use super::{
-    abs_idiom, array_idioms, auto_vectorize, cse, ctor_inline, dce, escape, factory_inline,
-    gather_prefetch, inline_trivial, licm, monotonic_break, peephole, safe_field_narrow,
-    self_tail_call, slot_class, strength_reduce, uninit_alloc,
+    abs_idiom, array_idioms, auto_vectorize, branch_outline, cse, ctor_inline, dce, escape,
+    factory_inline, gather_prefetch, inline_trivial, licm, monotonic_break, peephole,
+    safe_field_narrow, self_tail_call, slot_class, strength_reduce, uninit_alloc,
 };
 use crate::pass::facts::{self, FactSet, SemaFact};
 use crate::pass::report::report_schedule_error;
@@ -333,6 +333,7 @@ mod tests {
                 lhs: Box::new(x),
                 rhs: Box::new(zero),
                 unified_ty: HirType::I64,
+                exactness: Default::default(),
             }),
         );
         let mut program = HirProgram::new();
@@ -408,6 +409,7 @@ mod tests {
                 "licm",
                 "cse",
                 "dce",
+                "branch_outline",
                 "uninit_alloc",
                 "monotonic_break",
                 "auto_vectorize",

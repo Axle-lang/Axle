@@ -36,17 +36,14 @@ impl EmittedSet {
     /// The subset whose LLVM symbol appears in `defined` — the names an
     /// internalised, dead-stripped whole-program module was left with.
     ///
-    /// The symbol mapping is `functions::declare`'s (`@link_name` when there is
+    /// The symbol mapping is `functions::declare`'s (`@link(symbol = …)` when there is
     /// one), so a rename cannot make a live function look dead.
     pub fn from_defined_symbols(hir: &HirProgram, defined: &HashSet<String>) -> Self {
         Self {
             emitted: hir
                 .functions
                 .iter()
-                .map(|f| {
-                    emits_a_body(f)
-                        && defined.contains(f.link_name.as_deref().unwrap_or(f.name.as_str()))
-                })
+                .map(|f| emits_a_body(f) && defined.contains(f.linked_symbol()))
                 .collect(),
         }
     }

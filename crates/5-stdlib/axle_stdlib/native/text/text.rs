@@ -15,7 +15,7 @@
 //! (`length` / `indexOf` / `substring`) are runtime leaves
 //! (`axle_string_byte_at` / `axle_string_char_count_prefix` in
 //! `axle_runtime::marshal`), reached from `axle/text/text.axle` via
-//! `@link_name`, not a Rust shim here — the runtime already owns the
+//! `@link(symbol = …)`, not a Rust shim here — the runtime already owns the
 //! string layout (header + payload) those reads decode.
 //!
 //! Everything else — search, comparison, character-index slicing,

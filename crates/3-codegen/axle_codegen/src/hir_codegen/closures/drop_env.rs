@@ -12,7 +12,7 @@ use axle_codegen_kernel::ir::Pointer;
 
 use super::env_layout::env_struct_type;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
+use crate::hir_codegen::alloc::refcount;
 use crate::hir_codegen::alloc::tier_resolver;
 use crate::hir_codegen::expr::leaves::locals;
 use crate::hir_codegen::ProgramCodegen;
@@ -67,9 +67,7 @@ fn release_owned_fields<'ctx, 'hir>(
     }
     let env_st = env_struct_type(cg, field_tys)?;
     for field in owned_fields {
-        let field_ty = field_tys
-            .get(field.index as usize)
-            .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
+        // `struct_gep` refuses an index past the env struct's fields.
         let field_ptr = cg.ir().struct_gep(
             env_st,
             env,
@@ -83,12 +81,15 @@ fn release_owned_fields<'ctx, 'hir>(
         // atomicity from the field's class at this call site, same as the
         // capture-time inc.
         let atomicity = cg.refcount_atomicity(field.class_id);
-        // Only a capture stamped `refcount_on_capture` — always typed exactly
-        // `HeapShared(_)`, never `Nullable` — ends up in `owned_fields` (see
-        // `drop_insertion::closure_env_drop`), so this field's static type
-        // always proves non-null.
-        let nullability = PointerNullability::of_direct_type(field_ty);
-        refcount::emit_refcount_dec_with_drop(cg, shared, field.class_id, atomicity, nullability)?;
+        // The capture's stamp, not the field type: a zeroed-slot capture is
+        // still `HeapShared(_)` (CONV-001).
+        refcount::emit_refcount_dec_with_drop(
+            cg,
+            shared,
+            field.class_id,
+            atomicity,
+            field.nullability,
+        )?;
     }
     Ok(())
 }

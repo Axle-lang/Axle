@@ -166,6 +166,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }
     }
 
@@ -180,6 +181,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }
     }
 
@@ -292,6 +294,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }
     }
 
@@ -435,6 +438,7 @@ fn method_call_static_method_injects_no_receiver() {
             abi_attrs: Default::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }],
         return_type: HirType::I32,
         body: HirBlock::empty(sp()),

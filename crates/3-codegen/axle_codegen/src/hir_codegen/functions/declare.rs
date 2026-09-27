@@ -3,15 +3,17 @@
 //! [`super::emit_body`]. (Pass 1 declares the user struct types — see
 //! [`crate::hir_codegen::decl_types`].)
 
+use axle_common::abi::runtime_fn::def_for_symbol;
 use axle_hir::{HirFunction, HirParameter, HirType};
 
 use axle_codegen_kernel::annotate::{AttrKind, FnAttrPlan};
 use axle_codegen_kernel::ir::Function;
 use axle_codegen_kernel::module::Linkage;
+use axle_codegen_kernel::types::FnRepr;
 use axle_codegen_kernel::{annotate, module};
 
 use super::return_policy::effective_return_type;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::optimization::attrs::{self, call_conv};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
@@ -21,6 +23,22 @@ use crate::units::BodyRole;
 /// Register the LLVM function for a `HirFunction`. Stores the
 /// resulting `Function` in `ProgramCodegen.functions`, indexed by
 /// the same position `HirProgram.functions` uses.
+///
+/// Every native binding of one external symbol shares one declaration:
+/// `add_function` under a used name renames (`malloc.1`, an unresolvable
+/// twin), and `declare_named` dedups by name, so whichever site came first
+/// would hand its undecorated declaration to the rest. A catalogued native is
+/// declared through its `abi::runtime_fn` row; an uncatalogued one through
+/// [`native_declaration`], which shares a declaration at one signature and
+/// lets a second signature — a stdlib overload — take the suffixed name its
+/// definition carries. A native has no body, so it is never replicated and
+/// never takes `internal` linkage: the kernel door's external declaration is
+/// the one it would get anyway.
+///
+/// Which parameter claims a shared symbol's declaration may carry is sema's
+/// decision (`hir_analyses::param_abi_attrs`): a native that does not speak
+/// for its symbol alone has its parameters stamped with none, so the plan
+/// below attaches what it reads for every declaration alike.
 pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     index: usize,
@@ -68,17 +86,34 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     } else {
         None
     };
-    // `@link_name("X")` overrides the LLVM symbol name with `X` — the
+    // `@link(symbol = "X")` overrides the LLVM symbol name with `X` — the
     // function is resolved by the system linker against an external
     // (libc / libm) export instead of through the standard
     // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
     // name pre-codegen via `rewrite_stdlib_names`, but user programs
-    // declare `@link_name("sincos") extern "C" fn libm_sincos(...)` and
-    // sema keeps `link_name` separate from `name`. Without honouring
+    // declare `@link(symbol = "sincos") extern "C" fn libm_sincos(...)` and
+    // sema keeps `link_symbol` separate from `name`. Without honouring
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.
-    let llvm_name = f.link_name.as_deref().unwrap_or(&f.name);
-    let llvm_fn = cg.mcg.module.declare_function(llvm_name, fn_ty, linkage);
+    let llvm_name = f.linked_symbol();
+    // A catalogued native (`libc_malloc` → `malloc`) goes through the row so
+    // it keeps `noalias` / `allocsize` / `alloc-family`; see the doc above.
+    let is_catalogued_native = f.is_native && def_for_symbol(llvm_name).is_some();
+    let llvm_fn = if is_catalogued_native {
+        let catalogued = cg.declare_runtime(llvm_name)?;
+        if catalogued.repr() != fn_ty {
+            return Err(internal_err(msg::runtime_signature_conflict(
+                llvm_name,
+                catalogued.repr(),
+                fn_ty,
+            )));
+        }
+        catalogued
+    } else if f.is_native {
+        native_declaration(cg, llvm_name, fn_ty, linkage)
+    } else {
+        cg.mcg.module.declare_function(llvm_name, fn_ty, linkage)
+    };
     // Every attribute this declaration earns is filed into one plan and
     // attached in one go. The plan is screened whole before its first
     // attribute lands, so it is all-or-nothing rather than half-applied — and
@@ -87,19 +122,36 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     let plan = FnAttrPlan::default()
         .with_target(cg)
         .with_inline_hint(f)
-        .with_unwind(cg, f)
+        .with_unwind()
         .with_purity(cg, f)
         .with_cold(cg, f)
         .with_call_conv(cg, f)
         .with_return(cg, f, &effective_return)
         .with_params(cg, llvm_fn, effective_params)?;
     annotate::apply_fn_plan(cg.types(), llvm_fn, &plan)?;
-    // The one attachment that is not this plan's: it reads a *second* table,
-    // keyed by the linked symbol rather than by the function, and applies that
-    // row's own plan.
     apply_native_readonly_query(cg, llvm_fn, f, llvm_name)?;
     cg.mcg.declare_function(llvm_fn);
     Ok(())
+}
+
+/// The declaration a native binding calls through.
+///
+/// Two bindings of one symbol at one signature — two names for the same C
+/// function — share a declaration, so the attributes each earns land on the
+/// function both calls reach. Two at *different* signatures are overloads of a
+/// stdlib method, which share a mangled stem and are told apart by declaration
+/// order: the module suffixes the second (`.1`), as the stdlib's own build did
+/// when it defined them. Refusing that pair would refuse the stdlib.
+fn native_declaration<'ctx>(
+    cg: &ProgramCodegen<'ctx, '_>,
+    llvm_name: &str,
+    fn_ty: FnRepr<'ctx>,
+    linkage: Option<Linkage>,
+) -> Function<'ctx> {
+    match cg.mcg.module.function(llvm_name) {
+        Some(existing) if existing.repr() == fn_ty => existing,
+        _ => cg.mcg.module.declare_function(llvm_name, fn_ty, linkage),
+    }
 }
 
 /// What one declaration's attribute plan takes in, one source of evidence at a
@@ -125,38 +177,35 @@ trait DeclaredAttrs {
     /// blocking inlining decisions, fold-across-call CSE, and
     /// unwind-table elision.
     ///
-    /// Two sources of `nounwind`:
+    /// Every function is `nounwind`, whatever it may *throw*: "may throw" is a
+    /// language fact and "may unwind" an ABI one, and in Axle the second is
+    /// always false.
     ///
-    /// - **Native FFI fns** (`is_native`) are *always* `nounwind`, on
-    ///   two independent grounds: (1) Axle has no LLVM-level unwinding —
-    ///   a "throw" from a native shim stashes a thread-local and
-    ///   **returns normally** (the polling model, see
-    ///   `exceptions::post_call_check`); the `throws` clause drives that
-    ///   poll, never stack unwinding. (2) `#[axle_native]` expands to a
-    ///   plain `extern "C"` fn, and since Rust 1.81 a `panic!` inside an
-    ///   `extern "C"` fn **aborts** the process — it cannot unwind out
-    ///   across the boundary. So `nounwind` holds in every build
-    ///   profile, not just `panic = "abort"` release builds.
-    /// - **Axle fns** absent from `program.may_throw`. That set is *empty* on a
-    ///   HIR the analysis has not run over, so this direction is optimistic:
-    ///   an unanalysed function is stamped `nounwind`, never left bare. What
-    ///   makes it sound is the polling model itself — no Axle function unwinds
-    ///   at the LLVM level whatever its `may_throw` verdict, because a throw
-    ///   stashes a thread-local and returns normally; the verdict decides only
-    ///   where the poll goes. Under LLVM-native EH (`invoke` / `landingpad`)
-    ///   the same default would be unsound, and the verdict would have to be
-    ///   read the other way round.
-    fn with_unwind(self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self;
+    /// - **Axle fns** — a throw stashes a thread-local and **returns
+    ///   normally** (the polling model, see `exceptions::post_call_check`);
+    ///   `program.may_throw` decides where the poll goes, never whether the
+    ///   stack unwinds. No `invoke` or `landingpad` is ever emitted.
+    /// - **Native FFI fns** — `#[axle_native]` and the runtime expand to plain
+    ///   `extern "C"` fns, and since Rust 1.81 a `panic!` inside one
+    ///   **aborts** the process: it cannot unwind out across the boundary, in
+    ///   any build profile.
+    /// - **User C bindings** (`@link(symbol = …)`) — C has no unwinding, and a C++
+    ///   library letting an exception escape through its C ABI is undefined
+    ///   behaviour at that boundary before it reaches an Axle frame.
+    ///
+    /// Under LLVM-native EH the throwing functions would have to lose it; that
+    /// model is not this one.
+    fn with_unwind(self) -> Self;
 
     /// File `nofree` / `nosync`, the typed LLVM 18 `memory(...)` summary,
-    /// and the termination flags (`willreturn` / `mustprogress`) on the
+    /// and `mustprogress` on the
     /// functions `hir_analyses::purity` classified (plus the call-graph
     /// `nofree` `hir_analyses::nofree` raises). The `memory_effect` field
     /// carries `None` / `ReadOnly` / `WriteOnly` / `ArgMem*` — each packed
     /// directly by `add_fn_memory_effect`. Conservatively silent when the
     /// analysis has no entry for this function (default = full read/write).
     ///
-    /// A **native** (`@link_name`) declaration is stamped only when the purity
+    /// A **native** (`@link(symbol = …)`) declaration is stamped only when the purity
     /// pass's per-symbol whitelist vouched for its effects (a catalogued pure
     /// libm op or string reader); every other native has no `purity` entry, so
     /// the `let Some(info) else return` below leaves it with just the
@@ -219,10 +268,8 @@ impl DeclaredAttrs for FnAttrPlan {
         self
     }
 
-    fn with_unwind(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        if f.is_native || !cg.callee_may_throw(f.id) {
-            self.fn_attrs.push(AttrKind::Nounwind);
-        }
+    fn with_unwind(mut self) -> Self {
+        self.fn_attrs.push(AttrKind::Nounwind);
         self
     }
 
@@ -244,13 +291,13 @@ impl DeclaredAttrs for FnAttrPlan {
         // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
         // `Unknown` no-op (default = full r/w, the conservative shape).
         self.memory = attr::api::memory_effect_spec(info.memory_effect);
-        // Termination flags drive `willreturn` / `mustprogress`. Filled
-        // by `analysis::termination`.
+        // `mustprogress` only: sema's `will_return` counts a trap as an
+        // ending, LLVM's `willreturn` does not (see `TerminationInfo`), and
+        // LLVM infers the attribute itself where no trap is reachable.
         if let Some(term) = read::function::termination(cg, f.id) {
-            self.fn_attrs.extend(attrs::holding([
-                (term.will_return, AttrKind::Willreturn),
-                (term.must_progress, AttrKind::Mustprogress),
-            ]));
+            if term.must_progress {
+                self.fn_attrs.push(AttrKind::Mustprogress);
+            }
         }
         self
     }
@@ -274,29 +321,20 @@ impl DeclaredAttrs for FnAttrPlan {
 
     fn with_return(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, ret: &HirType) -> Self {
         if !f.is_native {
-            self.ret = return_attrs::plan(cg, ret, *f.returns_fresh_alloc, f.may_throw);
+            self.ret = return_attrs::plan(cg, ret, f);
         }
         self
     }
 }
 
-/// Stamp the read-only purity summary on a *native* (`@link_name`)
-/// declaration whose linked symbol is a catalogued pure query.
+/// Re-confirm the read-only / producer summary on a *native* (`@link(symbol = …)`)
+/// declaration whose linked symbol is a catalogued row.
 ///
 /// A native FFI fn has no analysed body, so the plan's `with_purity`
-/// (which reads `hir.purity`) is silent on it and only `nounwind` is
-/// stamped upstream. But the runtime queries whose effect IS known —
-/// e.g. `axle_string_byte_len`, the O(1) `i64` length-header read every
-/// `HashMap<string, V>` probe issues — are catalogued in
-/// [`runtime_attrs`]. Consulting that catalogue by the linked symbol
-/// stamps `readonly` (LLVM 18 `memory(read)`) / `willreturn` / `nofree`
-/// so the optimiser can CSE the repeated header loads and hoist the
-/// loop-invariant one. The catalogue is the single source of truth
-/// shared with the `declare_runtime` path (CONV-005/007).
-///
-/// The gate is `readonly`-only: the allocator / mutating rows never
-/// apply to a foreign binding, so the `malloc` / `calloc` / `free` libc
-/// bindings (also native fns) are left untouched.
+/// (which reads `hir.purity`) is silent on it. A catalogued native was already
+/// declared through `ProgramCodegen::declare_runtime`, which attached the
+/// row's full set, so this repeat is idempotent; it stamps function-level
+/// facts only, never a per-parameter one (CONV-005/007).
 fn apply_native_readonly_query<'ctx, 'hir>(
     cg: &ProgramCodegen<'ctx, 'hir>,
     llvm_fn: Function<'ctx>,

@@ -7,7 +7,7 @@ five audited modules can carry an `#[allow(unsafe_code)]`, each for an operation
 no safe path reaches:
 
 - `builder/gep.rs` — inkwell marks `build_gep` / `build_in_bounds_gep` `unsafe`
-- `builder/flags.rs` — no constructor builds an `add` carrying both `nsw` and `nuw`
+- `builder/flags.rs` — no constructor builds an `add` or `sub` carrying exactly the `nsw` / `nuw` a caller proved; `int_arith_flags` patches the bits on the instruction it just built, after checking its opcode
 - `metadata/distinct.rs` — a self-referential node needs an operand rewritten in place
 - `ir_module.rs` — deleting a function is `unsafe` because a remaining operand would dangle
 - `lld.rs` — LLD's entry point is C++, so the call goes through a shim and reaching it is `unsafe`
@@ -329,6 +329,25 @@ integer range check with no GEP near it — so a token with no identity could be
 carried from there to an unrelated address and claim a bound nothing
 established. `element_addr` compares the two and refuses a mismatch.
 
+## `word` — a word access into a byte buffer
+
+`FnBuilder::word_out_of_range(index, len, bits)` is the span guard a 16-, 32- or
+64-bit access needs: `index u>= len || len − index u< bytes`, never
+`index + bytes`, which wraps near the top of the index's width and passes.
+`load_word` / `store_word` form the address from a `WordSpan` — minted by
+`WordSpan::guarded` from that guard's `InBounds` evidence, or by
+`WordSpan::assumed(index, reason)` for a span proved before emission — through
+`gep`'s `word_addr`, the one audited byte GEP. The access is unaligned, and
+the door emits no metadata: it hands back the access instruction (`WordLoad`
+for a read, the store for a write) for the caller to tag with the buffer
+element's type through `stamp_byte_type_on_word` — never the word's, which
+would tell the optimiser the byte accesses cannot see it. A byte
+order other than the target's (`AbiLayout::byte_order`) swaps through a
+`ByteSwap`, which only `WordShape::swap` mints from the access's order and the
+target's — so the swap and the order cannot disagree. The `llvm.bswap.iN`
+declaration stays module state, as every intrinsic's does: the caller's closure
+declares it at `byte_swap_type`'s signature.
+
 ## `diamond` — the φ-join every region shares
 
 `Diamond::seal` joins a 2-way split with a φ, handling the three live shapes —
@@ -417,7 +436,8 @@ as unrecognised.
 ## `layout` — `AbiLayout`
 
 Datalayout-driven size / alignment oracle a back-end queries for concrete `align N` /
-`dereferenceable(N)` operands.
+`dereferenceable(N)` operands. It also answers the target's byte order
+(`byte_order`), which a word access reads to decide whether its bytes swap.
 
 ## `dense_map` — `DenseMap`
 

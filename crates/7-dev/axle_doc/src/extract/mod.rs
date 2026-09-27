@@ -8,7 +8,7 @@
 //! JSDoc / TS-doc `/** … */` blocks are skipped by the lexer, so
 //! [`block_doc`] re-reads the raw source to recover them and the
 //! walker binds each block to the declaration that immediately
-//! follows it — reaching across an `@link_name(…)` annotation when
+//! follows it — reaching across an `@link(…)` annotation when
 //! one sits between the block and the `fn`.
 //!
 //! Deliberately permissive: we accept anything the lexer can
@@ -271,10 +271,10 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_block_doc_crosses_link_name_annotation() {
+    fn test_extract_block_doc_crosses_link_annotation() {
         let src = "/** Header. */\n\n\
                    /** Allocates a thing. */\n\
-                   @link_name(\"__x\")\n\
+                   @link(symbol = \"__x\")\n\
                    extern \"C\" fn make() : i32;";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.free_functions.len(), 1);
@@ -283,7 +283,7 @@ mod tests {
                 .doc
                 .iter()
                 .any(|l| l.contains("Allocates a thing")),
-            "the doc reaches the fn across the @link_name annotation"
+            "the doc reaches the fn across the @link(symbol = …) annotation"
         );
     }
 

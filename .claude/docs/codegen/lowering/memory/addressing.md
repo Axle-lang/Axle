@@ -211,6 +211,14 @@ produced it. Which way that runs: one grow anywhere costs every length load its
 metadata, and never the reverse — the cost of the false negative is one reload
 per guard, the cost of a false positive is a read through a freed block.
 
+**A folded copy that was guarded keeps its guard.** When the copy a `realloc`
+replaces carried checked accesses, sema stamps `CopyBounds::Checked` on the
+`HirReallocSource`, and `mem/realloc_guard.rs` emits one comparison in front of
+the `realloc`: the count the loop ran to against the smaller of the old length
+(0 for a null buffer, read through an always-loadable slot rather than the word
+before null) and the new count, aborting at that index as the loop would have.
+Codegen reads the stamp and the count sema proved stable; it decides neither.
+
 ### Dynamic-array bounds
 
 For dynamic arrays (`T[]`), a header carries size + len. The static element count
@@ -248,6 +256,20 @@ and `len_source` downgrades such an access to `Header` rather than `Unknown`,
 because a re-binding may *shrink* the buffer and the stale count is then
 **larger** than the real length — the one direction that un-guards an overrun.
 See [`../../../sema/analyses/lowering-stamps.md`](../../../sema/analyses/lowering-stamps.md).
+
+## Views through a `Shared<T>` handle — `expr/casts.rs`
+
+A `Shared<T>` handle is the payload's address, the refcount header sitting in
+front of it; sema reaches the payload through a cast it inserts and never binds,
+and codegen transcribes the kind:
+
+| `CastKind` | Inserted at | Emitted |
+|---|---|---|
+| `SharedPayload` | a method receiver on a handle (`calls::shared_receiver`) | nothing — the handle already is the object's address |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`mem::shared_array`) | the handle advanced past the `[capacity | length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
+
+The array handle is laid out by `mem/malloc_array.rs`: in the shared tier the
+allocation hands back the header's own address, not the elements'.
 
 ## Address-of a place — `assignment::addr_of`
 

@@ -35,6 +35,7 @@
 pub mod aggregate_equality;
 pub mod allocation_count;
 pub mod async_check;
+pub mod catalogued_import;
 pub mod closeable_check;
 pub mod closure_capture;
 pub mod ctor_field_init;

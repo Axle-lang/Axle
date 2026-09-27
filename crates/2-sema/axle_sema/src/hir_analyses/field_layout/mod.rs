@@ -307,7 +307,7 @@ mod tests {
     }
 
     /// A packed record is not permuted either, and for the same reason: the
-    /// arrangement is the declaration's, not the compiler's. What `@packed`
+    /// arrangement is the declaration's, not the compiler's. What `@layout(packed)`
     /// adds on top is a flag codegen sets on the emitted body, which this pass
     /// has nothing to say about.
     #[test]

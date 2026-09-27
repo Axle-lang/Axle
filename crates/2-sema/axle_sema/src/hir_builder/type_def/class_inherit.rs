@@ -168,6 +168,8 @@ fn resolve_inherited_type(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use axle_ast::AxleType;
     use axle_hir::stdlib_metadata::StdlibModule;
 
@@ -187,10 +189,12 @@ mod tests {
     }
 
     fn with_sibling_view(ctx: &mut LowerCtx) {
-        ctx.stdlib_meta.modules.push(StdlibModule {
-            path: "std/lang".into(),
-            hir: Default::default(),
-        });
+        Arc::make_mut(&mut ctx.stdlib_meta)
+            .modules
+            .push(StdlibModule {
+                path: "std/lang".into(),
+                hir: Default::default(),
+            });
     }
 
     /// A stdlib module analysed in isolation genuinely cannot see a base

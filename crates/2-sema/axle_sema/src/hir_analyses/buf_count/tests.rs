@@ -17,11 +17,8 @@ fn buffer_local(id: u32, count: u64) -> HirLocal {
         name: format!("b{id}"),
         ty: HirType::HeapOwned(Box::new(HirType::I32)),
         span: Span::dummy(),
-        slot_class: Default::default(),
-        owns_ffi_string: false,
-        frame_reclaims_owned_graph: false,
         static_buf_count: Some(count),
-        load_nonnull: false,
+        ..Default::default()
     }
 }
 

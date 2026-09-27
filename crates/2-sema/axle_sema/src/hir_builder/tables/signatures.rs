@@ -42,7 +42,7 @@ pub(crate) struct SignatureTable {
     /// `FunctionId` reserved by `preregister_ids` for the i-th
     /// `ClassMember::Method` in source order. Consumed by
     /// `lower_decls::on_class` to write each overload's body to
-    /// its own slot — the IdTable's `class::method` key can only
+    /// its own slot — the IdTable's `<class>::<method>` key can only
     /// hold one fid, so it collapses overloads onto the last
     /// declared. Without this side table, `Hasher.hash(i64)` and
     /// `Hasher.hash(i32)` both bodied into the same slot and

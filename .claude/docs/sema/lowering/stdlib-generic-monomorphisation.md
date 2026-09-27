@@ -101,7 +101,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    *another* class is refused the same way: its slot indexes that class's
    table, which the remapper is not handed, so the value can neither be
    retargeted nor trusted (`body_remap::MethodSlotRemapper::foreign`).
-3. **Monomorphise** — `instantiate::BodySubstituter` substitutes
+3. **Monomorphise** — `body_subst::BodySubstituter` substitutes
    `TypeParam(i) → concrete_arg[i]` and `User(template) → User(instance)` over
    the remapped body (a `match type` fold prepass — which leaves a scrutinee
    the substitution did not make concrete for a later instantiation — then
@@ -114,12 +114,12 @@ template class from the carried bodies, then monomorphises per concrete arg:
    re-specialised here (`instantiate/respecialise.rs`) now that the argument
    types are concrete.
 4. **Emit locally** — `instantiate::method_clone` re-mangles the template's
-   `link_name` for the user side; because the carried pure-Axle collection
-   methods carry `link_name = None` at the stdlib build, the clone's
-   `link_name` is `None` too, so codegen **defines** the instantiated method
+   `link_symbol` for the user side; because the carried pure-Axle collection
+   methods carry `link_symbol = None` at the stdlib build, the clone's
+   `link_symbol` is `None` too, so codegen **defines** the instantiated method
    in the user module under its unique dim'd name rather than declaring an
    external `stdlib.bc` symbol. (A generic method that ever carried an
-   explicit `@link_name` would instead re-declare an external symbol — a
+   explicit `@link(symbol = …)` would instead re-declare an external symbol — a
    loud link error, not a silent one.) This is what makes any `(K, V)`
    self-contained — and lets LLVM inline the collection methods into the
    caller's hot loops.

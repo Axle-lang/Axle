@@ -140,7 +140,7 @@ pub(super) fn instantiate(
     // `TypeParam` the substitution left standing (an index past `concrete`'s
     // arity, from a caller space that does not match) keeps the copy skipped
     // rather than handed to codegen with a hole in its signature. Either way
-    // a fresh unique symbol and no `@link_name`.
+    // a fresh unique symbol and no `@link(symbol = …)`.
     //
     // The **locals** are asked too, not only the signature. A local the
     // substitution left abstract is the same hole in the body that a
@@ -157,7 +157,7 @@ pub(super) fn instantiate(
     if !still_abstract {
         f.type_params = Vec::new();
     }
-    f.link_name = None;
+    f.link_symbol = None;
     f.name = format!("{}$mono{}", f.name, ctx.generics.free_fns.len());
     let fid = ctx.program.push_function(f);
     // Cached before the body is walked below: a generic function that calls

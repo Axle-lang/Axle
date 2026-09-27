@@ -144,7 +144,9 @@ pub const MEMCPY_INLINE_MAX_BYTES: u64 = 64;
 
 /// Maximum recursive statement count in a function body for sema to stamp
 /// `InlineHint::Hint` (soft inline suggestion). Above it the decision falls
-/// back to `InlineHint::None` and LLVM's cost model takes over.
+/// back to `InlineHint::None` and LLVM's cost model takes over. An `inline fn`
+/// is not measured here: it takes `InlineHint::Always`, and lands on this tier
+/// only where a call cycle or an arena body forbids folding it.
 ///
 /// Measured on the **expanded** count, because that is the body LLVM's cost
 /// model sees — its `alwaysinline` callees have already landed in it. Wider than
@@ -173,6 +175,21 @@ pub const INLINE_HINT_STMT_THRESHOLD: usize = 32;
 /// `StringBuilder.append` (own 6, expanded 17) is a large regression on an
 /// append-heavy program.
 pub const INLINE_ALWAYS_STMT_THRESHOLD: usize = 16;
+
+/// Largest body that takes `InlineHint::Always` whatever it costs its callers:
+/// a getter, a wrapper, a small append. Cheaper folded than called at every
+/// site, and the `-O0` mandate for exactly these shapes is what
+/// [`INLINE_ALWAYS_STMT_THRESHOLD`] exists for.
+pub const INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD: usize = 8;
+
+/// The statements a body between [`INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD`]
+/// and [`INLINE_ALWAYS_STMT_THRESHOLD`] may add to the program by being folded
+/// into every call site: its expanded size times the sites past the first.
+/// Past it the body takes `InlineHint::Hint`, and LLVM's cost model weighs the
+/// sites one by one. The count is global where the body threshold is local — a
+/// sixteen-statement helper folded at forty sites, and a chain of such helpers
+/// folded into each other, is what grows a function without bound.
+pub const INLINE_GROWTH_BUDGET: usize = 512;
 
 /// Maximum count `N` for sema to stack-promote a `T[N]` literal in
 /// `expr::mem::collections`. Pairs with
@@ -350,7 +367,7 @@ pub const STRING_ALLOC_OVERHEAD_BYTES: u64 = STRING_HEADER_SIZE + 1;
 /// allocator ceiling is `isize::MAX == i64::MAX`.
 ///
 /// Read by **both** writers of the string layout: the runtime's
-/// `alloc_string_uninit` (`axle_runtime::ffi::marshal`) and codegen's inlined
+/// `alloc_string_uninit` (`axle_runtime::marshal`) and codegen's inlined
 /// `__string_clone` fast path, which routes any length above it to the runtime
 /// shim — the sole owner of the out-of-memory contract. A local copy on either
 /// side would be a heap-overflow channel, which is why the bound lives here and

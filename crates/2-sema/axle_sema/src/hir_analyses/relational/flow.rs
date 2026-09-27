@@ -75,23 +75,29 @@ pub(super) fn meet_states(outs: &[St]) -> St {
 /// edges instead and the base case restates itself, proving nothing.
 pub(super) fn meet_at(
     node: usize,
-    incoming: &[(usize, St)],
+    incoming: &[(usize, &St)],
     assume_back: &[(DiffKey, MaxBound)],
     idx_keys: &[u32],
     bound_keys: &[u32],
 ) -> St {
-    let states: Vec<St> = incoming
+    // `pred >= node` is the back edge in a structurally forward-numbered CFG —
+    // the same test the widening points are derived from. Only a back edge
+    // carrying an assumption needs a state of its own.
+    let assumed: Vec<Option<St>> = incoming
         .iter()
-        .map(|(pred, st)| match st {
-            // `pred >= node` is the back edge in a structurally forward-numbered
-            // CFG — the same test the widening points are derived from.
-            Lifted::Facts(d) if *pred >= node && !assume_back.is_empty() => {
+        .map(|&(pred, st)| match st {
+            Lifted::Facts(d) if pred >= node && !assume_back.is_empty() => {
                 let mut d = d.clone();
                 tighten_all(&mut d, assume_back);
-                Lifted::Facts(d)
+                Some(Lifted::Facts(d))
             }
-            other => other.clone(),
+            _ => None,
         })
+        .collect();
+    let states: Vec<&St> = incoming
+        .iter()
+        .zip(&assumed)
+        .map(|(&(_, st), own)| own.as_ref().unwrap_or(st))
         .collect();
     meet_states_closing(&states, idx_keys, bound_keys)
 }
@@ -108,7 +114,7 @@ pub(super) fn meet_at(
 /// to `outs.len() > 1` and to the narrow `idx × bound` product, so a
 /// single-predecessor node and a bound-free function pay nothing (it degrades to
 /// [`meet_states`]).
-pub(super) fn meet_states_closing(outs: &[St], idx_keys: &[u32], bound_keys: &[u32]) -> St {
+pub(super) fn meet_states_closing(outs: &[&St], idx_keys: &[u32], bound_keys: &[u32]) -> St {
     // The pin-then-meet mechanism is the kernel's ([`meet_pinned`]); the policy
     // — *which* rectangle is worth materialising — is this pass's. The kernel
     // relaxes once per `bound` key and reads every index off that row, so the
@@ -201,11 +207,10 @@ pub(super) fn run_dataflow(
     // [`forward_dataflow_widened`] owns the forward walk, the branch meet
     // ([`meet_states`]), the round iteration, and the convergence flag; a
     // must-analysis trusts the result only when it converged.
-    let transfer = |node: usize, incoming: &St| -> St {
-        let Lifted::Facts(d) = incoming else {
+    let transfer = |node: usize, incoming: St| -> St {
+        let Lifted::Facts(mut d) = incoming else {
             return Lifted::Unreached;
         };
-        let mut d = d.clone();
         // Grow / shift transfers read the PRE-kill state; their edges are
         // re-asserted after the kill.
         let grown = if grow_keys[node].is_empty() {
@@ -302,7 +307,7 @@ pub(super) fn run_dataflow(
         // if-join both hold `idx < len` / `size < recv.size()` only transitively):
         // the targeted materialisation in [`meet_states_closing`] is cheap enough
         // to run at each.
-        |node: usize, incoming: &[(usize, St)]| {
+        |node: usize, incoming: &[(usize, &St)]| {
             let assume_back = assume_at.get(node).map(Vec::as_slice).unwrap_or(&[]);
             meet_at(node, incoming, assume_back, &idx_keys, &bound_keys)
         },

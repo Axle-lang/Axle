@@ -247,7 +247,7 @@ pub enum ExpressionKind {
     Spawn(Box<Expression>),
 
     /// async { block } — creates a Task without explicit function.
-    /// Parsed by `expressions::prefix::parse_async_block`; codegen
+    /// Parsed by `expressions::prefix::parse_async_block_expr`; codegen
     /// returns `CodegenError::Unsupported` until closure conversion
     /// lands.
     AsyncBlock(Block),

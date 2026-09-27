@@ -23,6 +23,7 @@ les autres.
 | Constats de review refusés ou reportés — division flottante IEEE, glob `use x::*`, port dans le chemin de module, `>>>`, `pub(dir)`… | **tranchés**, chacun renvoyé à la page qui porte l'argument | [`../reviews/review-axle-v2-triage.md`](../reviews/review-axle-v2-triage.md) §4 | — |
 | Surface de syntaxe — le résidu du balayage de cohérence | **ouvert**, 5 propositions `PROP-XXX` | [`../design/language/syntax-propositions-ouvertes.md`](../design/language/syntax-propositions-ouvertes.md) | [`roadmap/features.md`](../../roadmap/features.md) §15.5 |
 | Surface langage — les neuf questions `D1`…`D9`, chacune avec ses réponses candidates et leur coût | **à trancher** | [`../reviews/review-axle-v2-triage.md`](../reviews/review-axle-v2-triage.md) §3 | §70…§79 du ledger |
+| Référence non possédante dans un champ ou un paramètre (`&T` / `ref T`, à la Rust) | **refusée** — Axle n'aura pas de références empruntées écrites dans les types : un objet qu'un autre lit sans le posséder se partage par `Shared<T>` / `Weak<T>`, ou la structure se réorganise pour qu'un seul le possède | ici | — |
 
 La ligne « constats refusés ou reportés » pointe vers un tableau plutôt que de le
 recopier : le triage cite pour chacun la page qui porte l'argument, et une copie

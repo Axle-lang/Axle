@@ -10,7 +10,7 @@
 //!
 //! * [`field`] — `obj.field` and `obj?.field`.
 //! * [`index`] — `arr[i]` plus the shared GEP computation reused
-//!   by `assignment::lvalue_ptr` for the write path. The
+//!   by `lvalue::lvalue_ptr` for the write path. The
 //!   per-block heap-pointer cache lives here too.
 //! * [`struct_init`] — `StructName { f: v, … }` literal.
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.
@@ -38,6 +38,7 @@ mod index;
 mod malloc_array;
 mod object_header;
 pub(in crate::hir_codegen) mod prefetch;
+mod realloc_guard;
 pub(in crate::hir_codegen) mod reclaim_slot;
 mod struct_init;
 
@@ -50,6 +51,7 @@ pub(in crate::hir_codegen) use index::cached_struct_field_gep;
 pub(super) use index::{
     array_len, compute_index_gep, index, stamped_array_len, GepPlan, IndexAccess,
 };
+pub(in crate::hir_codegen) use index::{emit_bounds_trap, IndexGuard};
 pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
 pub(super) use malloc_array::malloc_array;
 pub(in crate::hir_codegen) use malloc_array::malloc_array_core;

@@ -17,9 +17,9 @@
 //! binding to a location that outlives the call — `return <borrow>`, the
 //! implicit return of a function-body tail expression (`fn f() : Box { b }`),
 //! or a store into a field / array element / through a pointer
-//! (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513. (`spawn`
-//! capture is the same class of escape but is rejected upstream as
-//! E0509.)
+//! (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513, and so has
+//! every such store of an owning field read out of one. (`spawn` capture is
+//! the same class of escape but is rejected upstream as E0509.)
 //!
 //! A return position (explicit `return` or the body tail) that is itself
 //! control flow in value position (`return cond ? a : b`, a `match`/`if`/
@@ -37,10 +37,24 @@
 //!   returning or storing it copies the value, never a dangling
 //!   pointer.
 //!
+//! **A field read out of a borrow is a borrow when the field owns
+//! something.** `p.x : i32` is a copy, and escaping it is legal; `p.store`
+//! of a class type, or `p.buf` of an array type, is not a copy — it is the
+//! object `p`'s owner releases at its teardown. Stored into a field, an
+//! array element or through a pointer, it gains an owner whose teardown
+//! releases it a second time. So an owning field projection rooted at a
+//! tracked borrow (`p.store`, `p.inner.store`, `r.buf` for an alias `r`) is
+//! refused in those store positions exactly as the borrow itself is, and a
+//! local bound to one carries it. A **return** of one is not refused: it is
+//! the getter shape the receiver exemption below admits for `self.buf`, and
+//! `drop_insertion` answers it at the caller. A `Shared<T>` / `Weak<T>` field
+//! stays out: refcounted, it is co-owned when it outlives the call, never
+//! released twice.
+//!
 //! Out-of-scope / deliberately-conservative edges:
 //! - **Interior address-of (`return &p.field`) is not modelled.** Reading
-//!   a *value* out of a borrow (`p.field`, `p.method()`, `p as T`) is
-//!   always legal — the value is copied out. Taking the *address* of an
+//!   a *value* out of a borrow (`p.x`, `p.method()`, `p as T`) is legal
+//!   when the value is copied out. Taking the *address* of an
 //!   interior field (`&p.field`) would produce a pointer into the borrowed
 //!   object that dangles past the call, but `&expr` producing a `ptr<T>`
 //!   is already `unsafe`-gated in surface Axle (the
@@ -74,16 +88,18 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirStmt, HirStmtKind, HirType, PlaceRef,
+    visitor, HirExpr, HirExprKind, HirFunction, HirLValue, HirProgram, HirStmt, HirStmtKind,
+    HirType, PlaceRef,
 };
 
 use axle_hir_facts::ownership::escape;
 
+use super::projection::field_path;
 use crate::error::SemanticError;
 
 /// Run the borrow-escape check on one user function.
 pub(crate) fn check_function(
-    program: &axle_hir::HirProgram,
+    program: &HirProgram,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -103,7 +119,7 @@ pub(crate) fn check_function(
             // addressing the caller's. The exemption stops where
             // ownership starts — a struct holding a `string` still needs
             // `own`, because its copy duplicates the handle.
-            && is_escapable_ref(&p.ty)
+            && p.ty.is_escapable_ref()
             && !program.is_inert_value_ty(&p.ty)
         {
             borrow_params.insert(p.id.0, p.name.clone());
@@ -128,6 +144,7 @@ pub(crate) fn check_function(
     );
 
     let mut visitor = BorrowEscapeVisitor {
+        program,
         borrow_params,
         borrow_locals: HashMap::new(),
         errors,
@@ -142,93 +159,127 @@ pub(crate) fn check_function(
     visitor::walk_hir_block(&mut visitor, &f.body);
 }
 
-/// A type whose value is a *caller-owned second-class borrow* that must
-/// not escape its owner — the escape gate that backs E0513. Primitives,
-/// `string`, `TypeParam`, raw `ptr<T>` (already `unsafe`-gated), tuples,
-/// ranges, and SIMD vectors are passed by value and are excluded.
-///
-/// Deliberate exclusions (documented so a future reader doesn't "fix"
-/// them into the gate):
-/// - **`Array` (`T[]`)** — a dynamic array is a fat pointer, but Axle does
-///   **not** model an array parameter as a second-class borrow: the stdlib
-///   routinely forwards and stores array params (e.g.
-///   `ByteArrayInputStream.constructor(data : i8[])` stores `data` into a
-///   field, `ArrayList`/`HashSet` swap backing arrays). Treating them as
-///   escapable would reject that idiomatic ownership transfer. Array
-///   lifetime is governed by the four-tier / owned-field model, not this
-///   gate.
-/// - **`Function` / `Task` / `Future`** — an escaping closure / handle is
-///   governed by capture-ownership and the concurrency handle model, not
-///   by the second-class-borrow escape gate.
-pub(crate) fn is_escapable_ref(ty: &HirType) -> bool {
-    match ty {
-        HirType::HeapOwned(_)
-        | HirType::HeapShared(_)
-        | HirType::HeapWeak(_)
-        | HirType::Borrow(_)
-        | HirType::ArenaRef(_, _)
-        | HirType::User(_) => true,
-        // A nullable reference is still a reference once non-null.
-        HirType::Nullable(inner) => is_escapable_ref(inner),
-        HirType::Array { .. }
-        | HirType::Function(_)
-        | HirType::Task(_)
-        | HirType::Future(_)
-        | HirType::Tuple(_)
-        | HirType::Range(_)
-        | HirType::Vec { .. }
-        | HirType::Ptr(_)
-        | HirType::TypeParam(_)
-        | HirType::I8
-        | HirType::I16
-        | HirType::I32
-        | HirType::I64
-        | HirType::U8
-        | HirType::U16
-        | HirType::U32
-        | HirType::U64
-        | HirType::F32
-        | HirType::F64
-        | HirType::Bool
-        | HirType::Char
-        | HirType::Unit
-        | HirType::String
-        | HirType::Error => false,
-    }
+/// A borrow some expression carries, named for the diagnostic.
+#[derive(Debug, Clone)]
+struct Carried {
+    name: String,
+    shape: BorrowShape,
+}
+
+/// What a carried borrow is — which decides the positions it may not reach.
+#[derive(Debug, Clone, Copy)]
+enum BorrowShape {
+    /// The borrowed binding, or a local aliasing it.
+    Binding,
+    /// An owning field read out of one.
+    OwnedField,
+}
+
+/// Where a value leaves the call.
+#[derive(Debug, Clone, Copy)]
+enum Position {
+    /// Into a field, an array element, or through a pointer.
+    Store,
+    /// Out as the function's result.
+    Return,
 }
 
 struct BorrowEscapeVisitor<'a> {
+    /// The type table an owning field projection is judged and named against.
+    program: &'a HirProgram,
     /// `ParamId.0` → name for every tracked borrow parameter.
     borrow_params: HashMap<u32, String>,
-    /// `LocalId.0` → name for locals directly aliasing a borrow, via
-    /// either the `let r = p;` initialiser or a later `r = p;`
-    /// assignment; a `r = <non-borrow>;` clears the alias. Grown as
-    /// declarations and assignments are walked in source order, which
-    /// guarantees an alias is seen before any escape that uses it.
-    borrow_locals: HashMap<u32, String>,
+    /// `LocalId.0` → the borrow a local carries, via either the `let r = p;`
+    /// initialiser or a later `r = p;` assignment; a `r = <non-borrow>;`
+    /// clears the alias. Grown as declarations and assignments are walked in
+    /// source order, which guarantees an alias is seen before any escape that
+    /// uses it.
+    borrow_locals: HashMap<u32, Carried>,
     errors: &'a mut Vec<SemanticError>,
 }
 
 impl BorrowEscapeVisitor<'_> {
-    /// `Some(name)` when `expr` *is* a tracked borrow binding directly
-    /// (a bare `Param`/`Local` reference). A value read out of the
-    /// borrow (`p.field`, `p.method()`, `p as T`) is NOT a binding —
-    /// copying a value out of a borrow is always legal.
-    fn borrow_name(&self, place: PlaceRef) -> Option<&str> {
-        match place {
-            PlaceRef::Param(id) => self.borrow_params.get(&id.0).map(String::as_str),
-            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).map(String::as_str),
-            _ => None,
+    /// The borrow `expr` carries: a tracked binding itself, or an owning field
+    /// read out of one (`m.store`) — see the module doc. A value copied out of
+    /// a borrow carries none.
+    fn carried(&self, expr: &HirExpr) -> Option<Carried> {
+        match expr.as_place()? {
+            // The chain's intermediate fields may be of any type: `m.inner` of
+            // a value type still addresses `m`'s storage.
+            PlaceRef::Field(_) | PlaceRef::SafeField(_) => {
+                let borrow_root = |root: PlaceRef<'_>| self.borrow_name(root);
+                let name = field_path(self.program, expr, &borrow_root)?;
+                self.owns_storage(&expr.ty).then_some(Carried {
+                    name,
+                    shape: BorrowShape::OwnedField,
+                })
+            }
+            PlaceRef::Param(id) => self.borrow_params.get(&id.0).map(|name| Carried {
+                name: name.clone(),
+                shape: BorrowShape::Binding,
+            }),
+            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).cloned(),
+            PlaceRef::Global(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::Index(_)
+            | PlaceRef::TupleAccess { .. } => None,
         }
     }
 
-    /// Push E0513 when `expr` is a tracked borrow binding escaping
-    /// through `via` (the escape position, phrased for the diagnostic).
-    fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str) {
-        if let Some(name) = expr.as_place().and_then(|p| self.borrow_name(p)) {
-            self.errors
-                .push(SemanticError::borrow_escapes_owner(name, via, expr.span));
+    /// The name of the tracked borrow `root` is, or `None`.
+    fn borrow_name(&self, root: PlaceRef<'_>) -> Option<String> {
+        match root {
+            PlaceRef::Param(id) => self.borrow_params.get(&id.0).cloned(),
+            PlaceRef::Local(id) => self.borrow_locals.get(&id.0).map(|c| c.name.clone()),
+            PlaceRef::Field(_)
+            | PlaceRef::SafeField(_)
+            | PlaceRef::Global(_)
+            | PlaceRef::ScopedPath { .. }
+            | PlaceRef::SelfExpr
+            | PlaceRef::Index(_)
+            | PlaceRef::TupleAccess { .. } => None,
         }
+    }
+
+    /// Whether a value of `ty` is storage its owner releases at teardown — a
+    /// class or an owning array — rather than a copy or a refcounted handle.
+    /// A handle stays one under `| null`: the sentinel changes nothing about
+    /// how a store of it counts.
+    ///
+    /// Not `Keep::of_stored_type`, which E0765 reads: that rung asks whether a
+    /// store *takes* the value, and answers `Retained` for a value struct
+    /// holding a resource. This asks whether the copy *shares* storage the
+    /// borrow's owner releases — and a value struct's copy does, since it
+    /// names the same resource, so here it counts. The two agree on classes
+    /// and arrays, the shapes both rules exist for.
+    fn owns_storage(&self, ty: &HirType) -> bool {
+        let handle = match ty {
+            HirType::Nullable(inner) => inner,
+            other => other,
+        };
+        let refcounted = matches!(handle, HirType::HeapShared(_) | HirType::HeapWeak(_));
+        let owning_ref = ty.is_escapable_ref() && !self.program.is_inert_value_ty(ty);
+        (owning_ref && !refcounted) || ty.is_dynamic_array()
+    }
+
+    /// Push E0513 when `expr` carries a tracked borrow escaping through
+    /// `via` (the escape position, phrased for the diagnostic). A store
+    /// refuses either shape; a return, the binding only (module doc).
+    fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str, position: Position) {
+        let Some(carried) = self.carried(expr) else {
+            return;
+        };
+        let error = match (position, carried.shape) {
+            (_, BorrowShape::Binding) => {
+                SemanticError::borrow_escapes_owner(&carried.name, via, expr.span)
+            }
+            (Position::Store, BorrowShape::OwnedField) => {
+                SemanticError::owned_field_of_borrow_escapes(&carried.name, via, expr.span)
+            }
+            (Position::Return, BorrowShape::OwnedField) => return,
+        };
+        self.errors.push(error);
     }
 
     /// Flag a borrow escaping through a return position (explicit `return`
@@ -246,21 +297,18 @@ impl BorrowEscapeVisitor<'_> {
         if escape::for_each_value_out(expr, |sub| self.flag_if_returned(sub)) {
             return;
         }
-        self.flag_if_borrow(expr, "returned");
+        self.flag_if_borrow(expr, "returned", Position::Return);
     }
 }
 
 impl HirVisit for BorrowEscapeVisitor<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            // `let r = p;` — a local that directly aliases a borrow
-            // binding joins the tracked set, so escaping `r` is caught.
+            // `let r = p;` / `let s = p.store;` — a local aliasing a borrow
+            // joins the tracked set, so escaping `r` is caught.
             HirStmtKind::VariableDecl(decl) => {
-                if let Some(init) = &decl.init {
-                    if let Some(name) = init.as_place().and_then(|p| self.borrow_name(p)) {
-                        let name = name.to_string();
-                        self.borrow_locals.insert(decl.local.0, name);
-                    }
+                if let Some(carried) = decl.init.as_ref().and_then(|init| self.carried(init)) {
+                    self.borrow_locals.insert(decl.local.0, carried);
                 }
             }
             // `return <borrow>` — the borrow outlives the call. Routed
@@ -296,7 +344,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
                     && matches!(a.target, HirLValue::Field { .. } | HirLValue::Index { .. });
                 if !co_owned_store {
-                    self.flag_if_borrow(&a.value, via);
+                    self.flag_if_borrow(&a.value, via, Position::Store);
                 }
             }
             // `r = p;` — an assignment (alongside the `let r = p`
@@ -305,14 +353,9 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
             // `r = <non-borrow>;` clears any stale alias so a freshly
             // re-bound `r` reads as an ordinary owned local, not a borrow.
             if let HirLValue::Local(id) = &a.target {
-                let aliased = a
-                    .value
-                    .as_place()
-                    .and_then(|p| self.borrow_name(p))
-                    .map(str::to_owned);
-                match aliased {
-                    Some(name) => {
-                        self.borrow_locals.insert(id.0, name);
+                match self.carried(&a.value) {
+                    Some(carried) => {
+                        self.borrow_locals.insert(id.0, carried);
                     }
                     None => {
                         self.borrow_locals.remove(&id.0);
@@ -329,7 +372,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // alias, so no alias-tracking is needed here.
         if let HirExprKind::Compound(c) = &expr.kind {
             if let Some(via) = escape::classify_escape(&c.target).diagnostic_via() {
-                self.flag_if_borrow(&c.value, via);
+                self.flag_if_borrow(&c.value, via, Position::Store);
             }
         }
         walk_hir_expr(self, expr);

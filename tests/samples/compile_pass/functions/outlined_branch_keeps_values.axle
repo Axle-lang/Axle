@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A growth branch — the `then` block of an `if` — moves into a function of its
+// own and reads what the caller established before it: the receiver, and a
+// local computed from a parameter. Every element written before a growth must
+// read back after it, across many growths, at every optimisation level.
+class Buf {
+    pub data : i32[];
+    pub used : i32;
+
+    constructor() {
+        self.data = malloc<i32>(2);
+        self.used = 0;
+    }
+
+    pub fn ensure(mut self, extra : i32) : void {
+        let want : i32 = self.used + extra;
+        if (want > (self.data.length as i32)) {
+            let bigger : i32[] = malloc<i32>(want * 2);
+            for (k of 0..self.used) {
+                bigger[k] = self.data[k];
+            }
+            self.data = bigger;
+        }
+    }
+
+    pub fn push(mut self, v : i32) : void {
+        self.ensure(1);
+        self.data[self.used] = v;
+        self.used = self.used + 1;
+    }
+}
+
+fn main() : i32 {
+    let b : Buf = new Buf();
+    for (k of 0..500) {
+        b.push(k * 3);
+    }
+    for (k of 0..500) {
+        if (b.data[k] != k * 3) {
+            return 1;
+        }
+    }
+    if (b.used != 500) {
+        return 2;
+    }
+    return 0;
+}

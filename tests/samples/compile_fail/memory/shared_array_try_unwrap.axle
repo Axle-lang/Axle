@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0766
+// `Shared::try_unwrap` copies a class payload out of the shared block; a
+// shared array has no class layout to copy, so the transition is refused.
+fn main() : i32 {
+    let s : Shared<i32[]> = Shared::wrap(malloc<i32>(4));
+    let a = Shared::try_unwrap(s);
+    return 0;
+}

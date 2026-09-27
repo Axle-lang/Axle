@@ -14,7 +14,9 @@
 //!
 //! - `MemoryEffect::None` — the body is built exclusively from
 //!   arithmetic / bit / cmp / unary operations over locals + params +
-//!   literals + `self`. No memory is touched (`memory(none)`).
+//!   literals + `self`, and scalar global uses, which materialise the
+//!   constant sema stamped on the `HirGlobal` rather than loading storage.
+//!   No memory is touched (`memory(none)`).
 //! - `MemoryEffect::ArgMemRead` — the body additionally reads memory
 //!   but every access is reached through the function's own pointer
 //!   parameters (`self` included): `p.field`, `p[i]`, `*p`, and
@@ -32,6 +34,13 @@
 //! over-approximations: a body classified `None` / `ArgMemRead` /
 //! `ReadOnly` provably performs no more than the named effect.
 //!
+//! A value-position `if` (`HirExprKind::Ternary`) is on neither predicate's
+//! whitelist, so [`PurityWalker::visit_expr`] visits its condition and branches
+//! itself and keeps the coarsest effect, as [`PurityWalker::visit_block`] does
+//! over statements. Only a top-level ternary is unwound: one nested as an
+//! operand still reaches [`HirExpr::is_pure_arith_leaf`] and is `Unknown`, as
+//! is a `match`.
+//!
 //! `no_free` / `no_sync` are claimed only for a body with **no observed
 //! side effect at all**. Every freeing operation (`Free`, and the
 //! drop-insertion `Drop*` / `Free*` statements) and every synchronising
@@ -46,7 +55,7 @@
 //!
 //! ## Native whitelist
 //!
-//! A **native** (`@link_name` / runtime) declaration has no analysable body,
+//! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable body,
 //! so `classify_function` cannot classify it. [`native_purity`] is the
 //! per-symbol whitelist that vouches for the ones whose foreign effect IS
 //! known, and it holds exactly one family: the faithful, errno-free libm ops
@@ -66,9 +75,15 @@
 //! [`HirExpr::is_read_only_expr`]: axle_hir::HirExpr::is_read_only_expr
 //! [`HirExpr::is_arg_mem_read_expr`]: axle_hir::HirExpr::is_arg_mem_read_expr
 
+use std::collections::HashMap;
+
 use axle_common::abi::libm_symbol;
 use axle_hir::analysis::{MemoryEffect, PurityInfo};
-use axle_hir::{FunctionId, HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, HirStmtKind};
+use axle_hir::{
+    FunctionId, HirBlock, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind,
+};
+
+use super::purity_compose::{self, Stripped};
 
 /// Classify every function body and stamp [`HirProgram::purity`].
 ///
@@ -87,27 +102,32 @@ use axle_hir::{FunctionId, HirBlock, HirExpr, HirFunction, HirProgram, HirStmt, 
 /// has none, and [`raise_no_free`] mints one for a function this pass declined
 /// to classify.
 pub(crate) fn run(program: &mut HirProgram) {
-    let mut entries = Vec::new();
-    for f in &program.functions {
-        let info = if f.is_native {
-            // A native FFI declaration has no analysable body; only the
-            // per-symbol whitelist can vouch for its effects.
-            match native_purity(f) {
-                Some(info) => info,
-                None => continue,
+    // A native FFI declaration has no analysable body; only the per-symbol
+    // whitelist can vouch for its effects.
+    let mut table: HashMap<FunctionId, PurityInfo> = program
+        .functions
+        .iter()
+        .filter(|f| f.is_native)
+        .filter_map(|f| Some((f.id, native_purity(f)?)))
+        .collect();
+    // A body's summary reads its direct callees' (`purity_compose`), so the
+    // table is iterated to its fixed point. It starts from "nothing is known"
+    // and each round can only improve an entry, so it stops; the bound is the
+    // longest call chain, which the function count caps.
+    for _ in 0..=program.functions.len() {
+        let mut changed = false;
+        for f in program.functions.iter().filter(|f| !f.is_native) {
+            let info = classify_function(f, &table);
+            if info != PurityInfo::default() && table.get(&f.id) != Some(&info) {
+                table.insert(f.id, info);
+                changed = true;
             }
-        } else {
-            let info = classify_function(f);
-            if info == PurityInfo::default() {
-                continue;
-            }
-            info
-        };
-        entries.push((f.id, info));
+        }
+        if !changed {
+            break;
+        }
     }
-    for (id, info) in entries {
-        program.purity.insert(id, info);
-    }
+    program.purity.extend(table);
 }
 
 /// Raise `no_free` on each of `proven`, leaving every other field as it stands.
@@ -134,7 +154,7 @@ pub(super) fn raise_no_free(
 }
 
 /// Per-symbol purity whitelist for a **native** declaration, keyed on its
-/// linked C / runtime symbol (`@link_name`, else the bare name). Returns
+/// linked C / runtime symbol (`@link(symbol = …)`, else the bare name). Returns
 /// `None` — the conservative default (codegen stamps only `nounwind`) — for
 /// every symbol not proven pure here.
 ///
@@ -144,7 +164,7 @@ pub(super) fn raise_no_free(
 /// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
 ///   `memory(none)`. These are exactly the symbols the compiler already
 ///   lowers to the pure `@llvm.<op>.f64` intrinsic
-///   ([`axle_hir::IntrinsicLowering::for_link_name`]); the intrinsic form is
+///   ([`axle_hir::IntrinsicLowering::for_symbol`]); the intrinsic form is
 ///   `memory(none)` and errno-free, so the native declaration carries the
 ///   same summary consistently. The transcendentals (`sin` / `cos` / `exp` /
 ///   `pow` / `log` / …) are deliberately absent — they can write `errno`, a
@@ -159,13 +179,12 @@ pub(super) fn raise_no_free(
 /// a row here to a runtime implementation, because nothing here describes one:
 /// every row names a symbol whose body is libm's, vouched for by the IEEE
 /// contract and pinned to
-/// [`axle_hir::IntrinsicLowering::for_link_name`](axle_hir::IntrinsicLowering::for_link_name)
+/// [`axle_hir::IntrinsicLowering::for_symbol`](axle_hir::IntrinsicLowering::for_symbol)
 /// by a test below. A symbol whose body this repository *ships* does not belong
 /// here — the catalogue that can be checked against the implementation is the
 /// one that should carry it.
 fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
-    let symbol = f.link_name.as_deref().unwrap_or(f.name.as_str());
-    match symbol {
+    match f.linked_symbol() {
         libm_symbol::SQRT
         | libm_symbol::FABS
         | libm_symbol::FLOOR
@@ -185,8 +204,8 @@ fn native_purity(f: &HirFunction) -> Option<PurityInfo> {
     }
 }
 
-fn classify_function(f: &HirFunction) -> PurityInfo {
-    let mut walker = PurityWalker::default();
+fn classify_function(f: &HirFunction, callees: &HashMap<FunctionId, PurityInfo>) -> PurityInfo {
+    let mut walker = PurityWalker::new(callees);
     walker.visit_block(&f.body);
     let memory_effect = if walker.observed_side_effect {
         MemoryEffect::Unknown
@@ -223,8 +242,9 @@ fn classify_function(f: &HirFunction) -> PurityInfo {
     }
 }
 
-#[derive(Default)]
-struct PurityWalker {
+struct PurityWalker<'a> {
+    /// The summaries known so far, which a direct call composes.
+    callees: &'a HashMap<FunctionId, PurityInfo>,
     /// `true` once any expression / statement beyond a read-only shape
     /// is observed (a write, call, allocation, throw, branch, …).
     observed_side_effect: bool,
@@ -241,7 +261,18 @@ struct PurityWalker {
     has_sync: bool,
 }
 
-impl PurityWalker {
+impl<'a> PurityWalker<'a> {
+    fn new(callees: &'a HashMap<FunctionId, PurityInfo>) -> Self {
+        Self {
+            callees,
+            observed_side_effect: false,
+            observed_memory_read: false,
+            observed_non_argmem_read: false,
+            has_free: false,
+            has_sync: false,
+        }
+    }
+
     fn visit_block(&mut self, block: &HirBlock) {
         for s in &block.stmts {
             self.visit_stmt(s);
@@ -318,6 +349,14 @@ impl PurityWalker {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
+        // A ternary touches no memory itself; its parts fold into the same
+        // `observed_*` flags (see the module doc).
+        if let HirExprKind::Ternary(t) = &expr.kind {
+            self.visit_expr(&t.cond);
+            self.visit_expr(&t.then_expr);
+            self.visit_expr(&t.else_expr);
+            return;
+        }
         // Both predicates are themselves recursive, so a single
         // top-level test settles the whole sub-tree: a pure-arith leaf
         // touches no memory; a read-only tree reads but never writes;
@@ -334,8 +373,27 @@ impl PurityWalker {
             if !expr.is_arg_mem_read_expr() {
                 self.observed_non_argmem_read = true;
             }
+        } else if let Some(stripped) = purity_compose::strip_known_calls(expr, self.callees) {
+            self.compose(stripped);
         } else {
             self.observed_side_effect = true;
+        }
+    }
+
+    /// Fold in what the stripped calls do, then classify what surrounds them
+    /// and what they were handed.
+    fn compose(&mut self, stripped: Stripped) {
+        for callee in &stripped.callees {
+            if callee.memory_effect != MemoryEffect::None {
+                self.observed_memory_read = true;
+                self.observed_non_argmem_read = true;
+            }
+            self.has_free |= !callee.no_free;
+            self.has_sync |= !callee.no_sync;
+        }
+        self.visit_expr(&stripped.rest);
+        for arg in &stripped.args {
+            self.visit_expr(arg);
         }
     }
 }
@@ -344,9 +402,9 @@ impl PurityWalker {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        AccessBytes, ArithOp, GlobalId, HirArithBinary, HirExprKind, HirFieldExpr, HirFunction,
-        HirIndexExpr, HirLenSource, HirNodeId, HirStmt, HirStmtKind, HirType, LocalId, ParamId,
-        ScalarSignedness, TypeId,
+        AccessBytes, ArithOp, CmpOp, GlobalId, HirArithBinary, HirCmpBinary, HirConditional,
+        HirExprKind, HirFieldExpr, HirFunction, HirIndexExpr, HirLenSource, HirNodeId, HirStmt,
+        HirStmtKind, HirType, HirUnaryExpr, LocalId, ParamId, ScalarSignedness, TypeId, UnaryOp,
     };
 
     use super::*;
@@ -370,7 +428,7 @@ mod tests {
             body,
             ..Default::default()
         };
-        classify_function(&f).memory_effect
+        classify_function(&f, &HashMap::new()).memory_effect
     }
 
     fn param_field(param_id: u32) -> HirExpr {
@@ -405,6 +463,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(sum)), Span::dummy());
@@ -413,7 +472,8 @@ mod tests {
 
     #[test]
     fn pure_arith_body_is_classified_pure() {
-        let mut walker = PurityWalker::default();
+        let empty = HashMap::new();
+        let mut walker = PurityWalker::new(&empty);
         walker.visit_block(&pure_arith_block());
         assert!(!walker.observed_side_effect);
         assert!(!walker.has_free);
@@ -449,6 +509,48 @@ mod tests {
         assert_eq!(classify_return(indexed), MemoryEffect::ArgMemRead);
     }
 
+    /// `return x < 0 ? -x : x;`
+    #[test]
+    fn ternary_over_pure_operands_is_classified_memory_none() {
+        let x = || i32_expr(HirExprKind::Param(ParamId::new(0)));
+        let cond = i32_expr(HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            lhs: Box::new(x()),
+            rhs: Box::new(i32_expr(HirExprKind::IntLiteral(0))),
+            unified_ty: HirType::I32,
+            signedness: ScalarSignedness::default(),
+        }));
+        let neg_x = i32_expr(HirExprKind::Unary(HirUnaryExpr {
+            op: UnaryOp::Neg,
+            operand: Box::new(x()),
+        }));
+        let ternary = i32_expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(neg_x),
+            else_expr: Box::new(x()),
+        }));
+        assert_eq!(classify_return(ternary), MemoryEffect::None);
+    }
+
+    /// `return p < 0 ? p.field : p;` — each branch is judged on its own.
+    #[test]
+    fn ternary_reading_a_param_field_in_one_branch_is_classified_arg_mem_read() {
+        let p = || i32_expr(HirExprKind::Param(ParamId::new(0)));
+        let cond = i32_expr(HirExprKind::CmpBinary(HirCmpBinary {
+            op: CmpOp::Less,
+            lhs: Box::new(p()),
+            rhs: Box::new(i32_expr(HirExprKind::IntLiteral(0))),
+            unified_ty: HirType::I32,
+            signedness: ScalarSignedness::default(),
+        }));
+        let ternary = i32_expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(param_field(0)),
+            else_expr: Box::new(p()),
+        }));
+        assert_eq!(classify_return(ternary), MemoryEffect::ArgMemRead);
+    }
+
     #[test]
     fn local_field_read_is_classified_read_only_not_argmem() {
         // `return local.field;` — a local pointer may alias a global /
@@ -462,11 +564,11 @@ mod tests {
     }
 
     #[test]
-    fn global_read_is_not_classified_arg_mem_read() {
-        // `return GLOBAL;` — a global read is not argument memory
-        // (`is_read_only_expr` rejects `Global`, so it lands in Unknown).
+    fn global_read_of_a_constant_is_classified_memory_none() {
+        // `return GLOBAL;` — a global use materialises its stamped constant;
+        // no load.
         let global = i32_expr(HirExprKind::Global(GlobalId::new(0)));
-        assert_ne!(classify_return(global), MemoryEffect::ArgMemRead);
+        assert_eq!(classify_return(global), MemoryEffect::None);
     }
 
     /// A native binding whose linked symbol is a faithful libm op is
@@ -475,7 +577,7 @@ mod tests {
     fn test_native_purity_libm_sqrt_is_memory_none() {
         let mut f = HirFunction {
             name: "sqrt".into(),
-            link_name: Some("sqrt".into()),
+            link_symbol: Some("sqrt".into()),
             ..Default::default()
         };
         f.is_native = true;
@@ -509,7 +611,7 @@ mod tests {
         for symbol in ["sin", "cos", "tan", "exp", "pow", "log", "log2", "log10"] {
             let mut f = HirFunction {
                 name: symbol.into(),
-                link_name: Some(symbol.into()),
+                link_symbol: Some(symbol.into()),
                 ..Default::default()
             };
             f.is_native = true;
@@ -540,13 +642,13 @@ mod tests {
         for symbol in candidates {
             let mut f = HirFunction {
                 name: symbol.into(),
-                link_name: Some(symbol.into()),
+                link_symbol: Some(symbol.into()),
                 ..Default::default()
             };
             f.is_native = true;
             assert_eq!(
                 native_purity(&f).is_some(),
-                IntrinsicLowering::for_link_name(symbol).is_some(),
+                IntrinsicLowering::for_symbol(symbol).is_some(),
                 "{symbol}: the purity whitelist and the pure-intrinsic set must \
                  name the same symbols — the first is justified by the second"
             );
@@ -562,7 +664,8 @@ mod tests {
             HirExprKind::IntLiteral(0),
         );
         let body = make_block(vec![HirStmt::new(HirStmtKind::Free(dummy), Span::dummy())]);
-        let mut walker = PurityWalker::default();
+        let empty = HashMap::new();
+        let mut walker = PurityWalker::new(&empty);
         walker.visit_block(&body);
         assert!(walker.observed_side_effect);
         assert!(walker.has_free);
@@ -577,13 +680,11 @@ mod tests {
     /// either door would fail one of the two.
     #[test]
     fn test_purity_the_two_write_windows_compose_in_either_order() {
+        // `Break` is outside every read-shaped whitelist; a `Global` read is not.
         let effecting = || HirFunction {
             id: FunctionId::new(0),
-            name: "writes".into(),
-            body: make_block(vec![HirStmt::new(
-                HirStmtKind::Expression(i32_expr(HirExprKind::Global(GlobalId::new(0)))),
-                Span::dummy(),
-            )]),
+            name: "breaks".into(),
+            body: make_block(vec![HirStmt::new(HirStmtKind::Break, Span::dummy())]),
             ..Default::default()
         };
 
@@ -671,5 +772,41 @@ mod tests {
         let before = program.purity.len();
         raise_no_free(&mut program, []);
         assert_eq!(program.purity.len(), before);
+    }
+
+    /// `top` calls only `mid`, which is `memory(none)`: the composed summary
+    /// is `memory(none)` too, and a call to an unclassified callee still
+    /// taints the caller.
+    #[test]
+    fn test_purity_call_to_a_pure_callee_composes() {
+        use axle_hir::{HirCallExpr, HirCallTarget};
+
+        let mid = FunctionId::new(1);
+        let call = |target| {
+            i32_expr(HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(target),
+                args: vec![i32_expr(HirExprKind::Param(ParamId::new(0)))],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }))
+        };
+        let f = HirFunction {
+            body: make_block(vec![HirStmt::new(
+                HirStmtKind::Return(Some(call(mid))),
+                Span::dummy(),
+            )]),
+            ..Default::default()
+        };
+        let pure = PurityInfo {
+            memory_effect: MemoryEffect::None,
+            no_free: true,
+            no_sync: true,
+        };
+        let known = HashMap::from([(mid, pure)]);
+        assert_eq!(classify_function(&f, &known), pure);
+        assert_eq!(
+            classify_function(&f, &HashMap::new()).memory_effect,
+            MemoryEffect::Unknown
+        );
     }
 }

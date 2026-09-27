@@ -6,11 +6,12 @@
 //! The div/mod UB guards and the reading of sema's per-node division
 //! facts live next door in [`super::div_guard`].
 
-use axle_hir::{ArithOp, HirArithBinary, HirType, ScalarSignedness};
+use axle_hir::{ArithExactness, ArithOp, HirArithBinary, HirType, ScalarSignedness};
 
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Float, FloatOperand, FnBuilder, Int, IntOperand, Value};
+use axle_codegen_kernel::widths::{FlaggedOp, IntWrapFlags};
 
 use super::div_guard::{self, SignedDivGuard};
 use super::vector_div_guard::emit_vector_div_guard;
@@ -68,6 +69,13 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         if let Some(hit) = lookup_int_arith_cache(cg, op, li, ri) {
             return Ok(hit);
         }
+        if let Some((flagged, flags)) = exact_op(b) {
+            let out = cg
+                .ir()
+                .int_arith_flags(flagged, li, ri, flags, label_of(flagged))?;
+            record_int_arith_cache(cg, op, li, ri, out.into());
+            return Ok(out.into());
+        }
         // Loop-invariant runtime divisor → a hoistable magic-multiply instead
         // of the in-loop hardware `idiv` (the eligibility rules and their
         // rationale live in `magic_div::try_lower`; `None` = keep the `idiv`).
@@ -79,6 +87,31 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         let out = arith_int(cg, op, li, ri, plan.signedness, plan.guard)?;
         record_int_arith_cache(cg, op, li, ri, out.into());
         Ok(out.into())
+    }
+}
+
+/// The flagged form of `b` and the flags sema proved for it
+/// ([`ArithExactness`]); `None` keeps the wrapping instruction the language
+/// defines.
+fn exact_op(b: &HirArithBinary) -> Option<(FlaggedOp, IntWrapFlags)> {
+    let flags = match b.exactness {
+        ArithExactness::Wrapping => return None,
+        ArithExactness::NoSignedWrap => IntWrapFlags::NSW,
+        ArithExactness::NoWrap => IntWrapFlags::NSW_NUW,
+    };
+    let op = match b.op {
+        ArithOp::Add => FlaggedOp::Add,
+        ArithOp::Sub => FlaggedOp::Sub,
+        ArithOp::Mul | ArithOp::Div | ArithOp::Mod => return None,
+    };
+    Some((op, flags))
+}
+
+/// The label of `op`'s integer instruction.
+fn label_of(op: FlaggedOp) -> &'static str {
+    match op {
+        FlaggedOp::Add => labels::LL_ADD,
+        FlaggedOp::Sub => labels::LL_SUB,
     }
 }
 
@@ -246,7 +279,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
 
 /// Lower a float arithmetic op with the shared divisor-zero guard.
 /// Used by both the standalone `BinaryArith` path and the compound
-/// `x /= y` path (`assignment::apply_arith_op`) so both abort on a
+/// `x /= y` path (`assign::apply_arith_op`) so both abort on a
 /// runtime `f / 0.0` / `f % 0.0` instead of silently producing
 /// `±Inf` / `NaN`. A literal-zero divisor is already rejected at sema
 /// (`binary::arith::is_literal_zero`, E0019), so the runtime guard

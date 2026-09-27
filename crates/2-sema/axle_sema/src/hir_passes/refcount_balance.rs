@@ -107,6 +107,10 @@ pub fn run(program: &mut HirProgram) {
 fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let local_tys: HashMap<LocalId, HirType> =
         f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
+    let local_nullability: HashMap<LocalId, PointerNullability> =
+        f.locals.iter().map(|l| (l.id, l.nullability)).collect();
+    let param_nullability: HashMap<ParamId, PointerNullability> =
+        f.params.iter().map(|p| (p.id, p.nullability)).collect();
     // Parameters stamped `Borrows` by `param_rc_convention`: proven
     // non-retaining (they escape through no channel — no field/element store
     // among them) and caller-dominated, so their would-be co-ownership inc is
@@ -123,6 +127,8 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     let mut walker = Walker {
         ids,
         local_tys: &local_tys,
+        local_nullability: &local_nullability,
+        param_nullability: &param_nullability,
         borrows_params: &borrows_params,
     };
     walker.rewrite_block(&mut f.body);
@@ -133,6 +139,11 @@ struct Walker<'a> {
     /// `LocalId → type` lookup for the alias/reassign balancing. A map so
     /// the per-`VariableDecl`/`Assign` lookup is O(1), not a linear scan.
     local_tys: &'a HashMap<LocalId, HirType>,
+    /// `LocalId → nullability` stamped by `local_nullability`, so an inc and
+    /// dec over the same binding agree on the null guard.
+    local_nullability: &'a HashMap<LocalId, PointerNullability>,
+    /// `ParamId → nullability`, stamped by the same pass from the call sites.
+    param_nullability: &'a HashMap<ParamId, PointerNullability>,
     /// Parameters stamped `Borrows` (proven non-retaining + caller-dominated),
     /// whose co-ownership inc is elided. See [`rewrite_function`].
     borrows_params: &'a HashSet<ParamId>,
@@ -149,6 +160,14 @@ impl<'a> Walker<'a> {
         self.local_tys.get(&local)
     }
 
+    fn nullability_of(&self, operand: &HirExpr) -> PointerNullability {
+        PointerNullability::of_binding_operand(
+            operand,
+            |id| self.local_nullability.get(&id).copied(),
+            |id| self.param_nullability.get(&id).copied(),
+        )
+    }
+
     /// Build a `RefcountInc` over an aliased `HeapShared` *source
     /// expression* — a bare `Local`, or a pure `Field` / `Index` /
     /// `Deref` projection chain (`obj.shared`, `arr[i]`, `*p`). The
@@ -162,10 +181,9 @@ impl<'a> Walker<'a> {
             span,
             HirType::Unit,
             HirExprKind::RefcountInc {
-                // The source may be a projection (`obj.shared`, `arr[i]`), and
-                // a zero-initialised slot holds a null its non-nullable element
-                // type denies.
-                nullability: PointerNullability::of_operand(&inner),
+                // A zeroed slot (or a local bound from one) holds a null its
+                // non-nullable type denies.
+                nullability: self.nullability_of(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),
@@ -185,7 +203,7 @@ impl<'a> Walker<'a> {
             span,
             HirType::Unit,
             HirExprKind::RefcountDec {
-                nullability: PointerNullability::of_operand(&inner),
+                nullability: self.nullability_of(&inner),
                 class_id,
                 inner: Box::new(inner),
                 atomicity: Default::default(),

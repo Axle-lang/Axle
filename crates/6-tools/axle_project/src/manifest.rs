@@ -42,6 +42,11 @@ use crate::layout;
 pub const MANIFEST_FILE: &str = "axle.toml";
 
 /// A parsed `axle.toml`.
+///
+/// No `deny_unknown_fields` here: an unknown top-level table is forward
+/// compatibility (a manifest for a newer compiler). The nested tables deny an
+/// unknown key, which is a typo for a setting the author meant to reach — an
+/// error rather than a warning, since nothing here renders warnings.
 #[derive(Debug, Deserialize)]
 pub struct Manifest {
     pub package: Package,
@@ -100,6 +105,7 @@ impl OneOrMany {
 /// [`ports`](crate::ports) — which is what lets the error name the port,
 /// the axis and the offending word.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct WhenSection {
     /// Operating systems this port applies to.
     #[serde(default)]
@@ -113,7 +119,10 @@ pub struct WhenSection {
 }
 
 /// One `[port.<name>]` entry.
+///
+/// A misspelled `when` would default to empty and apply everywhere.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PortSection {
     /// When this port is the active one.
     #[serde(default)]
@@ -128,6 +137,7 @@ pub struct PortSection {
 /// The `[fmt]` table of `axle.toml`. Mirrors `axle_fmt::FmtConfig`, but
 /// every field is optional (an absent key uses the formatter default).
 #[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FmtSection {
     /// Maximum line width before a breakable construct wraps.
     #[serde(default)]
@@ -167,7 +177,19 @@ pub enum CrateKind {
     Lib,
 }
 
+/// The file a crate is read from and the kind that makes it — the two answers
+/// that always travel together, whichever way the crate is reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrateRoot {
+    /// The source file the crate is read from, joined onto the crate's directory.
+    pub entry: PathBuf,
+    /// Whether that file is a program's `main` or a library's root.
+    pub kind: CrateKind,
+}
+
+/// The `[package]` table.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Package {
     pub name: String,
     /// Target triples this project promises to serve.
@@ -193,6 +215,7 @@ pub struct Package {
 /// The `[workspace]` table — the list of member crate directories,
 /// relative to the manifest's directory.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WorkspaceSection {
     #[serde(default)]
     pub members: Vec<String>,
@@ -200,6 +223,9 @@ pub struct WorkspaceSection {
 
 /// A dependency. Only path dependencies are modelled; the enum shape is
 /// forward-compatible with git / registry sources.
+///
+/// No `deny_unknown_fields`: through an untagged enum it would collapse into
+/// serde's "data did not match any variant", losing the key name.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Dependency {
@@ -239,6 +265,7 @@ impl Dependency {
 
 /// Native libraries to link and where to find them.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LinkSection {
     #[serde(default)]
     pub libs: Vec<String>,
@@ -308,6 +335,40 @@ impl Manifest {
         project_dir.join(layout::SRC_DIR).join(default)
     }
 
+    /// The root this crate is read from when it is built for itself — its
+    /// own entry and kind.
+    pub fn own_root(&self, project_dir: &Path) -> CrateRoot {
+        CrateRoot {
+            entry: self.entry_path(project_dir),
+            kind: self.crate_kind(project_dir),
+        }
+    }
+
+    /// The root a dependent reaches this crate through.
+    ///
+    /// A crate with a `src/lib.axle` is a library to the crates that depend
+    /// on it, even when a `src/main.axle` makes it a program to its own
+    /// build: a dependent sees what the library root reaches and re-exports,
+    /// never the program's `main`. Rooted at `main.axle`, it would hide every
+    /// item the program happens not to call — a scalar oracle, a test helper
+    /// — from the crates written to exercise them. Without a library root
+    /// the crate's own root stands, and so does a root the manifest names:
+    /// an explicit `[package] entry` or `kind` is the author's answer, which
+    /// a file that happens to sit at the library path does not overrule.
+    pub fn dependency_root(&self, project_dir: &Path) -> CrateRoot {
+        let declared = self.package.entry.is_some() || self.package.kind.is_some();
+        let library = project_dir
+            .join(layout::SRC_DIR)
+            .join(layout::LIB_ENTRY_FILE);
+        if !declared && library.is_file() {
+            return CrateRoot {
+                entry: library,
+                kind: CrateKind::Lib,
+            };
+        }
+        self.own_root(project_dir)
+    }
+
     /// Each dependency as `(name, src-root)`, where the source root is
     /// `<dep>/src`. The whole tree under each root is merged into the
     /// build, so `use <name>::Symbol;` resolves into it.
@@ -321,5 +382,227 @@ impl Manifest {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, process};
+
+    use super::*;
+
+    /// A throwaway directory under the OS temp dir; the caller removes it.
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("axle_manifest_{}_{}", process::id(), tag));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create scratch dir");
+        dir
+    }
+
+    #[test]
+    fn test_manifest_load_well_formed_manifest_still_loads() {
+        let dir = scratch("happy");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             version = \"0.1.0\"\n\
+             \n\
+             [fmt]\n\
+             max_line_width = 100\n\
+             \n\
+             [port.win32]\n\
+             when = { os = \"windows\" }\n\
+             dirs = [\"win32\"]\n",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("a well-formed manifest must load");
+        assert_eq!(manifest.package.name, "demo");
+        assert_eq!(manifest.fmt.max_line_width, Some(100));
+        assert!(manifest.port.contains_key("win32"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dependency_root_explicit_entry_wins_over_a_library_file() {
+        let dir = scratch("entry");
+        fs::create_dir_all(dir.join(layout::SRC_DIR)).expect("create src");
+        fs::write(dir.join("src/app.axle"), "").expect("write entry");
+        fs::write(dir.join("src/lib.axle"), "").expect("write stray library");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+entry = \"src/app.axle\"
+",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        assert_eq!(
+            manifest.dependency_root(&dir).entry,
+            dir.join("src/app.axle")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dependency_root_library_file_roots_an_undeclared_crate() {
+        let dir = scratch("library");
+        fs::create_dir_all(dir.join(layout::SRC_DIR)).expect("create src");
+        fs::write(dir.join("src/main.axle"), "").expect("write program");
+        fs::write(dir.join("src/lib.axle"), "").expect("write library");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]
+name = \"demo\"
+version = \"0.1.0\"
+",
+        )
+        .expect("write manifest");
+
+        let manifest = Manifest::load(&dir).expect("the manifest loads");
+        let root = manifest.dependency_root(&dir);
+        assert_eq!(root.entry, dir.join("src/lib.axle"));
+        assert_eq!(root.kind, CrateKind::Lib);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_fmt_key_names_it() {
+        let dir = scratch("fmt_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [fmt]\n\
+             max_line_with = 100\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown [fmt] key must be refused");
+        // Backtick-quoted so the expected-fields list cannot satisfy it.
+        assert!(
+            err.contains("`max_line_with`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_port_when_key_names_it() {
+        let dir = scratch("port_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [port.x11]\n\
+             whe = { os = \"linux\" }\n\
+             dirs = [\"x11\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown [port.*] key must be refused");
+        // Backtick-quoted: a bare `whe` is a substring of the expected `when`.
+        assert!(
+            err.contains("`whe`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_when_axis_names_it() {
+        let dir = scratch("when_axis_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [port.x11]\n\
+             when = { oss = \"linux\" }\n\
+             dirs = [\"x11\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `when` axis must be refused");
+        assert!(
+            err.contains("`oss`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_package_key_names_it() {
+        let dir = scratch("package_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             nme = \"demo\"\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[package]` key must be refused");
+        assert!(
+            err.contains("`nme`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_workspace_key_names_it() {
+        let dir = scratch("workspace_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [workspace]\n\
+             member = [\"a\", \"b\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[workspace]` key must be refused");
+        assert!(
+            err.contains("`member`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_load_misspelled_link_key_names_it() {
+        let dir = scratch("link_typo");
+        fs::write(
+            dir.join(MANIFEST_FILE),
+            "[package]\n\
+             name = \"demo\"\n\
+             \n\
+             [link]\n\
+             lib = [\"SDL2\"]\n",
+        )
+        .expect("write manifest");
+
+        let err = Manifest::load(&dir).expect_err("an unknown `[link]` key must be refused");
+        assert!(
+            err.contains("`lib`"),
+            "the error must name the offending key, got: {err}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

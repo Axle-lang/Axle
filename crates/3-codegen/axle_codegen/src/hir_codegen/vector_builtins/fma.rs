@@ -95,7 +95,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
     let product = downcast::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
 
-    // Under `@fast`, `reassoc`/`contract` let a chain of `fma`s (an
+    // Under `@float(fast)`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.
     fast_math::apply_to_value(product, cg.state.bindings.current_fp_mode);
     Ok(product)

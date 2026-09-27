@@ -4,6 +4,15 @@
 
 **Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling); `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants).
 
+**Pre-lowering.** `hir_builder::vet_and_select` runs over the unfiltered AST:
+`passes::annotation_check::check` holds every `@<name>` to its spec through the
+kernel's annotation engine — an unknown name (E0011), a known one off its sites
+(E0012), a missing or unknown value (E0011), a malformed or contradictory one
+— a second `@target` or `@upsert` among them (E0001) — then `passes::target_filter::apply` drops what `@target`
+excludes; a misspelled annotation is wrong on every target. See
+[`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
+and [`../../overview/ports.md`](../../overview/ports.md).
+
 **Gating.** `run()` drives one method per phase behind two `errors.is_empty()` gates:
 - **First gate** — guards the pre-check / escape half; runs only when lowering left no errors.
 - **Second gate** — guards async lowering, post-check transforms, analyses, and debug invariants; runs only when blocking checks left no errors.
@@ -58,7 +67,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    prim_bound_dispatch::run — retarget primitive-receiver  │
 │                               TraitMethod calls to static  │
 │                               impl Self bodies             │
-│    (stamp_crate_symbols     — workspace only: link_name;   │
+│    (stamp_crate_symbols     — workspace only: link_symbol;   │
 │                               runs after synth_dtor so a   │
 │                               dependency-crate dtor is     │
 │                               crate-mangled too)           │
@@ -84,8 +93,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 24 table     │
-│     rows: 19 read-only checks + 5 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 25 table     │
+│     rows: 19 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
 │    ownership::check         — E0281/E0501/E0504/E0505/     │
 │                               E0506/E0508/E0513             │
@@ -93,6 +102,8 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │                               argument position            │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
 │                                 refcount convention        │
+│    ⟂ local_nullability::run — stamp whether a local can    │
+│                               hold a null its type denies  │
 │    ⟂ refcount_balance::run  — RefcountInc on alias         │
 │    ⟂ drop_insertion::run    — emit per-scope cleanup       │
 │                               (RefcountDec / Free /        │
@@ -257,13 +268,14 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-four table rows — nineteen read-only checks plus five interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-five table rows — nineteen read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
-The five interleaved transforms sit inside the check block by design :
+The six interleaved transforms sit inside the check block by design :
 
 - `param_rc_convention` `requires: ["ownership"]`: runs **after** `ownership::check` has settled the moves it reads (own vs borrow, escape shapes) and **before** `refcount_balance`, stamping each `Shared<T>` parameter's refcount calling convention (`Consumes` default / proven `Borrows`) so the balancer can skip the co-ownership inc of a `Borrows` slot.
 - `own_arg_temps` `requires: ["ownership"]`: binds an owned rvalue argument to a local, so the release machinery — which recognises every provenance of sole ownership in *initialiser* position, against a local — can reach a value that would otherwise never become one. Decides nothing about ownership itself: after `ownership`, whose move discipline the hoisted binding is then read under, and before `drop_insertion`, whose vocabulary it widens.
-- `refcount_balance` `requires: ["param_rc_convention"]`: runs **after** the convention stamp and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
+- `local_nullability` `requires: ["ownership"]`: stamps `HirLocal::nullability`, so a local bound from a zeroed `Shared<T>` slot stays `MaybeNull`. **Before** `refcount_balance` and `drop_insertion`, whose inc and dec of one binding must carry the same null guard.
+- `refcount_balance` `requires: ["param_rc_convention", "local_nullability"]`: runs **after** the convention and nullability stamps and **before** `drop_insertion` (so it sees the balanced `RefcountInc` / `RefcountDec` pairs).
 - `drop_insertion` `requires: ["refcount_balance"]`: emits the per-scope cleanup at every exit edge, and releases the value an owned single-owner field store displaces on the same per-function ledger — refcounted slots left to `refcount_balance`, each displaced value and each final value released once. It is the one transform that also pushes errors.
 - `exception_check` `requires: ["drop_insertion"]`: runs **after** `drop_insertion`, so the freshly-inserted decrement / free / dtor statements are counted in throw / exception propagation — a synthesised dtor can itself throw, and its cleanup edges must be present before propagation is verified. The edge is mechanical (`Pipeline::try_new` rejects any reorder that violates it), not merely a comment on the authored order.
 - `return_widening` `requires: ["return_type"]`: widens return expressions only once the return type has been validated.

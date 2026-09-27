@@ -289,7 +289,7 @@ Strict SemVer 2.0.0.
 
 `hashStringSeeded(s, k0, k1)` is the internal `HashMap<string, V>` hash
 backend (routed from the `hash_key` compiler builtin, see
-`axle_codegen::builtins::hash`). `(k0, k1)` is the process-random 128-bit
+`axle_codegen::hir_codegen::builtins::hash`). `(k0, k1)` is the process-random 128-bit
 key held in `@axle_hash_seed_lo` / `_hi`, drawn from the OS CSPRNG at
 `main`'s prologue under the `uses_hash_key` stamp
 ([`../sema/analyses/shape.md`](../sema/analyses/shape.md)) — so

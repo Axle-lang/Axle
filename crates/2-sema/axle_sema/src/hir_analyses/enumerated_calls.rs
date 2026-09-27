@@ -87,7 +87,7 @@ impl EnumeratedCalls {
                 !f.is_native
                     && !f.is_async
                     && f.async_frame.is_none()
-                    && f.link_name.is_none()
+                    && f.link_symbol.is_none()
                     && f.type_params.is_empty()
                     && !f.is_template_body
                     && !f.is_program_entry()

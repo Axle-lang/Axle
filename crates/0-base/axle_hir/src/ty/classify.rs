@@ -513,6 +513,58 @@ impl HirType {
         }
     }
 
+    /// `true` when a value of this type is a reference a borrow of it would
+    /// share — the shape E0513 keeps from escaping its owner, and the one
+    /// `param_ref_attrs` may stamp `nocapture` on. Primitives, `string`,
+    /// `TypeParam`, raw `ptr<T>` (already `unsafe`-gated), tuples, ranges and
+    /// SIMD vectors are passed by value.
+    ///
+    /// Two exclusions are deliberate, spelled here so they are not "fixed"
+    /// into the gate:
+    /// - **`Array` (`T[]`)** — a dynamic array is a pointer, but an array
+    ///   parameter is not modelled as a second-class borrow: the stdlib
+    ///   forwards and stores array parameters as an ownership transfer
+    ///   (`ByteArrayInputStream.constructor(data : i8[])` stores `data`), and
+    ///   array lifetime is governed by the tier / owned-field model.
+    /// - **`Function` / `Task` / `Future`** — an escaping closure or handle is
+    ///   governed by capture ownership and the concurrency handle model.
+    pub fn is_escapable_ref(&self) -> bool {
+        match self {
+            HirType::HeapOwned(_)
+            | HirType::HeapShared(_)
+            | HirType::HeapWeak(_)
+            | HirType::Borrow(_)
+            | HirType::ArenaRef(_, _)
+            | HirType::User(_) => true,
+            // A nullable reference is still a reference once non-null.
+            HirType::Nullable(inner) => inner.is_escapable_ref(),
+            HirType::Array { .. }
+            | HirType::Function(_)
+            | HirType::Task(_)
+            | HirType::Future(_)
+            | HirType::Tuple(_)
+            | HirType::Range(_)
+            | HirType::Vec { .. }
+            | HirType::Ptr(_)
+            | HirType::TypeParam(_)
+            | HirType::I8
+            | HirType::I16
+            | HirType::I32
+            | HirType::I64
+            | HirType::U8
+            | HirType::U16
+            | HirType::U32
+            | HirType::U64
+            | HirType::F32
+            | HirType::F64
+            | HirType::Bool
+            | HirType::Char
+            | HirType::Unit
+            | HirType::String
+            | HirType::Error => false,
+        }
+    }
+
     /// `true` for a binding whose scope-exit teardown is a *strong*
     /// reference-count decrement: a strict `HeapShared<T>` and a
     /// `Nullable<HeapShared<T>>` (the value `Weak.upgrade` recovers).

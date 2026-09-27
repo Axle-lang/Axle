@@ -166,7 +166,7 @@ Two consequences the regression samples lock down:
 
 ## Adjacent array memory-safety rules (E0001, not E0707)
 
-These live in `expr::coerce::type_ops::classify_cast` +
+These live in `expr::coerce::cast_classify::classify_cast` +
 `assignability::rules` (see [`../typing/assignability.md`](../typing/assignability.md))
 and close the same hole — an out-of-bounds write in "safe" code — from
 the array side. They are *invalid casts* (**E0001**), a strictly stronger

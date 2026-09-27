@@ -20,9 +20,9 @@ struct Vec2 {
     y : i32;
 }
 
-// A heap class carries a leading `__type_id` RTTI header, so its user
-// fields sit at shifted offsets — exercises the class path of the field
-// descriptor (header slot + fields), distinct from the value-struct path.
+// A heap class used only concretely carries no RTTI tag (`Tagless`), so its
+// fields start at offset 0 — exercises the class path of the field
+// descriptor, distinct from the value-struct path.
 class Box {
     pub(file) a : i32;
     pub(file) b : i32;

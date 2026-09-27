@@ -150,7 +150,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§73` | Aucune assertion à la compilation (`static_assert`) | [`features.md`](features.md) |
 | `§74` | Pas de `axle test` : un test utilisateur est un exemple à code de sortie | [`tooling.md`](tooling.md) |
 | `§75` | La famille de warnings est déclarée et jamais émise | [`tooling.md`](tooling.md) |
-| `§76` | Deux paramètres nommés `_` entrent en collision | [`features.md`](features.md) |
 | `§77` | Pas de surcharge d'opérateurs | [`features.md`](features.md) |
 | `§78` | Un enum à payload ne peut pas en porter un autre | [`features.md`](features.md) |
 | `§79` | Pas de visibilité de répertoire ni de port | [`features.md`](features.md) |
@@ -167,15 +166,15 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§93` | Aucune sortie machine sur la CLI | [`tooling.md`](tooling.md) |
 | `§94` | Un symbole étranger lié deux fois, des deux côtés d'une frontière | [`tooling.md`](tooling.md) |
 | `§95` | Aucune mesure de dérive du tas dans la durée | [`perf.md`](perf.md) |
-| `§97` | Une annotation de déclaration mal orthographiée est ignorée sans un mot | [`features.md`](features.md) |
 | `§103` | Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre | [`bugs.md`](bugs.md) |
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
 | `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
-| `§113` | `axle run` sur un fichier seul cherche un `lli` non versionné que l'installation documentée ne pose pas | [`tooling.md`](tooling.md) |
 | `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
-| `§115` | une clé `axle.toml` mal orthographiée est ignorée en silence | [`tooling.md`](tooling.md) |
+| `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
+| `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
+| `§142` | Deux liaisons utilisateur d'un même symbole C non catalogué, à deux signatures, échouent au link | [`bugs.md`](bugs.md) |
 
 ## Comment ajouter une entrée
 

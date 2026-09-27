@@ -23,7 +23,7 @@
 use axle_common::limits::{ARRAY_HEADER_SIZE, HUGE_PAGE_MIN_BYTES, STACK_ALLOC_BYTES_MAX};
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
 use axle_hir::{
-    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, MallocRuntimeCheck, Reason,
+    HirAllocStrategy, HirExpr, HirExprKind, HirMallocArray, HirType, MallocRuntimeCheck, Reason,
 };
 
 /// Scope-exit drop plan for a heap **array buffer** local — the
@@ -68,8 +68,11 @@ pub(crate) fn classify_array_buffer_init(init: &HirExpr) -> Option<ArrayBufferDr
             // `malloc<T>(n)` local. A plain (headerless) `T[N]` frees at `ptr`.
             *headered,
         ),
+        // A shared array is released by its handle's count, never by a
+        // scope-exit free of the binding.
+        HirExprKind::MallocArray(_) if ArrayHolder::of(&init.ty) == ArrayHolder::Shared => None,
         HirExprKind::MallocArray(m) => buffer_drop(
-            decide_malloc_array(m).0,
+            decide_malloc_array(m, ArrayHolder::Owned).0,
             const_count(&m.count),
             m.elem.storage_size_bytes(),
             true,
@@ -293,6 +296,28 @@ pub(super) fn decide_array_repeat(
     }
 }
 
+/// Who releases the buffer a `malloc<T>(n)` allocates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArrayHolder {
+    /// A plain array binding or field: its tier is the one its size routes to.
+    Owned,
+    /// A `Shared<T[]>` handle (`Shared::wrap(malloc<T>(n))`): the block comes
+    /// from the shared tier, whatever size would route an owned buffer, so the
+    /// count sits in front of it.
+    Shared,
+}
+
+impl ArrayHolder {
+    /// The holder the allocation's own type names.
+    pub(crate) fn of(ty: &HirType) -> Self {
+        if matches!(ty, HirType::HeapShared(_)) {
+            ArrayHolder::Shared
+        } else {
+            ArrayHolder::Owned
+        }
+    }
+}
+
 /// Decide the strategy + runtime guard for `malloc<T>(count)`.
 ///
 /// The huge-page tier decision compares the **payload** size
@@ -305,12 +330,27 @@ pub(super) fn decide_array_repeat(
 /// — no mmap/libc mismatch. The only effect is that a payload sitting
 /// just under the threshold (within one header of it) stays on libc,
 /// a pure heuristic boundary, never a correctness issue.
-pub(super) fn decide_malloc_array(m: &HirMallocArray) -> (HirAllocStrategy, MallocRuntimeCheck) {
+pub(super) fn decide_malloc_array(
+    m: &HirMallocArray,
+    holder: ArrayHolder,
+) -> (HirAllocStrategy, MallocRuntimeCheck) {
     let runtime_check = if m.count.as_int_literal().is_some_and(|n| n >= 0) {
         MallocRuntimeCheck::None
     } else {
         MallocRuntimeCheck::RequireNonNegative
     };
+    if holder == ArrayHolder::Shared {
+        let node = m.count.id;
+        record(move || Decision {
+            pass: "alloc_routing",
+            function: None,
+            node: Some(node),
+            subject: Subject::AllocationTier,
+            outcome: Outcome::Applied(Reason::SharedHandleHoldsTheArray),
+            detail: format!("{:?}, {runtime_check:?}", HirAllocStrategy::SharedAlloc),
+        });
+        return (HirAllocStrategy::SharedAlloc, runtime_check);
+    }
     let strategy = match (const_count(&m.count), m.elem.storage_size_bytes()) {
         (Some(count_const), Some(elem_size)) => match elem_size.checked_mul(count_const) {
             Some(total) if use_huge_allocator(total) => HirAllocStrategy::HugeAlloc,
@@ -362,6 +402,10 @@ mod tests {
     use axle_hir::{HirNodeId, HirType, LocalId};
 
     use super::*;
+
+    fn decide_malloc_array_owned(m: &HirMallocArray) -> (HirAllocStrategy, MallocRuntimeCheck) {
+        decide_malloc_array(m, ArrayHolder::Owned)
+    }
 
     fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -474,7 +518,7 @@ mod tests {
     #[test]
     fn test_decide_malloc_array_positive_literal_count_skips_guard() {
         // `malloc<i64>(4)` — provably non-negative count → no runtime guard.
-        let (strat, check) = decide_malloc_array(&malloc_array(int_lit(4)));
+        let (strat, check) = decide_malloc_array_owned(&malloc_array(int_lit(4)));
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
         assert_eq!(check, MallocRuntimeCheck::None);
     }
@@ -483,7 +527,7 @@ mod tests {
     fn test_decide_malloc_array_zero_literal_count_skips_guard() {
         // `malloc<i64>(0)` — a literal zero is a valid empty allocation
         // (header-only buffer), known non-negative → no runtime guard.
-        let (strat, check) = decide_malloc_array(&malloc_array(int_lit(0)));
+        let (strat, check) = decide_malloc_array_owned(&malloc_array(int_lit(0)));
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
         assert_eq!(check, MallocRuntimeCheck::None);
     }
@@ -493,7 +537,7 @@ mod tests {
         // `malloc<i64>(n)` — sema cannot prove `n >= 0`, so codegen must
         // emit the guard; eliding it would let a negative count reach
         // malloc and underflow the byte-size product.
-        let (strat, check) = decide_malloc_array(&malloc_array(dynamic_count()));
+        let (strat, check) = decide_malloc_array_owned(&malloc_array(dynamic_count()));
         assert_eq!(strat, HirAllocStrategy::LibcMalloc);
         assert_eq!(check, MallocRuntimeCheck::RequireNonNegative);
     }
@@ -532,5 +576,13 @@ mod tests {
                 huge_size: None,
             })
         );
+    }
+
+    /// A `Shared<T[]>` takes the shared tier whatever its size would route an
+    /// owned buffer to — a constant total past the huge threshold included.
+    #[test]
+    fn test_decide_malloc_array_shared_holder_takes_the_shared_tier() {
+        let (strat, _) = decide_malloc_array(&malloc_array(int_lit(4)), ArrayHolder::Shared);
+        assert_eq!(strat, HirAllocStrategy::SharedAlloc);
     }
 }

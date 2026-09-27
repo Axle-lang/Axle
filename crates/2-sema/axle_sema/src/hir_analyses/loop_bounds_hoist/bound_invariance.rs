@@ -7,12 +7,11 @@
 //! disqualify a bound and admits everything else, so every shape must be
 //! classified explicitly.
 
-use std::collections::HashSet;
-
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind};
+use axle_hir::{HirExpr, NodeEffect};
 
-use super::keys::{is_mutated, place_key, ArrayKey};
+use super::keys::{is_mutated, place_key};
+use super::writes::Mutated;
 
 /// Whether the loop bound is safe to precheck once at entry: it references no
 /// place the body reassigns, reads no memory whose per-iteration mutation the
@@ -21,7 +20,7 @@ use super::keys::{is_mutated, place_key, ArrayKey};
 /// nothing that could. A bound that can grow past the length the precheck
 /// asserted is a silent out-of-bounds once the per-iteration guard is dropped;
 /// the safe direction is to keep the guard.
-pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &HashSet<ArrayKey>) -> bool {
+pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &Mutated) -> bool {
     let mut w = BoundInvariance {
         mutated,
         invariant: true,
@@ -33,7 +32,7 @@ pub(super) fn bound_is_invariant(bound: &HirExpr, mutated: &HashSet<ArrayKey>) -
 /// Sets `invariant = false` on the first node [`disqualifies`] rejects, or on
 /// the first reference to a body-mutated place.
 struct BoundInvariance<'a> {
-    mutated: &'a HashSet<ArrayKey>,
+    mutated: &'a Mutated<'a>,
     invariant: bool,
 }
 
@@ -41,98 +40,30 @@ struct BoundInvariance<'a> {
 /// memory whose per-iteration mutation the `mutated` set cannot model, writes
 /// memory itself, or hands control to code that can do either.
 ///
-/// Enumerated (not `_`) because the default runs the *unsafe* way: an
-/// unclassified kind reads as invariant, the bound is prechecked once, and a
-/// bound that then grows past the checked length indexes out of bounds with the
-/// per-iteration guard already dropped. A new `HirExprKind` must break this
-/// match rather than inherit "cannot move".
+/// Matched exhaustively over [`NodeEffect`], whose own match over the kinds has
+/// no wildcard: the default runs the *unsafe* way (an unclassified kind reads
+/// as invariant and the per-iteration guard is dropped over a bound that moves).
 fn disqualifies(expr: &HirExpr) -> bool {
-    match &expr.kind {
-        // Writes nothing, so it cannot move a bound out from under a hoist.
-        HirExprKind::Prefetch(_) => false,
+    match expr.kind.effect() {
         // An array element (`sizes[0]`) or a pointee (`*p`): the store that
         // changes them leaves the *binding* untouched, so it never enters
         // `mutated` yet does change the value read here.
-        HirExprKind::Index(_) | HirExprKind::Deref(_) => true,
-        // A field whose base `place_key` cannot key (a shared/weak or
-        // computed-base field, `self.a.b`, `obj?.f`) — the write to it is
+        NodeEffect::ReadIndirect => true,
+        // A field whose chain `place_key` cannot key (a shared/weak receiver
+        // anywhere in it, or an optional one, `obj?.f`) — the write to it is
         // exactly what `super::keys::field_base` likewise refuses to record.
-        HirExprKind::Field(_) | HirExprKind::SafeField(_) => place_key(expr).is_none(),
-        // Control handed to code that can store anywhere, or that releases a
-        // buffer / runs a user destructor on the way (`ShareOwned` frees the
-        // original `own` buffer, a `RefcountDec` at zero runs `drop()`).
-        HirExprKind::Call(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Await(_)
-        | HirExprKind::CoroCreate(_)
-        | HirExprKind::AwaitTimeout(_)
-        | HirExprKind::JoinCreate(_)
-        | HirExprKind::TaskIsAlive(_)
-        | HirExprKind::FutureIsDone(_)
-        | HirExprKind::ShareOwned(_)
-        | HirExprKind::TryUnwrapShared(_)
-        | HirExprKind::RefcountDec { .. }
-        | HirExprKind::WeakDec(_) => true,
+        NodeEffect::ReadField => place_key(expr).is_none(),
+        // Control handed to code that can store anywhere — a constructor
+        // included — or that releases a buffer and can run a destructor.
+        NodeEffect::Call(_) | NodeEffect::Construct | NodeEffect::Release | NodeEffect::Suspend => {
+            true
+        }
         // The bound is re-evaluated every iteration, so a write inside it
         // (`while (i < n++)`) moves it every time — and the `mutated` set is
         // built from the loop *body* alone, so it never sees this write.
         // `&n` opens the same channel through a pointer.
-        HirExprKind::Assign(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
-        | HirExprKind::AddrOf(_) => true,
-        // Reads of the `Local` / `Param` / keyable-field places the `mutated`
-        // check covers, plus literals, operators and value construction — none
-        // can change between two evaluations on its own.
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::LayoutQuery(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::StringLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::Global(_)
-        | HirExprKind::ArrayLen(_)
-        | HirExprKind::ScopedPath { .. }
-        | HirExprKind::EnumCtor { .. }
-        | HirExprKind::SelfExpr
-        | HirExprKind::ArithBinary(_)
-        | HirExprKind::CmpBinary(_)
-        | HirExprKind::LogicBinary(_)
-        | HirExprKind::BitBinary(_)
-        | HirExprKind::RangeBinary(_)
-        | HirExprKind::StringConcat { .. }
-        | HirExprKind::Unary(_)
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
-        | HirExprKind::MallocArray(_)
-        | HirExprKind::StructInit(_)
-        | HirExprKind::ArrayInit(_)
-        | HirExprKind::HeapArrayInit { .. }
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. }
-        | HirExprKind::TupleInit(_)
-        | HirExprKind::TupleAccess { .. }
-        | HirExprKind::Block(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::RefcountInc { .. }
-        | HirExprKind::Downgrade(_)
-        | HirExprKind::UpgradeWeak(_)
-        | HirExprKind::Cast(_)
-        | HirExprKind::TypeCheck(_)
-        | HirExprKind::Lambda(_)
-        | HirExprKind::FnValue(_)
-        | HirExprKind::Closure(_)
-        | HirExprKind::EnvCapture(_)
-        | HirExprKind::Error => false,
+        NodeEffect::Write | NodeEffect::AddressOf(_) => true,
+        NodeEffect::Pure => false,
     }
 }
 
@@ -149,9 +80,14 @@ impl HirVisit for BoundInvariance<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir::{AccessBytes, HirLValue, HirLenSource, HirNodeId, HirType, IncDecOp, LocalId};
+    use axle_hir::{
+        AccessBytes, CtorDisposition, HirAllocation, HirExprKind, HirLValue, HirLenSource,
+        HirNodeId, HirType, IncDecOp, LocalId, TypeId,
+    };
 
     use super::*;
+    use crate::hir_analyses::loop_bounds_hoist::keys::ArrayKey;
+    use crate::hir_analyses::loop_bounds_hoist::writes::ClassFamilies;
 
     fn local(id: u32) -> HirExpr {
         HirExpr::new(
@@ -173,19 +109,26 @@ mod tests {
 
     #[test]
     fn test_bound_is_invariant_mutated_local_is_variant() {
-        let mut mutated = HashSet::new();
-        mutated.insert(ArrayKey::Local(2));
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record(ArrayKey::Local(LocalId::new(2)));
         assert!(!bound_is_invariant(&local(2), &mutated));
     }
 
     #[test]
     fn test_bound_is_invariant_untouched_local_is_invariant() {
-        assert!(bound_is_invariant(&local(2), &HashSet::new()));
+        assert!(bound_is_invariant(
+            &local(2),
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 
     #[test]
     fn test_bound_is_invariant_literal_is_invariant() {
-        assert!(bound_is_invariant(&int(16), &HashSet::new()));
+        assert!(bound_is_invariant(
+            &int(16),
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 
     /// A bound that reads an array element (`while i < sizes[0]`) is NOT
@@ -210,7 +153,10 @@ mod tests {
         );
         // Empty `mutated`: the element store is invisible to it, which is
         // exactly why the read itself must disqualify the bound.
-        assert!(!bound_is_invariant(&indexed, &HashSet::new()));
+        assert!(!bound_is_invariant(
+            &indexed,
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 
     /// A bound that dereferences a pointer (`while i < *p`) is NOT invariant:
@@ -224,7 +170,10 @@ mod tests {
             HirType::I32,
             HirExprKind::Deref(Box::new(local(2))),
         );
-        assert!(!bound_is_invariant(&deref, &HashSet::new()));
+        assert!(!bound_is_invariant(
+            &deref,
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 
     /// `while (i < n++)` moves its own bound every iteration. The write sits in
@@ -241,7 +190,10 @@ mod tests {
                 op: IncDecOp::PostInc,
             }),
         );
-        assert!(!bound_is_invariant(&inc, &HashSet::new()));
+        assert!(!bound_is_invariant(
+            &inc,
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 
     /// The assignment form of the same hazard: `while (i < (n = n + 1))`.
@@ -256,6 +208,45 @@ mod tests {
                 value: Box::new(int(1)),
             }),
         );
-        assert!(!bound_is_invariant(&assign, &HashSet::new()));
+        assert!(!bound_is_invariant(
+            &assign,
+            &Mutated::new(&ClassFamilies::default())
+        ));
+    }
+
+    fn construct(ctor: CtorDisposition) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::StackAlloc(HirAllocation {
+                ty: TypeId::new(1),
+                args: vec![local(2)],
+                strategy: Default::default(),
+                ctor,
+                escape: Default::default(),
+                unwind: Default::default(),
+            }),
+        )
+    }
+
+    /// `while (i < c.len + new Bumper(c).zero)`: a constructor is a call, and
+    /// one that writes `c.len` moves the bound with no store in the body for
+    /// `mutated` to record.
+    #[test]
+    fn test_bound_is_invariant_constructor_call_is_variant() {
+        assert!(!bound_is_invariant(
+            &construct(CtorDisposition::Invoked),
+            &Mutated::new(&ClassFamilies::default())
+        ));
+    }
+
+    /// With no constructor to call, building the value moves nothing.
+    #[test]
+    fn test_bound_is_invariant_allocation_without_constructor_is_invariant() {
+        assert!(bound_is_invariant(
+            &construct(CtorDisposition::NoConstructor),
+            &Mutated::new(&ClassFamilies::default())
+        ));
     }
 }

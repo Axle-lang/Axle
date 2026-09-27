@@ -31,6 +31,61 @@ Ce qui survit de la refonte « mécanique générique en couche L0 » :
 
 ---
 
+### 142. Deux liaisons utilisateur d'un même symbole C non catalogué, à deux signatures, échouent au link 🟢
+
+```axle
+@link(symbol = "strlen")
+extern "C" fn len64(s : string) : i64;
+@link(symbol = "strlen")
+extern "C" fn len32(s : string) : i32;
+```
+
+Le codegen déclare la seconde liaison sous un nom suffixé (`@strlen.1`) : c'est
+la voie qui départage deux surcharges d'une méthode stdlib partageant un radical
+mangué. Pour deux liaisons utilisateur, le suffixe ne résout rien et le
+programme échoue au link, sans position. E0764 ne couvre que les symboles du
+catalogue `abi::runtime_fn`.
+
+**Pour le fermer** : une règle de sema qui compare les formes marshalées des
+liaisons natives *utilisateur* liant un même symbole non catalogué (les
+surcharges stdlib restant exemptées par leur module), et refuse la seconde avec
+son `Span`. **Garde** : ce repro en `compile_fail`.
+
+---
+
+### 141. Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté 🟡
+
+```axle
+class Store {
+    vox : i32[],
+    constructor() { self.vox = malloc<i32>(8); self.vox[1] = 5; }
+    pub fn getVox(self, i : i32) : i32 { return self.vox[i]; }
+}
+
+fn make() : Shared<Store> { return new shared Store(); }
+
+fn main() : i32 {
+    return make().getVox(1);   // aussi : `make().n` sur un champ
+}
+```
+
+Le handle rendu par `make()` n'a pas de nom, et le compte n'est rendu qu'à
+un nom : `handle_decl` pose le `RefcountDec` de sortie à la déclaration d'un
+local `Shared`. `own_arg_temps::needs_a_name` ne nomme qu'un tableau ou un
+`HeapOwned`, `materialize_temps` qu'une `string` — rien ne nomme un handle
+fort. `--alloc-stats` le montre : `frees=0`, le tampon `vox` du `Store` n'est
+jamais libéré parce que son destructeur ne court jamais. Une fuite, jamais une
+double libération.
+
+**Pour le fermer** : nommer aussi un handle fort non lié — `needs_a_name`
+étendu à `is_strong_refcounted()`, et la position receveur (l'argument 0 d'un
+appel de méthode, vu à travers `CastKind::SharedPayload`) lue comme une
+position d'argument. Le local minté est un init frais : `rc::classify_init`
+lui donne son compte, `handle_decl` son dec. **Garde** : le repro en
+`compile_pass`, `EXPECTED_EXIT: 5` + `ALLOC_BALANCED`.
+
+---
+
 ### 109. Un transfert que rien ne relit libère deux fois 🟡
 
 ```axle

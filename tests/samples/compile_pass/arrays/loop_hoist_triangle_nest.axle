@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 56
+// An inner loop whose limit is the outer loop's index is a triangle: its trip
+// count changes on every outer iteration, so no precheck formed ahead of the
+// outer loop can cover it. The accesses keep their own guards and the sum is
+// the one the loops compute. The body weighs each element by its index, which
+// keeps the inner loop a counted `for-of` the vectoriser leaves alone.
+fn triangle(a : i32[], n : i32) : i32 {
+    let s : i32 = 0;
+    for (i of 0..n) {
+        for (j of 0..i) {
+            s = s + a[j] * j;
+        }
+    }
+    return s;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(8);
+    for (k of 0..8) {
+        a[k] = 1;
+    }
+    return triangle(a, 8);
+}

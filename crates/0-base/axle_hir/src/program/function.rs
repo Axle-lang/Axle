@@ -17,6 +17,7 @@ use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
 use crate::ty::HirType;
+use crate::verdict::PointerNullability;
 use crate::verdict::SelfAbiKind;
 
 /// Floating-point precision contract for a [`HirFunction`].
@@ -28,9 +29,8 @@ use crate::verdict::SelfAbiKind;
 /// behaves well. `Strict` disables every relaxation; `Fast` enables
 /// all of them.
 ///
-/// Today every `HirFunction` carries `Contract` by default; the
-/// `@fast` / `@strict` / `@nnan` / `@ninf` annotations parse-side
-/// will drive `Fast` / `Strict` in a follow-up.
+/// The source picks one with `@float(fast)`, `@float(strict)` or
+/// `@float(contract)` — the words are [`super::AnnotationValue`]'s.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FpMode {
     /// All relaxations off — every FP op behaves like clang `-O0`
@@ -51,7 +51,7 @@ pub enum FpMode {
 /// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
 /// intrinsic is a correctness-preserving identity (same result, same
 /// rounding, no errno contract that a real program observes). When a
-/// `extern "C" fn` carries one of these `@link_name`s, sema stamps the
+/// `extern "C" fn` names one of these as its `@link` symbol, sema stamps the
 /// matching variant here and codegen emits the `@llvm.<op>.f64`
 /// intrinsic on the single `f64` argument instead of a `call @<sym>`
 /// into libm — `clang` / `gcc` / `rustc` all do the same. The result
@@ -79,13 +79,13 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
-    /// Classify an `extern "C" fn`'s `@link_name` symbol into a faithful
+    /// Classify the symbol an `extern "C" fn`'s `@link` names into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
     /// libm path). The single source of truth for the
     /// libm-symbol → intrinsic mapping — read by the sema stamp and
     /// nowhere else, so the set lives in one place.
-    pub fn for_link_name(symbol: &str) -> Option<Self> {
+    pub fn for_symbol(symbol: &str) -> Option<Self> {
         use axle_common::abi::libm_symbol;
         match symbol {
             libm_symbol::SQRT => Some(Self::Sqrt),
@@ -167,7 +167,7 @@ impl HirFunctionKind {
     ///
     /// Distinct from "has no `self_param`" because [`Free`] also
     /// has no self but isn't a class method — stdlib free-fn
-    /// synthesis (`native_fn::synthesize`, `free_function::…`)
+    /// synthesis (`native_fn::synthesise_native_fn`, `free_function::synthesize`)
     /// keeps `Free` for class methods whose kind metadata is not
     /// preserved through serialization, and those still need the
     /// receiver injected at the call site.
@@ -237,10 +237,9 @@ pub struct HirFunction {
     pub c_export: bool,
     pub is_async: bool,
     pub is_native: bool,
-    /// `true` when the source declared `inline fn`. Read by
-    /// `inline_decision::decide` to escalate `inline_hint` to at least
-    /// `Hint`. A source fact (carried from the AST), not an analysis
-    /// output — defaults to `false`.
+    /// `true` when the source declared `inline fn`: `inline_decision::decide`
+    /// then stamps `InlineHint::Always`, or `Hint` where folding is illegal (a
+    /// call cycle, an arena body). A source fact, not an analysis output.
     pub is_inline: bool,
     /// Source-declared visibility, materialised from the member-naming
     /// convention (`__`-prefixed simple name ⇒ `Private`, else `Public`)
@@ -472,18 +471,18 @@ pub struct HirFunction {
     /// matching the pre-analysis conservative behaviour.
     pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by sema's
-    /// `analysis::inline_decision::run`. Codegen applies the
+    /// `hir_analyses::inline_decision::run`. Codegen applies the
     /// matching attribute (`alwaysinline` / `inlinehint`) without
     /// re-inspecting the body.
     pub inline_hint: InlineHint,
-    /// Bypass FFI symbol mangling: when set, the function's LLVM
-    /// symbol is exactly this string instead of the standard
-    /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
-    /// the AST→HIR builder when an `extern "C" fn` carries an
-    /// `@link_name("...")` annotation — the mechanism that lets
-    /// stdlib code declare direct libc / libm bindings without a
-    /// Rust wrapper.
-    pub link_name: Option<String>,
+    /// The function's LLVM symbol when it is not the standard
+    /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Two writers, in this
+    /// order: the AST→HIR builder, from a `@link(symbol = "…")` — the
+    /// mechanism that lets stdlib code bind libc / libm directly, without a
+    /// Rust wrapper — and `pipeline::front::stamp_crate_symbols`, which gives
+    /// a dependency crate's function that carries none its crate-mangled
+    /// symbol. Read through [`HirFunction::linked_symbol`].
+    pub link_symbol: Option<String>,
     /// The part this method plays in its container's lookup-then-update, as
     /// its author declared it with `@upsert("…")` — see [`UpsertRole`].
     ///
@@ -493,7 +492,7 @@ pub struct HirFunction {
     #[serde(default)]
     pub upsert_role: Option<UpsertRole>,
     /// `Some(kind)` when this is a faithful libm `extern "C" fn` whose
-    /// `@link_name` maps 1:1 to an `@llvm.<op>.f64` intrinsic
+    /// `@link(symbol = …)` maps 1:1 to an `@llvm.<op>.f64` intrinsic
     /// (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`). Codegen's
     /// function-call lowerer reads this off the resolved callee and
     /// emits the intrinsic on the single `f64` argument instead of a
@@ -502,8 +501,8 @@ pub struct HirFunction {
     /// from the symbol name.
     ///
     /// Stamped by [`axle_sema::hir_analyses::intrinsic_lowering::run`]
-    /// from [`IntrinsicLowering::for_link_name`]. Defaults to `None` —
-    /// a function with no `@link_name`, or one whose symbol is not a
+    /// from [`IntrinsicLowering::for_symbol`]. Defaults to `None` —
+    /// a function with no `@link(symbol = …)`, or one whose symbol is not a
     /// whitelisted faithful operation, lowers through the normal call
     /// path.
     pub intrinsic: Option<IntrinsicLowering>,
@@ -596,6 +595,39 @@ pub struct HirFunction {
     /// consuming compilation, which runs the pass itself.
     #[serde(skip)]
     pub expanded_size: u32,
+    /// Whether the returned value can be the null a zeroed `Shared<T>` slot
+    /// holds: `NonNull` when every value the body returns is one its frame
+    /// proves. Stamped by `hir_passes::local_nullability`, read through
+    /// [`PointerNullability::admits_nonnull_attr`] for the return's `nonnull`.
+    /// Not persisted, for the reason a parameter's is not.
+    #[serde(skip)]
+    pub return_nullability: PointerNullability,
+    /// The function a heavy branch of which this body is — set by
+    /// `axle_sema::hir_passes::branch_outline` on the function it creates,
+    /// `None` on every function written in source. `inline_decision` reads it
+    /// to keep the body out of line. Not persisted: a generic template or a
+    /// carried body is never split, so no body the blob carries has one.
+    #[serde(skip)]
+    pub split_from: Option<FunctionId>,
+    /// What the source declared of how often the function runs — `Cold` under
+    /// `@heat(cold)`. `hir_analyses::cold_fn` reads it into
+    /// `HirProgram::cold_functions`, and `inline_decision` keeps a cold body
+    /// out of line.
+    #[serde(default)]
+    pub heat: Heat,
+}
+
+/// How often a function's source declares it runs, written `@heat(…)` — the
+/// words are [`super::AnnotationValue`]'s.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Heat {
+    /// Nothing declared: the analyses and LLVM judge.
+    #[default]
+    Unmarked,
+    /// `@heat(cold)`: rarely run. Kept out of line, its call sites laid out as
+    /// unlikely — the path that stuffs a byte, reports an error, grows a
+    /// buffer.
+    Cold,
 }
 
 /// Compiler hint to the LLVM inliner — set by sema, read by codegen.
@@ -611,9 +643,18 @@ pub enum InlineHint {
     /// `alwaysinline` — body is a single trivial expression, must
     /// inline regardless of opt level (the `is_trivial` rule).
     Always,
+    /// `noinline` — the body was moved out of a caller so the caller folds
+    /// small (`HirFunction::split_from`); folding it back undoes the move.
+    Never,
 }
 
 impl HirFunction {
+    /// The symbol the linker resolves this function by: the one its `@link`
+    /// names when there is one, else its HIR name.
+    pub fn linked_symbol(&self) -> &str {
+        self.link_symbol.as_deref().unwrap_or(&self.name)
+    }
+
     /// A placeholder function reserving a `FunctionId` slot before its real
     /// signature and body are known: `Free` kind, empty body, every analysis
     /// field defaulted. `push_function` assigns the real id at push time, so a

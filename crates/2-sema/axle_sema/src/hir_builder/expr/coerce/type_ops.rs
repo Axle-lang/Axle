@@ -160,7 +160,7 @@ pub(crate) fn cast(
     //
     // This gate is the *explicit* `x as i32` half; the *implicit*
     // coercion path (call argument / return slot / match arm) refuses
-    // the same `(float, int)` pair in `assignability::numeric_assignable`,
+    // the same `(float, int)` pair in `rules::numeric_assignable`,
     // so `g(3.9)` against `fn g(x: i32)` is rejected exactly like
     // `3.9 as i32`. The two halves agree — there is no silent-truncation
     // back door. Pinned by

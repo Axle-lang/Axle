@@ -74,8 +74,8 @@ pub const RANGE_STRUCT_LOAD_FAILED: &str = "Range struct load failed";
 pub const DO_WHILE_NO_CONDITION: &str = "do-while requires a condition expression";
 pub const MEMSET_IDIOM_UNSIZED: &str = "memset idiom: element type has no static size";
 pub const MEMCPY_IDIOM_UNSIZED: &str = "memcpy idiom: element type has no static size";
-pub const ARRAY_COPY_NON_POINTER_RECEIVER: &str =
-    "ArrayCopy: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
+pub const ARRAY_COPY_NON_INDEXABLE_RECEIVER: &str =
+    "ArrayCopy: dst or src is not an indexable buffer — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const ARRAY_MOVE_NON_POINTER_RECEIVER: &str =
     "ArrayMove: dst or src is not pointer-like — sema's transforms::array_idioms must guarantee this before synthesising the variant";
 pub const MEMMOVE_IDIOM_UNSIZED: &str = "memmove idiom: element type has no static size";
@@ -88,7 +88,7 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
 
-// The `abs` builtin — `hir_codegen::builtins::emit_abs`.
+// The `abs` builtin (`hir_codegen::builtins`).
 // Sema's `transforms::abs_idiom` synthesises `Call(Builtin(abs), [Mod])`
 // from the source pattern `let v = e % c; if v < 0 { v = -v; }`. The
 // codegen emitter routes that to `@llvm.abs.iN`; the messages below

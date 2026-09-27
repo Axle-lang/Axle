@@ -7,7 +7,7 @@ description: "Axle GPU compute design — the `@gpu` annotation and kernel ID, k
 
 > **Nothing in the tree implements this.** No GPU codegen, no PTX / SPIR-V /
 > AMDGPU path, no GPU runtime, no HIR variants. `@gpu` parses as an ordinary
-> annotation (the generic annotation slot exists and `@link_name` uses it) but
+> annotation (the generic annotation slot exists and `@link` uses it) but
 > nothing consumes it. Treat every page here as **intent**, not contract.
 
 ## Read first

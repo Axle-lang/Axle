@@ -1,4 +1,4 @@
-//! Integer addition and truncation carrying LLVM's no-wrap flags (`nsw` / `nuw`).
+//! Integer arithmetic and truncation carrying LLVM's no-wrap flags (`nsw` / `nuw`).
 //!
 //! inkwell exposes `build_int_nsw_add` and `build_int_nuw_add` as two
 //! *separate* constructors, and there is no constructor for an `add` that
@@ -25,15 +25,16 @@
 // every back-end site that needs a both-flags `add`.
 #![allow(unsafe_code)]
 
-use inkwell::values::{AsValueRef, InstructionOpcode};
+use inkwell::values::{AsValueRef, InstructionOpcode, IntValue};
 
 use super::sealed::Wraps;
 use super::{FnBuilder, Int, IntRepr, IrError, IrResult};
 
-/// The refusal when the value handed back by `build_int_add` is an
-/// instruction that is not an `add` — the flag patch would then be setting
-/// no-wrap bits on an opcode whose semantics they do not describe.
-const NOT_AN_ADD: &str = "int_add_flags: the emitted instruction is not an `add`";
+/// The refusal when the value handed back by the builder is an instruction of
+/// another opcode than the one asked for — the flag patch would then be setting
+/// no-wrap bits on an operation whose semantics they do not describe.
+const NOT_THE_OPERATION: &str =
+    "int_arith_flags: the emitted instruction is not the operation asked for";
 
 /// The same refusal for [`FnBuilder::int_truncate_flags`]. LLVM gives a `trunc`
 /// the same `nuw` / `nsw` bits, so the patch is the same and so is the
@@ -89,62 +90,61 @@ impl IntWrapFlags {
     };
 }
 
+/// The integer operations a caller flags. Only `+` and `-`: a claim about one
+/// operation rests on the signs of its operands, and a product or a shift can
+/// wrap onto any value, so no sign argument reaches them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlaggedOp {
+    /// `lhs + rhs`.
+    Add,
+    /// `lhs - rhs`.
+    Sub,
+}
+
+impl FlaggedOp {
+    fn opcode(self) -> InstructionOpcode {
+        match self {
+            FlaggedOp::Add => InstructionOpcode::Add,
+            FlaggedOp::Sub => InstructionOpcode::Sub,
+        }
+    }
+}
+
 impl<'ctx> FnBuilder<'ctx, '_> {
-    /// `lhs + rhs` carrying exactly `flags`.
+    /// `lhs <op> rhs` carrying exactly `flags`.
     ///
     /// Scalar only: the flag patch reads the produced value back as an
     /// instruction to check its opcode, and that check is what makes the
-    /// patch safe to apply blind. A vector `add` carries the same flags in
+    /// patch safe to apply blind. A vector operation carries the same flags in
     /// LLVM, but no caller needs it and an untested widening of this path
     /// would be an unproven claim.
     ///
-    /// When both operands are constants LLVM folds the addition and no
+    /// When both operands are constants LLVM folds the operation and no
     /// instruction exists to flag; the folded constant is returned as is.
     /// That loses nothing: the flags only ever describe a value the caller
-    /// already proved cannot overflow, and a fold of such an addition is
+    /// already proved cannot overflow, and a fold of such an operation is
     /// exact.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not an `add`;
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not `op`;
     /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
-    pub fn int_add_flags(
+    pub fn int_arith_flags(
         &self,
+        op: FlaggedOp,
         lhs: Int<'ctx>,
         rhs: Int<'ctx>,
         flags: IntWrapFlags,
         name: &str,
     ) -> IrResult<Int<'ctx>> {
-        let sum = self
-            .emit::<Int<'ctx>>(|b| b.build_int_add(lhs.llvm(), rhs.llvm(), name))?
+        let (l, r) = (lhs.llvm(), rhs.llvm());
+        let value = self
+            .emit::<Int<'ctx>>(|b| match op {
+                FlaggedOp::Add => b.build_int_add(l, r, name),
+                FlaggedOp::Sub => b.build_int_sub(l, r, name),
+            })?
             .llvm();
-        if flags == IntWrapFlags::WRAPPING {
-            return Ok(Int::wrap(sum));
-        }
-        let Some(inst) = sum.as_instruction() else {
-            // Constant-folded: there is no instruction to annotate.
-            return Ok(Int::wrap(sum));
-        };
-        if inst.get_opcode() != InstructionOpcode::Add {
-            return Err(IrError::shape(NOT_AN_ADD));
-        }
-        // SAFETY: `sum` is the value this call just built and has not
-        // published; the guard above proves it is a live `add` instruction,
-        // which is the domain `LLVMSetNSW` / `LLVMSetNUW` are defined on
-        // (they read the instruction's `OverflowingBinaryOperator` view).
-        // Setting a flag is a pure annotation: it changes neither the
-        // result type, the operand list, nor the ABI, so no other holder of
-        // an `IntValue` for this instruction observes a torn write.
-        unsafe {
-            use inkwell::llvm_sys::core::{LLVMSetNSW, LLVMSetNUW};
-            let value_ref = sum.as_value_ref();
-            if flags.nsw {
-                LLVMSetNSW(value_ref, 1);
-            }
-            if flags.nuw {
-                LLVMSetNUW(value_ref, 1);
-            }
-        }
-        Ok(Int::wrap(sum))
+        set_wrap_flags(value, op.opcode(), flags, NOT_THE_OPERATION)?;
+        Ok(Int::wrap(value))
     }
 
     /// `value` truncated to `to`, carrying exactly `flags`.
@@ -164,7 +164,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// it.
     ///
     /// Scalar only, and constant-folded operands return unflagged, both for the
-    /// reasons [`Self::int_add_flags`] gives.
+    /// reasons [`Self::int_arith_flags`] gives.
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not a `trunc`;
@@ -186,35 +186,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         let narrowed = self
             .builder
             .build_int_truncate(value.llvm(), to.llvm(), name)?;
-        if flags == IntWrapFlags::WRAPPING {
-            return Ok(Int::wrap(narrowed));
-        }
-        let Some(inst) = narrowed.as_instruction() else {
-            // Constant-folded: there is no instruction to annotate.
-            return Ok(Int::wrap(narrowed));
-        };
-        if inst.get_opcode() != InstructionOpcode::Trunc {
-            return Err(IrError::shape(NOT_A_TRUNC));
-        }
-        // SAFETY: `narrowed` is the value this call just built and has not
-        // published; the guard above proves it is a live `trunc` instruction,
-        // which LLVM 21 gives the same `nuw` / `nsw` bits as an
-        // `OverflowingBinaryOperator` (`TruncInst::setHasNoSignedWrap`), and
-        // which is what `LLVMSetNSW` / `LLVMSetNUW` reach through
-        // `Instruction::setHasNoSignedWrap`. Setting a flag is a pure
-        // annotation: it changes neither the result type, the operand, nor the
-        // ABI, so no other holder of an `IntValue` for this instruction observes
-        // a torn write.
-        unsafe {
-            use inkwell::llvm_sys::core::{LLVMSetNSW, LLVMSetNUW};
-            let value_ref = narrowed.as_value_ref();
-            if flags.nsw {
-                LLVMSetNSW(value_ref, 1);
-            }
-            if flags.nuw {
-                LLVMSetNUW(value_ref, 1);
-            }
-        }
+        set_wrap_flags(narrowed, InstructionOpcode::Trunc, flags, NOT_A_TRUNC)?;
         Ok(Int::wrap(narrowed))
     }
 
@@ -222,15 +194,55 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// induction variable proven in-range keeps the canonical shape SCEV /
     /// IndVarSimplify expect.
     ///
-    /// A projection of [`Self::int_add_flags`], not a second path to the same
+    /// A projection of [`Self::int_arith_flags`], not a second path to the same
     /// flag: two builders that both attach `nsw` are two places to change
     /// when the flag's contract does, and one of them will be missed.
     ///
     /// # Errors
-    /// See [`Self::int_add_flags`].
+    /// See [`Self::int_arith_flags`].
     pub fn int_nsw_add(&self, lhs: Int<'ctx>, rhs: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
-        self.int_add_flags(lhs, rhs, IntWrapFlags::NSW, name)
+        self.int_arith_flags(FlaggedOp::Add, lhs, rhs, IntWrapFlags::NSW, name)
     }
+}
+
+/// Set `flags` on `value`, the instruction a caller just built as `opcode`,
+/// refusing with `refusal` when it is another instruction.
+///
+/// A constant-folded value has no instruction to annotate and is left as is:
+/// the flags only describe a value already proven exact, and its fold is exact.
+fn set_wrap_flags(
+    value: IntValue<'_>,
+    opcode: InstructionOpcode,
+    flags: IntWrapFlags,
+    refusal: &'static str,
+) -> IrResult<()> {
+    if flags == IntWrapFlags::WRAPPING {
+        return Ok(());
+    }
+    let Some(inst) = value.as_instruction() else {
+        return Ok(());
+    };
+    if inst.get_opcode() != opcode {
+        return Err(IrError::shape(refusal));
+    }
+    // SAFETY: `value` is the instruction the caller just built and has not
+    // published, and the guard above proves it is `opcode` — an `add` or a
+    // `sub` (a `FlaggedOp`) or a `trunc`, each of which LLVM 21 gives the
+    // `nuw` / `nsw` bits `LLVMSetNSW` / `LLVMSetNUW` set through
+    // `Instruction::setHasNoSignedWrap`. Setting a flag is a pure annotation:
+    // it changes neither the result type, the operands nor the ABI, so no
+    // other holder of an `IntValue` for this instruction observes a torn write.
+    unsafe {
+        use inkwell::llvm_sys::core::{LLVMSetNSW, LLVMSetNUW};
+        let value_ref = value.as_value_ref();
+        if flags.nsw {
+            LLVMSetNSW(value_ref, 1);
+        }
+        if flags.nuw {
+            LLVMSetNUW(value_ref, 1);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

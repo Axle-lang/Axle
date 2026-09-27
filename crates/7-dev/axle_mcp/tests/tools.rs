@@ -426,7 +426,9 @@ fn main() : i32 {
 "#;
 
 /// A global read from two functions — proves the global spy scans the whole
-/// program, not just the named function.
+/// program, not just the named function. An integer `const`, the kind
+/// `const_fold` substitutes at every read: the spy reads the program before
+/// that rewrite, so the sites are still there.
 const SPY_GLOBAL_PROG: &str = r#"
 const LIMIT : i32 = 100;
 
@@ -435,7 +437,10 @@ fn other() : i32 {
 }
 
 fn main() : i32 {
-    return LIMIT;
+    if (LIMIT > 50) {
+        return 0;
+    }
+    return 1;
 }
 "#;
 
@@ -1374,7 +1379,7 @@ fn test_matrix_unknown_stage_is_refused() {
 /// rewrites shapes, so this still passes if the fingerprint stops hashing stamp
 /// *values*. That property is pinned where it can be isolated, on a program
 /// with one stamp flipped and nothing else
-/// (`axle_sema::hir_analyses::pass_watch`).
+/// (`axle_hir::program::fingerprint`'s tests).
 #[test]
 fn test_pass_effect_reports_an_uninstrumented_analysis_as_having_changed_something() {
     let r = axle_mcp::call_tool(

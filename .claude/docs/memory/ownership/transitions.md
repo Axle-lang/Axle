@@ -24,9 +24,11 @@ if let Nullable::Some(uniq) = Shared::try_unwrap(shared_buf) {
 
 Sema recognises the stdlib static methods `Shared::wrap` and `Shared::try_unwrap` via the stdlib metadata and routes them to the dedicated HIR forms rather than treating them as regular FFI calls. The dispatch lives in `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
 
+**An array is not a transition.** `Shared::wrap(malloc<T>(n))` produces no `ShareOwned`: `shared_transition_call` retypes the `MallocArray` itself as the handle, and `alloc_routing` places it in the shared tier (`HirAllocStrategy::SharedAlloc`), so the array is born shared and nothing is copied or freed at the call — the layout is in [`../tiers/shared-refcount.md`](../tiers/shared-refcount.md). The two array shapes a transition would have to copy are refused there with **E0766**: `Shared::wrap` of an array allocated anywhere but inside the call, and `Shared::try_unwrap` of a `Shared<T[]>`. So is a shared array whose elements own something.
+
 ## Ownership-flow handling
 
-The flow lattice (`hir_checks::ownership::flow`) handles the two transition variants directly in its expression walk ; there are **no dedicated diagnostic codes** for them — a misuse surfaces through the existing `own`-flow codes (E0501 / E0504 / E0505 / E0506).
+The flow lattice (`hir_checks::ownership::flow`) handles the two transition variants directly in its expression walk ; there are **no dedicated diagnostic codes** for a class payload — a misuse surfaces through the existing `own`-flow codes (E0501 / E0504 / E0505 / E0506). The one dedicated code, E0766, is the array refusal above, raised before either variant is built.
 
 | Variant | Flow-lattice effect |
 |---|---|
@@ -72,11 +74,11 @@ if rc == 1 {
 
 There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly. On failure, the reference is genuinely released (surviving holders free at their scope exits). `Nullable<own T>` lowers to an opaque pointer, so the merge is a single `phi` against `null`. The `Acquire` fence in `axle_refcount_decrement` on last-drop already orders the `memcpy` against another thread's last write.
 
-**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::alloc::free::lower_drop_owned_object`.
+**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::hir_codegen::alloc::free::lower_drop_owned_object`.
 
 **Owned-object fields.** A `HeapOwned<class>` *field* is released by the container's synthesised destructor, not by `drop_insertion`.
 
-`synth_dtor::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
+`field_cleanup::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
 - `HirStmtKind::DropOwnedObject` (call `__dtor` if registered, then `free`) for classes with dtors
 - Plain `HirStmtKind::Free` (no dtor, POD object) otherwise
 

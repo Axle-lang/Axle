@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0011
+// `symbl` is not a field of `@link`: refused, with `symbol` suggested, rather
+// than binding the declaration by its Axle name.
+@link(symbl = "getpid")
+extern "C" fn processId() : i32;
+
+fn main() : i32 {
+    return 0;
+}

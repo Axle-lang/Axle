@@ -772,6 +772,13 @@ See the [Memory model](../memory/memory.md) for the escape-analysis rules
 and storage tiers, and [`Shared<T>` reference counting](../memory/shared.md)
 for the refcount lifecycle in detail.
 
+A parameter named `_` is the discard marker: it still takes its slot in the
+signature, but binds no name the body can read, so `fn f(_: u32, _: u32) : void { … }`
+is legal — two `_` parameters are not a name collision, since neither is
+reachable by name. A lambda's parameter list follows the same rule
+(`(_, _) => …` is fine), but repeating any other name, in a function's
+parameter list or a lambda's, is an error (E0003).
+
 ## Naming arguments at the call site
 
 Six positional arguments of the same type is how a light and an eye end up
@@ -1074,7 +1081,7 @@ For talking to libc / OS APIs that the stdlib doesn't already
 wrap :
 
 ```axle
-@link_name("write")
+@link(symbol = "write")
 extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 
 fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
@@ -1084,7 +1091,7 @@ fn writeRaw(fd : i32, buf : ptr<i8>, n : i64) : i64 {
 }
 ```
 
-The building blocks — `extern "C" fn`, `@link_name`, `ptr<T>` / `ptr`,
+The building blocks — `extern "C" fn`, `@link(symbol = …)`, `ptr<T>` / `ptr`,
 `extern "C" struct` with `sizeof`/`offsetof`, thin function pointers for
 callbacks, and `unsafe { }` — are covered in the dedicated
 [FFI page](../interop/ffi.md). `static fn` (class method with no `self`
@@ -1148,7 +1155,7 @@ That's the surface. The chapters below take each piece further:
 - [SIMD and auto-vectorisation](../vectorisation/simd.md) — vector types,
   `@vectorize`, `@unroll`.
 - [FFI — calling C from Axle](../interop/ffi.md) — `extern "C" fn`,
-  `@link_name`, `ptr<T>`, `unsafe { … }`.
+  `@link(symbol = …)`, `ptr<T>`, `unsafe { … }`.
 - [Annotations reference](../vectorisation/annotations.md) — every `@…` form.
 - [Reading compiler errors](../errors/errors.md) — the diagnostic format
   and error-code catalogue.

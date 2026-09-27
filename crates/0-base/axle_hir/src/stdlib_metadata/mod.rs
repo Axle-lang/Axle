@@ -228,7 +228,7 @@ mod tests {
                     is_native: true,
                     is_static: false,
                     ffi_symbol: Some("__axle_stdlib_io_println".into()),
-                    link_name: None,
+                    link_symbol: None,
                     visibility: Visibility::Public,
                     doc: None,
                     generic_body: None,
@@ -344,7 +344,7 @@ mod tests {
                     is_native: false,
                     is_static: false,
                     ffi_symbol: None,
-                    link_name: None,
+                    link_symbol: None,
                     visibility: Visibility::Public,
                     doc: None,
                     generic_body: None,
@@ -363,7 +363,7 @@ mod tests {
             .lookup_function("std/io", "f")
             .expect("function survives roundtrip");
         assert!(!f.is_static, "is_static defaults to false");
-        assert!(f.link_name.is_none(), "link_name defaults to None");
+        assert!(f.link_symbol.is_none(), "link_symbol defaults to None");
         assert!(f.doc.is_none(), "doc defaults to None");
     }
 
@@ -617,7 +617,7 @@ mod tests {
                     is_native: false,
                     is_static: false,
                     ffi_symbol: None,
-                    link_name: None,
+                    link_symbol: None,
                     visibility: Visibility::Public,
                     doc: None,
                     generic_body: None,

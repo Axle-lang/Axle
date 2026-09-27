@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A copy loop whose source is a call is not one block copy, nor a vector loop:
+// the loop runs the call once per element, where a block copy would run it once
+// and a vector load once per register of lanes. Nor is one whose
+// source reads the loop's own index — `pick(i)` names a different buffer on
+// each iteration.
+class Counter {
+    pub calls : i32,
+    pub data : i32[],
+    constructor() {
+        self.calls = 0;
+        self.data = malloc<i32>(8);
+        for (k of 0..8) {
+            self.data[k] = k;
+        }
+    }
+
+    pub fn next(mut self) : i32[] {
+        self.calls = self.calls + 1;
+        return self.data;
+    }
+}
+
+fn pick(tables : i32[], i : i32) : i32[] {
+    return tables;
+}
+
+fn main() : i32 {
+    let c : Counter = new Counter();
+    let grown : i32[] = malloc<i32>(8);
+    for (i of 0..8) {
+        grown[i] = c.next()[i];
+    }
+    if (c.calls != 8) {
+        return 1;
+    }
+    let again : i32[] = malloc<i32>(8);
+    for (i of 0..8) {
+        again[i] = pick(grown, i)[i];
+    }
+    if (again[7] != 7) {
+        return 2;
+    }
+    return 0;
+}

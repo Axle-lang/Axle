@@ -39,7 +39,7 @@
 //! because of a rule in another pass. `static_buf_count` is stamped for two
 //! initialiser shapes — `malloc<T>(N)`, which always carries the header, and
 //! `T[N](v)`, which does not always. An `ArrayRepeat` initialising a **dynamic
-//! `T[]` slot** is marked `headered`, and `alloc_routing::decide_array_repeat`
+//! `T[]` slot** is marked `headered`, and `strategy::decide_array_repeat`
 //! routes every `headered` repeat to the libc heap and never to `StackAlloca`.
 //! A slot that can be re-bound at all is a dynamic one, so every local this pass
 //! downgrades is header-carrying.
@@ -76,8 +76,11 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram, LocalId, Reason};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    BulkBounds, HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram, HirStmt, HirStmtKind,
+    LocalId, Reason,
+};
 
 use axle_hir_facts::place::writes::written_locals;
 
@@ -200,6 +203,18 @@ impl HirVisitMut for Complete {
             self.complete(receiver, len_source);
         }
         walk_hir_lvalue_mut(self, lvalue);
+    }
+
+    /// A checked bulk copy stands for the guards of the loop it replaced, so
+    /// its two lengths are completed by the rule those guards' were.
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        if let HirStmtKind::ArrayCopy(copy) = &mut stmt.kind {
+            if let BulkBounds::Checked { dst_len, src_len } = &mut copy.bounds {
+                self.complete(&copy.dst, dst_len);
+                self.complete(&copy.src, src_len);
+            }
+        }
+        walk_hir_stmt_mut(self, stmt);
     }
 }
 

@@ -1,5 +1,5 @@
 // EXPECT_ERROR: E0710
-// `spawn` can't schedule a `#[axle_native]` / `@link_name` function:
+// `spawn` can't schedule a `#[axle_native]` / `@link(symbol = …)` function:
 // the Rust-side ABI doesn't match the spawn thunk's packed-args
 // calling convention.
 

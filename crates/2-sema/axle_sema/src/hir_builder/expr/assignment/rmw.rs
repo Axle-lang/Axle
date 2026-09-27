@@ -283,6 +283,7 @@ mod tests {
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
         )
     }
@@ -364,6 +365,7 @@ mod tests {
                 rhs: Box::new(int(2)),
                 unified_ty: HirType::I32,
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
         );
         assert_eq!(fold(&lv, &HirType::I32, &mut rhs), None);

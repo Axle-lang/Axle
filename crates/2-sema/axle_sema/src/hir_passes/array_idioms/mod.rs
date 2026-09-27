@@ -96,7 +96,7 @@ mod fission;
 mod for_loop;
 mod recognise;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{
     walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
@@ -121,6 +121,7 @@ pub(super) fn run(program: &mut HirProgram) {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&f.body),
             buf_counts,
+            decls: Vec::new(),
         };
         p.rewrite_block(&mut f.body);
     }
@@ -131,6 +132,7 @@ pub(super) fn run(program: &mut HirProgram) {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&lambda.body),
             buf_counts: HashMap::new(),
+            decls: Vec::new(),
         };
         p.rewrite_block(&mut lambda.body);
     }
@@ -139,6 +141,35 @@ pub(super) fn run(program: &mut HirProgram) {
 struct ArrayIdioms {
     aliases: AliasMap,
     buf_counts: HashMap<LocalId, u64>,
+    /// The locals declared so far in each block being rewritten, innermost
+    /// last.
+    decls: Vec<HashSet<LocalId>>,
+}
+
+/// What the matchers know about the body being rewritten.
+struct BodyFacts<'a> {
+    /// Which array locals are provably distinct buffers.
+    aliases: &'a AliasMap,
+    /// The constant counts of the buffers the body never re-binds.
+    buf_counts: &'a HashMap<LocalId, u64>,
+    /// The locals declared earlier in the block the candidate loop sits in.
+    earlier_decls: &'a HashSet<LocalId>,
+}
+
+#[cfg(test)]
+impl<'a> BodyFacts<'a> {
+    /// The facts a test hands a matcher directly.
+    fn of(
+        aliases: &'a AliasMap,
+        buf_counts: &'a HashMap<LocalId, u64>,
+        earlier_decls: &'a HashSet<LocalId>,
+    ) -> Self {
+        Self {
+            aliases,
+            buf_counts,
+            earlier_decls,
+        }
+    }
 }
 
 impl HirStmtRewrite for ArrayIdioms {
@@ -147,7 +178,9 @@ impl HirStmtRewrite for ArrayIdioms {
         // descent below), then reconcile this block — a nested matchable
         // idiom collapses to ArrayFill / ArrayCopy before the outer
         // for-of (if any) is itself examined.
+        self.decls.push(HashSet::new());
         walk_block_rewrite(self, block);
+        self.decls.pop();
         // Reconcile each freshly-emitted `ArrayFill` with the allocation
         // right before it: one of the two writes is always redundant.
         calloc_elision::reconcile(block);
@@ -161,16 +194,30 @@ impl HirStmtRewrite for ArrayIdioms {
         // is exactly what `HirStmtRewrite` exists to let a pass do.
         let mut rebuilt = Vec::new();
         walk_stmt_rewrite(self, stmt, &mut rebuilt);
+        let empty = HashSet::new();
         for s in rebuilt {
+            let declared = if let HirStmtKind::VariableDecl(d) = &s.kind {
+                Some(d.local)
+            } else {
+                None
+            };
+            let facts = BodyFacts {
+                aliases: &self.aliases,
+                buf_counts: &self.buf_counts,
+                earlier_decls: self.decls.last().unwrap_or(&empty),
+            };
             // Both loop forms normalise to the same `(LocalId,
             // HirRangeBinary)` couple before the shared body matcher runs,
             // so a C-style `for (i = lo; i < hi; i++)` fills / copies the
             // same way its `for i of lo..hi` twin does.
-            match try_rewrite_for_of(&s, &self.aliases, &self.buf_counts)
-                .or_else(|| for_loop::try_rewrite_for_loop(&s, &self.aliases, &self.buf_counts))
+            match try_rewrite_for_of(&s, &facts)
+                .or_else(|| for_loop::try_rewrite_for_loop(&s, &facts))
             {
                 Some(replacement) => out.extend(replacement),
                 None => out.push(s),
+            }
+            if let (Some(local), Some(frame)) = (declared, self.decls.last_mut()) {
+                frame.insert(local);
             }
         }
     }
@@ -183,11 +230,7 @@ impl HirStmtRewrite for ArrayIdioms {
 /// same range — see the module-level fission section). The copy shape
 /// is additionally gated on a no-overlap proof via `aliases` —
 /// `@llvm.memcpy` is UB when `dst` and `src` overlap.
-fn try_rewrite_for_of(
-    stmt: &HirStmt,
-    aliases: &AliasMap,
-    buf_counts: &HashMap<LocalId, u64>,
-) -> Option<Vec<HirStmt>> {
+fn try_rewrite_for_of(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Option<Vec<HirStmt>> {
     let HirStmtKind::ForOf(for_of) = &stmt.kind else {
         return None;
     };
@@ -201,17 +244,12 @@ fn try_rewrite_for_of(
         HirExprKind::RangeBinary(r) => r,
         _ => return None,
     };
-    if let Some(one) = recognise::recognise_fill_or_copy(
-        induction,
-        range,
-        &for_of.body,
-        stmt.span,
-        aliases,
-        buf_counts,
-    ) {
+    if let Some(one) =
+        recognise::recognise_fill_or_copy(induction, range, &for_of.body, stmt.span, facts)
+    {
         return Some(vec![one]);
     }
-    let (bulk, residual) = fission::try_peel(induction, range, &for_of.body, aliases, buf_counts)?;
+    let (bulk, residual) = fission::try_peel(induction, range, &for_of.body, facts)?;
     let mut residual_for_of = for_of.clone();
     residual_for_of.body = residual;
     Some(vec![
@@ -355,6 +393,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
+            decls: Vec::new(),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -381,6 +420,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
+            decls: Vec::new(),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -456,7 +496,8 @@ mod tests {
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         let mut rewritten =
-            try_rewrite_for_of(&stmt, &aliases, &counts()).expect("literal fill must rewrite");
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .expect("literal fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         assert!(matches!(
             rewritten.remove(0).kind,
@@ -486,7 +527,8 @@ mod tests {
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_rewrite_for_of(&stmt, &aliases, &counts()).is_none(),
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .is_none(),
             "a copy of a buffer onto itself must not become a memcpy"
         );
     }
@@ -524,7 +566,8 @@ mod tests {
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         let mut rewritten =
-            try_rewrite_for_of(&stmt, &aliases, &counts()).expect("runtime i8 fill must rewrite");
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .expect("runtime i8 fill must rewrite");
         assert_eq!(rewritten.len(), 1, "single-statement body: one replacement");
         let HirStmtKind::ArrayFill(fill) = rewritten.remove(0).kind else {
             panic!("expected ArrayFill");
@@ -541,7 +584,8 @@ mod tests {
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_rewrite_for_of(&stmt, &aliases, &counts()).is_none(),
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .is_none(),
             "a non-byte-replicable runtime i32 fill must stay a loop"
         );
     }
@@ -555,7 +599,8 @@ mod tests {
         let stmt = fill_loop(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_rewrite_for_of(&stmt, &aliases, &counts()).is_none(),
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .is_none(),
             "a fill value that reads the induction var is not loop-invariant"
         );
     }
@@ -607,6 +652,7 @@ mod tests {
         let mut p = ArrayIdioms {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
+            decls: Vec::new(),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -649,6 +695,7 @@ mod tests {
                             lhs: Box::new(local(count_id, HirType::I32)),
                             rhs: Box::new(int_lit(1)),
                             unified_ty: HirType::I32,
+                            exactness: Default::default(),
                         }),
                     )),
                 }),
@@ -666,8 +713,9 @@ mod tests {
         let body = HirBlock::new(vec![store_index(0, 1, int_lit(0)), counter_stmt(2)], sp());
         let stmt = fill_loop_block(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
-        let rewritten = try_rewrite_for_of(&stmt, &aliases, &counts())
-            .expect("independent counter must fission");
+        let rewritten =
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .expect("independent counter must fission");
         assert_eq!(rewritten.len(), 2, "peeled bulk op + residual loop");
         assert!(matches!(rewritten[0].kind, HirStmtKind::ArrayFill(_)));
         let HirStmtKind::ForOf(residual) = &rewritten[1].kind else {
@@ -702,7 +750,8 @@ mod tests {
         let stmt = fill_loop_block(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_rewrite_for_of(&stmt, &aliases, &counts()).is_none(),
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .is_none(),
             "an other-statement reassigning the buffer local must block fission"
         );
     }
@@ -719,8 +768,83 @@ mod tests {
         let stmt = fill_loop_block(1, 8, body);
         let aliases = AliasMap::build(&HirBlock::new(vec![], sp()));
         assert!(
-            try_rewrite_for_of(&stmt, &aliases, &counts()).is_none(),
+            try_rewrite_for_of(&stmt, &BodyFacts::of(&aliases, &counts(), &HashSet::new()))
+                .is_none(),
             "two idiom-shaped statements in one body must not be fissioned"
         );
+    }
+
+    /// The bounds of every bulk copy left in `function` after the full
+    /// front end.
+    fn copies_in(src: &str, function: &str) -> Vec<axle_hir::BulkBounds> {
+        struct Copies(Vec<axle_hir::BulkBounds>);
+        impl HirVisit for Copies {
+            fn visit_stmt(&mut self, stmt: &HirStmt) {
+                if let HirStmtKind::ArrayCopy(c) = &stmt.kind {
+                    self.0.push(c.bounds);
+                }
+                axle_hir::visitor::walk_hir_stmt(self, stmt);
+            }
+        }
+        let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture defines the function");
+        let mut copies = Copies(Vec::new());
+        copies.visit_block(&f.body);
+        copies.0
+    }
+
+    /// A buffer's growth step — a fresh array, the prefix copied across, the
+    /// array published — becomes one copy checked against both lengths.
+    #[test]
+    fn test_growth_copy_into_a_fresh_array_is_one_checked_copy() {
+        let src = "fn grow(old : u8[], n : i32) : u8[] {
+            let grown : u8[] = malloc<u8>(n * 2);
+            for (i of 0..n) { grown[i] = old[i]; }
+            return grown;
+}
+            fn main() : i32 { let a : u8[] = malloc<u8>(4); let b : u8[] = grow(a, 4); return b.length as i32; }
+";
+        let copies = copies_in(src, "grow");
+        assert!(
+            matches!(copies.as_slice(), [axle_hir::BulkBounds::Checked { .. }]),
+            "one checked copy expected: {copies:?}"
+        );
+    }
+
+    /// The fresh array is named as an argument before the copy: the callee
+    /// saw that buffer, so nothing proves the source is not it.
+    #[test]
+    fn test_fresh_array_named_before_the_copy_keeps_the_loop() {
+        let src = "fn peek(b : u8[]) : i32 { return b[0] as i32; }
+            fn fill(old : u8[], n : i32) : i32 {
+            let grown : u8[] = malloc<u8>(16);
+            let first : i32 = peek(grown);
+            for (i of 0..n) { grown[i] = old[i]; }
+            return first + (grown[0] as i32);
+}
+            fn main() : i32 { let a : u8[] = malloc<u8>(4); return fill(a, 2); }
+";
+        assert!(copies_in(src, "fill").is_empty());
+    }
+
+    /// The fresh array is declared outside a loop around the copy: every
+    /// round but the first copies into a buffer declared before it once, and
+    /// "before the copy" no longer holds on every execution.
+    #[test]
+    fn test_fresh_array_declared_outside_an_enclosing_loop_keeps_the_loop() {
+        let src = "fn twice(old : u8[], n : i32) : i32 {
+            let grown : u8[] = malloc<u8>(16);
+            for (r of 0..2) {
+                for (i of 0..n) { grown[i] = old[i]; }
+            }
+            return grown[0] as i32;
+}
+            fn main() : i32 { let a : u8[] = malloc<u8>(4); return twice(a, 2); }
+";
+        assert!(copies_in(src, "twice").is_empty());
     }
 }

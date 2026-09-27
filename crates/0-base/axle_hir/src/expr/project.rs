@@ -82,6 +82,26 @@ impl HirExpr {
         }
     }
 
+    /// Whether `self` names one buffer, the same one however often it is
+    /// evaluated: a binding, `self` or a global, reached through fields,
+    /// tuple elements and casts. A pass that evaluates a receiver once where
+    /// the program evaluates it per element asks this first — a call would
+    /// run once instead of once per element, and an index could read a slot
+    /// the loop rewrites.
+    pub fn names_one_buffer(&self) -> bool {
+        if let HirExprKind::Cast(c) = &self.kind {
+            return c.expr.names_one_buffer();
+        }
+        match self.as_place() {
+            Some(
+                PlaceRef::Local(_) | PlaceRef::Param(_) | PlaceRef::SelfExpr | PlaceRef::Global(_),
+            ) => true,
+            Some(PlaceRef::Field(f) | PlaceRef::SafeField(f)) => f.receiver.names_one_buffer(),
+            Some(PlaceRef::TupleAccess { base, .. }) => base.names_one_buffer(),
+            Some(PlaceRef::Index(_) | PlaceRef::ScopedPath { .. }) | None => false,
+        }
+    }
+
     /// The [`ControlFlowRef`] view when `self` is control flow in value
     /// position; `None` otherwise. Lets a control-flow-only pass match the
     /// five control-flow variants exhaustively instead of enumerating every

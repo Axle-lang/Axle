@@ -397,7 +397,7 @@ impl<'a> SemaPipeline<'a> {
     }
 
     /// Every read-only analysis. The per-pass order + `analyses_run`
-    /// bookkeeping live in `analysis::run_all`.
+    /// bookkeeping live in `hir_analyses::run_all`.
     fn run_analyses(&mut self) {
         let prof = self.prof;
         timed(prof, "analyses", 1, || {

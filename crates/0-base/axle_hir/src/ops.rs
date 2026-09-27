@@ -145,6 +145,18 @@ pub enum CastKind {
     /// extracts the payload from the tagged `{ i1, T }` struct (a no-op
     /// for a pointer-shaped inner, whose value is already the payload).
     NullableUnwrap,
+    /// `Shared<T[]> → T[]` — the array a shared handle holds, lent for one
+    /// access. The handle addresses the array's `[capacity | length]`
+    /// header, with the refcount header in front of it, so the array's own
+    /// pointer is the handle advanced past the array header. Sema inserts it
+    /// at an index and at `.length` and never binds it: a view, not an owner.
+    SharedArrayPayload,
+    /// `Shared<T> → T` — the object a shared handle holds, lent as the
+    /// receiver of one method call. The refcount header sits in front of the
+    /// object, so the handle already is the object's address: codegen emits
+    /// nothing. Sema inserts it at a method receiver and never binds it, so
+    /// the handle's own node keeps its `Shared<T>` type and its count.
+    SharedPayload,
 }
 
 impl CastKind {
@@ -175,7 +187,9 @@ impl CastKind {
             | CastKind::EnumToInt
             | CastKind::NullableWrap
             | CastKind::PtrToFn
-            | CastKind::NullableUnwrap => false,
+            | CastKind::NullableUnwrap
+            | CastKind::SharedArrayPayload
+            | CastKind::SharedPayload => false,
         }
     }
 }

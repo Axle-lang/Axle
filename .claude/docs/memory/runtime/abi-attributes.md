@@ -26,11 +26,11 @@ pub struct HirParameter {
 
 ## Derivation rules (sema)
 
-The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the first three `abi_attrs` booleans. `nonnull` / `noundef` are derived per-parameter from the `HirType` (via `HirType::is_nonnull_pointer`); `noalias` is decided here too, OR-ing the source annotation with a structural rule that needs the whole function's parameter list.
+The `hir_analyses::param_abi_attrs::run` pass walks every `HirFunction` and fills the first three `abi_attrs` booleans. `nonnull` / `noundef` are derived per-parameter from the `HirType` (via `PointerNullability::admits_nonnull_attr`, which reads the parameter's `nullability` for a `Shared<T>`); `noalias` is decided here too, OR-ing the source annotation with a structural rule that needs the whole function's parameter list.
 
 | Attribute | True when |
 |---|---|
-| `nonnull` | `is_nonnull_pointer()` — the type is `HeapOwned`, `HeapShared`, `HeapWeak`, `Borrow`, or `ArenaRef` (and not `Nullable<…>`), which Axle's type system rules out a null value for. |
+| `nonnull` | `PointerNullability::admits_nonnull_attr` — the type is `HeapOwned`, `HeapWeak`, `Borrow`, or `ArenaRef` (and not `Nullable<…>`), which Axle's type system rules out a null value for; or `HeapShared` with the parameter's `nullability` proven `NonNull`, since a zeroed `malloc<Shared<T>>(n)` slot hands one out as null. |
 | `noundef` | Always — Axle parameters are fully initialised at every call site, so `noundef` is safe across the board. |
 
 The remaining three — `readonly`, `writeonly`, `nocapture` — are stamped by the separate `hir_analyses::param_ref_attrs::run` pass, a single read-only walk of each function body (**not** derived from an ownership keyword: `OwnershipKind::Borrowed` is the default and is not enforced read-only). `readonly` when no write lvalue roots at the parameter and it never escapes; `writeonly` the mirror (writes through it, never reads its pointee, never escapes — dynamic `T[]` excluded, its bounds guard loads the length through the pointer); `nocapture` when the escapable-ref pointer never escapes the call. See [`../../codegen/optimization/attrs-param.md`](../../codegen/optimization/attrs-param.md).
@@ -56,7 +56,7 @@ On the HTTP-handler microbench, stamping `noalias` on an `own req: Request` para
 
 ## Codegen consumption
 
-Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `axle_codegen_kernel::annotate::apply_param_attr(context, llvm_fn, AttrKind::*, i)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
+Three codegen appliers under `axle_codegen::hir_codegen::optimization::attrs::param_attrs` read each `HirParameter.abi_attrs` and stamp each true field through the shared `axle_codegen_kernel::attributes::declare::apply_param_attr(context, llvm_fn, AttrKind::*, i)` helper (never `Function::add_attribute` directly): `nullness` (`nonnull` / `noundef`), `annotated` (`noalias`), and `ref_attrs` (`readonly` / `writeonly` / `nocapture`, on pointer slots only, `readonly`/`writeonly` mutually exclusive). Each contains **no derivation logic** — a pure projection of sema's decision.
 
 ```rust
 // nullness.rs — reads the stamp, applies the LLVM enum attr by slot index.

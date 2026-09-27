@@ -55,7 +55,7 @@ impl Pass for RawLlvmHandleInCodegen {
                     line,
                     found,
                     remedy: "ask the kernel instead — `.ssa_id()` / `.llvm_type_id()` \
-                             for an identity, `int_add_flags` for a no-wrap flag, \
+                             for an identity, `int_arith_flags` for a no-wrap flag, \
                              `MdNode::distinct_self_referential` for a distinct node. \
                              A shape none of them holds is a door to add there, where \
                              the `unsafe` is audited"

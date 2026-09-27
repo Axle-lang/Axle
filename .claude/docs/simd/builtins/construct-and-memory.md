@@ -1,6 +1,6 @@
 # Construct and memory operations
 
-This page covers the four operations that construct vectors or move them to/from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`.
+This page covers the five operations that construct vectors or move them to/from memory: `Splat`, `LiteralConstruct`, `Load`, `Store`, `StoreCompressed`.
 
 ## `Splat` — `Tx<L>.splat(v)`
 
@@ -35,6 +35,7 @@ Typed `<L x elem>` load at `&buf[i]`, aligned to the **element**.
   1. `compute_index_gep` (the same helper scalar `buf[i]` uses) — handles static and dynamic arrays uniformly;
   2. `load <L x elem>, ptr %gep`;
   3. `inst.set_alignment(elem_align_bytes(elem))` — sema pins `buf` to `elem[]` / `elem[N]` for the lane's own element type, and `i` is a free element index, so the address is `base + i·sizeof(elem)` and its guaranteed alignment is `gcd(align(base), sizeof(elem))` = the element alignment (every backing tier aligns the base to at least the element). Claiming the *vector*'s alignment would be unsound for an arbitrary `i`; claiming `1` is sound but false — it asserts the address may be odd, which a strict-align target has to legalise against. The number is `array::layout::elem_align_bytes`, the same one `attach_alloc_align` stamped on the allocation, so the access can never claim more than the buffer promised. An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still reads `align 1`, by the formula rather than a carve-out.
+  4. `TbaaTree::attach_lane_access` — the element's `!tbaa`, the tag a scalar `buf[i]` states, when the call's `CallEffect::buffer_bytes` (stamped by `access_bytes`, as an index into `buf` would be) lets the bytes state a type; a buffer reached through a raw pointer takes none. A byte lane goes through the byte-buffer word door, the access being `align 1` and wider than a byte ([metadata](../../codegen/optimization/metadata.md)).
 
 ## `Store` — `v.store(buf, i)`
 
@@ -42,19 +43,40 @@ Typed `<L x elem>` store at `&buf[i]`, aligned to the **element**. Result is `Un
 
 - **Arity**: 3.
 - **Args**: `(buf : elem[] | elem[N], i : integer, v : Vec<elem, lanes>)`. Same buf/idx checks as `Load`; `v` validated via `shape.matches_vec`.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` (args assembled as `[buf, idx, v]`). `VectorOp::has_side_effect() == true` — codegen will NOT treat the call as side-effect-free.
+- **Sema**: `vector_builtins/memory.rs::build_store` (args assembled as `[buf, idx, v]`). `VectorOp::has_side_effect() == true` — codegen will NOT treat the call as side-effect-free.
 - **Codegen**: `vector_builtins/memory.rs::lower_store`:
   1. `compute_index_gep`;
   2. `store <L x elem> %v, ptr %gep`;
   3. `inst.set_alignment(elem_align_bytes(elem))` — see `Load`;
-  4. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
+  4. the element's `!tbaa` — see `Load`;
+  5. Returns `i8 0` (the canonical `Unit` value) so value-flow stays uniform with scalar statements.
+
+## `StoreCompressed` — `v.storeCompressed(buf, i, mask)`
+
+The lanes of `v` whose `mask` lane is non-zero, written one after another from
+`&buf[i]` in lane order; nothing else is written. The packing step of a sparse
+output — the non-zero coefficients of a block, the matches of a scan.
+
+- **Arity**: 3.
+- **Args**: `(buf : elem[] | elem[N], i : integer, mask)`, `buf` and `i` as
+  for `Store`; `mask` is `v`'s integer-mask shape (`shape.integer_mask()`, the
+  shape `v.eq(w)` answers) — **E0716** otherwise.
+- **Result**: `Unit`. How many lanes landed is `mask.movemask()`'s popcount,
+  which the caller computes when it needs it.
+- **Sema**: `vector_builtins/memory.rs::build_store_compressed` (args
+  assembled as `[buf, idx, mask, v]`). `VectorOp::has_side_effect() == true`.
+- **Codegen**: `vector_builtins/memory.rs::lower_store_compressed` —
+  `compute_index_gep` (unchecked, on `Store`'s contract), `icmp ne mask, 0`,
+  then `llvm.masked.compressstore.v<L><t>`. AVX-512 VBMI2 selects
+  `vpcompressw` / `vpcompressb`, AVX-512F `vpcompressd` / `vpcompressq`; a
+  target without one gets LLVM's scalarised expansion.
 
 ## Dispatch and receiver conventions
 
-Producers (`Splat`, `LiteralConstruct`, `Load`) and `Store` all route through the **type-name receiver** form:
+Producers route by the form a program writes them in, and a store by its receiver:
 - `Splat` and `Load` take the **vector type name** as the receiver.
 - `LiteralConstruct` is a bare constructor, not a method.
-- `Store` is an instance method (`v.store(…)`).
+- `Store` and `StoreCompressed` are instance methods (`v.store(…)`, `v.storeCompressed(…)`).
 
 The type-name spelling of an instance op is rejected with **E0714** (`vector_op_needs_instance_receiver`).
 

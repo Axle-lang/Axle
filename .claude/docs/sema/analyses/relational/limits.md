@@ -37,7 +37,7 @@ Each needs a whole-program **data**-invariant facility — a fact about an array
 
 ## `loop_bounds_hoist` is gated by the call, not by the receiver type
 
-Widening `loop_bounds_hoist::keys::is_array` does not help. The theory it would
+Widening `ty::classify::is_array` does not help. The theory it would
 rest on — that the receiver has lost its `Array` marker by the time the pass
 runs, so real arrays are never recorded as candidates — is false in both
 directions. Measured over 706 accesses reaching `note_index`: **not one** access exists
@@ -61,8 +61,8 @@ The three coarse call vetoes were instrumented and swept:
 
 | Site | Refusals blamed on the call gate | Actual ceiling |
 |---|---|---|
-| `licm::body_writes_memory` | 583 loops | **0 statements** |
-| `loop_bounds_hoist::has_call` | 8 loops | 8 |
+| `invariance::body_writes_memory` | 583 loops | **0 statements** |
+| `loop_bounds_hoist::scan::runs_user_code` | 8 loops | 8 |
 | `call_effects::preserves_caller_locals` | 2264 calls (65%) | **−8 IR lines / 110 modules** |
 
 The two large numbers are traps. LICM's load/pure-call arm admits **one**

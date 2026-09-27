@@ -160,7 +160,7 @@ fn resolve_super_target(ctx: &LowerCtx) -> Option<axle_hir::FunctionId> {
     // exception's `super(message)` resolves the base `Exception` ctor
     // through the same `CTOR_NAME` probe as a hand-written class base.
     // Bound the climb by `MAX_INHERITANCE_DEPTH`, the same cap the sibling
-    // base-chain walks (`inheritance_check::chain_revisits_self`,
+    // base-chain walks (`inheritance_check::chain_ending`,
     // `field_layouts::ensure_layout`) use. An inheritance cycle is diagnosed
     // as E0032 but that pass never severs the cyclic `base` link, and body
     // lowering (where `super(...)` is reached) still runs on the malformed

@@ -93,7 +93,7 @@ use axle_sema_kernel::relational::Dbc;
 #[cfg(test)]
 use axle_sema_kernel::relational::query_diff;
 
-use crate::hir_analyses::relational::read_solved::solve;
+use crate::hir_analyses::relational::read_solved::{solve, SolveOutcome};
 
 /// Pair the two stores an obligation is discharged from, as this pass fills
 /// them: the difference edges holding at one program point, and an **empty**
@@ -165,17 +165,27 @@ pub(crate) fn run(program: &mut HirProgram) {
     // preconditions verified together, since either can rest on the other.
     // Yields empty assumptions when nothing is proposed or nothing survives, in
     // which case this degrades exactly to the ordinary per-function solve.
-    let closed_world = interproc_fault::is_closed_world(program);
-    let (solved, _verified) = whole_program::refine(&mut units, &helpers, &table, closed_world);
+    //
+    // In an open world no candidate is ever proposed and the fixpoint is the
+    // plain per-function solve, whose states only their own unit reads: each is
+    // harvested as soon as it is solved, so the units' states never all coexist.
+    let outcomes: Vec<SolveOutcome> =
+        match whole_program_states(program, &mut units, &helpers, &table) {
+            Some((solved, _verified)) => units
+                .iter()
+                .zip(&solved)
+                .map(|(u, s)| solve(u, s))
+                .collect(),
+            None => whole_program::solve_each_alone(&mut units, &helpers, &table, solve)
+                .unwrap_or_else(|| units.iter().map(|u| solve(u, &None)).collect()),
+        };
 
-    // Phase 3 — the final solve under those assumptions, harvesting what the
-    // consumers read.
+    // Phase 3 — fold each unit's outcome into the tables the consumers read.
     let mut discharged_faults: HashSet<axle_hir::HirNodeId> = HashSet::new();
     let mut width_fit_casts: HashSet<axle_hir::HirNodeId> = HashSet::new();
     let mut interface_facts: InterfaceFacts = HashMap::new();
     let mut elisions: HashMap<axle_hir::FunctionId, HashSet<usize>> = HashMap::new();
-    for (unit, state) in units.iter().zip(&solved) {
-        let out = solve(unit, state);
+    for (unit, out) in units.iter().zip(outcomes) {
         discharged_faults.extend(out.discharged);
         width_fit_casts.extend(out.width_fit);
         interface_facts.extend(out.facts);
@@ -206,9 +216,10 @@ pub(crate) fn run(program: &mut HirProgram) {
         &helper_preconditions,
         units::Tier::Local,
     );
-    let local_solved = whole_program::solve_locally(&mut local, &helpers, &table);
-    for (unit, state) in local.iter().zip(&local_solved) {
-        let elide = solve(unit, state).elide;
+    let local_elide: Vec<HashSet<usize>> =
+        whole_program::solve_each_alone(&mut local, &helpers, &table, |u, s| solve(u, s).elide)
+            .unwrap_or_else(|| local.iter().map(|u| solve(u, &None).elide).collect());
+    for (unit, elide) in local.iter().zip(local_elide) {
         if !elide.is_empty() {
             elisions.insert(unit.fid, elide);
         }
@@ -295,8 +306,29 @@ pub(crate) fn whole_program_verified(program: &mut HirProgram) -> usize {
         &helper_preconditions,
         units::Tier::WholeProgram,
     );
-    let closed_world = interproc_fault::is_closed_world(program);
-    whole_program::refine(&mut units, &helpers, &table, closed_world).1
+    whole_program_states(program, &mut units, &helpers, &table).map_or(0, |(_, verified)| verified)
+}
+
+/// The whole-program states, or `None` in an open world.
+///
+/// An entry precondition is discharged over the call sites this analysis
+/// *recorded*, which is the complete set only in a closed world: a
+/// trait-dispatched or indirect call reaches the same callee through a vtable
+/// while escaping the scan, and an unseen caller could violate the
+/// precondition. Loop invariants would survive the weaker gate, but they are
+/// mutually inductive with the preconditions, so the whole tier stands or falls
+/// together — and the open world takes the per-unit solve instead.
+fn whole_program_states(
+    program: &HirProgram,
+    units: &mut [whole_program::Unit],
+    helpers: &HashMap<axle_hir::FunctionId, grow::GrowHelper>,
+    table: &grow::MethodTable,
+) -> Option<(Vec<whole_program::UnitState>, usize)> {
+    if !interproc_fault::is_closed_world(program) {
+        trace::wp_open_world();
+        return None;
+    }
+    Some(whole_program::refine(units, helpers, table))
 }
 
 #[cfg(test)]

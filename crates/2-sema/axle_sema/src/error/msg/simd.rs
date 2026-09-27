@@ -61,32 +61,58 @@ impl SemanticError {
         hint = "A `shufflevector` mask is fixed at compile time; every entry must be an integer literal.",
     );
 
-    /// E0716 — A shuffle index array contains a value outside `[0, lanes)`.
-    pub fn vector_shuffle_index_out_of_range(
-        vec_type: &str,
-        idx: i128,
-        lanes: u32,
-        span: Span,
-    ) -> Self {
-        Self::with_hint(
-            ErrorCode::E0716,
-            format!(
-                "Shuffle index {idx} is out of range for `{vec_type}` \
-                 (valid indices: 0..{lanes})"
-            ),
-            span,
-            format!(
-                "`shuffle` permutes the vector's own lanes; each entry must be \
-                 in [0, {lanes})."
-            ),
-        )
-    }
+    def_error!(
+        vector_shuffle_index_out_of_range(vec_type: &str, idx: i128, bound: u32) = E0716,
+        "Shuffle index {idx} is out of range for `{vec_type}` (valid indices: 0..{bound})",
+        hint = "Each index picks a lane: the receiver's first, then the second \
+                vector's when `shuffle(b, indices)` names one.",
+    );
 
     def_error!(
-        movemask_lanes_exceed_i32(vec_type: &str, lanes: u32) = E0727,
-        "`{vec_type}.movemask` packs one bit per lane into an `i32`, \
-         but `{vec_type}` has {lanes} lanes (> 32)",
-        hint = "Use a vector type with at most 32 lanes for `movemask`.",
+        vector_shuffle_result_shape(vec_type: &str, count: usize, result: &str) = E0716,
+        "Shuffling `{vec_type}` with {count} indices gives `{result}`, which is not a vector type",
+        hint = "A vector is 64, 128, 256 or 512 bits wide; pick an index count that fits.",
+    );
+
+    def_error!(
+        vector_convert_lane_count(
+            to: &str,
+            method: &str,
+            from: &str,
+            from_lanes: u32,
+            to_lanes: u32
+        ) = E0716,
+        "`{to}.{method}` keeps the lane count, but `{from}` has {from_lanes} lanes \
+         and `{to}` has {to_lanes}",
+        hint = "Split or join the vector with `shuffle` first.",
+    );
+
+    def_error!(
+        vector_saturate_not_narrowing(to: &str, from: &str) = E0716,
+        "`{to}.saturate` narrows lanes, but `{from}` lanes are no wider than `{to}` lanes",
+        hint = "Use `{to}.convert(v)` to widen lanes or change their signedness.",
+    );
+
+    def_error!(
+        vector_reinterpret_width(to: &str, from: &str, from_bits: u32, to_bits: u32) = E0716,
+        "`{to}.reinterpret` keeps every bit, but `{from}` is {from_bits} bits wide \
+         and `{to}` is {to_bits}",
+    );
+
+    def_error!(
+        vector_lane_op_requires_integer(vec_type: &str, op: &str) = E0718,
+        "`{vec_type}.{op}` works on integer lanes (i8 … u64), not float lanes",
+    );
+
+    def_error!(
+        vector_op_requires_signed(vec_type: &str, op: &str) = E0718,
+        "`{vec_type}.{op}` requires signed integer lanes (i8 / i16 / i32 / i64)",
+    );
+
+    def_error!(
+        vector_dot_pairs_lanes(vec_type: &str) = E0718,
+        "`{vec_type}.dotPairs` requires signed integer lanes of 8, 16 or 32 bits",
+        hint = "Each pair sum takes a lane twice as wide, and no lane is wider than 64 bits.",
     );
 
     def_error!(

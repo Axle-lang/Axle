@@ -13,7 +13,7 @@ pub const FREE: &str = "free";
 ///
 /// Deliberately **only** here and not in `fn_name`: that table is the
 /// Axle-visible name space, and the stdlib already binds `realloc` through
-/// `@link_name`. Naming it twice gives one libc symbol two declaration paths,
+/// `@link(symbol = …)`. Naming it twice gives one libc symbol two declaration paths,
 /// which is exactly what `axle_internal_lint` `single-libc-binding` exists to prevent.
 pub const REALLOC: &str = "realloc";
 pub const MEMCPY: &str = "memcpy";
@@ -287,7 +287,7 @@ pub const STRING_CLONE: &str = "axle_string_clone";
 /// in O(1) (a load at `ptr - 8`, not a `strlen` scan). Like
 /// [`STRING_FREE`], the accessor lives in the runtime because the
 /// runtime owns the string layout (`alloc_string`); stdlib text code
-/// binds it via `@link_name("axle_string_byte_len")`. A pure read —
+/// binds it via `@link(symbol = "axle_string_byte_len")`. A pure read —
 /// writes nothing, frees nothing, never throws, always returns — so its
 /// catalogue entry carries `readonly` (LLVM 18 `memory(read)`), letting
 /// the optimiser CSE the repeated header loads a `HashMap<string, V>`
@@ -298,7 +298,7 @@ pub const STRING_BYTE_LEN: &str = "axle_string_byte_len";
 /// `i` (`-1` for a negative `i` or one at or beyond the string's length).
 /// Like [`STRING_BYTE_LEN`], the accessor lives in the runtime because it
 /// owns the string layout; stdlib text code binds it via
-/// `@link_name("axle_string_byte_at")`. Backs `String.byteAt` — the
+/// `@link(symbol = "axle_string_byte_at")`. Backs `String.byteAt` — the
 /// primitive every hand-rolled parser (CSV / JSON / base64) scans through.
 /// A pure read — writes nothing, frees nothing, never throws, always
 /// returns — so its catalogue entry carries `readonly`.
@@ -308,7 +308,7 @@ pub const STRING_BYTE_AT: &str = "axle_string_byte_at";
 /// literal `AxleString` (continuation bytes `0b10xxxxxx` excluded,
 /// saturated to `i32::MAX`). Like [`STRING_BYTE_LEN`], the accessor lives
 /// in the runtime; stdlib text code binds it via
-/// `@link_name("axle_string_char_count_prefix")`. Backs `String.length` /
+/// `@link(symbol = "axle_string_char_count_prefix")`. Backs `String.length` /
 /// `indexOf` / `substring`'s character-offset maths. A pure read, so its
 /// catalogue entry carries `readonly`.
 pub const STRING_CHAR_COUNT_PREFIX: &str = "axle_string_char_count_prefix";

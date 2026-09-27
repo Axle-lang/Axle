@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0764
+// `malloc` is a symbol the Axle runtime already declares, taking one 64-bit
+// size. A binding that passes it an `i32` cannot be linked against that one
+// signature: refused at the declaration rather than reported by codegen with
+// no position.
+@link(symbol = "malloc")
+extern "C" fn wrongMalloc(n : i32) : ptr;
+
+fn main() : i32 {
+    let p : ptr = wrongMalloc(4);
+    return 0;
+}

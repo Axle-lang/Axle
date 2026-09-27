@@ -1,9 +1,12 @@
 //! HIR-level inlining of trivial functions.
 //!
-//! Replaces `Call(Function(fid), args)` with a substituted clone of the
+//! Replaces `Call(Function(fid), args)` — or a `Method` call, whose body is
+//! the one the class's method table names — with a substituted clone of the
 //! callee's return expression when both hold:
 //!
-//! - the callee's whole body is one `return <pure arith leaf>` —
+//! - the callee's whole body is one `return <e>` where `e` is a pure
+//!   arithmetic leaf, or reads memory and writes none and yields a value that
+//!   owns nothing (`return Pair { a: self.xs[p], b: self.ys[p] }`) —
 //!   `trivial_return_expr` below documents why that shape is narrower than
 //!   the family `hir_analyses::inline_decision` stamps `InlineHint::Always`
 //!   on — AND
@@ -21,7 +24,8 @@
 //! and that is the whole purchase: `const_fold_cleanup` and
 //! `peephole_cleanup` fold the `x + 0` / `2 + 3` identities the substitution
 //! exposes, and `licm` / `cse` see through a call they otherwise cannot look
-//! into.
+//! into — and `loop_bounds_hoist` sees the accessor's reads as the loop's own,
+//! so a precheck covers them instead of a guard per call.
 //!
 //! Which is also why the pass is
 //! [`PassTier::Optimise`](axle_sema_kernel::pass::PassTier::Optimise) and is
@@ -40,15 +44,16 @@ mod substitute;
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 use axle_hir::{
     FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram, HirStmtKind,
-    NodeIdAllocator,
+    MethodId, NodeIdAllocator, TypeId,
 };
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use substitute::substitute_params;
+use crate::hir_analyses::inline_decision::kept_out_of_line;
+use substitute::substitute_call;
 
 /// Public entry point: walk every function body and inline trivial
 /// callee-bodies in place.
@@ -64,13 +69,17 @@ pub(super) fn run(program: &mut HirProgram) {
     if trivial_bodies.is_empty() {
         return;
     }
+    let methods = trivial_method_targets(program, &trivial_bodies);
     // Snapshot the program's id counter into a local, walk, then
     // write back. The walk borrows `&mut program.functions` which
     // would prevent simultaneous `&mut program.next_node_id`.
     let mut ids = program.take_node_id_allocator();
     inline_to_fixpoint(
         program,
-        &trivial_bodies,
+        &Callees {
+            bodies: &trivial_bodies,
+            methods: &methods,
+        },
         &mut ids,
         limits::HIR_REWRITE_FIXPOINT_ROUNDS,
     );
@@ -86,25 +95,113 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
         .functions
         .iter()
         .filter_map(|f| {
-            trivial_return_expr(f).map(|e| {
-                (
-                    f.id,
-                    TrivialBody {
-                        arity: f.params.len(),
-                        body: e.clone(),
-                    },
-                )
-            })
+            let body = trivial_return_expr(program, f)?;
+            let receiver = f
+                .receiver_param()
+                .and_then(|p| f.params.iter().position(|q| q.id == p));
+            if receiver.is_none() && reads_self(body) {
+                return None;
+            }
+            Some((
+                f.id,
+                TrivialBody {
+                    arity: f.params.len(),
+                    receiver,
+                    body: body.clone(),
+                },
+            ))
         })
         .collect()
+}
+
+/// Whether `e` reads `self`. A body that does, with no receiver parameter to
+/// substitute, would carry its `self` into the caller, where it names the
+/// caller's receiver or nothing at all.
+fn reads_self(e: &HirExpr) -> bool {
+    struct Reads(bool);
+    impl HirVisit for Reads {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            self.0 |= matches!(e.kind, HirExprKind::SelfExpr);
+            walk_hir_expr(self, e);
+        }
+    }
+    let mut reads = Reads(false);
+    reads.visit_expr(e);
+    reads.0
+}
+
+/// Every `Method` target in the program whose body is in `bodies`, resolved
+/// once through the class's method table ([`HirProgram::resolve_call_fid`]) —
+/// the resolution the rewriting walk cannot make while it holds the bodies
+/// mutably.
+fn trivial_method_targets(
+    program: &HirProgram,
+    bodies: &HashMap<FunctionId, TrivialBody>,
+) -> HashMap<(TypeId, MethodId), FunctionId> {
+    struct Targets<'p> {
+        program: &'p HirProgram,
+        bodies: &'p HashMap<FunctionId, TrivialBody>,
+        found: HashMap<(TypeId, MethodId), FunctionId>,
+    }
+    impl HirVisit for Targets<'_> {
+        fn visit_expr(&mut self, e: &HirExpr) {
+            if let HirExprKind::Call(call) = &e.kind {
+                if let HirCallTarget::Method { class, method } = call.target {
+                    if let Some(fid) = self.program.resolve_call_fid(&call.target) {
+                        if self.bodies.contains_key(&fid) {
+                            self.found.insert((class, method), fid);
+                        }
+                    }
+                }
+            }
+            walk_hir_expr(self, e);
+        }
+    }
+    let mut targets = Targets {
+        program,
+        bodies,
+        found: HashMap::new(),
+    };
+    for f in &program.functions {
+        targets.visit_block(&f.body);
+    }
+    for l in &program.lambdas {
+        targets.visit_block(&l.body);
+    }
+    targets.found
+}
+
+/// What the rewriting walk may open: the bodies, and the `Method` targets
+/// that name one of them.
+struct Callees<'a> {
+    bodies: &'a HashMap<FunctionId, TrivialBody>,
+    methods: &'a HashMap<(TypeId, MethodId), FunctionId>,
+}
+
+impl Callees<'_> {
+    /// The body `target` runs, when it is one this pass opens.
+    fn body_of(&self, target: &HirCallTarget) -> Option<&TrivialBody> {
+        let fid = match target {
+            HirCallTarget::Function(fid) => *fid,
+            HirCallTarget::Method { class, method } => *self.methods.get(&(*class, *method))?,
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => return None,
+        };
+        self.bodies.get(&fid)
+    }
 }
 
 /// Substitute trivial call sites over the whole program until a round
 /// substitutes nothing, or `max_rounds` elapse; returns whether the fixpoint
 /// was reached.
 ///
-/// A trivial body is call-free by construction (`is_pure_arith_leaf` rejects
-/// `HirExprKind::Call`), so a single bottom-up walk already converges: no
+/// A trivial body is call-free by construction (both `is_pure_arith_leaf` and
+/// `is_read_only_expr` reject `HirExprKind::Call`), so a single bottom-up walk
+/// already converges: no
 /// substituted subtree can introduce a fresh trivial call site. The budget is
 /// the defensive belt — the second round substitutes nothing and stops.
 ///
@@ -116,7 +213,7 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
 /// [`limits::HIR_REWRITE_FIXPOINT_ROUNDS`]).
 fn inline_to_fixpoint(
     program: &mut HirProgram,
-    bodies: &HashMap<FunctionId, TrivialBody>,
+    callees: &Callees<'_>,
     ids: &mut NodeIdAllocator,
     max_rounds: u32,
 ) -> bool {
@@ -125,7 +222,7 @@ fn inline_to_fixpoint(
     // exactly the fixpoint condition.
     iterate_to_fixpoint(0u32, max_rounds, |rounds| {
         let mut inliner = TrivialInliner {
-            bodies,
+            callees,
             ids: &mut *ids,
             substituted: false,
         };
@@ -153,8 +250,18 @@ fn inline_to_fixpoint(
 /// `alwaysinline` attribute is applied by codegen purely off that stamp
 /// (`optimization::attrs::inline_hint::attr` matches on `f.inline_hint` and
 /// looks at nothing else) — codegen derives no trivial-shape fact of its own.
-fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
-    if f.is_native || f.is_async {
+///
+/// The second shape a body may take is a struct of reads: `return S { … }`
+/// where every field reads memory and writes none — field and element reads,
+/// arithmetic over them — and the struct owns nothing. Opened at the call site,
+/// the reads run where the call did, after the same arguments, so a guard traps
+/// at the same point; and a value with no teardown cannot need the release a
+/// call's result would have been given. A scalar read keeps its call: the
+/// relational and fault analyses model an accessor such as `size()` or
+/// `get(i)` at the call, and opening it would hand them a field read they do
+/// not. A struct of reads is a shape nothing models across a call.
+fn trivial_return_expr<'f>(program: &HirProgram, f: &'f HirFunction) -> Option<&'f HirExpr> {
+    if f.is_native || f.is_async || kept_out_of_line(f) {
         return None;
     }
     if f.body.stmts.len() != 1 || f.body.result.is_some() {
@@ -163,10 +270,14 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
     let HirStmtKind::Return(Some(expr)) = &f.body.stmts[0].kind else {
         return None;
     };
-    if !expr.is_pure_arith_leaf() {
-        return None;
+    if expr.is_pure_arith_leaf() {
+        return Some(expr);
     }
-    Some(expr)
+    let HirExprKind::StructInit(init) = &expr.kind else {
+        return None;
+    };
+    let reads = init.fields.iter().all(|f| f.value.is_read_only_expr());
+    (reads && program.is_inert_value_ty(&expr.ty)).then_some(expr)
 }
 
 /// A trivial callee's inlinable return expression, paired with the
@@ -180,11 +291,13 @@ fn trivial_return_expr(f: &HirFunction) -> Option<&HirExpr> {
 /// in `rewrite_params_in_place`.
 struct TrivialBody {
     arity: usize,
+    /// The position of the receiver argument `self` reads, for a method.
+    receiver: Option<usize>,
     body: HirExpr,
 }
 
 struct TrivialInliner<'a> {
-    bodies: &'a HashMap<FunctionId, TrivialBody>,
+    callees: &'a Callees<'a>,
     ids: &'a mut NodeIdAllocator,
     /// Set to `true` whenever a `Call` is replaced with an inlined
     /// body. The outer fixpoint loop reads this to decide whether
@@ -210,28 +323,20 @@ impl<'a> HirVisitMut for TrivialInliner<'a> {
         // Walk children first so nested calls are inlined bottom-up
         // and the substituted shape is what the outer pass sees.
         walk_hir_expr_mut(self, expr);
-        if try_inline_call(expr, self.bodies, self.ids) {
+        if try_inline_call(expr, self.callees, self.ids) {
             self.substituted = true;
         }
     }
 }
 
-/// If `expr` is a `Call(Function(fid), args)` whose callee is in
-/// `bodies` AND every arg is pure, replace `expr.kind` with the
-/// substituted body. The substituted subtree carries fresh
-/// `HirNodeId`s drawn from `next_node_id`.
-fn try_inline_call(
-    expr: &mut HirExpr,
-    bodies: &HashMap<FunctionId, TrivialBody>,
-    ids: &mut NodeIdAllocator,
-) -> bool {
+/// If `expr` is a call whose callee is one `callees` opens AND every arg is
+/// pure, replace `expr.kind` with the substituted body. The substituted
+/// subtree carries fresh `HirNodeId`s drawn from `next_node_id`.
+fn try_inline_call(expr: &mut HirExpr, callees: &Callees<'_>, ids: &mut NodeIdAllocator) -> bool {
     let HirExprKind::Call(call) = &expr.kind else {
         return false;
     };
-    let HirCallTarget::Function(fid) = call.target else {
-        return false;
-    };
-    let Some(trivial) = bodies.get(&fid) else {
+    let Some(trivial) = callees.body_of(&call.target) else {
         return false;
     };
     // The call must cover every param the body can reference, or a
@@ -245,8 +350,8 @@ fn try_inline_call(
     if !call.args.iter().all(is_pure_arg) {
         return false;
     }
-    let inlined = substitute_params(&trivial.body, &call.args, ids);
-    // `substitute_params` → `renumber_in_place` already allocated a
+    let inlined = substitute_call(&trivial.body, &call.args, trivial.receiver, ids);
+    // `substitute_call` → `renumber_in_place` already allocated a
     // fresh `HirNodeId` for the substituted root, so reuse it rather
     // than minting a second id from `next_node_id` for the same node
     // (which would waste an id and leave `inlined.id` unassigned).
@@ -268,7 +373,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
         ArithOp, FunctionId, HirArithBinary, HirBlock, HirCallExpr, HirFunctionKind, HirNodeId,
-        HirParameter, HirStmt, HirType, ParamId, ScalarSignedness,
+        HirParameter, HirStmt, HirType, ParamId, ScalarSignedness, SelfAbiKind,
     };
 
     use super::*;
@@ -303,6 +408,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -338,14 +444,14 @@ mod tests {
     #[test]
     fn detects_trivial_function() {
         let f = lcg_like(FunctionId::new(0));
-        assert!(trivial_return_expr(&f).is_some());
+        assert!(trivial_return_expr(&HirProgram::new(), &f).is_some());
     }
 
     #[test]
     fn rejects_non_trivial_function() {
         let mut f = lcg_like(FunctionId::new(0));
         f.is_native = true;
-        assert!(trivial_return_expr(&f).is_none());
+        assert!(trivial_return_expr(&HirProgram::new(), &f).is_none());
     }
 
     fn hash_step_like(id: FunctionId) -> HirFunction {
@@ -361,6 +467,7 @@ mod tests {
                 lhs: Box::new(param(0)),
                 rhs: Box::new(lit(31)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let body = HirBlock::new(
@@ -406,7 +513,7 @@ mod tests {
     fn detects_trivial_multi_param_function() {
         let f = hash_step_like(FunctionId::new(0));
         assert!(
-            trivial_return_expr(&f).is_some(),
+            trivial_return_expr(&HirProgram::new(), &f).is_some(),
             "hashStep-shaped function should be inlinable"
         );
     }
@@ -653,7 +760,12 @@ mod tests {
         let mut program = lcg_caller_program();
         let bodies = trivial_body_table(&program);
         let mut ids = program.take_node_id_allocator();
-        let converged = inline_to_fixpoint(&mut program, &bodies, &mut ids, max_rounds);
+        let methods = HashMap::new();
+        let callees = Callees {
+            bodies: &bodies,
+            methods: &methods,
+        };
+        let converged = inline_to_fixpoint(&mut program, &callees, &mut ids, max_rounds);
         program.restore_node_id_allocator(ids);
         let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
             panic!("main body should be a single `return <expr>`");
@@ -678,5 +790,163 @@ mod tests {
         let (converged, inlined) = fixpoint_under(1);
         assert!(!converged, "one round cannot confirm stability");
         assert!(inlined, "a capped rewrite fixpoint keeps what it rewrote");
+    }
+
+    fn self_expr() -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::SelfExpr,
+        )
+    }
+
+    /// `fn bump(self) : i32 { return self + 1; }` as a function whose kind is
+    /// `Free` — the shape a primitive `impl Self` body takes — declaring its
+    /// receiver through `self_abi` or not at all.
+    fn free_body_reading_self(self_abi: SelfAbiKind) -> HirFunction {
+        let body = HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Return(Some(add(self_expr(), lit(1)))),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        );
+        HirFunction {
+            kind: HirFunctionKind::Free,
+            id: FunctionId::new(0),
+            name: "bump".into(),
+            params: vec![HirParameter {
+                id: ParamId::new(0),
+                name: "self".into(),
+                ty: HirType::I32,
+                span: Span::dummy(),
+                ..Default::default()
+            }],
+            self_abi,
+            return_type: HirType::I32,
+            body,
+            span: Span::dummy(),
+            ..Default::default()
+        }
+    }
+
+    /// A receiver declared through `self_abi` rather than the kind is still
+    /// the receiver: `self` reads the argument in its position, and the call
+    /// opens to `3 + 1`.
+    #[test]
+    fn test_inline_trivial_self_of_a_free_kind_receiver_reads_its_argument() {
+        let mut program = lcg_caller_program();
+        program.functions[0] = free_body_reading_self(SelfAbiKind::Value);
+        let bodies = trivial_body_table(&program);
+        assert_eq!(
+            bodies.get(&FunctionId::new(0)).and_then(|b| b.receiver),
+            Some(0)
+        );
+        let mut ids = program.take_node_id_allocator();
+        let methods = HashMap::new();
+        let callees = Callees {
+            bodies: &bodies,
+            methods: &methods,
+        };
+        inline_to_fixpoint(
+            &mut program,
+            &callees,
+            &mut ids,
+            limits::HIR_REWRITE_FIXPOINT_ROUNDS,
+        );
+        program.restore_node_id_allocator(ids);
+        let HirStmtKind::Return(Some(ret)) = &program.functions[1].body.stmts[0].kind else {
+            panic!("main body should be a single `return <expr>`");
+        };
+        let HirExprKind::ArithBinary(sum) = &ret.kind else {
+            panic!("the call must be opened, got {:?}", ret.kind);
+        };
+        assert!(
+            matches!(sum.lhs.kind, HirExprKind::IntLiteral(3)),
+            "`self` must read the receiver argument, not stay `self`: {:?}",
+            sum.lhs.kind
+        );
+    }
+
+    /// A body reading `self` with no receiver declared has nothing to put in
+    /// its place: opened, its `self` would name the caller's receiver.
+    #[test]
+    fn test_inline_trivial_refuses_a_self_read_without_a_receiver() {
+        let mut program = lcg_caller_program();
+        program.functions[0] = free_body_reading_self(SelfAbiKind::None);
+        assert!(
+            trivial_body_table(&program).is_empty(),
+            "an orphan `self` must keep its call"
+        );
+    }
+
+    /// Which callees the call sites in `function` still resolve to.
+    fn callees_in(program: &HirProgram, function: &str) -> Vec<String> {
+        struct Calls<'p> {
+            program: &'p HirProgram,
+            names: Vec<String>,
+        }
+        impl HirVisit for Calls<'_> {
+            fn visit_expr(&mut self, e: &HirExpr) {
+                if let HirExprKind::Call(call) = &e.kind {
+                    if let Some(fid) = self.program.resolve_call_fid(&call.target) {
+                        self.names.push(self.program.function(fid).name.clone());
+                    }
+                }
+                walk_hir_expr(self, e);
+            }
+        }
+        let f = program
+            .functions
+            .iter()
+            .find(|f| f.name == function)
+            .expect("the fixture defines the function");
+        let mut calls = Calls {
+            program,
+            names: Vec::new(),
+        };
+        calls.visit_block(&f.body);
+        calls.names
+    }
+
+    /// A method reading two elements into a plain struct is opened at its
+    /// call site; one returning a `string` — a value with a teardown — keeps
+    /// its call, and so does a scalar read, which the relational analyses
+    /// model at the call.
+    #[test]
+    fn test_inline_trivial_opens_a_struct_read_accessor_and_keeps_scalar_and_owning_ones() {
+        let src = "struct Pair {
+    pub a : i32;
+    pub b : i32;
+}
+            class Table {
+    pub(file) xs : i32[];
+    pub(file) label : string;
+            constructor() { self.xs = malloc<i32>(4); self.label = \"t\"; }
+            pub(file) fn at(self, p : i32) : Pair { return Pair { a: self.xs[p], b: self.xs[p] }; }
+            pub(file) fn name(self) : string { return self.label; }
+            pub(file) fn first(self) : i32 { return self.xs[0]; }
+}
+            fn main() : i32 {
+    let t : Table = new Table();
+            let q : Pair = t.at(1);
+    return q.a + t.name().length + t.first();
+}
+";
+        let program = crate::tests::analyze_code(src).expect("the fixture compiles");
+        let calls = callees_in(&program, "main");
+        assert!(
+            !calls.iter().any(|c| c == "Table.at"),
+            "the plain accessor is opened: {calls:?}"
+        );
+        assert!(
+            calls.iter().any(|c| c == "Table.name"),
+            "the string accessor keeps its call: {calls:?}"
+        );
+        assert!(
+            calls.iter().any(|c| c == "Table.first"),
+            "the scalar accessor keeps its call: {calls:?}"
+        );
     }
 }

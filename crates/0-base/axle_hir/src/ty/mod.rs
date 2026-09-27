@@ -23,7 +23,9 @@
 //!   classification (`mono_dimension`, `storage_size_bytes`,
 //!   `int_bit_width`, `array_element`, `peel_hash_key`).
 //! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
-//!   `peel_indexable`, `peel_to_addressable_root`) — all *shape* questions.
+//!   `peel_to_addressable_root`) — all *shape* questions.
+//! - [`indexable`]: `peel_indexable`, the element type `v[i]` reads — the one
+//!   peeler that refuses a wrapper (`Shared<T[]>`) for an address reason.
 //! - [`ownership`]: what a type says about who may release what it names,
 //!   which is a different answer for the same type and is kept apart for
 //!   exactly that reason.
@@ -31,6 +33,7 @@
 mod alias;
 mod classify;
 mod dimension;
+mod indexable;
 mod layout_repr;
 pub mod nullable;
 mod ownership;
@@ -42,7 +45,7 @@ mod tuple;
 pub use alias::AliasClass;
 pub use classify::EnumPayloadDrop;
 pub use dimension::{MONO_DIM_F64, MONO_DIM_I32, MONO_DIM_I64, MONO_DIM_STRING};
-pub use layout_repr::LayoutRepr;
+pub use layout_repr::{LayoutRepr, RecordPacking};
 pub use tier::Tier;
 pub use tuple::{TupleLabels, TupleShape};
 

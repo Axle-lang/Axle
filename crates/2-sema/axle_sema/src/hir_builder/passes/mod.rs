@@ -1,13 +1,15 @@
-//! Three sequential declaration-level passes run by `build_with_ctx`.
+//! Declaration-level passes, plus the shared table helpers they reach for.
 //!
-//! Each pass is a `DeclarationVisitor` walked across the AST:
+//! `annotation_check` and `target_filter` run first, over the raw AST
+//! (`hir_builder::vet_and_select`); then `build_with_ctx` drives three
+//! sequential passes, each a `DeclarationVisitor` walked across the AST:
 //!
 //! 1. [`preregister_ids`] — seed `FunctionId` / `TypeId` slots so
 //!    forward references and mutually-recursive declarations resolve
 //!    by id, not by declaration order.
 //! 2. [`preregister_signatures`] — fill the pre-reserved placeholder
 //!    functions with their parameter types + return type so
-//!    `calls::resolve_return_type` sees the real arity / shape even
+//!    `return_ty::resolve_return_type` sees the real arity / shape even
 //!    for forward references.
 //! 3. [`lower_declarations`] — walk each declaration and build its
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders
@@ -27,6 +29,7 @@ use axle_ast::declaration::{ClassDecl, DeclarationKind, TraitDecl};
 
 use super::tables;
 
+pub(crate) mod annotation_check;
 mod class_statics;
 mod field_layouts;
 mod global_const_eval;

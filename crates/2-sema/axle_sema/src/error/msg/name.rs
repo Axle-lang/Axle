@@ -183,20 +183,6 @@ impl SemanticError {
         })
     }
 
-    /// E0001 — a `@link_name(...)` annotation is present but malformed
-    /// (no argument, a named argument, a non-string argument, or an
-    /// empty string). Silently falling back to the standard mangling
-    /// would either leave an undefined symbol at link time or bind the
-    /// wrong one, so the rejected annotation is named.
-    pub fn malformed_link_name(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            "malformed `@link_name` annotation",
-            span,
-            "Pass a single non-empty string literal: `@link_name(\"symbol\")`.",
-        )
-    }
-
     /// E0001 — an `@upsert(...)` annotation is present but names no role this
     /// language has. The author asked for the lookup-then-update fusion; taking
     /// the annotation as absent would leave them reading unchanged output with
@@ -206,18 +192,8 @@ impl SemanticError {
             ErrorCode::E0001,
             "malformed `@upsert` annotation",
             span,
-            "Pass one of the five roles as a string literal: `@upsert(\"lookup\")`,              `\"insert\"`, `\"probe\"`, `\"slot_read\"` or `\"slot_write\"`.",
-        )
-    }
-
-    /// A function carries both `@fast` and `@strict`, which request
-    /// opposite floating-point contraction modes.
-    pub fn conflicting_fp_mode(span: Span) -> Self {
-        Self::with_hint(
-            ErrorCode::E0001,
-            "conflicting `@fast` and `@strict` floating-point annotations",
-            span,
-            "Keep only one: `@fast` relaxes IEEE-754 for speed, `@strict` pins it.",
+            "Pass one of the five roles as a string literal: `@upsert(\"lookup\")`, \
+             `\"insert\"`, `\"probe\"`, `\"slot_read\"` or `\"slot_write\"`.",
         )
     }
 

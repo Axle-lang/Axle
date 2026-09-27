@@ -1,0 +1,8 @@
+// EXPECT_ERROR: E0766
+// A shared array's last owner frees the buffer and nothing inside it, so an
+// element that owns something — here a `string` — would leak or be released
+// by no one.
+fn main() : i32 {
+    let s : Shared<string[]> = Shared::wrap(malloc<string>(4));
+    return 0;
+}

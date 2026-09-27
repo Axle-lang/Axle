@@ -69,7 +69,7 @@ impl DocComments {
 }
 
 /// The text between a doc block and the declaration it documents may
-/// hold only whitespace, annotations (`@link_name(…)`), and modifier
+/// hold only whitespace, annotations (`@link(…)`), and modifier
 /// keywords. A `{`, `}`, `;`, or another block close `*/` means the
 /// block belongs to something else, not this declaration.
 fn gap_attaches(gap: &str) -> bool {
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn test_markdown_for_crosses_annotation() {
-        let src = "/** Native alloc. */\n@link_name(\"x\")\nextern \"C\" fn make() : i32;";
+        let src = "/** Native alloc. */\n@link(symbol = \"x\")\nextern \"C\" fn make() : i32;";
         let docs = DocComments::scan(src);
         let decl_start = src.find("extern").unwrap() as u32;
         let md = docs.markdown_for(src, decl_start).expect("doc bound");

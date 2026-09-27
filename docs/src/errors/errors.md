@@ -84,15 +84,17 @@ The catalogue is organised by concern, not by phase:
 
 | Range          | Concern                                                                           |
 |----------------|-----------------------------------------------------------------------------------|
-| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, and literal division by zero (`E0019`) |
+| `E0001`–`E0021` | Typing, shape, naming, arity, unreachable code, literal division by zero (`E0019`), an unrecognised declaration annotation (`E0011`), and a known one on a declaration it does not concern (`E0012`) |
 | `E0281`         | Ownership declaration — a `mut` parameter declared but never mutated. (`own` consumed twice is caught by the branch-aware flow lattice, `E0501`; `E0282` is a reserved slot, never emitted.) |
 | `E0293`–`E0294` | Bounds analysis (compile-time index out of bounds, negative index)                |
 | `E0501`–`E0508` | Ownership flow lattice (use-after-move, double-move, move-out-of-borrow, refcount imbalance, …) |
 | `E0509`–`E0510` | Concurrency (`spawn` capturing a local borrow, double `await`)                    |
 | `E0511`         | Closeable local went out of scope without a visible `close()`                     |
-| `E0513`         | A `borrowed` / `mut` reference escapes its owner — returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
+| `E0513`         | A `borrowed` / `mut` reference — or an owning field read out of one, like `m.store` — escapes its owner: returned from the function, or stored into a field, an array element, or through a pointer (only `own` / `Shared<T>` may outlive the call) |
+| `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
 | `E0517`         | `for … of` iterable that is neither a `Range<T>` nor an array                     |
-| `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice |
+| `E0766`         | A shared array the language cannot hold: `Shared::wrap` of an array allocated earlier (write `Shared::wrap(malloc<T>(n))`), elements that own something or hold a SIMD vector wider than 16 bytes, or `Shared::try_unwrap` on one |
+| `E0520`–`E0522` | *(reserved, not emitted)* `Shared::wrap` / `Shared::try_unwrap` transitions — today surfaced through `E0006` and the `E0501`–`E0505` flow lattice, and on an array through `E0766` |
 | `E0526`         | *(reserved, not emitted)* dynamic-array alias origin — handled conservatively by the cleanup pass, not rejected: two buffers that share an element leak it rather than freeing it twice |
 | `E0740`         | A non-nullable reference field (`Shared<T>`, `Weak<T>`, an owned object, an array, a `string`) that construction may leave unassigned — including a class that declares no constructor at all. Assign it, or declare it `T \| null` |
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
@@ -100,16 +102,17 @@ The catalogue is organised by concern, not by phase:
 | `E0747` | A `..base` spread of the wrong struct type (`E0746` is retired — a class field's default now runs in the constructor) |
 | `E0748`         | A function that cannot become a thin C function pointer — it captures, it can throw, or it is `async`. The message says which of the three |
 | `E0749`–`E0750` | An `extern "C"` record whose fields have no C representation, or an `extern "C"` class with a subclass (the RTTI header would shift every offset) |
-| `E0751`         | `@packed` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |
+| `E0751`         | `@layout(packed)` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |
 | `E0752`         | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised. Declare it `extern "C"` to make its size a contract rather than a decision |
 | `E0753`         | An exported `extern "C" fn` naming a type the other side cannot build or read — a `string`, a class, a `Shared<T>`, or a record passed **by value** |
+| `E0764`         | A binding to a symbol the Axle runtime already declares (`malloc`, `free`, …) whose parameter count, a parameter or its return contradicts that declaration |
 | `E0754`–`E0755` | `let (a, b) = …` on a non-tuple, or a name list that does not cover the tuple |
 | `E0700`–`E0705` | Unimplemented language features (lambda, `async { }` expression, try-with-resources, nested type declarations). `E0702` and `E0704` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
-| `E0708`         | `getUnchecked` / `setUnchecked` outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
+| `E0708`         | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
 | `E0710`–`E0713` | `spawn` dispatch — ABI mismatch, stdlib handle method, handle constructor, non-supported call shape |
-| `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type, literal lane mismatch, wrong-lane-family op (`fma` on integer lanes / `movemask` on float lanes) |
-| `E0727`         | SIMD `movemask` on a shape with more than 32 lanes — the per-lane bit mask can't fit an `i32` |
+| `E0714`–`E0718` | SIMD vector method dispatch — unknown method (or the static spelling of an instance op), wrong arity, wrong arg type (a shuffle index out of range, a conversion breaking its width rule), literal lane mismatch, wrong-lane-family op (`fma` on integer lanes, an integer-only op on float lanes, `abs` on unsigned lanes) |
+| `E0727`         | Retired — a 64-lane `movemask` answers an `i64` |
 | `E0719`         | Wrong concurrency verb — `await` on a `Task<T>` (threads are joined) or `.join()` on a `Future<T>` (async machines are awaited) |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, optionally negated) |
 | `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
@@ -118,6 +121,7 @@ The catalogue is organised by concern, not by phase:
 | `E0738`–`E0739` | `Async::all` / `await all` — operand is not a `Future<T>[]`; wrong argument count |
 | `E0761`         | `a == b` on a value compared as a whole — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector. Compare the parts, or `@derive(Eq)` on a class |
 | `E0762`         | An allocation whose compile-time element count describes no buffer — negative, or too large for the addressable size. Clamp the count, or allocate fewer elements |
+| `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `W01xx`         | *(reserved)* warning channel — no warnings are emitted today                      |
 
 The full per-code catalogue is maintained alongside the compiler
@@ -162,7 +166,8 @@ let total : i32 = 1;   // ✗ E0003 — `total` is already declared
 
 A top-level or nested `fn` under a name the compiler resolves ahead of
 every user function is refused with the same code — the prelude's names,
-the intrinsics `getUnchecked` / `setUnchecked`, and the SIMD constructors
+the intrinsics `getUnchecked` / `setUnchecked` and the word accesses
+(`getU32BE`, …), and the SIMD constructors
 (`f32x8`, …) — because a call would never reach it:
 
 ```axle
@@ -317,6 +322,63 @@ fn main() : i32 {
 
 **Fix:** box the value behind a heap pointer (or a small class) and
 spawn / await that.
+
+### E0011 — an unrecognised declaration annotation
+
+An `@<name>` on a function, a class, a method, or a field that is not one of
+the compiler's fixed set of annotations:
+
+```axle
+@floatt(fast)
+fn dot(a : f64, b : f64) : f64 {
+    return a * b;
+}
+```
+
+```
+✗ E0011 — `@floatt` is not a recognised annotation
+  Help: did you mean `@float`? The recognised annotations are @target,
+        @link, @float, @heat, @layout, @upsert, @derive.
+```
+
+A value written as an annotation of its own is refused the same way, and the
+suggestion is the annotation that takes it — `@fast` answers
+``did you mean `@float(fast)`?``, `@cold` answers ``did you mean `@heat(cold)`?``.
+
+The same code covers a value an axis annotation does not have:
+
+```
+✗ E0011 — `strcit` is not a value of `@float`
+  Help: did you mean `@float(strict)`? It takes one of `@float(fast)`,
+        `@float(strict)`, `@float(contract)`.
+```
+
+**Fix:** spell it as one of the recognised names or values, or remove it — an
+annotation outside this list is rejected rather than compiled away with
+its intent silently unapplied.
+
+### E0012 — an annotation where it does not apply
+
+A recognised annotation on a declaration it does not concern — `@layout` on a
+function, `@float` on a class, `@link` on a method, `@target` on a field:
+
+```axle
+@layout(packed)
+fn size() : i32 {
+    return 4;
+}
+```
+
+```
+✗ E0012 — `@layout` does not apply to a function
+  Help: `@layout` applies to a class, a struct; move it there, or remove it.
+```
+
+Nothing would read the annotation there, so the program would compile as if it
+were absent. The [annotations reference](../vectorisation/annotations.md) lists
+where each one applies.
+
+**Fix:** move it onto the kind of declaration it names, or remove it.
 
 ## When the message isn't enough
 

@@ -238,6 +238,7 @@ mod tests {
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
             div: div.map(Box::new),
+            exactness: Default::default(),
         }
     }
 

@@ -16,6 +16,8 @@
 
 use std::fmt::{Debug, Display, Write as _};
 
+use crate::pin::Pinned;
+
 // ── Generic ────────────────────────────────────────────────────────
 
 pub(crate) fn empty_sample_vector() -> String {
@@ -134,6 +136,18 @@ pub(crate) fn variant_skipped(lang: &str, opt_level: u8, err: impl Display) -> S
     let mut s = String::new();
     let _ = write!(s, "{} -O{} skipped: {}", lang, opt_level, err);
     s
+}
+
+// ── Pinning ───────────────────────────────────────────────────────
+
+/// `--pin` applied only one of its two halves — or neither — on this host.
+pub(crate) fn pin_partial(pinned: Pinned) -> String {
+    let state = |held: bool| if held { "applied" } else { "not applied" };
+    format!(
+        "--pin: core affinity {}, raised priority {}",
+        state(pinned.affinity),
+        state(pinned.priority)
+    )
 }
 
 #[cfg(test)]

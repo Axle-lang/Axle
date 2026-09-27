@@ -29,6 +29,7 @@ mod return_ty;
 mod safe_method;
 pub(crate) mod safe_nav;
 mod shared_call;
+mod shared_receiver;
 mod signature;
 mod static_call;
 mod struct_receiver;
@@ -39,6 +40,7 @@ pub(crate) mod trait_fallback;
 pub(crate) mod unchecked_index;
 pub(crate) mod vector_builtins;
 mod weak_call;
+pub(crate) mod word_access;
 
 pub(crate) use free_function::function_call;
 pub(crate) use method::method_call;

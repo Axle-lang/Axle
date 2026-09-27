@@ -1,0 +1,16 @@
+// EXPECTED_EXIT: 0
+// `for (i of 2..n)` with `n == 2` never reads `a`, yet `n <= a.length` is false.
+// The precheck must sit behind the header's own `n > 2` test, or it aborts a
+// correct program.
+fn at(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 2..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [7];
+    return at(a, 2);
+}

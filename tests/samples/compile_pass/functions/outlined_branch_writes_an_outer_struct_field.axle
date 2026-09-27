@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 3
+// A branch that allocates is a candidate to leave its function, but this one
+// stores into a field of a struct the function declared before it. The struct
+// would reach the split-out function by value, so the store must stay where
+// the caller reads it back.
+struct Pair {
+    a : i32;
+    b : i32;
+}
+
+fn grow(n : i32) : i32 {
+    let p : Pair = Pair { a: 0, b: 0 };
+    if (n > 0) {
+        let xs : i32[] = malloc<i32>(n);
+        for (k of 0..n) {
+            xs[k] = k;
+        }
+        p.a = xs[n - 1];
+    }
+    return p.a;
+}
+
+fn main() : i32 {
+    return grow(4);
+}

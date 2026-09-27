@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// An `i16` cursor summed in `i16`, then widened into an `i32` index: at the
+// second iteration `c + 1` wraps to `-32768`, and the index the program forms
+// is `-65534`. The integer the expression denotes is `2`, well inside the
+// buffer — a precheck reading the index as that integer passes and elides the
+// guard that must trap here. Two widths, so no single wrap describes the
+// index, and the guard stays.
+fn gather(a : i32[], n : i32) : i32 {
+    let total : i32 = 0;
+    let c : i16 = 32766 as i16;
+    for (i of 0..n) {
+        total = total + a[(c + (1 as i16)) as i32 - 32767 + i];
+        c = c + (1 as i16);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(64);
+    for (k of 0..64) {
+        a[k] = 0;
+    }
+    return gather(a, 4);
+}

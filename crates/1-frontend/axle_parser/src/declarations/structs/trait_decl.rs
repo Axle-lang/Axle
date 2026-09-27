@@ -8,8 +8,9 @@ use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDec
 
 use axle_lexer::Token;
 
+use crate::declarations::annotations::refuse_orphan_annotations;
 use crate::error::ParseError;
-use crate::messages;
+use crate::messages::{self, OrphanAnnotationSite};
 use crate::parser::Parser;
 
 /// One parsed trait body item: a `fn` method obligation/default, or an
@@ -77,13 +78,13 @@ impl Parser {
 
     /// Parse one trait body item — an `impl Self { … }` table or a `fn`
     /// method. `impl` is a contextual keyword (not reserved), recognised by
-    /// spelling. Leading doc comments and member annotations are consumed;
-    /// annotations are not yet wired through `TraitMethod` (the same limitation
-    /// `parse_class_body_item` carries), so they are dropped rather than
-    /// silently mis-attached.
+    /// spelling. Leading doc comments are consumed; `TraitMethod` and
+    /// `ImplSelfBranch` carry no annotation list, so a non-empty one here is
+    /// refused rather than silently dropped.
     fn parse_trait_body_item(&mut self) -> Result<TraitBodyItem, ParseError> {
         self.skip_doc_comments();
-        let _member_annotations = self.parse_annotations()?;
+        let member_annotations = self.parse_annotations()?;
+        refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::TraitMember)?;
         if matches!(self.peek(), Token::Identifier(s) if s == "impl") {
             Ok(TraitBodyItem::ImplSelf(self.parse_impl_self_table()?))
         } else {
@@ -234,6 +235,12 @@ mod tests {
         let t = parse_trait("trait Display<T> : Show, Debug { fn show() : string; }");
         assert_eq!(t.generic_params.len(), 1);
         assert_eq!(t.supertraits.len(), 2);
+    }
+
+    #[test]
+    fn test_parse_annotation_before_trait_method_is_rejected() {
+        let tokens = tokenize("trait T { @fastt fn m() : i32; }").expect("lex");
+        assert!(crate::parse(tokens).is_err());
     }
 
     #[test]

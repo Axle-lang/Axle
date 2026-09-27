@@ -22,9 +22,10 @@ use std::mem;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirFunction, HirFunctionKind, HirType, TypeId, Visibility};
+use axle_hir::{FunctionId, Heat, HirFunction, HirFunctionKind, HirType, TypeId, Visibility};
 
 use super::declared::Declared;
+use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::receiver::{self, SelfBinding};
 use crate::hir_builder::rebound::rebound_names;
@@ -88,12 +89,6 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     /// — finalised in [`HirFunctionBuilder::build`] once the
     /// implicit `self_param` id is allocated.
     kind_template: KindTemplate,
-    /// Explicit LLVM symbol override extracted from a `@link_name("...")`
-    /// annotation. When `Some`, codegen and the stdlib build pipeline
-    /// skip the standard `__axle_stdlib_*` mangling and emit the symbol
-    /// verbatim, enabling direct libc / libm bindings without a Rust
-    /// wrapper.
-    link_name: Option<String>,
     /// What the declaration's annotations decided — see [`Declared`].
     declared: Declared,
     /// Generic type-parameter names for a generic free function. Non-empty
@@ -122,7 +117,6 @@ impl<'a> HirFunctionBuilder<'a> {
             is_inline: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
-            link_name: None,
             declared: Declared::default(),
             type_params: Vec::new(),
         }
@@ -132,15 +126,6 @@ impl<'a> HirFunctionBuilder<'a> {
     /// so the built `HirFunction` is recognised as a template.
     pub(in super::super) fn with_type_params(mut self, names: Vec<String>) -> Self {
         self.type_params = names;
-        self
-    }
-
-    /// Stamp the LLVM symbol override from a `@link_name("...")`
-    /// annotation. Codegen will emit the function as
-    /// `declare <ret> @<symbol>(...)` instead of the standard
-    /// stdlib-mangled form.
-    pub(in super::super) fn with_link_name(mut self, link_name: Option<String>) -> Self {
-        self.link_name = link_name;
         self
     }
 
@@ -251,10 +236,15 @@ impl<'a> HirFunctionBuilder<'a> {
             is_inline,
             pin_class,
             kind_template,
-            link_name,
             declared,
             type_params,
         } = self;
+
+        // The two requests contradict each other, and neither is the
+        // compiler's to drop.
+        if is_inline && declared.heat == Heat::Cold {
+            ctx.err(SemanticError::inline_declared_cold(span));
+        }
 
         ctx.begin_function();
 
@@ -362,9 +352,10 @@ impl<'a> HirFunctionBuilder<'a> {
             next_local_id: ctx.fn_ctx.next_local_id.high_water(),
             span,
             self_abi,
-            link_name,
+            link_symbol: declared.link_symbol,
             fp_mode: declared.fp_mode,
             upsert_role: declared.upsert_role,
+            heat: declared.heat,
             type_params,
             ..Default::default()
         }

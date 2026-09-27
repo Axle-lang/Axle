@@ -37,13 +37,22 @@ Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType` —
 
 ## The `nonnull` classification (sema-owned)
 
-The non-null predicate is `HirType::is_nonnull_pointer()` in
+The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
 `axle_hir` — the single source of truth that sema's
-`hir_analyses::param_abi_attrs` reads to stamp `abi_attrs.nonnull`. It
-returns `true` for the five owning / borrowing pointer wrappers:
+`hir_analyses::param_abi_attrs` reads to stamp `abi_attrs.nonnull`, and the
+return plan reads against `HirFunction::return_nullability`. It builds on
+`HirType::is_nonnull_pointer()`, `true` for the five owning / borrowing
+pointer wrappers:
 
 - `HeapOwned<T>` (always non-null)
-- `HeapShared<T>` (always non-null)
+- `HeapShared<T>` — **only with a proof**. A zeroed `malloc<Shared<T>>(n)`
+  slot hands one out as null (`keep(cells[1])`, `return cells[i]`), so a
+  parameter needs `HirParameter::nullability` (every call site proves its
+  argument, `hir_passes::param_nullability`) and a return needs
+  `return_nullability` (every returned value proven,
+  `hir_passes::local_nullability`). Declared `nonnull` without one, LLVM
+  folds the refcount null guards the value's own operations keep, and the
+  first null writes through address `-16`.
 - `HeapWeak<T>` (always non-null — the weak handle itself, not its
   upgrade result)
 - `Borrow<T>` (always non-null — an empty borrow is a typing error)
@@ -100,7 +109,7 @@ The walk is a conservative over-approximation of "written-through",
 - **`nocapture`** — stamped only when the pointer never reaches a capturing
   position (returned, thrown, stored into memory / an aggregate, passed to
   a call, spawned, captured by a closure, `&p`) **and** the type is an
-  escapable-ref shape (`is_escapable_ref`): `Array` / `Function` / `Task` /
+  escapable-ref shape (`HirType::is_escapable_ref`): `Array` / `Function` / `Task` /
   `Future` / `Ptr` are excluded, their capture semantics the attribute
   would misstate.
 
@@ -122,7 +131,7 @@ never inspects HIR shape:
 
 | Attribute | When | Source |
 |---|---|---|
-| `nonnull` | `is_nonnull_pointer(effective_return_type)` **and** `!may_throw` — the return is one of the five non-null pointer wrappers, on a function that cannot throw | `HirType::is_nonnull_pointer` (same SSOT as the param `nonnull`) + `hir_analyses::may_throw` |
+| `nonnull` | `return_nullability.admits_nonnull_attr(effective_return_type)` **and** `!may_throw` — a non-null pointer wrapper (a `shared<T>` only when every returned value is proven), on a function that cannot throw | `PointerNullability::admits_nonnull_attr` (same SSOT as the param `nonnull`) + `hir_passes::local_nullability` + `hir_analyses::may_throw` |
 | `noundef` | same predicate, same `!may_throw` gate | as above |
 | `noalias` | `HirFunction.returns_fresh_alloc` — every return path (and the body tail) provably yields a freshly-minted `new T()` owned object | sema `hir_passes::drop_insertion` (from the `returns_fresh` proof) |
 | `dereferenceable(N)` | the `nonnull` predicate holds **and** `attrs::pointee::layout_of` resolves the pointee to a user class — the same derivation the parameter slots use | `pointee::layout_of` over the kernel layout oracle |
@@ -166,7 +175,7 @@ everything control-dependent on it, including the caller's catch dispatch
 added). So both `nonnull` and `noundef` are withheld whenever
 `may_throw` is true, regardless of the return type.
 
-Native (`@link_name`) declarations are excluded by the call site
+Native (`@link(symbol = …)`) declarations are excluded by the call site
 (`functions/declare.rs`, gated `!is_native`): a foreign body's
 return-nullness / freshness is the FFI author's contract, and `returns_fresh`
 leaves a bodyless native decl `false` regardless.

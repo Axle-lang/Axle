@@ -45,12 +45,12 @@ fn main() : i32 {
     return 0;
 }
 
-/// `Float`'s predicates under `@fast`.
+/// `Float`'s predicates under `@float(fast)`.
 ///
 /// `nnan` / `ninf` are function attributes: an arithmetic predicate keeps
 /// working everywhere except inside a function carrying them, which is why an
 /// ordinary caller cannot detect the difference.
-@fast
+@float(fast)
 fn classify_under_fast(nan : f32, inf : f32) : i32 {
     if (!Float::isNaN(nan))       { return 1; }
     if (!Float::isInfinite(inf))  { return 2; }

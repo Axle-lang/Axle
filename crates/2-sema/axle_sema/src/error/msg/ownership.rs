@@ -42,6 +42,15 @@ impl SemanticError {
     );
 
     def_error!(
+        own_self_through_shared(method: &str) = E0504,
+        "Cannot call `{method}` on a `Shared<T>` handle — it takes `own self`, \
+         and other handles may still hold the object",
+        hint = "A handle lends its object for the call (`self`, `mut self`); it cannot \
+                give it away. Declare the method `self` or `mut self`, or call it on \
+                an owned object."
+    );
+
+    def_error!(
         conditional_consume(name: &str) = E0505,
         "Use of '{name}' after a conditional consume — \
          one branch consumed it, another did not",
@@ -70,6 +79,22 @@ impl SemanticError {
         closeable_not_closed(name: &str) = E0511,
         "Resource '{name}' implements `Closeable` but no `close()` call is visible on this path",
         hint = "Call `{name}.close()` before the binding leaves scope, or pass it to a function that consumes and closes it."
+    );
+
+    def_error!(
+        move_out_of_receiver(field: &str) = E0765,
+        "`{field}` is handed to a new owner here, and `self` still owns it",
+        hint = "`self` releases `{field}` when it is destroyed, and so does the owner \
+                it is handed to. Create the value where it is to live, give the new \
+                owner a fresh one, or share it as a `Shared<T>`."
+    );
+
+    def_error!(
+        owned_field_of_borrow_escapes(field: &str, via: &str) = E0513,
+        "'{field}' is owned by a borrowed object, and it is {via} here",
+        hint = "The object '{field}' belongs to releases it, and so would its new owner. \
+                Take the parameter as `own` to move the field out, give this owner a \
+                value of its own, or hold it as a `Shared<T>`."
     );
 
     def_error!(

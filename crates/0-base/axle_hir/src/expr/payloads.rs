@@ -31,7 +31,7 @@ use crate::pattern::HirPattern;
 use crate::program::{HirAllocStrategy, MallocRuntimeCheck};
 use crate::stamp::Stamped;
 use crate::ty::HirType;
-use crate::verdict::{AllocEscape, CtorDisposition, DivFacts};
+use crate::verdict::{AllocEscape, ArithExactness, CtorDisposition, DivFacts};
 
 /// One segment of an [`super::HirExprKind::ArrayConcat`]: either a single
 /// plain element, or a spread whose source array's elements are all copied
@@ -199,6 +199,11 @@ pub struct HirArithBinary {
     /// overwhelmingly common case costs a pointer and no allocation.
     #[serde(skip)]
     pub div: Option<Box<DivFacts>>,
+    /// What is proven about this operation's overflow — see
+    /// [`ArithExactness`]. Not persisted: the claim is made against one
+    /// body's hoisted precheck.
+    #[serde(skip)]
+    pub exactness: ArithExactness,
 }
 
 impl HirArithBinary {
@@ -270,7 +275,7 @@ pub struct HirRangeBinary {
     pub lo: Box<HirExpr>,
     pub hi: Box<HirExpr>,
     /// Signedness witness stamped by sema's
-    /// `analysis::range_signedness`. Codegen reads this to pick
+    /// `hir_analyses::index_signedness`. Codegen reads this to pick
     /// `ULE`/`ULT` (both ≥ 0) vs `SLE`/`SLT` (mixed). Default
     /// `MixedSigned` so a HIR constructed before the analysis ran
     /// produces correct (if pessimistic) IR. `#[serde(default)]` keeps
@@ -289,7 +294,7 @@ pub struct HirFieldExpr {
     pub origin: TypeId,
     /// LLVM-attribute summary codegen attaches to the load
     /// instruction that materialises the field's value. Stamped by
-    /// sema's `analysis::load_abi_attrs::run` so codegen reads
+    /// sema's `hir_analyses::load_abi_attrs::run` so codegen reads
     /// `load_attrs.nonnull` / `load_attrs.dereferenceable` instead of
     /// consulting `HirType::is_nonnull_pointer` at emit time. The
     /// `noundef` slot is reserved for when the load site carries the
@@ -304,7 +309,7 @@ pub struct HirFieldExpr {
 impl HirFieldExpr {
     /// A field access with real `(receiver, index, origin)` and `load_attrs`
     /// at its `Default` — the shape sema builds before
-    /// `analysis::load_abi_attrs::run` stamps the load attributes.
+    /// `hir_analyses::load_abi_attrs::run` stamps the load attributes.
     pub fn new(receiver: Box<HirExpr>, index: u32, origin: TypeId) -> Self {
         Self {
             receiver,
@@ -345,7 +350,7 @@ pub struct HirIndexExpr {
     pub idx: Box<HirExpr>,
     /// Sema-stamped signedness for the i32→i64 widening codegen
     /// emits before the GEP. Sema's
-    /// `analysis::index_signedness` propagates known-nonneg via
+    /// `hir_analyses::index_signedness` propagates known-nonneg via
     /// the for-of induction set and IntLiteral ≥ 0 leaves.
     pub idx_signedness: signedness::IndexSignedness,
     /// Sema-stamped bounds-guard policy. Default `Checked`; set to
@@ -530,7 +535,7 @@ pub struct HirMallocArray {
     pub elem: HirType,
     pub count: Box<HirExpr>,
     /// Routing strategy finalised by
-    /// `axle_sema::hir_analyses::alloc_routing::decide_malloc_array`.
+    /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_malloc_array`.
     pub strategy: HirAllocStrategy,
     /// Whether codegen must emit a runtime guard on `count`. Sema
     /// downgrades to [`MallocRuntimeCheck::None`] when `count` is

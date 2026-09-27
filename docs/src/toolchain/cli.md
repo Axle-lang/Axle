@@ -88,11 +88,11 @@ axle run                      # build the project in the current directory, then
 axle run hello.axle -- a b    # run one file, passing a and b to the program
 ```
 
-A **project directory** builds a native binary and executes it. A single
-`.axle` **file** runs through the LLVM JIT instead, which means `lli`
-must be on your `PATH` and must be the LLVM your compiler was built
-against — the IR handed to it is that version's. When in doubt,
-`axle build hello.axle && ./hello` needs no JIT.
+A **project directory** and a single `.axle` **file** take the same road:
+`axle run` builds a native binary — through the same link as `axle build`,
+so the runtime libraries every program calls into are there — runs it, and
+exits with its code. A single file's binary is built in a private temporary
+directory and removed afterwards.
 
 `run` takes `-O`, `--link-lib`, `--lib-path`, `--pie`, `--features` and
 the `-- ARGS` tail. It never uses the build cache: a binary that is about
@@ -140,17 +140,33 @@ axle bench tests/bench/x.axle
 axle bench x.axle --compare cpp,rust --format json --output bench.json
 ```
 
-Runs the program repeatedly and reports timings.
+Runs the program repeatedly and reports timings. Every variant — each
+`-O` level, each comparison — is built first, then all of them run in
+**interleaved rounds**: one run of each per round, the start rotating round by
+round. A drift of the machine (boost, heat, background work) is therefore
+spread over every variant instead of reading as a difference between two of
+them. Times are reported as median ± median absolute deviation.
 
 | Flag | Default | Effect |
 |---|---|---|
 | `-O LEVEL` | sweeps `0`…`3` | a single level instead of the sweep |
-| `--runs N` | 10 | timed iterations |
-| `--warmup N` | 3 | untimed iterations first; their average calibrates `--min-seconds` |
-| `--min-seconds S` | — | size the run count from the warmup timings so the measured total stays near this budget, `--runs` becoming the floor |
+| `--runs N` | 10 | measured rounds (and timed builds per variant) |
+| `--warmup N` | 3 | untimed rounds first; their medians calibrate `--min-seconds` |
+| `--min-seconds S` | — | size the round count so each variant is measured for about `S` seconds, `--runs` becoming the floor |
 | `--compare cpp,rust,…` | — | build and run other-language baselines from `<stem>.cpp` / `<stem>.rs` next to the input |
+| `--cpp-source FILE` | — | the C++ source to compare against, wherever it is; implies `--compare cpp` |
+| `--rust-source FILE` | — | the Rust source to compare against, wherever it is; implies `--compare rust` |
+| `--baseline AXLE` | — | also build the input with another `axle` binary and report the speed ratio, with its 95 % interval — "not significant" when the two cannot be told apart |
+| `--build-once` | off | build each variant once rather than once per round |
+| `--no-compile-timing` | off | build each variant once and leave compile times out |
+| `--pin` | off | run the measured programs on one core at raised priority |
 | `--format text\|json` | `text` | report format |
 | `--output PATH` | — | write the report to a file (`--format json`; stdout otherwise) |
+
+```bash
+# Did a compiler change make this program faster? Old compiler vs this one:
+axle bench prog.axle -O 3 --baseline old/axle.exe --build-once --pin
+```
 
 `bench` is the one subcommand whose absent `-O` means something other than
 a default: it sweeps `0`, `1`, `2` and `3` in a single invocation.

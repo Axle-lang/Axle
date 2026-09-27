@@ -124,7 +124,7 @@ fn seed_per_function_state(
     // linear scan repeated on every per-expression local read.
     emit.build_local_index(f)?;
     // The "function uses arena" decision is precomputed by sema's
-    // `analysis::arena_usage::compute` and stored on
+    // `hir_analyses::arena_usage::compute` and stored on
     // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
     // `EmitState` slot so the arena-scope helpers read a single
     // `bool` instead of dereferencing through `cg.hir.functions[i]`

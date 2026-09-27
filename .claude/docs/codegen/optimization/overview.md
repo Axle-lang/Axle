@@ -110,12 +110,14 @@ reproducibility hold. Every machine is built through the one kernel
 constructor `axle_codegen_kernel::machine::build_machine` (reloc / code-model
 SSOT).
 
-One exception at `-O0`: when stdlib bitcode was merged,
-`prepare_user_module` runs a **standalone `globaldce`**
-(`strip_dead_globals`, generic machine) after `internalize_post_link`,
-so the entire folded stdlib isn't codegen'd and
-linked into every unoptimised compile. At `-O ≥ 2` the `default<O…>`
-pipeline's own globaldce covers it.
+When stdlib bitcode was merged, `prepare_user_module` runs a
+**standalone `globaldce`** (`strip_dead_globals`, generic machine) after
+`internalize_post_link`, at every level: below `-O2` it is the only
+pass keeping the unreached stdlib out of object emit, and from `-O2` it
+keeps it out of the `default<O…>` pipeline, which would otherwise
+optimise it before its own `globaldce` dropped it. The fold itself
+already reads only what the program reaches
+([`../pipeline/bitcode-fold.md`](../pipeline/bitcode-fold.md)).
 
 ## Inlining native runtime hot leaves (`available_externally`)
 

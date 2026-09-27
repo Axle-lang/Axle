@@ -34,6 +34,12 @@ use crate::metadata::{branch_weights_node, kind_id, md_node, md_string, set_meta
 const A_TYPE_CLAIM_ON_A_REINTERPRETING_ACCESS: &str =
     "stamp_bytes_type: an access stating byte alignment may not also state what type its bytes hold";
 
+/// The byte-buffer door was handed a claim about elements wider than a byte:
+/// that is the word type claimed of bytes, the reinterpretation
+/// [`MetadataWriter::stamp_bytes_type`] refuses.
+const A_WIDE_ELEMENT_CLAIM_ON_A_WORD: &str =
+    "stamp_byte_type_on_word: the claim must name a one-byte element type";
+
 /// One operand of a metadata node.
 ///
 /// A newtype over inkwell's argument-position enum, which is also what a *call*
@@ -198,6 +204,38 @@ impl<'ctx> MdBuilder<'ctx> {
         if inst.reinterprets_bytes() {
             return Err(IrError::shape_detail(
                 A_TYPE_CLAIM_ON_A_REINTERPRETING_ACCESS,
+                inst.text(),
+            ));
+        }
+        self.stamp_node(inst, kind, node)
+    }
+
+    /// [`Self::stamp_bytes_type`] for a word access into a byte buffer, where
+    /// the claim names the **byte** type — the type each of the bytes the word
+    /// spans holds, and the one every other access to them states.
+    ///
+    /// What [`Self::stamp_bytes_type`] refuses on an unaligned access is the
+    /// claim that its bytes hold the *access's own* type: a word type claimed
+    /// of bytes tells the optimiser the byte accesses cannot see the word. The
+    /// byte's own type is not reinterpreted by reading several bytes at once,
+    /// and claiming it keeps the one thing the tag is for — a word store cannot
+    /// reach a field of another type. `element_bytes` is the element size the
+    /// caller vouches the node names; anything but one byte is the refused
+    /// claim, and is refused here too.
+    ///
+    /// # Errors
+    /// As [`Self::stamp`], plus [`IrError::Shape`](crate::ir::IrError::Shape)
+    /// on an element wider than a byte.
+    pub fn stamp_byte_type_on_word(
+        self,
+        inst: Instruction<'ctx>,
+        kind: &str,
+        node: MdNode<'ctx>,
+        element_bytes: u32,
+    ) -> IrResult<()> {
+        if element_bytes != 1 {
+            return Err(IrError::shape_detail(
+                A_WIDE_ELEMENT_CLAIM_ON_A_WORD,
                 inst.text(),
             ));
         }

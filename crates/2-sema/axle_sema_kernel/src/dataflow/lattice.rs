@@ -19,7 +19,7 @@
 //! Language-agnostic (L0, R-09): `K` and `V` are caller generics bounded only
 //! by [`Ord`] and [`Lattice`]; nothing here names an Axle type.
 
-use std::collections::BTreeMap;
+use std::fmt;
 
 use crate::interval::Interval;
 
@@ -110,19 +110,40 @@ impl Lattice for Interval {
 /// *toward* the empty map — only a key constrained on both sides can carry a
 /// non-⊤ bound through a merge.
 ///
-/// A [`BTreeMap`] backs it, not a hash map, so iteration order is
-/// deterministic — a compiler analysis must be reproducible build to build.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The entries are a `Vec` kept sorted by key, not a hash map, so iteration
+/// order is deterministic — a compiler analysis must be reproducible build to
+/// build. Not a `BTreeMap` either: these environments are small and are cloned
+/// and merged at every node of every solver round, and a contiguous sorted
+/// slice makes a clone one copy and a merge one linear walk of both sides.
+#[derive(Clone, PartialEq, Eq)]
 pub struct MapLattice<K, V> {
-    map: BTreeMap<K, V>,
+    /// Strictly ascending by key; no value equals `V::top()`.
+    entries: Vec<(K, V)>,
 }
 
 impl<K, V> Default for MapLattice<K, V> {
     /// The all-⊤ environment (nothing constrained) — the lattice ⊤.
     fn default() -> Self {
         MapLattice {
-            map: BTreeMap::new(),
+            entries: Vec::new(),
         }
+    }
+}
+
+impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for MapLattice<K, V> {
+    /// Printed as a map, in key order — the shape a dump or a trace reads.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        struct Entries<'a, K, V>(&'a [(K, V)]);
+        impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for Entries<'_, K, V> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_map()
+                    .entries(self.0.iter().map(|(k, v)| (k, v)))
+                    .finish()
+            }
+        }
+        f.debug_struct("MapLattice")
+            .field("map", &Entries(&self.entries))
+            .finish()
     }
 }
 
@@ -132,19 +153,33 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
         Self::default()
     }
 
+    /// Where `k` sits in the sorted entries: `Ok` at its slot, `Err` where it
+    /// would be inserted.
+    fn slot(&self, k: &K) -> Result<usize, usize> {
+        self.entries.binary_search_by(|(e, _)| e.cmp(k))
+    }
+
+    /// The stored value for `k`, if constrained.
+    fn stored(&self, k: &K) -> Option<&V> {
+        self.slot(k).ok().map(|i| &self.entries[i].1)
+    }
+
     /// The constraint proven for `k`, or `V::top()` when the key is absent
     /// (unconstrained) — the absent=⊤ policy in one place.
     pub fn get(&self, k: &K) -> V {
-        self.map.get(k).cloned().unwrap_or_else(V::top)
+        self.stored(k).cloned().unwrap_or_else(V::top)
     }
 
     /// Constrain `k` to `v`, preserving the canonical invariant: a ⊤ value is
     /// the absent default, so it drops the key rather than storing it.
     pub fn set(&mut self, k: K, v: V) {
-        if v == V::top() {
-            self.map.remove(&k);
-        } else {
-            self.map.insert(k, v);
+        match (self.slot(&k), v == V::top()) {
+            (Ok(i), true) => {
+                self.entries.remove(i);
+            }
+            (Ok(i), false) => self.entries[i].1 = v,
+            (Err(_), true) => {}
+            (Err(i), false) => self.entries.insert(i, (k, v)),
         }
     }
 
@@ -153,9 +188,10 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
     /// sides are ⊤ and `⊤ ⊑ ⊤` holds vacuously — so the union is enough to
     /// check.
     pub fn le(&self, other: &Self) -> bool {
-        self.map
-            .keys()
-            .chain(other.map.keys())
+        self.entries
+            .iter()
+            .map(|(k, _)| k)
+            .chain(other.entries.iter().map(|(k, _)| k))
             .all(|k| self.get(k).le(&other.get(k)))
     }
 
@@ -164,16 +200,18 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
     /// only the intersection can carry a non-⊤ bound, and any pair that still
     /// joins to ⊤ is dropped too. The result is canonical by construction.
     pub fn join(&self, other: &Self) -> Self {
-        let mut out = BTreeMap::new();
-        for (k, va) in &self.map {
-            if let Some(vb) = other.map.get(k) {
+        let mut entries = Vec::with_capacity(self.entries.len().min(other.entries.len()));
+        let mut theirs = other.entries.iter().peekable();
+        for (k, va) in &self.entries {
+            while theirs.next_if(|(kb, _)| kb < k).is_some() {}
+            if let Some((_, vb)) = theirs.next_if(|(kb, _)| kb == k) {
                 let j = va.join(vb);
                 if j != V::top() {
-                    out.insert(k.clone(), j);
+                    entries.push((k.clone(), j));
                 }
             }
         }
-        MapLattice { map: out }
+        MapLattice { entries }
     }
 
     /// Pointwise widening `self ▽ other` at a loop head, where `self` carries
@@ -184,31 +222,36 @@ impl<K: Ord + Clone, V: Lattice> MapLattice<K, V> {
     /// canonical, and because every value climbs its own finite widening chain
     /// the map stabilises.
     pub fn widen(&self, other: &Self) -> Self {
-        let mut out = BTreeMap::new();
-        for (k, ov) in &self.map {
-            let nv = other.map.get(k).cloned().unwrap_or_else(V::top);
+        let mut entries = Vec::with_capacity(self.entries.len());
+        let mut theirs = other.entries.iter().peekable();
+        for (k, ov) in &self.entries {
+            while theirs.next_if(|(kb, _)| kb < k).is_some() {}
+            let nv = match theirs.next_if(|(kb, _)| kb == k) {
+                Some((_, vb)) => vb.clone(),
+                None => V::top(),
+            };
             let w = ov.widen(&nv);
             if w != V::top() {
-                out.insert(k.clone(), w);
+                entries.push((k.clone(), w));
             }
         }
-        MapLattice { map: out }
+        MapLattice { entries }
     }
 
     /// The constrained `(key, value)` pairs, in ascending key order. Absent
     /// keys (⊤) are not yielded — they are not stored.
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
-        self.map.iter()
+        self.entries.iter().map(|(k, v)| (k, v))
     }
 
     /// The number of constrained keys.
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.entries.len()
     }
 
     /// `true` when nothing is constrained — the all-⊤ environment (lattice ⊤).
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.entries.is_empty()
     }
 }
 

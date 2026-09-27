@@ -236,7 +236,7 @@ impl HirVisitMut for RefRewriter<'_> {
 /// own entries of the program-wide `HirProgram::call_site_unwind_cleanups`
 /// snapshots against `layout`, in place.
 ///
-/// `drop_insertion::stamp_throwing_calls` populates that side table BEFORE
+/// `walker_ops::stamp_throwing_calls` populates that side table BEFORE
 /// async lowering runs — it clones the scope-exit cleanups active at every
 /// throwing call / ctor-alloc / `Await` / `AwaitTimeout` site, keyed by that
 /// site's `HirNodeId`. Those cloned statements still read the *original*

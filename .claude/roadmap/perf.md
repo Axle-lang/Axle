@@ -658,6 +658,48 @@ qu'un oubli.
 
 ---
 
+### 119. Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé 🟡
+
+**Le fait.** `new shared Cell(i)` dans une boucle, dont le `Shared<Cell>` ne
+quitte pas l'itération et ne franchit aucun fil, est quand même abaissé sur
+l'allocateur partagé : `axle_shared_alloc`, un compteur de références à deux
+mots, la paire inc/dec, et `axle_shared_dealloc` sur la branche à zéro.
+`hir_analyses::thread_locality` prouve déjà, par classe, qu'aucune instance ne
+franchit un fil, et en tire des compteurs non atomiques
+(`RefcountAtomicity::Plain`) ; ce fait n'atteint pas le choix de l'allocateur,
+qui reste le chemin partagé.
+
+**Ce que LLVM en fait, et pourquoi ça ne suffit pas.** À `-O3` le pipeline
+replie `axle_shared_cache_alloc` (elle est `available_externally`) et le corps de
+la boucle devient : allocation depuis le cache de classes de taille, deux
+`store atomic … monotonic`, un store de longueur, un store de la charge utile,
+la libération vers le cache — l'objet naît et meurt dans le même bloc de base
+sans que son adresse s'échappe. C'est exactement la forme que LLVM **élide
+entièrement** sur le chemin possédé (`new T()` / `malloc<T>(n)`), et qu'il ne
+peut pas élider ici : l'allocateur partagé est un `declare` opaque dans le
+module final, choisi opaque pour être appelable depuis plusieurs fils. **Le prix
+n'est donc pas la sûreté du compteur, c'est l'élision d'allocation** — plus deux
+stores atomiques par instance, là où le chemin possédé n'en émet aucun.
+
+**Mesure** : `p27_shared_local_no_escape.axle` — 1000 tours, un `Cell` d'un
+`i32`, aucun partage. La boucle de l'IR final porte encore l'allocation et la
+libération.
+
+**Pour le fermer** : un fait d'échappement **inter-fils** — ce `Shared<T>`
+atteint-il un `spawn`, un `await`, un champ qu'un autre fil lit, ou sort-il de la
+fonction ? `escape_promote` répond déjà à une question voisine pour un autre
+consommateur, et c'est le bon endroit pour le verdict. La correction n'est pas
+« changer d'allocateur » : c'est **changer le tier** d'un `Shared<T>` local, donc
+un fait stampé que le lowerer de `new shared` lit (CONV-001), pas un choix
+d'émission.
+
+**Garde** : un `compile_pass` sur `p27` doublé d'un test d'IR — aucun
+`axle_shared_alloc` dans un module où aucun `Shared<T>` ne franchit un fil. Le
+compteur `--alloc-stats` ne voit pas ce chemin (il instrumente le module de
+l'utilisateur, pas le cache du runtime) : la moitié IR est la seule qui rougisse.
+
+---
+
 #### 95. Aucune mesure de dérive du tas dans la durée
 
 Le slot `#[global_allocator]` est pris, et pour une raison écrite : `axle_runtime` y

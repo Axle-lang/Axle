@@ -110,6 +110,7 @@ mod tests {
                     ty: HirType::I32,
                     mode: CaptureMode::ByValueCopy,
                     refcount_on_capture: false,
+                    nullability: Default::default(),
                 }],
                 env_tier: EnvTier::Heap,
             }),

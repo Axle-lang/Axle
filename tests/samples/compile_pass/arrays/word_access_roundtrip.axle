@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// Every word width in both byte orders, written and read back, and read byte
+// by byte: a big-endian word lays its most significant byte first, a
+// little-endian one its least significant, whatever the target's own order.
+fn check(buf : u8[]) : i32 {
+    setU32BE(buf, 0, 305419896 as u32);
+    if (buf[0] != (18 as u8) || buf[3] != (120 as u8)) { return 1; }
+    if (getU32BE(buf, 0) != (305419896 as u32)) { return 2; }
+    if (getU32LE(buf, 0) != (2018915346 as u32)) { return 3; }
+
+    setU16LE(buf, 5, 4660 as u16);
+    if (buf[5] != (52 as u8) || buf[6] != (18 as u8)) { return 4; }
+    if (getU16BE(buf, 5) != (13330 as u16)) { return 5; }
+
+    setU64BE(buf, 8, 72623859790382856 as u64);
+    if (buf[8] != (1 as u8) || buf[15] != (8 as u8)) { return 6; }
+    if (getU64LE(buf, 8) != (578437695752307201 as u64)) { return 7; }
+    if (getU64BE(buf, 8) != (72623859790382856 as u64)) { return 8; }
+
+    unsafe {
+        setU32LEUnchecked(buf, 12, 1 as u32);
+        if (getU32LEUnchecked(buf, 12) != (1 as u32)) { return 9; }
+    }
+    if (buf[12] != (1 as u8) || buf[15] != (0 as u8)) { return 10; }
+    return 0;
+}
+
+fn main() : i32 {
+    let buf : u8[] = malloc<u8>(16);
+    for (k of 0..16) {
+        buf[k] = 0 as u8;
+    }
+    return check(buf);
+}

@@ -4,7 +4,7 @@
 //! # Why this is a pass and not a line in `alloc_routing`
 //!
 //! `MallocRuntimeCheck` is documented as downgraded "when `count` is **provably**
-//! positive", and `alloc_routing::decide_malloc_array` can only check whether the
+//! positive", and `strategy::decide_malloc_array` can only check whether the
 //! count is a non-negative *literal* — because of where it sits. In the analyses
 //! schedule `alloc_routing` runs long before `range`, so when it decides, no
 //! interval analysis has run at all and a literal is the only evidence in

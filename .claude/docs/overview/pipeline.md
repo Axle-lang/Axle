@@ -122,7 +122,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
 | `axle_internal_lint` `static-fn-self-arg` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
 | `check_facade_delegates.sh` | A stateless static façade class never re-declares a `extern "C" fn` its module already exposes as a free fn — it delegates |
-| `axle_internal_lint` `single-libc-binding` | Every libc/libm symbol has exactly one `@link_name` binding, under `ffi/`; consumers go through `use std::ffi::…` |
+| `axle_internal_lint` `single-libc-binding` | Every libc/libm symbol has exactly one `@link(symbol = …)` binding, under `ffi/`; consumers go through `use std::ffi::…` |
 | `axle_internal_lint` `vestigial-handle` | A `handle : i64` field only lives on a real handle class (one with a constructor or methods that populate it) |
 | `check_hash_seed_before_use.sh` | The seed store's predicate stays wired: `HirProgram::uses_hash_key` is written only by the whole-program `hir_analyses::hash_key_usage` (never by an AST-lowering site, which is blind to the container templates), the analysis is scheduled, `emit_hash_seed_init` stays in `main`'s prologue, and no pre-main static initialiser is emitted — so no `hash_key` ever hashes against the zero key (the HashDoS guard at the codegen boundary) |
 | `check_platform_cross.sh` | The platform-bearing crates (`axle_runtime`, `axle_stdlib`) must `cargo check` for **both** `x86_64-pc-windows-gnu` and `x86_64-unknown-linux-gnu`; every OS-specific lives behind a single seam, so an import outside it fails the gate instead of breaking the other platform. `axle_tls` is out of scope: `ring` compiles C, so cross-checking it needs a cross `cc` |
@@ -167,7 +167,7 @@ The contract is **sema decides, codegen transcribes**.
 - The blocking checks (ownership, exception, flow-reachability, type) run before any HIR rewrite that depends on them.
   The trivial inliner runs *after* the safety walkers, so inlined consume/borrow patterns cannot bypass them.
 - Read-only analyses (`may_throw`, `tail_call`, `purity`, `termination`, `escape`, `thread_locality`) stamp facts on the HIR.
-  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `willreturn`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
+  Codegen reads those facts to choose function attributes: the typed `memory(...)` summary, `nounwind`, `mustprogress`, `nofree`, `nosync` (the single-bit `readnone` / `readonly` / `writeonly` *function* enums are rejected by the LLVM verifier and never emitted), branch-weight hints, allocator routing, and — for `thread_locality` — whether a `Shared<T>` class's strong-count traffic emits an atomic `atomicrmw` or a plain load/add/sub/store.
   Codegen never re-derives these facts.
 - Throwability is the stamped `HirTypeDef::Exception` variant (`class_is_throwable`), never a name: the `exception` keyword decides it, and `HirClassExport::is_exception` carries it across the stdlib / runtime crate boundary.
   A `base` edge may not cross between the class and exception circuits in either direction (`hir_checks::type_circuit`, E0001).
@@ -206,6 +206,7 @@ The HIR-level passes that run by default:
 | `safe_field_narrow` | Rewrites a `SafeField` access node into a plain `Field`, where the guard has been proven redundant |
 | `auto_vectorize` | Affine element-wise loops → SIMD main loop + scalar tail |
 | `gather_prefetch` | Prepends a statement built out of copies of the table, the index array and the affine index, ending in a `Prefetch` leaf |
+| `branch_outline` | Moves a small function's heavy branch into a synthesised `<name>$tail`, kept out of line |
 | `abs_idiom` | Recognises hand-written `abs` |
 | `array_idioms` | Recognises common array initialisation / copy patterns |
 | `refcount_balance` | Inserts `RefcountInc` at every alias site of a `Shared<T>` binding (check-interleaved) |

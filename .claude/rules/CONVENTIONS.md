@@ -464,7 +464,7 @@ before constructing the `TypeId`.
 ### CONV-026 — `HirFunction` via `..Default::default()` for analysis-phase fields
 **Rule**: a `HirFunction { … }` literal never explicitly sets the fields
 populated by analysis passes (`may_throw`, `uses_arena`, `ctor_inits_all`,
-`effective_return_type`, `inline_hint`, `fp_mode`, `link_name: None`); it
+`effective_return_type`, `inline_hint`, `fp_mode`, `link_symbol: None`); it
 absorbs their default via `..Default::default()`.
 **Why**: writing those fields by hand creates debt: adding a new analysis
 field forces updating N sites instead of one.
@@ -722,7 +722,9 @@ documentation trees, **this file**, the four top-level pages (`README.md`,
 
 In all of them, every markdown link, `#anchor`, backticked repository path,
 `file.rs:120` citation and closed-namespace name (`E0xxx`, `CONV-XXX`, a script
-name under `tools/` or `crates/`, `Hir*Kind::Variant`) must resolve. Only closed
+name under `tools/` or `crates/`, `Hir*Kind::Variant`, a Rust path into a
+workspace crate's module tree such as `hir_builder::annotation::read`) must
+resolve. Only closed
 namespaces are checked, deliberately: a scanner that also verified open sets
 would report the 87% of backticked spans that are ordinary prose, and a gate
 that cries wolf is a gate somebody silences. A command inside a fenced block is
@@ -857,7 +859,7 @@ copy to keep true.
 | mirror map (`nonneg_locals`) in `EmitState` | read the field off `HirLocal` via `cg.current_local(id)` | CONV-004 |
 | `module.add_function("__axle_x", …)` | imported `axle_common::abi::*` const | CONV-005 |
 | `format!("label.{}", n)` at the site | `labels::ll_*` factory | CONV-006 |
-| local `const FOO_MAX: u64 = …` | `axle_common::limits::FOO_MAX` | CONV-007 |
+| local `const FOO_MAX: u64 = …` | `axle_common::limits::<NAME>` | CONV-007 |
 | multi-line `format!(...)` at a diagnostic site | `error::msg::*` / `SemanticError::*` factory | CONV-008 |
 | `format!("{:?}", ty)` in a message | `pretty::pretty_type(types, ty)` | CONV-009 |
 | `&mut self` method whose subject is the node, not the carrier | free function `fn(cg: &mut …, node)` (`cg` is context) | CONV-010/011 |
@@ -938,11 +940,14 @@ dependency, so the group is empty there and full in the kernel. Between 3 and
 *through*, and a reader scanning for one should not have to sort the other out
 of the same alphabetical run.
 
-One `use` per path prefix: a second line naming a prefix the block already has
-is a merge nobody made — `use core::ptr;` beside `use core::str;` makes a reader
-scan two lines to learn what this file takes from `core`, and
+One `use` per module, one module per `use`: each line names the module it
+takes from, and a second line naming the same module is a merge nobody made —
 `use k::machine;` beside `use k::machine::{Machine};` is the same line twice
-where `use k::machine::{self, Machine};` is one.
+where `use k::machine::{self, Machine};` is one. Distinct modules stay on
+distinct lines, not nested into one tree: `use core::ptr;` beside
+`use core::str;`, `use crate::error::{…};` beside `use crate::labels;`. A line
+then reads as its own answer to *where does this come from*, and a diff that
+adds a module adds a line instead of re-indenting a block.
 
 ### G-7 — A path stops where the name starts speaking
 The `use` carries the addressing; the call site keeps the part that says *what

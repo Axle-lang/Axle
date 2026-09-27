@@ -8,7 +8,7 @@
 //! 1. **Allocate storage** (variant-specific) — `malloc`, entry-block
 //!    `alloca`, inlined arena bump, or `axle_shared_alloc`.
 //! 2. **Initialise storage** — `memset 0` unless sema's
-//!    `ctor_inits_all` flag (`axle_sema::analysis::ctor_init`)
+//!    `ctor_inits_all` flag (`axle_sema::hir_analyses::ctor_init`)
 //!    proved every field is written by the ctor body.
 //! 3. **Invoke the user ctor and stamp the RTTI tag** — call
 //!    `T::__ctor(self, args…)` if registered, then write the

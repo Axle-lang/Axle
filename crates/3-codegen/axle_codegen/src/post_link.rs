@@ -151,7 +151,7 @@ pub(crate) fn apply_section_partitioning(module: &Module<'_>) {
 /// * **`extern "C"` exports** — this program defines the symbol *for* something
 ///   outside it. Read off the HIR rather than recovered from the module,
 ///   because the decision to export is sema's and the LLVM symbol is only its
-///   consequence — and because `@link_name` means the emitted name is not
+///   consequence — and because `@link(symbol = …)` means the emitted name is not
 ///   always the declared one.
 /// * **The unit's own definitions**, when the program is split across codegen
 ///   units. Another unit calls them through a `declare`, so demoting them here
@@ -167,7 +167,7 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
         .functions
         .iter()
         .filter(|f| f.c_export)
-        .map(|f| f.link_name.clone().unwrap_or_else(|| f.name.clone()))
+        .map(|f| f.linked_symbol().to_owned())
         .collect();
     if !unit.is_whole_program() {
         names.extend(
@@ -177,7 +177,7 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
                 // Owned only: a replicated body is `internal` in every unit,
                 // which this pass leaves alone anyway.
                 .filter(|(i, _)| unit.bodies.role(*i) == BodyRole::Owned)
-                .map(|(_, f)| f.link_name.clone().unwrap_or_else(|| f.name.clone())),
+                .map(|(_, f)| f.linked_symbol().to_owned()),
         );
         names.extend(shared_state::SYMBOLS.iter().map(|s| (*s).to_string()));
     }

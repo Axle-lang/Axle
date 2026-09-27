@@ -58,7 +58,7 @@
         "annotations": {
             "patterns": [
                 {
-                    "match": "(@)(vectorize|unroll|noalias|link_name)\\b",
+                    "match": "(@)(vectorize|unroll|target|link|float|heat|layout|upsert|derive|noalias)\\b",
                     "captures": {
                         "1": { "name": "punctuation.definition.annotation.axle" },
                         "2": { "name": "storage.modifier.annotation.axle" }

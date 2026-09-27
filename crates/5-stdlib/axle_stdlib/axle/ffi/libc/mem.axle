@@ -1,5 +1,5 @@
 /**
- * libc memory primitives. All bindings use `@link_name` to resolve
+ * libc memory primitives. All bindings use `@link(symbol = …)` to resolve
  * directly against libc — no Rust wrapper. Callers wrap usage in
  * `unsafe { }` blocks.
  *
@@ -10,7 +10,7 @@
  * Allocate `n` uninitialised bytes. Returns the block, or `NULL` on failure.
  * Free with `libc_free`. @param n  size in bytes.
  */
-@link_name("malloc")
+@link(symbol = "malloc")
 extern "C" fn libc_malloc(n : i64) : ptr;
 
 /**
@@ -18,7 +18,7 @@ extern "C" fn libc_malloc(n : i64) : ptr;
  * `NULL` on failure. @param size  size of one element, in bytes.
  * @param count  number of elements to allocate.
  */
-@link_name("calloc")
+@link(symbol = "calloc")
 extern "C" fn libc_calloc(count : i64, size : i64) : ptr;
 
 /**
@@ -27,7 +27,7 @@ extern "C" fn libc_calloc(count : i64, size : i64) : ptr;
  * @param p  block to resize, from a prior libc allocation (caller-managed).
  * @param n  new size in bytes.
  */
-@link_name("realloc")
+@link(symbol = "realloc")
 extern "C" fn libc_realloc(p : ptr, n : i64) : ptr;
 
 /**
@@ -35,7 +35,7 @@ extern "C" fn libc_realloc(p : ptr, n : i64) : ptr;
  * `libc_realloc`. A `NULL` `p` is a no-op.
  * @param p  block to release; ownership returns to the allocator.
  */
-@link_name("free")
+@link(symbol = "free")
 extern "C" fn libc_free(p : ptr) : void;
 
 /**
@@ -44,7 +44,7 @@ extern "C" fn libc_free(p : ptr) : void;
  * @param src  source buffer (caller-managed).
  * @param n  byte count. @return `dst`.
  */
-@link_name("memcpy")
+@link(symbol = "memcpy")
 extern "C" fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
 
 /**
@@ -53,7 +53,7 @@ extern "C" fn libc_memcpy(dst : ptr, src : ptr, n : i64) : ptr;
  * @param src  source buffer (caller-managed).
  * @param n  byte count. @return `dst`.
  */
-@link_name("memmove")
+@link(symbol = "memmove")
 extern "C" fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
 
 /**
@@ -62,7 +62,7 @@ extern "C" fn libc_memmove(dst : ptr, src : ptr, n : i64) : ptr;
  * @param c  fill value; only its low byte is used.
  * @param n  byte count. @return `dst`.
  */
-@link_name("memset")
+@link(symbol = "memset")
 extern "C" fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
 
 /**
@@ -71,14 +71,14 @@ extern "C" fn libc_memset(dst : ptr, c : i32, n : i64) : ptr;
  * @param b  second buffer (caller-managed).
  * @param n  byte count. @return `<0`, `0`, or `>0`.
  */
-@link_name("memcmp")
+@link(symbol = "memcmp")
 extern "C" fn libc_memcmp(a : ptr, b : ptr, n : i64) : i32;
 
 /**
  * Length in bytes of the NUL-terminated C string at `s` (excluding the NUL).
  * @param s  pointer to a NUL-terminated C string (caller-managed).
  */
-@link_name("strlen")
+@link(symbol = "strlen")
 extern "C" fn libc_strlen(s : ptr) : i64;
 
 /**
@@ -87,7 +87,7 @@ extern "C" fn libc_strlen(s : ptr) : i64;
  * @param b  second NUL-terminated C string (caller-managed).
  * @return `<0`, `0`, or `>0`.
  */
-@link_name("strcmp")
+@link(symbol = "strcmp")
 extern "C" fn libc_strcmp(a : ptr, b : ptr) : i32;
 
 /**
@@ -96,5 +96,5 @@ extern "C" fn libc_strcmp(a : ptr, b : ptr) : i32;
  * @param b  second NUL-terminated C string (caller-managed).
  * @param n  maximum bytes to compare. @return `<0`, `0`, or `>0`.
  */
-@link_name("strncmp")
+@link(symbol = "strncmp")
 extern "C" fn libc_strncmp(a : ptr, b : ptr, n : i64) : i32;

@@ -150,7 +150,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "externas",
-        "@link_name(\"${1:c_symbol}\")\nextern \"C\" fn ${2:axle_name}(${3:args}) : ${4:void};$0",
+        "@link(symbol = \"${1:c_symbol}\")\nextern \"C\" fn ${2:axle_name}(${3:args}) : ${4:void};$0",
         "Import a C-ABI function under a different Axle name.",
     ),
     (

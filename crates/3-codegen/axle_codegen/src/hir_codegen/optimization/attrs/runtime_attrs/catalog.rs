@@ -132,7 +132,7 @@ pub(super) struct RuntimeAttrSet {
     /// a silent miscompile** (LLVM forwards a load across a call that did
     /// write it), **an over-claim is only a lost optimisation**.
     pub(super) memory: MemoryEffect,
-    /// This row is a stdlib **native** (`@link_name`) string producer —
+    /// This row is a stdlib **native** (`@link(symbol = …)`) string producer —
     /// declared via the bodyless native path, not `declare_runtime`.
     /// Its purity is not analysed (no Axle body), so `plan::apply` never runs;
     /// `plan::apply_if_native_producer` is the gate that stamps its producer
@@ -332,6 +332,22 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             cold: true,
             memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    // `axle_register_exception_class(name, id)` runs once per exception type in
+    // `main`'s prologue: it reads the name through its argument and writes the
+    // runtime's own registry, behind the runtime's own lock — no location a
+    // caller can name, and no publication any user store relies on, so the
+    // bounded summary stays true. It inserts into a growing table, so it may
+    // free (`nofree` off) and it may block on the lock (`willreturn` off).
+    // Once per process: `cold`.
+    (
+        sym::REGISTER_EXCEPTION_CLASS,
+        RuntimeAttrSet {
+            nounwind: true,
+            cold: true,
+            memory: MemoryEffect::ArgAndInaccessibleMem,
             ..STUB
         },
     ),

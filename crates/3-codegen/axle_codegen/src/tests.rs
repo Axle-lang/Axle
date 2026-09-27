@@ -93,7 +93,7 @@ fn compile_hir_to_ir_roundtrips_for_minimal_program() {
 /// sema stamp `returns_fresh_alloc` is set emits `noalias` (plus
 /// `nonnull` / `noundef`) on its owned-pointer return slot through the
 /// real `declare` path, and the module verifies. Proves `declare.rs`
-/// reads the field — not just the isolated `return_attrs::apply`. The
+/// reads the field — not just the isolated `return_attrs::plan`. The
 /// pre-opt `compile_hir_to_ir_str` path (internal-linkage default off, no
 /// inliner) keeps `@make` out of line so the attribute is observable.
 #[test]
@@ -290,6 +290,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }],
         return_type: HirType::I32,
         body: HirBlock::new(

@@ -1,0 +1,33 @@
+// EXPECTED_EXIT: 1
+// A pure callee says nothing about the bound: with `n = 100` over length-4
+// arrays the hoisted `n <= length` precheck must still abort.
+class QTable {
+    pub(file) half : i32;
+    pub(file) step : i32;
+
+    constructor(h : i32, s : i32) {
+        self.half = h;
+        self.step = s;
+    }
+}
+
+fn quantize(v : i32, q : QTable) : i32 {
+    return v < 0 ? -((-v + q.half) / q.step) : (v + q.half) / q.step;
+}
+
+fn quantizeAll(d : i32[], s : i32[], q : QTable, n : i32) : i32 {
+    let total : i32 = 0;
+    for (i of 0..n) {
+        let v : i32 = s[i];
+        d[i] = quantize(v, q);
+        total = total + d[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let s : i32[] = [1, 2, 3, 4];
+    let d : i32[] = [0, 0, 0, 0];
+    let q : QTable = new QTable(2, 4);
+    return quantizeAll(d, s, q, 100);
+}

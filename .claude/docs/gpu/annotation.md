@@ -34,7 +34,7 @@ The shipped `Task<T>` / `Future<T>` handle space ([`../concurrency/handle-space.
 
 ## Compiler changes — lexer/parser
 
-Recognise `@gpu` as a function-level annotation. A generic annotation system already exists (`axle_parser::declarations::annotations` parses `@Name(args)` into the AST `Annotation` / `AnnotationArg` types, attached to declarations; `@link_name` is the current consumer). `@gpu` would therefore parse today as an ordinary annotation — the spec work is giving it meaning in sema / codegen, not adding the annotation slot.
+Recognise `@gpu` as a function-level annotation. A generic annotation system already exists (`axle_parser::declarations::annotations` parses `@Name(args)` into the AST `Annotation` / `AnnotationArg` types, attached to declarations; `@link` is one consumer). `@gpu` therefore parses as an ordinary annotation, and sema refuses it (E0011) until it joins the closed vocabulary in `hir_builder::annotation` — the spec work is giving it meaning in sema / codegen, not adding the annotation slot.
 
 ## See also
 

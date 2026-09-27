@@ -10,15 +10,16 @@ use axle_hir::{HirExpr, HirExprKind, HirType, PointerNullability};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::mem::shared_array;
 
 /// Compiler-intrinsic dispatch for `Shared::wrap(x)` and
-/// `Shared::try_unwrap(s)`. Both move ownership across the `own
-/// ↔ Shared<T>` boundary. Returns `Some(expr)` when the
-/// (method, args) shape matches ; `None` when sema should fall
-/// through to the regular static-method path (no `Shared` class
-/// exists in the user table today, so a `None` would surface as
-/// a `method_not_found` diagnostic — letting that happen rather
-/// than recognising a bogus shape silently).
+/// `Shared::try_unwrap(s)`. On a class payload both move ownership across the
+/// `own ↔ Shared<T>` boundary; `Shared::wrap(malloc<T>(n))` is no transition
+/// but the allocation itself, typed as the handle ([`share_array_allocation`]).
+/// Returns `Some(expr)` when the (method, args) shape matches; `None` when sema
+/// should fall through to the regular static-method path — no user `Shared`
+/// class exists, so a `None` surfaces as a `method_not_found` diagnostic rather
+/// than a bogus shape recognised silently.
 pub(super) fn shared_transition_call(
     ctx: &mut LowerCtx,
     method: &str,
@@ -33,6 +34,9 @@ pub(super) fn shared_transition_call(
                 return Some(ctx.make_error(span, HirType::Unit));
             }
             let inner = convert_expression(ctx, &args[0]);
+            if inner.ty.is_dynamic_array() {
+                return Some(share_array_allocation(ctx, inner, span));
+            }
             // The wrapped payload's element type is the operand's
             // type — sema validates that the operand is actually
             // `own T` (i.e. `HeapOwned(T)`) further down the
@@ -46,6 +50,15 @@ pub(super) fn shared_transition_call(
                 // typechecks see a coherent shape.
                 other => other.clone(),
             };
+            // A handle class is an `i64` registry index, not an address: its
+            // methods would be handed the shared block for the index they read.
+            if let HirType::User(id) = &elem_ty {
+                if ctx.program.stdlib_handle_classes.contains(id) {
+                    let name = ctx.pretty_type(&elem_ty);
+                    ctx.err(SemanticError::shared_wrap_handle_class(&name, span));
+                    return Some(ctx.make_error(span, HirType::Unit));
+                }
+            }
             let result_ty = HirType::HeapShared(Box::new(elem_ty));
             Some(ctx.make_expr(span, result_ty, HirExprKind::ShareOwned(Box::new(inner))))
         }
@@ -56,6 +69,10 @@ pub(super) fn shared_transition_call(
                 return Some(ctx.make_error(span, HirType::Unit));
             }
             let inner = convert_expression(ctx, &args[0]);
+            if matches!(&inner.ty, HirType::HeapShared(payload) if payload.is_dynamic_array()) {
+                ctx.err(SemanticError::shared_array_try_unwrap(span));
+                return Some(ctx.make_error(span, HirType::Unit));
+            }
             let owned_ty = match &inner.ty {
                 HirType::HeapShared(inner_ty) => (**inner_ty).clone(),
                 other => other.clone(),
@@ -65,7 +82,9 @@ pub(super) fn shared_transition_call(
                 span,
                 result_ty,
                 HirExprKind::TryUnwrapShared(Box::new(axle_hir::HirTryUnwrap {
-                    nullability: PointerNullability::of_operand(&inner),
+                    // Lowered before `local_nullability` has proved any
+                    // binding, so a bare local reads as `MaybeNull`.
+                    nullability: PointerNullability::of_operand_with(&inner, |_| None),
                     inner: Box::new(inner),
                 })),
             ))
@@ -89,4 +108,34 @@ pub(super) fn shared_transition_call(
         }
         _ => None,
     }
+}
+
+/// `Shared::wrap(malloc<T>(n))` — the allocation itself, typed as the shared
+/// handle, which `alloc_routing` then places in the shared tier.
+///
+/// Only an allocation written inside the call can be shared this way: the
+/// array's block must come from the shared allocator for the count to sit in
+/// front of it, and an array allocated elsewhere belongs to a tier with its
+/// own deallocator. Its elements must own nothing, since the last owner frees
+/// the buffer and nothing inside it.
+fn share_array_allocation(ctx: &mut LowerCtx, mut inner: HirExpr, span: Span) -> HirExpr {
+    let elem = inner.ty.peel_indexable().cloned().unwrap_or(HirType::Error);
+    if !(elem.is_value_primitive() || ctx.program.is_inert_value_ty(&elem)) {
+        let rendered = ctx.pretty_type(&elem);
+        ctx.err(SemanticError::shared_array_element_owns(&rendered, span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+    if shared_array::element_over_aligned(&ctx.program, &elem) {
+        let rendered = ctx.pretty_type(&elem);
+        ctx.err(SemanticError::shared_array_element_over_aligned(
+            &rendered, span,
+        ));
+        return ctx.make_error(span, HirType::Unit);
+    }
+    if !matches!(inner.kind, HirExprKind::MallocArray(_)) {
+        ctx.err(SemanticError::shared_array_not_allocated_here(span));
+        return ctx.make_error(span, HirType::Unit);
+    }
+    inner.ty = HirType::HeapShared(Box::new(inner.ty));
+    inner
 }

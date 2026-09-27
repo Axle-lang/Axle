@@ -215,7 +215,8 @@ with confidence. An absent page at least sends them to the source.
 
 `cargo run -p axle_doccheck` is the mechanical half: every link, `#anchor`,
 backticked repo path, `file.rs:120` citation and closed-namespace name
-(`E0xxx`, `CONV-XXX`, a script name) must resolve — in `.claude/docs/`, `docs/`,
+(`E0xxx`, `CONV-XXX`, a script name, a module path like `hir_builder::annotation::read`)
+must resolve — in `.claude/docs/`, `docs/`,
 `CONVENTIONS.md`, the four top-level pages, the per-crate READMEs **and every
 Rust comment**. `--full` adds mesh + coverage. Runs with workspace tests and CI.
 Design: [`.claude/docs/overview/doc-integrity.md`](.claude/docs/overview/doc-integrity.md).
@@ -320,7 +321,7 @@ renames, test counts. The git tag annotation may carry that detail.
   Groups, blank-line separated: `std`, third-party crates (`inkwell`, …), the
   vocabulary crates a file reasons in (`axle_common`, `axle_hir`, …), the kernel
   it assembles through (`axle_codegen_kernel` / `axle_sema_kernel`) where there
-  is one, then local — one `use` per path prefix (G-6).
+  is one, then local — one `use` per module, one module per `use` (G-6).
   A path stops where the name starts speaking: a type bare, a variant with its
   owner, a free function with its module (`mem::take`) — G-7.
 - **Split by responsibility** (rule 8). A file is one responsibility with a `//!`

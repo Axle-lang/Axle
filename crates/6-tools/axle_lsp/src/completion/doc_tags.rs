@@ -21,23 +21,18 @@ const DOC_TAGS: &[(&str, &str)] = &[
     ("example", "@example"),
 ];
 
-/// Annotation names — the compiler-recognised `@Name` / `@Name(args)`
-/// attributes on a declaration or loop. Only the four the front-end
-/// actually accepts: `@vectorize` / `@unroll` (loop hints, parsed by
-/// `statements::parse_loop_annotation`), `@link_name` (FFI symbol
-/// override), and `@derive` (expanded at parse time). Any other `@Name`
-/// is a parse error, so proposing one would mislead.
-const ANNOTATIONS: &[(&str, &str)] = &[
+/// The loop hints — read by the parser straight into the loop, so not in
+/// sema's annotation table. Every declaration annotation comes from that
+/// table ([`axle_sema::declaration_annotations`]), never from a copy here.
+const LOOP_HINTS: &[(&str, &str)] = &[
     ("vectorize", "@vectorize(width: N) — SIMD a loop"),
     ("unroll", "@unroll(N) — unroll a loop"),
-    ("link_name", "@link_name(\"symbol\") — FFI symbol override"),
-    ("derive", "@derive(Trait, …) — synthesise trait impls"),
 ];
 
 /// Completion items proposed right after an `@`. Labels carry no `@`
 /// (it is already in the buffer before the cursor).
 pub(super) fn at_items() -> Vec<CompletionItem> {
-    let mut out = Vec::with_capacity(DOC_TAGS.len() + ANNOTATIONS.len());
+    let mut out = Vec::with_capacity(DOC_TAGS.len() + LOOP_HINTS.len());
     for (name, detail) in DOC_TAGS {
         out.push(ranked(
             CompletionItem {
@@ -49,16 +44,42 @@ pub(super) fn at_items() -> Vec<CompletionItem> {
             CompletionRank::Keyword,
         ));
     }
-    for (name, detail) in ANNOTATIONS {
+    let annotations = LOOP_HINTS
+        .iter()
+        .copied()
+        .chain(axle_sema::declaration_annotations());
+    for (name, detail) in annotations {
         out.push(ranked(
             CompletionItem {
-                label: (*name).into(),
+                label: name.into(),
                 kind: Some(CompletionItemKind::PROPERTY),
-                detail: Some((*detail).into()),
+                detail: Some(detail.into()),
                 ..Default::default()
             },
             CompletionRank::Keyword,
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Both halves reach the list: a loop hint, which sema's declaration table
+    /// does not carry, and a declaration annotation, named here rather than
+    /// read from the table the list is built from, so dropping either source
+    /// reddens this.
+    #[test]
+    fn test_at_items_propose_loop_hints_and_declaration_annotations() {
+        let items = at_items();
+        let proposed = |name: &str| items.iter().any(|item| item.label == name);
+        for (hint, _) in LOOP_HINTS {
+            assert!(proposed(hint), "the loop hint `@{hint}` is not proposed");
+        }
+        assert!(
+            proposed("heat"),
+            "the declaration annotation `@heat` is not proposed"
+        );
+    }
 }

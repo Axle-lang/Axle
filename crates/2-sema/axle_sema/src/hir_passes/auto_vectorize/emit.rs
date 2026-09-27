@@ -44,6 +44,20 @@ fn divisor_cannot_trap(rhs: &HirExpr) -> bool {
     }
 }
 
+/// A lane-wise arithmetic node over `vec_ty`: no scalar facts apply to it, so
+/// every stamp stays at its default.
+fn vector_arith(op: ArithOp, lhs: HirExpr, rhs: HirExpr, vec_ty: HirType) -> HirExprKind {
+    HirExprKind::ArithBinary(HirArithBinary {
+        div: Default::default(),
+        signedness: ScalarSignedness::default(),
+        op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+        unified_ty: vec_ty,
+        exactness: Default::default(),
+    })
+}
+
 impl Vectorizer<'_> {
     /// Recursively rebuild the scalar RHS as a `Vec<elem, lanes>` value:
     /// each same-index load `s[induction]` becomes a `VectorLoad` over
@@ -71,7 +85,8 @@ impl Vectorizer<'_> {
                 len_source,
                 ..
             }) => {
-                if !is_local(idx, ctx.induction) {
+                // Evaluated once per vector, not once per element.
+                if !is_local(idx, ctx.induction) || !receiver.names_one_buffer() {
                     return None;
                 }
                 let src_elem = receiver.ty.peel_indexable()?;
@@ -128,14 +143,7 @@ impl Vectorizer<'_> {
                 let negated = self.build_expr(
                     expr.span,
                     vec_ty.clone(),
-                    HirExprKind::ArithBinary(HirArithBinary {
-                        div: Default::default(),
-                        signedness: ScalarSignedness::default(),
-                        op: ArithOp::Sub,
-                        lhs: Box::new(zero_vec),
-                        rhs: Box::new(operand),
-                        unified_ty: vec_ty,
-                    }),
+                    vector_arith(ArithOp::Sub, zero_vec, operand, vec_ty),
                 );
                 Some(VecBuild {
                     expr: negated,
@@ -168,14 +176,7 @@ impl Vectorizer<'_> {
                 let node = self.build_expr(
                     expr.span,
                     vec_ty.clone(),
-                    HirExprKind::ArithBinary(HirArithBinary {
-                        div: Default::default(),
-                        signedness: ScalarSignedness::default(),
-                        op: ab.op,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
-                        unified_ty: vec_ty,
-                    }),
+                    vector_arith(ab.op, lhs, rhs, vec_ty),
                 );
                 Some(VecBuild {
                     expr: node,
@@ -316,7 +317,7 @@ impl Vectorizer<'_> {
         let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
         for owed in &plan.prechecks {
             let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
-            bounds_prechecks.push(owed.against(end));
+            bounds_prechecks.push(owed.against(end, &mut |v| self.int_lit(v, &ty, span)));
         }
 
         // body: `d[iv] = <vectorised rhs, indexed by iv>`
@@ -633,6 +634,7 @@ mod tests {
                 lhs: Box::new(ind_ref),
                 rhs: Box::new(i32_lit(1)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let expr = index_expr(recv, shifted);
@@ -710,6 +712,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::F32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -804,6 +807,7 @@ mod tests {
                 lhs: Box::new(load),
                 rhs: Box::new(i32_lit(3)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let sum = HirExpr::new(
@@ -817,6 +821,7 @@ mod tests {
                 lhs: Box::new(product),
                 rhs: Box::new(i32_lit(1)),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let built = v.build_vec(&sum, &ctx).expect("integer map vectorises");
@@ -837,6 +842,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         )
     }
@@ -954,6 +960,7 @@ mod tests {
                     lhs: Box::new(load),
                     rhs: Box::new(rhs_load),
                     unified_ty: HirType::I32,
+                    exactness: Default::default(),
                 }),
             );
             assert!(

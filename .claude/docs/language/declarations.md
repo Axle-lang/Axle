@@ -160,7 +160,10 @@ fn name(p1 : T1, p2 : T2 = default) : R ! Exc1, Exc2 {
 - `! Exc1, Exc2` error set in the return type — see [§Exceptions](exceptions.md#exceptions)
 - Ownership prefixes on params: `mut name: T` (mutable borrow), `own name: T` (move/consume), nothing (read-only borrow)
 - Refcounted handles use the `Shared<T>` type (not a prefix): `fn f(x: Shared<Cell>)`
-- `inline fn name() : T { … }` requests inlining — a hint codegen honours for small hot functions
+- `inline fn name() : T { … }` forces inlining (`alwaysinline`); a function on
+  a call cycle or using the arena keeps `inlinehint`
+- Two parameters cannot share a name (**E0003**), except `_`: a `_` parameter
+  binds no name, so it may repeat and the body cannot read it
 
 ### Argument names at the call site
 

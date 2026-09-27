@@ -152,7 +152,7 @@ group that does not hold it.
 primitive-method tables resolve to (`__f64Sqrt`, `__stringTrim`) out of the user
 namespace, so the gate is what makes that claim true rather than conventional.
 
-**The path check** (`preregister_ids::stdlib_path_holds`) asks
+**The path check** (`register_refusals::stdlib_path_holds`) asks
 `StdlibMetadata::resolve_import`: the symbol must be exported by the module
 named exactly, or by any module below it. A miss is
 [E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756), in

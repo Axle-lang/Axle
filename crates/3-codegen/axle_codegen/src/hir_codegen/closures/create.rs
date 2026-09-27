@@ -13,7 +13,7 @@ use axle_codegen_kernel::ir::Value;
 
 use super::env_layout::env_struct_type;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::refcount::{self, PointerNullability};
+use crate::hir_codegen::alloc::refcount;
 use crate::hir_codegen::expr::leaves::locals;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -70,12 +70,9 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             // rides the closure environment's field-store instead) —
             // resolve atomicity from the captured class at this call site.
             let atomicity = cg.refcount_atomicity(capture.ty.peel_class_id());
-            // `refcount_on_capture` is stamped only for a capture typed
-            // exactly `HeapShared(_)` (never `Nullable`, see
-            // `escape::promoter::StackPromoter`), so its static type always
-            // proves non-null here too.
-            let nullability = PointerNullability::of_direct_type(&capture.ty);
-            refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr, nullability)?;
+            // The type cannot answer: a capture of a zeroed-slot local is still
+            // `HeapShared(_)`, so sema's stamp decides (CONV-001).
+            refcount::emit_refcount_inc_ptr(cg, atomicity, shared_ptr, capture.nullability)?;
         }
     }
 

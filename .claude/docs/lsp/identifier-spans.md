@@ -120,7 +120,7 @@ calls this rather than open-coding `name.contains("::__")`.
 literals strictly on the identifier, never on the parentheses or
 arguments. A static-path callee
 (`Console::print`) keeps a `callee_span` covering the whole
-`Type::method` run; `semantic_tokens::push_callee` splits it rope-side
+`Type::method` run; `collector::push_callee` splits it rope-side
 at the last `::` so the type head and the method leaf colour
 independently (see [`semantic-tokens.md`](semantic-tokens.md)
 §"Static-path call split").

@@ -14,6 +14,7 @@
 mod accessor;
 mod alloc_strategy;
 mod analyses_run;
+mod annotation_value;
 mod async_drop;
 mod binding;
 mod binding_queries;
@@ -39,6 +40,7 @@ use std::collections::{HashMap, HashSet};
 pub use accessor::HirAccessor;
 pub use alloc_strategy::{HirAllocStrategy, MallocRuntimeCheck};
 pub use analyses_run::AnalysesRun;
+pub use annotation_value::AnnotationValue;
 pub use async_drop::{AsyncDropKind, AsyncFrameDrop};
 pub use binding::{
     ContainerMove, HirLocal, HirParameter, MapUpsertOps, ParamAbiAttrs, ParamRcConvention,
@@ -49,7 +51,7 @@ pub use class_invariant::{HirClassInvariant, HirFieldTerm};
 pub use dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
 pub use fingerprint::hash_program;
 pub use function::{
-    FpMode, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
+    FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, IntrinsicLowering,
 };
 pub use hierarchy::{base_chain_of, base_chain_walk, class_base_of};
 pub use node_id_alloc::NodeIdAllocator;
@@ -83,7 +85,7 @@ pub struct HirProgram {
     /// **Invariant**: `functions[fid.0 as usize].id == fid` for
     /// every entry. External callers must use [`Self::push_function`]
     /// to maintain it; pushing onto the field directly would shift
-    /// the id↔slot mapping `axle_codegen::ProgramCodegen` relies on.
+    /// the id↔slot mapping `axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen` relies on.
     pub functions: Vec<HirFunction>,
     /// User-defined types (struct / class / trait / enum /
     /// alias). **Invariant**: each entry's `TypeId` matches its
@@ -94,12 +96,11 @@ pub struct HirProgram {
     ///
     /// Kept `pub` for the dozens of read-side iterations that scan
     /// `.types` directly (LSP, codegen, pretty-print, assignability).
-    /// Writes route exclusively through [`Self::add_type`] and
-    /// [`Self::types_def_mut`] — the only in-place mutation site is
-    /// `stdlib_class::register_class`
-    /// which patches a method list onto an already-registered
-    /// class definition. External code that pushes into `.types`
-    /// directly silently breaks the `id == index` invariant.
+    /// Writes route exclusively through [`Self::add_type`] (append) and
+    /// [`Self::types_def_mut`] (in place — a stdlib class's method list, an
+    /// instantiated class's `when` methods, the class facts analyses stamp).
+    /// External code that pushes into `.types` directly silently breaks the
+    /// `id == index` invariant.
     pub types: Vec<(TypeId, HirTypeDef)>,
     /// The type slots pass 1 has **reserved** and no lowering has filled in.
     ///
@@ -128,14 +129,14 @@ pub struct HirProgram {
     /// accelerator over `strings`.
     string_index: HashMap<String, StringId>,
     /// TypeIds whose LLVM representation is a 32-bit handle (not
-    /// a heap struct). Populated by `axle_sema::stdlib_class` when
+    /// a heap struct). Populated by `axle_sema::hir_builder::stdlib_class` when
     /// it synthesises stdlib classes from metadata — the native FFI
     /// side treats each class instance as an `i32` registry index
     /// (`__axle_stdlib_xxx_Foo_new` returns one, `_get/_set/...`
     /// consume one), so the Axle side follows suit.
     ///
     /// Kept `pub` for the read-side `.contains(&ty)` queries
-    /// (`axle_codegen::ProgramCodegen::is_stdlib_handle_class`,
+    /// (`axle_codegen::hir_codegen::ctx::program_codegen::ProgramCodegen::is_stdlib_handle_class`,
     /// `transforms::escape::promoter`). Writes funnel through
     /// [`Self::add_stdlib_handle_class`] so external code
     /// can't accidentally smuggle a non-handle TypeId into the
@@ -152,7 +153,7 @@ pub struct HirProgram {
     pub stdlib_classes: HashSet<TypeId>,
     /// Per handle class (a member of [`Self::stdlib_handle_classes`]) →
     /// the [`FunctionId`] of its native `close` teardown, when it declares
-    /// one. Populated by `axle_sema::stdlib_class::synthesize`. Read by
+    /// one. Populated by `axle_sema::hir_builder::stdlib_class::synthesize`. Read by
     /// `hir_passes::drop_insertion` to stamp a single scope-exit
     /// [`crate::HirStmtKind::CloseStdlibHandle`] on the sole owner of a
     /// handle local. A class absent from this map is torn down by no one
@@ -219,7 +220,7 @@ pub struct HirProgram {
     /// `throw` lowering reads it to route a stdlib-exception throw through
     /// the runtime's name→id registry (`axle_native_throw`) instead of the
     /// raw id, so a `catch` matches across the crate boundary. Populated by
-    /// `axle_sema::stdlib_class::synthesize`.
+    /// `axle_sema::hir_builder::stdlib_class::synthesize`.
     pub stdlib_exception_classes: HashSet<TypeId>,
     /// High-water mark of the program-wide [`HirNodeId`] space. Sema's
     /// `LowerCtx` mints ids during AST→HIR conversion and publishes its mark
@@ -237,7 +238,7 @@ pub struct HirProgram {
     /// Functions whose body **may** propagate an exception to the
     /// caller — either through a direct `throw` statement, a `throws T`
     /// declaration, or a transitive call to another function in this
-    /// set. Populated by `axle_sema::hir_builder::may_throw::compute`
+    /// set. Populated by `axle_sema::hir_analyses::may_throw::compute`
     /// after the structural passes run.
     ///
     /// Codegen's polling-model post-call check
@@ -295,7 +296,7 @@ pub struct HirProgram {
     /// `HirNodeId`s of `Call` expressions in tail position.
     /// Codegen consults this set after `build_call` and stamps the
     /// LLVM `tail` qualifier on the call site. Sema's
-    /// `analysis::tail_call::compute` is the sole writer.
+    /// `hir_analyses::tail_call::compute` is the sole writer.
     pub tail_call_sites: HashSet<HirNodeId>,
 
     /// Allocation-node ids whose constructor `ctor_inline` spliced in as
@@ -499,7 +500,7 @@ pub struct HirProgram {
     /// chain reaches it (transitively), starting with the parent
     /// itself. Codegen's exception dispatch reads `subclass_closure[Expected]`
     /// instead of recomputing the transitive closure per catch arm.
-    /// Sema's `analysis::subclass_closure::run` is the sole writer.
+    /// Sema's `hir_analyses::subclass_closure::run` is the sole writer.
     pub subclass_closure: HashMap<TypeId, Vec<TypeId>>,
 
     /// Trait dispatch rows, keyed by `(trait, class)`. For a
@@ -595,7 +596,7 @@ pub struct HirProgram {
     /// reads this by `TypeId` at every `new T(args)` site — both the
     /// `*Alloc` HIR nodes and the bare-`Foo(args)` constructor-call
     /// path — instead of re-combining the `constructors` index with
-    /// `ctor_inits_all`. Sema's `analysis::zero_init::run` is the sole
+    /// `ctor_inits_all`. Sema's `hir_analyses::zero_init::run` is the sole
     /// writer; it must run after `ctor_init` (it reads `ctor_inits_all`).
     pub requires_zero_init: HashMap<TypeId, bool>,
 
@@ -809,7 +810,7 @@ impl HirProgram {
     }
 
     /// Overwrite the function at `id` with `hf`, preserving the id.
-    /// Used by the `hir_builder::LowerDeclarationsVisitor` to fill in the body
+    /// Used by the `lower_decls::LowerDeclarationsVisitor` to fill in the body
     /// of a function whose slot was pre-reserved by
     /// `RegisterVisitor`. Panics on out-of-range indices — ids are
     /// always obtained from a prior `push_function`, so that's a
@@ -883,9 +884,9 @@ impl HirProgram {
     }
 
     /// In-place mutator for an already-registered type definition.
-    /// Escape hatch for `axle_sema::stdlib_class::register_class`,
-    /// which allocates a class TypeId before knowing its method list,
-    /// then patches the methods in once they're synthesised. Returns
+    /// Stdlib class synthesis (`axle_sema::hir_builder::stdlib_class`)
+    /// allocates a class TypeId before knowing its method list, then
+    /// patches the methods in once they are synthesised. Returns
     /// `None` for an out-of-range id so the caller can produce a
     /// diagnostic rather than panic.
     pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
@@ -906,7 +907,7 @@ impl HirProgram {
     }
 
     /// Mark `id` as a stdlib-handle class. Invariant guard:
-    /// only `axle_sema::stdlib_class` should call this — every
+    /// only `axle_sema::hir_builder::stdlib_class` should call this — every
     /// codegen path that decides between i32-handle ABI and heap
     /// pointer ABI consults [`Self::stdlib_handle_classes`] as
     /// the source of truth.
@@ -915,7 +916,7 @@ impl HirProgram {
     }
 
     /// Register `close_fid` as the native-`close` teardown of handle class
-    /// `id`. Only `axle_sema::stdlib_class::synthesize` should call this,
+    /// `id`. Only `axle_sema::hir_builder::stdlib_class::synthesize` should call this,
     /// paired with [`Self::add_stdlib_handle_class`]. Absence means the
     /// class is never auto-closed at scope exit.
     pub fn add_stdlib_handle_teardown(&mut self, id: TypeId, close_fid: FunctionId) {
@@ -930,7 +931,7 @@ impl HirProgram {
     }
 
     /// Mark `id` as a stdlib-synthesised throwable class.
-    /// Only `axle_sema::stdlib_class::synthesize` should call this —
+    /// Only `axle_sema::hir_builder::stdlib_class::synthesize` should call this —
     /// see [`Self::stdlib_exception_classes`] for the rationale.
     pub fn add_stdlib_exception_class(&mut self, id: TypeId) {
         self.stdlib_exception_classes.insert(id);

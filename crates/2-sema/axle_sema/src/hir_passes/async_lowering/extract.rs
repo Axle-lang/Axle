@@ -20,7 +20,7 @@ pub(super) fn return_none(span: Span) -> HirStmt {
 /// statement back untouched when it isn't one.
 ///
 /// Returns the ORIGINAL `Await` expression's own `HirNodeId` alongside the
-/// unwrapped future. `drop_insertion::stamp_throwing_calls` (which runs
+/// unwrapped future. `walker_ops::stamp_throwing_calls` (which runs
 /// before this pass) may have keyed a `call_site_unwind_cleanups` snapshot
 /// under exactly that id — the segmenter mints a brand-new `Await` node for
 /// the re-entry suspension point, so without this id the snapshot would be

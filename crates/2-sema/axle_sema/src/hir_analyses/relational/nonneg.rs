@@ -275,6 +275,7 @@ mod tests {
             rhs: Box::new(rhs),
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
         }))
     }
 
@@ -489,7 +490,8 @@ mod tests {
             if now && !before {
                 assert!(
                     widening_is_licensed(e, &set, slf),
-                    "the unified predicate proved a shape the strict reference                      refuses, and the widening is not one argued for: {:?}",
+                    "the unified predicate proved a shape the strict reference \
+                     refuses, and the widening is not one argued for: {:?}",
                     e.kind
                 );
                 licensed_seen += 1;
@@ -497,7 +499,8 @@ mod tests {
         }
         assert!(
             licensed_seen > 0,
-            "the corpus must exercise at least one licensed widening, or a              predicate that answered `false` to everything would pass this test"
+            "the corpus must exercise at least one licensed widening, or a \
+             predicate that answered `false` to everything would pass this test"
         );
     }
 

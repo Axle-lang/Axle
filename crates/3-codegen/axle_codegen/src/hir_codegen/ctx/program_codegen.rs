@@ -295,7 +295,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ///
     /// Thin method wrapper over [`crate::hir_codegen::expr::lower`]
     /// so call sites read `cg.lower_expr(e)` instead of
-    /// `expr::lower(cg, e)`.
+    /// `expr::dispatcher::lower(cg, e)`.
     pub(in crate::hir_codegen) fn lower_expr(
         &mut self,
         expr: &axle_hir::HirExpr,

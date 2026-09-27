@@ -5,11 +5,11 @@
 // resolve at link time against libraries the binary already links —
 // plain FFI. `\u{1b}` begins every ANSI control sequence.
 
-@link_name("__axle_sleep")
+@link(symbol = "__axle_sleep")
 extern "C" fn sleepMillis(millis : i64) : void;
-@link_name("_kbhit")
+@link(symbol = "_kbhit")
 extern "C" fn keyWaiting() : i32;
-@link_name("_getch")
+@link(symbol = "_getch")
 extern "C" fn readKeyRaw() : i32;
 
 /** The escape character that opens an ANSI control sequence. */

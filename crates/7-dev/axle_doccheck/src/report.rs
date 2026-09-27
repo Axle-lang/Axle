@@ -34,6 +34,9 @@ pub enum Rule {
     DeadPath,
     /// A backticked identifier from a closed namespace that nothing declares.
     UnknownSymbol,
+    /// A backticked Rust path into the workspace whose module or item does
+    /// not exist.
+    UnknownModulePath,
 }
 
 impl Rule {
@@ -45,17 +48,19 @@ impl Rule {
             Rule::DeadLineRef => "dead-line-ref",
             Rule::DeadPath => "dead-path",
             Rule::UnknownSymbol => "unknown-symbol",
+            Rule::UnknownModulePath => "unknown-module-path",
         }
     }
 
     /// Every rule, so `--list-rules` and the exception validator enumerate
     /// rather than carry a hand-kept copy.
-    pub const ALL: [Rule; 5] = [
+    pub const ALL: [Rule; 6] = [
         Rule::DeadLink,
         Rule::DeadAnchor,
         Rule::DeadLineRef,
         Rule::DeadPath,
         Rule::UnknownSymbol,
+        Rule::UnknownModulePath,
     ];
 }
 

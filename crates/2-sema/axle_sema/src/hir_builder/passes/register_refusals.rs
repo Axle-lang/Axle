@@ -19,7 +19,9 @@ use axle_diagnostics::Span;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::expr::dispatch::calls::{checked_narrow, unchecked_index, vector_builtins};
+use crate::hir_builder::expr::dispatch::calls::{
+    checked_narrow, unchecked_index, vector_builtins, word_access,
+};
 
 /// Does the module path the author wrote actually hold `name`?
 ///
@@ -106,6 +108,7 @@ pub(crate) fn reject_reserved_fn_name(ctx: &mut LowerCtx, name: &str, span: Span
     } else if unchecked_index::is_reserved_intrinsic_name(name)
         || checked_narrow::is_reserved_intrinsic_name(name)
         || vector_builtins::is_reserved_construct_name(name)
+        || word_access::is_word_intrinsic_name(name)
     {
         ctx.err(SemanticError::reserved_intrinsic_name(name, span));
     }

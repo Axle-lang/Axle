@@ -119,6 +119,30 @@ states a type has contradicted itself, and the contradiction is a store the
 optimiser may delete. Which LLVM kind carries the claim stays the back end's to
 name; what the claim *is* is what the kernel door knows (R-09).
 
+One unaligned access is not a reinterpretation: a **word access into a byte
+buffer** (`getU32BE`, `setU16LE`, …). It reads or writes several bytes at once,
+and the bytes are still bytes — every other access to them states the byte's
+tag. It goes through its own door, `MdBuilder::stamp_byte_type_on_word`, which
+takes only a claim naming a one-byte element and refuses a wider one (the word
+type claimed of bytes is exactly the refused contradiction). The tag it carries,
+the buffer element's (`axle_i8`), is what keeps a word store from reaching an
+`i32` or `i64` field in the optimiser's eyes: a bit writer's accumulator stays
+in a register across the store instead of being written back before each one
+(`builtins::word`, `word_access_tbaa_ir`).
+
+A **lane load or store** (`T.load(buf, i)`, `v.store(buf, i)`) reads or writes
+several elements of `buf` at once and states the element's tag, the one a
+scalar `buf[i]` states — so a lane store aliases the buffer's elements and
+nothing of another type, and an object field read beside it (a buffer pointer
+held in a field included) is not reloaded after it. `TbaaTree::attach_lane_access`
+routes a one-byte lane through the word door above, since a `<32 x i8>` access
+is `align 1` and wider than a byte, and every wider lane through the plain one,
+the access being element-aligned. Whether the bytes may state a type at all is
+the buffer's verdict: `access_bytes` stamps it on the call as
+`CallEffect::buffer_bytes`, the stamp an index into the same buffer would
+carry. `storeCompressed` is an intrinsic call and carries no tag
+(`vector_builtins::memory`, `lane_access_alias_tag_ir`).
+
 **The same verdict decides the alignment**, because it is the same kind of
 promise about the same address. A named slot's access claims the pointee
 type's natural alignment, capped at what allocated storage guarantees; an
@@ -159,10 +183,13 @@ flat tag with the field tag. This proves:
 
 **Soundness (a wrong tree miscompiles silently, `verify()` won't catch
 it):** a struct node is built only when *every* physical field is a
-single known scalar/pointer slot (`class::field_leaf`) **and** the LLVM
-slot count matches the expected `header + fields (+ trailing tag)`
-layout; offsets come from the same `TargetData` oracle the field GEPs
-use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
+single known scalar/pointer slot (`tbaa::class::leaf_label`) **and** the LLVM
+slot count matches the layout reconstructed from the class's facts — a
+leading `__type_id` header for a `Tagged` class, a trailing tag for a
+throwable, and no tag slot at all for a `Tagless` one (so "no header" is
+never read as "trailing tag", which would make every tagless class expect
+one slot too many and fall back to the flat scheme);
+offsets come from the same `TargetData` oracle the field GEPs use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
 `Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
 struct opt back to the flat scheme, so a whole-aggregate access is never
 falsely disjoined from a field access. Value structs are held in SSA
@@ -221,6 +248,7 @@ are SIMD-able.
 `optimization/metadata/range_md.rs` — on loads with statically proven bounds:
 - Bool loads: `!{i8 0, i8 2}`
 - Char loads: `!{i32 0, i32 0x110000}` (Unicode scalar, tightest single-range superset)
+- The `[capacity | length]` header's length load (`mem::index::length`): `!{i64 0, i64 i64::MAX}` — a count is never negative, whatever buffer the header belongs to, so the loop header's signed compare and the guard's unsigned one read as the same test
 - Enum tag loads: `!{iN 0, iN n_variants}` (jump-table friendly)
 
 The RTTI `__type_id` load carries **no** `!range`. Its value is derived from the
@@ -347,18 +375,19 @@ plus SIMD lane arith and float compares) is driven by
 | `Contract` | `contract` | FMA contraction allowed; reassociation forbidden |
 | `Fast` | `nnan` `ninf` `nsz` `arcp` `contract` `afn` `reassoc` | every relaxation |
 
-`FpMode::Contract` is the default a function carries when it declares
-neither annotation, so the `contract` flag ships on float ops out of the box —
-this is what lets the AXPY `a*x + y` shape contract to a single `fma`. The
-`@fast` and `@strict` bare marker annotations select the other two, resolved at
-function conversion by `hir_builder::function::fp_mode::resolve_fp_mode`;
-declaring both is an E0001 conflict that falls back to `Contract`.
+`FpMode::Contract` is the default a function carries when it declares no
+`@float(…)`, so the `contract` flag ships on float ops out of the box — this is
+what lets the AXPY `a*x + y` shape contract to a single `fma`. `@float(fast)`
+and `@float(strict)` select the other two (`@float(contract)` states the
+default), read at function conversion through the annotation engine (`hir_builder::annotation`);
+two `@float` annotations naming different modes are an E0001 conflict, and the
+first one stands.
 `apply_to_float` / `apply_to_instruction` / `apply_to_value` no-op when the
 bundle is empty (`Strict`) or the value isn't a genuine instruction (a
 constant).
 
-`@fast` is a user-reachable relaxation, which is what makes `nnan` / `ninf` a
-correctness concern for anything that classifies floats. Under those flags LLVM
+`@float(fast)` is a user-reachable relaxation, which is what makes `nnan` /
+`ninf` a correctness concern for anything that classifies floats. Under those flags LLVM
 may fold `x != x` and `(x - x) != 0.0` to `false`, so a NaN / infinity
 predicate written in float arithmetic would answer "no" for every input with
 nothing going red. The stdlib's `isNaN` / `isFinite` / `isInfinite` therefore

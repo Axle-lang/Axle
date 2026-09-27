@@ -58,7 +58,7 @@ mod use_sig;
 pub mod workspace;
 
 pub use graph::{canon, disk_read, ResolveError};
-pub use manifest::{CrateKind, FmtSection, Manifest};
+pub use manifest::{CrateKind, CrateRoot, FmtSection, Manifest};
 pub use model::{discover, file_context, file_set, Dep, ProjectModel};
 pub use ports::{
     ActivePorts, Port, PortError, PortResolveError, PortTable, SeamCoverage, SeamGap, SurfaceGap,

@@ -56,6 +56,42 @@ impl Fixture {
             "crates/0-base/axle_hir/src/stmt/mod.rs",
             "pub enum HirStmtKind {\n    Return,\n}\n",
         );
+        write(
+            root,
+            "crates/2-sema/axle_sema/src/lib.rs",
+            "pub mod hir_builder;\n#[path = \"elsewhere/moved.rs\"]\npub mod moved;\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/src/hir_builder/mod.rs",
+            "pub mod annotation;\npub mod generated;\npub fn lower() {}\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/src/hir_builder/annotation.rs",
+            "pub fn read() {}\npub const LL_VEC_LOAD: u32 = 0;\npub struct Resolved;\n\
+             impl Resolved { pub fn word(&self) {} }\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/src/hir_builder/generated.rs",
+            "include!(concat!(env!(\"OUT_DIR\"), \"/table.rs\"));\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/src/elsewhere/moved.rs",
+            "pub fn relocated() {}\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/build.rs",
+            "#[path = \"build_modules/metadata.rs\"]\nmod metadata;\nfn main() {}\n",
+        );
+        write(
+            root,
+            "crates/2-sema/axle_sema/build_modules/metadata.rs",
+            "pub fn carry() {}\n",
+        );
         write(root, "tools/watchdogs/check_real_gate.sh", "#!/bin/sh\n");
         write(
             root,
@@ -729,4 +765,75 @@ fn test_a_file_root_accepts_a_reference_that_resolves() {
         "the target exists in the fixture:\n{}",
         report.render()
     );
+}
+
+// ── unknown-module-path ─────────────────────────────────────────────
+
+#[test]
+fn test_unknown_module_path_rejects_an_item_the_module_does_not_define() {
+    let f = Fixture::with_page("Read by `hir_builder::annotation::gone`.\n");
+    assert!(
+        f.rejects(Rule::UnknownModulePath),
+        "a name the module does not define must be reported"
+    );
+}
+
+#[test]
+fn test_unknown_module_path_rejects_a_module_missing_from_a_crate_path() {
+    let f = Fixture::with_page("See `axle_sema::hir_builder::nope::lower`.\n");
+    assert!(
+        f.rejects(Rule::UnknownModulePath),
+        "a module the crate does not hold must be reported"
+    );
+}
+
+/// A build script's module is named by its directory, and held to what it
+/// defines like any other.
+#[test]
+fn test_unknown_module_path_rejects_a_name_a_build_script_module_lacks() {
+    let f = Fixture::with_page("See `axle_sema::build_modules::metadata::gone`.\n");
+    assert!(
+        f.rejects(Rule::UnknownModulePath),
+        "a name the build-script module does not define must be reported"
+    );
+}
+
+#[test]
+fn test_unknown_module_path_accepts_items_methods_and_crate_paths() {
+    let f = Fixture::with_page(
+        "`hir_builder::annotation::read`, `annotation::word`, `annotation::Resolved`, \
+         `axle_sema::hir_builder::lower`, `axle_sema::moved::relocated`, \
+         `axle_sema::build_modules::metadata::carry`.\n",
+    );
+    assert!(
+        !f.rejects(Rule::UnknownModulePath),
+        "items, impl methods, crate-rooted and `#[path]` modules exist: {:?}",
+        f.findings()
+    );
+}
+
+#[test]
+fn test_unknown_module_path_accepts_a_family_by_its_prefix() {
+    let f = Fixture::with_page("The labels `annotation::LL_VEC_` name.\n");
+    assert!(!f.rejects(Rule::UnknownModulePath), "{:?}", f.findings());
+    let g = Fixture::with_page("The labels `annotation::LL_NONE_` name.\n");
+    assert!(g.rejects(Rule::UnknownModulePath));
+}
+
+/// A module that expands an item macro may define anything: silence, not a
+/// guess.
+#[test]
+fn test_unknown_module_path_accepts_any_name_in_an_opaque_module() {
+    let f = Fixture::with_page("From `generated::whatever_the_macro_made`.\n");
+    assert!(!f.rejects(Rule::UnknownModulePath), "{:?}", f.findings());
+}
+
+/// Heads that belong to another namespace are no claim about this tree.
+#[test]
+fn test_unknown_module_path_leaves_foreign_heads_alone() {
+    let f = Fixture::with_page(
+        "`mem::take`, `std::mem::take`, `crate::config::WIDTH`, `self::x::y`, \
+         `nowhere::at_all`.\n",
+    );
+    assert!(!f.rejects(Rule::UnknownModulePath), "{:?}", f.findings());
 }

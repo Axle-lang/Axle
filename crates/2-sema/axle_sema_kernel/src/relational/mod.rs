@@ -12,7 +12,7 @@
 //! (the standard zone half-encoding). The store is a [`MapLattice`] keyed by
 //! the ordered pair [`DiffKey`], valued by the upper bound [`MaxBound`], so the
 //! canonical-⊤ discipline (absent pair = no constraint) and the deterministic
-//! `BTreeMap` iteration come for free — the only new code here is the two key/
+//! key-ordered iteration come for free — the only new code here is the two key/
 //! value types and the shortest-path [`query_diff`].
 //!
 //! **Sparse, never eagerly closed.** The transitive closure is *not*
@@ -30,15 +30,15 @@
 //! the split into the one obligation that makes them wrap-safe. A split
 //! computed against this store alone answers only half a question.
 
-use std::collections::BTreeMap;
-
 use crate::dataflow::lattice::Lattice;
 use crate::interval::{NEG_INF, POS_INF};
 use crate::MapLattice;
 
+mod graph;
 mod keys;
 mod summary;
 mod zone;
+pub use graph::{Graph, Row};
 pub use keys::{KeyIntern, SENTINEL_KEY};
 pub use summary::{close_over, instantiate_into, intersect, rename, summarize, tighten_into};
 pub use zone::{
@@ -224,13 +224,13 @@ pub fn query_diff_bound_traced(
         return (DiffBound::Proven(0), BudgetUse::Converged);
     }
     let (row, budget) = relax_from_traced(dbc, lo, max_hops);
-    if row.values().any(|&d| d == NEG_INF) || row_bound(&row, lo) < 0 {
+    if row.reaches_bottom() || row_bound(&row, lo) < 0 {
         return (DiffBound::Infeasible, budget);
     }
-    match row.get(&hi) {
-        Some(&c) => (DiffBound::Proven(c), budget),
-        None => (DiffBound::Unproven, budget),
-    }
+    (
+        row.get(hi).map_or(DiffBound::Unproven, DiffBound::Proven),
+        budget,
+    )
 }
 
 /// **One** bounded Bellman–Ford from `lo`, yielding the tightest bound on
@@ -238,16 +238,17 @@ pub fn query_diff_bound_traced(
 /// with `lo` as subtrahend. An absent `v` is [`POS_INF`] (nothing proven); read
 /// it with [`row_bound`].
 ///
-/// This is the shared engine under [`query_diff`], [`summarize`], [`close_over`]
-/// and [`pin_pairs`]. The distinction matters for compile time: a relaxation
-/// costs `O(max_hops · E)` whatever it is asked for, so computing a `K × K`
-/// closure pair-by-pair costs `O(K² · max_hops · E)` while one relaxation per
-/// **source** costs `O(K · max_hops · E)` — a factor `K` (here, the tracked-term
-/// count) off the transfer that runs at every CFG node of every function.
+/// A one-shot row over a store read once: it lays the store out as a [`Graph`]
+/// and relaxes it ([`Graph::relax`]). [`query_diff`] reads it; [`summarize`],
+/// [`close_over`] and [`pin_pairs`] relax one shared [`Graph`] instead. One
+/// relaxation answers every target from its source, so a `K × K` closure costs
+/// `K` relaxations rather than `K²` pair queries. A round touches only the
+/// edges leaving a node the previous round improved — at most every edge, so
+/// a relaxation is `O(max_hops · E)` in the worst case and stops at the first
+/// round that improves nothing.
 ///
-/// The answers are identical either way: relaxing all edges `max_hops` times
-/// computes exactly the ≤ `max_hops`-edge shortest path to every node, which is
-/// what a per-pair query computes for its one node.
+/// The answers equal a per-pair query's: the ≤ `max_hops`-edge shortest path
+/// to every node, which is what a per-pair query computes for its one node.
 ///
 /// **Each round reads the previous round's distances**, so after `k` rounds
 /// `dist[v]` is exactly the tightest bound composable from a walk of **≤ k
@@ -257,7 +258,10 @@ pub fn query_diff_bound_traced(
 /// same program could elide a check or not according to the order terms were
 /// interned. An optimisation that flickers with an unrelated implementation
 /// detail is untestable, so the hop budget is a real budget.
-pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
+///
+/// Several rows over one unchanged store should share a [`Graph`] instead: it
+/// is the layout this builds and discards on every call.
+pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> Row {
     relax_from_traced(dbc, lo, max_hops).0
 }
 
@@ -266,44 +270,9 @@ pub fn relax_from(dbc: &Dbc, lo: u32, max_hops: u32) -> BTreeMap<u32, i128> {
 ///
 /// The distinction is free here and unrecoverable afterwards: a row that stops
 /// improving is complete, and one that stopped at the last round is a
-/// *snapshot*, but both are the same `BTreeMap`.
-pub fn relax_from_traced(dbc: &Dbc, lo: u32, max_hops: u32) -> (BTreeMap<u32, i128>, BudgetUse) {
-    // `dist[v]` = tightest `v − lo` bound over walks of ≤ (rounds so far) edges.
-    // Absent = not reachable within the budget (⊤).
-    let mut dist: BTreeMap<u32, i128> = BTreeMap::new();
-    dist.insert(lo, 0);
-    // A round scans every edge against the **previous** round's distances and
-    // buffers what it would improve, then applies the buffer. Deferring the
-    // writes is what gives the exact ≤ k-edge reading; buffering them in a
-    // reused `Vec` rather than snapshotting `dist` into a fresh map each round
-    // is what keeps it affordable — this runs at every merge of every round of
-    // every per-function solve, so a per-round map clone dominates the whole
-    // analysis.
-    let mut pending: Vec<(u32, i128)> = Vec::new();
-    let mut budget = BudgetUse::Exhausted;
-    for _ in 0..max_hops {
-        pending.clear();
-        for (edge, bound) in dbc.iter() {
-            if let Some(&d_src) = dist.get(&edge.lo) {
-                let cand = d_src.saturating_add(bound.0);
-                if cand < dist.get(&edge.hi).copied().unwrap_or(POS_INF) {
-                    pending.push((edge.hi, cand));
-                }
-            }
-        }
-        if pending.is_empty() {
-            budget = BudgetUse::Converged;
-            break;
-        }
-        // Several edges may improve the same node in one round; the min wins.
-        for &(v, d) in &pending {
-            let cur = dist.get(&v).copied().unwrap_or(POS_INF);
-            if d < cur {
-                dist.insert(v, d);
-            }
-        }
-    }
-    (dist, budget)
+/// *snapshot*, but both are the same [`Row`].
+pub fn relax_from_traced(dbc: &Dbc, lo: u32, max_hops: u32) -> (Row, BudgetUse) {
+    Graph::of(dbc).relax(lo, max_hops)
 }
 
 /// Read `hi`'s bound out of a [`relax_from`] row: the stored distance, or
@@ -313,8 +282,8 @@ pub fn relax_from_traced(dbc: &Dbc, lo: u32, max_hops: u32) -> (BTreeMap<u32, i1
 /// row's own source reads `0` unless a negative cycle through it tightened the
 /// entry, in which case the state is contradictory (the path is infeasible) and
 /// the tighter value is what the graph actually says.
-pub fn row_bound(row: &BTreeMap<u32, i128>, hi: u32) -> i128 {
-    row.get(&hi).copied().unwrap_or(POS_INF)
+pub fn row_bound(row: &Row, hi: u32) -> i128 {
+    row.get(hi).unwrap_or(POS_INF)
 }
 
 #[cfg(test)]

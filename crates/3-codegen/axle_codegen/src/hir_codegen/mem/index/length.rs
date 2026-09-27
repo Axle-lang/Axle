@@ -15,18 +15,23 @@ use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir::{HirExpr, HirLenSource};
 
-use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, InBounds, SplitLabels};
+use axle_codegen_kernel::bounds::{GuardAbort, InBounds};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Cond, Int, Pointer, Value};
 
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::mem::ObjectHeaders;
 use crate::hir_codegen::optimization::invariant_md;
 use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::optimization::metadata::range_md;
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
+
+/// One past the largest element count a header holds: counts are `i64` and
+/// never negative.
+const ARRAY_LEN_EXCLUSIVE_MAX: u64 = i64::MAX as u64;
 
 /// Load the runtime `length` of a dynamic array `T[]` from its
 /// `[ capacity | length ]` header (`base_ptr + ARRAY_LEN_OFFSET`).
@@ -48,6 +53,19 @@ pub(in crate::hir_codegen) fn load_dynamic_array_len<'ctx, 'hir>(
     let len_loaded = cg.ir().load_at(len_gep, labels::LL_IDX_LEN_LOAD)?;
     if header_is_immutable {
         invariant_md::attach_to_load_value(cg.md(), len_loaded)?;
+    }
+    if let Some(inst) = len_loaded.defining_load() {
+        // A count is never negative, whatever buffer the header belongs to —
+        // a property of the representation, so it holds wherever the load
+        // moves. It is what lets the loop header's signed compare and the
+        // guard's unsigned one read as the same test.
+        range_md::attach_int_range(
+            cg.md(),
+            inst,
+            IntBits::B64.bits(),
+            0,
+            ARRAY_LEN_EXCLUSIVE_MAX,
+        )?;
     }
     Ok(downcast::expect_int(
         len_loaded,
@@ -106,36 +124,49 @@ pub(in crate::hir_codegen) fn stamped_array_len<'ctx, 'hir>(
     }
 }
 
-/// Emit the array-bounds trap shared by every `arr[i]` guard:
-/// `icmp uge idx, len → axle_panic_oob(idx, len)`. One unsigned
-/// compare covers both bounds — a negative index sext'd to i64 becomes
-/// a huge unsigned value ≥ len, a too-large positive one is caught
-/// directly — and aborts naming the offending values. `len_v` is the
-/// element count: the compile-time `N` for a static / const-count
-/// array, the header `length` ([`load_dynamic_array_len`]) for a
-/// runtime-length dynamic one.
-pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    idx_i64: Int<'ctx>,
-    len_v: Int<'ctx>,
+/// What an array-bounds guard tests before it aborts through
+/// `axle_panic_oob(index, len)`.
+#[derive(Clone, Copy)]
+pub(in crate::hir_codegen) enum IndexGuard<'ctx> {
+    /// `index` against `len`, one unsigned compare covering both bounds — a
+    /// negative index sext'd to i64 is a huge unsigned value ≥ `len`. `len` is
+    /// the element count: the compile-time `N` for a static / const-count
+    /// array, the header `length` ([`load_dynamic_array_len`]) for a dynamic
+    /// one.
+    Index { index: Int<'ctx>, len: Int<'ctx> },
+    /// A fault condition the caller computed (a word's span, a copy's range),
+    /// reported against `index` and `len` as an element guard reports.
+    Condition {
+        bad: Cond<'ctx>,
+        index: Int<'ctx>,
+        len: Int<'ctx>,
+    },
+}
+
+/// Emit the array-bounds trap every `axle_panic_oob` guard shares, and hand
+/// back the evidence the access it guards stands on.
+pub(in crate::hir_codegen) fn emit_bounds_trap<'ctx>(
+    cg: &mut ProgramCodegen<'ctx, '_>,
+    guard: IndexGuard<'ctx>,
 ) -> Result<InBounds<'ctx>, CodegenError> {
     let panic_fn = cg.declare_runtime(symbol::PANIC_OOB)?;
-    let emitted = cg.ir().guard_index(
-        idx_i64,
-        len_v,
-        GuardLabels {
-            compare: labels::LL_IDX_BOUNDS_CMP,
-            split: SplitLabels {
-                abort_block: labels::LL_IDX_BOUNDS_PANIC,
-                ok_block: labels::LL_IDX_BOUNDS_OK,
-            },
-            abort_call: labels::LL_IDX_BOUNDS_CALL,
-        },
-        GuardAbort {
-            panic_fn,
-            args: &CallArgs::new().and(idx_i64).and(len_v),
-        },
-    )?;
+    let (index, len) = match guard {
+        IndexGuard::Index { index, len } | IndexGuard::Condition { index, len, .. } => (index, len),
+    };
+    let abort = GuardAbort {
+        panic_fn,
+        args: &CallArgs::new().and(index).and(len),
+    };
+    let emitted = match guard {
+        IndexGuard::Index { .. } => {
+            cg.ir()
+                .guard_index(index, len, labels::IDX_BOUNDS_GUARD, abort)?
+        }
+        IndexGuard::Condition { bad, .. } => {
+            cg.ir()
+                .guard_condition(index, bad, labels::IDX_BOUNDS_GUARD, abort)?
+        }
+    };
     // The abort path is cold — which is a judgement about this program, not
     // about the geometry, so the kernel hands the branch back rather than
     // deciding it.

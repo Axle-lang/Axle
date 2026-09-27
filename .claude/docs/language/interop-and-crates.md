@@ -1,6 +1,6 @@
 # C interop, crates, and workspaces
 
-`extern "C" fn` / `@link_name` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
+`extern "C" fn` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
 
 ## C interop
 
@@ -19,19 +19,30 @@ written:
 ```axle
 extern "C" fn abs(v : i32) : i32;          // symbol: "abs"
 
-@link_name("strlen")
+@link(symbol = "strlen")
 extern "C" fn libc_strlen(s : ptr<i8>) : i64;   // symbol: "strlen"
 ```
 
-**The symbol is the name as written.** `@link_name` pins the foreign
+**The symbol is the name as written.** `@link(symbol = …)` pins the foreign
 symbol only when it differs from the Axle-side name — writing it when the
 two coincide repeats the name for nothing.
+
+**A symbol the runtime declares has one signature.** `malloc`, `free`,
+`memcpy`, the `axle_*` primitives — every symbol with a row in `abi::runtime_fn` — are
+declared by codegen from that row, so a binding to one — or an export that
+defines one — must agree with it:
+same arity, and every parameter and the return of the machine shape the row
+names. A binding that contradicts it is **E0764** at the declaration
+(`hir_checks::catalogued_import`). The check judges only a type whose shape
+is certain (the catalogue's integer and float widths, a pointer or dynamic
+array, `bool`, `void`) and stays silent on the rest, where codegen's own
+comparison remains the net.
 
 **The ABI string is required.** A bare `extern` would have to default to
 one convention, and the boundary is where a silently-defaulted guess
 cannot be recovered from: the caller passes arguments one way, the callee
 reads them another, and no diagnostic anywhere reports it. `"C"` is the
-one implemented today; any other spelling is refused at the declaration,
+one implemented; any other spelling is refused at the declaration,
 where the reader can see it.
 
 An `extern "C"` **record** is a layout the compiler is told not to
@@ -50,14 +61,14 @@ extern "C" struct MSG {
     hwnd : ptr; message : u32; wParam : u64; lParam : i64;
 }
 
-@packed
+@layout(packed)
 extern "C" struct BmpHeader { magic : u16; size : u32; }   // 6 bytes, not 8
 
 wc.cbSize = sizeof<WNDCLASSEXW>() as i32;
 let at = base + offsetof(MSG, message);
 ```
 
-`@packed` refuses the padding as well as the reordering; on a record with no
+`@layout(packed)` refuses the padding as well as the reordering; on a record with no
 marker it is **E0751** (nothing outside the program is reading those bytes).
 `sizeof<T>()` accepts the scalars, `ptr`, a static array of those, and a
 record that declared its layout; `offsetof(T, f)` accepts only the last.
@@ -184,6 +195,20 @@ A **crate** is one `axle.toml` package. It builds to a binary (`bin` —
 has `main`, the default) or a library (`lib` — exports `pub` items, entry
 `src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
 whether `src/main.axle` or `src/lib.axle` exists when omitted).
+
+A crate in the graph has **one** entry, hence one kind — chosen by its role in
+the build (`workspace::builder::Reach`). A build links one program, the root's:
+the root is read from `Manifest::own_root`, so a crate holding both
+`src/main.axle` and `src/lib.axle` infers `bin` and builds its program. Every
+other crate — a dependency or a workspace member alike — is a library to that
+program and is read from `Manifest::dependency_root`: its `src/lib.axle` when
+it has one, so a dependent sees what the library root reaches and re-exports,
+never another program's `main`. Rooted at `main.axle`, it would hide every item
+its program happens not to call — a scalar oracle, a test helper — behind an
+`E0036` far from its cause. Deciding by role rather than by the first edge that
+reaches the crate keeps the answer independent of the order `[members]` lists
+the crates in; the one crate still read through its own root by a dependent is
+the root itself, when something depends on it.
 
 ```toml
 # app/axle.toml

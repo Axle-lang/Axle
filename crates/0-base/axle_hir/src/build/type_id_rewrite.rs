@@ -515,6 +515,7 @@ mod tests {
                 rhs: user3(HirExprKind::SelfExpr),
                 unified_ty: HirType::User(tid(3)),
                 signedness: ScalarSignedness::default(),
+                exactness: Default::default(),
             }),
         );
         let mut block = HirBlock::empty(Span::dummy());
@@ -738,6 +739,7 @@ mod tests {
                     signedness: Default::default(),
                 },
                 lower_mode: ArrayBulkMode::RuntimeIntrinsic,
+                bounds: crate::BulkBounds::Proven,
             }),
             Span::dummy(),
         );
@@ -828,10 +830,12 @@ mod tests {
                     OwnedEnvField {
                         index: 0,
                         class_id: Some(tid(3)),
+                        nullability: Default::default(),
                     },
                     OwnedEnvField {
                         index: 1,
                         class_id: None,
+                        nullability: Default::default(),
                     },
                 ],
             },
@@ -1436,6 +1440,7 @@ mod tests {
                     ty: HirType::User(tid(3)),
                     mode: CaptureMode::ByValueCopy,
                     refcount_on_capture: false,
+                    nullability: Default::default(),
                 }],
                 env_tier: EnvTier::Stack,
             }),

@@ -46,7 +46,7 @@ const CONCAT_RESULT_TMP_NAME: &str = "__concat_result";
 ///   result array's per-slot `RefcountDec` at scope exit), else `None`.
 ///
 /// The result is `Array { elem, Dynamic }`; `strategy` is left at its
-/// default for `alloc_routing::decide_array_concat` to finalise.
+/// default for `strategy::decide_array_concat` to finalise.
 pub(crate) fn build_array_concat(
     ctx: &mut LowerCtx,
     mut segments: Vec<HirArraySegment>,

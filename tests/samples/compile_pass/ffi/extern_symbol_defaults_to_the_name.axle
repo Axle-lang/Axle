@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // The symbol an `extern "C"` declaration binds is the name as written, so
-// `@link_name` is only for the case the two differ.
+// `@link(symbol = …)` is only for the case the two differ.
 //
 // Both halves are here because the claim is a *difference*: `abs` binds
 // libc's `abs` with nothing else written, and `absolute` binds the same
@@ -15,7 +15,7 @@
 
 extern "C" fn abs(v : i32) : i32;
 
-@link_name("labs")
+@link(symbol = "labs")
 extern "C" fn longAbsolute(v : i64) : i64;
 
 fn main() : i32 {

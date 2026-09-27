@@ -22,7 +22,7 @@ side*, and where you write it says what it governs:
 
 Around it:
 
-- **`@link_name("...")`** — pins the C-side name, in the one case where it
+- **`@link(symbol = "...")`** — pins the C-side name, in the one case where it
   differs from the Axle one.
 - **`ptr<T>` / `ptr`** — raw pointer types for C interop.
 - **`unsafe { }`** — block-level marker for pointer-dereferencing code.
@@ -61,7 +61,7 @@ A `use` path is checked, and a wrong one is **E0756**. The path may be
 shortened to the item: `std::ffi::libc::libc_malloc` resolves the symbol
 in `std/ffi/libc/mem` without naming the `mem` module.
 
-## `extern "C" fn` + `@link_name`
+## `extern "C" fn` + `@link`
 
 **The symbol is the name as written.** A declaration needs nothing else:
 
@@ -75,18 +75,31 @@ extern "C" fn sqrt(x : f64) : f64;     // resolves the symbol "sqrt"
 - The Axle identifier is what your code calls, and by default it is also
   what the linker looks for.
 
-`@link_name` is for the one case where the two should **differ** — a C name
+`@link(symbol = …)` is for the one case where the two should **differ** — a C name
 that is not a good Axle name, or two bindings to one symbol:
 
 ```axle
-@link_name("write")
+@link(symbol = "write")
 extern "C" fn libc_write(fd : i32, buf : ptr<i8>, n : i64) : i64;
 ```
 
 Here `libc_write` is what your code calls and `write` is what the linker
 resolves — the `libc_` prefix keeps POSIX's very short name from occupying
-the identifier. Writing `@link_name("getpid")` above `fn getpid` repeats the
+the identifier. Writing `@link(symbol = "getpid")` above `fn getpid` repeats the
 name for nothing.
+
+`@link` gathers what binds a declaration to the world outside the program,
+as named fields, each optional: `symbol` is the one it has. A field it does
+not have is refused (`E0011`, the closest one suggested), and so is a `@link`
+that names nothing, a positional value or a field written twice (`E0001`).
+
+Some symbols are already declared by the Axle runtime itself — `malloc`,
+`calloc`, `free`, `memcpy`, `memset`. A binding to one of them must have that
+declaration's shape: the same number of parameters, each
+of the same width, and the same return. `@link(symbol = "malloc")` above a
+function taking an `i32` is refused (`E0764`), because `malloc` takes a
+64-bit size and one symbol cannot be linked with two signatures. An `extern "C"`
+export that defines one of these symbols is held to the same shape.
 
 The annotation works the same way on an **export** — see
 [Choosing the symbol name](./exporting.md#choosing-the-symbol-name).
@@ -102,14 +115,14 @@ Raw pointers come in two flavours :
 
 ```axle
 // Typed — you can dereference it.
-@link_name("strlen")
+@link(symbol = "strlen")
 extern "C" fn strlen(s : ptr<i8>) : i64;
 
 // Opaque — only useful as a token to pass back to libc.
-@link_name("malloc")
+@link(symbol = "malloc")
 extern "C" fn libc_malloc(n : i64) : ptr;
 
-@link_name("free")
+@link(symbol = "free")
 extern "C" fn libc_free(p : ptr) : void;
 ```
 
@@ -187,6 +200,37 @@ fn dot(a : f64[], b : f64[], n : i64) : f64 {
   store is worth exactly what its checked spelling is worth — no more, and
   no less.
 
+## Word access into a byte buffer — `getU32BE` / `setU32LE` and siblings
+
+A file format or a wire protocol reads and writes 16-, 32- and 64-bit integers
+at byte offsets, in a stated byte order. Four byte accesses and the shifts to
+assemble them cost four guards and never become one load; the word intrinsics
+are one access:
+
+```axle
+fn header(buf : u8[]) : i32 {
+    let magic : u32 = getU32BE(buf, 0);   // bytes 0..4, most significant first
+    let size : u16 = getU16LE(buf, 4);    // bytes 4..6, least significant first
+    setU32BE(buf, 8, magic);
+    return size as i32;
+}
+```
+
+- `getU16LE` / `getU16BE` / `getU32LE` / `getU32BE` / `getU64LE` / `getU64BE`
+  read an unsigned word at a byte index; `setU16LE` … `setU64BE` write one. A
+  stored value is any integer of the word's width, or a narrower one that widens
+  to it.
+- Each access checks its **whole span**: it traps unless every byte of the word
+  lies in the buffer. Inside a counted loop the check is hoisted like an
+  element guard's, once for the loop.
+- The buffer is a `u8[]` or an `i8[]` named by a variable or a field; anything
+  else is rejected with **E0763** — the access reads the buffer's length and
+  its address, and must not evaluate it twice.
+- `getU32BEUnchecked`, `setU64LEUnchecked`, … skip the span check on your word,
+  like `getUnchecked`, and are confined to `unsafe { }` (**E0708**).
+- The byte order is the one you name, whatever the target's: a big-endian read
+  on a little-endian machine is a load and a byte swap.
+
 ## `extern "C" struct` / `extern "C" class` — a layout you did not choose
 
 Axle lays a type out by **descending field alignment**, not in the order
@@ -235,11 +279,11 @@ fn record_size() : i32 {
 }
 ```
 
-`@packed` on top of the marker refuses the padding as well, for a wire format
+`@layout(packed)` on top of the marker refuses the padding as well, for a wire format
 or an on-disk header where the bytes are the contract :
 
 ```axle
-@packed
+@layout(packed)
 extern "C" struct BmpHeader {
     magic : u16;
     size  : u32;
@@ -251,7 +295,7 @@ Both measurements are refused (**E0752**) on a type whose layout is *not*
 promised. That is not caution for its own sake: an ordinary record is arranged
 for density by a heuristic that is free to improve, so its size is a decision
 rather than a contract — and a program that wrote that number into a file
-would break on a compiler upgrade with nothing to point at. `@packed` without
+would break on a compiler upgrade with nothing to point at. `@layout(packed)` without
 the marker is **E0751** for the mirror-image reason: nothing outside the
 program is reading those bytes, so the padding was costing nobody anything.
 
@@ -431,7 +475,7 @@ want to live next to a domain class — declare the `extern "C" fn` at
 module level and wrap it :
 
 ```axle
-@link_name("getpid")
+@link(symbol = "getpid")
 extern "C" fn libc_getpid() : i32;
 
 class Posix {

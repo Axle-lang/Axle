@@ -13,7 +13,9 @@ choosing widening thresholds, mapping HIR onto the domain). This is rule **R-09*
 | [`kernels/dataflow.md`](kernels/dataflow.md) | The fixpoint engines: `grow_fixpoint`, `propagate`, `worklist`, `nodes_on_cycle`, `iterate_to_fixpoint`, `forward_dataflow` family, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
 | [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest` |
 | [`kernels/ownership.md`](kernels/ownership.md) | Exactly-once release: `Backings` (which names reach one storage) and `ReleaseLedger` (that one storage carries one release, filed with its allocation's plan) |
+| [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The `interval` lattice (range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
+| [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |
 | [`kernels/ir-builder.md`](kernels/ir-builder.md) | The codegen kernel: `FnBuilder` with guarded IR construction, the `regions` that open and close a control-flow shape, `bounds` / `IndexProof`, `AbiLayout`, `attr_plan`, `abi64`, `scoped_cache` |
 
 ## Why L0 kernels
@@ -31,12 +33,17 @@ result. The kernel states this contract explicitly in every interface.
 
 The kernels reference no Axle domain type (`HirProgram`, `HirExpr`,
 `AxleType`, …), and read only the **mechanism** half of `axle_common`:
-`IntKind` / `IntBits` and `strength_reduce`, which name no language. Its
-policy half stays above them — `limits` states where a field of an Axle
-object lives, `abi` names Axle's runtime symbols, and a kernel reading
-either is one another language's back end cannot reuse. `tools/watchdogs/check_l0_purity.sh` greps their
-sources and manifests; `tools/watchdogs/check_layers.sh` pins the forbidden
-edges.
+`IntKind` / `IntBits`, `strength_reduce`, `word` (a machine word's width and
+byte order), `span_width` (the width a span is formed in) and `edit_distance`
+(with the typo ceiling it ranks names under), which name no language. Its
+policy half stays above them — `limits` states where a field of an Axle object
+lives, `abi` names Axle's runtime symbols, `word_access` names the word
+intrinsics a program calls, and a kernel reading any of them is one another
+language's back end cannot reuse. The mechanism modules import none of the
+policy ones either, since a kernel inherits whatever they read.
+`tools/watchdogs/check_l0_purity.sh` greps the kernels' sources and manifests
+and the mechanism modules' imports; `tools/watchdogs/check_layers.sh` pins the
+forbidden edges.
 
 ## See also
 

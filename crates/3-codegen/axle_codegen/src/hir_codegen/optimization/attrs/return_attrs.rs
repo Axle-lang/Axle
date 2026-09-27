@@ -1,17 +1,21 @@
 //! The return-position attribute plan: `nonnull`, `noundef`, `noalias` and
 //! `dereferenceable`.
 //!
-//! Every one is a projection of a fact sema stamped — `is_nonnull_pointer`
-//! on the effective return type, `returns_fresh_alloc`, `may_throw`. Codegen
-//! derives no nullness or aliasing fact of its own (CONV-001).
+//! Every one is a projection of a fact sema stamped — `return_nullability`
+//! read against the effective return type, `returns_fresh_alloc`,
+//! `may_throw`. Codegen derives no nullness or aliasing fact of its own
+//! (CONV-001).
 //!
 //! ## Why `nonnull` / `noundef` are sound
 //!
-//! A function returning one of the five pointer wrappers (`own` / `shared` /
-//! `weak` / `borrow` / `arenaref` `<T>`) never returns null: an
-//! out-of-memory `new` raises a catchable exception rather than answering
-//! null, and an "absent" value is typed `Nullable<T>`, for which
-//! `is_nonnull_pointer` is false. `noundef` holds for the reason every
+//! A function returning one of the pointer wrappers (`own` / `weak` /
+//! `borrow` / `arenaref` `<T>`) never returns null: an out-of-memory `new`
+//! raises a catchable exception rather than answering null, and an "absent"
+//! value is typed `Nullable<T>`, for which `is_nonnull_pointer` is false. A
+//! `shared<T>` can: a zeroed `malloc<Shared<T>>(n)` slot holds a null, and
+//! `return cells[i]` hands it out. It earns `nonnull` only from the
+//! `return_nullability` proof `hir_passes::local_nullability` stamps
+//! ([`PointerNullability::admits_nonnull_attr`](axle_hir::PointerNullability::admits_nonnull_attr)). `noundef` holds for the reason every
 //! parameter carries it — Axle exposes no uninitialised or `poison` value.
 //!
 //! The exception is a `may_throw` function: the checked-polling model has no
@@ -42,7 +46,7 @@
 //! any of those invariants (first-class references, a weaker E0513) would
 //! oblige this stamp to carry its own "did not escape before return" check.
 
-use axle_hir::HirType;
+use axle_hir::{HirFunction, HirType};
 
 use axle_codegen_kernel::annotate::{AttrKind, ReturnAttrPlan};
 
@@ -57,16 +61,15 @@ use crate::hir_codegen::ProgramCodegen;
 pub(in crate::hir_codegen) fn plan(
     cg: &ProgramCodegen<'_, '_>,
     effective_return: &HirType,
-    returns_fresh_alloc: bool,
-    may_throw: bool,
+    f: &HirFunction,
 ) -> ReturnAttrPlan {
     let mut attrs = Vec::new();
-    let nonnull = effective_return.is_nonnull_pointer() && !may_throw;
+    let nonnull = f.return_nullability.admits_nonnull_attr(effective_return) && !f.may_throw;
     if nonnull {
         attrs.push(AttrKind::Nonnull);
         attrs.push(AttrKind::Noundef);
     }
-    if returns_fresh_alloc {
+    if *f.returns_fresh_alloc {
         attrs.push(AttrKind::Noalias);
     }
     ReturnAttrPlan {
@@ -84,7 +87,7 @@ pub(in crate::hir_codegen) fn plan(
 mod tests {
     use axle_common::IntBits;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{HirProgram, TypeId};
+    use axle_hir::{HirProgram, PointerNullability, Stamped, TypeId};
 
     use axle_codegen_kernel::ir::Context;
     use axle_codegen_kernel::types::Packing;
@@ -121,6 +124,15 @@ mod tests {
         HirType::HeapOwned(Box::new(HirType::User(CLASS_ID)))
     }
 
+    /// A function with no fact stamped but the two the plan reads.
+    fn stamped(returns_fresh: bool, may_throw: bool) -> HirFunction {
+        HirFunction {
+            may_throw,
+            returns_fresh_alloc: Stamped::conservative(returns_fresh),
+            ..Default::default()
+        }
+    }
+
     /// A non-null pointer return earns the nullness pair and the pointee's
     /// real size — and `noalias` on top when sema proved the body returns a
     /// fresh allocation. A move-through return (`returns_fresh_alloc =
@@ -131,14 +143,14 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), false, false),
+            plan(&cg, &owned(), &stamped(false, false)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
             }
         );
         assert_eq!(
-            plan(&cg, &owned(), true, false),
+            plan(&cg, &owned(), &stamped(true, false)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Nonnull, AttrKind::Noundef, AttrKind::Noalias],
                 dereferenceable: Some(CLASS_SIZE_BYTES),
@@ -157,7 +169,7 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &owned(), true, true),
+            plan(&cg, &owned(), &stamped(true, true)),
             ReturnAttrPlan {
                 attrs: vec![AttrKind::Noalias],
                 dereferenceable: None,
@@ -174,14 +186,42 @@ mod tests {
         let hir = HirProgram::default();
         let cg = cg_with_class(&context, &hir);
         assert_eq!(
-            plan(&cg, &HirType::I64, false, false),
+            plan(&cg, &HirType::I64, &stamped(false, false)),
             ReturnAttrPlan::default()
         );
         for ret in [
             HirType::HeapWeak(Box::new(HirType::User(CLASS_ID))),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(99)))),
         ] {
-            assert_eq!(plan(&cg, &ret, false, false).dereferenceable, None);
+            assert_eq!(
+                plan(&cg, &ret, &stamped(false, false)).dereferenceable,
+                None
+            );
         }
+    }
+
+    /// A `shared<T>` return can be a zeroed slot's null (`return cells[i]`),
+    /// so it states nothing until sema proved every returned value.
+    #[test]
+    fn test_plan_of_a_shared_return_states_nullness_only_when_proven() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+        let cg = cg_with_class(&context, &hir);
+        let shared = HirType::HeapShared(Box::new(HirType::User(CLASS_ID)));
+        assert_eq!(
+            plan(&cg, &shared, &stamped(false, false)),
+            ReturnAttrPlan::default()
+        );
+        let proven = HirFunction {
+            return_nullability: PointerNullability::NonNull,
+            ..stamped(false, false)
+        };
+        assert_eq!(
+            plan(&cg, &shared, &proven),
+            ReturnAttrPlan {
+                attrs: vec![AttrKind::Nonnull, AttrKind::Noundef],
+                dereferenceable: Some(CLASS_SIZE_BYTES),
+            }
+        );
     }
 }

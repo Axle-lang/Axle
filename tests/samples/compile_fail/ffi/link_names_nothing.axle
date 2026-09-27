@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// A `@link` that names nothing is an annotation that says nothing: refused
+// rather than read as the standard mangling.
+@link()
+extern "C" fn getpid() : i32;
+
+fn main() : i32 {
+    return 0;
+}

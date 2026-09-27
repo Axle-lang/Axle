@@ -13,12 +13,33 @@ No sophisticated intra-BB DCE (e.g. dead store in `x = a; x = b;`) — left to L
 
 ## `inline_trivial` — function substitution
 
-`hir_passes/inline_trivial/` — substitutes inline callees that are:
-- **Pure**: no side-effect, no throw
-- **Tiny**: ≤ 2-3 statements (heuristic)
-- **Non-recursive**
+`hir_passes/inline_trivial/` replaces a call with its callee's return
+expression, the parameters substituted by the arguments and every node
+re-numbered from the program's allocator, when:
 
-The caller receives the body verbatim (parameter → argument substitution, `LocalId` renumbering).
+- the callee's whole body is one `return <e>`, and `e` is either
+  - a **pure arithmetic leaf** (`HirExpr::is_pure_arith_leaf`) — no memory
+    access at all; or
+  - a **struct of reads**: a struct literal whose every field is a field or
+    element read, or arithmetic over them (`is_read_only_expr`), of a struct
+    that owns nothing (`is_inert_value_ty`). Opened at the call site the reads
+    run where the call did, after the same arguments, so a bounds guard traps
+    at the same point; and a value with no teardown needs none of the releases
+    a call result is given. A **scalar** read keeps its call: the relational
+    and conditional-fault analyses model an accessor such as `size()` or
+    `get(i)` at the call (entry facts, the get/set bridge), and a field read
+    in its place is a value they do not know. An accessor returning a
+    `string`, an object or a `Shared<T>` keeps its call too;
+- every argument is a pure arithmetic leaf, so duplicating it changes nothing;
+- the target is a `Function`, or a `Method` whose body the class's method
+  table names (`HirProgram::resolve_call_fid`) — method calls are direct, so
+  the body that runs is the one opened. `self` reads the receiver argument.
+
+What it buys is what LLVM's inliner cannot: the later sema passes see the
+substituted body. `const_fold_cleanup` folds what substitution exposes, and
+`loop_bounds_hoist` sees an accessor's reads (`table.at(position)`) as the
+loop's own, so one precheck covers them instead of a guard per call
+(`functions/inline_method_struct_read.axle`).
 
 **Skipped by LSP** ([`../pipeline/config.md`](../pipeline/config.md)) — inlining breaks the `HirNodeId → span` mapping the LSP uses for hover/goto.
 

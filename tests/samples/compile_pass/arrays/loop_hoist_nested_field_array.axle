@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 100
+// ALLOC_BALANCED
+// `self.luma.samples[i]`, a field of a field: the pass keys the whole chain,
+// refusing a shared receiver at any level, and hoists one precheck
+// `n <= self.luma.samples.length`.
+class Plane {
+    pub(file) samples : i32[];
+
+    constructor(s : i32[]) {
+        self.samples = s;
+    }
+}
+
+class Rows {
+    pub(file) luma : Plane;
+
+    constructor(own p : Plane) {
+        self.luma = p;
+    }
+
+    pub fn sum(self, n : i32) : i32 {
+        let total : i32 = 0;
+        for (i of 0..n) {
+            total = total + self.luma.samples[i];
+            // A loop-carried dependence, so `auto_vectorize` leaves the loop
+            // scalar and what this sample exercises is the hoist.
+            if (total > 1000000) {
+                total = 0;
+            }
+        }
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let samples : i32[] = [10, 20, 30, 40];
+    let p : Plane = new Plane(samples);
+    let r : Rows = new Rows(p);
+    return r.sum(4);
+}

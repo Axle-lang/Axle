@@ -6,7 +6,7 @@
 
 - `apply(types, symbol, fn_val)` — invoked at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share, so a symbol is attributed once per module whichever door declared it; stamps the full catalog set.
 
-- `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link_name` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. Lifts read-purity without touching allocator/mutating rows (whose `allocsize`/`alloc_family`/return-`noalias` are only meaningful where codegen controls the ABI).
+- `apply_if_readonly_query(ctx, symbol, fn_val)` — stamps onto a native `@link(symbol = …)` FFI declaration **only** when its row has `memory: Some(MemoryEffect::ReadOnly)`. A catalogued native whose row is allocator-shaped (`malloc` / `calloc` / `free`, …) is not reached here at all: `functions::declare` (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md) §"A native `@link(symbol = …)` import is the same door") declares it through `declare_runtime` before this gate runs, which stamps the row whole — `allocsize` / `alloc_family` / return-`noalias` included, because the symbol is the one external function whichever caller declares it first. This gate then only adds what the full-row declaration does not: the read-purity summary for a query the allocator path never reaches. `functions::declare` itself withholds a different set from that same shared declaration — the per-binding parameter-position plan (`with_params`) built from this one binding's own parameter types, which no other caller of the symbol agreed to.
 - `apply_if_native_producer(ctx, symbol, fn_val)` — the allocating-side counterpart; stamps return-`noalias` / `nofree` / `willreturn` on native `native_producer` rows (e.g. `__stringRepeat` / `__txtFormatDecimal`).
 
 All three look the row up through `plan::row(symbol)`, the one place the table
@@ -159,13 +159,13 @@ once and fails when the two disagree.
 - **`axle_arena_allocate`** mirrors `axle_arena_alloc_slow` on nounwind/nofree/willreturn but omits allocsize/allockind/alloc_family: it is not the allocator the inlined fast path models.
 - **`axle_arena_mark` is `memory(inaccessiblemem: read)`** — receives no caller pointer, only reads thread-local allocator state. Cannot touch the `@axle_arena_cursor` global (internal, only inlined fast path names it). Plain `read` would permit caller-visible memory reads, forcing cursor reloads; inaccessiblemem bounds it correctly. The mutating helpers (`reset`, `reset_to_mark`, `alloc_slow`) write through passed pointers, so they cannot inherit this narrower summary.
 - **`axle_coro_create` is `memory(argmem: readwrite, inaccessiblemem: readwrite)`** — reads the passed frame, writes the private task table, runs no user code (test-locked: `coro_create_bounds_memory_await_does_not`). **`axle_coro_await` carries no summary** — drives the event loop with access to any caller memory, so bounding it would let LLVM forward a stale load across a suspension (miscompile).
-- **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalog rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. Gate fires only on producer rows, never re-shaping allocators or mutating rows on foreign bindings.
+- **Native string producers** (`__stringRepeat` / `__txtFormatDecimal`) are bodyless `extern "C"` fns, so only `nounwind` is stamped upstream. Their catalog rows carry `native_producer: true`; `apply_if_native_producer` stamps noalias/nofree/willreturn for DSE of dead temporaries. This gate itself fires only on producer rows — an allocator row reaches a foreign binding through `functions::declare`'s `declare_runtime` routing instead, not through either of these two narrower gates.
 
 The refcount **increment** runtime body uses a `Relaxed` atomic; the
 catalog stamps only the LLVM function attributes, the ordering lives in
 `axle_runtime` (see
 [`../../memory/tiers/shared-refcount.md`](../../memory/tiers/shared-refcount.md)).
-The invariants above are test-locked in `runtime_attrs::tests`.
+The invariants above are test-locked in `runtime_attrs::plan::tests`.
 
 Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `memory` column is mapped by `attr::api::memory_effect_spec` onto the kernel's `MemoryEffectSpec` and rides the same `FnAttrPlan` as everything else, so it lands through `annotate::apply_fn_plan` rather than through a stamping call of its own. `MemoryEffect::ReadOnly` packs to LLVM `memory(read)`; `MemoryEffect::InaccessibleMemRead` to `memory(inaccessiblemem: read)`. The legacy single-bit `readonly` fn-enum and the `argmemonly` / `inaccessiblememonly` enums are rejected by the LLVM verifier from version 16 onwards, so none of them is emitted.
 
@@ -181,8 +181,8 @@ Memory effects are emitted as the typed `memory(...)` attribute. The catalog's `
 To add a new runtime fn:
 
 1. Add a row to `CATALOG` keyed by the `axle_common::abi::symbol::*` constant.
-2. Attributes are applied at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share — whichever door declares the symbol.
-3. Lock the invariant with a regression test in `runtime_attrs::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
+2. Attributes are applied at declaration time by `declare_named`, the half `declare_runtime` and `declare_shaped_fn` share — whichever door declares the symbol, including a native `@link(symbol = …)` FFI binding whose linked name the row also describes (see [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)).
+3. Lock the invariant with a regression test in `runtime_attrs::plan::tests` (one test per family: allocator allocsize, alloc-family, exception-path cold, exception-poller readonly, arena-mark `inaccessiblemem: read` vs mutators, `free` is NOT `nofree`).
 
 ## See also
 

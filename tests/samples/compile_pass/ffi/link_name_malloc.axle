@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `ptr` raw pointer type + `@link_name` libc bindings. We just
+// `ptr` raw pointer type + `@link(symbol = …)` libc bindings. We just
 // allocate 16 bytes, immediately free them, and check `malloc`
 // didn't return null. End-to-end smoke: parser accepts `ptr`,
 // HIR carries `Ptr(None)`, codegen emits `declare ptr @malloc(i64)`,

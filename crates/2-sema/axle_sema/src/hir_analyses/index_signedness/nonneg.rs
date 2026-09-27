@@ -278,6 +278,7 @@ mod tests {
             rhs: Box::new(int_lit(1)),
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
         }));
         let body = block(vec![decl(0, Some(sum))]);
         assert!(!compute_nonneg_locals(&body).contains(&LocalId::new(0)));

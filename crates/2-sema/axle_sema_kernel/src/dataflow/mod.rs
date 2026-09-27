@@ -534,8 +534,8 @@ mod tests {
 
     /// The same merge for the widened solver, which pairs each state with the
     /// predecessor it arrived from.
-    fn max_meet_edges(_node: usize, preds: &[(usize, u32)]) -> u32 {
-        preds.iter().map(|&(_, s)| s).max().unwrap_or(0)
+    fn max_meet_edges(_node: usize, preds: &[(usize, &u32)]) -> u32 {
+        preds.iter().map(|&(_, &s)| s).max().unwrap_or(0)
     }
 
     #[test]
@@ -685,7 +685,7 @@ mod tests {
             0,
             max_meet_edges,
             max_widen_at,
-            transfer,
+            |n, i: u32| transfer(n, &i),
             64,
         );
         assert!(
@@ -724,7 +724,7 @@ mod tests {
             16,
             max_meet_edges,
             max_widen_at,
-            clamp,
+            |n, i: u32| clamp(n, &i),
             64,
         );
         assert!(plain.converged && widened.converged);

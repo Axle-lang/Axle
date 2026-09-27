@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 224
+// A counted loop over a `ptr<T>`, which names no length and so carries no guard.
+// Neither the bounds hoist nor the auto-vectoriser may stamp a precheck on it:
+// codegen would reject it as an internal error on a program valid at `-O0`.
+// 0 + 1 + … + 63 = 2016, and the exit code is 2016 & 0xFF.
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+fn main() : i32 {
+    let raw : ptr = libc_malloc(256);
+    let sum : i32 = 0;
+    unsafe {
+        let buf : ptr<i32> = raw as ptr<i32>;
+        for (i of 0..64) {
+            buf[i] = i;
+        }
+        for (i of 0..64) {
+            sum = sum + buf[i];
+        }
+    }
+    libc_free(raw);
+    return sum;
+}

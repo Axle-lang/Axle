@@ -10,7 +10,7 @@
 //! such edge is gone and not one byte earlier.
 //!
 //! **The platform lives in `sys_unix` / `sys_windows` and nowhere else**, the
-//! shape `axle_runtime::ffi::fs_shims` already follows, so
+//! shape `axle_runtime::fs_shims` already follows, so
 //! `check_platform_cross.sh` can hold the line. What stays here is the policy
 //! both halves share: what a stdio disposition means, what an exit status is
 //! when the platform has no number for one, and the vocabulary a failure is

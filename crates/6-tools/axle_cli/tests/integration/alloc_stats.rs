@@ -142,7 +142,8 @@ fn test_alloc_stats_build_reports_the_programs_allocations() {
     // would notice, because the program's *answer* is unchanged either way.
     assert!(
         allocs < ITERATIONS * 3,
-        "both children are folded into the parent, so the loop must allocate          well under three per iteration, got {allocs}: {report}"
+        "both children are folded into the parent, so the loop must allocate \
+         well under three per iteration, got {allocs}: {report}"
     );
     // Nothing here leaks, so the two counters meet. A gap would be the finding,
     // which is exactly why `free` is redirected alongside the allocators.

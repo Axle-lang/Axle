@@ -69,21 +69,27 @@ Always  — emit `alwaysinline`; the optimiser must inline
 
 The classifier applies a three-tier rule :
 
-- **Trivial shape → `Always`.** A body that is a single
-  `return <leaf>` (a pure-arith leaf, a thin call-wrapper, or a
-  cast of either), or the `if (cmp) { return X; } return Y;`
-  branch-then-return shape, gets `Always` — these are usually
-  accessors / forwarders.
-- **`inline fn` keyword OR small body → `Hint`.** A function the
-  source marked `inline fn`, or whose top-level statement count is
-  below a small threshold, gets `Hint`. The explicit keyword
-  escalates to at least `Hint` regardless of body size; absent it,
-  the size heuristic alone decides. The threshold is a single
-  compile-time constant shared by every consumer, so the
-  inline-hint policy can't drift.
+- **`inline fn`, or a small body → `Always`.** The keyword is the
+  author's own answer to "is this worth folding", and the only
+  spelling the language offers for it, so it takes the tier whatever
+  the body measures. A body within a small statement budget takes it
+  too, without being asked. At `-O0` the only inliner that runs is
+  `always-inline`, so at that level this *is* the decision — no cost
+  model sits behind it to weigh code growth against the call it
+  removes.
+- **A body within a wider expanded budget → `Hint`.** The count is
+  the body's size *after* its `Always` callees have landed in it,
+  which is what LLVM's cost model will see. An `inline fn` the
+  `Always` gates below refused lands here too.
 - **Anything else → `None`.** Larger bodies get no attribute and
   let the LLVM cost model decide. `extern "C"` and `async` functions
   are always `None` — they have no inlinable Axle body.
+
+Two gates refuse `Always` whatever the body measures : a function
+that calls itself, directly or through a cycle (`alwaysinline` on one
+is an LLVM hard error), and a body that uses the arena (folding it
+merges two arena scopes and defeats the callee's per-call reset). The
+keyword cannot override either one.
 
 The decision is stamped on every function at compile time. The
 code emitter reads it and attaches the matching LLVM attribute —
@@ -236,12 +242,15 @@ gate.
   `@main`, with no `@…size` function and no `call` to one — the
   accessor has been folded into its single field load at the use
   site.
-- Marking a small function `inline fn` escalates it to at least
-  `Hint` even when its body sits above the size threshold — the
-  explicit keyword overrides the size heuristic, and the disassembly
-  shows the body folded into its callers where the LLVM cost model
-  agrees. A `extern "C" fn` (an FFI declaration with no Axle body) is
-  always `None` — there is nothing to inline.
+- Marking a function `inline fn` folds it into every caller whatever
+  its size — the call disappears from the disassembly, and the body's
+  arithmetic is compiled against the arguments each site actually
+  passes. That is the point of the keyword: a callee that took a
+  `stride` parameter is specialised on the literal its caller holds, and
+  a sum whose terms are constants folds away entirely. An `extern "C" fn`
+  (an FFI declaration with no Axle body) is always `None` — there is
+  nothing to inline — and a function that calls itself or uses the arena
+  stays at `Hint`, because folding is illegal or harmful there.
 
 ## See also
 

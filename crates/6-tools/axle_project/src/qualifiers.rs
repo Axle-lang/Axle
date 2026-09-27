@@ -1,7 +1,7 @@
 //! Module-alias qualifier rewriting.
 //!
 //! When a file binds a module alias (`use crate::config;`), its
-//! `config::X` reads refer to a symbol that, in the single-namespace
+//! `config::<X>` reads refer to a symbol that, in the single-namespace
 //! unit, is just `X`. [`blank_qualifiers`] replaces `alias::` with spaces
 //! (newlines kept) so every following byte keeps its offset — which is
 //! what lets a span computed on the rewrite address the text its author

@@ -1,9 +1,9 @@
 // EXPECT_ERROR: E0751
 // Padding is only observable to something outside the program reading the
-// bytes. Without the marker there is no such reader, so `@packed` would give
+// bytes. Without the marker there is no such reader, so `@layout(packed)` would give
 // up the density for no audience — refused rather than honoured, so the word
 // keeps one meaning.
-@packed
+@layout(packed)
 struct Hdr {
     magic : u16;
     size  : u32;

@@ -1,12 +1,13 @@
 //! `enum Name { variants }` declarations.
 
-use axle_ast::{AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
+use axle_ast::{Annotation, AxleType, DeclarationKind, EnumDecl, EnumVariant, FunctionDecl};
 
 use axle_lexer::Token;
 
+use crate::declarations::annotations::refuse_orphan_annotations;
 use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
-use crate::messages;
+use crate::messages::{self, OrphanAnnotationSite};
 use crate::parser::Parser;
 
 /// One parsed enum-body member — a variant or a method — routed into the
@@ -86,14 +87,23 @@ impl Parser {
     /// Parse one enum-body member — a method (`fn` shape) or a variant.
     /// The `fn` keyword unambiguously starts a method; everything else is a
     /// variant, so a variant name never collides with the method form.
+    ///
+    /// A method carries its own annotations, as it does in a class or struct
+    /// body; a variant has nothing an annotation could apply to, so one written
+    /// before it is refused rather than dropped.
     fn parse_enum_member(&mut self) -> Result<EnumBodyMember, ParseError> {
+        self.skip_doc_comments();
+        let member_annotations = self.parse_annotations()?;
         match self.try_parse_member()? {
             // A `fn`-shaped member that isn't a function is a parser
             // inconsistency; fall through to the variant path rather than
             // silently dropping it (mirrors the struct member split).
             MemberProbe::Method(boxed) => match *boxed {
-                DeclarationKind::Function(method) => Ok(EnumBodyMember::Method(method)),
-                _ => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
+                DeclarationKind::Function(mut method) => {
+                    method.annotations = member_annotations;
+                    Ok(EnumBodyMember::Method(method))
+                }
+                _ => self.parse_annotated_variant(&member_annotations),
             },
             // A `static` before an enum variant has nothing to modify — a
             // variant is not storage. Refused, so the spelling cannot parse
@@ -103,8 +113,16 @@ impl Parser {
             } => Err(self.error(messages::ERR_STATIC_ON_ENUM_VARIANT)),
             MemberProbe::Field {
                 is_static: false, ..
-            } => Ok(EnumBodyMember::Variant(self.parse_enum_variant()?)),
+            } => self.parse_annotated_variant(&member_annotations),
         }
+    }
+
+    fn parse_annotated_variant(
+        &mut self,
+        annotations: &[Annotation],
+    ) -> Result<EnumBodyMember, ParseError> {
+        refuse_orphan_annotations(annotations, OrphanAnnotationSite::EnumVariant)?;
+        Ok(EnumBodyMember::Variant(self.parse_enum_variant()?))
     }
 
     /// Parse one enum variant: `Name [(T, …)] [= discriminant] [,]`.

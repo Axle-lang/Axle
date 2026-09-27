@@ -28,33 +28,64 @@ Decides whether a function should be inlined at its call sites. A
 three-tier rule (`verdict`), each tier reading the count its own question
 needs:
 
-- `Always` — the body's **own** statement count is ≤
-  `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At `-O0` nothing but
-  `always-inline` runs, so this *is* the decision: no cost model sits behind it
-  to weigh code growth against the call it removes. Excluded: a function on a
+- `Always` — the source declared `inline fn`, **or** the body's **own**
+  statement count is ≤ `INLINE_ALWAYS_STMT_THRESHOLD` (`folds_into_caller`). At
+  `-O0` nothing but `always-inline` runs, so this *is* the decision: no cost
+  model sits behind it to weigh code growth against the call it removes. The
+  keyword is the author's own answer to that question, and the language's only
+  spelling for it — `Hint` is not the request honoured but a nudge LLVM's cost
+  model is free to decline, which costs a callee its constant arguments. The two
+  routes meet in one predicate, so the tier and the bodies it charges cannot
+  disagree. Excluded, for the request as for the budget: a function on a
   direct-call cycle (`alwaysinline` on one is an LLVM hard error) and a
   `uses_arena` body (folding it merges two arena scopes).
-- `Hint` — the body's **expanded** size is ≤ `INLINE_HINT_STMT_THRESHOLD`,
-  **or** the source marked it `inline fn` (which escalates to at least `Hint`
-  whatever the size). Expanded is what the body becomes once its `Always`
-  callees have landed in it, which is the size LLVM's cost model will see.
+
+  The body threshold is local — the callee's size — and says nothing of how
+  often the body lands. A body above `INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD`
+  (8) also answers to a global count, `inline_expansion::over_budget`: its
+  expanded size times the call sites past the first must stay under
+  `INLINE_GROWTH_BUDGET`, else it takes `Hint`. A sixteen-statement helper
+  folded at forty sites, and a chain of such helpers folded into one another, is
+  what grows a whole program into `main`. The withdrawn set joins the cycle set
+  as *unfoldable*, which both the tier and the expansion table read, so they
+  still agree on what a body costs. The budget reads an expansion computed with
+  every small body folded — an over-estimate — so it errs towards a call at
+  `-O0`, never towards the explosion. An `inline fn` is never withdrawn for the
+  budget: the keyword is the author's own measurement.
+- `Hint` — the body's **expanded** size is ≤ `INLINE_HINT_STMT_THRESHOLD`, or
+  the source declared `inline fn` and the `Always` gates above refused it.
+  Expanded is what the body becomes once its `Always` callees have landed in it,
+  which is the size LLVM's cost model will see.
 - `None` — anything larger.
 
 `is_native` / `is_async` short-circuit to `None` ahead of all three: there is no
 Axle-side body to fold.
+
+`Never` sits ahead of the three as well, and is not a size verdict: it is the
+answer for a body `branch_outline` moved out of a small caller
+(`HirFunction::split_from`), the heavy half of a growth path. Folding it back
+would undo the split the caller was made small by, so it carries `noinline` and
+`folds_into_caller` refuses it — the journal names the refusal
+`SplitOutOfItsCaller`. See [`../transforms/branch-outline.md`](../transforms/branch-outline.md).
+A function the source declared `@heat(cold)` (`HirFunction::heat == Heat::Cold`)
+takes `Never` for the same reason from the other side: its caller asked for it
+to stay off the hot path, which folding it in would undo whatever its size —
+the journal names that refusal `DeclaredCold`. `inline fn` beside `@heat(cold)`
+never reaches here: the function builder refuses the pair (E0001).
 
 There is no shape recognition: a `return <leaf>`, a `return g(args)` wrapper and
 an `if (c) return X; return Y` all measure few enough statements for the
 `Always` budget, which then covers them under the *same* gates a shape test
 would have bypassed.
 
-Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) on the LLVM declaration.
+Stored on `HirFunction.inline_hint: InlineHint`. Codegen attaches `alwaysinline` / `inlinehint` / (nothing) / `noinline` on the LLVM declaration.
 
 ```rust
 pub enum InlineHint {
     None,    // nothing: LLVM's cost model decides (default)
     Hint,    // inlinehint attribute
     Always,  // alwaysinline attribute
+    Never,   // noinline attribute: a body split out of its caller, or declared `@heat(cold)`
 }
 ```
 
@@ -64,7 +95,9 @@ The `Hint` tier is decided on a body's size **after** its `alwaysinline` callees
 have been folded into it — a statement calling an `Always` callee does not stay
 one statement, and the two counts diverge without limit. That table
 (`inline_expansion::expanded_sizes`) is also stamped, as
-`HirFunction.expanded_size: u32`.
+`HirFunction.expanded_size: u32`. It reads the same `folds_into_caller` the tier
+does, so a caller of an explicit `inline fn` is charged the body it will really
+receive — one predicate, so the count and the tier cannot come apart.
 
 One reader: `axle_codegen::units::plan`, which charges each function that weight
 when it packs the program's bodies into codegen units — no other pass computes
@@ -100,6 +133,12 @@ to hold on to. Measured, threshold by threshold:
 The last row is the instructive one: inlining **more** costs too, a large body
 folded into a hot loop paying more in I-cache than the call it replaces. The
 `Always` tier is therefore calibrated, not conservative by default.
+
+The calibration governs the **budget**, which is the compiler guessing. It does
+not extend to `inline fn`, where the author has already weighed the trade — and
+where the alternative is a call the body was written to avoid. Every row above
+measures a stdlib function, and the stdlib declares no `inline fn` at all, so
+the budget's calibration is untouched by the request being honoured.
 
 And no size threshold separates the two extremes: `hashStringSeeded` measures
 124, `StringBuilder.appendChar` 122. A useful `noinline` must key on something

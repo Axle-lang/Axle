@@ -1,6 +1,6 @@
 // Math kernel — N transcendental evaluations + integer abs/min/max
 // reductions. Exercises the Phase 1 pure-Axle math module end to end:
-//   * libm transcendentals via inline `@link_name` (sin, cos, tan,
+//   * libm transcendentals via inline `@link(symbol = …)` (sin, cos, tan,
 //     sqrt, cbrt, exp, log, log10, hypot, atan2, …)
 //   * pure-Axle abs / min / max / sign / classification on i64
 //

@@ -14,7 +14,7 @@
 //! }
 //! ```
 //!
-//! ## Why integer `Add` is unconditional and float `Add` needs `@fast`
+//! ## Why integer `Add` is unconditional and float `Add` needs `@float(fast)`
 //!
 //! Splitting `acc = acc + a[0] + a[1] + …` into per-lane partial sums and
 //! folding them at the end **reassociates** the additions. For
@@ -300,7 +300,7 @@ impl Vectorizer<'_> {
         let mut bounds_prechecks = Vec::with_capacity(plan.prechecks.len());
         for owed in &plan.prechecks {
             let end = self.build_n_vec(&plan.lo, &plan.hi, plan.inclusive, &ty, width, span);
-            bounds_prechecks.push(owed.against(end));
+            bounds_prechecks.push(owed.against(end, &mut |v| self.int_lit(v, &ty, span)));
         }
 
         let vacc_ref = self.local_ref(vacc, &vec_ty, span);
@@ -499,6 +499,7 @@ mod tests {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty,
+                exactness: Default::default(),
             }),
         )
     }

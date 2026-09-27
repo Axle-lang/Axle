@@ -38,7 +38,7 @@ and by `VectorShape::from_vec_type` at the dispatch boundary, so the
 rest of the pipeline treats the `Vec` arm as `(numeric elem, lane
 count, signedness)` without re-checking.
 
-## Lane elem + shape — `axle_hir::expr::vector_op`
+## Lane elem + shape — `axle_hir::expr::vector_shape`
 
 A pair of tiny `Copy + Eq + Hash` types accompany every SIMD op so
 the enclosing `HirCallTarget::VectorBuiltin { shape, op }` stays
@@ -58,13 +58,13 @@ pub struct VectorShape {
 | Method | Purpose |
 |---|---|
 | `bits()` | Lane width (`I8 → 8`, `F64 → 64`, …) |
-| `name()` | User-facing source-level scalar name (`"i8"`, `"u8"`, `"f32"`, …) — sema diagnostics + the `vec_type_name` spelling |
+| `name()` | User-facing source-level scalar name (`"i8"`, `"u8"`, `"f32"`, …) — sema diagnostics, and the prefix of `VectorShape::name` |
 | `bit_tag()` | LLVM bit-type tag for intrinsic / runtime-symbol mangling (`llvm.fma.v8f32`, `llvm.vector.reduce.umax.v16i8`). Unsigned lanes mangle as their signed width (`u8 → "i8"`) — LLVM integer types are sign-agnostic |
 | `is_signed()` | `false` for `u8` … `u64`; `true` for signed ints + floats. Picks `smax`/`umax`, `sdiv`/`udiv`, … |
-| `vec_type_name(lanes)` | User-facing `"f32x8"` spelling (just `format!("{}x{}", name(), lanes)`) |
 | `is_float()` / `is_integer()` | Float vs integer lane predicate |
 | `to_hir_type()` | The lane's scalar type, signedness included (`U8 → U8`) — what a lane argument is checked against |
 | `from_hir_type(&HirType)` | Recover the lane kind from a scalar type |
+| `int_range()` | `(min, max)` of an integer lane — the bounds `saturate` clamps to; `None` for a float lane |
 
 `VectorShape` helpers:
 
@@ -75,7 +75,11 @@ pub struct VectorShape {
 | `from_vec_type(&HirType)` | Inverse of `vec()` — recover the shape from a `Vec` type, reading its lane type |
 | `name()` | `"f32x8"` / `"u8x16"` (composed from `elem.name()` + `lanes`) |
 | `matches_vec(&HirType)` | `true` when the argument is exactly this shape (lane kind incl. signedness + lane count) — used by every sema validator |
-| `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s mask validator |
+| `integer_mask()` | The integer-lane shape paired with this value-lane shape (`f32xN ↔ i32xN`, `f64xN ↔ i64xN`; integer shapes, signed or unsigned, map to the signed int of the same width) — used by `select`'s and `storeCompressed`'s mask validators |
+| `bits()` | Whole width, `lanes × lane bits` (`None` past `u32`) — what `reinterpret` keeps |
+| `is_representable()` | `true` for a whole width of 64 / 128 / 256 / 512 bits — the shapes a program can name, which a shuffle's result must land on |
+| `mask_word_bits()` | `32`, or `64` above 32 lanes — `movemask`'s result width, read by sema's result type and codegen's pack alike |
+| `pair_sums()` | `dotPairs`' result shape: signed lanes twice as wide, half as many; `None` for a lane with no signed double |
 
 ## Parser rule
 
@@ -165,7 +169,7 @@ is `align 8`.
 (`f64x8.load(buf, c * 8)`, the shape `simd_sort` is written in and the one
 `auto_vectorize` produces by construction) — would need:
 
-- a `hir_analyses::index_divisibility` pass: a congruence lattice
+- an `index_divisibility` analysis: a congruence lattice
   `⊤ / MultipleOf(NonZeroU32) / ⊥`, join = gcd, over the index of a
   `VectorBuiltin{Load|Store}`. Two producers: the hand-written `c * 8` (a
   `Mul(local, IntLiteral)`, provable in one match) and

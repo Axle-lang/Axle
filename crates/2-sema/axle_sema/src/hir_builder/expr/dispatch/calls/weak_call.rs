@@ -13,7 +13,7 @@ use crate::hir_builder::expr::convert_expression;
 /// `Weak::upgrade(w)` — recover a `Shared<T>` if the payload is still
 /// alive, else `null`. The operand is a `Weak<T>` (`HeapWeak`); the
 /// result is `Nullable<Shared<T>>`. Mirrors
-/// `method::shared_transition_call`.
+/// `shared_call::shared_transition_call`.
 pub(super) fn weak_transition_call(
     ctx: &mut LowerCtx,
     method: &str,

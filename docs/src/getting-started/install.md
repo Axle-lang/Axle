@@ -114,10 +114,9 @@ level to compile at when the question is whether an optimisation is
 responsible for something. `-O 1` (the default) runs every HIR transform
 with no LLVM pipeline behind it; `-O 2` and `-O 3` add LLVM's own.
 
-Inside a project directory, `axle run` builds a native binary and
-executes it. On a bare `.axle` file it takes a JIT path through LLVM's
-`lli`, which cannot resolve the Axle runtime's symbols — for a single
-file, use `axle build` and run the resulting binary.
+`axle run` builds a native binary and executes it, on a bare `.axle` file
+as inside a project directory; `axle build` is the same build with the
+binary kept.
 
 ## What's next
 

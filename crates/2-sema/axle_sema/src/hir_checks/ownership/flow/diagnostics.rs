@@ -111,9 +111,10 @@ pub(super) fn apply_alloc_consume(
 /// written here: it is the same rung the call path reads, and a second reading
 /// of the value's type would drift from it.
 ///
-/// No `reject_borrow_transfer` counterpart: storing a *borrowed* value into a
-/// field is legal — the field borrows what the parameter borrowed — so the only
-/// misuse this shape has is the read that follows.
+/// No `reject_borrow_transfer` counterpart: a *borrowed* value stored into a
+/// field is `ownership::borrow_escape`'s refusal (E0513), not a transfer this
+/// lattice charges — so the only misuse this shape adds is the read that
+/// follows.
 ///
 /// [`OwnershipFacts::store_consumes`]: axle_hir_facts::ownership::retention::OwnershipFacts::store_consumes
 pub(super) fn apply_store_consume(
@@ -152,7 +153,9 @@ pub(super) fn apply_store_consume(
 /// `owned_class_element_aliased_between_buffers` is the sample that says so.
 ///
 /// A place with no slot behind it — a global, a scoped path, `self` — leaves the
-/// transfer uncharged, as does a tuple slot, whose container releases nothing.
+/// transfer uncharged here, as does a tuple slot, whose container releases
+/// nothing. A transfer out of a field of `self` is refused where it is written
+/// instead (`ownership::receiver_move`, E0765).
 ///
 /// Charging the root is the conservative direction, and it costs one shape: a
 /// field write does not restore the binding (`h.buf = malloc<i8>(8)` after the

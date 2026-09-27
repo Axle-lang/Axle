@@ -47,6 +47,7 @@
 //! doc, the failure it protects against.
 
 mod abi;
+mod arith;
 mod array;
 mod async_result;
 mod call;
@@ -58,6 +59,7 @@ mod range;
 mod vector;
 
 pub use abi::{PointerNullability, SelfAbiKind};
+pub use arith::ArithExactness;
 pub use array::{ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan};
 pub use async_result::AsyncResultDrop;
 pub use call::CallFaultDisposition;

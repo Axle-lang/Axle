@@ -26,6 +26,7 @@
 //! [`SourceMap`]: axle_diagnostics::SourceMap
 
 pub mod abi;
+pub mod edit_distance;
 pub mod hashing;
 pub mod id_alloc;
 pub mod int_kind;
@@ -36,10 +37,13 @@ pub mod limits;
 pub mod node_id;
 pub mod profiling;
 pub mod redact;
+pub mod span_width;
 pub mod strength_reduce;
 pub mod target;
 pub mod target_features;
 pub mod vectorize;
+pub mod word;
+pub mod word_access;
 
 /// Cross-crate ABI / layout contract tests — runtime-checked companions to the
 /// compile-time `const _: () = assert!(...)` guards in [`limits`], locking the

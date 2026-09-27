@@ -111,7 +111,7 @@ pub(super) fn lower_string_word_at<'ctx, 'hir>(
 /// `STRING_STATIC_LEN_TAG` — the high bit codegen sets on literal
 /// globals to mark them as static, read-only buffers. This mirrors
 /// the runtime leaf `axle_string_byte_len`
-/// (`axle_runtime::ffi::marshal::string_len`), which folds to the
+/// (`axle_runtime::marshal::string_len`), which folds to the
 /// same `load` + `and` at its own call sites.
 ///
 /// The header is authoritative over a NUL scan: it counts the bytes

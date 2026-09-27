@@ -192,6 +192,7 @@ mod tests {
             span: sp(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
             abi_attrs: Default::default(),
             slot_class: Default::default(),
         }
@@ -449,6 +450,7 @@ mod tests {
                 unified_ty: HirType::I64,
                 signedness: Default::default(),
                 div: None,
+                exactness: Default::default(),
             }),
         );
         assert!(with(4, |f| f.body.stmts = vec![reads_element_at(sum)]));
@@ -467,6 +469,7 @@ mod tests {
                 unified_ty: HirType::I64,
                 signedness: Default::default(),
                 div: None,
+                exactness: Default::default(),
             }),
         );
         assert!(!with(4, |f| f.body.stmts = vec![reads_element_at(sum)]));

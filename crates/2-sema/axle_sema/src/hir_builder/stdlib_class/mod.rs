@@ -17,7 +17,7 @@
 //! - a **native handle** class — one declaring an `extern "C" fn m(self, …)`,
 //!   the discriminator [`handle_verdict`] states — keeps its instances as
 //!   `i64` registry handles owned by the FFI side, and `new Foo(args)` routes
-//!   to the native `_new` (`allocation::stdlib_handle_new`);
+//!   to the native `_new` (`heap::stdlib_handle_new`);
 //! - every other class is a **regular heap class** whose constructor and
 //!   methods are compiled into `stdlib.bc` and reached through the standard
 //!   struct-alloc path.

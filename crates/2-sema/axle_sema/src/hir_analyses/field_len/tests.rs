@@ -74,6 +74,7 @@ fn arith(ty: HirType, op: ArithOp, lhs: HirExpr, rhs: HirExpr) -> HirExpr {
             unified_ty: ty,
             signedness: Default::default(),
             div: None,
+            exactness: Default::default(),
         }),
     )
 }

@@ -109,7 +109,7 @@ and reads the slot type through the same producer.
 
 ### Codegen path
 
-`ops::bit` (stand-alone) and `assignment::apply_bit_op` (compound) route a `Vec`
+`ops::bit` (stand-alone) and `assign::apply_bit_op` (compound) route a `Vec`
 result to `ops/bit_vector.rs::bit_vector`; `ops::unary` routes a `Vec` `~` to
 `complement_vector`. Both operands are already the same vector type, so none of
 the scalar path's width reconciliation (`reconcile_bitop_widths`,

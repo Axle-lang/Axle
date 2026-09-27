@@ -402,6 +402,7 @@ mod tests {
             lhs: Box::new(index_read(2, local(1))),
             rhs: Box::new(expr(HirExprKind::IntLiteral(1))),
             unified_ty: HirType::I64,
+            exactness: Default::default(),
         }));
         let body = body_of(plus_one);
         assert!(has_non_affine_indexed_read(&body, LocalId::new(0)));

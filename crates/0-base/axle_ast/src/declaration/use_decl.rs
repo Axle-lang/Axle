@@ -22,7 +22,7 @@ pub struct PathSegment {
     pub span: Span,
 }
 
-/// Top-level `use` declaration produced by `parser::parse_use`.
+/// Top-level `use` declaration produced by `use_decl::parse_use`.
 ///
 /// `path` is the sequence of identifiers before whichever shape the
 /// `tree` represents. For `use std::io::{println, eprintln};`:

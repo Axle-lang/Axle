@@ -1,7 +1,7 @@
 /**
  * TLS bindings — the encrypted transport behind an `https://` URL.
  *
- * Bound with `@link_name` against `axle_tls`, a staticlib of its own. That
+ * Bound with `@link(symbol = …)` against `axle_tls`, a staticlib of its own. That
  * separation is what keeps TLS off a program that does not ask for it: the
  * archive is on every link line, and the linker includes objects, not
  * archives, so naming none of these symbols links none of the stack.
@@ -22,23 +22,23 @@ const TLS_ERROR_MAX : i64 = 256;
  * `timeoutMillis` bounds the connect and every later read and write; `0`
  * leaves the OS default.
  */
-@link_name("__axle_tls_connect")
+@link(symbol = "__axle_tls_connect")
 extern "C" fn tlsConnect(host : string, port : i32, timeoutMillis : i32) : i64;
 
 /** Up to `max` decrypted bytes: the count, `0` at end of stream, `-1` on failure. */
-@link_name("__axle_tls_read")
+@link(symbol = "__axle_tls_read")
 extern "C" fn tlsRead(handle : i64, buf : ptr, max : i32) : i32;
 
 /** Encrypt and send; answers how many bytes were taken, or `-1`. */
-@link_name("__axle_tls_write")
+@link(symbol = "__axle_tls_write")
 extern "C" fn tlsWrite(handle : i64, buf : ptr, len : i32) : i32;
 
 /** Send close-notify and release the handle. An unknown handle is a no-op. */
-@link_name("__axle_tls_close")
+@link(symbol = "__axle_tls_close")
 extern "C" fn tlsClose(handle : i64) : void;
 
 /** Copy this thread's last error into `buf`, answering its byte length. */
-@link_name("__axle_tls_last_error")
+@link(symbol = "__axle_tls_last_error")
 extern "C" fn tlsLastErrorInto(buf : ptr, max : i32) : i32;
 
 /**

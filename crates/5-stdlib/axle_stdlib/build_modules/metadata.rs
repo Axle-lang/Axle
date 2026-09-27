@@ -40,7 +40,7 @@ pub(crate) fn build_stdlib_metadata(
 
     let mut modules = Vec::with_capacity(compiled.len());
     // Empty fallback for modules that declare nothing (e.g. utility
-    // modules whose entire surface is `@link_name` FFI). `is_own_*`
+    // modules whose entire surface is `@link(symbol = …)` FFI). `is_own_*`
     // closures below use it to mean "drop everything synthesised by
     // sema into this module's HIR".
     let empty_own = ModuleOwnNames::default();
@@ -120,7 +120,7 @@ pub(crate) fn build_stdlib_metadata(
                     is_native: f.is_native,
                     is_static: matches!(f.kind, HirFunctionKind::StaticMethod { .. }),
                     ffi_symbol: Some(f.name.clone()),
-                    link_name: f.link_name.clone(),
+                    link_symbol: f.link_symbol.clone(),
                     visibility: exported_rung(rungs_by_fn.get(&f.name).copied()),
                     doc: module_docs.and_then(|d| d.for_function(&f.name)),
                     generic_body,

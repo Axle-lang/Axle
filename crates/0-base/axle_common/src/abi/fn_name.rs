@@ -106,6 +106,9 @@ pub const POPCNT_I64: &str = "popcnt_i64";
 /// repeated on both operands (`rotl(x,n) = fshl(x, x, n)`).
 pub const BITREVERSE_I64: &str = "bitreverse_i64";
 pub const BSWAP_I64: &str = "bswap_i64";
+/// `bswap_i32` → `@llvm.bswap.i32`, the builtin the stdlib's `byteSwap32`
+/// calls through.
+pub const BSWAP_I32: &str = "bswap_i32";
 pub const ROTL_I64: &str = "rotl_i64";
 pub const ROTR_I64: &str = "rotr_i64";
 
@@ -152,6 +155,12 @@ pub const STRING_WORD_AT: &str = "__string_word_at";
 /// param with it, and codegen matches it verbatim to locate the
 /// receiver slot (`axle_hir::naming::SELF_PARAM_NAME`).
 pub const SELF_RECEIVER: &str = "self";
+
+/// Spelling of a parameter the body does not read. It keeps its slot but
+/// binds no name, so it may repeat in one signature: sema never declares it
+/// (`hir_builder::function::lower_param`), and a C prototype leaves it unnamed
+/// rather than naming two parameters alike.
+pub const DISCARD_PARAM: &str = "_";
 
 /// Duplicate a `string` into a fresh heap buffer the caller owns —
 /// the acquisition operation a container performs on a `string`

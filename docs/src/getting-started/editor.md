@@ -157,7 +157,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `spawn` | `Task<T>` spawn + join pair |
 | `doc` | Doc-comment skeleton |
 | `extern` | `extern "C" fn` under its own symbol name |
-| `externas` | `@link_name(…)` + `extern "C" fn`, when the names differ |
+| `externas` | `@link(…)` + `extern "C" fn`, when the names differ |
 | `use` | `use std::…;` |
 | `println` | `Console::println(value);` |
 

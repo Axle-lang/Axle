@@ -8,7 +8,7 @@ Fused multiply-add — float lanes only.
 
 - **Arity**: 3.
 - **Args**: each `Vec<elem, lanes>`.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance`:
+- **Sema**: `vector_builtins/instance.rs::build_fma`, routed from `instance::route`:
   - `!shape.elem.is_float()` → **E0718** (`vector_op_requires_float`).
   - Per-arg `shape.matches_vec` → **E0716** on shape mismatch.
 - **Result**: `Vec<elem, lanes>` (= `shape.vec()`).
@@ -24,7 +24,7 @@ The four runtime-kernel shapes are exactly `f32x4`, `f32x8`,
 All three horizontal-reduction operations take a single vector and produce the lane scalar.
 
 - **Arity**: 1; each takes only the receiver vector.
-- **Sema**: validated inline in `vector_builtins/mod.rs::dispatch_vec_instance` (receiver-only check shared across the three).
+- **Sema**: `vector_builtins/instance.rs::build_reduction` (receiver-only check shared across the three).
 - **Result**: `elem` (= `shape.elem.to_hir_type()`).
 
 ### `Sum` — `v.sum()`

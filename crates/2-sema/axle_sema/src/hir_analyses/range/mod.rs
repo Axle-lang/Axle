@@ -517,6 +517,7 @@ mod tests {
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }
@@ -537,6 +538,7 @@ mod tests {
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I32,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }
@@ -758,6 +760,7 @@ mod tests {
                 rhs: Box::new(rhs),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }

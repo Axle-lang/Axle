@@ -19,6 +19,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls::safe_nav;
+use crate::hir_builder::expr::mem::shared_array;
 use crate::hir_builder::null_scope;
 use crate::hir_builder::visibility::is_visible_here;
 
@@ -61,6 +62,7 @@ pub(crate) fn field_access(
     // declarative `builtin_properties` table (the SSOT shared with LSP member
     // completion), never an inline field-name check. `None` falls through to
     // user-field / method resolution below.
+    let receiver = shared_array::array_view(ctx, receiver);
     if let Some(lowering) = builtin_property(field, &receiver.ty) {
         return lower_builtin_property(ctx, receiver, lowering, span);
     }

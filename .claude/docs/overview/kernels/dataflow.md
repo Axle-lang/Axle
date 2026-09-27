@@ -149,7 +149,12 @@ the solve. A monotone lattice of height `h` converges within `h + 1` rounds.
 
 The same solve with convergence flag surfaced, and the variant that applies a
 caller-supplied widening at loop headers so a lattice of unbounded height still
-terminates. A **new** consumer should reach for `solve_forward` instead: it
+terminates. The widened variant sweeps in place (Gauss–Seidel), lends the
+predecessor states to `meet` rather than copying them, hands `transfer` its
+in-state by value, and skips a node none of whose predecessors changed since it
+was last evaluated — exact because `meet`, `transfer` and `widen` must be pure; a
+widening point is always recomputed once widening is on, since its result also
+reads its own previous value. A **new** consumer should reach for `solve_forward` instead: it
 re-evaluates only what a change reached, its budget is a proved bound rather
 than a caller-chosen round count, and its outcome type refuses a truncated
 ascent instead of returning it behind a flag.

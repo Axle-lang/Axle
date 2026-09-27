@@ -157,6 +157,7 @@ mod tests {
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
             div: Default::default(),
+            exactness: Default::default(),
         }))
     }
 

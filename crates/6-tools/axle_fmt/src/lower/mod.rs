@@ -67,7 +67,7 @@ pub struct LowerCtx<'a> {
     /// Field-declaration `:`-alignment: maps a field's source start offset to
     /// the column its name part is padded to, so a run of sibling fields lines
     /// their `:` up. Empty unless an aggregate body populated it (see
-    /// `aggregates::populate_field_align`); a field not present pads to its own
+    /// `members::populate_field_align_class` / `_struct`); a field not present pads to its own
     /// width (a single space before `:`).
     pub field_align: HashMap<u32, usize>,
     /// Columns of indentation the node being lowered will be emitted at.

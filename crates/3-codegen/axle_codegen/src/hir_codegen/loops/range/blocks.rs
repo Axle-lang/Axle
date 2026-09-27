@@ -28,7 +28,7 @@ impl<'ctx> RangeBlocks<'ctx> {
     /// `continue` to it. Without an outer `continue` the increment folds into
     /// the body's tail, and the extra block plus its branch back to the header
     /// is dead weight at `-O0`. The flag arrives stamped by sema's
-    /// `analysis::loop_shape::run`, so codegen never re-walks the body to
+    /// `hir_analyses::loop_shape::run`, so codegen never re-walks the body to
     /// decide it.
     pub(super) fn open(
         cg: &ProgramCodegen<'ctx, '_>,

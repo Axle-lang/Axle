@@ -29,7 +29,9 @@ fn vector_access_aligns(ir: &str) -> Vec<(u32, u32)> {
         .filter(|l| l.starts_with("store ") || l.contains(" = load "))
         .filter_map(|l| {
             let lanes = if l.contains("<8 x double>") { 8 } else { 16 };
-            let align = l.rsplit_once("align ")?.1.trim().parse().ok()?;
+            // Metadata (`, !tbaa !N`) may follow the alignment.
+            let (_, after) = l.rsplit_once("align ")?;
+            let align = after.split(',').next()?.trim().parse().ok()?;
             Some((lanes, align))
         })
         .collect()

@@ -218,11 +218,7 @@ mod tests {
             name: "x".into(),
             ty: HirType::I32,
             span: Span::dummy(),
-            slot_class: SlotClass::default(),
-            owns_ffi_string: false,
-            frame_reclaims_owned_graph: false,
-            static_buf_count: None,
-            load_nonnull: false,
+            ..Default::default()
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Direct);
@@ -320,11 +316,7 @@ mod tests {
             name: "x".into(),
             ty: HirType::I32,
             span: Span::dummy(),
-            slot_class: SlotClass::default(),
-            owns_ffi_string: false,
-            frame_reclaims_owned_graph: false,
-            static_buf_count: None,
-            load_nonnull: false,
+            ..Default::default()
         });
         annotate_function(&mut f);
         assert_eq!(f.locals[0].slot_class, SlotClass::Alloca);

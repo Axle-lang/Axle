@@ -1,0 +1,30 @@
+// EXPECTED_EXIT: 45
+// ALLOC_BALANCED
+// A `u8` index wraps into the buffer, not below it: `250 + i` in `u8` forms
+// `250..=255` then `0..=3`, every one inside a 256-element buffer, so no guard
+// fires. Read as the integer `250 + 9 = 259`, the ceiling is past the length —
+// a precheck built on that would abort a program that never went out of
+// bounds. An unsigned narrow index keeps its guards.
+fn gather(a : i32[], off : u8) : i32 {
+    let total : i32 = 0;
+    let i : u8 = 0 as u8;
+    while (i < (10 as u8)) {
+        total = total + a[off + i];
+        i = i + (1 as u8);
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = malloc<i32>(256);
+    for (k of 0..256) {
+        a[k] = 0;
+    }
+    for (k of 250..256) {
+        a[k] = k - 250;
+    }
+    for (k of 0..4) {
+        a[k] = 6 + k;
+    }
+    return gather(a, 250 as u8);
+}

@@ -500,7 +500,7 @@ mod tests {
                 is_native: f.is_native,
                 is_static: f.is_static,
                 ffi_symbol: None,
-                link_name: None,
+                link_symbol: None,
                 visibility: Visibility::Public,
                 doc: None,
                 generic_body: None,

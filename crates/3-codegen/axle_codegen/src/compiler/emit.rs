@@ -15,7 +15,7 @@ use axle_codegen_kernel::ir::{Context, Function};
 use axle_codegen_kernel::machine::{EmitFormat, Reloc};
 use axle_codegen_kernel::module::Module;
 
-use super::pipeline::{self, HostTuning};
+use super::pipeline;
 use super::{parallel, Compiler};
 use crate::binary::{
     self, module_to_binary_with_cpu, module_to_binary_with_machine, object_path, objects_to_binary,
@@ -296,6 +296,15 @@ impl Compiler {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
     }
 
+    /// Compile, run the passes, and write `file_type` to `output`.
+    ///
+    /// The artefact is written through the machine the passes ran on, as the
+    /// binary path does: that machine carries `--target-cpu` /
+    /// `--target-features` when they are given, where a machine rebuilt for
+    /// the host would lend its own features to every function the flags left
+    /// without a `target-features` attribute. Below `-O2` no pass machine
+    /// exists and the machine is generic, which is what host tuning answers
+    /// there anyway.
     fn compile_hir_to_target_file(
         &self,
         hir: &axle_hir::HirProgram,
@@ -304,20 +313,18 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         let context = Context::new();
         let module = self.prepare_user_module(hir, &context, &UnitPlan::whole_program())?;
-        self.run_passes(&module, self.pass_target_machine()?.as_ref())?;
+        let machine = self.pass_target_machine()?;
+        self.run_passes(&module, machine.as_ref())?;
         ensure_parent_dir(output)?;
-        // `TargetCpu::Native` resolves to the host CPU name and features, so
-        // the question is the one `host_tuning` answers for every path.
-        let cpu = match self.host_tuning() {
-            HostTuning::Allowed => TargetCpu::Native,
-            HostTuning::Refused => TargetCpu::Generic,
-        };
         let emit = ObjectEmit {
             file_type,
-            machine: MachineSource::Build {
-                cpu,
-                opt: self.opt_level.to_machine(),
-                reloc: self.reloc_mode(),
+            machine: match &machine {
+                Some(m) => MachineSource::Shared(m),
+                None => MachineSource::Build {
+                    cpu: TargetCpu::Generic,
+                    opt: self.opt_level.to_machine(),
+                    reloc: self.reloc_mode(),
+                },
             },
             prof: None,
         };

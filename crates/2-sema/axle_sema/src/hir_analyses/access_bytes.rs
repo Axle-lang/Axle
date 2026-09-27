@@ -9,8 +9,9 @@
 //! down. Codegen reads the stamp and never walks the chain.
 //!
 //! Entry: final bodies — every transform that builds a field or index access
-//! has run. Exit: every `Field`, `SafeField` and `Index` expression and every
-//! `Field` / `Index` lvalue carries its verdict. The walk is post-order, so a
+//! has run. Exit: every `Field`, `SafeField` and `Index` expression, every
+//! `Field` / `Index` lvalue and every vector builtin that addresses a buffer
+//! (`CallEffect::buffer_bytes`) carries its verdict. The walk is post-order, so a
 //! receiver's own stamp is already the answer for the chain beneath it.
 //!
 //! Which way conservative runs: a node this pass never reached keeps the
@@ -19,7 +20,9 @@
 //! for every `p`, for the reason that method gives.
 
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, HirVisitMut};
-use axle_hir::{AccessBytes, HirExpr, HirExprKind, HirLValue, HirProgram};
+use axle_hir::{
+    AccessBytes, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirProgram,
+};
 
 /// Stamp every field and index access in the program.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -35,6 +38,8 @@ impl HirVisitMut for AccessBytesStamper {
             f.bytes = projected_from(&f.receiver);
         } else if let HirExprKind::Index(i) = &mut expr.kind {
             i.bytes = projected_from(&i.receiver);
+        } else if let HirExprKind::Call(call) = &mut expr.kind {
+            stamp_lane_buffer(call);
         }
     }
 
@@ -49,6 +54,27 @@ impl HirVisitMut for AccessBytesStamper {
             } => *bytes = projected_from(receiver),
             HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
         }
+    }
+}
+
+/// A vector `load` / `store` over `buf` reads or writes `buf[i .. i + L)`,
+/// the bytes an index into `buf` would, so it takes the verdict that index
+/// would carry.
+///
+/// `storeCompressed` addresses its buffer too and is stamped by the same
+/// `addresses_buffer` test, but nothing reads it there: it lowers to a masked
+/// compress-store intrinsic, a call that carries no access tag. Stamping it
+/// anyway keeps one predicate for "addresses a buffer" rather than a second one
+/// for "addresses a buffer through a plain access".
+fn stamp_lane_buffer(call: &mut HirCallExpr) {
+    let HirCallTarget::VectorBuiltin { op, .. } = &call.target else {
+        return;
+    };
+    if !op.addresses_buffer() {
+        return;
+    }
+    if let Some(buffer) = call.args.first() {
+        call.effect.buffer_bytes = projected_from(buffer);
     }
 }
 
@@ -154,8 +180,8 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir::{
-        ArraySize, BoundsCheckPolicy, HirFieldExpr, HirIndexExpr, HirLenSource, HirNodeId, HirType,
-        IndexSignedness, LocalId, TypeId,
+        ArraySize, BoundsCheckPolicy, CallEffect, HirFieldExpr, HirIndexExpr, HirLenSource,
+        HirNodeId, HirType, IndexSignedness, LocalId, TypeId, VectorElem, VectorOp, VectorShape,
     };
 
     use super::*;
@@ -195,6 +221,38 @@ mod tests {
                 bytes: AccessBytes::default(),
             }),
         )
+    }
+
+    fn i32_array() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::I32),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    /// `i32x8.<op>(buffer, i)` — only the buffer matters to the stamp.
+    fn lane_call(op: VectorOp, buffer: HirExpr) -> HirExpr {
+        expr(
+            HirType::Unit,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::VectorBuiltin {
+                    shape: VectorShape::new(VectorElem::I32, 8),
+                    op,
+                },
+                args: vec![buffer, local(HirType::I64)],
+                callee_span: Span::dummy(),
+                effect: CallEffect::default(),
+            }),
+        )
+    }
+
+    /// The buffer verdict a call carries once the pass has run over it.
+    fn stamped_buffer(mut e: HirExpr) -> AccessBytes {
+        AccessBytesStamper.visit_expr(&mut e);
+        match e.kind {
+            HirExprKind::Call(call) => call.effect.buffer_bytes,
+            other => panic!("not a call: {other:?}"),
+        }
     }
 
     fn deref(pointer: HirExpr) -> HirExpr {
@@ -243,11 +301,41 @@ mod tests {
             AccessBytes::Reinterpreted
         );
 
-        let array = local(HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Dynamic,
-        });
-        assert_eq!(stamped(index(array)), AccessBytes::Declared);
+        assert_eq!(stamped(index(local(i32_array()))), AccessBytes::Declared);
+    }
+
+    /// A lane load or store touches the bytes an index into its buffer
+    /// would, so it takes that index's verdict; an op that addresses no
+    /// buffer is left at the default, which states nothing.
+    #[test]
+    fn test_access_bytes_lane_access_takes_its_buffer_verdict() {
+        let array = local(i32_array());
+        assert_eq!(
+            stamped_buffer(lane_call(VectorOp::Load, array.clone())),
+            AccessBytes::Declared
+        );
+        assert_eq!(
+            stamped_buffer(lane_call(VectorOp::Store, array.clone())),
+            AccessBytes::Declared
+        );
+
+        let through_a_pointer = expr(
+            i32_array(),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(deref(raw_pointer_to_a_class())),
+                0,
+                TypeId::new(3),
+            )),
+        );
+        assert_eq!(
+            stamped_buffer(lane_call(VectorOp::Load, through_a_pointer)),
+            AccessBytes::Reinterpreted
+        );
+
+        assert_eq!(
+            stamped_buffer(lane_call(VectorOp::Splat, array)),
+            AccessBytes::Reinterpreted
+        );
     }
 
     /// A value the expression produced has storage of its own, whatever it

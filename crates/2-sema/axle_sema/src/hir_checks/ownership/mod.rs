@@ -4,8 +4,11 @@
 //! - [`flow`]   — **E0501-E0508** flow-sensitive ownership tracking
 //!   (consume / use-after-free / conditional consume / free balance /
 //!   refcount balance).
-//! - [`borrow_escape`] — **E0513** a `borrowed`/`mut` reference binding
-//!   that escapes its owner (returned, or stored into a field).
+//! - [`borrow_escape`] — **E0513** a `borrowed`/`mut` reference binding, or
+//!   an owning field read out of one, that escapes its owner (returned, or
+//!   stored into a field).
+//! - [`receiver_move`] — **E0765** a field of `self` handed to a new owner
+//!   while `self` keeps it.
 //!
 //! [`check`] is the entry point and runs every wired rule sequentially
 //! against each non-native function. The flow tracker is the sole
@@ -17,6 +20,8 @@
 pub mod borrow_escape;
 pub mod flow;
 pub mod mutate;
+mod projection;
+pub mod receiver_move;
 pub mod receiver_mut;
 
 use axle_hir::HirProgram;
@@ -44,6 +49,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         mutate::check_function(f, errors);
         flow::check_function(&facts, f, errors);
         borrow_escape::check_function(program, f, errors);
+        receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, f, errors);
     });
 }

@@ -1,0 +1,34 @@
+// EXPECT_ERROR: E0765
+// Storing `self.store` into another object's field gives it a second owner:
+// `Mirror`'s destructor releases it, and so does `Owner`'s.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = malloc<i32>(16);
+    }
+}
+
+class Mirror {
+    pub store : Store,
+    constructor() {
+        self.store = new Store();
+    }
+}
+
+class Owner {
+    store : Store,
+    constructor() {
+        self.store = new Store();
+    }
+
+    pub fn mirrorInto(self, own m : Mirror) : Mirror {
+        m.store = self.store;
+        return m;
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    let m : Mirror = o.mirrorInto(new Mirror());
+    return 0;
+}

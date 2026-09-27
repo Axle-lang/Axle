@@ -1,10 +1,9 @@
 //! Sample collection + descriptive statistics for benchmark runs.
 
-use std::cmp::Ordering;
-
 use serde::Serialize;
 
 use crate::error::{msg, BenchError};
+use crate::resample::{median_interval, Interval};
 
 /// Descriptive stats for a series of execution-time samples (ms).
 ///
@@ -21,6 +20,12 @@ pub struct Stats {
     pub mean_ms: f64,
     pub median_ms: f64,
     pub stddev_ms: f64,
+    /// Median absolute deviation from the median — a spread a few
+    /// interrupted runs cannot inflate, where `stddev_ms` squares them.
+    pub mad_ms: f64,
+    /// 95 % bootstrap interval of the median ([`crate::resample`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub median_ci95_ms: Option<Interval>,
     pub min_ms: f64,
     pub max_ms: f64,
     pub samples_ms: Vec<f64>,
@@ -47,20 +52,20 @@ impl Stats {
         let stddev = variance.sqrt();
 
         let mut sorted = samples_ms.clone();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-        let median = if sorted.len().is_multiple_of(2) {
-            let mid = sorted.len() / 2;
-            (sorted[mid - 1] + sorted[mid]) / 2.0
-        } else {
-            sorted[sorted.len() / 2]
+        sorted.sort_by(f64::total_cmp);
+        let (Some(mid), Some(&min), Some(&max)) =
+            (median_of_sorted(&sorted), sorted.first(), sorted.last())
+        else {
+            return Err(BenchError::NoSamples(msg::empty_sample_vector()));
         };
-        let min = sorted[0];
-        let max = sorted[sorted.len() - 1];
+        let deviations: Vec<f64> = samples_ms.iter().map(|x| (x - mid).abs()).collect();
 
         Ok(Self {
             mean_ms: mean,
-            median_ms: median,
+            median_ms: mid,
             stddev_ms: stddev,
+            mad_ms: median(&deviations).unwrap_or(0.0),
+            median_ci95_ms: median_interval(&samples_ms),
             min_ms: min,
             max_ms: max,
             samples_ms,
@@ -93,6 +98,24 @@ impl Stats {
     }
 }
 
+/// The median of `samples`, or `None` when there are none. NaN sorts after
+/// every number, as [`f64::total_cmp`] orders it.
+pub fn median(samples: &[f64]) -> Option<f64> {
+    let mut sorted = samples.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    median_of_sorted(&sorted)
+}
+
+/// [`median`] of samples already in ascending order.
+fn median_of_sorted(sorted: &[f64]) -> Option<f64> {
+    let n = sorted.len();
+    let upper = *sorted.get(n / 2)?;
+    Some(if n.is_multiple_of(2) {
+        (sorted[n / 2 - 1] + upper) / 2.0
+    } else {
+        upper
+    })
+}
 fn mean_of_present(values: &[Option<f64>]) -> Option<f64> {
     let mut sum = 0.0;
     let mut count = 0u32;
@@ -141,6 +164,19 @@ mod tests {
         let s = Stats::from_samples(vec![42.0]).expect("ok");
         assert!(approx(s.mean_ms, 42.0));
         assert!(approx(s.stddev_ms, 0.0));
+    }
+
+    #[test]
+    fn test_stats_mad_ignores_one_interrupted_run_that_the_stddev_does_not() {
+        // Nine steady runs and one the OS interrupted.
+        let mut samples = vec![10.0; 9];
+        samples.push(100.0);
+        let s = Stats::from_samples(samples).expect("ok");
+        assert!(approx(s.median_ms, 10.0));
+        assert!(approx(s.mad_ms, 0.0));
+        assert!(s.stddev_ms > 20.0, "the stddev is dragged by the outlier");
+        let ci = s.median_ci95_ms.expect("an interval over ten samples");
+        assert!(ci.contains(10.0));
     }
 
     #[test]

@@ -25,6 +25,8 @@
 
 use axle_common::abi::llvm_md;
 
+use axle_codegen_kernel::bounds::{GuardLabels, SplitLabels};
+
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
 /// The `axle_arena_push_finalizer` call handing one arena object's destructor
@@ -112,9 +114,34 @@ pub const LL_ARR_SIZE_OVF_PANIC: &str = "arr.size.ovf.panic";
 pub const LL_ARR_SIZE_OVF_OK: &str = "arr.size.ovf.ok";
 pub const LL_ARR_SIZE_OVF_ABORT: &str = "arr.size.ovf.abort";
 pub const LL_IDX_BOUNDS_CMP: &str = "idx.bounds.cmp";
-pub const LL_IDX_BOUNDS_PANIC: &str = "idx.bounds.panic";
-pub const LL_IDX_BOUNDS_OK: &str = "idx.bounds.ok";
-pub const LL_IDX_BOUNDS_CALL: &str = "idx.bounds.oob";
+/// The four names of an array-bounds guard, as one value: every guard that
+/// aborts through `axle_panic_oob` reads the same compare, blocks and call.
+pub const IDX_BOUNDS_GUARD: GuardLabels<'static> = GuardLabels {
+    compare: LL_IDX_BOUNDS_CMP,
+    split: SplitLabels {
+        abort_block: "idx.bounds.panic",
+        ok_block: "idx.bounds.ok",
+    },
+    abort_call: "idx.bounds.oob",
+};
+/// The blocks a hoisted precheck wraps its guards in: `idx.nonvacuous` runs
+/// them, `idx.nonvacuous.join` is where a loop that never runs skips them.
+pub const LL_IDX_NONVACUOUS_BB: &str = "idx.nonvacuous";
+pub const LL_IDX_NONVACUOUS_JOIN_BB: &str = "idx.nonvacuous.join";
+/// The values a hoisted precheck forms over the nest it covers: each level's
+/// last iteration number, and the lowest and highest index the group reaches.
+pub const LL_IDX_SPAN_LAST: &str = "idx.span.last";
+pub const LL_IDX_SPAN_MIN: &str = "idx.span.min";
+pub const LL_IDX_SPAN_MAX: &str = "idx.span.max";
+/// A checked bulk copy's report: the shorter of its two lengths, and the
+/// index the loop it replaced would have stopped at.
+pub const LL_BULK_SHORTER: &str = "bulk.shorter";
+pub const LL_BULK_REPORTED: &str = "bulk.reported";
+/// A word access into a byte buffer: the buffer's base, the span guard's
+/// operands, and the load or store itself.
+pub const LL_WORD_BASE: &str = "word.base";
+pub const LL_WORD_SPAN: &str = "word.span";
+pub const LL_WORD: &str = "word";
 /// The checked-narrowing guard a `narrowChecked<T>(x)` emits: one compare
 /// per bound the source can miss, each with its own abort block.
 pub const LL_NARROW_LO_CMP: &str = "narrow.lo.cmp";
@@ -574,6 +601,12 @@ pub const LL_ARR_FREE_CAP: &str = "arr.free.cap";
 // `realloc` unoffset, or the header walk-back turns it into a wild pointer.
 pub const LL_REALLOC_OLD_IS_NULL: &str = "realloc.old.is_null";
 pub const LL_REALLOC_OLD_BASE: &str = "realloc.old.base";
+/// A zero read as the length of a null buffer a `realloc` replaces.
+pub const LL_REALLOC_ZERO_LEN: &str = "realloc.zero.len";
+/// The address that length is read from: the header's slot, or the zero.
+pub const LL_REALLOC_OLD_LEN_ADDR: &str = "realloc.old.len.addr";
+/// The old buffer's length, read through that address.
+pub const LL_REALLOC_OLD_LEN: &str = "realloc.old.len";
 pub const LL_ARR_FREE_I_SLOT: &str = "arr.free.i.slot";
 pub const LL_ARR_FREE_IV: &str = "arr.free.iv";
 pub const LL_ARR_FREE_IN_RANGE: &str = "arr.free.in_range";
@@ -641,6 +674,8 @@ pub const LL_ARR_HDR_CAP_GEP: &str = "arr.hdr.cap.gep";
 pub const LL_ARR_HDR_LEN_GEP: &str = "arr.hdr.len.gep";
 pub const LL_ARR_HDR_LEN_LOAD: &str = "arr.hdr.len.load";
 pub const LL_ARR_HDR_USER_GEP: &str = "arr.hdr.user.gep";
+/// The elements of a `Shared<T[]>`, past the array header its handle addresses.
+pub const LL_SHARED_ARRAY_PAYLOAD: &str = "shared.arr.payload";
 pub const LL_ARR_HDR_BASE_GEP: &str = "arr.hdr.base.gep";
 
 // Load of the backing-storage pointer for a static-array argument that
@@ -824,6 +859,32 @@ pub const LL_INTR_FSHL: &str = "llvm.fshl";
 /// LLVM funnel shift right — `llvm.fshr.i64` at 64 bits. A rotate-right by
 /// `n` is `fshr(x, x, n)`; same modulo rule, matching `rotateRight64`.
 pub const LL_INTR_FSHR: &str = "llvm.fshr";
+
+// ── Lane-wise `llvm.*` intrinsic stems ───────────────────────────────────
+//
+// Overloaded on one vector type and mangled by
+// `axle_codegen_kernel::module::vector_intrinsic_symbol`. `llvm.abs`,
+// `llvm.ctlz` and `llvm.ctpop` above serve lanes too.
+
+/// Signed lane minimum — `llvm.smin.v16i32`.
+pub const LL_INTR_SMIN: &str = "llvm.smin";
+/// Signed lane maximum.
+pub const LL_INTR_SMAX: &str = "llvm.smax";
+/// Unsigned lane minimum.
+pub const LL_INTR_UMIN: &str = "llvm.umin";
+/// Unsigned lane maximum.
+pub const LL_INTR_UMAX: &str = "llvm.umax";
+/// Signed saturating add — `llvm.sadd.sat.v32i16`.
+pub const LL_INTR_SADD_SAT: &str = "llvm.sadd.sat";
+/// Unsigned saturating add.
+pub const LL_INTR_UADD_SAT: &str = "llvm.uadd.sat";
+/// Signed saturating subtract.
+pub const LL_INTR_SSUB_SAT: &str = "llvm.ssub.sat";
+/// Unsigned saturating subtract.
+pub const LL_INTR_USUB_SAT: &str = "llvm.usub.sat";
+/// Store of the lanes a mask selects, packed together —
+/// `llvm.masked.compressstore.v32i16`.
+pub const LL_INTR_COMPRESS_STORE: &str = "llvm.masked.compressstore";
 
 /// LLVM unary `f64` math intrinsic — e.g. `llvm.sqrt.f64`. `op` is the
 /// intrinsic stem (`"sqrt"` / `"fabs"` / `"floor"` / `"ceil"` /
@@ -1043,6 +1104,26 @@ pub const LL_VEC_EQ_MOVEMASK: &str = "vec.eq.movemask";
 pub const LL_VEC_MOVEMASK_PACKED: &str = "vec.movemask.packed";
 pub const LL_VEC_EXTRACT: &str = "vec.extract";
 pub const LL_VEC_INSERT: &str = "vec.insert";
+pub const LL_VEC_CONVERT: &str = "vec.convert";
+pub const LL_VEC_SATURATE: &str = "vec.saturate";
+pub const LL_VEC_REINTERPRET: &str = "vec.reinterpret";
+pub const LL_VEC_PERMUTE: &str = "vec.permute";
+pub const LL_VEC_LANE_MIN: &str = "vec.lane.min";
+pub const LL_VEC_LANE_MAX: &str = "vec.lane.max";
+pub const LL_VEC_ABS: &str = "vec.abs";
+pub const LL_VEC_ADD_SATURATING: &str = "vec.add.sat";
+pub const LL_VEC_SUB_SATURATING: &str = "vec.sub.sat";
+/// `mulHigh`: the double-width operands, their product, and the high half.
+pub const LL_VEC_MUL_HIGH_WIDE: &str = "vec.mulhigh.wide";
+pub const LL_VEC_MUL_HIGH: &str = "vec.mulhigh";
+/// `dotPairs`: the widened products, their even and odd lanes, the sums.
+pub const LL_VEC_DOT_PAIRS_WIDE: &str = "vec.dotpairs.wide";
+pub const LL_VEC_DOT_PAIRS_EVEN: &str = "vec.dotpairs.even";
+pub const LL_VEC_DOT_PAIRS_ODD: &str = "vec.dotpairs.odd";
+pub const LL_VEC_DOT_PAIRS: &str = "vec.dotpairs";
+pub const LL_VEC_LEADING_ZEROS: &str = "vec.ctlz";
+pub const LL_VEC_POPCOUNT: &str = "vec.ctpop";
+pub const LL_VEC_STORE_COMPRESSED_MASK: &str = "vec.compress.mask";
 
 // ── Builtins ─────────────────────────────────────────────────────────────────
 /// LLVM call-site label for the `printf` wrapper emitted by
@@ -1191,8 +1272,6 @@ pub const LL_TEST_FN: &str = "f";
 pub const LL_TEST_MODULE: &str = "t";
 #[cfg(test)]
 pub const LL_TEST_LOCAL: &str = "x";
-#[cfg(test)]
-pub const LL_TEST_LOAD_TMP: &str = "load.tmp";
 
 #[cfg(test)]
 mod tests {

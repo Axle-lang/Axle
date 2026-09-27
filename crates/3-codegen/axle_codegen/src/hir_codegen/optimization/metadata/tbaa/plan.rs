@@ -59,10 +59,12 @@ fn physical_field_descs(
     // hard-coded — and never re-derived from `phys_field_index(origin, 0)`,
     // which stopped meaning this the moment sema could permute the fields.
     let header_slots = cg.class_header_slots(origin);
-    // A class def (Class / Exception) that carries no leading header is
-    // a throwable: its `__type_id` tag trails the user fields.
+    // Only a throwable's `__type_id` trails its user fields. A class with no
+    // leading header is not necessarily one: a `Tagless` class carries no
+    // tag at all, and reading "no header" as "trailing tag" would make the
+    // slot-count guard below refuse every such class.
     let is_class_def = matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. });
-    let trailing_tag = is_class_def && header_slots == 0;
+    let trailing_tag = is_class_def && read::class::is_throwable(cg, origin);
     let n = st.field_count();
     // Guard: the LLVM slot count must match the layout we reconstruct.
     // A divergence (inheritance flattening, a hidden slot) would make

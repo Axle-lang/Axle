@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 7
+// A field of a value type read out of a borrow is a copy, and storing it is
+// legal: only a field that owns something (a class, an array) escapes with
+// the borrow it was read from.
+class Stats {
+    pub count : i32,
+    constructor() {
+        self.count = 7;
+    }
+}
+
+class Reader {
+    n : i32,
+    constructor(s : Stats) {
+        self.n = s.count;
+    }
+
+    pub fn get(self) : i32 {
+        return self.n;
+    }
+}
+
+fn main() : i32 {
+    let s : Stats = new Stats();
+    let r : Reader = new Reader(s);
+    return r.get();
+}

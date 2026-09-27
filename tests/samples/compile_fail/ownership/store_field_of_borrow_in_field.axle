@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0513
+// `m.store` is not a copy of anything: it is the object `m`'s owner releases.
+// Stored into `self.store`, it gains a second owner whose destructor releases
+// it again — the same escape as storing the borrow `m` itself.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = malloc<i32>(4096);
+    }
+}
+
+class Owner {
+    pub store : Store,
+    constructor() {
+        self.store = new Store();
+    }
+}
+
+class Alias {
+    store : Store,
+    constructor(m : Owner) {
+        self.store = m.store;
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    let a : Alias = new Alias(o);
+    return 0;
+}

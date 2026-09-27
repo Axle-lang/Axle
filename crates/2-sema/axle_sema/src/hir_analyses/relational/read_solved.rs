@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation};
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::interval;
-use axle_sema_kernel::relational::{query_diff, tighten, Dbc, DiffKey};
+use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph};
 
 use crate::hir_analyses::relational::flow::in_state;
 use crate::hir_analyses::relational::{
@@ -182,13 +182,23 @@ fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc 
             pairs.push((k, c));
         }
     }
+    // One relaxation per source, over one layout of the state: a row holds every
+    // `hi − lo` the per-pair query would have asked for. The source's own entry
+    // is `query_diff`'s `0`, not the row's (a cycle through it can tighten the
+    // row entry, which the per-pair query never reads).
+    let graph = Graph::of(d);
     let mut out = Dbc::new();
-    for &(hi_caller, hi_iface) in &pairs {
-        for &(lo_caller, lo_iface) in &pairs {
+    for &(lo_caller, lo_iface) in &pairs {
+        let (row, _) = graph.relax(lo_caller, MAX_HOPS);
+        for &(hi_caller, hi_iface) in &pairs {
             if hi_iface == lo_iface {
                 continue;
             }
-            let c = query_diff(d, hi_caller, lo_caller, MAX_HOPS);
+            let c = if hi_caller == lo_caller {
+                0
+            } else {
+                row_bound(&row, hi_caller)
+            };
             if c < interval::POS_INF {
                 trace::interface_edge(fname, cs.hir_node, hi_iface, lo_iface, c);
                 tighten(&mut out, DiffKey::new(hi_iface, lo_iface), c);

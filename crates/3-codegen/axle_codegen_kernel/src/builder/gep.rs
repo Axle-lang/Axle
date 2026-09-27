@@ -27,6 +27,7 @@ use axle_common::IntBits;
 use super::addr::{Addr, ElemGep};
 use super::bounds::IndexProof;
 use super::sealed::Wraps;
+use super::word::WordSpan;
 use super::{
     FnBuilder, Global, Int, IrError, IrResult, Pointer, Repr, SignFill, Types, TERMINATED_GEP,
 };
@@ -130,6 +131,24 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // SAFETY: the caller's in-allocation obligation, propagated by this fn
         // being `unsafe`; `gep_in_bounds` performs the position guard.
         unsafe { self.gep_in_bounds(byte, ptr, &[offset], name) }
+    }
+
+    /// The address of the word `span` covers in the buffer at `base`: the byte
+    /// step to its first byte.
+    ///
+    /// # Errors
+    /// As [`Self::byte_gep`].
+    pub fn word_addr(
+        &self,
+        base: Pointer<'ctx>,
+        span: WordSpan<'ctx>,
+        name: &str,
+    ) -> IrResult<Pointer<'ctx>> {
+        // SAFETY: a `WordSpan` is minted only from a span guard's evidence over
+        // this index or from a named proof the caller holds (`WordSpan::assumed`),
+        // so the word's first byte — and the rest of it — lies inside the
+        // buffer's allocation.
+        unsafe { self.byte_gep(base, span.index(), name) }
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable

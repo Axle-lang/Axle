@@ -37,7 +37,7 @@ the matching lines with line numbers.
 | `axle_expect_fail` | Assert the input fails with the expected `Exxxx` codes (`compile_fail` fixture authoring). |
 | `sandbox_new` / `sandbox_write` / `sandbox_list` / `sandbox_clean` | Disposable workspace under the OS temp dir (`<tmp>/axle-mcp/`). |
 | `axle_doctor` | Is the environment sound? Sema + codegen a canary, fold in stdlib freshness. |
-| `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib::source_drift`), so a touch/checkout alone is not stale. |
+| `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib_drift::source_drift`), so a touch/checkout alone is not stale. |
 
 ### Ownership (`axle_own`)
 
@@ -94,6 +94,8 @@ resolved binding id (not text), so it never confuses `x` with `xs` / `max`:
 
 `name` resolves to a local, then a param (scoped to `fn`), else a program-wide
 global. A global has no writable lvalue, so its spy reports read sites only.
+The spy compiles without `const_fold`, which replaces every read of an integer
+`const` with its value: the sites it reports are the ones the source wrote.
 The summary's `locals_immutable` count and a binding's `mutable:false` both mean
 *sema-proven never reassigned* (`slot_class`), not the source `const` keyword —
 the keyword is checked (E0004) then dropped at lowering; read it from `axle_ast`

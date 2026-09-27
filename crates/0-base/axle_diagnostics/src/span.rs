@@ -19,9 +19,9 @@ use std::fmt;
 
 use crate::source::SourceId;
 
-/// Sentinel value still recognised by [`Span::is_synthetic`] for back-compat
-/// with the legacy `axle_common::span::Span::dummy()`. New code should not
-/// produce it; the variant model below is preferred.
+/// Sentinel offset [`Span::is_synthetic`] recognises as "no source". New
+/// code should not produce it: the variant model below says why a node has
+/// no source, which the sentinel cannot.
 const SYNTHETIC: u32 = u32::MAX;
 
 /// A real byte range inside a source file. Constructed by the

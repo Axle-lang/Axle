@@ -39,6 +39,9 @@ use crate::units::UnitPlan;
 const STDLIB_BLOB_LABEL: &str = "stdlib.bc";
 /// Buffer-label prefix for the Nth input of [`Compiler::merge_bitcodes`].
 const MERGE_INPUT_PREFIX: &str = "merge-input";
+/// Buffer label for [`Compiler::merge_bitcodes`]'s merged output, refolded in
+/// creation order.
+const MERGE_OUTPUT_LABEL: &str = "merge-output";
 
 impl Compiler {
     /// Compile `user_hir` to a fresh LLVM module, then link the
@@ -87,7 +90,11 @@ impl Compiler {
 
         self.run_passes(&accumulator, self.pass_target_machine()?.as_ref())?;
 
-        Ok(accumulator.bitcode())
+        // Written in the order a whole fold creates its symbols, which is what
+        // lets a user compile fold the blob by need and still lay it out as the
+        // whole fold would (`module::link_bitcodes_by_need`).
+        module::bitcode_in_creation_order(&context, &self.module_name, &accumulator.bitcode())
+            .map_err(|e| codegen_err_vec(module_link_error(MERGE_OUTPUT_LABEL, e)))
     }
 }
 

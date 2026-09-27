@@ -24,6 +24,14 @@ weighted edge `lo →(c) hi`, stored as a **sparse** `MapLattice<DiffKey, MaxBou
   pre-merge pin) goes through this: one relaxation per *source* rather than one
   per *pair* takes the closure that runs at every CFG node from
   `O(K² · hops · E)` to `O(K · hops · E)`.
+- `Graph` (`graph.rs`) is what the walk runs on: the store laid out once as
+  out-edge lists over dense node indices. A round relaxes only the out-edges of
+  the nodes the previous round improved — a node that did not move offers the
+  candidates it already offered, each applied or beaten, so the ≤ k-edge answer
+  and the `BudgetUse` verdict are those of scanning every edge. Several rows over
+  one store share one `Graph`; `pin_pairs`, which tightens the store between its
+  rows, mirrors each pinned edge into the graph with `Graph::tighten` instead of
+  laying it out again. `relax_from` builds a `Graph` for its one row.
 
 The zone transfers the Axle side needs are also kernel primitives (language-
 agnostic, each property-tested against a brute-force oracle like `query_diff`):

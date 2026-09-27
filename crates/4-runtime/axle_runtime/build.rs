@@ -512,7 +512,7 @@ fn emit_metadata(
                 is_native: f.is_native,
                 is_static: matches!(f.kind, HirFunctionKind::StaticMethod { .. }),
                 ffi_symbol: Some(f.name.clone()),
-                link_name: f.link_name.clone(),
+                link_symbol: f.link_symbol.clone(),
                 visibility: Visibility::Public,
                 doc: None,
                 // Runtime exports are native FFI shims — no carried body.

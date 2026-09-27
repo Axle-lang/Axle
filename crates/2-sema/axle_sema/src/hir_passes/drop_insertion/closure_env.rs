@@ -124,8 +124,8 @@ impl ClosureReturnWalk {
 
 /// Build the teardown layout of one heap-env closure: its ordered field
 /// types plus the co-owned `Shared<T>` fields (`refcount_on_capture`) that
-/// the env teardown must `RefcountDec`. The owning decision is read off
-/// each capture's stamped flag — never re-derived from the field type here.
+/// the env teardown must `RefcountDec`. Ownership and null guard are read off
+/// the capture's stamps, never re-derived from the field type.
 pub(super) fn closure_env_drop(c: &HirClosure) -> ClosureEnvDrop {
     let field_tys = c.captures.iter().map(|cap| cap.ty.clone()).collect();
     let owned_fields = c
@@ -136,6 +136,7 @@ pub(super) fn closure_env_drop(c: &HirClosure) -> ClosureEnvDrop {
         .map(|(i, cap)| OwnedEnvField {
             index: i as u32,
             class_id: cap.ty.peel_class_id(),
+            nullability: cap.nullability,
         })
         .collect();
     ClosureEnvDrop {

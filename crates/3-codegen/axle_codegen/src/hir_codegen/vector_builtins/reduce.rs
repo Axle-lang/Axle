@@ -22,7 +22,7 @@ use crate::hir_codegen::optimization::fast_math;
 use crate::labels;
 
 /// Unwrap a reduction intrinsic/trampoline call to its scalar result and
-/// stamp the function's fast-math flags on it — under `@fast` this is what
+/// stamp the function's fast-math flags on it — under `@float(fast)` this is what
 /// turns an ordered `llvm.vector.reduce.fadd` into a tree (pairwise)
 /// reduction (`reassoc`). A no-op for the integer reductions (an integer
 /// instruction doesn't accept FMF).

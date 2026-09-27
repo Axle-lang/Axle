@@ -142,7 +142,7 @@ pub fn ld_lld_not_found() -> &'static str {
 }
 
 /// `Failed to create temp directory: <err>` — base `temp_dir`
-/// creation in `binary::object::create_temp_dir`.
+/// creation in `object::scratch::create_temp_dir`.
 pub fn temp_dir_create_failed(err: impl Display) -> String {
     format!("Failed to create temp directory: {}", err)
 }

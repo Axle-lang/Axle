@@ -31,7 +31,7 @@ cannot express**, and for nothing else. Today that is
 Everything else — parsing, formatting, buffering, framing, argument assembly,
 error mapping — is computation over bytes and belongs in `.axle`, whether or not
 it sits above a syscall. `axle/io/io.axle` is the worked example: a thousand
-lines of stream classes, buffering and error paths over `@link_name` bindings to
+lines of stream classes, buffering and error paths over `@link(symbol = …)` bindings to
 `fopen` / `fread` / `fwrite`, with no native pair.
 
 **And the choice has a link-time consequence, which is why it is not taste.** A
@@ -86,7 +86,7 @@ Raw foreign bindings live **once**, in dedicated binding modules under
   cwd / exe-path; see [`../runtime/README.md`](../runtime/README.md)).
 
 Three watchdogs hold the layering: `axle_internal_lint` `single-libc-binding` (one
-`@link_name` binding per libc/libm symbol, under `ffi/`),
+`@link(symbol = …)` binding per libc/libm symbol, under `ffi/`),
 `check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
 sources sits in an `unsafe { … }` block), and
 `check_facade_delegates.sh` (a static façade class — `Random`, `Float`, `Char`
@@ -210,7 +210,7 @@ Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib` refr
 
 **The consumer is its own crate, and that is the point.** `axle_stdlib` is built `crate-type = ["staticlib", "rlib"]`, and the staticlib is linked into every program the compiler produces. Re-hashing a tree walks a directory — `read_dir`, `metadata`, `Path::join` — and those name `std` entry points; an archive's object is taken all or nothing, so one of them in `axle_stdlib`'s own object drags `std`'s unit, the panic hook and the DWARF backtrace reader into a `fn main() { return 0; }`. A cargo feature would not have closed it either: features unify across a build graph, so any command that also built `axle_cli` would switch the walk back on for the archive, with nothing going red. `axle_stdlib` keeps the two `env!` strings, which carry no code.
 
-The digest is **content**-addressed, never mtime-addressed: a `git checkout` or a `touch` rewrites mtimes without changing a byte, and an mtime comparison would reject a binary that is in fact correct. Every failure to read the tree degrades to `SourceDrift::Unavailable` (the installed-compiler case, where the sources were never there), so the guard can report staleness but never invent it.
+The digest is **content**-addressed, never mtime-addressed: a `git checkout` or a `touch` rewrites mtimes without changing a byte, and an mtime comparison would reject a binary that is in fact correct. Every failure to read the tree degrades to `SourceDrift::Unavailable` (the installed-compiler case, where the sources were never there), so the guard can report staleness but never invent it. Since it runs before every build of a checkout, the files are read on a few threads at once and folded afterwards in sorted order, eight bytes per FNV step: the digest depends on the bytes alone, never on which thread read them.
 
 `SOURCE_ROOTS` is also what `build.rs` feeds to `cargo:rerun-if-changed=`, so cargo's rebuild trigger and the guard's watch set are one declaration and cannot drift apart.
 

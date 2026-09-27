@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0031
+// `Shared::wrap` of a stdlib handle class is refused as `new shared` of one is:
+// an `AtomicI32` is an `i64` registry index, so a method called through the
+// handle would be handed the shared block's address for the index it reads.
+use std::concurrent::AtomicI32;
+
+fn main() : void {
+    let s = Shared::wrap(new AtomicI32(0));
+    s.incrementAndGet();
+}

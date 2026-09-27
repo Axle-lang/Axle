@@ -15,7 +15,7 @@ notes:
 ---
 
 ```axle
-@link_name("getpid")
+@link(symbol = "getpid")
 extern "C" fn getpid() : i32;
 
 fn main() : i32 {

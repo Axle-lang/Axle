@@ -118,7 +118,10 @@ drop of a `Shared<T>`, and a `?? fallback`'s null branch are all tagged
 **cold** — so LLVM lays them off the hot instruction-cache line and
 prioritises the common path for register allocation. A user `if` /
 `else` arm that the compiler proves always throws or always calls a
-cold function is tagged too.
+cold function is tagged too. A function is cold when every path through
+it throws, or when it is declared
+[`@heat(cold)`](../vectorisation/annotations.md#heatcold); a declared-cold function
+is also never inlined.
 
 ## Floating-point fast-math
 
@@ -131,7 +134,9 @@ IEEE-relaxing fast-math (`nnan`, `ninf`, `reassoc`, reciprocal
 division, …) is a stronger mode that reorders and approximates; it is
 *not* applied by default, because it can change the last bit of a
 result, and a floating-point division is never silently turned into a
-reciprocal multiply.
+reciprocal multiply. `@float(fast)` on a function opts it into the full
+fast-math bundle; `@float(strict)` pins it to bare IEEE-754, refusing even the
+default contraction. See [Annotations reference](../vectorisation/annotations.md).
 
 ## Landed vs planned — honestly
 
@@ -148,9 +153,6 @@ conservative, so you don't count on it:
   compiler does not perform — a field reachable through an aliased
   pointer stays writable — so only the runtime's own always-immutable
   loads (array length, type-id) carry it.
-- **The `@fast` / `@strict` floating-point annotations.** An unknown
-  declaration annotation is carried through without effect, so writing
-  one changes nothing: every function uses the `contract` default.
 - **`noalias` on disjoint-proved borrowed parameters.** Two borrowed
   pointers that don't overlap could in principle be `noalias`, but
   proving it needs a whole-program aliasing analysis that's

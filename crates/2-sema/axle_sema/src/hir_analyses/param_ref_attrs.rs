@@ -25,7 +25,7 @@
 //!   construction (`written` ⇒ not `readonly`).
 //! - **`nocapture`** — no copy of the pointer outlives the call. Proved
 //!   when the parameter's pointer never reaches an escaping position and
-//!   its type is an escapable-ref shape (`is_escapable_ref`); `Array` /
+//!   its type is an escapable-ref shape (`HirType::is_escapable_ref`); `Array` /
 //!   `Function` / `Task` / `Future` / `Ptr` are excluded, their capture
 //!   semantics the attribute would misstate.
 //!
@@ -65,7 +65,7 @@
 //! from `OwnershipKind::Borrowed` (not enforced read-only — `self` is
 //! `Borrowed` yet a method writes `this.field`).
 //!
-//! Native (`@link_name`) and `async`-lowered functions are skipped: a
+//! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a
 //! foreign body's behaviour is unknown, and an async body is a coroutine
 //! state machine whose parameters are frame fields — the
 //! pointer-argument reasoning does not hold there.
@@ -81,7 +81,6 @@ use axle_hir::{HirExpr, HirExprKind, HirLValue, HirProgram, HirStmt, HirStmtKind
 use axle_hir_facts::ownership::param::capture::{captured_params, place_root};
 
 use super::param_abi_attrs::{param_lowers_to_pointer, AbiTypeIds};
-use crate::hir_checks::ownership::borrow_escape::is_escapable_ref;
 
 /// Stamp `abi_attrs.{readonly, writeonly, nocapture}` on every parameter
 /// of every user function in `program`.
@@ -117,7 +116,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             // exclusive with `readonly` (`written` is true here). See `//!`.
             p.abi_attrs.writeonly =
                 is_ptr && written && !read && !captured && !p.ty.is_dynamic_array();
-            p.abi_attrs.nocapture = is_ptr && is_escapable_ref(&p.ty) && !captured;
+            p.abi_attrs.nocapture = is_ptr && p.ty.is_escapable_ref() && !captured;
         }
     }
 }
@@ -625,6 +624,7 @@ mod tests {
             rhs: Box::new(rhs),
             unified_ty: HirType::I32,
             signedness: Default::default(),
+            exactness: Default::default(),
         }))
     }
 

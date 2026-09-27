@@ -9,13 +9,13 @@
 //! owner (`hir_analyses::ffi_string_ownership`). Divergence between those
 //! mis-frees or leaks with no diagnostic.
 //!
-//! It carries the raw tables (`param_ownership`, `method_fids`,
-//! `ctor_ownership`, `is_async`, `container_move`) plus the named predicate
-//! *variants* each consumer needs — the predicates genuinely differ (escape
-//! reads `own` **and** the `container_move` move-in edge, so a `HeapAlloc`
-//! stored into an owned container stays heap-resident; the FFI-string owner
-//! adds a conservative "any method may retain" rule at its own site), so the
-//! shared part is the tables + resolution, not one merged verdict.
+//! It carries the raw tables (`param_ownership`, `param_declared`,
+//! `method_fids`, `ctor_declared`, `is_async`, `container_move`) plus the named
+//! predicate *variants* each consumer needs — the predicates genuinely differ
+//! (escape reads `own` **and** the `container_move` move-in edge, so a
+//! `HeapAlloc` stored into an owned container stays heap-resident; the
+//! FFI-string owner adds a conservative "any method may retain" rule at its own
+//! site), so the shared part is the tables + resolution, not one merged verdict.
 //!
 //! The move check (`hir_checks::ownership::flow`) reads
 //! [`Self::consumes_arg`] / [`Self::ctor_consumes_arg`], so the declaration
@@ -24,6 +24,7 @@
 //! `container_move` stamp.
 
 use axle_common::OwnershipKind;
+use axle_hir::builtins::builtin_retains_arg;
 use axle_hir::{
     ContainerMove, HirCallTarget, HirFunctionKind, HirProgram, HirType, HirTypeDef, TypeId,
 };
@@ -31,18 +32,24 @@ use axle_hir::{
 use crate::ownership::param::keep::{Keep, StoredTypes};
 use crate::ownership::param::store_away;
 
+#[cfg(any(test, feature = "testing"))]
+mod testing;
+
 /// Per-callee argument-ownership facts, indexed by the small integer ids
 /// so a per-function inner loop answers in O(1) without re-borrowing
 /// `program.functions` / `program.types`.
 pub struct OwnershipFacts {
     /// Parameter ownership by `FunctionId.0` → param index.
     param_ownership: Vec<Vec<OwnershipKind>>,
+    /// The rung each parameter's declaration keeps its argument at, by
+    /// `FunctionId.0` → param index ([`Keep::declared`]).
+    param_declared: Vec<Vec<Keep>>,
     /// Class method dispatch: `TypeId.0` → `MethodId.0` → `FunctionId.0`.
     method_fids: Vec<Vec<u32>>,
-    /// Constructor *value*-parameter ownership by `TypeId.0` → value-param
-    /// index. The implicit `self` receiver (param 0) is peeled, so a
-    /// `new Class(a, b)` allocation's `args[i]` maps to entry `[i]`.
-    ctor_ownership: Vec<Vec<OwnershipKind>>,
+    /// The constructor projection of [`Self::param_declared`], by `TypeId.0` →
+    /// value-param index. The implicit `self` receiver (param 0) is peeled, so
+    /// a `new Class(a, b)` allocation's `args[i]` maps to entry `[i]`.
+    ctor_declared: Vec<Vec<Keep>>,
     /// `is_async` by `FunctionId.0` — an async callee heap-frames every
     /// argument regardless of the declared convention.
     is_async: Vec<bool>,
@@ -62,7 +69,7 @@ pub struct OwnershipFacts {
     store_away: Vec<Vec<Keep>>,
     /// The constructor projection of [`Self::store_away`]: `TypeId.0` →
     /// value-param index, with the implicit `self` receiver peeled so it lines
-    /// up with [`Self::ctor_ownership`] and with a `new Class(..)` node's
+    /// up with [`Self::ctor_declared`] and with a `new Class(..)` node's
     /// `args`. A constructor is where a parameter is parked in a field most
     /// often of all, so leaving the ctor path on the declared convention alone
     /// would answer "not retained" for the commonest shape the body-derived
@@ -78,35 +85,17 @@ pub struct OwnershipFacts {
 }
 
 impl OwnershipFacts {
-    /// Build directly from the two core tables — for unit tests that
-    /// exercise a resolver without a whole `HirProgram`. Constructors,
-    /// async flags and the store-away table default empty (their predicates
-    /// then answer the no-record default, which for `store_away` is "no
-    /// body was scanned", not "nothing escapes").
-    #[cfg(any(test, feature = "testing"))]
-    pub fn from_tables(
-        param_ownership: Vec<Vec<OwnershipKind>>,
-        method_fids: Vec<Vec<u32>>,
-    ) -> Self {
-        Self {
-            param_ownership,
-            method_fids,
-            store_away: Vec::new(),
-            ctor_store_away: Vec::new(),
-            ctor_ownership: Vec::new(),
-            is_async: Vec::new(),
-            container_move: Vec::new(),
-            value_types: Vec::new(),
-            inert_value_types: Vec::new(),
-        }
-    }
-
     /// Snapshot the program's callee argument-ownership facts once.
     pub fn build(program: &HirProgram) -> Self {
         let param_ownership = program
             .functions
             .iter()
             .map(|f| f.params.iter().map(|p| p.ownership).collect())
+            .collect();
+        let param_declared = program
+            .functions
+            .iter()
+            .map(|f| f.params.iter().map(Keep::declared).collect())
             .collect();
         let method_fids = program
             .types
@@ -119,14 +108,14 @@ impl OwnershipFacts {
             })
             .collect();
         let store_away = store_away::build(program);
-        let mut ctor_ownership: Vec<Vec<OwnershipKind>> = vec![Vec::new(); program.types.len()];
         let mut ctor_store_away: Vec<Vec<Keep>> = vec![Vec::new(); program.types.len()];
+        let mut ctor_declared: Vec<Vec<Keep>> = vec![Vec::new(); program.types.len()];
         for (fid, f) in program.functions.iter().enumerate() {
             if let HirFunctionKind::Constructor { class, .. } = f.kind {
-                if let Some(slot) = ctor_ownership.get_mut(class.0 as usize) {
+                if let Some(slot) = ctor_declared.get_mut(class.0 as usize) {
                     // Param 0 is the implicit `self` receiver; a
                     // `new Class(..)` allocation's value args start at 1.
-                    *slot = f.params.iter().skip(1).map(|p| p.ownership).collect();
+                    *slot = f.params.iter().skip(1).map(Keep::declared).collect();
                 }
                 if let (Some(slot), Some(stored)) = (
                     ctor_store_away.get_mut(class.0 as usize),
@@ -154,8 +143,9 @@ impl OwnershipFacts {
             .collect();
         Self {
             param_ownership,
+            param_declared,
             method_fids,
-            ctor_ownership,
+            ctor_declared,
             is_async,
             container_move,
             store_away,
@@ -188,6 +178,11 @@ impl OwnershipFacts {
     /// FFI-string owner layers its method-conservatism policy on top at its
     /// own call site.
     pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
+        // A builtin has no parameter list; its row declares whether it keeps
+        // an argument.
+        if let HirCallTarget::Builtin(id) = target {
+            return builtin_retains_arg(*id);
+        }
         let Some(fid) = self.resolve(target) else {
             return true;
         };
@@ -233,6 +228,9 @@ impl OwnershipFacts {
     /// target and index — so the rung adds a distinction without moving a
     /// single existing verdict.
     pub fn keep_of(&self, target: &HirCallTarget, i: usize) -> Keep {
+        if let HirCallTarget::Builtin(id) = target {
+            return Keep::of_builtin(*id);
+        }
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };
@@ -242,21 +240,16 @@ impl OwnershipFacts {
             .and_then(|p| p.get(i))
             .copied()
             .unwrap_or_default();
-        let declared = match self
-            .param_ownership
+        let declared = self
+            .param_declared
             .get(fid as usize)
             .and_then(|p| p.get(i))
-        {
-            // `own` transfers the value: the callee may park it in a long-lived
-            // container, so the caller's binding does not survive the call.
-            Some(OwnershipKind::Owned) => Keep::Sole,
-            Some(_) => Keep::Nothing,
+            .copied()
             // No `HirParameter` list to read, so nothing is proven either way.
             // `Retained` and not `Sole`: it keeps the value alive, which is
             // what [`Self::retains_arg`] owes its callers, while consuming a
             // binding on a claim nothing supports rejects valid programs.
-            None => Keep::Retained,
-        };
+            .unwrap_or(Keep::Retained);
         stored.join(declared)
     }
 
@@ -308,7 +301,9 @@ impl OwnershipFacts {
         self.keep_of(target, i) == Keep::Sole || self.moves_into_container(target, i)
     }
 
-    /// `true` when the resolved callee **declared** argument `i` as `own`.
+    /// `true` when the resolved callee **declared** argument `i` as `own`, for
+    /// a value it then holds alone ([`Keep::declared`] — `own` on a `Shared<T>`
+    /// asks for one more reference, which a borrowed handle can give).
     ///
     /// A question [`Self::consumes_arg`] cannot answer, because the two come
     /// apart: a body that parks a borrowed parameter in a field takes possession
@@ -319,24 +314,20 @@ impl OwnershipFacts {
     /// caller at the call site reports a fault the caller did not commit.
     pub fn declares_own(&self, target: &HirCallTarget, i: usize) -> bool {
         self.resolve(target).is_some_and(|fid| {
-            matches!(
-                self.param_ownership
-                    .get(fid as usize)
-                    .and_then(|p| p.get(i)),
-                Some(OwnershipKind::Owned)
-            )
+            self.param_declared
+                .get(fid as usize)
+                .and_then(|p| p.get(i))
+                .is_some_and(|keep| *keep == Keep::Sole)
         })
     }
 
     /// The constructor projection of [`Self::declares_own`], for a `new
     /// Class(..)` allocation, which carries no static call target.
     pub fn ctor_declares_own(&self, class: u32, i: usize) -> bool {
-        matches!(
-            self.ctor_ownership
-                .get(class as usize)
-                .and_then(|params| params.get(i)),
-            Some(OwnershipKind::Owned)
-        )
+        self.ctor_declared
+            .get(class as usize)
+            .and_then(|params| params.get(i))
+            .is_some_and(|keep| *keep == Keep::Sole)
     }
 
     /// The constructor projection of [`Self::consumes_arg`], for a `new
@@ -386,14 +377,12 @@ impl OwnershipFacts {
             .and_then(|params| params.get(i))
             .copied()
             .unwrap_or_default();
-        let declared = match self
-            .ctor_ownership
+        let declared = self
+            .ctor_declared
             .get(class as usize)
             .and_then(|params| params.get(i))
-        {
-            Some(OwnershipKind::Owned) => Keep::Sole,
-            _ => Keep::Nothing,
-        };
+            .copied()
+            .unwrap_or(Keep::Nothing);
         stored.join(declared)
     }
 
@@ -469,7 +458,7 @@ mod tests {
 
     /// A constructor that parks a *borrowed* value parameter in a field
     /// retains it, whatever the convention says. Reading only
-    /// `ctor_ownership` answers `false` here, and `false` is the direction
+    /// `ctor_declared` answers `false` here, and `false` is the direction
     /// that ties the argument to the container's arena — or promotes it onto
     /// the frame — while the container's teardown still frees it.
     #[test]
@@ -692,6 +681,24 @@ class Box { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
             !facts.store_consumes(&HirType::User(type_of(&hir, "Label"))),
             "a copy that owns a resource is still a copy"
         );
+    }
+
+    /// `own` on a `Shared<T>` hands the callee one more reference and leaves
+    /// the caller's handle live; `own` on anything else transfers it.
+    #[test]
+    fn test_keep_of_own_shared_param_is_retained_not_sole() {
+        use axle_common::OwnershipKind;
+        let shared = HirType::HeapShared(Box::new(HirType::User(TypeId::new(7))));
+        let facts = OwnershipFacts::from_typed_tables(
+            vec![vec![
+                (OwnershipKind::Owned, shared),
+                (OwnershipKind::Owned, HirType::I64),
+            ]],
+            Vec::new(),
+        );
+        let target = HirCallTarget::Function(FunctionId::new(0));
+        assert_eq!(facts.keep_of(&target, 0), Keep::Retained);
+        assert_eq!(facts.keep_of(&target, 1), Keep::Sole);
     }
 
     /// An id the captured table does not reach is not proven to name a class,

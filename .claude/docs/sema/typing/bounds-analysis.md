@@ -46,7 +46,7 @@ runs towards *emitting* a check, never towards dropping one.
 | 2 | `hir_analyses::bounds_dom` | an identical guard already dominates | the kernel dominator tree |
 | 3 | `hir_analyses::bounds_redundancy` | an earlier dominating access on the same base already covers a narrower offset | the kernel dominator tree |
 | 4 | `hir_analyses::relational` | a difference-relation chain between variables | the kernel difference-bound domain |
-| 5 | `hir_analyses::loop_bounds_hoist` | one preheader precheck replaces the per-iteration guard | the loop structure |
+| 5 | `hir_analyses::loop_bounds_hoist` | one preheader precheck per access group replaces the per-iteration guards — any index affine in the nest's counters, cursors and derived locals | the loop structure |
 
 ### Tier 0 — what `infer` and `propagate` know
 
@@ -128,42 +128,175 @@ store does **not** clear it — base pointer, index and length are all unchanged
 by it. Only compile-time-length receivers participate, so the guard length is
 provably identical at both sites.
 
-**Preheader hoist (`loop_bounds_hoist`).** A counted loop's `arr[i]` guard is
-loop-invariant: if `n <= arr.length` holds once at entry then every `i` in
-`[0, n)` is in bounds. The pass replaces the per-iteration guard with that one
-precheck before the loop.
+**Preheader hoist (`loop_bounds_hoist`).** A loop's guards are replaced by one
+precheck per **access group**, evaluated before the loop. Each guarded index is
+read as a canonical recurrence over the nest (`axle_hir_facts::loops::canon`,
+the algebra in `axle_sema_kernel::induction`): `invariant + Σ stride_l · j_l`,
+where `j_l` counts the iterations of level `l`. What reads that way:
+
+- the counted **level**: a `for (i of a..b)`, a `while (i < n) { …; i += s }`, a
+  C-style `for (i = e; i < n; i += s)` — `first + s·j`
+  (`axle_hir_facts::loops::counted`);
+- a **cursor**, a local the body steps by a literal once per iteration at its
+  top level — `source = source + 3`, `out[pos++] = v` — its value on entry plus
+  `k·j`, one step more when read after the increment;
+- a **derived local**, `let at = first + lane * 64`, read through its
+  initialiser where it was declared (`axle_hir_facts::loops::cursor`);
+- an invariant place (`Local`, `Param`, a field chain, an array length), and
+  `+`, `−`, unary `−`, a literal factor or shift, a widening cast over those —
+  so `(y * 8 + x) * 16 + lane` distributes to strides `128` and `16`.
+
+A nest is one precheck: a `for-of` at the top level of a level's body whose
+bounds hold for the whole region becomes an inner level, so `BlockBatch.fill`
+and the quantiser's `lane` loop are checked once for the batch.
+
+Accesses to one array whose recurrences differ by a literal are one **group**:
+`px[source]`, `px[source + 1]`, `px[source + 2]` span the window `[0, 2]`. The
+precheck is `HirBoundsPrecheck` (`crates/0-base/axle_hir/src/stmt/bounds_precheck.rs`)
+— the nest's levels (first, limit, step, stride), the group's index on the first
+iteration of every level (`base`), the window and the extent — and codegen forms
+the span in the width sema stamped on it, `i64` or `i128`
+(`codegen/lowering/loops.md`).
 
 It is the only tier that **emits** a check rather than removing one, so it is
 also the only one where a wrong answer aborts a correct program instead of
-losing an optimisation. The precheck is stronger than the guards it replaces —
-it speaks about every index in the range, where a guard only ever spoke about
-the index actually reached — and those two readings differ exactly when some
-index in the range is never reached. The premise that closes the gap is that
-**some `arr[i]` runs on every iteration**: then a bound past the length reaches
-the offending index in the original too, and the precheck moves the abort to the
-preheader rather than inventing it.
+losing an optimisation. The precheck speaks about every index the group's
+formula reaches, where a guard only ever spoke about the index actually formed.
+The premises that make the two agree:
 
-That premise has three parts, and each is its own way to get it wrong:
+1. **The window is drawn from accesses that run on every iteration** —
+   post-dominance of the loop body's entry, answered on the graph the shared
+   descent builds (`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`) with the
+   kernel's `PostDomTree` (`loop_bounds_hoist::unconditional`). A body that can
+   be left early (`return`, `throw`, a `break` or `continue` of its own) has no
+   such access, and a level whose body can be left early carries no inner level.
+   A conditional access is covered only when its offset lies inside the window
+   the unconditional ones drew.
+2. **The loop takes every iteration its header promises** — the induction is
+   exact (`loop_bounds_hoist::nest::induction_exact`): its bounds fit its type,
+   a `while` / `for` compares in its induction's own type (`i: i8 < n: i32`
+   wraps `i` before it reaches `n`), and the last step cannot pass the type's
+   maximum (`max(limit) − 1 + step ≤ MAX`). A step wider than one is then
+   counted, not refused: the precheck reads `⌈(limit − first) / step⌉`.
+3. **The access is not conditional inside its own statement** — an access
+   behind a short-circuit, a ternary or a match arm is conditional.
+4. **Every formed index is the checked one.** The machine forms the index modulo
+   each node's width. A group computed in **one signed width** `b` is exact
+   under a ceiling `L = 2^(b−1)`: every index in `[0, L)` is its own value, and a
+   failing check means the loop would have trapped (the argument is in
+   `axle_sema_kernel::induction::span`, checked exhaustively on four bits). A
+   group mixing widths — a narrow sum extended into a wide one is not its residue
+   — or computing in an unsigned width, which wraps into the buffer instead of
+   below it, keeps its guards. An index that computes nothing (an induction, a
+   place) is exact outright. The kernel's `span::admit` refuses a stride, a
+   window or a depth the `i128` span cannot hold.
 
-1. **The access runs on every iteration** — post-dominance of the loop body's
-   entry, answered on the graph the shared descent builds
-   (`crates/2-sema/axle_hir_facts/src/cfg/descent.rs`) with the kernel's
-   `PostDomTree`.
-2. **The loop reaches every index in the range** — post-dominance answers "on
-   every iteration that happens", which a `return` or a `throw` in the body
-   satisfies while the loop runs once. Both are refused outright.
-3. **The access is not conditional inside its own statement** — a statement that
-   always runs may still evaluate only part of itself, so an access behind a
-   short-circuit, a ternary or a match arm is refused one level down.
+A covered access carries two things out of the hoist, both written by
+`loop_bounds_hoist::groups::flip`: its guard, `Elided`, and on the **root** of
+its index — past the widenings that keep its value — the overflow claim
+`loop_bounds_hoist::exactness` derives. The precheck proves the formed value
+lies in `[0, L)`, but its argument is modular: the value equals the true one
+*modulo* the width, so a wrapped sum can land in range (`-120 - 20` is `116` in
+8 bits) and the range alone licenses no flag. The operands' signs do. With a
+result `≥ 0`, `x + y` cannot have overflowed as signed when one operand is
+`≥ 0` (`NoSignedWrap`, `nsw`), and is exact unsigned too when both are
+(`NoWrap`, `nsw nuw`); `x - y` is `nsw` when `x ≥ 0` and `nsw nuw` when
+`y ≥ 0` as well. A product or a shift can wrap onto any value, so neither is
+ever marked. An operand is known `≥ 0` when it is a non-negative literal, an
+array length, a local `index_signedness::compute_nonneg_locals` holds, or a
+value widened from an unsigned type.
 
-A body the descent cannot model contributes no premise, so the loop keeps its
-guards.
+`nsw` is what lets LLVM widen `sext(source + 1)` to `sext(source) + 1`: the
+three reads of one cursor become one address plus constants — one interleaved
+load instead of three overlapping ones. Only the root is marked; an inner node
+can wrap on the way to an index that does not, and the step that moves a cursor
+past the last iteration forms a value no access reads. The mark lives exactly as
+long as the `Elided` beside it, and a pass that moved the access out of the
+prechecked loop would owe the guard back first
+(`arrays/loop_hoist_exact_index.axle`,
+`arrays/loop_hoist_index_operand_signs.axle`, `index_exactness_ir`).
+
+The array itself is a **place**: a binding, or a field reached through any
+chain of bindings and fields (`self.data`, `obj.plane`, `rows.luma.samples`) —
+the shape a program takes once it groups related buffers rather than laying
+them out as flat fields. A **shared** receiver is refused at every level of the chain,
+because a second reference to any object in it could rebind the field
+underneath and swap the array; the length would then be a different length than
+the one the precheck was built from. A place the body rebinds — the array
+itself, any enclosing field, or the root binding, all of which move the array
+out from under the access — is refused the same way, as is a root declared
+inside the body, which does not exist at the preheader.
+
+A binding is rebound only under its own name, but a field is not: two receivers
+may be one object (`sum(p, p)` binds both parameters to it), so
+`b.samples = short` shrinks the array `a.samples[i]` reads. A field store is
+therefore recorded against the storage it reaches — the root class of the
+receiver's hierarchy and the field's index in the flattened layout, which a base
+and a subclass view share (`loop_bounds_hoist::writes`) — and a key is
+invalidated when any link of its chain names that storage, through whichever
+receiver. The same record answers for a store whose receiver no key names
+(`(*p).data = x`): its storage is known even when its owner is not, so the store
+invalidates exactly the keys that could read it.
 
 Separately from the premise, the hoist needs the array's length to be
 loop-invariant, and "the body holds no `Call` node" does not establish that: a
 constructor, a `super(…)`, and the destructor a cleanup statement invokes are
 each an ordinary call that can reach the array through an alias, and none of
-them is spelled as one.
+them is spelled as one. A `synchronized` block is refused with them: the monitor is where another
+thread may have reallocated a shared array, and a precheck taken before it says
+nothing after it.
+
+A **named call** is judged on the one stamp that answers the question in a
+single read, never on the callee's own body read here: whether
+`PurityInfo::memory_effect` names a variant that **writes no memory anywhere**
+— `MemoryEffect::None`, `ReadOnly`, `ArgMemRead` or `InaccessibleMemRead` — and
+`PurityInfo::no_free` holds alongside it. `None` is claimed only for a body
+built from arithmetic, bit, comparison and unary operations (a value-position
+`if` among them — `purity` visits a `Ternary`'s condition and both branches
+through itself, exactly as it folds a sequence of statements, rather than
+handing the whole node to a predicate that does not recognise the shape) over
+its own locals, parameters, literals and `self` — a global use included, since
+sema stamps the constant on the `HirGlobal` and codegen materialises it rather
+than loading storage. `ReadOnly` / `ArgMemRead` extend the same shape with
+reads that never write back — a field, an index, a deref — so a callee built
+entirely from a conditional choice over its own parameters' fields
+(`quantizeWith`: a value-position `if` whose operands are a struct parameter's
+own fields) reaches `ArgMemRead` rather than `Unknown`. Every one of the four
+variants holds no store, no free, no allocation and no throw, so none has a
+path to any array: none can write the length header at `ptr - 8`, and
+`no_free` rules out handing the block back to the allocator under the
+precheck.
+
+The rule is read as the sharpest write-freedom proof and nothing weaker. A
+callee `purity` put at `WriteOnly`, `ArgMemWrite`, `InaccessibleMem`,
+`ArgAndInaccessibleMem` or `Unknown` keeps the guard — each names a write on
+some location, or is the schedule-off default — which is the conservative
+direction for a pass whose failure mode is a trap on a correct program. A
+target that carries no referenceable `FunctionId` — a method, an indirect call
+— is never looked up and keeps it too. `purity`'s own memory-effect
+classification is mandatory, so this reading always sees it; `nofree`, the
+separate interprocedural pass that widens `no_free` across the call graph, is
+the one the schedule may leave un-run, and a configuration that does so costs
+precision and never a guard.
+
+**The base, and why it is substituted.** The group's index on the first
+iteration is not rebuilt from the canonical form: it is the reference access's
+own index expression with each counter replaced by its first value, each cursor
+by its value at the access's phase and each derived local by its initialiser
+(`loop_bounds_hoist::base`). Every other node keeps its type, so the preheader
+computes the machine value the access starts from — wrapping where it wraps —
+and the wrap argument starts from the value the program has.
+
+**Word reads.** A checked `getU32BE(buf, i)` in a loop is a site like `buf[i]`
+whose extent is its word's bytes: the precheck owes `max + 4 ≤ length`, and the
+covered call is rewritten to its unchecked builtin — the guard is part of the
+intrinsic's identity (`axle_common::word_access`). A word *store* writes the
+buffer, and the region scan treats it as a relocator.
+
+`loop_hoist_mixed_width_narrow_traps.axle`, `loop_hoist_unsigned_narrow_no_invented_trap.axle`
+and `loop_hoist_while_narrow_induction_traps.axle` pin the three ways an index
+can form another value than the checked one; `loop_hoist_nest_early_return.axle`
+pins the inner level of a body that can be left early.
 
 **Relational (`relational`).** A forward *must*-dataflow over the kernel
 difference-bound domain composes cross-variable guards that a per-value interval

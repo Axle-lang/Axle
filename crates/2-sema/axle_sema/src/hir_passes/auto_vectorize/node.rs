@@ -69,6 +69,7 @@ impl Vectorizer<'_> {
                 lhs: Box::new(lhs),
                 rhs: Box::new(rhs),
                 unified_ty: ty.clone(),
+                exactness: Default::default(),
             }),
         )
     }

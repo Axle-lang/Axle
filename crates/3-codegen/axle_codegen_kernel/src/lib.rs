@@ -67,6 +67,7 @@ mod intrinsics;
 mod ir_module;
 mod layout;
 mod link;
+mod link_needed;
 mod lld;
 mod metadata;
 mod native_ir;
@@ -194,7 +195,7 @@ pub mod compare {
 /// wrong operand still type-checks and computes at the narrow width, and a `u32`
 /// sign-extended sets thirty-two high bits an `and` then keeps.
 pub mod widths {
-    pub use crate::builder::{Abi64Encoding, IntWindow, IntWrapFlags, SignFill};
+    pub use crate::builder::{Abi64Encoding, FlaggedOp, IntWindow, IntWrapFlags, SignFill};
 }
 
 /// How far an operation synchronises.
@@ -211,6 +212,12 @@ pub mod atomics {
 /// back end, because that names a type only the language has.
 pub mod fp {
     pub use crate::builder::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
+}
+
+/// Word accesses into a byte buffer: the span guard, the unaligned load and
+/// store, and the byte swap an order other than the target's needs.
+pub mod word {
+    pub use crate::builder::{ByteSwap, WordLoad, WordShape, WordSpan};
 }
 
 /// The prefetch hint, spelled as three independent axes.
@@ -259,12 +266,15 @@ pub mod annotate {
 pub mod module {
     pub use crate::builder::global_byte_offset;
     pub use crate::globals::{define_content_addressed, get_or_define_tls_global, GlobalScope};
-    pub use crate::intrinsics::{get_or_create_global, get_or_declare_fn, int_intrinsic_symbol};
+    pub use crate::intrinsics::{
+        get_or_create_global, get_or_declare_fn, int_intrinsic_symbol, vector_intrinsic_symbol,
+    };
     pub use crate::ir_module::{Linkage, Module, TlsModel};
     pub use crate::link::{
         import_bitcode_as_available_externally, link_bitcode_module, ModuleLinkError,
         LL_ATTR_TARGET_CPU, LL_ATTR_TARGET_FEATURES,
     };
+    pub use crate::link_needed::{bitcode_in_creation_order, link_bitcodes_by_need, NeededFold};
     pub use crate::native_ir::{NativeIrFoldError, NativeIrLeaf, NativeIrRegistry};
     pub use crate::redirect::redirect_symbols;
 }

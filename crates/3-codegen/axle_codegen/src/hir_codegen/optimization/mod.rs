@@ -21,8 +21,8 @@ pub mod attrs;
 pub mod intrinsics;
 pub mod metadata;
 
-// Flat paths `optimization::range_md::...` alongside the nested
-// `optimization::metadata::range_md::...`.
+// Flat paths `optimization::inline_hint` alongside the nested
+// `optimization::attrs::inline_hint`.
 pub use attrs::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};
 // `align_md`, `distinct_md`, `noundef_md` and `range_md` are reached only via

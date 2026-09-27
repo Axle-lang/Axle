@@ -34,7 +34,7 @@ blocks are dropped. The `lines` are ready to feed a
 `@param` / `@return` / `@throws` tag parser.
 **Binding rule** (shared by both consumers): a block attaches to the
 declaration that immediately follows it when the gap between them holds
-only whitespace, annotations (`@link_name(…)`), and modifier keywords —
+only whitespace, annotations (`@link(…)`), and modifier keywords —
 a `{`, `}`, `;`, or another `*/` means the block belongs to something
 else.
 

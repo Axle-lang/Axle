@@ -57,14 +57,6 @@ pub(super) fn build_units<'a>(
         if f.is_async || f.is_template_body || tier != Tier::of(f) {
             continue;
         }
-        // The lower-bound witness: the shared literal-seed non-negatives —
-        // stamped by `index_signedness`, which ran earlier in this schedule, so
-        // it is read rather than recomputed — plus the richer set (the stamped
-        // proof demotes any written local, so it misses a counter
-        // `let i=0; i=i+1` or a computed `h % cap`).
-        let mut nonneg = f.nonneg_locals.clone();
-        nonneg.extend(nonneg::nonneg_locals(&f.body));
-
         // Seeding a construction's class invariant pays only where the body
         // reaches *through* a place to a buffer field (`v.data[i]`). A body that
         // holds a container and only calls methods on it (`v.get(i)`) never names
@@ -90,6 +82,14 @@ pub(super) fn build_units<'a>(
         if scan.bailed() || (scan.accesses().is_empty() && scan.call_sites().is_empty()) {
             continue;
         }
+        // The lower-bound witness: the shared literal-seed non-negatives —
+        // stamped by `index_signedness`, which ran earlier in this schedule, so
+        // it is read rather than recomputed — plus the richer set (the stamped
+        // proof demotes any written local, so it misses a counter
+        // `let i=0; i=i+1` or a computed `h % cap`). Only a body kept as a unit
+        // needs it.
+        let mut nonneg = f.nonneg_locals.clone();
+        nonneg.extend(nonneg::nonneg_locals(&f.body));
         units.push(whole_program::Unit {
             fid: f.id,
             name: f.name.clone(),

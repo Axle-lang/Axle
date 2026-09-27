@@ -470,6 +470,7 @@ mod tests {
                 rhs: Box::new(node_at(12, HirExprKind::Local(LocalId::new(1)))),
                 unified_ty: HirType::I64,
                 signedness: ScalarSignedness::Signed,
+                exactness: Default::default(),
             }),
         )
     }
@@ -591,6 +592,7 @@ mod tests {
             rhs: Box::new(int_lit(20000)),
             unified_ty: HirType::I64,
             signedness: ScalarSignedness::Signed,
+            exactness: Default::default(),
         }));
         let iv = eval(&ctx, &mut env, &mut e, false);
         assert!(

@@ -44,15 +44,12 @@ impl SemanticError {
     );
 
     def_error!(
-        target_not_read_here(place: &str) = E0757,
-        "`@target` on {place} is not read",
-        hint = "This pass selects declarations and class methods. A class                 whose *shape* varies by target is a larger question than a                 declaration that does or does not exist, and refusing here                 is what keeps the annotation from looking like it decided                 something.",
-    );
-
-    def_error!(
         target_axis_unknown(name: &str, valid: &str) = E0757,
         "`target` has no axis `{name}`",
-        hint = "The axes are {valid}. They are the same closed set \n                `@target(…)` matches on, so a name nothing \n                recognises is refused here rather than read as a \n                value that is quietly nothing.",
+        hint = "The axes are {valid}. They are the same closed set \
+                `@target(…)` matches on, so a name nothing \
+                recognises is refused here rather than read as a \
+                value that is quietly nothing.",
     );
 
     def_error!(

@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// `x = cells[i]` binds null for the three unwritten slots. The co-owning inc
+// skips on null, so the scope-exit dec over the non-nullable-typed local must
+// skip too, or it writes a count below address zero and faults.
+class Cell {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn main() : i32 {
+    let a : Shared<Cell> = new shared Cell(3);
+    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    cells[0] = a;
+    let seen : i32 = 0;
+    for (i of 0..4) {
+        let x : Shared<Cell> = cells[i];
+        seen = seen + 1;
+    }
+    return seen - 4;
+}

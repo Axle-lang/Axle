@@ -225,7 +225,8 @@ fn test_codegen_units_split_build_is_byte_identical_across_runs() {
     let second = mask_build_timestamp(second);
     assert!(
         first == second,
-        "two builds of one program produced different executables: the partition          is not a function of the program"
+        "two builds of one program produced different executables: the partition \
+         is not a function of the program"
     );
 }
 

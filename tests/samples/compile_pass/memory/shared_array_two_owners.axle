@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 50
+// ALLOC_BALANCED
+// `Shared::wrap(malloc<T>(n))` allocates the array in the shared tier: two
+// owners write through their own handles, the local handle reads back, and
+// the last one to go frees the buffer — once.
+class Writer {
+    buf : Shared<i32[]>,
+    constructor(own b : Shared<i32[]>) {
+        self.buf = b;
+    }
+
+    pub fn write(mut self, i : i32, v : i32) : void {
+        self.buf[i] = v;
+    }
+}
+
+fn main() : i32 {
+    let s : Shared<i32[]> = Shared::wrap(malloc<i32>(8));
+    let a : Writer = new Writer(s);
+    let b : Writer = new Writer(s);
+    a.write(1, 20);
+    b.write(2, 22);
+    return s[1] + s[2] + (s.length as i32);
+}

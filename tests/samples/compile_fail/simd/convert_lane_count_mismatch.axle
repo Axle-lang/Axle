@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0716
+// `convert` keeps the lane count: an `i16x8` has eight lanes and an `i32x4`
+// four, so there is no lane-for-lane conversion between them.
+
+fn main() : i32 {
+    let a : i16x8 = i16x8.splat(1);
+    let b : i32x4 = i32x4.convert(a);
+    return 0;
+}

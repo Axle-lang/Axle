@@ -11,9 +11,17 @@
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_hir::{
-    ArithOp, ArrayElementCleanup, CmpOp, HirExpr, HirExprKind, HirLValue, HirStmt, HirStmtKind,
-    LocalId,
+    ArithOp, ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CmpOp, CopyBounds, HirExpr,
+    HirExprKind, HirLValue, HirStmt, HirStmtKind, LocalId,
 };
+
+/// The prefix a copy carries across: how many elements, and whether its
+/// accesses were proven.
+#[derive(Debug)]
+pub(crate) struct CopiedPrefix {
+    pub(crate) count: HirExpr,
+    pub(crate) bounds: CopyBounds,
+}
 
 /// A place expressed as a comparable key — a self field or a local.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -76,10 +84,17 @@ pub(crate) fn is_local(e: &HirExpr, id: LocalId) -> bool {
 /// Both forms are call-free and branch-free by construction, which is what lets
 /// a caller treat the copy as an inert statement in the window where the old
 /// buffer is stale.
-pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
+pub(crate) fn copy_between(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefix> {
     match &st.kind {
-        HirStmtKind::ArrayCopy(c) => (place_key(&c.dst)? == *dst && place_key(&c.src)? == *src)
-            .then(|| (*c.range.hi).clone()),
+        // A bulk copy's checked form reads its lengths from sources the
+        // `realloc` guard does not have, so only a proven one is subsumed.
+        HirStmtKind::ArrayCopy(c) => (c.bounds == BulkBounds::Proven
+            && place_key(&c.dst)? == *dst
+            && place_key(&c.src)? == *src)
+            .then(|| CopiedPrefix {
+                count: (*c.range.hi).clone(),
+                bounds: CopyBounds::Proven,
+            }),
         HirStmtKind::While(_) => copy_loop(st, dst, src),
         _ => None,
     }
@@ -96,7 +111,11 @@ enum Bump<'a> {
 
 /// `while (i < n) { dst[i] = src[i]; i = i + 1 }` — the count `n`, when the
 /// body does exactly that and nothing more.
-fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
+///
+/// A checked access aborts when `n` passes its buffer's length, and `realloc`
+/// aborts on nothing, so the prefix says which it was: a `Checked` one keeps
+/// the guard in front of the `realloc` ([`CopyBounds`]).
+fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<CopiedPrefix> {
     let HirStmtKind::While(w) = &st.kind else {
         return None;
     };
@@ -121,7 +140,13 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
     let HirExprKind::Assign(sa) = &se.kind else {
         return None;
     };
-    let HirLValue::Index { receiver, idx, .. } = &sa.target else {
+    let HirLValue::Index {
+        receiver,
+        idx,
+        check,
+        ..
+    } = &sa.target
+    else {
         return None;
     };
     if place_key(receiver)? != *dst || !is_local(idx, *counter) {
@@ -133,6 +158,11 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
     if place_key(&read.receiver)? != *src || !is_local(&read.idx, *counter) {
         return None;
     }
+    let bounds = if guards(*check) || guards(read.check) {
+        CopyBounds::Checked
+    } else {
+        CopyBounds::Proven
+    };
     // `counter = counter + 1`.
     let bump_expr = match bump {
         Bump::Tail(e) => e,
@@ -153,7 +183,21 @@ fn copy_loop(st: &HirStmt, dst: &PlaceKey, src: &PlaceKey) -> Option<HirExpr> {
     (matches!(add.op, ArithOp::Add)
         && is_local(&add.lhs, *counter)
         && matches!(add.rhs.kind, HirExprKind::IntLiteral(1)))
-    .then(|| (*c.rhs).clone())
+    .then(|| CopiedPrefix {
+        count: (*c.rhs).clone(),
+        bounds,
+    })
+}
+
+/// Whether an access carries a guard the copy must keep.
+///
+/// A waived access carries none: the author signed for its bound, and the
+/// copy had no check to keep.
+fn guards(policy: BoundsCheckPolicy) -> bool {
+    match policy {
+        BoundsCheckPolicy::Checked => true,
+        BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
+    }
 }
 
 /// The freed pointer expression of a block-only `free_array`.

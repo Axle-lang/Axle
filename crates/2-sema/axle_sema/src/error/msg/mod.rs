@@ -5,6 +5,7 @@
 //! and stay agnostic to the split.
 
 mod access;
+mod annotation;
 mod arith;
 mod async_rules;
 mod bounds;

@@ -328,6 +328,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
             abi_attrs: ParamAbiAttrs::default(),
             container_move: Default::default(),
             rc_convention: Default::default(),
+            nullability: Default::default(),
         }],
         return_type: HirType::Unit,
         body: HirBlock::new(body, Span::dummy()),

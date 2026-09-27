@@ -1,0 +1,12 @@
+// EXPECT_ERROR: E0766
+// A shared array's elements sit behind the refcount and array headers, at a
+// 16-byte alignment. A struct holding an eight-lane `f32` vector asks for 32,
+// so its elements could not be laid out where it expects them.
+struct Lane {
+    v : f32x8;
+}
+
+fn main() : i32 {
+    let s : Shared<Lane[]> = Shared::wrap(malloc<Lane>(4));
+    return s.length as i32;
+}

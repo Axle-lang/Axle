@@ -1,4 +1,4 @@
-# Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513
+# Ownership checks — E0281 + E0283 + flow lattice E0501-E0508 + borrow escape E0513 + receiver move E0765
 
 Details the ownership walkers in `hir_checks/ownership/`.
 
@@ -9,9 +9,10 @@ Details the ownership walkers in `hir_checks/ownership/`.
 | `mutate.rs` | E0281 | Naive counter: `mut` parameter never mutated |
 | `receiver_mut.rs` | E0283 | A read-only `self` receiver is mutated |
 | `flow/` | E0501-E0508 (E0280 alias) | Fixpoint walker on `Live/Moved` lattice |
-| `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding escaping its owner |
+| `borrow_escape.rs` | E0513 | A `borrowed`/`mut` reference binding — or an owning field read out of one — escaping its owner |
+| `receiver_move.rs` | E0765 | A field of `self` handed to a new owner while `self` keeps it |
 
-`check` (`ownership/mod.rs`) runs all four rules per non-native function (a
+`check` (`ownership/mod.rs`) runs every rule of the table above per non-native function (a
 carried generic-collection body is skipped — it was ownership-checked on its
 stdlib template). `mutate.rs` and `receiver_mut.rs` are simple linters; `flow/`
 is real flow-sensitive analysis. Double-consume of an `own` value is a
@@ -178,7 +179,35 @@ is itself a return position). The receiver `self` is exempt (builder-pattern
 `return self`), and a `Shared<T>` stored into a field / element is co-ownership,
 not an escape.
 
-Which parameter types the check tracks is the exhaustive `is_escapable_ref`
+A field read out of a borrow is a copy only when the field owns nothing.
+`m.store` of a class type, or `m.buf` of an array type, is the object `m`'s
+owner releases: stored into a field, an array element or through a pointer, it
+gains a second owner and is released twice. Such an owning projection rooted at
+a tracked borrow (`m.store`, `m.inner.store`, or a local bound to one) is
+refused in those **store** positions as E0513, worded for the field. A
+**return** of one stays legal — it is the getter shape the `self` exemption
+admits, answered at the caller by `drop_insertion`. `Shared<T>` / `Weak<T>`
+fields are refcounted and stay out.
+
+## Receiver move E0765 (`receiver_move.rs`)
+
+The flow lattice charges a transfer to the binding it comes from: `own o.store`
+makes `o` dead, and the next read of `o` is E0501. `self` is no binding there —
+it outlives every statement of the body — so a transfer out of a field of
+`self` has no state to spend, while `self`'s synthesised destructor still
+releases the field: `new Holder(self.store)` into an `own` parameter would be a
+double free at `Owner`'s teardown. `receiver_move.rs` refuses every such
+transfer — an argument a callee consumes, a constructor argument it consumes, a
+store into a place outliving the binding (`other.f = self.store`,
+`self.a = self.b`) — reading the same three `OwnershipFacts` verdicts the flow
+tracker applies, so the two agree on what moved. A local bound to a field of
+`self` (`let s = self.store;`) names the object without owning it, and the flow
+lattice seeds every declared local as an owner, so the rule carries the field
+through the local: handing `s` on is refused as handing `self.store` on, until
+`s` is rebound. A field moved out and refilled before any read is refused too:
+the field's own liveness is not modelled.
+
+Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
 predicate: the owning / borrowing / arena pointer wrappers and `User(class)`
 qualify (peeling `Nullable`), while every scalar, `string`, `TypeParam`, raw
 `Ptr`, `Tuple`, `Range`, and `Vec` is passed by value and is excluded. Three

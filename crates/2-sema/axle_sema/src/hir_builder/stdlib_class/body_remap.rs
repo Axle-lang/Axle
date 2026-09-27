@@ -14,7 +14,7 @@
 //!
 //! The exhaustive id-bearing skeleton both walkers share lives in
 //! `axle_hir::HirTypeIdRewrite`. The read-only build-side collector
-//! (`axle_stdlib::build_modules::metadata::BodyRefCollector`) must enumerate
+//! (`axle_stdlib::build_modules::generic_body_refs::BodyRefCollector`) must enumerate
 //! the **same** id set or a stdlib id leaks into the user program (silent IR
 //! corruption, CONV-001).
 

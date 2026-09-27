@@ -133,6 +133,7 @@ mod tests {
             rhs: Box::new(lit(n)),
             unified_ty: HirType::I64,
             signedness: Default::default(),
+            exactness: Default::default(),
         }))
     }
 

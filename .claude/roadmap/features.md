@@ -473,6 +473,21 @@ Open follow-ups:
 - **`auto_vectorize` coverage growth** — the pass is gated to affine
   same-index element-wise loops; its not-covered list lives in
   [`simd/auto-vectorize.md`](../docs/simd/auto-vectorize.md).
+- **La surface `VectorOp` reste entière d'abord.** Les conversions de voies,
+  le shuffle à deux sources, `laneMin` / `laneMax` / `abs` / saturants /
+  `mulHigh` / `dotPairs` / `leadingZeros` / `popcount` et `storeCompressed`
+  sont en place pour les voies entières ; manquent encore :
+  - la **négation et la valeur absolue flottantes** par voie (le doc de
+    `emit::build_vec` d'`auto_vectorize` note que l'HIR ne porte aucun unaire
+    vectoriel flottant, ce qui laisse scalaires les boucles qui en contiennent) ;
+  - **`laneMin` / `laneMax` sur voies flottantes** (`llvm.minnum` / `maxnum`,
+    avec la règle NaN à choisir) ;
+  - la **conversion entier ↔ flottant** par voie (`convert` refuse une voie
+    flottante, E0718).
+- **Écriture de mots dans un `u8[]`** — à noter au catalogue d'`optimisations.md`
+  §1.13 : rien n'écrit un mot de 32 bits dans un `u8[]` ni ne l'inverse d'un
+  octet (`bswap` / `movbe` absents de tout binaire du corpus), donc l'ordre
+  des octets est recomposé octet par octet.
 
 ---
 
@@ -805,7 +820,7 @@ audit table includes the suggested prompt and tests to touch.
 #### 15.6 Stdlib Rust→Axle migration — detailed plan
 
 Long-term, gated on §3.2 language blockers. (The standalone migration
-audit was retired as substantially landed — the `@link_name` / `ptr` /
+audit was retired as substantially landed — the `@link(symbol = …)` / `ptr` /
 `unsafe` blockers all shipped and `core/*`, `text/*`, `io/*`,
 collections, `StringBuilder` are pure Axle.) The live tracking is
 §3.3 here (per-module state: what is pure Axle, what stays native) and
@@ -971,17 +986,6 @@ AST (`crates/0-base/axle_ast/src/expression/mod.rs`) et `hir_builder/int_eval`
 évalue déjà des entiers sous une politique de débordement. Ce qui reste à
 choisir est le **périmètre const-évaluable** : la même question que `§31` pose
 sur `int_eval`, et les deux se répondent ensemble ou l'une contredira l'autre.
-
-## §76. Deux paramètres nommés `_` entrent en collision 🟢
-
-`_` est un identifiant ordinaire : un seul passe, **deux collident** —
-`fn f(_: u32, _: u32)` produit deux **E0003** `Duplicate parameter name '_'`
-(`crates/2-sema/axle_sema/src/hir_builder/function/lower_param.rs`).
-
-**Ce qui le bloque** : rien. Il suffit d'exempter `_` du contrôle de doublon.
-La seule chose à décider avec est de savoir si `_` devient aussi la manière
-d'éteindre l'avertissement de paramètre inutilisé — qui n'existe pas encore
-(`§75`), donc le silence d'aujourd'hui n'a aucune justification à préserver.
 
 ## §77. Pas de surcharge d'opérateurs 🔴
 
@@ -1218,28 +1222,3 @@ chaînes à ses `extern "C" fn` d'instance ; un flux fichier doit y passer un
 buffer `i8[]`, forme que ce chemin n'a jamais exercée. Le premier pas est un
 sample qui passe un `i8[]` à un `extern "C" fn` d'instance d'une classe handle
 et relit le buffer après la résolution du `Future`.
-
-## §97 — Une annotation de déclaration mal orthographiée est ignorée sans un mot 🟡
-
-Le parseur accepte n'importe quel `@name(…)` sur une déclaration ; sema ne lit
-que les noms de `crates/2-sema/axle_sema/src/hir_builder/annotation.rs` (`target`, `link_name`, `fast`,
-`strict`, `upsert`, `packed`) et le HIR n'a aucun stockage d'attribut. Tout autre
-nom est donc lu jusqu'à l'AST puis abandonné :
-
-```axle
-@fastmath
-fn dot(a : f64, b : f64) : f64 { return a * b; }
-
-fn main() : i32 { return dot(2.0, 3.0).truncToInt() as i32; }
-```
-
-compile sans diagnostic et produit le comportement par défaut — `@fastmath`
-se lit exactement comme un `@fast` honoré.
-
-**Ce que ça demande** : un vocabulaire fermé vérifié en sema (un `E0xxx` sur un
-nom de déclaration inconnu, avec la suggestion la plus proche), ou un stockage
-d'attribut sur le HIR pour les consommateurs futurs. Le premier suffit tant
-qu'aucun outil tiers ne lit d'annotation.
-
-**Garde qui le tiendrait fermé** : ce programme en `compile_fail`, qui attend le
-nouveau code.

@@ -46,7 +46,7 @@ this list exists so nothing is reachable only by `ls`.
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
 | `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists |
 | `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |
-| `axle_internal_lint` `single-libc-binding` | one `@link_name` per libc symbol, under `ffi/` |
+| `axle_internal_lint` `single-libc-binding` | one `@link(symbol = …)` per libc symbol, under `ffi/` |
 | `axle_internal_lint` `vestigial-handle` | a `handle : i64` field only lives on a real handle class |
 | `check_handle_release_is_compiler_owned.sh` | a handle class’s registration is released by `__release`, once, by the compiler — never by the idempotent `close()` |
 | `check_staticlib_set_is_complete.sh` | a build line that assembles the Axle archives names every stem `abi::libraries` declares — a job that links programs with two of three fails at `RuntimeLibNotFound` |
@@ -95,7 +95,10 @@ ones a reader of this page is most likely to go looking for:
   finished — cheap checks a session gets wrong silently, timed to land where
   the claim is made. It is advisory by construction: it prints and exits 0,
   because a blocking hook a mid-refactor tree cannot satisfy wedges the session
-  instead of correcting it. The corpus-wide suites stay the deliberate act in
+  instead of correcting it. The lint builds into its own `target/hook`, never
+  the shared `target/debug`: the hook fires while a session's `cargo test` may
+  be running, and on Windows the lint executable it is running is a file that
+  build cannot replace. The corpus-wide suites stay the deliberate act in
   [`CONTRIBUTING.md`](../../../CONTRIBUTING.md).
 - `tools/ram_scratch.sh` prints a RAM-backed scratch directory for the
   compile-and-run corpus to point `TMPDIR` at, or prints **nothing** when the

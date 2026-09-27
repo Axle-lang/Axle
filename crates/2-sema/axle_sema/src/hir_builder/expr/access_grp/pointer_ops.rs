@@ -117,7 +117,9 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
         span,
         ty,
         HirExprKind::RefcountDec {
-            nullability: PointerNullability::of_operand(&inner),
+            // Lowered before `local_nullability` has proved any binding, so a
+            // bare local reads as `MaybeNull`: it may hold a zeroed slot.
+            nullability: PointerNullability::of_operand_with(&inner, |_| None),
             class_id,
             inner: Box::new(inner),
             atomicity: Default::default(),

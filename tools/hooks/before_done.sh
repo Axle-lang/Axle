@@ -22,7 +22,13 @@ out=$(cargo fmt --all -- --check 2>&1) || {
     echo "$out" | grep '^Diff in' | sed 's/^/  /' | sort -u | head -20
 }
 
-out=$(cargo run -q -p axle_internal_lint 2>&1) || {
+# Its own target directory: the hook fires at the end of a turn whatever else
+# is running, and on Windows a running executable cannot be replaced. Built into
+# the shared `target/debug`, the lint binary the hook is executing is the file a
+# concurrent `cargo test --workspace` must relink, and that build fails with
+# "failed to remove file". A separate directory costs one first build and
+# removes the collision outright.
+out=$(CARGO_TARGET_DIR="$PWD/target/hook" cargo run -q -p axle_internal_lint 2>&1) || {
     echo "axle_internal_lint (CONVENTIONS, on the syntax tree):"
     echo "$out" | head -40
 }

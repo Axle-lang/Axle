@@ -32,7 +32,7 @@ keep right and a second origin for `nanoTime` to be anchored at.
 
 `__axle_now` has no Axle caller of its own; `__axle_sleep` has four, the
 terminal demos under `tests/programs/` that bind it with
-`@link_name("__axle_sleep")` for their frame pacing. The pair is kept whole:
+`@link(symbol = "__axle_sleep")` for their frame pacing. The pair is kept whole:
 they are the same seam at the same ABI, one line each over the functions
 above.
 
@@ -111,7 +111,7 @@ whenever the program says so, and there is a **writer**. Routing them through
 `axle_rt_env_is_set` (exact, including for a variable set to the empty string),
 `axle_rt_env_set` and `axle_rt_env_unset` (`0`, or a refusal code).
 
-**Why a Rust seam rather than an Axle `@link_name` on `getenv`.** Windows keeps
+**Why a Rust seam rather than an Axle `@link(symbol = …)` on `getenv`.** Windows keeps
 its environment as UTF-16 and only the **W** entry points read it without loss:
 the narrow view libc offers is that same table rendered through the process ANSI
 code page, so a value holding any character outside it comes back mangled — a
@@ -183,7 +183,7 @@ C calling convention helpers and type conversion:
 | `AxleString` / `AxleException` | Type conversion for FFI boundary |
 | `__axle_exit` / `__axle_stats_exit` / `__axle_now` / `__axle_sleep` | The four scalar entry points every program can reach, all through libc or the OS — the clock pair is one line each over `ffi/os_time.rs`, which the stdlib's `std::sys` clocks also call |
 
-The printf wrappers exist because `@link_name` cannot bind the C variadic
+The printf wrappers exist because `@link(symbol = …)` cannot bind the C variadic
 `printf` from Axle: one extern per declared signature, and LLVM auto-renames
 duplicates of the same C symbol so the linker loses them. Each wrapper is a
 one-liner over libc with a fixed argument shape, and the family is what makes

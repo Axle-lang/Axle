@@ -85,7 +85,7 @@ pub(super) fn lower_compare<'ctx, 'hir>(
             .ir()
             .vector_float_compare(relation.float(), a, b, label)?;
         // Align the vector `fcmp` on the scalar path (`ops/cmp.rs`): under
-        // `@fast` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
+        // `@float(fast)` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
         fast_math::apply_to_value(c.into(), cg.state.bindings.current_fp_mode);
         c
     } else {

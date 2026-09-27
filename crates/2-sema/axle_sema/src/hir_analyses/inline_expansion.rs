@@ -11,9 +11,10 @@
 //! half — a function's own statement count, its concrete `call` edges, and the
 //! `Always` test that decides whether a callee's body arrives in its caller.
 //!
-//! The count drives the `Hint` tier only. It cannot drive `Always`: at `-O0`
-//! nothing but `always-inline` runs, so every body whose expansion is
-//! pathological is still one `-O0` wants folded: withdrawing
+//! The count drives the `Hint` tier. It reaches `Always` only through
+//! [`over_budget`], and only for a body above the unconditional threshold: at
+//! `-O0` nothing but `always-inline` runs, so a small body whose expansion is
+//! pathological is still one `-O0` wants folded — withdrawing
 //! `StringBuilder.append` (own 6, expanded 17) is a large regression on an
 //! append-heavy program.
 //!
@@ -22,6 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use axle_common::limits::{INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD, INLINE_GROWTH_BUDGET};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{FunctionId, HirCallTarget, HirExpr, HirExprKind, HirFunction, HirProgram};
 
@@ -32,12 +34,13 @@ use super::inline_decision;
 /// Per-function expanded statement count.
 pub(super) type ExpandedSizes = HashMap<FunctionId, usize>;
 
-/// Compute the expanded size of every function in `program`. `recursive` is the
-/// direct-call cycle set, whose members are never folded into a caller —
-/// `alwaysinline` on one is an LLVM hard error.
+/// Compute the expanded size of every function in `program`. `unfoldable` names
+/// the functions never folded into a caller whatever their size — the
+/// direct-call cycle set (`alwaysinline` on one is an LLVM hard error) and,
+/// once known, the bodies [`over_budget`] withdrew.
 pub(super) fn expanded_sizes(
     program: &HirProgram,
-    recursive: &HashSet<FunctionId>,
+    unfoldable: &HashSet<FunctionId>,
 ) -> ExpandedSizes {
     let fns = &program.functions;
     let index_of: HashMap<FunctionId, usize> =
@@ -49,10 +52,47 @@ pub(super) fn expanded_sizes(
         .collect();
 
     let totals = accumulate_transitive(&own, &succ, |i, _| match fns.get(i) {
-        Some(f) => inline_decision::folds_into_caller(f, recursive),
+        Some(f) => inline_decision::folds_into_caller(f, unfoldable),
         None => false,
     });
     fns.iter().map(|f| f.id).zip(totals).collect()
+}
+
+/// The functions whose fold into every caller would grow the program past
+/// [`INLINE_GROWTH_BUDGET`]: a body above the unconditional threshold, not an
+/// `inline fn`, folded at more sites than its expanded size can pay for.
+///
+/// Read against `sizes` computed with every body under the size threshold
+/// folded — an over-estimate of the final expansion, so the set errs towards
+/// withdrawing a stamp, which costs a `-O0` call and never a size explosion.
+pub(super) fn over_budget(
+    program: &HirProgram,
+    recursive: &HashSet<FunctionId>,
+    sizes: &ExpandedSizes,
+) -> HashSet<FunctionId> {
+    let fns = &program.functions;
+    let index_of: HashMap<FunctionId, usize> =
+        fns.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
+    let mut sites = vec![0usize; fns.len()];
+    for f in fns {
+        for callee in direct_callees(program, f, &index_of) {
+            sites[callee] += 1;
+        }
+    }
+    fns.iter()
+        .zip(&sites)
+        .filter(|(f, &n)| {
+            let expanded = sizes
+                .get(&f.id)
+                .copied()
+                .unwrap_or_else(|| f.body.stmt_count());
+            !f.is_inline
+                && f.body.stmt_count() > INLINE_ALWAYS_UNCONDITIONAL_STMT_THRESHOLD
+                && inline_decision::folds_into_caller(f, recursive)
+                && expanded.saturating_mul(n.saturating_sub(1)) > INLINE_GROWTH_BUDGET
+        })
+        .map(|(f, _)| f.id)
+        .collect()
 }
 
 /// Every concrete `call` edge out of `f`, as node indices and **with

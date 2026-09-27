@@ -321,17 +321,38 @@ fn holds(units: &[Unit], round: &Round, c: &Candidate) -> bool {
 }
 
 /// Solve each unit once with **nothing assumed** — the ordinary per-function
-/// analysis, for units that take no part in the whole-program fixpoint.
-pub(super) fn solve_locally(
+/// analysis, for units that take no part in the whole-program fixpoint — and
+/// hand its state to `read` before solving the next.
+///
+/// Nothing but the unit itself reads a state solved alone, so no two units'
+/// states need to be held at once: each is read and dropped. `None` as soon as
+/// one unit does not converge, which a caller reads exactly as a failed scouting
+/// round — every unit unconverged, nothing trusted.
+pub(super) fn solve_each_alone<T>(
     units: &mut [Unit],
     helpers: &HashMap<FunctionId, grow::GrowHelper>,
     table: &grow::MethodTable,
-) -> Vec<UnitState> {
-    let none = assumptions_for(units, &[], &[]);
-    match scout(units, &none, helpers, table) {
-        Some(round) => round.states,
-        None => units.iter().map(|_| None).collect(),
+    mut read: impl FnMut(&Unit, &UnitState) -> T,
+) -> Option<Vec<T>> {
+    let mut read_out = Vec::with_capacity(units.len());
+    for unit in units.iter_mut() {
+        let nodes = unit.scan.preds().len();
+        let none = Assumed {
+            entry: Vec::new(),
+            headers: vec![Vec::new(); nodes],
+            summaries: vec![Vec::new(); nodes],
+        };
+        let state = solve_unit(SolveInputs {
+            scan: &mut unit.scan,
+            nonneg: &unit.nonneg,
+            inv: &unit.inv,
+            helpers,
+            table,
+            assumed: &none,
+        })?;
+        read_out.push(read(unit, &Some(state)));
     }
+    Some(read_out)
 }
 
 /// Refine the whole-program candidate set to its greatest self-supporting subset,
@@ -347,24 +368,12 @@ pub(super) fn refine(
     units: &mut [Unit],
     helpers: &HashMap<FunctionId, grow::GrowHelper>,
     table: &grow::MethodTable,
-    closed_world: bool,
 ) -> (Vec<UnitState>, usize) {
     let none: Vec<Assumed> = assumptions_for(units, &[], &[]);
     let Some(scouting) = scout(units, &none, helpers, table) else {
         return (units.iter().map(|_| None).collect(), 0);
     };
     let nothing = || (scouting.states.clone(), 0);
-    // An entry precondition is discharged over the call sites this analysis
-    // *recorded*. That is the complete set only in a closed world — a
-    // trait-dispatched or indirect call reaches the same callee through a vtable
-    // while escaping the scan, and an unseen caller could violate the
-    // precondition. Loop invariants would survive the weaker gate, but they are
-    // mutually inductive with the preconditions here, so the whole tier stands
-    // or falls together.
-    if !closed_world {
-        trace::wp_open_world();
-        return nothing();
-    }
     // What every call site already guarantees, with no guess at all. These need
     // no candidate — they are simply true — but they must be *seeded*, or a
     // callee's own solve never learns the bound its caller established. The

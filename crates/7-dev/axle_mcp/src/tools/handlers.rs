@@ -21,7 +21,8 @@ use axle_hir::decision;
 use axle_codegen::OptLevel;
 
 use crate::compile::{
-    codegen_fail, compile_input, compile_input_profiled, make_compiler, parse_only, Unit,
+    codegen_fail, compile_input, compile_input_profiled, compile_input_without, make_compiler,
+    parse_only, Unit,
 };
 use crate::envelope::{Envelope, Verdict};
 use crate::error_model::ErrorInfo;
@@ -49,17 +50,23 @@ pub fn check(args: &Value) -> Envelope {
 
 /// `axle_hir` — a filtered HIR view (summary | fn:<name> | full).
 pub fn hir(args: &Value) -> Envelope {
-    let unit = match compile_input(args) {
-        Ok(u) => u,
-        Err(fail) => return fail.into_envelope(),
-    };
     let mode = args
         .get("mode")
         .and_then(Value::as_str)
         .unwrap_or("summary");
     if mode == "spy" {
-        return spy_hir(&unit, args);
+        // The spy answers where the source reads a binding, and `const_fold`
+        // replaces a read of an integer `const` with its value: left in, it
+        // would erase the very sites asked about.
+        return match compile_input_without(args, &[axle_sema::Transform::ConstFold]) {
+            Ok(unit) => spy_hir(&unit, args),
+            Err(fail) => fail.into_envelope(),
+        };
     }
+    let unit = match compile_input(args) {
+        Ok(u) => u,
+        Err(fail) => return fail.into_envelope(),
+    };
     introspect::hir::render(&unit, mode, &Budget::from_args(args))
 }
 

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 1
+// EXPECTED_STDERR: out of bounds
+// A `u32` bound past `i32::MAX` is a count, not a negative number: the header
+// compares unsigned, so the loop runs, and `a[i]` traps at `i == 4` on a
+// four-element array. Compared signed, the bound reads negative, the loop runs
+// no iteration and `sum` returns 0.
+fn sum(a : i32[], n : u32) : i32 {
+    let total : i32 = 0;
+    for (i of 0 as u32..n) {
+        total = total + a[i];
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a : i32[] = [1, 2, 3, 4];
+    return sum(a, 3000000000 as u32);
+}

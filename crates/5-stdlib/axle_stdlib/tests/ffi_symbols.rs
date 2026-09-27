@@ -182,7 +182,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // pure-Axle `Scanner`. Defined in `axle_runtime::ffi`.
         "axle_libc_stdin",
         // Filesystem shims behind the pure-Axle `Path` (`std/io/path`) and the
-        // `std/io` streams. Bound once by `@link_name` in
+        // `std/io` streams. Bound once by `@link(symbol = …)` in
         // `axle/ffi/runtime.axle`; defined in `axle_runtime::fs_shims` and
         // resolved against `libaxle_runtime.a` at user-program link time.
         // `axle_rt_file_open` is among them and `fopen` is not used to open
@@ -215,7 +215,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "axle_thread_spawn",
         "axle_spawn_args_free",
     ];
-    // libm symbols introduced by the `@link_name("...")` bindings in
+    // libm symbols introduced by the `@link(symbol = "...")` bindings in
     // `axle/ffi/libm.axle` (consumed by `axle/numeric/math.axle`
     // through a cross-module `use`). They resolve to libm at
     // user-program link time — same model as `RUNTIME_EXTERNS` above,
@@ -226,7 +226,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "acos", "atan", "atan2", "sinh", "cosh", "tanh", "floor", "ceil", "trunc", "round", "fabs",
         "fmod",
     ];
-    // libc memory / C-string symbols introduced by `@link_name("...")`
+    // libc memory / C-string symbols introduced by `@link(symbol = "...")`
     // bindings in pure-Axle stdlib classes (the `StringBuilder` byte
     // buffer in `axle/text/text.axle`: realloc grows the storage,
     // memcpy/memmove do the bulk copies, strlen reads a `string`
@@ -299,7 +299,7 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
                 // spawn_thunk_name`, so it can carry no module mangling —
                 // it belongs to no module.
                 && !n.starts_with(symbol::SPAWN_THUNK_PREFIX)
-                // `axle_tls`'s surface, bound with `@link_name` in
+                // `axle_tls`'s surface, bound with `@link(symbol = …)` in
                 // `axle/net/tls.axle`. It carries no stdlib mangling
                 // because it is not a stdlib symbol: it lives in its own
                 // staticlib, so that a program which never names one links
@@ -365,7 +365,8 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
         .find(|t| t.name == CLOSEABLE_TRAIT_NAME)
         .unwrap_or_else(|| {
             panic!(
-                "the runtime must declare the reserved `{CLOSEABLE_TRAIT_NAME}` trait;                  it declares {:?}",
+                "the runtime must declare the reserved `{CLOSEABLE_TRAIT_NAME}` trait; \
+                 it declares {:?}",
                 meta.modules
                     .iter()
                     .flat_map(|m| m.hir.traits.iter())
@@ -376,7 +377,8 @@ fn the_reserved_closeable_contract_is_declared_as_written() {
     let names: Vec<&str> = declared.methods.iter().map(|m| m.name.as_str()).collect();
     assert!(
         names.contains(&CLOSEABLE_RELEASE_METHOD),
-        "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`;          it declares {names:?}"
+        "`{CLOSEABLE_TRAIT_NAME}` must declare the reserved `{CLOSEABLE_RELEASE_METHOD}`; \
+         it declares {names:?}"
     );
 }
 
@@ -408,7 +410,7 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
     // size snapshot below is a *conservative proxy*: it cannot tell a skipped
     // field from a carried one, and a variant inserted into an enum moves no
     // size at all. The version is the gate; this is the canary.
-    const PINNED_SCHEMA_VERSION: u32 = 44;
+    const PINNED_SCHEMA_VERSION: u32 = 52;
     assert_eq!(
         CURRENT_SCHEMA_VERSION, PINNED_SCHEMA_VERSION,
         "CURRENT_SCHEMA_VERSION changed; re-pin the size snapshot below and this constant",
@@ -440,6 +442,12 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         // serialisable field still needs its own `#[serde(default)]` on its
         // own account: `stdlib_metadata()` panics on a blob missing one.
         ("HirFunction", size_of::<axle_hir::HirFunction>()),
+        // Reached through a `Vec` on three statement payloads, so a field added
+        // to it moves the blob without moving `HirStmt`.
+        (
+            "HirBoundsPrecheck",
+            size_of::<axle_hir::HirBoundsPrecheck>(),
+        ),
         ("HirType", size_of::<axle_hir::HirType>()),
         ("HirBlock", size_of::<axle_hir::HirBlock>()),
         ("HirStmt", size_of::<axle_hir::HirStmt>()),
@@ -452,10 +460,11 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         ("HirTypeExportKind", 64),
         ("HirClassExport", 320),
         ("HirTraitExport", 72),
-        ("HirTraitMethodExport", 656),
+        ("HirTraitMethodExport", 664),
         ("HirFieldExport", 72),
-        ("HirFunctionExport", 760),
-        ("HirFunction", 472),
+        ("HirFunctionExport", 768),
+        ("HirFunction", 480),
+        ("HirBoundsPrecheck", 368),
         ("HirType", 40),
         ("HirBlock", 48),
         ("HirStmt", 512),
@@ -469,6 +478,37 @@ fn stdlib_metadata_shape_is_pinned_to_schema_version() {
         sizes, EXPECTED,
         "stdlib metadata shape drifted — re-pin the EXPECTED snapshot, and bump \
          CURRENT_SCHEMA_VERSION too unless every moved field is `#[serde(skip)]`",
+    );
+
+    // The encoded length of a default value moves where `size_of` does not: a
+    // one-byte field absorbed by padding leaves the size alone and still adds a
+    // byte to every record the blob carries. Pinned for the two records a
+    // stdlib body repeats most — a function and a call's effect summary.
+    let config = bincode::config::standard();
+    let encoded_len = |bytes: Result<Vec<u8>, bincode::error::EncodeError>| {
+        bytes.expect("a default record encodes").len()
+    };
+    let encoded: &[(&str, usize)] = &[
+        (
+            "HirFunction",
+            encoded_len(bincode::serde::encode_to_vec(
+                axle_hir::HirFunction::default(),
+                config,
+            )),
+        ),
+        (
+            "CallEffect",
+            encoded_len(bincode::serde::encode_to_vec(
+                axle_hir::CallEffect::default(),
+                config,
+            )),
+        ),
+    ];
+    const EXPECTED_ENCODED: &[(&str, usize)] = &[("HirFunction", 71), ("CallEffect", 3)];
+    assert_eq!(
+        encoded, EXPECTED_ENCODED,
+        "the encoded shape of a default record moved — re-pin EXPECTED_ENCODED and \
+         bump CURRENT_SCHEMA_VERSION",
     );
 }
 

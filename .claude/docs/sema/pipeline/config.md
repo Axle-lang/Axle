@@ -60,6 +60,10 @@ pub(crate) struct TransformsToggle {
     // Clamped-lookahead `Prefetch` on a loop body holding `table[index[i]]`;
     // post-check, after auto_vectorize and before strength_reduce
     pub gather_prefetch: bool,
+
+    // A small function's heavy branch moved into `<name>$tail`, kept out of
+    // line; post-check, after dce
+    pub branch_outline: bool,
 }
 ```
 
@@ -118,7 +122,7 @@ from it — *do the optional transforms run* — via
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `slot_class`). `diagnostics = All`. `-O1` and above. |
+| `PipelineConfig::for_optional(true)` | Every shipped transform (`const_fold`, `peephole` + `abs_idiom` + `array_idioms`, `factory_inline`, `ctor_inline`, `escape_analyse`, `escape_promote`, `inline_trivial`, `self_tail_call`, `safe_field_narrow`, `strength_reduce`, `licm`, `cse`, `dce`, `branch_outline`, `uninit_alloc`, `monotonic_break`, `auto_vectorize`, `gather_prefetch`, `slot_class`). `diagnostics = All`. `-O1` and above. |
 | `PipelineConfig::for_optional(false)` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
 | `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover, and sets `diagnostics = ErrorsOnly`. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
@@ -149,7 +153,7 @@ every allocation carries a verdict and `assert_analyses_ran` hold it.
 The LSP needs to see expressions **as the user wrote them** for
 hover / signature-help / goto-def. Transforms that rewrite or remove
 user expressions break the `HirNodeId` → source-span mapping, so
-`for_lsp()` turns these twelve off:
+`for_lsp()` turns these thirteen off:
 
 - `ctor_inline` splices a constructor body into the caller at the
   `new C(...)` site; the original allocation shape vanishes from the index.
@@ -171,10 +175,12 @@ user expressions break the `HirNodeId` → source-span mapping, so
   index array and the affine index, each carrying the original's span at a
   position the user never wrote — and an editor never codegens, so the hint
   buys it nothing to offset that.
+- `branch_outline` moves user statements into a synthesised `<name>$tail`;
+  hover on them would resolve inside a body the user never wrote.
 
-Beside the twelve, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
+Beside the thirteen, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`, so
 a `let` bound to a literal keeps its identifier in the HIR rather than being
-replaced by the value — the same reason as the twelve above, applied to a fold
+replaced by the value — the same reason as the thirteen above, applied to a fold
 that does not have its own toggle row.
 
 `diagnostics = ErrorsOnly` suppresses warning-class diagnostics that

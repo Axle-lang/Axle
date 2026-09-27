@@ -64,8 +64,10 @@ The HIR walk inside `hir_codegen` runs in two passes:
 
 **The driver.** `compiler/` holds the `Compiler` builder and the opt-level
 wiring, the New Pass Manager pipeline, and the per-format `compile_hir_to_*`
-entry points. `bitcode_link.rs` folds pre-emitted bitcode blobs into one and
-`post_link.rs` internalises and `globaldce`s what the merge left unreferenced.
+entry points. `bitcode_link.rs` folds pre-emitted bitcode blobs into one,
+written in the order a whole fold creates their symbols so a user compile can
+fold them by need (`compiler/pipeline.rs`), and `post_link.rs` internalises
+and `globaldce`s what the merge left unreferenced.
 `binary/` emits the object and drives `lld`. `target.rs` picks the triple,
 `abi_resolver.rs` resolves runtime symbols through `axle_common::abi`, and
 `labels.rs` is the one place an LLVM label is spelled (CONV-006).

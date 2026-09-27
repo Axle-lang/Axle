@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `@link_name("...")` on a `extern "C" fn` bypasses the standard
+// `@link(symbol = "...")` on a `extern "C" fn` bypasses the standard
 // `__axle_stdlib_*` mangling and resolves directly to the platform
 // linker symbol. Here we call libm's `sqrt(4.0)` and check the
 // returned value rounds to 2 — the smoke test that the FFI layer

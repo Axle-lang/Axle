@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 0
+// A local bound from a call result is unproven: `at` returns the unwritten
+// (null) `cells[1]`, so `x`'s scope-exit dec must keep its null guard.
+class Cell {
+    pub(file) v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn at(cells : Shared<Cell>[], i : i64) : Shared<Cell> {
+    return cells[i];
+}
+
+fn main() : i32 {
+    let cells : Shared<Cell>[] = malloc<Shared<Cell>>(4);
+    let x : Shared<Cell> = at(cells, 1);
+    return 0;
+}

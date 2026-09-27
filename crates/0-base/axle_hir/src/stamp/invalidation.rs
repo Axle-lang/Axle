@@ -191,6 +191,7 @@ mod tests {
                     ),
                     ..Default::default()
                 })),
+                exactness: Default::default(),
             }),
         );
         let mut p = HirProgram::new();

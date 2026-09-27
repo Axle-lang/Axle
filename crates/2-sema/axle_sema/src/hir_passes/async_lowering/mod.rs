@@ -113,7 +113,7 @@ fn lower_one(
     // Collected BEFORE the ref-rewrite below (though the ids it names —
     // `Call` / `HeapAlloc` / `Await` / … expression nodes — are untouched by
     // it either way): the exact set of this function's own throwing sites
-    // `drop_insertion::stamp_throwing_calls` could have keyed in
+    // `walker_ops::stamp_throwing_calls` could have keyed in
     // `call_site_unwind_cleanups`, scoping the next step to this frame's
     // entries alone (see `rewrite::rewrite_unwind_cleanups`).
     let call_site_ids = drop_insertion::collect_throwing_site_ids(&body);
@@ -339,6 +339,7 @@ mod tests {
                     HirExprKind::Param(ParamId::new(0)),
                 )),
                 unified_ty: HirType::I32,
+                exactness: Default::default(),
             }),
         );
         let ret = HirStmt::new(HirStmtKind::Return(Some(sum)), sp());

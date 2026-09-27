@@ -238,7 +238,7 @@ fn run_pipeline() -> Result<(), BuildError> {
         // FFI namespace (`__axle_stdlib_{stem}_…`) prevents cross-module
         // collisions, so the broader scan stays safe. A group with no native
         // directory is checked against an empty map: every `extern "C" fn` it
-        // declares without a `@link_name` is reported missing, and the
+        // declares without a `@link(symbol = …)` is reported missing, and the
         // divergence collected here fails this build.
         let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
@@ -396,11 +396,11 @@ fn emit_stdlib_artifacts(
 ///   via `stdlib_symbol::mangle`.
 fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
     for f in hir.functions.iter_mut() {
-        // `@link_name("...")` overrides the standard mangling — the
+        // `@link(symbol = "...")` overrides the standard mangling — the
         // symbol is whatever the user wrote. Used by stdlib FFI modules
         // (`std/ffi/libc/*`) to declare direct libc / libm bindings
         // without a Rust wrapper.
-        if let Some(sym) = &f.link_name {
+        if let Some(sym) = &f.link_symbol {
             f.name = sym.clone();
             continue;
         }
@@ -426,7 +426,7 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
             // Keep `__ctor` as the method suffix so the cloned
             // in-place ctor lands at a symbol distinct from the
             // `_new` factory shim (which carries an explicit
-            // `@link_name` in the .axle source).
+            // `@link(symbol = …)` in the .axle source).
             let dim_refs: Vec<&str> = dims.iter().map(|s| s.as_str()).collect();
             match stdlib_symbol::mangle_generic_method(module_path, class, &dim_refs, method) {
                 Ok(sym) => {
@@ -813,7 +813,7 @@ fn prediscover_stdlib_classes(
                     functions.push(function_export(
                         f,
                         f.name.clone(),
-                        extract_link_name(&decl.annotations),
+                        axle_ast::link_symbol(&decl.annotations).map(str::to_string),
                         None,
                     ));
                 }
@@ -1139,12 +1139,12 @@ pub(crate) fn exported_rung(
 /// `make_native_params` indexes param 0 as the receiver, matching the
 /// shipped metadata's method shape (where the HIR method already carries
 /// `self`). A free function or a `static fn` carries only its declared
-/// params. The FFI symbol is recomputed downstream from `link_name` or the
+/// params. The FFI symbol is recomputed downstream from `link_symbol` or the
 /// module mangling, so `ffi_symbol` stays `None`.
 fn function_export(
     f: &axle_ast::FunctionDecl,
     name: String,
-    link_name: Option<String>,
+    link_symbol: Option<String>,
     receiver: Option<&str>,
 ) -> HirFunctionExport {
     use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
@@ -1195,7 +1195,7 @@ fn function_export(
         is_native: matches!(f.extern_link, Some(ExternLink::Import(_))),
         is_static: f.is_static,
         ffi_symbol: None,
-        link_name,
+        link_symbol,
         visibility: exported_rung(receiver.is_some().then_some(f.visibility)),
         doc: None,
         // Prediscovery exports are AST-shallow (no lowered HIR body here);
@@ -1394,28 +1394,6 @@ fn eval_enum_discriminant(expr: &Expression) -> Option<i128> {
         }
         _ => None,
     }
-}
-
-/// Extract a `@link_name("symbol")` annotation's literal (mirrors
-/// `axle_sema::hir_builder::function::extract_link_name`, which is
-/// crate-private). Used by the pre-discovery pass so a cross-module
-/// `use` of an `extern "C" fn` resolves to the right FFI symbol.
-fn extract_link_name(annotations: &[axle_ast::Annotation]) -> Option<String> {
-    use axle_ast::{AnnotationArg, ExpressionKind};
-    for a in annotations {
-        if a.name != "link_name" {
-            continue;
-        }
-        if let Some(AnnotationArg::Positional(expr)) = a.args.first() {
-            if let ExpressionKind::StringLiteral(s) = &expr.kind {
-                if !s.is_empty() {
-                    return Some(s.clone());
-                }
-            }
-        }
-        return None;
-    }
-    None
 }
 
 /// Shallow AST type → `HirTypeRef`. Handles the primitives directly;

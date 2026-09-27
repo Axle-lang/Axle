@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0716
+// With a second vector the indices reach `2 * lanes`: index 8 of two
+// `i32x4` sources selects nothing.
+
+fn main() : i32 {
+    let a : i32x4 = i32x4.splat(1);
+    let b : i32x4 = a.shuffle(a, [0, 4, 8, 1]);
+    return 0;
+}
