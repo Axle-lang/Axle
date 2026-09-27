@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0504
+// A `Shared<T>` handle lends its object for a call; it cannot give it away.
+// `intoParts` takes `own self`, which would take the object from every other
+// handle still holding it.
+class Pair {
+    pub a : i32,
+    constructor() {
+        self.a = 1;
+    }
+
+    pub fn intoParts(own self) : i32 {
+        return self.a;
+    }
+}
+
+fn main() : i32 {
+    let p : Shared<Pair> = new shared Pair();
+    let other : Shared<Pair> = p;
+    return p.intoParts() + other.a;
+}

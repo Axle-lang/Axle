@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0765
+// `self.store` handed to an `own` parameter gets a second owner while `self`
+// keeps it: `Holder` releases it, and so does `Owner`'s destructor.
+class Store {
+    pub buf : i32[],
+    constructor() {
+        self.buf = malloc<i32>(4096);
+    }
+}
+
+class Holder {
+    store : Store,
+    constructor(own s : Store) {
+        self.store = s;
+    }
+}
+
+class Owner {
+    pub store : Store,
+    holder : Holder,
+    constructor() {
+        self.store = new Store();
+        self.holder = new Holder(self.store);
+    }
+}
+
+fn main() : i32 {
+    let o : Owner = new Owner();
+    return 0;
+}

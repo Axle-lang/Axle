@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 7
+// ALLOC_BALANCED
+// A `Shared<T> | null` field read out of a borrow is a handle, not storage
+// its owner alone releases: stored into another field it is co-owned — the
+// store raises the count — exactly as the non-nullable `Shared<T>` is.
+class Data {
+    pub v : i32,
+    constructor() {
+        self.v = 7;
+    }
+}
+
+class Source {
+    pub d : Shared<Data> | null,
+    constructor() {
+        self.d = new shared Data();
+    }
+}
+
+class Mirror {
+    d : Shared<Data> | null,
+    constructor(s : Source) {
+        self.d = s.d;
+    }
+
+    pub fn get(self) : i32 {
+        let d = self.d;
+        if (d != null) {
+            return d.v;
+        }
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let s : Source = new Source();
+    let m : Mirror = new Mirror(s);
+    return m.get();
+}
