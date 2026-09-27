@@ -722,7 +722,9 @@ documentation trees, **this file**, the four top-level pages (`README.md`,
 
 In all of them, every markdown link, `#anchor`, backticked repository path,
 `file.rs:120` citation and closed-namespace name (`E0xxx`, `CONV-XXX`, a script
-name under `tools/` or `crates/`, `Hir*Kind::Variant`) must resolve. Only closed
+name under `tools/` or `crates/`, `Hir*Kind::Variant`, a Rust path into a
+workspace crate's module tree such as `hir_builder::annotation::read`) must
+resolve. Only closed
 namespaces are checked, deliberately: a scanner that also verified open sets
 would report the 87% of backticked spans that are ordinary prose, and a gate
 that cries wolf is a gate somebody silences. A command inside a fenced block is
@@ -857,7 +859,7 @@ copy to keep true.
 | mirror map (`nonneg_locals`) in `EmitState` | read the field off `HirLocal` via `cg.current_local(id)` | CONV-004 |
 | `module.add_function("__axle_x", …)` | imported `axle_common::abi::*` const | CONV-005 |
 | `format!("label.{}", n)` at the site | `labels::ll_*` factory | CONV-006 |
-| local `const FOO_MAX: u64 = …` | `axle_common::limits::FOO_MAX` | CONV-007 |
+| local `const FOO_MAX: u64 = …` | `axle_common::limits::<NAME>` | CONV-007 |
 | multi-line `format!(...)` at a diagnostic site | `error::msg::*` / `SemanticError::*` factory | CONV-008 |
 | `format!("{:?}", ty)` in a message | `pretty::pretty_type(types, ty)` | CONV-009 |
 | `&mut self` method whose subject is the node, not the carrier | free function `fn(cg: &mut …, node)` (`cg` is context) | CONV-010/011 |

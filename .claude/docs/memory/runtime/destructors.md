@@ -13,7 +13,7 @@ A class that **owns heap fields** (`T[]`, `Shared<U>`, `HeapOwned<U>`,
 `hir_builder::synth_dtor` — a `Destructor`-kind `HirFunction` that frees
 each owned field, in **reverse declaration order** (LIFO, mirroring
 scope-exit cleanup), then chains to the base dtor.
-`synth_dtor::owned_field_cleanup` maps each owned field to its release
+`field_cleanup::owned_field_cleanup` maps each owned field to its release
 shape: a dynamic `T[]` → `FreeArray`, a `Shared<U>` → `RefcountDec`, a
 `Weak<U>` → `WeakDec`, and a single-object `HeapOwned<class>` →
 `FieldCleanup::DropObject` — a `DropOwnedObject { nullable: true }` that
@@ -47,7 +47,7 @@ typed `Shared<T>`, which is non-nullable, holds a null at teardown. The type
 cannot say this, which is why the verdict is stamped on the `RefcountInc` /
 `RefcountDec` node by sema rather than derived from `HirType` at the emit site.
 The load feeding such a release must also drop its `!nonnull`
-(`load_abi_attrs::reads_raw_slot`): a `!nonnull` load that a redundancy pass then
+(`hir_analyses::load_abi_attrs`): a `!nonnull` load that a redundancy pass then
 feeds the zero-init store makes the whole path undefined, and LLVM answers by
 deleting the function.
 
@@ -124,7 +124,7 @@ is concrete:
 - A `string[]` backing field frees each live slot via `FreeString`. The field
   is stamped element-owning at instantiation
   (`HirProgram::owned_string_array_fields`, monomorphised `T[] → string[]`),
-  which gates `synth_dtor::owned_field_cleanup` to pass
+  which gates `field_cleanup::owned_field_cleanup` to pass
   `StringElemOwnership::Owned` to the shared classifier. A plain user `string[]`
   is never stamped, so its (possibly aliased) elements stay unfreed.
 
@@ -136,7 +136,7 @@ inherits this move-safety verbatim as a peer of `RefcountDec`.
 The **reclaim** of an element displaced without a move-out — `HashMap.put` over
 an existing key, an insert into a `remove` tombstone — is closed by a
 `HirStmtKind::ReclaimSlot { place, cleanup }` node inserted before the
-overwriting store. `instantiate::element_ownership::insert_reclaim_and_mark_moves`
+overwriting store. `instantiate::element_reclaim::insert_reclaim_and_mark_moves`
 (sibling of the store-inc, under the same public-mutator gate) drops the
 displaced slot; codegen (`hir_codegen::mem::reclaim_slot`) loads the slot,
 null-skips, and dispatches on the **same** `ArrayElementCleanup` disposition as
@@ -280,7 +280,7 @@ leak / leave the refcount imbalanced.
 
 "Sema decides, codegen reads" closes the gap:
 
-1. **Sema** (`drop_insertion::stamp_throwing_calls`) snapshots, for every
+1. **Sema** (`walker_ops::stamp_throwing_calls`) snapshots, for every
    site that can throw — each throwing `Call`, each ctor-invoking
    allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
    `SharedAlloc`), **and** each `Await` / `AwaitTimeout` (an await polls

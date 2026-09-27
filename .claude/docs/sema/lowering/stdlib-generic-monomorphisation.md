@@ -101,7 +101,7 @@ template class from the carried bodies, then monomorphises per concrete arg:
    *another* class is refused the same way: its slot indexes that class's
    table, which the remapper is not handed, so the value can neither be
    retargeted nor trusted (`body_remap::MethodSlotRemapper::foreign`).
-3. **Monomorphise** — `instantiate::BodySubstituter` substitutes
+3. **Monomorphise** — `body_subst::BodySubstituter` substitutes
    `TypeParam(i) → concrete_arg[i]` and `User(template) → User(instance)` over
    the remapped body (a `match type` fold prepass — which leaves a scrutinee
    the substitution did not make concrete for a later instantiation — then

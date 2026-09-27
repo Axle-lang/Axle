@@ -180,7 +180,7 @@ pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 // === `@derive(...)` desugaring ===
 // One message per derivable trait's hand-written-collision case, plus the
 // generic-class refusal. The "unknown trait" message is built dynamically
-// from the registry in `derive::Parser::unknown_trait_msg` (it lists the
+// from the registry in `parser::Parser::unknown_trait_msg` (it lists the
 // available set), so it has no constant here.
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =

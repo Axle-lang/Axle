@@ -2,7 +2,7 @@
 //!
 //! These are HIR-internal identifiers — distinct from FFI mangling
 //! (which lives in `axle_common::abi::stdlib_symbol`). They are used as
-//! `HashMap` keys in `hir_builder::functions_by_name` and resolved
+//! keys of sema's `hir_builder::tables::IdTable` and resolved
 //! identically by the HIR codegen.
 //!
 //! Keeping all format strings in one place means changing the convention

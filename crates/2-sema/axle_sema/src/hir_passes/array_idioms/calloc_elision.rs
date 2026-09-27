@@ -72,7 +72,7 @@ fn is_dead_zero_fill_after_calloc(prev: &HirStmt, cur: &HirStmt) -> bool {
 /// fully zero-initialised buffer. Codegen lowers a `T[N](0)` with
 /// `uninit_ok == false` via `calloc(count, sizeof(elem))`, so the
 /// initial bytes are guaranteed zero — see
-/// `aggregates::array::try_calloc_buffer`.
+/// `array::alloc::try_calloc_buffer`.
 ///
 /// The `uninit_ok` guard makes the dead-fill peephole independent of
 /// pass order. Codegen's *only* path that leaves an `ArrayRepeat`

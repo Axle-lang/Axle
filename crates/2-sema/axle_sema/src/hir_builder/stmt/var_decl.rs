@@ -178,9 +178,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
 /// (`MallocArray` with a literal count). Falls through cleanly on
 /// runtime-sized counts and non-array initialisers.
 ///
-/// Moved here from `axle_codegen::stmt::var_decl::static_array_count`
-/// so the binding stamps the value once and codegen reads it from
-/// `HirLocal::static_buf_count`.
+/// Decided here, at the binding, so it is stamped once and codegen reads
+/// it from `HirLocal::static_buf_count`.
 fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
     use axle_hir::HirExprKind;
 
@@ -198,7 +197,7 @@ fn static_array_count(init: &axle_hir::HirExpr) -> Option<u64> {
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.
-/// Pulled out so `check::variable_decl` stays a high-level driver
+/// Pulled out so `var_decl::check` stays a high-level driver
 /// and the type-mismatch path doesn't sit beside an unrelated check.
 ///
 /// `decl_span` covers the whole `let x : T = init;` statement and is

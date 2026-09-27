@@ -62,7 +62,7 @@ always free.
 
 Two readers implement the load-bearing `load i64 + and !STRING_STATIC_LEN_TAG`
 sequence: the runtime leaf `AxleString::len` / `axle_string_byte_len`
-(`axle_runtime::ffi::marshal::string_len`, folded `available_externally`
+(`axle_runtime::marshal::string_len`, folded `available_externally`
 so it inlines at `-O ≥ 2`, see `hir_codegen::optimization::attrs`) for
 general FFI-facing code, and the codegen builtin
 `hir_codegen::builtins::strings::lower_string_byte_len` (behind `byteLength`;
@@ -115,7 +115,7 @@ An `enum` is a **value type** — never heap-allocated (`decl_types::enum_body`)
 
 Both shapes are the kernel's **tag-first aggregate**: field 0 is the
 discriminant, and whatever follows is the payload the discriminant chooses
-between. `axle_codegen_kernel::downcast::tag_first_constant` owns that layout for the
+between. `axle_codegen_kernel::builder::tagged::tag_first_constant` owns that layout for the
 constant case and refuses a tag that does not fit field 0, so a producer cannot
 assemble a shape the readers do not expect.
 

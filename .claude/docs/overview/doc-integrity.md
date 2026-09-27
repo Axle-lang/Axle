@@ -52,6 +52,7 @@ script that was never written.
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
 | `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
+| `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
 
 **"Exists" means in a checkout, not on this disk.** A path git ignores counts
 as absent even when the file is there, and a page in an ignored file is not
@@ -72,6 +73,30 @@ backticked spans are ordinary English prose; a scanner that verified them
 would drown the real findings, and a gate that cries wolf gets a `|| true`
 appended within the month. The silence of this one means something because it
 refuses to guess.
+
+**A path into the module tree is closed too.** A bare function name is an
+open set; `hir_builder::annotation::read` is not. The modules of every
+workspace crate, and the names each defines, are enumerable from the sources
+(`crates/7-dev/axle_doccheck/src/modules.rs`, read with `syn` the way rustc
+reads them: `mod x;`, `#[path]`, inline modules, the items, the `impl`
+members, what a `pub use` re-exports). So a backticked path whose head is a
+workspace crate, or a module that exists somewhere in the tree, is walked:
+every leading segment must be a module nested in the previous one, and the
+first that is not must be a name that module defines. Past that name the path
+leaves the closed set and is not judged. A segment ending in `_` names a
+family (`labels::LL_VEC_`) and stands on the prefix. A build script has no path
+of its own, so its modules are named by their directory, as pages write them:
+`axle_stdlib::build_modules::metadata`.
+
+Its silences are chosen the same way, towards saying nothing false. A head
+that belongs to another namespace spelled like a module here is no claim:
+Rust's `std` modules (`mem::take`), a crate the workspace depends on, an Axle
+stdlib module or the `target::` namespace a program reads (`text::parseI32`,
+`target::os`), and the relative heads `self::`, `super::`, `crate::` — the last
+because an Axle example in a comment writes `crate::config` too. A module whose
+names cannot all be read — one that expands an item macro, or re-exports a
+glob — is opaque, and every name is taken to exist in it. A placeholder is
+written `<class>::<method>`, which no head matches.
 
 Two measured false positives shaped the implementation, and both are pinned by
 fixtures:

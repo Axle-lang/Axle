@@ -185,7 +185,7 @@ pub(crate) fn for_of(
                 // loop bound against each array indexed by the induction var.
                 bounds_prechecks: Vec::new(),
                 // Default false; populated by
-                // `analysis::loop_shape::run` after the body is final.
+                // `hir_analyses::loop_shape::run` after the body is final.
                 has_outer_continue: false,
                 meta: HirLoopMeta::from_source_hint(vectorize_hint),
             })

@@ -167,7 +167,7 @@ impl HirFunctionKind {
     ///
     /// Distinct from "has no `self_param`" because [`Free`] also
     /// has no self but isn't a class method — stdlib free-fn
-    /// synthesis (`native_fn::synthesize`, `free_function::…`)
+    /// synthesis (`native_fn::synthesise_native_fn`, `free_function::synthesize`)
     /// keeps `Free` for class methods whose kind metadata is not
     /// preserved through serialization, and those still need the
     /// receiver injected at the call site.
@@ -471,7 +471,7 @@ pub struct HirFunction {
     /// matching the pre-analysis conservative behaviour.
     pub tail_expr_returns: bool,
     /// LLVM inline hint stamped by sema's
-    /// `analysis::inline_decision::run`. Codegen applies the
+    /// `hir_analyses::inline_decision::run`. Codegen applies the
     /// matching attribute (`alwaysinline` / `inlinehint`) without
     /// re-inspecting the body.
     pub inline_hint: InlineHint,

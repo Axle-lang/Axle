@@ -84,19 +84,15 @@ impl HirExpr {
         }
     }
 
-    /// `true` iff `self` is a side-effect-free arithmetic / read tree
-    /// over locals, params, literals, and `self`. The accepted shape
-    /// is recursive over `Unary` / `ArithBinary` / `CmpBinary` /
-    /// `BitBinary` operands; everything else (`Call`, allocations,
-    /// `Index` / `Field`, branches, …) returns `false`.
+    /// `true` iff `self` is a side-effect-free arithmetic / read tree over
+    /// literals, scalar globals, locals, params and `self`. The accepted shape
+    /// is recursive over `Unary` / `ArithBinary` / `CmpBinary` / `BitBinary`
+    /// operands; everything else (`Call`, allocations, `Index` / `Field`,
+    /// branches, …) returns `false`.
     ///
-    /// Both `axle_sema::hir_builder::inline_trivial` (purity gate
-    /// for substituting a callee body) and
-    /// `axle_codegen::hir_codegen::inline_hint` (gate for tagging
-    /// `alwaysinline`) consume this single predicate so adding a new
-    /// `HirExprKind` variant forces the decision at one site —
-    /// the previous duplicate copies were marked "must mirror" but
-    /// nothing enforced it.
+    /// The sema passes that need a body free of memory and effects
+    /// (`hir_analyses::purity`, the `array_idioms` fission) ask this one
+    /// predicate, so a new `HirExprKind` is decided at one site.
     pub fn is_pure_arith_leaf(&self) -> bool {
         let Some(children) = self.trivial_leaf_children() else {
             return false;

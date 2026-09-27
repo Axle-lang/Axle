@@ -25,7 +25,7 @@ The ownership declaration prefixes, index bounds, the flow lattice that tracks c
 
 | Code | Trigger |
 |---|---|
-| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). Also fires on a use after a **move into an owning collection**: a call argument bound to a parameter stamped `ContainerMove::Consumes` (a move-in owned `string` element of `HashMap.put` / `HashSet.add` / `ArrayList.add`, stamped by `instantiate::element_ownership::insert_reclaim_and_mark_moves`) marks the binding `Consumed`, so a later read reports through the same `use_after_consume` factory. A co-owned `Shared<U>` element is never consumed — the caller keeps its reference. |
+| E0501 | `own<T>` consumed on more than one control-flow path (refines retired E0280 with branch-awareness). Also fires on a use after a **move into an owning collection**: a call argument bound to a parameter stamped `ContainerMove::Consumes` (a move-in owned `string` element of `HashMap.put` / `HashSet.add` / `ArrayList.add`, stamped by `instantiate::element_reclaim::insert_reclaim_and_mark_moves`) marks the binding `Consumed`, so a later read reports through the same `use_after_consume` factory. A co-owned `Shared<U>` element is never consumed — the caller keeps its reference. |
 | E0504 | `own<T>` argument transferred from a binding the caller only borrowed (a `Consumes`-stamped container parameter triggers the same borrow guard) |
 | E0505 | Conditional consume — one branch consumed, another reached past it, a later read merges them into `MaybeConsumed` |
 | E0506 | Use after free — read through a binding after `free(x)` dropped it |

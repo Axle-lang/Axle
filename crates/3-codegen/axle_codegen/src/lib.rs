@@ -3,7 +3,7 @@
 //!
 //! LLVM IR code generation for Axle language.
 //!
-//! Converts HIR (produced by `axle_sema::analyze`) into LLVM IR, then to
+//! Converts HIR (produced by `axle_sema::analyze_with_opts`) into LLVM IR, then to
 //! native machine code. The public entry point is the [`Compiler`] builder.
 //!
 //! ## Output flavours

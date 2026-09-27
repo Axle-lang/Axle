@@ -39,7 +39,7 @@
 //! because of a rule in another pass. `static_buf_count` is stamped for two
 //! initialiser shapes — `malloc<T>(N)`, which always carries the header, and
 //! `T[N](v)`, which does not always. An `ArrayRepeat` initialising a **dynamic
-//! `T[]` slot** is marked `headered`, and `alloc_routing::decide_array_repeat`
+//! `T[]` slot** is marked `headered`, and `strategy::decide_array_repeat`
 //! routes every `headered` repeat to the libc heap and never to `StackAlloca`.
 //! A slot that can be re-bound at all is a dynamic one, so every local this pass
 //! downgrades is header-carrying.

@@ -305,7 +305,7 @@ same job, but:
 - Verify each runtime-installed trampoline (after
   `__axle_simd_init()`) returns the same result as the baseline.
 - Verify `__axle_simd_init` is idempotent
-  (`cpu_features::detect_is_idempotent`).
+  (`cpu_features::tests::detect_is_idempotent`).
 - Verify the `CpuLevel` ordering matches the published hierarchy
   (`Baseline < V2 < V3 < V4`).
 

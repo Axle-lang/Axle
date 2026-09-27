@@ -440,7 +440,7 @@ mod tests {
             }
         }
 
-        /// Transcription of `arena_inline::emit_arena_alloc`: align the
+        /// Transcription of `alloc::arena_alloc::emit_arena_alloc`: align the
         /// cursor, take the fast path when the bump fits in the active
         /// chunk, otherwise fall through to the slow path — which now also
         /// writes back the chunk / big counts.

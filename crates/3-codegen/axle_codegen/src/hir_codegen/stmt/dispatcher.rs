@@ -4,7 +4,7 @@
 //! `lower_block` walks `block.stmts` in source order and dispatches
 //! each statement through `lower`. Multi-statement peepholes
 //! (e.g. `srem` → `abs`) live in
-//! `axle_sema::hir_builder::transforms::abs_idiom`: they emit a
+//! `axle_sema::hir_passes::abs_idiom`: they emit a
 //! single `Call(Builtin(abs), …)` HIR that codegen lowers via the
 //! standard builtin path, so this dispatcher stays a strict
 //! one-statement-in / one-shape-out transcriber.

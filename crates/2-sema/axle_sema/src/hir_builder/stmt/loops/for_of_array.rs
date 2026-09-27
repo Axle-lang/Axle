@@ -107,7 +107,7 @@ pub(super) fn desugar(
                 // Empty until `hir_analyses::loop_bounds_hoist` proves the
                 // bound against the array the induction variable indexes.
                 bounds_prechecks: Vec::new(),
-                // Default false; populated by `analysis::loop_shape::run`
+                // Default false; populated by `hir_analyses::loop_shape::run`
                 // once the body is final.
                 has_outer_continue: false,
                 meta: HirLoopMeta::from_source_hint(vectorize_hint),

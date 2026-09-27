@@ -73,7 +73,7 @@ pub(in crate::hir_builder) fn class_methods(
         diagnose_unreachable_statics(ctx, decl, span);
     }
 
-    // Method overload disambiguation: the IdTable maps `class::method` to one
+    // Method overload disambiguation: the IdTable maps `<class>::<method>` to one
     // fid (last write wins), so two overloads of `hash` both look up to the
     // same id. `preregister_ids::on_class` records the per-declaration-position
     // fid and `naming.class_method_fids` joins the class's `TypeId` to that

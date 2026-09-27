@@ -3,7 +3,7 @@
 //! fact for every local binding (`HirLocal.load_nonnull`) in the
 //! program.
 //!
-//! The rule mirrors the parameter-side `analysis::param_abi_attrs`:
+//! The rule mirrors the parameter-side `hir_analyses::param_abi_attrs`:
 //! a field load whose materialised value is one of the owning /
 //! borrowing pointer wrappers (`HeapOwned<T>` / `HeapShared<T>` /
 //! `HeapWeak<T>` / `Borrow<T>` / `ArenaRef<T>`) is guaranteed non-null

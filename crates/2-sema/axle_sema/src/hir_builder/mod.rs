@@ -358,7 +358,7 @@ pub fn build_hir_recovering_with_opts(
 /// symbols are crate-mangled so nothing collides at link time.
 ///
 /// `crates` must be dependency-first (the order
-/// `axle_project::resolve_workspace` produces). `opts` configures the
+/// `axle_cli::project::resolve_workspace` produces). `opts` configures the
 /// run exactly as [`build_hir_with_opts`] does for a single crate.
 ///
 /// # Errors

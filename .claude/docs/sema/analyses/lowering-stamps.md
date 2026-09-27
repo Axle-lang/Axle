@@ -82,9 +82,9 @@ emitted IR.
 | `call_effects` | [abi](lowering-stamps/abi.md) | `hir_analyses::call_effects` | codegen `expr::calls` | not-tail, clears caches (conservative) |
 | `loop_unroll` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_unroll` | codegen `optimization::metadata` | `Unspecified` (no directive) |
 | `loop_arena_scope` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::loop_arena_scope` | codegen `loops` | `false` (function-level scope only) |
-| `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::lower_body` | `false` (fall-through) |
-| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `dispatch::catch_dispatch` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
-| `rtti_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::rtti_layout` | codegen `aggregates::alloc`, `dispatch::*` | all classes keep header (conservative) |
+| `tail_expr` | [loops-and-calls](lowering-stamps/loops-and-calls.md) | `hir_analyses::tail_expr` | codegen `functions::emit_body::lower_body` | `false` (fall-through) |
+| `subclass_closure` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::subclass_closure` | codegen `exceptions::dispatch::emit_dispatch_chain` (exceptions), `expr::rtti` (classes) | exceptions: query fallback `[expected]`; classes: empty `descendants`, meaning the target alone |
+| `rtti_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::rtti_layout` | codegen `aggregates::array::alloc`, `exceptions::dispatch` | all classes keep header (conservative) |
 | `field_inline` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_inline` | codegen `mem::field`, `aggregates::*` | inline nothing (declaration order) |
 | `field_layout` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::field_layout` | codegen `ProgramCodegen::phys_field_index` | declaration order (unoptimised) |
 | `thread_locality` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic (safe, slower) |
@@ -92,7 +92,7 @@ emitted IR.
 | `address_taken` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::address_taken` | codegen `functions::declare`, `expr::calls` | all functions use `ccc` (conservative) |
 | `intrinsic_lowering` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::intrinsic_lowering` | codegen `expr::calls` | `None` (call libm) |
 | `upsert_role` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_builder::function::upsert_role` (from `@upsert` annotation) | sema `hir_passes::upsert_idiom` | `None` (no idiom fusion) |
-| `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::lower_body` | `false` (no scope-exit free) |
+| `ffi_string_ownership` | [layout-and-dispatch](lowering-stamps/layout-and-dispatch.md) | `hir_analyses::ffi_string_ownership` | codegen `functions::emit_body::lower_body` | `false` (no scope-exit free) |
 
 ## See also
 

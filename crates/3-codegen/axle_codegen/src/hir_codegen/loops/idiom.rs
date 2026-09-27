@@ -2,7 +2,7 @@
 //! `HirStmtKind::ArrayMove`.
 //!
 //! These stmts are synthesised by sema's
-//! `axle_sema::hir_builder::transforms::array_idioms` pass when the
+//! `axle_sema::hir_passes::array_idioms` pass when the
 //! body of a `for i of lo..hi` loop matches one of three shapes:
 //!
 //!   1. **Constant fill** — `arr[i] = byte_const`. Lowered here to

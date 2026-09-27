@@ -54,13 +54,13 @@ pub struct BuiltinEffect {
     /// to `stdout` touches neither a cached caller local nor an array
     /// backing store). Read by `call_effects::preserves_caller_locals`
     /// (a writing builtin cannot keep the load cache alive across it) and
-    /// `loop_bounds_hoist::runs_user_code` (a writing builtin could
+    /// `loop_bounds_hoist::scan::runs_user_code` (a writing builtin could
     /// reallocate a hoisted array).
     pub writes_caller_memory: bool,
     /// `true` when the builtin takes ownership of / retains one of its
     /// arguments beyond the call. `false` for every builtin that only
     /// borrows its arguments. Read by
-    /// `ffi_string_ownership::arg_is_moved` — a retaining builtin's
+    /// `ffi_string_ownership::facts::arg_is_moved` — a retaining builtin's
     /// `string` argument must not be freed per loop iteration.
     pub retains_arg: bool,
 }
@@ -251,7 +251,7 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         // which no caller can observe until it is handed back. `retains_arg`
         // is the load-bearing half: a container's element acquisition clones
         // *because* it must not retain the caller's buffer, so a `true` here
-        // would tell `ffi_string_ownership::arg_is_moved` the opposite of the
+        // would tell `ffi_string_ownership::facts::arg_is_moved` the opposite of the
         // reason this builtin exists and suppress the caller's own release.
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
@@ -377,7 +377,7 @@ pub fn effect_for(id: BuiltinId) -> Option<BuiltinEffect> {
 ///
 /// The SSOT replacing the `HirCallTarget::Builtin(_) => …` spelling test in
 /// `call_effects::preserves_caller_locals` and
-/// `loop_bounds_hoist::runs_user_code`.
+/// `loop_bounds_hoist::scan::runs_user_code`.
 pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
     effect_for(id).is_none_or(|e| e.writes_caller_memory)
 }
@@ -388,7 +388,7 @@ pub fn builtin_writes_caller_memory(id: BuiltinId) -> bool {
 /// argument is never freed out from under a retaining callee.
 ///
 /// The SSOT replacing the `HirCallTarget::Builtin(_) => false` spelling test
-/// in `ffi_string_ownership::arg_is_moved`.
+/// in `ffi_string_ownership::facts::arg_is_moved`.
 pub fn builtin_retains_arg(id: BuiltinId) -> bool {
     effect_for(id).is_none_or(|e| e.retains_arg)
 }

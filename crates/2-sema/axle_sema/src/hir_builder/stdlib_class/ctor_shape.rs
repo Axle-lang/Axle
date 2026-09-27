@@ -24,7 +24,7 @@ use crate::hir_builder::ctx::LowerCtx;
 /// never silently disagree across the three forms. A **handle class**
 /// (`i64`-backed, registered in `stdlib_handle_classes`) takes a
 /// by-value `User(class)` self — the native `_new(args) -> i64` shim
-/// receives no receiver, and `declare::abi_param_slice` strips this
+/// receives no receiver, and `read::function::abi_params` strips this
 /// exact `User(class)` slot before emitting the LLVM signature. Every
 /// other class (exception roots, body-bearing regular heap classes)
 /// crosses the receiver as a `HeapOwned<User(class)>` struct pointer —

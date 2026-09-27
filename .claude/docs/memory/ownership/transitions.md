@@ -74,11 +74,11 @@ if rc == 1 {
 
 There is **no** restore-increment on the contended branch: `try_unwrap` consumes `s` uniformly. On failure, the reference is genuinely released (surviving holders free at their scope exits). `Nullable<own T>` lowers to an opaque pointer, so the merge is a single `phi` against `null`. The `Acquire` fence in `axle_refcount_decrement` on last-drop already orders the `memcpy` against another thread's last write.
 
-**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::alloc::free::lower_drop_owned_object`.
+**Scope-exit cleanup.** The `own T` recovered is a fresh libc allocation the escape pass cannot promote. `drop_insertion` registers it and emits a scope-exit `HirStmtKind::DropOwnedObject` (dtor + `free`, null-guarded since `Nullable<own T>`). The binding is excluded from cleanup when moved out (returned / passed / stored / re-wrapped), so `free` fires exactly once. Codegen path: `axle_codegen::hir_codegen::alloc::free::lower_drop_owned_object`.
 
 **Owned-object fields.** A `HeapOwned<class>` *field* is released by the container's synthesised destructor, not by `drop_insertion`.
 
-`synth_dtor::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
+`field_cleanup::owned_field_cleanup` maps such fields to `FieldCleanup::DropObject(Option<TypeId>)` and emits:
 - `HirStmtKind::DropOwnedObject` (call `__dtor` if registered, then `free`) for classes with dtors
 - Plain `HirStmtKind::Free` (no dtor, POD object) otherwise
 

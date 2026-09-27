@@ -37,7 +37,7 @@ pub enum SlotClass {
 /// `string` / owned class element), consuming the source binding.
 ///
 /// Orthogonal to [`OwnershipKind::Owned`] on purpose: promoting a collection
-/// parameter to `own` would perturb `drop_insertion::collect_moved_out` and
+/// parameter to `own` would perturb `moved_out::collect_moved_out` and
 /// `ffi_string_ownership`, which key off `Owned` for their own dispositions.
 /// This bare signal is stamped by the per-instantiation reclaim rewrite and
 /// read by two consumers: the E0501 consume site
@@ -133,7 +133,7 @@ pub struct HirParameter {
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
     /// LLVM-ABI parameter attribute summary. All three booleans are
-    /// stamped by sema's `analysis::param_abi_attrs::run`: `nonnull` /
+    /// stamped by sema's `hir_analyses::param_abi_attrs::run`: `nonnull` /
     /// `noundef` from the type, `noalias` from the OR of the source
     /// `@noalias` annotation and the structural lone-`own`-pointer
     /// rule. Codegen reads these fields and applies the matching LLVM
@@ -170,7 +170,7 @@ pub struct ParamAbiAttrs {
     pub noalias: bool,
     /// LLVM `readonly` — the function never writes to memory **through
     /// this pointer argument**. Stamped by sema's
-    /// `analysis::param_ref_attrs::run` only when a writes-through walk
+    /// `hir_analyses::param_ref_attrs::run` only when a writes-through walk
     /// proves the body contains no write lvalue rooted at the parameter
     /// (`p.f = …`, `p[i] = …`, `*p = …`, `p.f++`, an `ArrayFill`/`Copy`
     /// into `p`) **and** the parameter's pointer never escapes (never
@@ -184,7 +184,7 @@ pub struct ParamAbiAttrs {
     pub readonly: bool,
     /// LLVM `nocapture` — the function does not capture this pointer
     /// argument (no copy of it outlives the call). Stamped by
-    /// `analysis::param_ref_attrs::run` only when the parameter's pointer
+    /// `hir_analyses::param_ref_attrs::run` only when the parameter's pointer
     /// provably does not escape (never returned, thrown, stored into
     /// memory / an aggregate, passed to a call, spawned, captured by a
     /// closure, or address-taken) **and** its type is an escapable-ref
@@ -198,7 +198,7 @@ pub struct ParamAbiAttrs {
     pub nocapture: bool,
     /// LLVM `writeonly` — the function writes through this pointer
     /// argument but never reads its pointee. Stamped by
-    /// `analysis::param_ref_attrs::run` only when the body writes through
+    /// `hir_analyses::param_ref_attrs::run` only when the body writes through
     /// the parameter (a write lvalue rooted at it), performs **no** read
     /// of its pointee (no read `Field`/`Index`/`Deref`/`TupleAccess`
     /// receiver, no read-modify-write, no `ArrayCopy` / `ArrayMove`
@@ -233,7 +233,7 @@ pub struct HirLocal {
     /// `true` when this local owns an `AxleString` returned from a
     /// `#[axle_native]` shim. Codegen emits `axle_string_free` at
     /// function exit. Populated by
-    /// `analysis::ffi_string_ownership::compute`.
+    /// `hir_analyses::ffi_string_ownership::compute`.
     #[serde(default)]
     pub owns_ffi_string: bool,
     /// `true` when this binding is an inlined container whose whole owned
@@ -264,7 +264,7 @@ pub struct HirLocal {
     /// `!nonnull` on the local-load instruction instead of re-deriving
     /// from the type. The bare `Local(id)` read carries no access-node
     /// payload, so the fact lives on the binding. Populated by
-    /// `analysis::load_abi_attrs` (mirror of the field-load
+    /// `hir_analyses::load_abi_attrs` (mirror of the field-load
     /// `HirFieldExpr.load_attrs.nonnull`).
     pub load_nonnull: bool,
     /// Whether the binding can hold a null its type denies: a `Shared<T>` local

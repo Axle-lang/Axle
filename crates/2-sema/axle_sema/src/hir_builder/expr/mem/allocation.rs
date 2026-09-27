@@ -275,7 +275,7 @@ pub(crate) fn malloc(
     //
     // The result type is the dynamic array the declaration claims —
     // `malloc<T>(count : i64) : T[]` — and not `HeapOwned<T>`, because the
-    // buffer really is one: `alloc_routing::decide_malloc_array` routes this
+    // buffer really is one: `strategy::decide_malloc_array` routes this
     // site to the libc or the huge tier and to nothing else, and both allocate
     // `payload + ARRAY_HEADER_SIZE`, so the `[capacity|length]` header a `T[]`
     // index, `.length` and `FreeArray` read is always there. Typing it

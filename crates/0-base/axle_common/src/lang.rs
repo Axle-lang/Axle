@@ -70,9 +70,9 @@ impl OwnershipKind {
     /// This convention does not hold for an `async` callee: every
     /// argument is moved into a heap coroutine frame owned by the
     /// caller's `Future`, so it is retained regardless of ownership.
-    /// The escape passes account for that with a separate async-aware
-    /// guard (`hir_passes::escape::callee_retains_arg_async`); this
-    /// method stays the pure ownership-convention predicate.
+    /// The escape passes account for that on their own, keeping the
+    /// callee of an `async` function out of promotion; this method stays
+    /// the pure ownership-convention predicate.
     pub fn retains_argument(self) -> bool {
         matches!(self, OwnershipKind::Owned)
     }

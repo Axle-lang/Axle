@@ -1,4 +1,4 @@
-//! Probe: run `axle_sema::analyze` on every stdlib `.axle` file and
+//! Probe: run `axle_sema::analyze_with_opts` on every stdlib `.axle` file and
 //! print the errors. Ignored by default; run with
 //!
 //!     cargo test -p axle_stdlib --test sema_probe -- --ignored --nocapture

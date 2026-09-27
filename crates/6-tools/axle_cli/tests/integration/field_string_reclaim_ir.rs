@@ -10,7 +10,7 @@
 //! wired to a constant `false`, the class below emitted no release at all and
 //! every rebind leaked a buffer the destructor never sees.
 //!
-//! Read on the **HIR**, not the IR, for the reason `support::emit_hir` states:
+//! Read on the **HIR**, not the IR, for the reason `emit::emit_hir` states:
 //! the reclaim is one statement sema chose to splice, and by the time it is IR
 //! it is a call indistinguishable from the destructor's own release of the same
 //! field. The `-O3` module has all three methods inlined into `main`, where a

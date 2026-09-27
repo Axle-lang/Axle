@@ -132,7 +132,7 @@ mod tests {
             Span::dummy(),
         );
         let mut f = fn_with_body("uses_arena", HirType::Unit, body);
-        // Sema's `analysis::arena_usage::compute` would set this on a
+        // Sema's `hir_analyses::arena_usage::compute` would set this on a
         // full-pipeline build. Here we drive codegen directly so set
         // it manually — the codegen behaviour is what's under test.
         f.uses_arena = true;

@@ -14,7 +14,7 @@ use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::ProgramCodegen;
 
 /// LLVM-side return type for `f` — read off the HIR field populated
-/// by sema's `analysis::main_signature::run`.
+/// by sema's `hir_analyses::main_signature::run`.
 ///
 /// When the field is left at its `Unit` default (test fixtures that
 /// build `HirFunction` directly bypass the analysis), defer to the

@@ -2,8 +2,7 @@
 //!
 //! Per-file [`SourceId`]s are carried on every [`crate::Span`]. This
 //! machinery lives in the diagnostics crate so the renderer is
-//! colocated with the position machinery; `axle_common::source`
-//! re-exports this module.
+//! colocated with the position machinery.
 
 use std::path::PathBuf;
 

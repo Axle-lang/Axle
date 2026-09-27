@@ -110,7 +110,7 @@ recovered through `ty.array_element()` exactly as for `HeapArrayInit`.
 | Field | Writer | Reader |
 |---|---|---|
 | `copy_inc` | `hir_builder` (at construction) | `aggregates::array::concat` |
-| `strategy` | `hir_analyses::alloc_routing::decide_array_concat` | `mem::malloc_array_core` call site |
+| `strategy` | `alloc_routing::strategy::decide_array_concat` | `mem::malloc_array_core` call site |
 | `atomicity` | `hir_analyses::thread_locality` (same fact as `RefcountInc`'s) | the per-slot inc |
 
 The tier `decide_array_concat` stamps is the header-bearing heap path; the

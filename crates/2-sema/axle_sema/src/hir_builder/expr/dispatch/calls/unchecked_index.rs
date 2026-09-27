@@ -190,7 +190,7 @@ fn lower_unchecked_set(
         bytes: AccessBytes::default(),
     };
     // Typed from the **element**, as a checked `arr[i] = v` is typed from its
-    // lvalue (`expr::assignment::lower`). Codegen hands this type to `typed_store`
+    // lvalue (`expr::assignment`). Codegen hands this type to `typed_store`
     // and reads it twice: the TBAA tree keys on it, and `Unit` classifies as
     // `AliasClass::Unknown`, which attaches no tag at all; and
     // `array_storage::widen_to_storage` decides the `i1 -> i8` widening from it, so

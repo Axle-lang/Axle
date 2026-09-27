@@ -13,7 +13,7 @@ use super::HirType;
 /// The four mono-dimension tags used to mangle a generic instantiation's
 /// element ABI (`ArrayList$i64`, `HashMap$string$i64`, …). The SSOT both
 /// [`HirType::mono_dimension`] (primitive → tag) and the sema helper
-/// `stdlib_class::instantiate::mono_dimension_in` (class → `i64`) emit,
+/// `instantiate::args::mono_dimension_in` (class → `i64`) emit,
 /// so the two paths can never disagree on the spelling of a dimension.
 pub const MONO_DIM_I32: &str = "i32";
 /// The unsigned width classes. Separate from the signed ones by necessity, not

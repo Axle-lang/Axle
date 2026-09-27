@@ -48,7 +48,7 @@ pub(crate) fn check(
     }
 
     let ty = HirType::Range(Box::new(lo.ty.clone()));
-    // Default signedness — `analysis::range_signedness` overrides
+    // Default signedness — `hir_analyses::index_signedness` overrides
     // for ranges whose both bounds are provably ≥ 0.
     ctx.make_expr(
         span,

@@ -54,7 +54,7 @@ pub(super) fn collect_moved_out(
 }
 
 /// The two facts that decide whether an object's teardown will actually run,
-/// read from the same tables `classify::stack_dtor_class` reads so the move
+/// read from the same tables `release::stack_dtor_class` reads so the move
 /// set and the teardown registration cannot disagree.
 #[derive(Clone, Copy)]
 pub(super) struct TeardownFacts<'a> {

@@ -498,10 +498,10 @@ class Shape : Area {\n\
     /// `ast_class_provides_method`'s doc claims a base class that
     /// declares the method makes the derived class's own graft redundant.
     /// That base-chain walk reads `ClassDecl.base_class` off the **AST**,
-    /// but `parse_supertypes` (`axle_parser::declarations::structs::mod`)
+    /// but `parse_supertypes` (`axle_parser::declarations::structs`)
     /// always leaves it `None` for the unified `class C : Base, Trait`
     /// list — base vs. trait is classified later, only in HIR lowering
-    /// (`class::lower_class_inheritance`, keyed on `class_type_ids`), and
+    /// (`class_inherit::lower_class_inheritance`, keyed on `class_type_ids`), and
     /// that classification is never written back onto the AST node. So for
     /// every ordinary class (the `exception` form is the one AST shape that
     /// does populate `base_class` directly), the walk's `current =

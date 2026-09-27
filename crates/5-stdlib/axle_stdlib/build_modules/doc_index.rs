@@ -47,7 +47,7 @@ impl ModuleDocs {
         self.by_name.get(name).cloned()
     }
 
-    /// Doc for `class::method` (the method name is the bare form held
+    /// Doc for `<class>::<method>` (the method name is the bare form held
     /// in `HirClassExport::methods`).
     pub(crate) fn for_method(&self, class: &str, method: &str) -> Option<String> {
         self.by_method

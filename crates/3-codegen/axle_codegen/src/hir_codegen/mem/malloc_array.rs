@@ -23,7 +23,7 @@
 //! abort at the offending call site.
 //!
 //! The guard is elided only when sema's
-//! `axle_sema::hir_analyses::alloc_routing::decide_malloc_array` proves
+//! `axle_sema::hir_analyses::alloc_routing::strategy::decide_malloc_array` proves
 //! the count is a non-negative literal (`>= 0`) and stamps
 //! [`MallocRuntimeCheck::None`]. Every other count carries
 //! [`MallocRuntimeCheck::RequireNonNegative`] and gets the guard, a

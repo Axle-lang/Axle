@@ -21,7 +21,7 @@ pub mod attrs;
 pub mod intrinsics;
 pub mod metadata;
 
-// Flat paths `optimization::range_md::...` alongside the nested
+// Flat paths `metadata::range_md::...` alongside the nested
 // `optimization::metadata::range_md::...`.
 pub use attrs::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 pub use intrinsics::{fast_math, lifetime};

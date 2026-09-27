@@ -1,7 +1,7 @@
 //! **E0009 missing return value** — a bare `return;` in a non-void
 //! function.
 //!
-//! Only invoked from `check::run` for functions whose declared return
+//! Only invoked from `flow::check_function` for functions whose declared return
 //! type is non-Unit. The visitor walks every `return` statement and
 //! flags the ones with no expression.
 

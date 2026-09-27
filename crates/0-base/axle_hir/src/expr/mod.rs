@@ -239,7 +239,7 @@ pub enum HirExprKind {
         count: Box<HirExpr>,
         uninit_ok: bool,
         /// Routing strategy finalised by
-        /// `axle_sema::hir_analyses::alloc_routing::decide_array_repeat`.
+        /// `axle_sema::hir_analyses::alloc_routing::strategy::decide_array_repeat`.
         /// Codegen dispatches the alloc + fill emission on this variant.
         strategy: crate::HirAllocStrategy,
         /// The repeating fill byte when `value` is a byte-replicable
@@ -277,7 +277,7 @@ pub enum HirExprKind {
     ArrayConcat {
         segments: Vec<HirArraySegment>,
         /// Alloc tier, finalised by
-        /// `hir_analyses::alloc_routing::decide_array_concat`. Always a
+        /// `alloc_routing::strategy::decide_array_concat`. Always a
         /// header-bearing heap tier; the libc-vs-huge choice is a runtime
         /// decision inside `malloc_array_core` (total size is not a
         /// compile-time constant when a spread is present).
@@ -465,7 +465,7 @@ pub enum HirExprKind {
     // === Lambdas ===
     /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing
     /// lambda is hoisted to a top-level `HirFunction` by
-    /// `hir_builder::lambda_hoist` and this node is rewritten to
+    /// `hir_builder::expr::ctrl::lambda` and this node is rewritten to
     /// [`HirExprKind::FnValue`]; a `Lambda` surviving into a function body
     /// is a capturing/rejected one and never reaches codegen.
     Lambda(LambdaId),

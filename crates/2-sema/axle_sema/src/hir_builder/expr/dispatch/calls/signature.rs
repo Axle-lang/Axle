@@ -232,7 +232,7 @@ pub(crate) fn wrap_nullable_param(ids: &mut NodeIdAllocator, arg: &mut HirExpr, 
 ///
 /// Public to the sema crate so the ctor (`expr::mem::ctor_check`),
 /// `super(args)` (`stmt::misc::super_call`), and return-expression
-/// widening pass (`hir_checks::return_widening`) can share the same
+/// widening pass (`hir_passes::return_widening`) can share the same
 /// rewriter — without it, codegen would need redundant width
 /// backstops at each of those boundaries.
 pub(crate) fn wrap_implicit_widening(ids: &mut NodeIdAllocator, arg: &mut HirExpr, pty: &HirType) {

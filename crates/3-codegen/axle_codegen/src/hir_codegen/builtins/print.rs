@@ -24,7 +24,7 @@ use crate::labels;
 
 /// Which stream a `print`/`println` family call writes to — `PRINT` /
 /// `PRINTLN` write stdout, `EPRINT` / `EPRINTLN` write stderr
-/// (`hir_codegen::builtins::mod`'s four dispatcher rows each fix one).
+/// (`hir_codegen::builtins`' four dispatcher rows each fix one).
 /// Threaded through so [`coerce_print_arg`]'s per-`HirType` format-spec
 /// choice is written once and shared by both streams; [`stream_spec`] is
 /// the only place that reads it.

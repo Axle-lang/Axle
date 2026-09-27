@@ -3,7 +3,7 @@
 //! `a..b` / `a..=b` materialises a `{ T start, T end, i1 inclusive }`
 //! struct so bare range expressions (`let r = 0..10;`, range-as-arg,
 //! etc.) compile into real SSA values. The optimised
-//! `for x of (lo..hi)` path in `loops::for_of_range` reads `lo` /
+//! `for x of (lo..hi)` path in `lower::for_of_range` reads `lo` /
 //! `hi` straight off the HIR and never materialises this struct;
 //! every other Range usage flows through here.
 //!

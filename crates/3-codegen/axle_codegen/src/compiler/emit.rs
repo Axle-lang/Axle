@@ -296,6 +296,15 @@ impl Compiler {
         self.compile_hir_to_target_file(hir, output, EmitFormat::Object)
     }
 
+    /// Compile, run the passes, and write `file_type` to `output`.
+    ///
+    /// The artefact is written through the machine the passes ran on, as the
+    /// binary path does: that machine carries `--target-cpu` /
+    /// `--target-features` when they are given, where a machine rebuilt for
+    /// the host would lend its own features to every function the flags left
+    /// without a `target-features` attribute. Below `-O2` no pass machine
+    /// exists and the machine is generic, which is what host tuning answers
+    /// there anyway.
     fn compile_hir_to_target_file(
         &self,
         hir: &axle_hir::HirProgram,
@@ -307,11 +316,6 @@ impl Compiler {
         let machine = self.pass_target_machine()?;
         self.run_passes(&module, machine.as_ref())?;
         ensure_parent_dir(output)?;
-        // The artefact is written through the machine the passes ran on, as
-        // the binary path does: that machine carries `--target-cpu` /
-        // `--target-features` when they are given, where a machine rebuilt
-        // for the host would lend its own features to every function the
-        // flags left without a `target-features` attribute.
         let emit = ObjectEmit {
             file_type,
             machine: match &machine {

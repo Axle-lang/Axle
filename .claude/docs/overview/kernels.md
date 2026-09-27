@@ -32,7 +32,8 @@ result. The kernel states this contract explicitly in every interface.
 
 The kernels reference no Axle domain type (`HirProgram`, `HirExpr`,
 `AxleType`, …), and read only the **mechanism** half of `axle_common`:
-`IntKind` / `IntBits` and `strength_reduce`, which name no language. Its
+`IntKind` / `IntBits`, `strength_reduce` and `edit_distance`, which name no
+language. Its
 policy half stays above them — `limits` states where a field of an Axle
 object lives, `abi` names Axle's runtime symbols, and a kernel reading
 either is one another language's back end cannot reuse. `tools/watchdogs/check_l0_purity.sh` greps their

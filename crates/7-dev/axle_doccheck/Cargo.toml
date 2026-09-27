@@ -19,6 +19,10 @@ clap = { workspace = true, features = ["derive"] }
 # the cost is a few milliseconds and the gain is that the scanners read
 # as the shapes they look for.
 regex.workspace = true
+# The module tree a backticked Rust path is checked against is read the way
+# rustc reads it — `mod x;`, `#[path]`, `pub use` — which text matching gets
+# wrong on the first multi-line re-export.
+syn.workspace = true
 # The exception file: one entry per silenced finding, each carrying the
 # justification that makes it an exception rather than an omission.
 serde = { workspace = true, features = ["derive"] }

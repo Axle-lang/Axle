@@ -67,7 +67,7 @@ The only cast off a dynamic array is `array → ptr` (a `Reinterpret` to the buf
 - `array → array` (`i8[] as i32[]`, element-stride reinterpret) — rejected
 - `array → i64` — rejected
 
-`is_reinterpretable_ptr` deliberately excludes arrays so bounds checks cannot be silently defeated (see `expr::coerce::type_ops::classify_cast`).
+`is_reinterpretable_ptr` deliberately excludes arrays so bounds checks cannot be silently defeated (see `expr::coerce::cast_classify::classify_cast`).
 
 The `unsafe` gate in `type_ops::cast` keys on the raw `HirType::Ptr` shape. It fires when the cast's source **or** target is a `Ptr`:
 

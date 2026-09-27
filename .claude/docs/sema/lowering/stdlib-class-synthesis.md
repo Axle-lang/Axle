@@ -228,7 +228,7 @@ be written, since a façade needs a native instance method to delegate to.
 ### The ctor table key (`"new"` vs `"__ctor"`)
 
 Every ctor synthesiser routes its `method_tables` key through the single
-`register::ctor_table_key`, so the dual-key convention can never silently
+`ctor_shape::ctor_table_key`, so the dual-key convention can never silently
 disagree across the ctor forms. A **handle class** has no mangled `__ctor`
 — only a native `_new` symbol — so its ctor keys under
 `abi::stdlib_naming::CTOR_METHOD_KEY` (`"new"`), the slot the handle-`new`

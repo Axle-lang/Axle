@@ -215,7 +215,8 @@ with confidence. An absent page at least sends them to the source.
 
 `cargo run -p axle_doccheck` is the mechanical half: every link, `#anchor`,
 backticked repo path, `file.rs:120` citation and closed-namespace name
-(`E0xxx`, `CONV-XXX`, a script name) must resolve — in `.claude/docs/`, `docs/`,
+(`E0xxx`, `CONV-XXX`, a script name, a module path like `hir_builder::annotation::read`)
+must resolve — in `.claude/docs/`, `docs/`,
 `CONVENTIONS.md`, the four top-level pages, the per-crate READMEs **and every
 Rust comment**. `--full` adds mesh + coverage. Runs with workspace tests and CI.
 Design: [`.claude/docs/overview/doc-integrity.md`](.claude/docs/overview/doc-integrity.md).

@@ -70,7 +70,7 @@ unrelated class — so a redundant `if (dog is Animal)` cannot downgrade
 
 The lvalue (write) path is **not** narrowed: an assignment type-checks
 against the declared type, and reassigning the binding clears its proof
-(`expr::assignment::invalidate_type_narrowing`) — the new value's runtime
+(`assignment::narrowing::invalidate_type_narrowing`) — the new value's runtime
 class is not tracked.
 
 ## `as`-downcast gating

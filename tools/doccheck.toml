@@ -7,7 +7,7 @@
 # dares touch any more.
 #
 #   rule  = the check's key ("dead-link", "dead-anchor", "dead-line-ref",
-#           "dead-path", "unknown-symbol")
+#           "dead-path", "unknown-symbol", "unknown-module-path")
 #   value = the reference text, verbatim
 #   file  = (optional) restricts the exception to one page
 #   why   = why this reference is allowed not to resolve
@@ -119,3 +119,45 @@ rule = "unknown-symbol"
 value = "HirStmtKind::X"
 file = "crates/7-dev/axle_doccheck/src/universe.rs"
 why = "The shape of a qualified variant, shown so the doc says what the scanner matches."
+
+# ── Paths that are not Rust paths of this workspace ──
+#
+# `unknown-module-path` judges a backticked `a::b` whose head names a module of
+# the workspace. LLVM's and LLD's C++ namespaces share a head with modules here
+# (`llvm`, `lld`), and so does an Axle source path a comment quotes as an
+# example; neither is a claim about the Rust tree.
+
+[[allow]]
+rule = "unknown-module-path"
+value = "llvm::SplitModule"
+why = "LLVM's C++ API (`llvm::SplitModule`), named to say the kernel opens no door onto it."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "lld::lldMain"
+why = "LLD's C++ entry point, reached through `link_shim.cpp`; `lld` is also a module of the codegen kernel."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "llvm::nulls"
+why = "LLVM's C++ null stream, reached by the LLD shim."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "llvm::CallingConv::Fast"
+why = "LLVM's C++ enumerator the numeric `fastcc` id is taken from."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "platform::sys_audio"
+why = "An Axle module path, quoted as the port diagnostic a user reads."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "platform::sys_clock"
+why = "An Axle module path, quoted as a reader writes it in a `use`."
+
+[[allow]]
+rule = "unknown-module-path"
+value = "config::WIDTH"
+why = "An Axle qualified name, the input the qualifier blanking rewrites."

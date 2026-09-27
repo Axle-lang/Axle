@@ -845,7 +845,7 @@ fn checked_dynamic_index_reads_header_length() {
 }
 
 /// A heap-pointer local whose element count sema resolved to a constant
-/// (`malloc<T>(N)` with const `N` — `var_decl::lower` stamps
+/// (`malloc<T>(N)` with const `N` — `var_decl::check` stamps
 /// `HirLocal::static_buf_count`, `hir_analyses::len_source` folds it into the
 /// access as [`axle_hir::HirLenSource::Const`]) must GEP through a synthesised
 /// typed `[N x elem]` source (`[0, i]`), not the flat scalar `[i]` shape —
@@ -940,7 +940,7 @@ fn const_count_buffer_ir(len_source: axle_hir::HirLenSource) -> String {
     let f = HirFunction {
         name: "g".into(),
         return_type: HirType::I32,
-        // Mirror what sema's `var_decl::lower` stamps: a const-count
+        // Mirror what sema's `var_decl::check` stamps: a const-count
         // `malloc<i32>(8)` carries `static_buf_count: Some(8)`.
         locals: vec![HirLocal {
             id: arr_local,

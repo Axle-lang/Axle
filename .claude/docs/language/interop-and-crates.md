@@ -196,18 +196,19 @@ has `main`, the default) or a library (`lib` — exports `pub` items, entry
 `src/lib.axle`). The kind is `[package] kind = "bin"|"lib"` (inferred from
 whether `src/main.axle` or `src/lib.axle` exists when omitted).
 
-A crate in the graph has **one** entry, hence one kind — chosen by how it is
-reached (`workspace::builder::Reach`). Built for itself (the root, a workspace
-member) it is read from `Manifest::own_root`: a crate holding both
-`src/main.axle` and `src/lib.axle` infers `bin` and builds its program. Reached
-through a dependent's `[dependencies]` it is read from
-`Manifest::dependency_root`: its `src/lib.axle` when it has one, so a dependent
-sees what the library root reaches and re-exports, never the program's `main`.
-Rooted at `main.axle`, a dependency would hide every item the program happens
-not to call — a scalar oracle, a test helper — behind an `E0036` far from its
-cause, and a package would have to split in two just to be tested. The graph
-memoises a crate on its directory, so a workspace member the root also depends
-on is met first as a dependency, and is read as its library.
+A crate in the graph has **one** entry, hence one kind — chosen by its role in
+the build (`workspace::builder::Reach`). A build links one program, the root's:
+the root is read from `Manifest::own_root`, so a crate holding both
+`src/main.axle` and `src/lib.axle` infers `bin` and builds its program. Every
+other crate — a dependency or a workspace member alike — is a library to that
+program and is read from `Manifest::dependency_root`: its `src/lib.axle` when
+it has one, so a dependent sees what the library root reaches and re-exports,
+never another program's `main`. Rooted at `main.axle`, it would hide every item
+its program happens not to call — a scalar oracle, a test helper — behind an
+`E0036` far from its cause. Deciding by role rather than by the first edge that
+reaches the crate keeps the answer independent of the order `[members]` lists
+the crates in; the one crate still read through its own root by a dependent is
+the root itself, when something depends on it.
 
 ```toml
 # app/axle.toml

@@ -613,7 +613,7 @@ mod runtime_fn_table {
     }
 
     /// Every `fn_name` a row references must resolve to a non-empty symbol, and
-    /// each same-role pair (`fn_name::X` ↔ `symbol::X`) is what the row wires
+    /// each same-role pair (`fn_name::<X>` ↔ `symbol::<X>`) is what the row wires
     /// together — locked here so a renamed `fn_name` breaks a test, not a link.
     #[test]
     fn test_memory_rows_wire_fn_name_to_symbol() {

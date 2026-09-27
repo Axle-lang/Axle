@@ -42,7 +42,7 @@ pub fn stdlib_handle_not_class(id: axle_hir::TypeId) -> String {
 }
 
 /// Stdlib handle class's method list is missing the synthetic
-/// `_new` ctor that `stdlib_class::register_synthetic_ctor`
+/// `_new` ctor that `register::register_synthetic_ctor`
 /// should have appended.
 pub fn stdlib_class_no_new_ctor(class_name: &str) -> String {
     format!(

@@ -17,6 +17,8 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use crate::manifests::workspace_manifests;
+
 /// Everything a page may legitimately name, keyed by namespace.
 #[derive(Debug, Default)]
 pub struct Universe {
@@ -41,6 +43,10 @@ pub struct Universe {
     pub hir_variants: BTreeSet<String>,
     /// Standard-library module stems (`text`, `math`, `libc`, …).
     pub stdlib_modules: BTreeSet<String>,
+    /// The other namespaces an Axle program writes a path in: the stdlib's
+    /// directories (`collections`, `io`) and the `target::` namespace sema
+    /// resolves. A Rust path check must leave them alone.
+    pub axle_namespaces: BTreeSet<String>,
 }
 
 impl Universe {
@@ -55,6 +61,7 @@ impl Universe {
             transforms: toggle_fields(repo),
             hir_variants: hir_variants(repo),
             stdlib_modules: axle_stems(&repo.join("crates/5-stdlib/axle_stdlib/axle")),
+            axle_namespaces: axle_namespaces(repo),
         }
     }
 
@@ -205,29 +212,50 @@ fn axle_stems(dir: &Path) -> BTreeSet<String> {
     out
 }
 
-fn crate_names(repo: &Path) -> BTreeSet<String> {
+/// The stdlib's directory names, and the namespace
+/// `hir_builder::expr::leaves::scoped_path` spells `TARGET_NAMESPACE`.
+fn axle_namespaces(repo: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    collect_manifests(&repo.join("crates"), &mut out);
+    axle_dirs(&repo.join("crates/5-stdlib/axle_stdlib/axle"), &mut out);
+    let scoped = repo.join("crates/2-sema/axle_sema/src/hir_builder/expr/leaves/scoped_path.rs");
+    let text = fs::read_to_string(scoped).unwrap_or_default();
+    out.extend(
+        target_namespace_re()
+            .captures(&text)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string()),
+    );
     out
 }
 
-fn collect_manifests(dir: &Path, out: &mut BTreeSet<String>) {
+fn axle_dirs(dir: &Path, out: &mut BTreeSet<String>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_dir() && p.file_name().is_some_and(|n| n != "target") {
-            collect_manifests(&p, out);
-        } else if p.file_name().is_some_and(|n| n == "Cargo.toml") {
-            let text = fs::read_to_string(&p).unwrap_or_default();
-            let found = name_re()
-                .captures(&text)
-                .and_then(|c| c.get(1))
-                .map(|m| m.as_str().to_string());
-            out.extend(found);
+        if p.is_dir() {
+            if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                out.insert(name.to_string());
+            }
+            axle_dirs(&p, out);
         }
     }
+}
+
+fn target_namespace_re() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(r#"const TARGET_NAMESPACE: &str = "([a-z_]+)";"#)
+            .expect("the pattern is a compile-time literal of this crate")
+    })
+}
+
+fn crate_names(repo: &Path) -> BTreeSet<String> {
+    workspace_manifests(repo)
+        .into_iter()
+        .filter_map(|m| m.name)
+        .collect()
 }
 
 /// Every capture-1 of `re` over every `.rs` under `dir`.
@@ -309,7 +337,6 @@ macro_rules! lazy_re {
 lazy_re!(code_re, r"E0\d{3}");
 lazy_re!(conv_re, r"CONV-\d{3}");
 lazy_re!(analysis_re, "analysis!\\(\\s*\"([a-z0-9_]+)\"");
-lazy_re!(name_re, "(?m)^name\\s*=\\s*\"([A-Za-z0-9_-]+)\"");
 lazy_re!(field_re, r"(?m)^\s{4}pub\s+([a-z0-9_]+)\s*:\s*bool");
 lazy_re!(variant_re, r"(?m)^\s{4}([A-Z][A-Za-z0-9]*)\s*[,({]");
 lazy_re!(code_exact, r"^E0\d{3}$");

@@ -12,7 +12,7 @@
 //!
 //! `as_alloca` is the write-side accessor — `Direct` is by construction
 //! immutable (only set by `param_analysis::mutated_param_ids` for
-//! never-written params, and by `loops::for_of_range` for the
+//! never-written params, and by `lower::for_of_range` for the
 //! induction variable that sema marks `Const`). Asking for the
 //! alloca of a `Direct` slot is a sema bug and surfaces as
 //! [`CodegenError::Internal`].
@@ -46,7 +46,7 @@ impl<'ctx> LocalSlot<'ctx> {
     /// Read the bound value. For `Direct` returns the cached SSA
     /// value; for `Alloca` emits a `load llvm_ty, alloca`.
     ///
-    /// Today's only call site is `expr::load_local`, which prefers
+    /// Today's only call site is `locals::load_local`, which prefers
     /// to inline the match so the per-block load cache short-circuits
     /// before the `Alloca` branch emits the IR. Kept as a method for
     /// symmetry with `ParamSlot::read` and so future callers (e.g.
@@ -67,7 +67,7 @@ impl<'ctx> LocalSlot<'ctx> {
     /// Resolve to the backing alloca. Fails loudly on `Direct` —
     /// writing through (or taking the address of) an immutable
     /// SSA binding is a sema bug; the diagnostic path runs through
-    /// `param_analysis` and `loops::for_of_range` which both mark
+    /// `param_analysis` and `lower::for_of_range` which both mark
     /// their respective bindings `Const`.
     pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {

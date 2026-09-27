@@ -9,7 +9,7 @@
 //!    by id, not by declaration order.
 //! 2. [`preregister_signatures`] — fill the pre-reserved placeholder
 //!    functions with their parameter types + return type so
-//!    `calls::resolve_return_type` sees the real arity / shape even
+//!    `return_ty::resolve_return_type` sees the real arity / shape even
 //!    for forward references.
 //! 3. [`lower_declarations`] — walk each declaration and build its
 //!    `HirFunction` / `HirTypeDef` body, overwriting the placeholders

@@ -169,7 +169,7 @@ pub(in crate::hir_codegen) enum CountBound {
     /// is two intrinsics and a branch, never a wrapped product.
     Unproven,
     /// The largest value sema proved `count` can take, read off the count node
-    /// by `read::proven_count_ceiling`.
+    /// by `program::proven_count_ceiling`.
     Ceiling(u64),
     /// The count is a capacity read back out of a live `[capacity|length]`
     /// header. The allocation that wrote that capacity computed this same

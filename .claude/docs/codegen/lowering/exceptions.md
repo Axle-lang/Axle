@@ -38,7 +38,7 @@ plain `i32 == expected_id` compare (see below).
 
 `HirStmtKind::Throw(HirThrowStmt { value, thrown_class })` carries
 both the operand and the resolved class id. Sema's
-`stmt::exceptions::throw_stmt` peels the value's `HirType` through
+`stmt::exceptions::throw` peels the value's `HirType` through
 `peel_class_id` at lowering time so codegen reads `throw.thrown_class.map(|t| t.0)`
 without re-walking the type. `None` means a non-class throw — the
 abort path doesn't need a class id, and the dispatch chain treats
@@ -350,7 +350,7 @@ class:
 call void @axle_register_exception_class(class_name_ptr, class_id)
 ```
 
-The runtime registry (`axle_runtime::exception::EXCEPTION_REGISTRY`)
+The runtime registry (`axle_runtime::exception::registry::EXCEPTION_REGISTRY`)
 maps `class_name → class_id` so `axle_native_throw` can resolve the
 class id from the Rust side.
 

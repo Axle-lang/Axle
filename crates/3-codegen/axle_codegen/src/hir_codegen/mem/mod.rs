@@ -10,7 +10,7 @@
 //!
 //! * [`field`] — `obj.field` and `obj?.field`.
 //! * [`index`] — `arr[i]` plus the shared GEP computation reused
-//!   by `assignment::lvalue_ptr` for the write path. The
+//!   by `lvalue::lvalue_ptr` for the write path. The
 //!   per-block heap-pointer cache lives here too.
 //! * [`struct_init`] — `StructName { f: v, … }` literal.
 //! * [`malloc_array`] — `malloc<T>(count)` typed array allocation.

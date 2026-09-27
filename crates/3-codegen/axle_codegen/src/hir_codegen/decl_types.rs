@@ -1,7 +1,7 @@
 //! Declare LLVM struct types for each user-defined type in the HIR.
 //!
 //! Runs before function signature declaration so
-//! `function::declare` can reference `User(TypeId)` in parameter
+//! `functions::declare` can reference `User(TypeId)` in parameter
 //! and return types. Declaration is two-phase to handle
 //! self-referential / mutually-recursive layouts:
 //!

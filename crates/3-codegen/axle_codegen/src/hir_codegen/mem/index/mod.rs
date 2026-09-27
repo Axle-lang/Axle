@@ -1,5 +1,5 @@
 //! `arr[i]` lowering — read path + shared GEP computation reused by
-//! `assignment::index_lvalue_ptr` so the write side can't drift.
+//! `assignment::lvalue::lvalue_ptr` so the write side can't drift.
 //!
 //! Split by concern:
 //!

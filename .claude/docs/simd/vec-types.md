@@ -169,7 +169,7 @@ is `align 8`.
 (`f64x8.load(buf, c * 8)`, the shape `simd_sort` is written in and the one
 `auto_vectorize` produces by construction) — would need:
 
-- a `hir_analyses::index_divisibility` pass: a congruence lattice
+- an `index_divisibility` analysis: a congruence lattice
   `⊤ / MultipleOf(NonZeroU32) / ⊥`, join = gcd, over the index of a
   `VectorBuiltin{Load|Store}`. Two producers: the hand-written `c * 8` (a
   `Mul(local, IntLiteral)`, provable in one match) and

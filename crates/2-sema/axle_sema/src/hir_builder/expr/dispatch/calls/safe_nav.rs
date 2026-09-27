@@ -13,7 +13,7 @@
 //! The result type is the member's type made nullable (`R | null`), pointer-
 //! shaped and value-primitive `R` alike — the latter materialised as the
 //! tagged `{ i1, R }` struct by the ternary-branch nullable coercion in
-//! `expr::diamond`. No new HIR variant / codegen path: it reuses the nullable
+//! `expr::ctrl::ternary`. No new HIR variant / codegen path: it reuses the nullable
 //! ternary and whatever the member-builder resolves against the temp, which
 //! it reaches by the one reading [`SafeNavRecv`] offers.
 

@@ -1,6 +1,6 @@
 //! Shared `arr[i]` GEP dispatcher — used by both the read path
 //! ([`super::read::index`]) and the write path
-//! (`assignment::lvalue_ptr` for `HirLValue::Index`) so the two can't
+//! (`lvalue::lvalue_ptr` for `HirLValue::Index`) so the two can't
 //! diverge. Picks the GEP shape from the receiver type, widens the
 //! index to i64, emits the `Checked` bounds guard, and runs per-block
 //! GEP/cast CSE.

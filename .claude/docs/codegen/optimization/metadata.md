@@ -183,7 +183,7 @@ flat tag with the field tag. This proves:
 
 **Soundness (a wrong tree miscompiles silently, `verify()` won't catch
 it):** a struct node is built only when *every* physical field is a
-single known scalar/pointer slot (`class::field_leaf`) **and** the LLVM
+single known scalar/pointer slot (`tbaa::class::leaf_label`) **and** the LLVM
 slot count matches the layout reconstructed from the class's facts — a
 leading `__type_id` header for a `Tagged` class, a trailing tag for a
 throwable, and no tag slot at all for a `Tagless` one (so "no header" is

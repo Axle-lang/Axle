@@ -1,7 +1,7 @@
 //! Stdlib handle-class naming conventions — the ABI contract
 //! between the `axle_stdlib` build script (which emits factory
 //! functions) and the sema synthesiser (`stdlib_class::synthesize`)
-//! + the codegen allocator (`allocation::stdlib_handle_new`).
+//! + the codegen allocator (`heap::stdlib_handle_new`).
 //!
 //! Suffix appended to the camelCase class name to form the
 //! factory function name exposed by the compiled stdlib.

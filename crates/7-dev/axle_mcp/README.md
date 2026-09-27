@@ -37,7 +37,7 @@ the matching lines with line numbers.
 | `axle_expect_fail` | Assert the input fails with the expected `Exxxx` codes (`compile_fail` fixture authoring). |
 | `sandbox_new` / `sandbox_write` / `sandbox_list` / `sandbox_clean` | Disposable workspace under the OS temp dir (`<tmp>/axle-mcp/`). |
 | `axle_doctor` | Is the environment sound? Sema + codegen a canary, fold in stdlib freshness. |
-| `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib::source_drift`), so a touch/checkout alone is not stale. |
+| `axle_stdlib_freshness` | Do the stdlib sources on disk still match this binary's embedded bitcode? Content-addressed (via `axle_stdlib_drift::source_drift`), so a touch/checkout alone is not stale. |
 
 ### Ownership (`axle_own`)
 

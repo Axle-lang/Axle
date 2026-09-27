@@ -6,9 +6,8 @@
 //! Single source of truth for everything diagnostic-shaped:
 //!
 //! - [`Span`] — three-variant enum (`Source` / `Inherited` / `RuntimeSynth`)
-//!   that encodes *why* a HIR node carries the span it does. Replaces the
-//!   former `axle_common::span::Span` struct (which had a `dummy()`
-//!   sentinel and an ambiguous `is_synthetic` flag).
+//!   that encodes *why* a HIR node carries the span it does, rather than a
+//!   sentinel value and a flag a reader has to interpret.
 //! - [`SourceMap`] / [`SourceId`] / [`SourceFile`] — live here so the
 //!   diagnostics renderer is colocated with the position machinery.
 //! - [`Diagnostic`] / [`Severity`] / [`ErrorCode`] — phase-agnostic

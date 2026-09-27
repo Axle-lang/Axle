@@ -3,7 +3,7 @@
 //! Each class struct ends with a hidden `__type_id : i32` slot
 //! (appended by `decl_types::declare_all`). Allocation sites stamp
 //! the slot with the class's **runtime tag** immediately after the
-//! constructor returns (`allocation::stamp_type_id` for direct
+//! constructor returns (`heap::stamp_type_id` for direct
 //! `new`; the spawn ctor thunk does the same when run on a worker).
 //! `rtti_tag::rtti_tag_value` mints that number for the stamp and for
 //! this check alike, so the two cannot spell one class differently —

@@ -71,7 +71,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
         let method = with_saved_fn_counters(ctx, |ctx| {
             // Trait method params are the contract arguments only;
             // the receiver is implicit, exactly as the local-trait
-            // lowering (`type_def::trait`) records them. Injecting a
+            // lowering (`type_def::trait_def`) records them. Injecting a
             // synthetic `self` here would make the arg-count check at
             // every `recv.method()` call site expect one extra argument.
             let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len());

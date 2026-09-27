@@ -358,7 +358,7 @@ mod tests {
     use super::*;
 
     /// A handle class keeps the by-value `User(class)` self — the shape
-    /// `declare::abi_param_slice` strips before the native `_new` LLVM
+    /// `read::function::abi_params` strips before the native `_new` LLVM
     /// signature. Anything else would leave an extra arg on the stub.
     #[test]
     fn test_ctor_self_param_handle_class_is_by_value() {

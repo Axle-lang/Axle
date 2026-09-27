@@ -282,7 +282,7 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
 
 /// Lower a float arithmetic op with the shared divisor-zero guard.
 /// Used by both the standalone `BinaryArith` path and the compound
-/// `x /= y` path (`assignment::apply_arith_op`) so both abort on a
+/// `x /= y` path (`assign::apply_arith_op`) so both abort on a
 /// runtime `f / 0.0` / `f % 0.0` instead of silently producing
 /// `±Inf` / `NaN`. A literal-zero divisor is already rejected at sema
 /// (`binary::arith::is_literal_zero`, E0019), so the runtime guard

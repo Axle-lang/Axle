@@ -1379,7 +1379,7 @@ fn test_matrix_unknown_stage_is_refused() {
 /// rewrites shapes, so this still passes if the fingerprint stops hashing stamp
 /// *values*. That property is pinned where it can be isolated, on a program
 /// with one stamp flipped and nothing else
-/// (`axle_sema::hir_analyses::pass_watch`).
+/// (`axle_hir::program::fingerprint`'s tests).
 #[test]
 fn test_pass_effect_reports_an_uninstrumented_analysis_as_having_changed_something() {
     let r = axle_mcp::call_tool(

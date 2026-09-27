@@ -126,7 +126,7 @@ the question is whether each one needs a first-call gate at all.
   both are plain `static`s built at compile time: the shard array of empty maps,
   and the class table behind a const-constructed `sync::RwLock`. There is no
   first-call branch left to take.
-- **`coro::offload::POOL` does.** Starting it spawns `OFFLOAD_POOL_SIZE` OS
+- **`offload::gate::POOL` does.** Starting it spawns `OFFLOAD_POOL_SIZE` OS
   threads, which a program that never offloads must not pay for. Its gate is
   `start_once`, over a const-constructed `sync::Mutex<Option<&'static T>>`, and
   the lock is held **across** the construction — that is what makes two racing

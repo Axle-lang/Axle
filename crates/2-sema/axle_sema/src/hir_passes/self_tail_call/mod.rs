@@ -239,7 +239,7 @@ fn single_tail_value(block: &HirBlock) -> Option<&HirExpr> {
 /// Soundness w.r.t. owned-local cleanup: `drop_insertion` runs before this
 /// pass and, when a scope-exit drop must run *after* the tail value, has
 /// already hoisted that value into a temp (`handle_return` /
-/// `walker_ops::hoist_result_past_decs`). So if the tail is *still* a bare
+/// `block_tail::hoist_result_past_decs`). So if the tail is *still* a bare
 /// self-call here, no drop sits between it and the function exit — moving it
 /// to a `Return` reorders nothing. When the tail value is not a bare
 /// self-call (an explicit `Return` already, a hoisted temp, or any non-self

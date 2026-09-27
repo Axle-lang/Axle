@@ -189,7 +189,7 @@ descending, any `Spread` reaching the generic dispatcher is misplaced.
 
 ---
 
-## Analyses — `alloc_routing::decide_array_concat`
+## Analyses — `strategy::decide_array_concat`
 
 Add `decide_array_concat` alongside `decide_array_repeat`
 (`hir_analyses::alloc_routing`). It stamps `ArrayConcat.strategy`:

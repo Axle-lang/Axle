@@ -28,7 +28,9 @@ pub mod corpus;
 pub mod coverage;
 pub mod exceptions;
 pub mod ignored;
+pub mod manifests;
 pub mod mesh;
+pub mod modules;
 pub mod report;
 pub mod rust_comments;
 pub mod universe;
@@ -38,6 +40,7 @@ use std::path::{Component, Path, PathBuf};
 use corpus::Page;
 use exceptions::Exceptions;
 use ignored::Ignored;
+use modules::ModuleTree;
 use report::Report;
 use universe::Universe;
 
@@ -103,6 +106,8 @@ pub struct Scan {
     pub repo: PathBuf,
     pub pages: Vec<Page>,
     pub universe: Universe,
+    /// Every workspace crate's modules and the names they define.
+    pub modules: ModuleTree,
     pub exceptions: Exceptions,
     /// Repository-relative prefix of the tree the readings describe.
     pub primary_root: String,
@@ -130,6 +135,7 @@ impl Scan {
         pages.retain(|p| !ignored.covers(&p.rel));
         Self {
             universe: Universe::scan(&cfg.repo),
+            modules: ModuleTree::scan(&cfg.repo),
             exceptions: Exceptions::load(&cfg.repo.join(&cfg.exceptions)),
             primary_root: cfg.roots.first().cloned().unwrap_or_default(),
             repo: cfg.repo.clone(),
@@ -164,7 +170,7 @@ pub fn run(cfg: &Config) -> Report {
     let scan = Scan::load(cfg);
     let mut report = Report {
         pages_scanned: scan.pages.len(),
-        universe_populated: scan.universe.is_populated(),
+        universe_populated: scan.universe.is_populated() && scan.modules.is_populated(),
         exceptions_declared: scan.exceptions.len(),
         git_ran: scan.ignored.git_ran(),
         ..Report::default()
@@ -174,6 +180,7 @@ pub fn run(cfg: &Config) -> Report {
         checks::links::check,
         checks::paths::check,
         checks::symbols::check,
+        checks::module_paths::check,
     ] {
         let (findings, examined) = check(&scan);
         report.findings.extend(findings);

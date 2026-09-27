@@ -16,7 +16,7 @@ impl SemanticError {
     }
 
     /// E0001 — class base reference is not a named type (trait /
-    /// class). Raised by `type_def::class::resolve_inherited_type`.
+    /// class). Raised by `type_def::class_inherit::resolve_inherited_type`.
     pub fn class_base_not_named(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,

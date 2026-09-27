@@ -289,7 +289,7 @@ pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
 /// every block the ok arm dominates — an assume restating it is a value, an
 /// `xor` and a call carrying no information LLVM did not have from the
 /// terminator. An assume belongs where a check was *elided* and the fact has
-/// no other carrier (`expr::args::assume_nonneg_if_stamped`), not where the
+/// no other carrier (`expr::args`), not where the
 /// check was taken.
 fn emit_guard_with<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,

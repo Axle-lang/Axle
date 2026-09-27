@@ -22,7 +22,7 @@ HIR) and whenever a blocking check errored.
   moved-out and emit **no** scope-exit teardown for it — the awaiting
   callee owns it now. This is the async reading `OwnershipFacts::
   retains_arg_async` encodes; the escape pass and
-  `drop_insertion::collect_moved_out` both take it, so the two never
+  `moved_out::collect_moved_out` both take it, so the two never
   diverge.
 - **Two kinds of argument are copied into the frame, not moved**, and for
   them `collect_moved_out` reads the narrower `retains_arg` instead. A
@@ -103,7 +103,7 @@ retired E0724 slot stays unused.
    `__state = ASYNC_STATE_DONE` store. Immediately after,
    `rewrite::rewrite_unwind_cleanups` applies the SAME rewrite to this
    function's own entries of `HirProgram::call_site_unwind_cleanups` — the
-   per-throwing-site cleanup snapshots `drop_insertion::stamp_throwing_calls`
+   per-throwing-site cleanup snapshots `walker_ops::stamp_throwing_calls`
    took on the pre-lowering body, still holding raw `Local` / `Param` reads.
    Scoped to the node ids `drop_insertion::collect_throwing_site_ids` finds
    in THIS function's body: `LocalId` is scoped per function

@@ -138,10 +138,10 @@ fn note_seam(ctx: &UseResolveCtx<'_>, base: &Path, file: &Path, scan: &mut UseSc
         .insert((parent.to_path_buf(), stem.to_string_lossy().into_owned()));
 }
 
-/// Classify one terminal `use` endpoint `prefix::name`, pushing every
+/// Classify one terminal `use` endpoint `<prefix>::<name>`, pushing every
 /// resolved local module into `deps` (and its binding name / `as` alias
 /// into `aliases` for a plain module import). A module import — the whole
-/// `prefix::name` names a sibling `.axle` file — returns [`UseKind::Local`].
+/// `<prefix>::<name>` names a sibling `.axle` file — returns [`UseKind::Local`].
 /// Otherwise `prefix` names the module and `name` a symbol inside it: a
 /// resolvable sibling module is `Local` (folded in), a leading declared
 /// dependency is [`UseKind::CrossCrate`], anything else is [`UseKind::Kept`].

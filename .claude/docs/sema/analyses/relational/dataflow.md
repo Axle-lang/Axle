@@ -127,7 +127,7 @@ converged state proves `0 <= i < ContainerSize(recv)` into
 written here, read by `fault_lower`, rebuilt each compile, not serialised). The
 field is named for the general mechanism, not for container accessors: any callee
 that faults only under a relational guard qualifies.
-`fault_lower::discharged` treats a node in the set as a complete upper+lower
+`guard::discharged` treats a node in the set as a complete upper+lower
 proof and retargets the call to the raw access — sema stamps the fact, the
 consumer reads it (CONV-001), never re-deriving the dataflow.
 

@@ -367,7 +367,7 @@ pub const STRING_ALLOC_OVERHEAD_BYTES: u64 = STRING_HEADER_SIZE + 1;
 /// allocator ceiling is `isize::MAX == i64::MAX`.
 ///
 /// Read by **both** writers of the string layout: the runtime's
-/// `alloc_string_uninit` (`axle_runtime::ffi::marshal`) and codegen's inlined
+/// `alloc_string_uninit` (`axle_runtime::marshal`) and codegen's inlined
 /// `__string_clone` fast path, which routes any length above it to the runtime
 /// shim — the sole owner of the out-of-memory contract. A local copy on either
 /// side would be a heap-overflow channel, which is why the bound lives here and
