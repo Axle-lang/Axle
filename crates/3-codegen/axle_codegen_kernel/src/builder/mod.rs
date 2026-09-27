@@ -155,7 +155,7 @@ pub use value::{
     Array, Float, FloatOperand, FromValue, Int, IntOperand, Pointer, Struct, Value, Vector,
 };
 pub use window::{IntWindow, WindowGuard, WindowGuardLabels};
-pub use word::{WordLoad, WordShape, WordSpan};
+pub use word::{ByteSwap, WordLoad, WordShape, WordSpan};
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit through LLVM and answer in the kernel's vocabulary.

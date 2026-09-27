@@ -19,11 +19,12 @@
 
 use axle_hir::{HirExpr, HirLenSource};
 
-use axle_codegen_kernel::compare::{IntCmp, OrderRel};
+use axle_codegen_kernel::compare::{IntCmp, OrderRel, Signedness};
 use axle_codegen_kernel::ir::Int;
 
 use crate::error::CodegenError;
-use crate::hir_codegen::{mem, runtime_call, ProgramCodegen};
+use crate::hir_codegen::mem::IndexGuard;
+use crate::hir_codegen::{mem, ProgramCodegen};
 use crate::labels;
 
 /// One buffer of a checked copy: the place it is read from, and where its
@@ -49,24 +50,29 @@ pub(in crate::hir_codegen) fn trap_outside<'ctx>(
         (None, None) => return Ok(()),
     };
     let zero = cg.ir().const_like(lo, 0)?;
-    let cmp = |rel| IntCmp::signed(rel);
 
-    let copies = cg
-        .ir()
-        .int_compare(cmp(OrderRel::Gt), count, zero, labels::LL_IDX_BOUNDS_CMP)?;
-    let below = cg
-        .ir()
-        .int_compare(cmp(OrderRel::Lt), lo, zero, labels::LL_IDX_BOUNDS_CMP)?;
+    let copies = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Gt),
+        count,
+        zero,
+        labels::LL_IDX_BOUNDS_CMP,
+    )?;
+    let below = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Lt),
+        lo,
+        zero,
+        labels::LL_IDX_BOUNDS_CMP,
+    )?;
     let dst_room = cg.ir().int_sub(dst_len, lo, labels::LL_SUB)?;
     let src_room = cg.ir().int_sub(src_len, lo, labels::LL_SUB)?;
     let past_dst = cg.ir().int_compare(
-        cmp(OrderRel::Gt),
+        IntCmp::signed(OrderRel::Gt),
         count,
         dst_room,
         labels::LL_IDX_BOUNDS_CMP,
     )?;
     let past_src = cg.ir().int_compare(
-        cmp(OrderRel::Gt),
+        IntCmp::signed(OrderRel::Gt),
         count,
         src_room,
         labels::LL_IDX_BOUNDS_CMP,
@@ -75,31 +81,31 @@ pub(in crate::hir_codegen) fn trap_outside<'ctx>(
     let outside = cg.ir().cond_or(below, past, labels::LL_OR)?;
     let bad = cg.ir().cond_and(copies, outside, labels::LL_AND)?;
 
-    let dst_shorter = cg.ir().int_compare(
-        cmp(OrderRel::Lt),
+    let shorter = cg.ir().int_min(
+        Signedness::Signed,
         dst_len,
         src_len,
+        labels::LL_BULK_SHORTER,
+    )?;
+    let lo_past_shorter = cg.ir().int_compare(
+        IntCmp::signed(OrderRel::Gt),
+        lo,
+        shorter,
         labels::LL_IDX_BOUNDS_CMP,
     )?;
-    let shorter = cg
-        .ir()
-        .select(dst_shorter, dst_len, src_len, labels::LL_BULK_SHORTER)?;
-    let lo_past_shorter =
-        cg.ir()
-            .int_compare(cmp(OrderRel::Gt), lo, shorter, labels::LL_IDX_BOUNDS_CMP)?;
     let first_faulting = cg.ir().cond_or(below, lo_past_shorter, labels::LL_OR)?;
     let reported = cg
         .ir()
         .select(first_faulting, lo, shorter, labels::LL_BULK_REPORTED)?;
-    runtime_call::emit_oob_guard(
+    mem::emit_bounds_trap(
         cg,
-        bad,
-        reported,
-        shorter,
-        labels::LL_IDX_BOUNDS_PANIC,
-        labels::LL_IDX_BOUNDS_OK,
-        labels::LL_IDX_BOUNDS_CALL,
-    )
+        IndexGuard::Condition {
+            bad,
+            index: reported,
+            len: shorter,
+        },
+    )?;
+    Ok(())
 }
 
 /// The length of `side`'s buffer, or `None` when it has none to read.

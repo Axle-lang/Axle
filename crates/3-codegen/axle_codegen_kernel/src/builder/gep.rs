@@ -148,7 +148,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         // this index or from a named proof the caller holds (`WordSpan::assumed`),
         // so the word's first byte — and the rest of it — lies inside the
         // buffer's allocation.
-        unsafe { self.byte_gep(base, span.index, name) }
+        unsafe { self.byte_gep(base, span.index(), name) }
     }
 
     /// `getelementptr inbounds` to the `idx`-th element of an indexable

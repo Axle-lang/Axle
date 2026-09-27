@@ -23,7 +23,9 @@ mod receiver;
 
 pub(in crate::hir_codegen) use field_gep::cached_struct_field_gep;
 pub(in crate::hir_codegen) use gep::{compute_index_gep, IndexAccess};
-pub(in crate::hir_codegen) use length::{array_len, stamped_array_len};
+pub(in crate::hir_codegen) use length::{
+    array_len, emit_bounds_trap, stamped_array_len, IndexGuard,
+};
 pub(in crate::hir_codegen) use plan::GepPlan;
 pub(in crate::hir_codegen) use read::index;
 pub(in crate::hir_codegen) use receiver::{place_base_ptr, receiver_base_ptr};

@@ -62,11 +62,12 @@ type LowerFn<'ctx, 'hir> =
 pub(in crate::hir_codegen) type BuiltinRouter<'ctx, 'hir> =
     BuiltinDispatcher<ProgramCodegen<'ctx, 'hir>, HirExpr, Value<'ctx>, CodegenError>;
 
-/// The single codegen-side registry of wired builtins: one
-/// `(reserved dispatch name, lowering fn)` row each. This is the whole
-/// codegen surface for builtins — adding one = one row here + its
-/// lowering fn (+ the L1 `axle_hir::builtins::BUILTINS` spec sema reads
-/// for name/arity/ret). Keyed by name so a `BUILTINS` reorder resolves
+/// The codegen-side registry of wired builtins: one
+/// `(reserved dispatch name, lowering fn)` row each. Adding a builtin = one
+/// row here + its lowering fn (+ the L1 `axle_hir::builtins::BUILTINS` spec
+/// sema reads for name/arity/ret). The word accesses are the one family routed
+/// before it ([`lower_builtin_call`]): one lowering reads the access the
+/// table's row names, rather than a row per width, order and direction. Keyed by name so a `BUILTINS` reorder resolves
 /// through `id_for` rather than misrouting a raw index. The `; N` length
 /// is compiler-checked: a new row that forgets to bump it reddens here.
 fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 23] {
@@ -170,9 +171,7 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         let arity = builtins::arity_for(id)
             .map(kernel_arity)
             .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
-        if !arity.accepts(args.len()) {
-            return Err(internal_err(msg::builtin_arity(id.0, arity, args.len())));
-        }
+        check_arity(id, arity, args)?;
         return word::lower_word(cg, word.access, args);
     }
     // Route through the compilation-wide `BuiltinDispatcher` built once
@@ -187,10 +186,17 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         .builtins
         .lookup(id.0)
         .ok_or_else(|| internal_err(msg::builtin_id_out_of_range(id.0)))?;
-    if !arity.accepts(args.len()) {
-        return Err(internal_err(msg::builtin_arity(id.0, arity, args.len())));
-    }
+    check_arity(id, arity, args)?;
     lower(cg, args)
+}
+
+/// Sema checked the call's arity against the same table; a mismatch here is a
+/// node rebuilt after that check, and is refused rather than lowered.
+fn check_arity(id: BuiltinId, arity: Arity, args: &[HirExpr]) -> Result<(), CodegenError> {
+    if arity.accepts(args.len()) {
+        return Ok(());
+    }
+    Err(internal_err(msg::builtin_arity(id.0, arity, args.len())))
 }
 
 #[cfg(test)]

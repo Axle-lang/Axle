@@ -32,9 +32,11 @@
 //!
 //! The declaration of `llvm.bswap.iN` is module state and stays with the
 //! caller, as every intrinsic's does: [`FnBuilder::byte_swap_type`] is the
-//! signature to declare it at, and the declared function is handed back in.
+//! signature to declare it at. The declared function comes back as a
+//! [`ByteSwap`], which only [`WordShape::swap`] mints — so an access never
+//! swaps when its order is the target's, nor skips a swap when it is not.
 
-use axle_common::word_access::{ByteOrder, WordWidth};
+use axle_common::word::{ByteOrder, WordWidth};
 
 use super::{
     call_site_basic, expect_int, CallArgs, Cond, FnBuilder, FnParams, FnRepr, Function, InBounds,
@@ -70,12 +72,28 @@ pub struct WordShape {
 }
 
 impl WordShape {
-    /// Whether the access must swap its bytes on a target laying integers out
-    /// in `native` order.
-    pub fn swaps_on(self, native: ByteOrder) -> bool {
-        self.order != native
+    /// The swap this access needs on a target laying integers out in `native`
+    /// order: `None` when the two orders agree, otherwise the `llvm.bswap` of
+    /// the word's width that `declare` answers for it.
+    ///
+    /// # Errors
+    /// What `declare` reports.
+    pub fn swap<'ctx, E>(
+        self,
+        native: ByteOrder,
+        declare: impl FnOnce(WordWidth) -> Result<Function<'ctx>, E>,
+    ) -> Result<Option<ByteSwap<'ctx>>, E> {
+        if self.order == native {
+            return Ok(None);
+        }
+        declare(self.width).map(|bswap| Some(ByteSwap(bswap)))
     }
 }
+
+/// The declared `llvm.bswap` of one access's width, for an access whose byte
+/// order is not the target's. Minted by [`WordShape::swap`] alone.
+#[derive(Debug, Clone, Copy)]
+pub struct ByteSwap<'ctx>(Function<'ctx>);
 
 /// Evidence that the bytes of one word access lie inside its buffer.
 ///
@@ -87,32 +105,25 @@ impl WordShape {
 /// [`WordSpan::assumed`], which names the proof the caller holds instead — so
 /// every unguarded word access is one grep and carries its reason.
 #[derive(Debug, Clone, Copy)]
-pub struct WordSpan<'ctx> {
-    pub(super) index: Int<'ctx>,
-    /// Why the span is in range, for the reader who finds the access.
-    reason: &'static str,
-}
+pub struct WordSpan<'ctx>(InBounds<'ctx>);
 
 impl<'ctx> WordSpan<'ctx> {
     /// The span a [`FnBuilder::word_out_of_range`] guard just made
     /// unreachable out of range — `proof` is that guard's evidence, about the
-    /// same `index`.
-    pub fn guarded(proof: &InBounds<'ctx>) -> Self {
-        Self {
-            index: proof.index(),
-            reason: "a span guard made the out-of-range path unreachable",
-        }
+    /// span's first byte.
+    pub fn guarded(proof: InBounds<'ctx>) -> Self {
+        Self(proof)
     }
 
     /// A span a bound established before emission covers: a precheck hoisted
     /// out of the loop, or a caller's `unsafe` assertion.
     pub fn assumed(index: Int<'ctx>, reason: &'static str) -> Self {
-        Self { index, reason }
+        Self(InBounds::assume_static(index, reason))
     }
 
-    /// Why the span is in range.
-    pub fn reason(self) -> &'static str {
-        self.reason
+    /// The span's first byte.
+    pub(super) fn index(self) -> Int<'ctx> {
+        self.0.index()
     }
 }
 
@@ -143,9 +154,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.cond_or(past, short, name)
     }
 
-    /// Load the word `span` covers in the buffer at `base`, in `shape`'s
-    /// order. `swap` is the declared `llvm.bswap` of the width, present exactly
-    /// when [`WordShape::swaps_on`] the target's order.
+    /// Load the `width` word `span` covers in the buffer at `base`, swapping
+    /// its bytes when the access's order needs it ([`WordShape::swap`]).
     ///
     /// # Errors
     /// Propagates the address's, the load's and the swap call's.
@@ -153,12 +163,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         &self,
         base: Pointer<'ctx>,
         span: WordSpan<'ctx>,
-        shape: WordShape,
-        swap: Option<Function<'ctx>>,
+        width: WordWidth,
+        swap: Option<ByteSwap<'ctx>>,
         name: &str,
     ) -> IrResult<WordLoad<'ctx>> {
         let addr = self.word_addr(base, span, name)?;
-        let raw = self.load_unaligned(self.int_type(shape.width.int_bits()), addr, name)?;
+        let raw = self.load_unaligned(self.int_type(width.int_bits()), addr, name)?;
         let access = raw
             .instruction()
             .ok_or_else(|| IrError::shape(WORD_LOAD_NOT_AN_INSTRUCTION))?;
@@ -179,7 +189,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         base: Pointer<'ctx>,
         span: WordSpan<'ctx>,
         value: Int<'ctx>,
-        swap: Option<Function<'ctx>>,
+        swap: Option<ByteSwap<'ctx>>,
         name: &str,
     ) -> IrResult<Instruction<'ctx>> {
         let bytes = match swap {
@@ -190,8 +200,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         self.store_unaligned(addr, bytes)
     }
 
-    fn swapped(&self, bswap: Function<'ctx>, value: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
-        let site = self.call(bswap, &CallArgs::new().and(value), name)?;
+    fn swapped(&self, bswap: ByteSwap<'ctx>, value: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
+        let site = self.call(bswap.0, &CallArgs::new().and(value), name)?;
         let swapped = call_site_basic(site).ok_or_else(|| IrError::shape(SWAP_NO_VALUE))?;
         expect_int(swapped, SWAP_NO_VALUE)
     }

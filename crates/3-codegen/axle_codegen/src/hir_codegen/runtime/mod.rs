@@ -1,7 +1,7 @@
 //! Runtime helper machinery.
 //!
 //! * `call_builder.rs` — the `RuntimeCall` builder + `emit_panic_msg`
-//!   + `emit_runtime_guard` / `emit_oob_guard`.
+//!   + `emit_runtime_guard`.
 //! * `synchronized.rs` — `synchronized` mutex lock/unlock with
 //!   `Cleanup::MutexUnlock` registration.
 

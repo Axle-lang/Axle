@@ -16,21 +16,19 @@
 //! under `unsafe` or rewritten from a checked one by a sema pass that proved
 //! the span, so the lowering never decides whether to check (CONV-001).
 
-use axle_common::abi::symbol;
-use axle_common::word_access::{WordAccess, WordGuard, WordOp, WordWidth};
+use axle_common::word::WordWidth;
+use axle_common::word_access::{WordAccess, WordGuard, WordOp};
 use axle_common::IntBits;
 use axle_hir::HirExpr;
 
-use axle_codegen_kernel::bounds::{GuardAbort, GuardLabels, SplitLabels};
-use axle_codegen_kernel::calls::CallArgs;
-use axle_codegen_kernel::ir::{Function, Int, Value};
+use axle_codegen_kernel::ir::{Int, Value};
 use axle_codegen_kernel::module;
-use axle_codegen_kernel::word::{WordShape, WordSpan};
+use axle_codegen_kernel::word::{ByteSwap, WordShape, WordSpan};
 
 use super::ProgramCodegen;
-use crate::error::CodegenError;
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::mem;
-use crate::hir_codegen::optimization::metadata::branch_weights::{self, BranchProfile};
+use crate::hir_codegen::mem::IndexGuard;
 use crate::labels;
 
 /// Why an unchecked row's span is in range.
@@ -52,28 +50,36 @@ pub(super) fn lower_word<'ctx, 'hir>(
         width: access.width,
         order: access.order,
     };
+    let [buffer, index_arg, len_arg, rest @ ..] = args else {
+        return Err(internal_err(msg::WORD_ACCESS_WITHOUT_ITS_OPERANDS));
+    };
     let i64_ty = cg.types().int(IntBits::B64);
-    let raw_index = cg.lower_int(&args[1])?;
-    let index = cg.match_int_width(raw_index, i64_ty, args[1].ty.scalar_signedness())?;
+    let raw_index = cg.lower_int(index_arg)?;
+    let index = cg.match_int_width(raw_index, i64_ty, index_arg.ty.scalar_signedness())?;
     let value = match access.op {
         WordOp::Get => None,
-        WordOp::Set => Some(cg.lower_int(&args[3])?),
+        WordOp::Set => {
+            let stored = rest
+                .first()
+                .ok_or_else(|| internal_err(msg::WORD_ACCESS_WITHOUT_ITS_OPERANDS))?;
+            Some(cg.lower_int(stored)?)
+        }
     };
-    let base = mem::receiver_base_ptr(cg, &args[0], labels::LL_WORD_BASE)?;
+    let base = mem::receiver_base_ptr(cg, buffer, labels::LL_WORD_BASE)?;
     let span = match access.guard {
         WordGuard::Checked => {
-            let len = cg.lower_int(&args[2])?;
+            let len = cg.lower_int(len_arg)?;
             guard_span(cg, index, len, shape.width)?
         }
         WordGuard::Unchecked => WordSpan::assumed(index, UNCHECKED_SPAN),
     };
     let swap = byte_swap(cg, shape)?;
-    let byte = args[0].ty.peel_indexable();
+    let byte = buffer.ty.peel_indexable();
     match value {
         None => {
             let word = cg
                 .ir()
-                .load_word(base, span, shape, swap, labels::LL_WORD)?;
+                .load_word(base, span, shape.width, swap, labels::LL_WORD)?;
             if let Some(byte) = byte {
                 cg.mcg.tbaa.attach_byte_buffer_word(word.access, byte)?;
             }
@@ -105,43 +111,23 @@ fn guard_span<'ctx>(
     let bad = cg
         .ir()
         .word_out_of_range(index, len, width, labels::LL_WORD_SPAN)?;
-    let panic_fn = cg.declare_runtime(symbol::PANIC_OOB)?;
-    let emitted = cg.ir().guard_condition(
-        index,
-        bad,
-        GuardLabels {
-            compare: labels::LL_IDX_BOUNDS_CMP,
-            split: SplitLabels {
-                abort_block: labels::LL_IDX_BOUNDS_PANIC,
-                ok_block: labels::LL_IDX_BOUNDS_OK,
-            },
-            abort_call: labels::LL_IDX_BOUNDS_CALL,
-        },
-        GuardAbort {
-            panic_fn,
-            args: &CallArgs::new().and(index).and(len),
-        },
-    )?;
-    if let Some(branch) = emitted.branch {
-        branch_weights::attach(cg.md(), branch, BranchProfile::RuntimeErrorGuard)?;
-    }
-    Ok(WordSpan::guarded(&emitted.proof))
+    let proof = mem::emit_bounds_trap(cg, IndexGuard::Condition { bad, index, len })?;
+    Ok(WordSpan::guarded(proof))
 }
 
-/// The declared `llvm.bswap` of the word's width when its order is not the
-/// target's, else `None`.
+/// The `llvm.bswap` the access needs on this target, declared on first use.
 fn byte_swap<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     shape: WordShape,
-) -> Result<Option<Function<'ctx>>, CodegenError> {
-    if !shape.swaps_on(cg.abi_layout().byte_order()) {
-        return Ok(None);
-    }
-    let symbol = module::int_intrinsic_symbol(labels::LL_INTR_BSWAP, shape.width.bits());
-    let signature = cg.ir().byte_swap_type(shape.width);
-    Ok(Some(module::get_or_declare_fn(
-        &cg.mcg.module,
-        &symbol,
-        signature,
-    )?))
+) -> Result<Option<ByteSwap<'ctx>>, CodegenError> {
+    let native = cg.abi_layout().byte_order();
+    shape.swap(native, |width| {
+        let symbol = module::int_intrinsic_symbol(labels::LL_INTR_BSWAP, width.bits());
+        let signature = cg.ir().byte_swap_type(width);
+        Ok(module::get_or_declare_fn(
+            &cg.mcg.module,
+            &symbol,
+            signature,
+        )?)
+    })
 }

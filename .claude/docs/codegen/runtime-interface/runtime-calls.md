@@ -75,7 +75,13 @@ the same door.
 |---|---|
 | `emit_panic_msg(cg, msg, label)` | `axle_panic_msg(c_string); unreachable;` — used by codegen-synthesised guards (array-size, signed-div overflow) where no user exception is in flight |
 | `emit_runtime_guard(cg, bad: Cond, panic_bb_label, ok_bb_label, abort_label, panic_msg)` | `if bad { axle_panic_msg(msg); unreachable; }` + reposition builder at the OK continuation. |
-| `emit_oob_guard(cg, bad: Cond, index, len, panic_bb_label, ok_bb_label, call_label)` | `if bad { axle_panic_oob(index, len); unreachable; }` + reposition builder at the OK continuation — the `arr[i]` array-bounds trap, naming the offending index + length. |
+
+The array-bounds trap is not in this table either: every guard that aborts
+through `axle_panic_oob(index, len)` — an element access, a word's span, a
+bulk copy's range, a hoisted precheck, a checked `realloc` copy — goes through
+`mem::emit_bounds_trap`, which takes an `IndexGuard` (an index against a
+length, or a fault condition the caller computed) and names its compare,
+blocks and call with `labels::IDX_BOUNDS_GUARD`.
 
 The checked narrowing's trap is **not** in this table: `axle_panic_narrow`
 is declared and called from `expr/casts.rs`, not from this module. It names
@@ -219,11 +225,14 @@ Axle name imports it — the stdlib binds libc's `strlen` twice, once as
 a stdlib import is deduplicated by **binding** — its module and Axle name
 (`stdlib_class::free_function::binding_key`) — never by the symbol it links.
 Merging the symbol is this page's job.
-`functions::declare` declares it through the kernel's
-`module::get_or_declare_fn`, which hands back the existing declaration when
-its LLVM type matches rather than minting an unresolvable `@strlen.1`, and
-refuses a binding whose marshalled type disagrees rather than handing it a
-declaration that does not describe it.
+`functions::declare` (`native_declaration`) hands a second binding the
+existing declaration when its LLVM type matches, rather than minting an
+unresolvable `@strlen.1`. A binding whose marshalled type differs gets a
+declaration of its own, which the module names with a suffix: that is how two
+overloads of one stdlib method, sharing a mangled stem, stay apart, in the
+order the stdlib's own build declared them. A user binding that disagrees with
+another over one uncatalogued C symbol takes the same path, and fails at the
+link on the suffixed name: nothing in sema compares the two.
 
 Which of those bindings may put a parameter claim on the declaration is
 decided in sema, before any of them is declared: `hir_analyses::param_abi_attrs`

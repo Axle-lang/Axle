@@ -14,22 +14,24 @@
 //! else 128, where sema's bounds on the strides and the nest depth
 //! (`axle_sema_kernel::induction::span`) keep every sum exact. Either way the
 //! checks compare the integers the argument is about, not their residues. All
-//! of it sits behind the loops' own first tests — when any level runs no
-//! iteration, the group's accesses never run and the precheck evaluates
-//! nothing.
+//! of it sits behind the loops' own first tests, one per level and nested as
+//! the loops are — when any level runs no iteration, the group's accesses
+//! never run, and neither the precheck nor any bound of a level inside it is
+//! evaluated.
 
 use axle_hir::{HirBoundsPrecheck, HirExpr, HirPrecheckLevel};
 
 use axle_codegen_kernel::compare::{IntCmp, OrderRel};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Int};
+use axle_codegen_kernel::ir::Int;
 use axle_codegen_kernel::regions::{CondGuard, CondGuardLabels, GuardedEdge};
 use axle_codegen_kernel::types::IntRepr;
 use axle_codegen_kernel::widths::SignFill;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::{mem, runtime_call};
+use crate::hir_codegen::mem;
+use crate::hir_codegen::mem::IndexGuard;
 use crate::labels;
 
 /// Emit each stamped precheck, in the current (preheader) block. Each guard
@@ -58,20 +60,35 @@ fn emit_precheck<'ctx, 'hir>(
     pc: &HirBoundsPrecheck,
 ) -> Result<(), CodegenError> {
     let wide = wide_repr(cg, pc)?;
-    let mut levels = Vec::with_capacity(pc.levels.len());
-    for level in &pc.levels {
-        levels.push(widen_level(cg, wide, level)?);
+    if pc.levels.is_empty() {
+        return Err(internal_err(msg::PRECHECK_WITHOUT_LEVEL));
     }
-    let runs = nest_runs(cg, &levels)?;
-    let guard = CondGuard::open(
-        &cg.ir(),
-        runs,
-        GuardedEdge::WhenTrue,
-        CondGuardLabels {
-            work: labels::LL_IDX_NONVACUOUS_BB,
-            join: labels::LL_IDX_NONVACUOUS_JOIN_BB,
-        },
-    )?;
+    // One guard per level, each level's bounds lowered inside the guards of
+    // the levels around it: an inner loop's bounds are evaluated by the
+    // program only on an outer iteration, and a bound that can trap (a
+    // division by a value that is zero when the nest is empty) must not run
+    // where the program runs none.
+    let mut levels = Vec::with_capacity(pc.levels.len());
+    let mut guards = Vec::with_capacity(pc.levels.len());
+    for level in &pc.levels {
+        let level = widen_level(cg, wide, level)?;
+        let runs = cg.ir().int_compare(
+            IntCmp::signed(OrderRel::Lt),
+            level.first,
+            level.limit,
+            labels::LL_IDX_BOUNDS_CMP,
+        )?;
+        guards.push(CondGuard::open(
+            &cg.ir(),
+            runs,
+            GuardedEdge::WhenTrue,
+            CondGuardLabels {
+                work: labels::LL_IDX_NONVACUOUS_BB,
+                join: labels::LL_IDX_NONVACUOUS_JOIN_BB,
+            },
+        )?);
+        levels.push(level);
+    }
 
     let base = widen(cg, wide, &pc.base)?;
     let (min, max) = span(cg, wide, base, &levels, pc)?;
@@ -95,7 +112,9 @@ fn emit_precheck<'ctx, 'hir>(
         )?;
     }
 
-    guard.close(&cg.ir())?;
+    for guard in guards.into_iter().rev() {
+        guard.close(&cg.ir())?;
+    }
     Ok(())
 }
 
@@ -135,28 +154,6 @@ fn widen_level<'ctx, 'hir>(
         step: level.step,
         stride: level.stride,
     })
-}
-
-/// `first < limit` for every level: the nest runs at least one innermost
-/// iteration.
-fn nest_runs<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    levels: &[WideLevel<'ctx>],
-) -> Result<Cond<'ctx>, CodegenError> {
-    let mut runs: Option<Cond<'ctx>> = None;
-    for level in levels {
-        let this = cg.ir().int_compare(
-            IntCmp::signed(OrderRel::Lt),
-            level.first,
-            level.limit,
-            labels::LL_IDX_BOUNDS_CMP,
-        )?;
-        runs = Some(match runs {
-            None => this,
-            Some(before) => cg.ir().cond_and(before, this, labels::LL_AND)?,
-        });
-    }
-    runs.ok_or_else(|| internal_err(msg::PRECHECK_WITHOUT_LEVEL))
 }
 
 /// `(min, max)` of the group over the nest:
@@ -227,13 +224,13 @@ fn trap_when<'ctx>(
         .ir()
         .int_compare(cmp, lhs, rhs, labels::LL_IDX_BOUNDS_CMP)?;
     let reported = cg.ir().int_truncate(lhs, len.repr(), labels::LL_TRUNC)?;
-    runtime_call::emit_oob_guard(
+    mem::emit_bounds_trap(
         cg,
-        bad,
-        reported,
-        len,
-        labels::LL_IDX_BOUNDS_PANIC,
-        labels::LL_IDX_BOUNDS_OK,
-        labels::LL_IDX_BOUNDS_CALL,
-    )
+        IndexGuard::Condition {
+            bad,
+            index: reported,
+            len,
+        },
+    )?;
+    Ok(())
 }

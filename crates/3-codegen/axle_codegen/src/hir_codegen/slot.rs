@@ -43,27 +43,6 @@ pub(crate) enum LocalSlot<'ctx> {
 }
 
 impl<'ctx> LocalSlot<'ctx> {
-    /// Read the bound value. For `Direct` returns the cached SSA
-    /// value; for `Alloca` emits a `load llvm_ty, alloca`.
-    ///
-    /// Today's only call site is `locals::load_local`, which prefers
-    /// to inline the match so the per-block load cache short-circuits
-    /// before the `Alloca` branch emits the IR. Kept as a method for
-    /// symmetry with `ParamSlot::read` and so future callers (e.g.
-    /// a generic "read this binding" helper) don't have to re-derive
-    /// the dispatch.
-    #[allow(dead_code)]
-    pub(in crate::hir_codegen) fn read(
-        &self,
-        fb: FnBuilder<'ctx, '_>,
-        label: &str,
-    ) -> Result<Value<'ctx>, CodegenError> {
-        match self {
-            LocalSlot::Direct(v) => Ok(*v),
-            LocalSlot::Alloca(a) => fb.load_at(*a, label).map_err(Into::into),
-        }
-    }
-
     /// Resolve to the backing alloca. Fails loudly on `Direct` —
     /// writing through (or taking the address of) an immutable
     /// SSA binding is a sema bug; the diagnostic path runs through
@@ -175,9 +154,6 @@ mod tests {
             ctx.types().int(IntBits::B32).into(),
             "and the type it was created at — the whole reason the slot keeps one"
         );
-        // Reading the slot should emit a single `load` instruction, at the
-        // slot's own width: the caller no longer supplies one to get wrong.
-        slot.read(builder.ir(), labels::LL_TEST_LOAD_TMP).unwrap();
     }
 
     #[test]

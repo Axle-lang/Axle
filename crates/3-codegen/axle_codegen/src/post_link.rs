@@ -167,7 +167,7 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
         .functions
         .iter()
         .filter(|f| f.c_export)
-        .map(|f| f.link_symbol.clone().unwrap_or_else(|| f.name.clone()))
+        .map(|f| f.linked_symbol().to_owned())
         .collect();
     if !unit.is_whole_program() {
         names.extend(
@@ -177,7 +177,7 @@ pub(crate) fn link_visible_symbols(hir: &axle_hir::HirProgram, unit: &UnitPlan) 
                 // Owned only: a replicated body is `internal` in every unit,
                 // which this pass leaves alone anyway.
                 .filter(|(i, _)| unit.bodies.role(*i) == BodyRole::Owned)
-                .map(|(_, f)| f.link_symbol.clone().unwrap_or_else(|| f.name.clone())),
+                .map(|(_, f)| f.linked_symbol().to_owned()),
         );
         names.extend(shared_state::SYMBOLS.iter().map(|s| (*s).to_string()));
     }

@@ -72,7 +72,7 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
         if let Some((flagged, flags)) = exact_op(b) {
             let out = cg
                 .ir()
-                .int_arith_flags(flagged, li, ri, flags, label_of(op))?;
+                .int_arith_flags(flagged, li, ri, flags, label_of(flagged))?;
             record_int_arith_cache(cg, op, li, ri, out.into());
             return Ok(out.into());
         }
@@ -108,13 +108,10 @@ fn exact_op(b: &HirArithBinary) -> Option<(FlaggedOp, IntWrapFlags)> {
 }
 
 /// The label of `op`'s integer instruction.
-fn label_of(op: ArithOp) -> &'static str {
+fn label_of(op: FlaggedOp) -> &'static str {
     match op {
-        ArithOp::Add => labels::LL_ADD,
-        ArithOp::Sub => labels::LL_SUB,
-        ArithOp::Mul => labels::LL_MUL,
-        ArithOp::Div => labels::LL_SDIV,
-        ArithOp::Mod => labels::LL_SREM,
+        FlaggedOp::Add => labels::LL_ADD,
+        FlaggedOp::Sub => labels::LL_SUB,
     }
 }
 

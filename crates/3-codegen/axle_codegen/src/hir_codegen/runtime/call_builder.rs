@@ -21,7 +21,7 @@ use axle_common::abi::symbol;
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Function, Int, Pointer, Value};
+use axle_codegen_kernel::ir::{Cond, Function, Pointer, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
@@ -255,34 +255,12 @@ pub(in crate::hir_codegen) fn emit_runtime_guard<'ctx, 'hir>(
     })
 }
 
-/// Like [`emit_runtime_guard`] but the panic block calls
-/// `axle_panic_oob(index, len)` so the array-bounds trap names the
-/// offending values. Used by the `arr[i]` guard.
-pub(in crate::hir_codegen) fn emit_oob_guard<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    bad: Cond<'ctx>,
-    index: Int<'ctx>,
-    len: Int<'ctx>,
-    panic_bb_label: &str,
-    ok_bb_label: &str,
-    call_label: &str,
-) -> Result<(), CodegenError> {
-    emit_guard_with(cg, bad, panic_bb_label, ok_bb_label, |cg| {
-        RuntimeCall::new(cg, symbol::PANIC_OOB)
-            .arg(index)
-            .arg(len)
-            .build(call_label)?;
-        cg.ir().unreachable()?;
-        Ok(())
-    })
-}
-
 /// Shared skeleton for a runtime guard: `if bad { <fill_panic>;
 /// unreachable }`, with the builder left on the ok continuation.
 /// `fill_panic` emits the abort body (a panic-msg call or a typed panic call)
 /// and the terminating `unreachable`. Centralises the `RuntimeErrorGuard`
 /// branch-weight profile so every guard site (array-size, signed
-/// div-by-zero, array-bounds, …) stays consistent.
+/// div-by-zero, …) stays consistent.
 ///
 /// **No `@llvm.assume(!bad)` is emitted here.** The panic arm ends in
 /// `unreachable`, so the branch itself already states that `bad` is false in

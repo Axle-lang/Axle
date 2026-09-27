@@ -51,6 +51,7 @@ pub(in crate::hir_codegen) use index::cached_struct_field_gep;
 pub(super) use index::{
     array_len, compute_index_gep, index, stamped_array_len, GepPlan, IndexAccess,
 };
+pub(in crate::hir_codegen) use index::{emit_bounds_trap, IndexGuard};
 pub(in crate::hir_codegen) use index::{place_base_ptr, receiver_base_ptr};
 pub(super) use malloc_array::malloc_array;
 pub(in crate::hir_codegen) use malloc_array::malloc_array_core;

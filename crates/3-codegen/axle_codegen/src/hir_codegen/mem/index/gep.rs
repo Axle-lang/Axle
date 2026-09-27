@@ -19,7 +19,7 @@ use axle_codegen_kernel::caches::{LlvmTypeIdentity, SsaIdentity};
 use axle_codegen_kernel::ir::{Addr, ElemGep, Int, Pointer};
 use axle_codegen_kernel::{downcast, types};
 
-use super::length::{emit_bounds_trap, load_dynamic_array_len};
+use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepCacheKey, GepIndex};
@@ -245,11 +245,23 @@ fn discharge_bounds<'ctx, 'hir>(
             let len = cg
                 .ir()
                 .const_exact(cg.types().int(IntBits::B64), i128::from(n))?;
-            IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len)?)
+            IndexProof::Bounded(emit_bounds_trap(
+                cg,
+                IndexGuard::Index {
+                    index: idx_val,
+                    len,
+                },
+            )?)
         }
         (BoundsCheckPolicy::Checked, HirLenSource::Header) => {
             let len_v = load_dynamic_array_len(cg, ptr)?;
-            IndexProof::Bounded(emit_bounds_trap(cg, idx_val, len_v)?)
+            IndexProof::Bounded(emit_bounds_trap(
+                cg,
+                IndexGuard::Index {
+                    index: idx_val,
+                    len: len_v,
+                },
+            )?)
         }
         // No length exists for this receiver — a scalar `HeapOwned<T>` or a raw
         // `ptr<T>` addressed as a buffer. A header load would compare the index

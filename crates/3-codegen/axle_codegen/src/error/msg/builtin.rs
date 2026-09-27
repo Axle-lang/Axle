@@ -9,6 +9,11 @@ pub fn builtin_id_out_of_range(id: impl Display) -> String {
     format!("BuiltinId({}) not in the BUILTINS table", id)
 }
 
+/// A word access reached its lowering without the buffer, index and length
+/// its row declares — the arity the dispatcher checked before routing it.
+pub const WORD_ACCESS_WITHOUT_ITS_OPERANDS: &str =
+    "a word access carries its buffer, index and length, and a store its value";
+
 /// A builtin call reached codegen with an argument count its registered
 /// arity rejects. Sema's call sites enforce arity upstream, so a
 /// mismatch here is a builder bug rather than a user error.

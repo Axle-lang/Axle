@@ -214,16 +214,16 @@ pub mod fp {
     pub use crate::builder::{stamp_fast_math, stamp_fast_math_on_value, FastMath};
 }
 
+/// Word accesses into a byte buffer: the span guard, the unaligned load and
+/// store, and the byte swap an order other than the target's needs.
+pub mod word {
+    pub use crate::builder::{ByteSwap, WordLoad, WordShape, WordSpan};
+}
+
 /// The prefetch hint, spelled as three independent axes.
 ///
 /// Read or write, which cache, how local — three positional integers in LLVM's
 /// intrinsic, and three named values here.
-/// Word accesses into a byte buffer: the span guard, the unaligned load and
-/// store, and the byte swap an order other than the target's needs.
-pub mod word {
-    pub use crate::builder::{WordLoad, WordShape, WordSpan};
-}
-
 pub mod prefetch {
     pub use crate::builder::{PrefetchCache, PrefetchLocality, PrefetchRw, PrefetchSpec};
 }
