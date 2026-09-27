@@ -3,7 +3,7 @@
 > **STATUS** : **SPEC ONLY**. No code in the tree provides GPU compute:
 > no GPU codegen, no PTX / SPIR-V / AMDGPU path, no GPU runtime, and the
 > HIR has no GPU variants. A generic annotation parser exists
-> (`axle_parser::declarations::annotations`, used today by `@link(symbol = …)`),
+> (`axle_parser::declarations::annotations`, used by `@link`),
 > so `@gpu` would parse as an ordinary annotation, but nothing consumes it
 > and no sema rule enforces kernel restrictions. This folder records intent
 > for a future implementation phase — not a contract.

@@ -400,7 +400,7 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
         // symbol is whatever the user wrote. Used by stdlib FFI modules
         // (`std/ffi/libc/*`) to declare direct libc / libm bindings
         // without a Rust wrapper.
-        if let Some(sym) = &f.link_name {
+        if let Some(sym) = &f.link_symbol {
             f.name = sym.clone();
             continue;
         }
@@ -1139,12 +1139,12 @@ pub(crate) fn exported_rung(
 /// `make_native_params` indexes param 0 as the receiver, matching the
 /// shipped metadata's method shape (where the HIR method already carries
 /// `self`). A free function or a `static fn` carries only its declared
-/// params. The FFI symbol is recomputed downstream from `link_name` or the
+/// params. The FFI symbol is recomputed downstream from `link_symbol` or the
 /// module mangling, so `ffi_symbol` stays `None`.
 fn function_export(
     f: &axle_ast::FunctionDecl,
     name: String,
-    link_name: Option<String>,
+    link_symbol: Option<String>,
     receiver: Option<&str>,
 ) -> HirFunctionExport {
     use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
@@ -1195,7 +1195,7 @@ fn function_export(
         is_native: matches!(f.extern_link, Some(ExternLink::Import(_))),
         is_static: f.is_static,
         ffi_symbol: None,
-        link_name,
+        link_symbol,
         visibility: exported_rung(receiver.is_some().then_some(f.visibility)),
         doc: None,
         // Prediscovery exports are AST-shallow (no lowered HIR body here);

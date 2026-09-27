@@ -164,7 +164,7 @@ pub(super) fn raise_no_free(
 /// - Faithful libm ops (`sqrt` / `fabs` / `floor` / `ceil` / `trunc`) →
 ///   `memory(none)`. These are exactly the symbols the compiler already
 ///   lowers to the pure `@llvm.<op>.f64` intrinsic
-///   ([`axle_hir::IntrinsicLowering::for_link_name`]); the intrinsic form is
+///   ([`axle_hir::IntrinsicLowering::for_symbol`]); the intrinsic form is
 ///   `memory(none)` and errno-free, so the native declaration carries the
 ///   same summary consistently. The transcendentals (`sin` / `cos` / `exp` /
 ///   `pow` / `log` / …) are deliberately absent — they can write `errno`, a
@@ -179,7 +179,7 @@ pub(super) fn raise_no_free(
 /// a row here to a runtime implementation, because nothing here describes one:
 /// every row names a symbol whose body is libm's, vouched for by the IEEE
 /// contract and pinned to
-/// [`axle_hir::IntrinsicLowering::for_link_name`](axle_hir::IntrinsicLowering::for_link_name)
+/// [`axle_hir::IntrinsicLowering::for_symbol`](axle_hir::IntrinsicLowering::for_symbol)
 /// by a test below. A symbol whose body this repository *ships* does not belong
 /// here — the catalogue that can be checked against the implementation is the
 /// one that should carry it.
@@ -577,7 +577,7 @@ mod tests {
     fn test_native_purity_libm_sqrt_is_memory_none() {
         let mut f = HirFunction {
             name: "sqrt".into(),
-            link_name: Some("sqrt".into()),
+            link_symbol: Some("sqrt".into()),
             ..Default::default()
         };
         f.is_native = true;
@@ -611,7 +611,7 @@ mod tests {
         for symbol in ["sin", "cos", "tan", "exp", "pow", "log", "log2", "log10"] {
             let mut f = HirFunction {
                 name: symbol.into(),
-                link_name: Some(symbol.into()),
+                link_symbol: Some(symbol.into()),
                 ..Default::default()
             };
             f.is_native = true;
@@ -642,13 +642,13 @@ mod tests {
         for symbol in candidates {
             let mut f = HirFunction {
                 name: symbol.into(),
-                link_name: Some(symbol.into()),
+                link_symbol: Some(symbol.into()),
                 ..Default::default()
             };
             f.is_native = true;
             assert_eq!(
                 native_purity(&f).is_some(),
-                IntrinsicLowering::for_link_name(symbol).is_some(),
+                IntrinsicLowering::for_symbol(symbol).is_some(),
                 "{symbol}: the purity whitelist and the pure-intrinsic set must \
                  name the same symbols — the first is justified by the second"
             );

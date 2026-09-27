@@ -66,7 +66,7 @@ impl OwnedStringProducers {
 /// The `FunctionId.0`s of the native shims that hand back a malloc-backed
 /// owned `AxleString` — `is_native` functions whose declared return type
 /// is `String`. Both `ffi_string_ownership` and `returns_owned_string`
-/// read this one build; a divergence (e.g. one gaining a `link_name`
+/// read this one build; a divergence (e.g. one gaining a `link_symbol`
 /// gate) would leak or double-free every native-string binding.
 ///
 /// `is_native` alone is not the fact. It means "no body **here**", which covers

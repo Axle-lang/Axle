@@ -21,43 +21,18 @@ const DOC_TAGS: &[(&str, &str)] = &[
     ("example", "@example"),
 ];
 
-/// Annotation names: the two loop hints, then exactly
-/// [`axle_sema::DECLARATION_ANNOTATIONS`] (sema refuses any other with E0011);
-/// the test below holds the table to that vocabulary.
-const ANNOTATIONS: &[(&str, &str)] = &[
+/// The loop hints — read by the parser straight into the loop, so not in
+/// sema's annotation table. Every declaration annotation comes from that
+/// table ([`axle_sema::declaration_annotations`]), never from a copy here.
+const LOOP_HINTS: &[(&str, &str)] = &[
     ("vectorize", "@vectorize(width: N) — SIMD a loop"),
     ("unroll", "@unroll(N) — unroll a loop"),
-    (
-        "target",
-        "@target(os = \"…\") — compile only for matching targets",
-    ),
-    (
-        "link",
-        "@link(symbol = \"…\") — how a declaration binds outside the program",
-    ),
-    (
-        "float",
-        "@float(fast | strict | contract) — floating-point mode of this function",
-    ),
-    (
-        "heat",
-        "@heat(cold) — this function runs rarely: keep it out of line",
-    ),
-    (
-        "upsert",
-        "@upsert(\"role\") — role in a keyed container's lookup-then-update",
-    ),
-    (
-        "layout",
-        "@layout(packed) — no padding between fields of an extern record",
-    ),
-    ("derive", "@derive(Trait, …) — synthesise trait impls"),
 ];
 
 /// Completion items proposed right after an `@`. Labels carry no `@`
 /// (it is already in the buffer before the cursor).
 pub(super) fn at_items() -> Vec<CompletionItem> {
-    let mut out = Vec::with_capacity(DOC_TAGS.len() + ANNOTATIONS.len());
+    let mut out = Vec::with_capacity(DOC_TAGS.len() + LOOP_HINTS.len());
     for (name, detail) in DOC_TAGS {
         out.push(ranked(
             CompletionItem {
@@ -69,12 +44,16 @@ pub(super) fn at_items() -> Vec<CompletionItem> {
             CompletionRank::Keyword,
         ));
     }
-    for (name, detail) in ANNOTATIONS {
+    let annotations = LOOP_HINTS
+        .iter()
+        .copied()
+        .chain(axle_sema::declaration_annotations());
+    for (name, detail) in annotations {
         out.push(ranked(
             CompletionItem {
-                label: (*name).into(),
+                label: name.into(),
                 kind: Some(CompletionItemKind::PROPERTY),
-                detail: Some((*detail).into()),
+                detail: Some(detail.into()),
                 ..Default::default()
             },
             CompletionRank::Keyword,
@@ -87,22 +66,20 @@ pub(super) fn at_items() -> Vec<CompletionItem> {
 mod tests {
     use super::*;
 
-    /// A declaration annotation sema accepts and the editor never proposes is
-    /// a completion hole; one proposed and refused is an E0011 the editor wrote.
+    /// Both halves reach the list: a loop hint, which sema's declaration table
+    /// does not carry, and a declaration annotation, named here rather than
+    /// read from the table the list is built from, so dropping either source
+    /// reddens this.
     #[test]
-    fn test_annotations_cover_exactly_the_declaration_vocabulary() {
-        for name in axle_sema::DECLARATION_ANNOTATIONS {
-            assert!(
-                ANNOTATIONS.iter().any(|(n, _)| n == name),
-                "`@{name}` is accepted by sema but not proposed"
-            );
+    fn test_at_items_propose_loop_hints_and_declaration_annotations() {
+        let items = at_items();
+        let proposed = |name: &str| items.iter().any(|item| item.label == name);
+        for (hint, _) in LOOP_HINTS {
+            assert!(proposed(hint), "the loop hint `@{hint}` is not proposed");
         }
-        let loop_hints = ["vectorize", "unroll"];
-        for (name, _) in ANNOTATIONS {
-            assert!(
-                loop_hints.contains(name) || axle_sema::DECLARATION_ANNOTATIONS.contains(name),
-                "`@{name}` is proposed but sema refuses it"
-            );
-        }
+        assert!(
+            proposed("heat"),
+            "the declaration annotation `@heat` is not proposed"
+        );
     }
 }

@@ -51,7 +51,7 @@ pub enum FpMode {
 /// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
 /// intrinsic is a correctness-preserving identity (same result, same
 /// rounding, no errno contract that a real program observes). When a
-/// `extern "C" fn` carries one of these `@link(symbol = …)`s, sema stamps the
+/// `extern "C" fn` names one of these as its `@link` symbol, sema stamps the
 /// matching variant here and codegen emits the `@llvm.<op>.f64`
 /// intrinsic on the single `f64` argument instead of a `call @<sym>`
 /// into libm — `clang` / `gcc` / `rustc` all do the same. The result
@@ -79,13 +79,13 @@ pub enum IntrinsicLowering {
 }
 
 impl IntrinsicLowering {
-    /// Classify an `extern "C" fn`'s `@link(symbol = …)` symbol into a faithful
+    /// Classify the symbol an `extern "C" fn`'s `@link` names into a faithful
     /// `@llvm` intrinsic, or `None` when the symbol is not one of the
     /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
     /// libm path). The single source of truth for the
     /// libm-symbol → intrinsic mapping — read by the sema stamp and
     /// nowhere else, so the set lives in one place.
-    pub fn for_link_name(symbol: &str) -> Option<Self> {
+    pub fn for_symbol(symbol: &str) -> Option<Self> {
         use axle_common::abi::libm_symbol;
         match symbol {
             libm_symbol::SQRT => Some(Self::Sqrt),
@@ -475,14 +475,14 @@ pub struct HirFunction {
     /// matching attribute (`alwaysinline` / `inlinehint`) without
     /// re-inspecting the body.
     pub inline_hint: InlineHint,
-    /// Bypass FFI symbol mangling: when set, the function's LLVM
-    /// symbol is exactly this string instead of the standard
-    /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Populated by
-    /// the AST→HIR builder when an `extern "C" fn` carries an
-    /// `@link(symbol = "...")` annotation — the mechanism that lets
-    /// stdlib code declare direct libc / libm bindings without a
-    /// Rust wrapper.
-    pub link_name: Option<String>,
+    /// The function's LLVM symbol when it is not the standard
+    /// `__axle_stdlib_*` / `__axle_runtime_*` mangling. Two writers, in this
+    /// order: the AST→HIR builder, from a `@link(symbol = "…")` — the
+    /// mechanism that lets stdlib code bind libc / libm directly, without a
+    /// Rust wrapper — and `pipeline::front::stamp_crate_symbols`, which gives
+    /// a dependency crate's function that carries none its crate-mangled
+    /// symbol. Read through [`HirFunction::linked_symbol`].
+    pub link_symbol: Option<String>,
     /// The part this method plays in its container's lookup-then-update, as
     /// its author declared it with `@upsert("…")` — see [`UpsertRole`].
     ///
@@ -501,7 +501,7 @@ pub struct HirFunction {
     /// from the symbol name.
     ///
     /// Stamped by [`axle_sema::hir_analyses::intrinsic_lowering::run`]
-    /// from [`IntrinsicLowering::for_link_name`]. Defaults to `None` —
+    /// from [`IntrinsicLowering::for_symbol`]. Defaults to `None` —
     /// a function with no `@link(symbol = …)`, or one whose symbol is not a
     /// whitelisted faithful operation, lowers through the normal call
     /// path.
@@ -649,10 +649,10 @@ pub enum InlineHint {
 }
 
 impl HirFunction {
-    /// The symbol the linker resolves this function by: its `@link(symbol = …)` when
-    /// it carries one, else its HIR name.
+    /// The symbol the linker resolves this function by: the one its `@link`
+    /// names when there is one, else its HIR name.
     pub fn linked_symbol(&self) -> &str {
-        self.link_name.as_deref().unwrap_or(&self.name)
+        self.link_symbol.as_deref().unwrap_or(&self.name)
     }
 
     /// A placeholder function reserving a `FunctionId` slot before its real

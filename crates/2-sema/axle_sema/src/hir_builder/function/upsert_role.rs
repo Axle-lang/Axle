@@ -11,8 +11,7 @@
 //! rather than inferred here: nothing in the signature distinguishes a probe
 //! that mutates from one that does not.
 
-use axle_ast::declaration::{Annotation, AnnotationArg};
-use axle_ast::ExpressionKind;
+use axle_ast::{Annotation, AnnotationArg, ExpressionKind};
 use axle_hir::UpsertRole;
 
 use crate::error::SemanticError;
@@ -24,18 +23,16 @@ use crate::hir_builder::ctx::LowerCtx;
 ///
 /// A malformed or unknown argument is **reported**, not ignored: the author
 /// asked for a fusion, and silently declining would leave them looking at
-/// unchanged output with nothing to read. Only the last `@upsert` is kept when
-/// several are written — the diagnostic is what carries the objection.
+/// unchanged output with nothing to read. A second `@upsert` is refused by
+/// `passes::annotation_check`, so the first is the one there is.
 pub(super) fn resolve_upsert_role(
     ctx: &mut LowerCtx,
     annotations: &[Annotation],
 ) -> Option<UpsertRole> {
-    let mut role = None;
-    for a in annotations.iter().filter(|a| a.name == UPSERT) {
-        match word_of(a).and_then(UpsertRole::from_word) {
-            Some(r) => role = Some(r),
-            None => ctx.err(SemanticError::malformed_upsert_role(a.span)),
-        }
+    let a = annotations.iter().find(|a| a.name == UPSERT)?;
+    let role = word_of(a).and_then(UpsertRole::from_word);
+    if role.is_none() {
+        ctx.err(SemanticError::malformed_upsert_role(a.span));
     }
     role
 }

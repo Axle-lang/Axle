@@ -5,9 +5,11 @@
 **Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling); `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants).
 
 **Pre-lowering.** `hir_builder::vet_and_select` runs over the unfiltered AST:
-`passes::annotation_vocab::check` refuses an `@name` outside the closed
-vocabulary (E0011), then `passes::target_filter::apply` drops what `@target`
-excludes — a misspelled annotation is wrong on every target. See
+`passes::annotation_check::check` holds every `@<name>` to its spec through the
+kernel's annotation engine — an unknown name (E0011), a known one off its sites
+(E0012), a missing or unknown value (E0011), a malformed or contradictory one
+— a second `@target` or `@upsert` among them (E0001) — then `passes::target_filter::apply` drops what `@target`
+excludes; a misspelled annotation is wrong on every target. See
 [`../../errors/codes/types-and-members.md`](../../errors/codes/types-and-members.md)
 and [`../../overview/ports.md`](../../overview/ports.md).
 
@@ -65,7 +67,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    prim_bound_dispatch::run — retarget primitive-receiver  │
 │                               TraitMethod calls to static  │
 │                               impl Self bodies             │
-│    (stamp_crate_symbols     — workspace only: link_name;   │
+│    (stamp_crate_symbols     — workspace only: link_symbol;   │
 │                               runs after synth_dtor so a   │
 │                               dependency-crate dtor is     │
 │                               crate-mangled too)           │

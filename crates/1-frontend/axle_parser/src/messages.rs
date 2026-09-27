@@ -221,10 +221,35 @@ pub const ERR_EXPECTED_ARM_ARROW: &str = "expected `=>` before the arm body";
 pub const ERR_EXPECTED_METHOD_IN_WHEN: &str = "expected a method inside a `when` block";
 
 // === Annotation placement ===
-// A constructor, destructor, `when` header or trait member has no annotation
-// list in the AST: an `@name` there is refused rather than silently dropped.
-pub fn annotation_has_no_destination(what: &str) -> String {
-    format!("an annotation here has nowhere to attach: {what} carries no annotation list")
+/// A construct an `@<name>` can be written before but that has no annotation
+/// list in the AST: the annotation is refused rather than silently dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrphanAnnotationSite {
+    WhenHeader,
+    Constructor,
+    Destructor,
+    TraitMember,
+    EnumVariant,
+}
+
+impl OrphanAnnotationSite {
+    fn noun(self) -> &'static str {
+        match self {
+            OrphanAnnotationSite::WhenHeader => "a `when` block header",
+            OrphanAnnotationSite::Constructor => "a constructor",
+            OrphanAnnotationSite::Destructor => "a destructor",
+            OrphanAnnotationSite::TraitMember => "a trait member",
+            OrphanAnnotationSite::EnumVariant => "an enum variant",
+        }
+    }
+}
+
+/// The refusal of an annotation written before `site`.
+pub fn annotation_has_no_destination(site: OrphanAnnotationSite) -> String {
+    format!(
+        "an annotation here has nowhere to attach: {} carries no annotation list",
+        site.noun()
+    )
 }
 
 // === Additional pattern and statement messages ===

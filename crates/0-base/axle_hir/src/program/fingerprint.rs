@@ -271,7 +271,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         effective_return_type,
         tail_expr_returns,
         inline_hint,
-        link_name,
+        link_symbol,
         intrinsic,
         upsert_role,
         async_frame,
@@ -319,7 +319,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(effective_return_type, h);
     debug_hash(tail_expr_returns, h);
     debug_hash(inline_hint, h);
-    debug_hash(link_name, h);
+    debug_hash(link_symbol, h);
     debug_hash(intrinsic, h);
     // The part this method plays in its container's lookup-then-update. Read
     // by `hir_passes::upsert_idiom`, which fuses nothing when it is `None` —

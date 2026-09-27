@@ -114,9 +114,9 @@ template class from the carried bodies, then monomorphises per concrete arg:
    re-specialised here (`instantiate/respecialise.rs`) now that the argument
    types are concrete.
 4. **Emit locally** — `instantiate::method_clone` re-mangles the template's
-   `link_name` for the user side; because the carried pure-Axle collection
-   methods carry `link_name = None` at the stdlib build, the clone's
-   `link_name` is `None` too, so codegen **defines** the instantiated method
+   `link_symbol` for the user side; because the carried pure-Axle collection
+   methods carry `link_symbol = None` at the stdlib build, the clone's
+   `link_symbol` is `None` too, so codegen **defines** the instantiated method
    in the user module under its unique dim'd name rather than declaring an
    external `stdlib.bc` symbol. (A generic method that ever carried an
    explicit `@link(symbol = …)` would instead re-declare an external symbol — a

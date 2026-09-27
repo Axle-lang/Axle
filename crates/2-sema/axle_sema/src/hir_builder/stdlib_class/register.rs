@@ -288,8 +288,8 @@ pub(super) fn register_external_ctor(
         };
         // The extern's LLVM symbol is the mangled `__ctor` symbol the
         // ctor body is compiled under in `stdlib.bc` (codegen reads
-        // `link_name` before `name` — see `functions::declare`).
-        hf.link_name = Some(ffi_symbol.clone());
+        // `link_symbol` before `name` — see `functions::declare`).
+        hf.link_symbol = Some(ffi_symbol.clone());
         let fid = ctx.program.push_function(hf);
         // Register under the canonical `Class::__ctor` key so
         // `check_ctor_signature` validates `new Class(args)` arity.
@@ -406,7 +406,7 @@ mod tests {
             .expect("ctor pushed onto the program");
         assert!(!f.is_native, "empty ctor must be a defined fn, not extern");
         assert!(
-            f.link_name.is_none(),
+            f.link_symbol.is_none(),
             "no native _new / __ctor symbol bound"
         );
         assert!(matches!(f.kind, HirFunctionKind::Constructor { class, .. } if class == cid));

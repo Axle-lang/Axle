@@ -27,7 +27,7 @@ pub mod pretty;
 mod tests;
 
 pub use error::{ErrorCode, NameKind, SemanticError, SemanticErrorData};
-pub use hir_builder::annotation::KNOWN as DECLARATION_ANNOTATIONS;
+pub use hir_builder::annotation::declaration_annotations;
 pub use hir_builder::{AnalyzeOptions, CrateInput};
 pub use hir_passes::transform::Transform;
 

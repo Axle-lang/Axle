@@ -1286,7 +1286,7 @@ pub fn restates_a_default() -> HirFunction {
 
 pub fn states_real_facts(symbol: String, fp: FpMode) -> HirFunction {
     HirFunction {
-        link_name: Some(symbol),
+        link_symbol: Some(symbol),
         fp_mode: fp,
         ..Default::default()
     }

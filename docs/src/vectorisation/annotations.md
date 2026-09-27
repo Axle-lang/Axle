@@ -13,11 +13,11 @@ flavours :
 - **Loop annotations** — sit immediately above a `for` / `while` /
   `do-while` loop. They influence how LLVM vectorises / unrolls
   the loop body. The parser rejects them anywhere else.
-- **Declaration annotations** — sit immediately above a `fn` /
-  `extern "C" fn` / `class` / `trait`. The compiler interprets
-  the ones it understands and refuses any other name (`E0011`),
-  suggesting the closest recognised one when the misspelling is
-  close enough to guess.
+- **Declaration annotations** — sit immediately above a declaration,
+  a method or a field. Each applies to some of those only; the compiler
+  refuses an unknown name (`E0011`, suggesting the closest recognised one
+  when the misspelling is close enough to guess) and a known one where it
+  does not apply (`E0012`).
 
 ## Loop annotations
 
@@ -78,6 +78,26 @@ Sets `llvm.loop.unroll.count = N`. `N` must be a positive integer
 literal.
 
 ## Declaration annotations
+
+Where each one applies — anywhere else it is refused (`E0012`), since
+nothing would read it there:
+
+| annotation | applies to |
+|---|---|
+| `@target(…)` | any declaration, any method |
+| `@link(…)` | a function, a foreign (`extern "C"`, bodiless) function |
+| `@float(…)` | a function, a method |
+| `@heat(…)` | a function, a method |
+| `@layout(…)` | a class, a struct |
+| `@upsert(…)` | a method |
+| `@derive(…)` | a class |
+
+Each states its value once per declaration. A second `@float` or `@heat`
+naming a *different* word is refused (`E0001`); a field of `@link` or `@layout`
+may sit in a second annotation of the same name, but written twice it is
+refused. `@derive` is the exception — a second one lists more traits — and a
+second `@target` or `@upsert` is refused (`E0001`) rather than read past: write
+one `@target(os = …, arch = …)` stating the whole predicate.
 
 ### `@link(field = …)`
 
@@ -140,7 +160,7 @@ Declares the function rarely run. It is never inlined — however small its
 body — and reaches LLVM marked `cold`, so a branch that calls it is laid out as
 the unlikely one and the hot loop around it keeps its code tight. A function
 whose every path throws is treated as cold already; `@heat(cold)` says so for
-one that returns.
+one that returns. On an `inline fn` it is a contradiction, refused (`E0001`).
 
 The call it keeps is a real call, with its calling convention: in a loop, the
 values live across it must survive in callee-saved registers or on the stack.
@@ -188,18 +208,18 @@ the same name is rejected at parse time. See
 [Generics and traits → `@derive`](../language/generics-and-traits.md#derive--synthesised-boilerplate)
 for the full table and behaviour.
 
-## Unknown annotations
+## Unknown and misplaced annotations
 
 Both annotation slots reject a name they don't recognise, just through
 different mechanisms :
 
-- **Declaration slot** (above a `fn` / `extern "C" fn` / `class` /
-  `trait`) parses a free `@Name` or `@Name(args)`, then checks the name
-  against the closed vocabulary and refuses anything outside it with
-  `E0011`, naming the closest recognised annotation when one is a
-  plausible typo away. There is no attribute storage for an unrecognised
-  name to reach at runtime, so it is refused rather than compiled away
-  with its intent unapplied.
+- **Declaration slot** (above a declaration, a method or a field) parses a
+  free `@Name` or `@Name(args)`, then checks the name against the closed
+  vocabulary and refuses anything outside it with `E0011`, naming the
+  closest recognised annotation when one is a plausible typo away. A
+  recognised one is also checked against where it applies (`E0012`) and
+  against the value it takes. An annotation nothing reads would compile away
+  with its intent unapplied, so it is refused instead.
 - **Loop slot** (above a `for` / `while` / `do-while`) accepts
   only `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`,
   and `@unroll(N)`. Any other name in the loop slot is a parse

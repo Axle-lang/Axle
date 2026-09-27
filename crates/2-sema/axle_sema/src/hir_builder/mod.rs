@@ -310,7 +310,7 @@ pub fn build_hir_with_opts(
     build_with_ctx(&ast, ctx, opts.profiler)
 }
 
-/// Refuse any unknown `@name`, then drop the declarations this build's target
+/// Refuse any unknown `@<name>`, then drop the declarations this build's target
 /// does not select — both before a single name is registered.
 ///
 /// The one door for every entry path, so one source cannot compile to two
@@ -320,7 +320,7 @@ fn vet_and_select<'a>(
     ast: &'a Program,
     opts: &AnalyzeOptions<'_>,
 ) -> (Cow<'a, Program>, Vec<SemanticError>) {
-    let mut errors = passes::annotation_vocab::check(ast);
+    let mut errors = passes::annotation_check::check(ast);
     let (filtered, target_errors) = passes::target_filter::apply(ast, &opts.target_facts());
     errors.extend(target_errors);
     (filtered, errors)

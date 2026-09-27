@@ -39,7 +39,7 @@ across two independent `HirProgram`s:
   stdlib slot table but is filtered + appended on the user side, so the slots
   shift. `HirNodeId`s are re-allocated.
 
-The reconstructed instance carries `link_name = None`, so codegen emits a
+The reconstructed instance carries `link_symbol = None`, so codegen emits a
 local `define` instead of linking an external symbol — no per-`(K, V)`
 factory, and any type argument works. A carried body already holds the stdlib
 build's drop-insertion / refcount statements (type-substituted per instance);

@@ -21,12 +21,10 @@
 //! The `FunctionId` is assigned by `HirProgram::push_function`; the
 //! builder places a placeholder id in the struct until that happens.
 
-pub(in crate::hir_builder) mod axis;
 pub(super) mod builder;
 mod declared;
 mod field_defaults;
 pub(crate) use field_defaults::{needs_synthetic_constructor, synthetic_constructor};
-mod link;
 pub(in crate::hir_builder) mod lower_param;
 mod receiver;
 mod throws;
@@ -49,6 +47,7 @@ use axle_hir::{naming, HirFunction, HirType, TypeId};
 
 use super::ctx::LowerCtx;
 use super::types::resolve_type;
+use crate::hir_builder::annotation::Site;
 
 /// Bundles the class-specific inputs to `convert_method` so the
 /// function stays under the 4-argument limit.
@@ -73,8 +72,7 @@ pub(crate) fn convert(
     ctx.with_type_param_scope(&type_params, |ctx| {
         let return_type = resolve_type(ctx, &decl.return_type, span);
         let throws = resolve_throws(ctx, &decl.throws, span);
-        let link_name = link::resolve_link_symbol(ctx, annotations);
-        let declared = declared::resolve(ctx, annotations);
+        let declared = declared::resolve(ctx, annotations, Site::of_function(decl));
         HirFunctionBuilder::new(ctx, decl.name.clone(), span)
             .with_params(&decl.params)
             .with_return_type(return_type)
@@ -83,7 +81,6 @@ pub(crate) fn convert(
             .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
             .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
             .inline_flag(decl.is_inline)
-            .with_link_name(link_name)
             .declared(declared)
             .with_type_params(type_params.clone())
             .build(&decl.body)
@@ -130,7 +127,7 @@ pub(crate) fn convert_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations);
+    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -190,7 +187,7 @@ pub(crate) fn convert_struct_method(
     };
     let return_type = resolve_type(ctx, &decl.return_type, span);
     let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations);
+    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
     let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
         .with_params(user_params)
         .with_return_type(return_type)
@@ -494,7 +491,8 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 
-    use axle_ast::declaration::{Annotation, ConstructorDecl};
+    use axle_ast::declaration::{Annotation, AnnotationArg, ConstructorDecl};
+    use axle_ast::{LINK, LINK_SYMBOL};
     use axle_hir::{HirFunctionKind, TypeId};
 
     /// Register a class name so `lookup_type_or_err` resolves it.
@@ -505,20 +503,31 @@ mod tests {
     }
 
     #[test]
-    fn test_convert_empty_link_emits_e0001() {
-        let mut ctx = LowerCtx::new();
-        let f = decl("ffi", vec![], AxleType::Void, Block::empty(sp()));
-        let ann = [Annotation {
-            name: axle_ast::LINK.into(),
-            args: vec![],
+    fn test_convert_link_symbol_is_the_one_the_engine_takes() {
+        let link = |args| Annotation {
+            name: LINK.into(),
+            args,
             span: sp(),
-        }];
-        let _ = convert(&mut ctx, &f, &ann, sp());
-        let errs = ctx.take_errors();
-        assert!(
-            errs.iter().any(|e| e.code == ErrorCode::E0001),
-            "expected E0001 for the `@link` naming nothing, got {errs:?}"
-        );
+        };
+        let f = decl("ffi", vec![], AxleType::Void, Block::empty(sp()));
+
+        let mut ctx = LowerCtx::new();
+        let symbol = AnnotationArg::Named {
+            name: LINK_SYMBOL.into(),
+            value: Expression::new(
+                ExpressionKind::StringLiteral("malloc".into()),
+                sp(),
+                NodeId::new(0),
+            ),
+        };
+        let bound = convert(&mut ctx, &f, &[link(vec![symbol])], sp());
+        assert_eq!(bound.link_symbol.as_deref(), Some("malloc"));
+
+        // A `@link` naming nothing states nothing: the check pass reports it,
+        // and the lowering reads no symbol out of it.
+        let mut ctx = LowerCtx::new();
+        let unbound = convert(&mut ctx, &f, &[link(vec![])], sp());
+        assert_eq!(unbound.link_symbol, None);
     }
 
     /// The `self` / `mut self` receiver sentinel the parser emits: a leading

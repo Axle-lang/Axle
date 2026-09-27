@@ -68,7 +68,7 @@ pub(super) fn build_native_hir_function(
 /// verbatim — match that here so the user-side extern decl
 /// resolves at link time.
 fn ffi_symbol_for(module_path: &str, export: &HirFunctionExport) -> String {
-    match &export.link_name {
+    match &export.link_symbol {
         Some(sym) => sym.clone(),
         None => symbol_dispatch::mangle(module_path, &export.name),
     }
@@ -129,12 +129,12 @@ fn push_native_fn(
         hf.name = export.name.clone();
         // `ffi_symbol` is already the callee's FINAL symbol (its owner's
         // `@link(symbol = …)`, or the owner-module mangling). Pin it as
-        // `link_name` so codegen emits it verbatim (`link_name ?? name`),
+        // `link_symbol` so codegen emits it verbatim (`link_symbol ?? name`),
         // and so that when this synthesised extern is itself compiled
         // inside a *consuming* stdlib module, `build.rs`'s
         // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
         // the name under the consuming module's stem.
-        hf.link_name = Some(ffi_symbol);
+        hf.link_symbol = Some(ffi_symbol);
         hf.returns_fresh_alloc = export.returns_fresh_alloc_stamp();
         ctx.program.push_function(hf)
     })
@@ -187,7 +187,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
 /// `qualified_key` is what callers look up at the call site via
 /// the flattened `ScopedPath` chain. The function's `name` is the
 /// source spelling (for display) and the stdlib-mangled FFI symbol
-/// lives in `link_name`, so codegen links against the correct native
+/// lives in `link_symbol`, so codegen links against the correct native
 /// entry point.
 pub(super) fn synthesize_qualified(
     ctx: &mut LowerCtx,

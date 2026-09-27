@@ -7,9 +7,12 @@ use axle_ast::{
 
 use axle_lexer::Token;
 
+use crate::declarations::annotations::refuse_orphan_annotations;
 use crate::declarations::structs::MemberProbe;
 use crate::error::ParseError;
-use crate::messages::{ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN};
+use crate::messages::{
+    OrphanAnnotationSite, ERR_EXPECTED_FUNCTION_IN_CLASS, ERR_EXPECTED_METHOD_IN_WHEN,
+};
 use crate::parser::Parser;
 
 /// One parsed class/exception body item: a regular member, or a
@@ -132,19 +135,19 @@ impl Parser {
         if matches!(self.peek(), Token::Identifier(s) if s == "when")
             && matches!(self.peek_ahead(1), Token::Identifier(_))
         {
-            self.refuse_orphan_annotations(&member_annotations, "a `when` block header")?;
+            refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::WhenHeader)?;
             return Ok(BodyItem::When(self.parse_when_block()?));
         }
 
         if self.check(&Token::Constructor) {
-            self.refuse_orphan_annotations(&member_annotations, "a constructor")?;
+            refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Constructor)?;
             return Ok(BodyItem::Member(ClassMember::Constructor(
                 self.parse_constructor()?,
             )));
         }
 
         if self.check(&Token::Drop) {
-            self.refuse_orphan_annotations(&member_annotations, "a destructor")?;
+            refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Destructor)?;
             return Ok(BodyItem::Member(ClassMember::Destructor(
                 self.parse_destructor()?,
             )));

@@ -18,11 +18,21 @@ use axle_diagnostics::Span;
 use axle_hir::{LayoutRepr, RecordPacking, TypeId};
 
 use crate::error::SemanticError;
-use crate::hir_builder::annotation::LAYOUT;
+use crate::hir_builder::annotation::{self, Site, LAYOUT};
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::function::axis;
 
-/// Record the layout `name` declares, if it declares one.
+/// What a class or struct declaration says about its layout, read off the
+/// declaration together.
+pub(in crate::hir_builder) struct RecordDecl<'a> {
+    pub(in crate::hir_builder) name: &'a str,
+    pub(in crate::hir_builder) extern_abi: Option<ExternAbi>,
+    pub(in crate::hir_builder) annotations: &'a [Annotation],
+    /// [`Site::Class`] or [`Site::Struct`]: where the annotations are read.
+    pub(in crate::hir_builder) site: Site,
+    pub(in crate::hir_builder) span: Span,
+}
+
+/// Record the layout `record` declares, if it declares one.
 ///
 /// `@layout(packed)` without the marker is **E0751** and records nothing: padding
 /// is only observable to something outside the program reading the bytes,
@@ -32,16 +42,16 @@ use crate::hir_builder::function::axis;
 pub(in crate::hir_builder) fn record_declared_layout(
     ctx: &mut LowerCtx,
     id: TypeId,
-    name: &str,
-    extern_abi: Option<ExternAbi>,
-    annotations: &[Annotation],
-    span: Span,
+    record: RecordDecl<'_>,
 ) {
-    let packed = axis::resolve(ctx, annotations, LAYOUT) == Some(RecordPacking::Packed);
-    let Some(abi) = extern_abi else {
+    let resolved = annotation::read(record.annotations, record.site);
+    let packed = annotation::axis(&resolved, LAYOUT) == Some(RecordPacking::Packed);
+    let Some(abi) = record.extern_abi else {
         if packed {
-            ctx.errors
-                .push(SemanticError::packed_without_extern(name, span));
+            ctx.errors.push(SemanticError::packed_without_extern(
+                record.name,
+                record.span,
+            ));
         }
         return;
     };

@@ -3,17 +3,18 @@
 //! One `&[Annotation]` list answers every question here, so they are resolved
 //! together and travel together — a caller that has one has all of them, and
 //! threading them positionally would put two same-shaped values side by side at
-//! every call site (CONV-014/015).
+//! every call site (CONV-014/015). The values come from the annotation engine
+//! (`annotation::read`), which the check pass has already held to their specs.
 
-use axle_ast::declaration::Annotation;
-use axle_hir::{FpMode, Heat};
+use axle_ast::{Annotation, LINK_SYMBOL};
+use axle_hir::{FpMode, Heat, UpsertRole};
 
-use super::{axis, upsert_role};
-use crate::hir_builder::annotation::{FLOAT, HEAT};
+use super::upsert_role;
+use crate::hir_builder::annotation::{self, Site, FLOAT, HEAT, LINK, UPSERT};
 use crate::hir_builder::ctx::LowerCtx;
 
 /// The annotation-decided facts a `HirFunction` carries.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub(in super::super) struct Declared {
     /// Floating-point mode from `@float(…)`: `Contract` (fma fusion, nothing
     /// else) when none is written. Read by codegen's fast-math flag stampers.
@@ -21,21 +22,35 @@ pub(in super::super) struct Declared {
     /// The part this method declared it plays in its container's
     /// lookup-then-update, from `@upsert("…")`. `hir_passes::upsert_idiom`
     /// reads the role off the function; it has no other way to know.
-    pub(in super::super) upsert_role: Option<axle_hir::UpsertRole>,
+    pub(in super::super) upsert_role: Option<UpsertRole>,
     /// From `@heat(…)`, `Unmarked` when none is written. `hir_analyses::cold_fn`
     /// and `inline_decision` read it off the function.
     pub(in super::super) heat: Heat,
+    /// The symbol `@link(symbol = …)` binds the function to, in place of the
+    /// standard mangling. Only a function carries one: on a method the table
+    /// refuses `@link`, a method's symbol being its class's mangling.
+    pub(in super::super) link_symbol: Option<String>,
 }
 
-/// Resolve every annotation-decided fact for one declaration.
+/// Resolve every annotation-decided fact for one declaration on `site`.
 ///
-/// `@link(symbol = …)` is deliberately not among them: it is resolved only on the free
-/// / native path, because a class method's symbol comes from the class mangling
-/// instead. Folding it in here would silently start honouring it on methods.
-pub(in super::super) fn resolve(ctx: &mut LowerCtx, annotations: &[Annotation]) -> Declared {
+/// `@upsert` keeps a grammar of its own, so its reader decodes the arguments —
+/// but only once the engine has taken it on this site: a role on a free
+/// function is refused by the check pass, and must not reach the HIR anyway.
+pub(in super::super) fn resolve(
+    ctx: &mut LowerCtx,
+    annotations: &[Annotation],
+    site: Site,
+) -> Declared {
+    let resolved = annotation::read(annotations, site);
     Declared {
-        fp_mode: axis::resolve(ctx, annotations, FLOAT).unwrap_or_default(),
-        upsert_role: upsert_role::resolve_upsert_role(ctx, annotations),
-        heat: axis::resolve(ctx, annotations, HEAT).unwrap_or_default(),
+        fp_mode: annotation::axis(&resolved, FLOAT).unwrap_or_default(),
+        upsert_role: if resolved.has(UPSERT) {
+            upsert_role::resolve_upsert_role(ctx, annotations)
+        } else {
+            None
+        },
+        heat: annotation::axis(&resolved, HEAT).unwrap_or_default(),
+        link_symbol: resolved.field(LINK, LINK_SYMBOL).map(str::to_string),
     }
 }

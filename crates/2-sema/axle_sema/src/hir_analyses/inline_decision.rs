@@ -7,7 +7,7 @@
 //! | `Always` | `inline fn`, or body ≤ [`INLINE_ALWAYS_STMT_THRESHOLD`] within the growth budget | at `-O0` nothing but `always-inline` runs, so this *is* the decision — there is no cost model behind it to weigh code growth against the call it removes |
 //! | `Hint` | expanded ≤ [`INLINE_HINT_STMT_THRESHOLD`] | LLVM's cost model sees the body *after* its `Always` callees have landed in it, so that is the size worth suggesting on |
 //! | `None` | anything larger | |
-//! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` | none — size is not the question: folding either back puts rarely-run code on a hot path, and `@heat(cold)` outranks `inline fn` |
+//! | `Never` | a body `branch_outline` split out of its caller, or one declared `@heat(cold)` | none — size is not the question: folding either back puts rarely-run code on a hot path (`inline fn` beside `@heat(cold)` is refused before this runs) |
 //!
 //! `inline fn` takes `Always` whatever the body measures: `Hint` only tilts
 //! LLVM's cost model, which may decline, and the keyword is the language's only
@@ -96,9 +96,8 @@ pub(super) fn decide(
     sizes: &ExpandedSizes,
 ) -> InlineHint {
     let hint = verdict(f, unfoldable, sizes);
-    // Recorded on every path. A function left at `None` used to leave nothing
-    // behind at all — "why was this not inlined" had no answer but this
-    // function's own source and a threshold constant.
+    // Recorded on every path, `None` included: "why was this not inlined" has
+    // no other answer than this function's source and a threshold constant.
     let fid = f.id;
     let expanded = expanded_size(f, sizes);
     let opaque = f.is_native || f.is_async;
@@ -120,13 +119,22 @@ pub(super) fn decide(
     hint
 }
 
+/// `true` for a function that must keep its own body: a cold path split out of
+/// its caller, or one the source declares `@heat(cold)`. Opening either at a
+/// call site puts back in the hot path the code the split or the annotation
+/// took out of it. `inline_trivial` reads the same answer, so the sema-side
+/// substitution and the LLVM hint cannot disagree.
+pub(crate) fn kept_out_of_line(f: &HirFunction) -> bool {
+    f.split_from.is_some() || f.heat == Heat::Cold
+}
+
 /// The tier itself, with no recording — kept apart so the verdict reads as one
 /// expression and the journal cannot change it.
 fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> InlineHint {
     if f.is_native || f.is_async {
         return InlineHint::None;
     }
-    if f.split_from.is_some() || f.heat == Heat::Cold {
+    if kept_out_of_line(f) {
         return InlineHint::Never;
     }
     if folds_into_caller(f, unfoldable) {
@@ -134,8 +142,11 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
     }
     // An `inline fn` reaches here only where folding was refused (a cycle, an
     // arena body); `Hint` is the strongest claim left, as it is for a body the
-    // growth budget withdrew.
-    if f.is_inline || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD {
+    // growth budget withdrew — whatever its expansion measures, since the
+    // budget withdrew it for the sites it would be folded at, not for its size.
+    let withdrawn =
+        unfoldable.contains(&f.id) && f.body.stmt_count() <= INLINE_ALWAYS_STMT_THRESHOLD;
+    if f.is_inline || withdrawn || expanded_size(f, sizes) <= INLINE_HINT_STMT_THRESHOLD {
         return InlineHint::Hint;
     }
     InlineHint::None
@@ -166,8 +177,8 @@ fn expanded_size(f: &HirFunction, sizes: &ExpandedSizes) -> usize {
 ///
 /// `alwaysinline` on a member of a direct-call cycle is an LLVM hard error, and
 /// an arena body folded into its caller merges the two arena scopes; a native or
-/// async body has no Axle-side body to fold at all, and a body split out of its
-/// caller (`HirFunction::split_from`) would undo the split. The gates bind an
+/// async body has no Axle-side body to fold at all, and a body
+/// [`kept_out_of_line`] would undo the split or the annotation. The gates bind an
 /// explicit `inline fn` too; [`verdict`] then gives it `Hint`. `unfoldable`
 /// carries the cycle members and the bodies over the growth budget — never an
 /// `inline fn` for the budget's reason, since the keyword is the author's own
@@ -176,7 +187,7 @@ pub(super) fn folds_into_caller(f: &HirFunction, unfoldable: &HashSet<FunctionId
     if f.is_native
         || f.is_async
         || f.uses_arena
-        || f.split_from.is_some()
+        || kept_out_of_line(f)
         || unfoldable.contains(&f.id)
     {
         return false;
@@ -214,6 +225,18 @@ mod tests {
             decide(&f, &HashSet::new(), &ExpandedSizes::new()),
             InlineHint::Always
         );
+    }
+
+    /// The expansion table and the growth budget ask this predicate; a cold body
+    /// counted as folded would inflate its callers' sizes while `decide` keeps
+    /// it out of line.
+    #[test]
+    fn test_folds_into_caller_small_cold_body_is_false() {
+        let f = HirFunction {
+            heat: Heat::Cold,
+            ..Default::default()
+        };
+        assert!(!folds_into_caller(&f, &HashSet::new()));
     }
 
     /// `alwaysinline` on a cycle member is an LLVM hard error.
@@ -296,8 +319,7 @@ mod tests {
     }
 
     /// A body small enough to be `Always` stays out of line once the source
-    /// declares it `@heat(cold)`, even under `inline fn`: the rare path must not
-    /// land in its hot caller.
+    /// declares it `@heat(cold)`: the rare path must not land in its hot caller.
     #[test]
     fn test_decide_small_cold_body_is_never() {
         let body = HirBlock::new(
@@ -306,7 +328,6 @@ mod tests {
         );
         let f = HirFunction {
             body,
-            is_inline: true,
             heat: Heat::Cold,
             ..Default::default()
         };
@@ -488,6 +509,10 @@ mod tests {
         assert_eq!(decide(&f, &HashSet::new(), &sizes), InlineHint::Always);
         let withdrawn = HashSet::from([f.id]);
         assert_eq!(decide(&f, &withdrawn, &sizes), InlineHint::Hint);
+        // Withdrawn for the sites it would be folded at, not for its size: a
+        // body whose expansion passes the hint threshold keeps the hint too.
+        let grown = ExpandedSizes::from([(f.id, INLINE_HINT_STMT_THRESHOLD + 4)]);
+        assert_eq!(decide(&f, &withdrawn, &grown), InlineHint::Hint);
     }
 
     /// The budget reads the number of sites: one caller costs nothing, many

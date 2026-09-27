@@ -70,7 +70,8 @@ would undo the split the caller was made small by, so it carries `noinline` and
 A function the source declared `@heat(cold)` (`HirFunction::heat == Heat::Cold`)
 takes `Never` for the same reason from the other side: its caller asked for it
 to stay off the hot path, which folding it in would undo whatever its size —
-the journal names that refusal `DeclaredCold`.
+the journal names that refusal `DeclaredCold`. `inline fn` beside `@heat(cold)`
+never reaches here: the function builder refuses the pair (E0001).
 
 There is no shape recognition: a `return <leaf>`, a `return g(args)` wrapper and
 an `if (c) return X; return Y` all measure few enough statements for the

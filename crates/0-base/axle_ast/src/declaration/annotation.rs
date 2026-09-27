@@ -1,6 +1,8 @@
-//! Annotation declarations, their argument shapes, and the closed set of names
-//! a declaration may carry — spelled once here, where the parser that reads
-//! `@derive` and the sema passes that read the rest can both reach them.
+//! Annotation declarations, their argument shapes, and the names a
+//! declaration may carry — spelled once here, where the parser that reads
+//! `@derive`, the tools that read bindings and sema can all reach them. Which
+//! sites each concerns and what value it takes is sema's table
+//! (`hir_builder::annotation`).
 
 use axle_diagnostics::Span;
 
@@ -54,11 +56,6 @@ pub const UPSERT: &str = "upsert";
 /// line and lay its call sites out as unlikely.
 pub const HEAT: &str = "heat";
 
-/// Every `@name` the compiler gives meaning to on a declaration, method or
-/// field. Closed: sema refuses any other with E0011, since the HIR stores no
-/// attribute a misspelling could land in.
-pub const DECLARATION_ANNOTATIONS: &[&str] = &[TARGET, LINK, FLOAT, HEAT, LAYOUT, UPSERT, DERIVE];
-
 impl Annotation {
     /// The value written for the named argument `field` (`field = value`).
     pub fn field(&self, field: &str) -> Option<&Expression> {
@@ -67,6 +64,14 @@ impl Annotation {
             AnnotationArg::Named { .. } | AnnotationArg::Positional(_) => None,
         })
     }
+
+    /// The text written for `field`, when it is a non-empty string literal.
+    pub fn text_field(&self, field: &str) -> Option<&str> {
+        match &self.field(field)?.kind {
+            ExpressionKind::StringLiteral(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
+    }
 }
 
 /// The symbol `@link(symbol = "…")` names, when `annotations` carries one
@@ -74,13 +79,13 @@ impl Annotation {
 ///
 /// Shape only: a malformed `@link` answers `None` here, and sema is what
 /// reports it. Tools that read bindings (`axle_internal_lint`) ask this rather
-/// than decoding the annotation a second time.
+/// than decoding the annotation a second time. Every `@link` on the site is
+/// read, as sema's engine reads the fields of every one of them.
 pub fn link_symbol(annotations: &[Annotation]) -> Option<&str> {
-    let link = annotations.iter().find(|a| a.name == LINK)?;
-    match &link.field(LINK_SYMBOL)?.kind {
-        ExpressionKind::StringLiteral(symbol) if !symbol.is_empty() => Some(symbol),
-        _ => None,
-    }
+    annotations
+        .iter()
+        .filter(|a| a.name == LINK)
+        .find_map(|link| link.text_field(LINK_SYMBOL))
 }
 
 #[derive(Debug, Clone)]

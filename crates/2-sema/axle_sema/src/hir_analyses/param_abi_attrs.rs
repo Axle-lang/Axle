@@ -878,12 +878,12 @@ mod tests {
         let _ = stamp_one_function(vec![own_ptr_param(0)]);
     }
 
-    /// A native binding `@link(symbol = …)(symbol)` taking one owned pointer, the
+    /// A native binding `@link(symbol = …)` taking one owned pointer, the
     /// shape that would earn `nonnull`.
     fn native_binding(symbol: &str) -> axle_hir::HirFunction {
         axle_hir::HirFunction {
             is_native: true,
-            link_name: Some(symbol.to_string()),
+            link_symbol: Some(symbol.to_string()),
             params: vec![own_ptr_param(0)],
             ..Default::default()
         }

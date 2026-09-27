@@ -216,7 +216,7 @@ keeps every function `ccc` — correct, merely unoptimised.
 ## `intrinsic_lowering`
 
 Per-function stamp on every faithful-libm `extern "C" fn` binding. Reads
-`HirFunction::link_name` and, when the symbol is one of the
+`HirFunction::link_symbol` and, when the symbol is one of the
 whitelisted 1:1 IEEE operations (`sqrt` / `fabs` / `floor` / `ceil` /
 `trunc` — the single source of truth is `axle_common::abi::libm_symbol`),
 stamps `HirFunction::intrinsic: Option<IntrinsicLowering>` with the

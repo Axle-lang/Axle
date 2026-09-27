@@ -157,7 +157,7 @@ pub(super) fn instantiate(
     if !still_abstract {
         f.type_params = Vec::new();
     }
-    f.link_name = None;
+    f.link_symbol = None;
     f.name = format!("{}$mono{}", f.name, ctx.generics.free_fns.len());
     let fid = ctx.program.push_function(f);
     // Cached before the body is walked below: a generic function that calls

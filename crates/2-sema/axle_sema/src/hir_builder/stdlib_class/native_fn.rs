@@ -94,7 +94,7 @@ pub(super) fn make_native_params(
 
 /// Synthesise a native HIR function mirroring a stdlib method. The
 /// `name` field carries the source method spelling (`sin`, `put`) for
-/// display; the FFI-mangled symbol lives in `link_name`, which codegen
+/// display; the FFI-mangled symbol lives in `link_symbol`, which codegen
 /// emits as the extern decl pairing with the Rust `#[axle_native]` impl.
 pub(super) fn synthesise_native_fn(
     ctx: &mut LowerCtx,
@@ -143,14 +143,14 @@ pub(super) fn synthesise_native_fn(
         // `name` carries the *source* spelling (`sin`, `put`) so every
         // surface that renders it — LSP hover / signature help / outline,
         // diagnostics — shows what the user wrote, never the FFI mangling.
-        // The mangled symbol moves to `link_name`, which codegen's
-        // `declare` reads as the LLVM symbol (`link_name ?? name`), so the
+        // The mangled symbol moves to `link_symbol`, which codegen's
+        // `declare` reads as the LLVM symbol (`link_symbol ?? name`), so the
         // extern decl still pairs with the Rust `#[axle_native]` impl.
         let hf = HirFunction {
             kind,
             id: FunctionId::new(0),
             name: method_name.to_string(),
-            link_name: Some(ffi_symbol.clone()),
+            link_symbol: Some(ffi_symbol.clone()),
             params,
             return_type,
             body,

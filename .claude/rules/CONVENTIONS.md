@@ -464,7 +464,7 @@ before constructing the `TypeId`.
 ### CONV-026 — `HirFunction` via `..Default::default()` for analysis-phase fields
 **Rule**: a `HirFunction { … }` literal never explicitly sets the fields
 populated by analysis passes (`may_throw`, `uses_arena`, `ctor_inits_all`,
-`effective_return_type`, `inline_hint`, `fp_mode`, `link_name: None`); it
+`effective_return_type`, `inline_hint`, `fp_mode`, `link_symbol: None`); it
 absorbs their default via `..Default::default()`.
 **Why**: writing those fields by hand creates debt: adding a new analysis
 field forces updating N sites instead of one.

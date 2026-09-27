@@ -6,11 +6,10 @@ use axle_ast::declaration::StructDecl;
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, MethodId, TypeId};
 
-use super::{
-    diagnose_duplicate_fields, field_default, layout_decl, lower_field,
-    record_field_layout_with_vis,
-};
+use super::layout_decl::{self, RecordDecl};
+use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
 use crate::error::SemanticError;
+use crate::hir_builder::annotation::Site;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
 
@@ -57,10 +56,13 @@ pub(in crate::hir_builder) fn struct_def(
     layout_decl::record_declared_layout(
         ctx,
         id,
-        &decl.name,
-        decl.extern_abi,
-        &decl.annotations,
-        span,
+        RecordDecl {
+            name: &decl.name,
+            extern_abi: decl.extern_abi,
+            annotations: &decl.annotations,
+            site: Site::Struct,
+            span,
+        },
     );
     // On a miss we emit the diagnostic but skip the entry — no
     // `TypeId::new(0)` sentinel leaks into the `implements` list

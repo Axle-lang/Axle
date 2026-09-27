@@ -451,7 +451,7 @@ pub struct HirFunctionExport {
     /// stdlib FFI modules declare direct libc / libm bindings
     /// (`malloc`, `read`, `sin`, …) without a Rust wrapper.
     #[serde(default)]
-    pub link_name: Option<String>,
+    pub link_symbol: Option<String>,
     pub visibility: Visibility,
     /// Raw `/** … */` doc text recovered from the `.axle` source at
     /// build time. Surfaced by the LSP on hover / completion.

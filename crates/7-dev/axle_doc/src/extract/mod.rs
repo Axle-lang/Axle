@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_block_doc_crosses_link_name_annotation() {
+    fn test_extract_block_doc_crosses_link_annotation() {
         let src = "/** Header. */\n\n\
                    /** Allocates a thing. */\n\
                    @link(symbol = \"__x\")\n\

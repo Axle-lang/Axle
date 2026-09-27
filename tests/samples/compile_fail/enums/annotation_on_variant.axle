@@ -1,0 +1,13 @@
+// EXPECT_ERROR: PARSE
+// A variant is a name and its payload, with no body or storage for an
+// annotation to shape. Refused at parse: an enum body reads annotations for
+// its methods, and one before a variant would otherwise be dropped unread.
+enum Mode {
+    @heat(cold)
+    Slow,
+    Fast,
+}
+
+fn main() : i32 {
+    return 0;
+}

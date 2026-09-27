@@ -187,7 +187,8 @@ single known scalar/pointer slot (`tbaa::class::leaf_label`) **and** the LLVM
 slot count matches the layout reconstructed from the class's facts — a
 leading `__type_id` header for a `Tagged` class, a trailing tag for a
 throwable, and no tag slot at all for a `Tagless` one (so "no header" is
-never read as "trailing tag": that reading refused every tagless class);
+never read as "trailing tag", which would make every tagless class expect
+one slot too many and fall back to the flat scheme);
 offsets come from the same `TargetData` oracle the field GEPs use. Any inline-aggregate field (SIMD `Vec`, static array, tuple,
 `Range`, tagged `Nullable<scalar>`, inline user struct) makes the whole
 struct opt back to the flat scheme, so a whole-aggregate access is never
@@ -378,7 +379,7 @@ plus SIMD lane arith and float compares) is driven by
 `@float(…)`, so the `contract` flag ships on float ops out of the box — this is
 what lets the AXPY `a*x + y` shape contract to a single `fma`. `@float(fast)`
 and `@float(strict)` select the other two (`@float(contract)` states the
-default), resolved at function conversion by `hir_builder::function::axis`;
+default), read at function conversion through the annotation engine (`hir_builder::annotation`);
 two `@float` annotations naming different modes are an E0001 conflict, and the
 first one stands.
 `apply_to_float` / `apply_to_instruction` / `apply_to_value` no-op when the

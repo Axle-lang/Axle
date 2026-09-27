@@ -20,11 +20,13 @@ use axle_ast::declaration::{ClassBody, ClassDecl, ClassMember, ExceptionDecl};
 use axle_diagnostics::Span;
 use axle_hir::{FunctionId, HirField, HirTypeDef, TypeId};
 
+use super::layout_decl::{self, RecordDecl};
 use super::{
-    class_inherit, diagnose_duplicate_fields, layout_decl, lower_field,
-    record_field_layout_with_vis, Diagnostics,
+    class_inherit, diagnose_duplicate_fields, lower_field, record_field_layout_with_vis,
+    Diagnostics,
 };
 use crate::error::SemanticError;
+use crate::hir_builder::annotation::Site;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 
 /// What both lowerings take from the shared body: the resolved supertypes, the
@@ -159,10 +161,13 @@ pub(in crate::hir_builder) fn class_def(
     layout_decl::record_declared_layout(
         ctx,
         id,
-        &decl.name,
-        decl.extern_abi,
-        &decl.annotations,
-        span,
+        RecordDecl {
+            name: &decl.name,
+            extern_abi: decl.extern_abi,
+            annotations: &decl.annotations,
+            site: Site::Class,
+            span,
+        },
     );
     let body = lower_shared_body(ctx, id, class_body(decl), span);
 

@@ -53,7 +53,7 @@ use axle_ast::{
 };
 use axle_common::target::{Arch, Platform, TargetFacts, TargetPredicate};
 
-use crate::hir_builder::annotation::TARGET;
+use crate::hir_builder::annotation::{method_annotations, TARGET};
 use crate::SemanticError;
 
 /// Drop every declaration `facts` does not select.
@@ -77,13 +77,13 @@ pub(crate) fn apply<'a>(
         .declarations
         .retain(|decl| holds(&decl.annotations, facts, &mut errors));
     for decl in &mut filtered.declarations {
-        refuse_where_unread(decl, &mut errors);
         retain_members(decl, facts, &mut errors);
     }
     (Cow::Owned(filtered), errors)
 }
 
-/// Whether anything in the program carries the annotation at all.
+/// Whether any declaration or method carries the annotation — the only
+/// sites it is read on.
 ///
 /// The scan is what keeps the clone off the common path: a program with
 /// no `@target` is handed on by reference.
@@ -92,37 +92,13 @@ fn mentions_target(ast: &Program) -> bool {
         named_target(&decl.annotations).is_some()
             || method_annotations(decl)
                 .into_iter()
-                .chain(field_annotations(decl))
                 .any(|a| named_target(a).is_some())
     })
 }
 
-/// The three helpers a `class` and an `exception` answer through: they declare
-/// the same members, so what a `@target` does to them is one rule, written once.
-fn member_method_annotations(members: &[ClassMember]) -> Vec<&[Annotation]> {
-    members
-        .iter()
-        .filter_map(|m| match m {
-            ClassMember::Method(f) => Some(f.annotations.as_slice()),
-            ClassMember::Field(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
-                None
-            }
-        })
-        .collect()
-}
-
-fn member_field_annotations(members: &[ClassMember]) -> Vec<&[Annotation]> {
-    members
-        .iter()
-        .filter_map(|m| match m {
-            ClassMember::Field(f) => Some(f.annotations.as_slice()),
-            ClassMember::Method(_) | ClassMember::Constructor(_) | ClassMember::Destructor(_) => {
-                None
-            }
-        })
-        .collect()
-}
-
+/// A class's or an exception's members: a method is selected like a
+/// declaration, while a field, the constructor and the destructor stay with
+/// the type.
 fn retain_selected_methods(
     members: &mut Vec<ClassMember>,
     facts: &TargetFacts,
@@ -134,69 +110,6 @@ fn retain_selected_methods(
     });
 }
 
-/// The member annotations this pass **acts** on: a method exists or does
-/// not, exactly like a top-level declaration.
-/// Shared with `passes::annotation_vocab`: where an `@name` may sit is one fact.
-pub(crate) fn method_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
-    let methods: &[axle_ast::FunctionDecl] = match &decl.kind {
-        // A `when` block's methods are members like any other.
-        DeclarationKind::Class(c) => {
-            let mut methods = member_method_annotations(&c.members);
-            methods.extend(
-                c.when_blocks
-                    .iter()
-                    .flat_map(|w| w.methods.iter().map(|f| f.annotations.as_slice())),
-            );
-            return methods;
-        }
-        DeclarationKind::Exception(e) => return member_method_annotations(&e.members),
-        DeclarationKind::Struct(s) => &s.methods,
-        DeclarationKind::Enum(e) => &e.methods,
-        // A trait's methods carry no annotation list, and nothing else
-        // has members.
-        DeclarationKind::Function(_)
-        | DeclarationKind::Variable(_)
-        | DeclarationKind::Trait(_)
-        | DeclarationKind::TypeAlias(_)
-        | DeclarationKind::Use(_) => &[],
-    };
-    methods.iter().map(|f| f.annotations.as_slice()).collect()
-}
-
-/// The member annotations this pass **refuses**: a class whose shape
-/// varies by target is a bigger question than a declaration that does or
-/// does not exist, and it will be answered on purpose or not at all.
-/// Shared with `passes::annotation_vocab`, like [`method_annotations`].
-pub(crate) fn field_annotations(decl: &Declaration) -> Vec<&[Annotation]> {
-    match &decl.kind {
-        DeclarationKind::Class(c) => member_field_annotations(&c.members),
-        DeclarationKind::Exception(e) => member_field_annotations(&e.members),
-        DeclarationKind::Struct(s) => s.fields.iter().map(|f| f.annotations.as_slice()).collect(),
-        DeclarationKind::Function(_)
-        | DeclarationKind::Variable(_)
-        | DeclarationKind::Trait(_)
-        | DeclarationKind::Enum(_)
-        | DeclarationKind::TypeAlias(_)
-        | DeclarationKind::Use(_) => Vec::new(),
-    }
-}
-
-/// Refuse a `@target` where this pass does not act.
-///
-/// An annotation nobody reads is the failure this whole mechanism exists
-/// to avoid: a condition that looks like it decides something and
-/// decides nothing.
-fn refuse_where_unread(decl: &Declaration, errors: &mut Vec<SemanticError>) {
-    for annotations in field_annotations(decl) {
-        if let Some(annotation) = named_target(annotations) {
-            errors.push(SemanticError::target_not_read_here(
-                "a field",
-                annotation.span,
-            ));
-        }
-    }
-}
-
 /// Drop the methods this target does not select.
 ///
 /// A free function's annotations sit on its [`Declaration`] *and* on its
@@ -206,7 +119,14 @@ fn refuse_where_unread(decl: &Declaration, errors: &mut Vec<SemanticError>) {
 /// malformed predicate twice.
 fn retain_members(decl: &mut Declaration, facts: &TargetFacts, errors: &mut Vec<SemanticError>) {
     match &mut decl.kind {
-        DeclarationKind::Class(c) => retain_selected_methods(&mut c.members, facts, errors),
+        DeclarationKind::Class(c) => {
+            retain_selected_methods(&mut c.members, facts, errors);
+            for block in &mut c.when_blocks {
+                block
+                    .methods
+                    .retain(|f| holds(&f.annotations, facts, errors));
+            }
+        }
         DeclarationKind::Exception(e) => retain_selected_methods(&mut e.members, facts, errors),
         DeclarationKind::Struct(s) => s.methods.retain(|f| holds(&f.annotations, facts, errors)),
         DeclarationKind::Enum(e) => e.methods.retain(|f| holds(&f.annotations, facts, errors)),
@@ -516,29 +436,9 @@ mod tests {
         assert_eq!(names(&arm), vec!["f"]);
     }
 
-    /// An annotation nobody reads is the failure the closed axes exist to
-    /// prevent, so a `@target` the pass does not act on is refused rather
-    /// than ignored.
-    #[test]
-    fn test_apply_refuses_a_target_on_a_field() {
-        let ast = parse(
-            "class Window {
-                 @target(os = windows)
-                 hwnd : i64;
-                 constructor() { self.hwnd = 0; }
-             }
-             fn main() : i32 { return 0; }
-",
-        );
-        let (_, errors) = apply(&ast, &facts(Platform::Windows));
-        assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].code, ErrorCode::E0757);
-    }
-
-    /// A struct's methods are filtered like a class's. They were not,
-    /// once: the scan that decides whether to filter at all did not look
-    /// at them, so the annotation was read by nobody and the method
-    /// compiled on every target.
+    /// A struct's methods are filtered like a class's: the scan that decides
+    /// whether to filter at all must see them, or the annotation is read by
+    /// nobody and the method compiles on every target.
     #[test]
     fn test_apply_filters_a_struct_method_by_its_own_target() {
         let ast = parse(
@@ -558,6 +458,33 @@ mod tests {
                 _ => None,
             })
             .expect("the struct survives");
+        assert_eq!(kept, 1, "one method survives, not two");
+    }
+
+    /// A `when` block's methods are members too: a `@target` on one filters
+    /// it, as on any other method.
+    #[test]
+    fn test_apply_filters_a_when_block_method_by_its_own_target() {
+        let ast = parse(
+            "class Box<T> {\n\
+             \x20   constructor() {}\n\
+             \x20   when T: Ord {\n\
+             \x20     @target(os = windows)\n      fn pick(self) : i32 { return 1; }\n\
+             \x20     @target(os = linux)\n      fn pick(self) : i32 { return 2; }\n\
+             \x20   }\n\
+             }\n",
+        );
+
+        let (win, errors) = apply(&ast, &facts(Platform::Windows));
+        assert!(errors.is_empty());
+        let kept = win
+            .declarations
+            .iter()
+            .find_map(|d| match &d.kind {
+                DeclarationKind::Class(c) => Some(c.when_blocks[0].methods.len()),
+                _ => None,
+            })
+            .expect("the class survives");
         assert_eq!(kept, 1, "one method survives, not two");
     }
 }

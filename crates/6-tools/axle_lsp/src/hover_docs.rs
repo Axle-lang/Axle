@@ -112,14 +112,14 @@ fn builtin_doc(id: BuiltinId) -> Option<String> {
 
 /// Raw doc text of a stdlib free function. The user-compilation HIR
 /// names a stdlib function by its FFI symbol (mangled or `@link(symbol = …)`),
-/// so an export matches when its name, its `link_name`, or its mangled
+/// so an export matches when its name, its `link_symbol`, or its mangled
 /// symbol equals `hir_name`.
 fn stdlib_function_doc(hir_name: &str) -> Option<String> {
     use axle_common::abi::stdlib_symbol::mangle;
     for module in &stdlib::stdlib().modules {
         for f in &module.hir.functions {
             let matches = f.name == hir_name
-                || f.link_name.as_deref() == Some(hir_name)
+                || f.link_symbol.as_deref() == Some(hir_name)
                 || mangle(&module.path, &f.name) == hir_name;
             if matches && f.doc.is_some() {
                 return f.doc.clone();

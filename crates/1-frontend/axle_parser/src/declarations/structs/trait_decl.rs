@@ -8,8 +8,9 @@ use axle_ast::{AxleType, DeclarationKind, ImplSelfBody, ImplSelfBranch, TraitDec
 
 use axle_lexer::Token;
 
+use crate::declarations::annotations::refuse_orphan_annotations;
 use crate::error::ParseError;
-use crate::messages;
+use crate::messages::{self, OrphanAnnotationSite};
 use crate::parser::Parser;
 
 /// One parsed trait body item: a `fn` method obligation/default, or an
@@ -83,7 +84,7 @@ impl Parser {
     fn parse_trait_body_item(&mut self) -> Result<TraitBodyItem, ParseError> {
         self.skip_doc_comments();
         let member_annotations = self.parse_annotations()?;
-        self.refuse_orphan_annotations(&member_annotations, "a trait member")?;
+        refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::TraitMember)?;
         if matches!(self.peek(), Token::Identifier(s) if s == "impl") {
             Ok(TraitBodyItem::ImplSelf(self.parse_impl_self_table()?))
         } else {

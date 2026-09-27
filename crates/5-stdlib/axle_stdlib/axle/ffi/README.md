@@ -12,7 +12,7 @@ linker (or to `libaxle_runtime.a` for the runtime bindings).
 These bindings let pure-Axle stdlib code (collections, parsers, math, IO)
 call libc / libm and the runtime directly, without routing every call
 through a Rust FFI shim. A binding declared here is the single home for
-its `@link(symbol = …)` symbol, so the same C symbol is never declared twice in
+its `@link` symbol, so the same C symbol is never declared twice in
 one compiled module.
 
 ## Layout

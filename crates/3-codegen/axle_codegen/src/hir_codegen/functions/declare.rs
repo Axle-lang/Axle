@@ -92,7 +92,7 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
     // name pre-codegen via `rewrite_stdlib_names`, but user programs
     // declare `@link(symbol = "sincos") extern "C" fn libm_sincos(...)` and
-    // sema keeps `link_name` separate from `name`. Without honouring
+    // sema keeps `link_symbol` separate from `name`. Without honouring
     // it here the user binary would emit a call to the bare-name
     // symbol (`libm_sincos`) which the linker can't resolve.
     let llvm_name = f.linked_symbol();

@@ -164,7 +164,7 @@ fn emit_record(hir: &HirProgram, id: TypeId, out: &mut String) {
 }
 
 fn emit_function(hir: &HirProgram, f: &axle_hir::HirFunction, out: &mut String) {
-    let symbol = f.link_name.clone().unwrap_or_else(|| f.name.clone());
+    let symbol = f.linked_symbol();
     let params: Vec<String> = f
         .params
         .iter()

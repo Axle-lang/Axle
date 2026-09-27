@@ -1,0 +1,11 @@
+// EXPECT_ERROR: E0012
+// `@layout` arranges a record's fields; on a function nothing reads it, and a
+// program compiling as if it were absent is what the refusal prevents.
+@layout(packed)
+fn size() : i32 {
+    return 4;
+}
+
+fn main() : i32 {
+    return size() - 4;
+}

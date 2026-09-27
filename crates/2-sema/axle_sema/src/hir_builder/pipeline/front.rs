@@ -185,7 +185,7 @@ impl SemaPipeline<'_> {
         self.ctx.exports.set(id, exports);
     }
 
-    /// Stamp a crate-mangled `link_name` on every dependency-crate
+    /// Stamp a crate-mangled `link_symbol` on every dependency-crate
     /// function so two crates' identically-named items get distinct LLVM
     /// symbols. Only dependency crates are mangled: the entry bin
     /// (`root_bin`, including `main`) keeps its symbols, and a
@@ -196,11 +196,11 @@ impl SemaPipeline<'_> {
     /// symbol), writing only `program.functions`.
     pub(super) fn stamp_crate_symbols(&mut self) {
         for f in &mut self.ctx.program.functions {
-            if f.crate_id == self.root_bin || f.is_native || f.link_name.is_some() {
+            if f.crate_id == self.root_bin || f.is_native || f.link_symbol.is_some() {
                 continue;
             }
             if let Some(name) = self.crate_names.get(&f.crate_id) {
-                f.link_name = Some(crate_symbol::mangle(name, &f.name));
+                f.link_symbol = Some(crate_symbol::mangle(name, &f.name));
             }
         }
     }

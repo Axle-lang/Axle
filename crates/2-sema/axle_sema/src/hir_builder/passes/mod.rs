@@ -1,6 +1,6 @@
 //! Declaration-level passes, plus the shared table helpers they reach for.
 //!
-//! `annotation_vocab` and `target_filter` run first, over the raw AST
+//! `annotation_check` and `target_filter` run first, over the raw AST
 //! (`hir_builder::vet_and_select`); then `build_with_ctx` drives three
 //! sequential passes, each a `DeclarationVisitor` walked across the AST:
 //!
@@ -29,7 +29,7 @@ use axle_ast::declaration::{ClassDecl, DeclarationKind, TraitDecl};
 
 use super::tables;
 
-pub(crate) mod annotation_vocab;
+pub(crate) mod annotation_check;
 mod class_statics;
 mod field_layouts;
 mod global_const_eval;

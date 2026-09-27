@@ -5,7 +5,7 @@ use axle_ast::{Annotation, AnnotationArg};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages;
+use crate::messages::{self, OrphanAnnotationSite};
 use crate::parser::Parser;
 
 impl Parser {
@@ -58,20 +58,18 @@ impl Parser {
 
         Ok(annotations)
     }
+}
 
-    /// Refuse a non-empty `annotations` list on a construct with no slot to
-    /// carry it, at the first annotation's span — the text the author must move.
-    pub(crate) fn refuse_orphan_annotations(
-        &self,
-        annotations: &[Annotation],
-        what: &str,
-    ) -> Result<(), ParseError> {
-        match annotations.first() {
-            Some(a) => Err(ParseError::new(
-                messages::annotation_has_no_destination(what),
-                a.span,
-            )),
-            None => Ok(()),
-        }
-    }
+/// Refuse a non-empty `annotations` list before `site`, which has no slot to
+/// carry it, at the first annotation's span — the text the author must move.
+pub(crate) fn refuse_orphan_annotations(
+    annotations: &[Annotation],
+    site: OrphanAnnotationSite,
+) -> Result<(), ParseError> {
+    annotations.first().map_or(Ok(()), |a| {
+        Err(ParseError::new(
+            messages::annotation_has_no_destination(site),
+            a.span,
+        ))
+    })
 }

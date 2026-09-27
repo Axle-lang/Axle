@@ -234,7 +234,7 @@ impl<'a> CloseableVisitor<'a> {
 
 /// `true` iff the method name names `member`, in any form a body carries: the
 /// dotted user form `Class.member`, the bare source spelling (a synthesised
-/// stdlib method keeps its source name, the FFI symbol living in `link_name`),
+/// stdlib method keeps its source name, the FFI symbol living in `link_symbol`),
 /// or a legacy FFI-mangled `__axle_stdlib_..._member`.
 ///
 /// `member` is [`CLOSEABLE_RELEASE_METHOD`]. Linking an implementation to its

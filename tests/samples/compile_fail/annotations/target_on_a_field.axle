@@ -1,0 +1,17 @@
+// EXPECT_ERROR: E0012
+// `@target` selects declarations and methods. A class whose fields vary by
+// target is a bigger question than a declaration that exists or not, so on a
+// field the annotation is refused.
+class Handle {
+    @target(os = windows)
+    raw : i64,
+
+    constructor(raw : i64) {
+        self.raw = raw;
+    }
+}
+
+fn main() : i32 {
+    let h : Handle = new Handle(0);
+    return h.raw as i32;
+}

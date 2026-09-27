@@ -11,6 +11,13 @@
 //! type: everything here is parameterised over the caller's own types.
 //!
 //! Modules:
+//! - [`annotation`] — the annotation engine: a [`annotation::Registry`] of
+//!   [`annotation::Spec`]s (name, admitted sites, value shape) and
+//!   [`annotation::resolve`], which holds the annotations written on one site
+//!   to their specs in one walk and returns both the values the site states
+//!   and the typed [`annotation::Refusal`]s — so a checker and a reader cannot
+//!   disagree about which annotation counted. Sites and positions are the
+//!   caller's types.
 //! - [`pass`] — the pass driver [`pass::Pipeline`], over the ordering walk
 //!   [`pass::check_order`] (`requires`, `provides`, `forbids`, plus the two
 //!   rules stated over [`pass::PassTier`]: an optional pass never precedes a
@@ -110,6 +117,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod annotation;
 pub mod bounds;
 pub mod dataflow;
 pub mod error;

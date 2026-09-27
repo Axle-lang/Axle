@@ -25,8 +25,8 @@ mod tests;
 use std::fmt::{self, Display, Formatter};
 
 pub use annotation::{
-    link_symbol, Annotation, AnnotationArg, DECLARATION_ANNOTATIONS, DERIVE, FLOAT, HEAT, LAYOUT,
-    LINK, LINK_FIELDS, LINK_SYMBOL, TARGET, UPSERT,
+    link_symbol, Annotation, AnnotationArg, DERIVE, FLOAT, HEAT, LAYOUT, LINK, LINK_FIELDS,
+    LINK_SYMBOL, TARGET, UPSERT,
 };
 pub use class::{ClassDecl, ClassMember, ConstructorDecl, WhenBlock};
 pub use enum_decl::{EnumDecl, EnumVariant};

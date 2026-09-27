@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0012
+// A method's symbol is its class's mangling; `@link` binds functions only, and
+// on a method it is refused rather than ignored.
+class Clock {
+    constructor() {}
+
+    @link(symbol = "clock_now")
+    fn now(self) : i64 {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let c : Clock = new Clock();
+    return c.now() as i32;
+}
