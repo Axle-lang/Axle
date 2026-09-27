@@ -12,6 +12,8 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-09-28
+
 ### Breaking
 
 - **The floating-point mode is written `@float(fast)` / `@float(strict)`.**
