@@ -110,7 +110,10 @@ mod tests {
     /// its narrowing cast earns a witness from `relational`.
     #[test]
     fn test_with_decisions_shows_the_value_and_its_provenance() {
-        let src = "fn sift(a : i64[], n : i32) : i64 {\n                   \x20   let p : i32 = (n - 1) / 2;\n                   \x20   return a[p];\n                   }";
+        let src = "fn sift(a : i64[], n : i32) : i64 {\n\
+                   \x20   let p : i32 = (n - 1) / 2;\n\
+                   \x20   return a[p];\n\
+                   }";
         let hir = analyze_code(src).expect("the fixture compiles");
         let annotated = pretty_hir_with(&hir, DumpDetail::WithDecisions);
         assert!(

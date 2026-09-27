@@ -143,7 +143,9 @@ impl Walk {
                 self.out.push((
                     line_of(s.span()),
                     format!("\"{v}\""),
-                    "name the label once and pass the name: a `LL_*` const or an                      `ll_*` factory in `labels.rs`, or — in the kernel, which cannot                      reach it — a file-local `const NAME: &str`"
+                    "name the label once and pass the name: a `LL_*` const or an \
+                     `ll_*` factory in `labels.rs`, or — in the kernel, which cannot \
+                     reach it — a file-local `const NAME: &str`"
                         .to_string(),
                 ));
             }
@@ -181,7 +183,8 @@ impl<'ast> Visit<'ast> for Walk {
             self.out.push((
                 line_of(s.span()),
                 format!("\"{v}\""),
-                "import the `pub const` from `axle_common::abi` — a renamed runtime                  symbol must propagate mechanically"
+                "import the `pub const` from `axle_common::abi` — a renamed runtime \
+                 symbol must propagate mechanically"
                     .to_string(),
             ));
         }

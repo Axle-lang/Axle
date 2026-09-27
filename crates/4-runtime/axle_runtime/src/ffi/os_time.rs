@@ -537,7 +537,8 @@ mod tests {
         let step = stepped.unwrap_or_else(|| panic!("the clock never advanced"));
         assert!(
             step < Duration::from_millis(1),
-            "the first observable step was {step:?}: the sub-second term is              being truncated away"
+            "the first observable step was {step:?}: the sub-second term is \
+             being truncated away"
         );
     }
 

@@ -93,6 +93,14 @@ as named fields, each optional: `symbol` is the one it has. A field it does
 not have is refused (`E0011`, the closest one suggested), and so is a `@link`
 that names nothing, a positional value or a field written twice (`E0001`).
 
+Some symbols are already declared by the Axle runtime itself — `malloc`,
+`calloc`, `free`, `memcpy`, `memset`. A binding to one of them must have that
+declaration's shape: the same number of parameters, each
+of the same width, and the same return. `@link(symbol = "malloc")` above a
+function taking an `i32` is refused (`E0764`), because `malloc` takes a
+64-bit size and one symbol cannot be linked with two signatures. An `extern "C"`
+export that defines one of these symbols is held to the same shape.
+
 The annotation works the same way on an **export** — see
 [Choosing the symbol name](./exporting.md#choosing-the-symbol-name).
 

@@ -1,0 +1,10 @@
+// EXPECT_ERROR: E0764
+// `malloc` is a symbol the Axle runtime already declares, with one parameter.
+// A binding that declares two cannot be linked against that one signature.
+@link(symbol = "malloc")
+extern "C" fn twoArgMalloc(n : i64, zero : i64) : ptr;
+
+fn main() : i32 {
+    let p : ptr = twoArgMalloc(4, 0);
+    return 0;
+}

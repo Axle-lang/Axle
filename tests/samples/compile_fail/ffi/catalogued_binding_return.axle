@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0764
+// `malloc` is a symbol the Axle runtime already declares, returning a pointer.
+// A binding that reads a 32-bit integer back contradicts that one signature.
+@link(symbol = "malloc")
+extern "C" fn intMalloc(n : i64) : i32;
+
+fn main() : i32 {
+    return intMalloc(4);
+}
