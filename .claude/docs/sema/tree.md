@@ -879,7 +879,7 @@ src/
           expr.rs                            309
           mod.rs                              95
           stmt.rs                            273
-  hir_passes/                              30161  (137 fichiers)
+  hir_passes/                              30160  (137 fichiers)
     abs_idiom.rs                             341
     const_fold.rs                            396
     container_acquire.rs                     282
@@ -914,9 +914,9 @@ src/
       release_nulling.rs                     267
       rewrite.rs                             292
       segments.rs                            464
-    auto_vectorize/                         1681  (6 fichiers)
+    auto_vectorize/                         1680  (6 fichiers)
       bounds.rs                              176
-      emit.rs                                451
+      emit.rs                                450
       legality.rs                             97
       mod.rs                                 442
       node.rs                                104
