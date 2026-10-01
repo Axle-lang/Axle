@@ -91,11 +91,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     };
 
     for (class_id, fid) in rows.iter() {
-        // Each case is keyed by the implementing class's runtime tag — the
-        // same value its allocation stamped, whichever compilation emitted
-        // that allocation. `rtti_tag` owns it for exactly that reason: a
-        // `TypeId` is an index into the unit that minted it, and the object
-        // may have been built by another one.
+        // Each case is keyed by the implementing class's runtime tag — the value
+        // its allocation stamped. `rtti_tag` owns it because a `TypeId` is an
+        // index into the unit that minted it, and the object may come from another.
         switch.arm(&cg.ir(), cg.rtti_tag_const(*class_id)?)?;
 
         let fn_val = cg.resolve_function(*fid)?;
@@ -108,22 +106,18 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             // placeholder and reads nothing back.
             (None, _) => {}
             // The slot exists because `result_ty` is non-Unit, yet this case's
-            // body lowers to a void LLVM function. Storing nothing would leave
-            // the merge reading an uninitialised alloca — `undef`, silently, on
-            // whichever receiver class selects this case. The direct-call path
-            // refuses the same shape (`calls::lower_llvm_call`); so does this
-            // one, rather than letting the drift reach the binary.
+            // body lowers to a void function. Storing nothing would leave the
+            // merge reading an uninitialised alloca; refuse as the direct-call
+            // path does (`calls::lower_llvm_call`).
             (Some(_), None) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
         }
     }
     switch.close(&cg.ir(), default_bb)?;
 
-    // Conformance makes the implementor set exhaustive, so no tag outside
-    // it can reach here. Should `trait_dispatch_rows` ever drift from the live
-    // class set, abort through the canonical `axle_panic_msg` helper —
-    // which prints the diagnostic and aborts — rather than a bare
-    // `unreachable` (silent UB: `ud2` at -O0, `undef`-poisoned control
-    // flow at -O2+).
+    // Conformance makes the implementor set exhaustive, so no tag outside it can
+    // reach here. Should `trait_dispatch_rows` drift from the live class set,
+    // abort through `axle_panic_msg` rather than a bare `unreachable` (silent
+    // UB: `ud2` at -O0, poisoned control flow at -O2+).
     cg.ir().position(default_bb);
     call_builder::emit_panic_msg(
         cg,
@@ -132,15 +126,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     )?;
 
     cg.ir().position(merge_bb);
-    // Any case body may have stashed an exception — poll once on the
-    // merged path so an enclosing `try` dispatches and an outer frame
-    // eventually catches it. Skipped when no body in the switch can throw:
-    // the reachable callees are exactly `rows` (the default arm aborts), and
-    // `may_throw` is asked about each of them one by one — the same stamp,
-    // read through the same `read::function` surface, that the direct-call
-    // path consults for its single callee. Sema takes these very edges in
-    // its own fixpoint (`hir_analyses::may_throw`'s `TraitMethod` arm), so
-    // the two cannot disagree about which bodies are in the set.
+    // Any case body may have stashed an exception — poll once on the merged path
+    // so an enclosing `try` catches it. Skipped when no body can throw: the
+    // reachable callees are exactly `rows`, read through the same `may_throw` stamp.
     let any_case_throws = rows.iter().any(|(_, fid)| cg.callee_may_throw(*fid));
     if any_case_throws {
         exceptions::emit_post_call_unwind_check(cg, effect.unwind_cleanups())?;

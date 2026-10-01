@@ -32,9 +32,6 @@ use crate::error::CodegenError;
 /// The low-level primitive: a caller that already holds the load
 /// `Instruction` uses this directly; [`attach_to_load_value`] is
 /// the convenience wrapper for a `Value`.
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
     inst: Instruction<'ctx>,
@@ -47,9 +44,6 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// `!invariant.load` on the underlying instruction. No-op for
 /// constants, GEPs, or anything that didn't come straight out of a
 /// `load`. Delegates the actual attach to [`attach`].
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_to_load_value<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,

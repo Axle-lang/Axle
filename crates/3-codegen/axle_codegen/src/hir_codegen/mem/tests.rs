@@ -307,12 +307,10 @@ fn malloc_array_writes_capacity_length_header() {
     let module = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     module.verify().unwrap();
     let ir = module.ir_text();
-    // User pointer at `base + 16`, capacity + length slots addressed
-    // off it (`-16` / `-8`), each storing the count `16`. The malloc
-    // byte size is `16*4 + 16 = 80`; its exact IR form — a folded
-    // literal or a `ptrtoint` size constexpr — is left to the
-    // optimiser, so the layout proof is the header writes and the
-    // returned offset pointer, not the call's textual shape.
+    // User pointer at `base + 16`, capacity + length slots at `-16` / `-8`, each
+    // storing the count `16`. The malloc byte size is `16*4 + 16 = 80`; its exact
+    // IR form (folded literal or `ptrtoint` size constexpr) is the optimiser's, so
+    // the proof is the header writes and the returned offset pointer.
     assert!(
         ir.contains("arr.hdr.cap.gep") && ir.contains("arr.hdr.len.gep"),
         "capacity and length slots must be GEP'd off the user pointer — IR was:\n{}",
@@ -662,12 +660,9 @@ fn elided_static_index_has_no_bounds_guard() {
 fn heap_ptr_load_is_cached_within_block() {
     use axle_hir::{HirIndexExpr, LocalId};
 
-    // fn sum2() : i32 {
-    //     let arr : owned<i32> = malloc<i32>(2);
-    //     return arr[0] + arr[1];
-    // }
-    // `malloc<T>` returns `HeapOwned<T>` — heap-pointer wrapper,
-    // so each access goes through `heap_pointer_payload`.
+    // fn sum2() : i32 { let arr : owned<i32> = malloc<i32>(2); return arr[0] + arr[1]; }
+    // `malloc<T>` returns `HeapOwned<T>`, a heap-pointer wrapper, so each access
+    // goes through `heap_pointer_payload`.
     let arr_ty = HirType::HeapOwned(Box::new(HirType::I32));
     let arr_local = LocalId::new(0);
     let alloc = HirExpr::new(
@@ -763,8 +758,8 @@ fn heap_ptr_load_is_cached_within_block() {
 /// A `Checked` index on a **dynamic** array `T[]` must read the runtime
 /// `length` from the `[ capacity | length ]` header (a flat `[i]` GEP on
 /// the loaded heap pointer) and compare against it, not a compile-time
-/// constant. This is the most delicate safety path (the header load +
-/// flat GEP on a loaded pointer) and was previously untested.
+/// constant. This is the most delicate safety path: the header load plus a
+/// flat GEP on a loaded pointer.
 #[test]
 fn checked_dynamic_index_reads_header_length() {
     // fn g(arr : i32[], i : i32) : i32 { return arr[i]; }

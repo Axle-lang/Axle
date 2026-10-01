@@ -2,7 +2,7 @@
 //!
 //! The `Direct` (read-only) vs `Alloca` (mutable / address-taken)
 //! dispatch reads `HirParameter::slot_class`, computed by sema's
-//! `slot_class_annotate` Phase 2 pass. Reading the stamped field
+//! `slot_class` pass. Reading the stamped field
 //! keeps the decision in sema and avoids re-walking the body in
 //! codegen to recover mutability.
 //!
@@ -32,7 +32,7 @@ pub(super) fn bind_parameters<'ctx, 'hir>(
     // (the closure ABI puts it last), so the user parameters keep LLVM
     // slots `0..n` and only the total count grows by the env slot. Stage 0
     // never reads the env; a later capture stage loads it from slot `n`.
-    let env_slots = usize::from(f.closure_env.is_some());
+    let env_slots = usize::from(read::function::closure_env(f).is_some());
     let abi_params = read::function::abi_params(f);
     debug_assert_eq!(
         llvm_fn.param_count() as usize,

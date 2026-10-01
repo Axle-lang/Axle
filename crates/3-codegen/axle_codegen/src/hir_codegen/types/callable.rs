@@ -16,7 +16,7 @@ use axle_codegen_kernel::calls::{CallShape, FnParams};
 use axle_codegen_kernel::types::{FnRepr, StructRepr};
 use axle_codegen_kernel::{calls, types};
 
-use super::types::HirTypeMapper;
+use super::table::HirTypeMapper;
 use crate::error::CodegenError;
 
 impl<'ctx> HirTypeMapper<'ctx> {
@@ -40,8 +40,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// closure-carrying definition agree on one fixed ABI. The env sits
     /// last precisely so the user parameters keep their natural LLVM
     /// slots `0..n` — the param-position attribute stamps need no offset.
-    /// This is the sole builder of that ABI; callers never re-derive the
-    /// env slot.
     pub(in crate::hir_codegen) fn closure_code_fn_type(
         &self,
         return_type: &HirType,
@@ -52,12 +50,6 @@ impl<'ctx> HirTypeMapper<'ctx> {
 
     /// The LLVM signature a callable of `shape` carries, with the HIR
     /// parameter types mapped through the ABI rules.
-    ///
-    /// Where the environment sits — and whether there is one at all — is
-    /// [`axle_codegen_kernel::calls::code_fn_type`]'s to say. This maps types and
-    /// delegates: a second site appending the env itself would be a second
-    /// definition of the convention, and the two would agree until one of
-    /// them was edited.
     pub(in crate::hir_codegen) fn callable_fn_type(
         &self,
         return_type: &HirType,

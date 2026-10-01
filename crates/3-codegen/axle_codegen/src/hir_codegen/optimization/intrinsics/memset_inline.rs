@@ -1,11 +1,5 @@
-//! `@llvm.memset.inline` emission helper.
-//!
-//! The memset twin of [`super::memcpy_inline`]. Differs from regular
-//! `@llvm.memset` on two counts:
-//! - The length operand MUST be a compile-time constant.
-//! - LLVM is required to inline the fill as a store sequence (or a wide
-//!   vector store) — no libc `memset` call is emitted, even if the
-//!   inliner's cost model would otherwise prefer the call form.
+//! `@llvm.memset.inline` emission helper — the memset twin of
+//! [`super::memcpy_inline`], under the same contract.
 //!
 //! Used for byte-replicable array fills whose total byte count folds to a small
 //! literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).

@@ -58,30 +58,23 @@ pub(super) fn emit_range_body<'ctx, 'hir>(
         arena_mark,
         arena_finalizer_mark,
     );
-    lower_block(cg, plan.body)?;
-    // Free this iteration's owned FFI strings before the back-edge, as
-    // break / continue do — else the slot is overwritten next iteration
-    // without a free. Only non-escaping strings register here
-    // (`ffi_string_ownership` drops the flag for one handed to a retaining
-    // method); the freed slot is nulled, so the exit sweep never re-frees.
+    let body_result = lower_block(cg, plan.body);
+    cg.state.scopes.loop_stack.pop();
+    body_result?;
+
+    // Free this iteration's owned FFI strings before the back-edge, as break /
+    // continue do — else the slot is overwritten without a free. Only
+    // non-escaping strings register, and the freed slot is nulled, so the exit
+    // sweep never re-frees.
     //
     // A self-terminated body (every path returns / throws / breaks) needs
     // neither: those edges carry their own rewind.
     if !cg.current_block_is_terminated() {
         cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
         // Before the increment and the back-edge, mirroring
-        // `HirLoopBuilder::build`. The increment helpers run after this
-        // and close the fall-through.
-        // Registered teardowns first: their objects live in the chunks the
-        // rewind is about to hand back, and the next iteration bumps into
-        // those same chunks.
-        if let Some(at) = arena_finalizer_mark {
-            arena_finalizer::emit_run_to(cg, at)?;
-        }
-        if let Some(mark) = arena_mark {
-            arena_inline::emit_arena_reset_to_mark(cg, mark)?;
-        }
+        // `HirLoopBuilder::build`; the increment helpers run after this and
+        // close the fall-through.
+        cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
     }
-    cg.state.scopes.loop_stack.pop();
     Ok(())
 }

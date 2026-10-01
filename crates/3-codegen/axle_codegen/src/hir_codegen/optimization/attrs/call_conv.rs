@@ -48,9 +48,9 @@ pub(in crate::hir_codegen) fn is_fastcc_eligible(
     f: &HirFunction,
 ) -> bool {
     has_internal_linkage(cg, f)
-        && !f.is_native
+        && !read::function::is_native(f)
         && !f.is_program_entry()
-        && matches!(f.kind, HirFunctionKind::Free)
+        && matches!(read::function::kind(f), HirFunctionKind::Free)
         && !read::function::address_taken(cg, f.id)
 }
 

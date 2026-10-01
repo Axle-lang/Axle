@@ -13,8 +13,8 @@ use self::emit::{
     emit_body_and_latch, emit_condition, emit_update_block, IterationScope, LoopBlocks,
 };
 use super::{dispatch_stmt, ProgramCodegen};
-use crate::error::{msg, CodegenError};
-use crate::{error, labels};
+use crate::error::{self, msg, CodegenError};
+use crate::labels;
 
 /// Which kind of loop is being lowered. Determines where the
 /// condition lives and where `continue` branches.
@@ -263,16 +263,12 @@ pub(super) fn lower_for_loop<'ctx, 'hir>(
 
 /// Lower a `for x of <iterable>` statement.
 ///
-/// `Range` is the only iterable shape Axle lowers today (the iterator
-/// protocol has not landed). Every other `HirType` is matched
-/// **explicitly** rather than via a `_` arm so that adding a future
-/// iterable type (`Array`, an `Iterator` user type, …) breaks this
-/// build until its lowering arm is written, instead of being silently
-/// classified as "unsupported" at runtime (CONV-003's exhaustiveness
-/// principle applied to the iterable type). The non-range arms emit a
-/// `CodegenError::Unsupported`: `for x of <non-range>` is a genuine
-/// user-facing limitation, surfaced loudly rather than hidden until
-/// lld.
+/// `Range` is the only iterable shape sema lets through — it refuses every
+/// other with E0517 — so the rest of the arms are unreachable on a clean
+/// program. They are spelled out rather than folded into a `_` so that adding
+/// an iterable type breaks this build until its lowering is written
+/// (CONV-003's exhaustiveness applied to the iterable type), and they answer
+/// with a typed internal error rather than a user-facing refusal.
 pub(super) fn lower_for_of<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fo: &axle_hir::HirForOfStmt,
@@ -281,11 +277,9 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
 
     match &fo.iterable.ty {
         HirType::Range(elem_ty) => {
-            // Sema has already combined the source-level `@vectorize`
-            // hint with the heuristic detectors (small-trip + nested →
-            // disable, non-affine indexed read → boost) into one
-            // decision attached to the loop payload. Codegen just reads
-            // it — as it does every other field of the plan.
+            // Sema already combined the source `@vectorize` hint with the
+            // heuristic detectors (small-trip + nested → disable, non-affine
+            // read → boost) into one decision; codegen reads it off the payload.
             let effective_hint = vectorize_hint_from_directive(fo.meta.unroll_directive);
             range::for_of_range(
                 cg,
@@ -332,7 +326,9 @@ pub(super) fn lower_for_of<'ctx, 'hir>(
         | HirType::Vec { .. }
         | HirType::User(_)
         | HirType::TypeParam(_)
-        | HirType::Error => Err(error::unsupported(msg::UNSUPPORTED_FOR_OVER_NON_RANGE)),
+        | HirType::Error => Err(error::internal_err(
+            msg::FOR_OVER_NON_RANGE_LEAKED_PAST_SEMA,
+        )),
     }
 }
 

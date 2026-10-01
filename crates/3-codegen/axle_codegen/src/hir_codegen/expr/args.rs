@@ -109,12 +109,10 @@ fn lower_arg<'ctx>(
     }
     let v = cg.lower_expr(arg)?;
     announce_arg_range(cg, v, range)?;
-    // Nothing is adapted here. An enum-typed argument already carries the
-    // enum's own layout, because every expression that produces an enum
-    // produces it in that layout (see `aggregates::scoped_path`); a `T | null`
-    // parameter is fed the right representation upstream, since sema wraps a
-    // widening argument in a `NullableWrap` cast (see `calls::signature`) and
-    // an already-nullable argument arrives in the target shape.
+    // Nothing is adapted here: an enum-typed argument already carries its own
+    // layout, and a `T | null` argument is fed the right representation upstream
+    // — sema wraps a widening one in a `NullableWrap` cast, an already-nullable
+    // one arrives in the target shape.
     Ok(v)
 }
 
@@ -150,11 +148,10 @@ fn announce_arg_range<'ctx>(
         return Ok(());
     };
     let int_ty = iv.repr();
-    // A negative `lo` would cast to a huge unsigned const → `assume(false)` →
-    // silent deletion of every path reachable from here. The bound may be
-    // legitimately negative (a `ProvenRange` states a range, not a positivity
-    // proof), so drop the announcement rather than emit a compare against the
-    // wrong constant.
+    // A negative `lo` casts to a huge unsigned const → `assume(false)` → silent
+    // deletion of every path from here. A `ProvenRange` states a range, not a
+    // positivity proof, so drop the announcement rather than emit a compare
+    // against the wrong constant.
     if lo < 0 {
         return Ok(());
     }
@@ -204,12 +201,10 @@ fn array_arg_pointer<'ctx>(
             let s = cg.resolve_param(*id, ctx_hint::ADDR_OF)?;
             match s {
                 slot::ParamSlot::Direct(v) => Ok(v),
-                // An array *parameter* was passed by pointer and then
-                // spilled: the alloca holds the pointer, not the array.
-                // We must load it — returning `p` (as the local arm does)
-                // would hand the callee a pointer-to-pointer and every
-                // GEP/read would land one indirection off, corrupting
-                // memory. Do NOT "harmonise" this branch with the local one.
+                // An array *parameter* was passed by pointer and spilled: the
+                // alloca holds the pointer, not the array, so load it.
+                // Returning `p` (as the local arm does) would hand the callee a
+                // pointer-to-pointer and land every GEP one indirection off.
                 slot::ParamSlot::Alloca(a) => {
                     let ptr_ty = cg.pointer_type();
                     Ok(cg
@@ -220,17 +215,9 @@ fn array_arg_pointer<'ctx>(
             }
         }
         _ => {
-            // A computed (non-lvalue) array temp. If this exact
-            // argument node is lowered again in the same block — a
-            // transform pass can clone a subtree without minting fresh
-            // `HirNodeId`s (`auto_vectorize`'s documented duplication
-            // contract is the one place this already happens) — the
-            // cached alloca is reused instead of spilling a second time.
-            // Sound regardless of why the repeat happened: the alloca
-            // lives in the entry block (dominates every block in the
-            // function) and nothing else ever writes through it, so the
-            // cached pointer's content stays exactly what this node
-            // evaluates to for as long as the entry survives.
+            // A computed array temp; reuse a cached spill when this node was
+            // lowered already in the block (a transform can clone a subtree
+            // without fresh `HirNodeId`s). The entry-block alloca is stable.
             if let Some(ptr) = cg.cached_array_arg_spill(arg.id) {
                 return Ok(ptr.into());
             }
@@ -248,7 +235,7 @@ mod tests {
     use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir::stdlib_metadata::StdlibMetadata;
-    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId, Stamped};
+    use axle_hir::{ArraySize, HirNodeId, HirProgram, HirType, LocalId, ParamId};
 
     use axle_codegen_kernel::calls::FnParams;
     use axle_codegen_kernel::ir::{Addr, Context};
@@ -294,7 +281,7 @@ mod tests {
     /// A `CallEffect` whose single argument carries `range`.
     fn effect_with(range: ProvenRange) -> CallEffect {
         let mut e = CallEffect::default();
-        e.site_mut().arg_ranges = vec![Stamped::conservative(range)];
+        e.site_mut().arg_ranges = vec![range];
         e
     }
 

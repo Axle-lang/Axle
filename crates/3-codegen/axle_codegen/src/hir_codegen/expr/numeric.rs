@@ -46,12 +46,10 @@ pub(in crate::hir_codegen) fn coerce_numeric<'ctx, 'hir>(
                 "numeric coercion float target is a float type",
             )?,
         ),
-        // `Char` lowers to `i32`, so it reconciles widths through the
-        // integer path exactly like the `I*` scalars. Without this arm a
-        // mixed-width `char`/`int` op (e.g. an i32 literal not yet widened)
-        // would feed `build_int_*` two different widths — valid IR text
-        // but a bitcode-reader reject (same failure the bitwise note in
-        // `ops::bit` documents).
+        // `Char` lowers to `i32`, so it reconciles widths through the integer path
+        // like the `I*` scalars. Without this arm a mixed-width `char` / `int` op
+        // would feed `build_int_*` two widths — valid IR text but a bitcode-reader
+        // reject.
         HirType::I8
         | HirType::I16
         | HirType::I32

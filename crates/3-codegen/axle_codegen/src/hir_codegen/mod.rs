@@ -1,44 +1,26 @@
 //! Code generator that consumes [`HirProgram`] directly.
 //!
-//! Three passes:
-//!   1. Declare LLVM struct types for every user type (see
-//!      [`decl_types`]).
-//!   2. Declare the LLVM signature of every `HirFunction`.
-//!   3. Emit each function body — expression and statement dispatchers
-//!      are exhaustive over every `HirExprKind` / `HirStmtKind`.
+//! Three passes — declare LLVM struct types for every user type
+//! ([`decl_types`]), declare every `HirFunction`'s signature, then emit each
+//! body through the exhaustive expression / statement dispatchers. Runtime
+//! symbols are declared lazily on first use ([`runtime`], [`builtins`]). The
+//! carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`, side tables) live
+//! in [`ctx`] and are re-exported so sub-modules can `use super::Foo`.
 //!
-//! Runtime symbols (`__axle_throw`, arena/refcount helpers, stdlib
-//! `__axle_stdlib_*` externs) are declared lazily on first use by
-//! the lowerers — see [`misc`] and [`builtins`].
+//! [`compile_hir_to_module`] is the entry point; it returns once the module is
+//! populated with a frozen function table and verified IR. Every lowerer reads
+//! the facts sema stamped and re-derives no shape decision (CONV-001), and the
+//! expression / statement dispatchers are exhaustive, so a new HIR variant
+//! stops the build until it is handled (CONV-003).
 //!
-//! The carrier types (`ProgramCodegen`, `EmitState`, `EmitFnCtx`,
-//! and the side-table enums) live in [`ctx`]; this module re-exports
-//! them at the `super::*` paths so sub-modules can `use super::Foo`
-//! instead of naming the carrier sub-tree explicitly.
+//! # `lower_*` vs `emit_*`
 //!
-//! # Naming convention: `lower_*` vs `emit_*`
-//!
-//! Function prefixes follow a strict rule that's enforced socially
-//! (no CI watchdog — grep is the regression guard):
-//!
-//! - **`lower_*`** — HIR → LLVM value. Returns `Value`, `Function`, or
-//!   another kernel handle the caller threads into subsequent IR.
-//!   Examples: `lower_expr`, `lower_call`, `lower_abs`, `lower_print`.
-//!   **Dispatcher exception**: per-`HirStmtKind` handlers
-//!   (`lower_break`, `lower_continue`, `lower_if`, `lower_return`)
-//!   are also named `lower_<stmt>` even though
-//!   they return `()` — dispatcher consistency trumps the strict
-//!   rule because every entry in [`stmt::dispatcher::lower`] maps
-//!   `HirStmtKind::Return => lower_return(…)`.
-//!
-//! - **`emit_*`** — pure side-effect on the builder. Returns
-//!   `Result<(), CodegenError>` or `()`. Reserved for helpers
-//!   below the dispatcher layer that emit IR without producing a
-//!   threaded value. Examples: `emit_print_arg`, `emit_cleanup`,
-//!   `emit_arena_rewind_if_used`, `emit_function_exit`.
-//!
-//! If grep ever shows `fn emit_* … -> Value` (or any non-unit return),
-//! rename it to `lower_*`.
+//! **`lower_*`** is HIR → LLVM value (returns `Value` / `Function` / another
+//! kernel handle the caller threads on); the per-`HirStmtKind` handlers
+//! (`lower_if`, `lower_return`) are also `lower_*` for dispatcher consistency
+//! even though they return `()`. **`emit_*`** is a pure side-effect on the
+//! builder (unit or `Result<(), CodegenError>`). A `fn emit_*` returning a
+//! value is a rename candidate.
 
 // Every sub-module is crate-internal: the public surface of
 // `axle_codegen::hir_codegen` is the `compile_hir_to_module*`
@@ -46,58 +28,44 @@
 // to drive codegen go through `Compiler` in the crate root.
 pub(crate) mod aggregates;
 pub(crate) mod alloc;
-pub(crate) mod array_storage;
 pub(crate) mod assignment;
 pub(crate) mod builtins;
 pub(crate) mod closures;
 pub(crate) mod concurrency;
 mod ctx;
-pub(crate) mod decl_types;
 pub(crate) mod exceptions;
 pub(crate) mod exit;
 pub(crate) mod expr;
 pub(crate) mod functions;
 pub(crate) mod loops;
 pub(crate) mod mem;
-pub(crate) mod nullable;
 pub(crate) mod ops;
 pub(crate) mod optimization;
 pub(crate) mod read;
-pub(crate) mod rtti_tag;
 pub(crate) mod runtime;
-pub(crate) mod shared_state;
-pub(crate) mod slot;
-pub(crate) mod spill;
+pub(crate) mod state;
 pub(crate) mod stmt;
-pub(crate) mod termination;
 pub(crate) mod types;
-pub(crate) mod types_callable;
 pub(crate) mod vector_builtins;
 
-// Flattened re-exports of nested codegen submodules. Many call
-// sites in this crate reach lowerers through `super::<name>` rather
-// than the full `super::<group>::<name>` path; the aliases below
-// keep both spellings valid and let the file tree be reorganised
-// without churning every call site. New imports should prefer the
-// canonical nested path (`super::expr::numeric`, …).
-#[allow(unused_imports)]
-pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount, stack as alloca};
-
-#[allow(unused_imports)]
-pub(crate) use expr::{
-    calls, casts, control, dispatcher as dispatch_expr, logic, match_expr, numeric, range_value,
-    rtti, strings, stubs, super_call,
-};
-#[allow(unused_imports)]
+// Flat re-exports: call sites name these at `hir_codegen::<name>`, and every name
+// kept has a reader — so this block needs no `#[allow(unused_imports)]`. A
+// submodule with no such reader (`expr::calls`, `alloc::stack`) keeps one address.
+pub(crate) use alloc::{free as free_stmt, heap as allocation, refcount};
+pub(crate) use expr::{dispatcher as dispatch_expr, numeric};
 pub(crate) use runtime::{call_builder as runtime_call, synchronized};
-#[allow(unused_imports)]
 pub(crate) use stmt::dispatcher as dispatch_stmt;
 
-// Carrier / side-table types are re-exported at the `hir_codegen::*`
-// level so sub-modules write `use super::ProgramCodegen` instead of
-// `use super::ctx::ProgramCodegen`. The trade-off is deliberate:
-// internal reorganisations of `ctx/` cost zero call-site churn,
-// against a slightly wider crate namespace surface.
+// The same trade for the families that moved under `types/`, `state/` and
+// `exit/`: a reader that names a module by its own role (`array_storage`,
+// `nullable`, `slot`) keeps that address, so the grouping costs it nothing.
+pub(crate) use exit::termination;
+pub(crate) use state::{shared_state, slot, spill};
+pub(crate) use types::{array_storage, decl_types, nullable};
+
+// Carrier / side-table types are re-exported at `hir_codegen::*` so sub-modules
+// write `use super::ProgramCodegen` instead of `use super::ctx::ProgramCodegen`:
+// reorganising `ctx/` then costs zero call-site churn.
 pub(crate) use ctx::{
     ArenaGlobals, ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };

@@ -77,9 +77,6 @@ pub(in crate::hir_codegen) fn refcount_dec<'ctx, 'hir>(
 /// leaves the builder in its own continuation, so a hand-written φ keyed on
 /// the block the region *started* in would name an incoming that is not a
 /// predecessor — which is why the region reads the exit block itself.
-///
-/// # Errors
-/// Propagates the GEP / atomicrmw / guard / φ IR-assembly failures.
 pub(in crate::hir_codegen) fn emit_dec_is_last<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: Pointer<'ctx>,
@@ -130,11 +127,9 @@ fn emit_dec_and_test<'ctx, 'hir>(
 ) -> Result<Cond<'ctx>, CodegenError> {
     let count = StrongCount::of(cg, ptr)?;
     let prev = count.decrement(cg, atomicity)?;
-    // Underflow-abort, mirroring the runtime: a decrement past zero would
-    // wrap the count to `u32::MAX`, revive freed data and report "not last"
-    // so the destructor never runs. In correct codegen the count is always
-    // ≥ 1 here (`refcount_balance` pairs every dec with an inc), so this is a
-    // cold defence against a compiler-side balance bug, never user-reachable.
+    // Underflow-abort, mirroring the runtime: a decrement past zero wraps the
+    // count to `u32::MAX`, revives freed data and reports "not last". In correct
+    // codegen the count is ≥ 1 here, so this is a cold balance-bug defence.
     let zero = count.repr.const_zero();
     let uf = cg
         .ir()
@@ -162,10 +157,6 @@ fn emit_dec_and_test<'ctx, 'hir>(
 /// behind `RefcountDec` (single object) and the `FreeArray` per-slot walk
 /// (`Shared<U>` element), so the memory-critical last-drop sequence lives
 /// in one place and cannot drift between the two.
-///
-/// # Errors
-/// Propagates the decrement / destructor resolution and IR-assembly
-/// failures.
 pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ptr: Pointer<'ctx>,
@@ -185,22 +176,14 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
             join: labels::LL_REFCOUNT_END_BB,
         },
     )?;
-    // Tag the last-strong edge (`is_last == true`) as the cold arm: for
-    // aliased `shared<T>` a decrement is usually *not* the last reference, so
-    // the destructor + `axle_shared_free` sequence stays off the hot dec path.
-    // The `RuntimeErrorGuard` profile puts the weight on the false (continue)
-    // edge — the same cold-when-true shape the inc/dec overflow guards in this
-    // family already carry.
+    // Tag the last-strong edge (`is_last == true`) as the cold arm: for an aliased
+    // `shared<T>` a decrement is usually *not* the last, so the destructor +
+    // `axle_shared_free` sequence stays off the hot dec path.
     branch_weights::attach(cg.md(), guard.branch(), BranchProfile::RuntimeErrorGuard)?;
 
-    // Acquire fence on the last-drop edge, mirroring the runtime's
-    // `fence(Acquire)`: it synchronises with every prior release-decrement
-    // (this dec used `Release`) so the destructor below reads the latest
-    // payload bytes written by sibling threads that dropped their refs —
-    // the `Arc::drop` discipline. It sits on this edge alone, so a non-last
-    // decrement pays no barrier. `RefcountAtomicity::Plain` never had a
-    // cross-thread writer to synchronise with, so the fence is skipped
-    // entirely on that path. A fence is void-typed, so it carries no SSA name.
+    // Acquire fence on the last-drop edge, mirroring the runtime's `fence(Acquire)`:
+    // this dec used `Release`, so it synchronises with every prior release-decrement
+    // and the destructor reads the latest payload. Non-last decrements pay nothing.
     if atomicity == RefcountAtomicity::Atomic {
         cg.ir().fence(Ordering::Acquire, SyncScope::System)?;
     }
@@ -209,13 +192,10 @@ pub(in crate::hir_codegen) fn emit_refcount_dec_with_drop<'ctx, 'hir>(
     // so without this an owning element's RAII resources leak on the last
     // drop.
     //
-    // No exception poll follows: a `drop()` that throws leaves the raise
-    // pending, this block runs `axle_shared_free` over it, and the caller's
-    // next poll reports it from a site that has nothing to do with the
-    // destructor. Making it observable needs the unwind edge's owned-local
-    // cleanups, which is a per-site sema stamp (CONV-001) — and the prior
-    // question is whether a throwing `drop()` is legal at all, which no rule
-    // in `hir_checks` answers.
+    // No exception poll follows: a `drop()` that throws leaves the raise pending
+    // and the caller's next poll reports it from an unrelated site. Making it
+    // observable needs the unwind edge's owned-local cleanups — a per-site sema
+    // stamp — and the prior question is whether a throwing `drop()` is legal.
     if let Some(class_id) = class_id {
         dtor::emit_if_any(cg, class_id, ptr)?;
     }

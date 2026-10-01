@@ -53,12 +53,10 @@ pub(in crate::hir_codegen) fn lower_closure<'ctx, 'hir>(
             &labels::ll_closure_env_gep(i as u32),
         )?;
         cg.ir().store_at(field_ptr, value)?;
-        // A `Shared<T>` captured into an escaping environment is co-owned:
-        // the environment holds an independent strong reference, so bump the
-        // count now. Sema stamps `refcount_on_capture` (only for a heap tier
-        // and a `Shared` field); codegen transcribes the inc, matched by the
-        // `DropClosureEnv` teardown's per-field dec. A scalar copy and a
-        // borrowing (stack-tier) capture leave the flag unset.
+        // A `Shared<T>` captured into an escaping environment is co-owned: the
+        // environment holds an independent strong reference, so bump the count.
+        // Sema stamps `refcount_on_capture` (heap tier + `Shared` field); the
+        // matching dec is the `DropClosureEnv` teardown's per-field walk.
         //
         // The inc trails the store, which is sound because
         // [`read_capture_source`] emits a `Local` or `Param` load and nothing

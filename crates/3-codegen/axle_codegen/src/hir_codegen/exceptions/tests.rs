@@ -252,14 +252,9 @@ fn test_catch_owned_binding_frees_object_may_escape_does_not() {
 /// popped while the finally frame is still active.
 #[test]
 fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
-    // fn thrower() { return; }    — marked may-throw so its call site
-    //                               keeps the post-call poll.
-    // fn fin_marker() { return; } — provably non-throwing; its call is
-    //                               the finally-body marker in the IR.
-    // fn f() : i32 {
-    //   try { } catch e : E { thrower(); } finally { fin_marker(); }
-    //   return 0;
-    // }
+    // thrower() is marked may-throw (its call site keeps the poll); fin_marker()
+    // is non-throwing (the finally-body marker). Compiled: `try {} catch e: E
+    // { thrower(); } finally { fin_marker(); } return 0;`
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("fin_marker"));
@@ -363,12 +358,9 @@ fn test_match_any_id_unions_subclass_ids() {
 /// leaks every owned local the body still holds.
 #[test]
 fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
-    // fn thrower() { return; }        — may-throw, so its call keeps the poll.
-    // fn cleanup_marker() { return; } — stands in for the stamped release.
-    // fn f() : i32 {
-    //   try { thrower(); /* stamped: [cleanup_marker()] */ } catch e : E { }
-    //   return 0;
-    // }
+    // thrower() is may-throw (its call keeps the poll); cleanup_marker() stands
+    // in for the stamped release. Compiled: `try { thrower(); } catch e: E {}
+    // return 0;` with `unwind_cleanups = [cleanup_marker()]`.
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("cleanup_marker"));

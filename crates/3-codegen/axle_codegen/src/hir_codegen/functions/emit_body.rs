@@ -8,47 +8,37 @@
 use axle_hir::HirFunction;
 
 use super::bind_params::bind_parameters;
-use super::return_policy::{effective_return_type, emit_default_return};
+use super::return_policy::{emit_default_return, signature_return_type};
 use super::{main_prologue, prof_hooks};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::exit::ExitReason;
 use crate::hir_codegen::{builtins, dispatch_stmt as stmt, read, EmitFnCtx, ProgramCodegen};
 use crate::labels::LL_ENTRY_BB;
 
-/// Emit the body of the `index`-th function. Walks `f.body.stmts`,
+/// Emit the body of `f`. Walks `f.body.stmts`,
 /// handles the trailing `result` expression (invariant I11), and
 /// inserts a fallback terminator when the body doesn't explicitly
 /// return.
 pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    index: usize,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
-    // Pass 2 declares every `hir.functions` entry into `mcg.functions`
-    // in order, and pass 3 re-walks the same collection via
-    // `enumerate()`, so `index` is always in range. Propagate a typed
-    // internal error on a future drift rather than a raw index panic —
-    // symmetric with the `.get().ok_or_else(internal_err)` guards on the
-    // neighbouring table accesses (`bind_params`, `local_index`).
-    let llvm_fn = *cg
+    // Pass 2 declared every `hir.functions` entry, so `f.id` resolves;
+    // propagate a typed internal error on drift rather than panicking.
+    let llvm_fn = cg
         .mcg
-        .functions
-        .get(index)
+        .function(f.id)
         .ok_or_else(|| internal_err(msg::EMIT_BODY_FN_INDEX_OUT_OF_RANGE))?;
     let entry = cg.ir().append_in(llvm_fn, LL_ENTRY_BB);
     cg.ir().position(entry);
 
-    // The per-function lifetime is a `EmitFnCtx<'cg, 'ctx, 'hir>`
-    // guard. `EmitFnCtx::new` resets the per-function state at
-    // construction; the `Drop` impl resets it again on scope exit,
-    // so the reset is tied to the body's scope rather than to
-    // explicit book-keeping at each body boundary.
+    // The per-function lifetime is the `EmitFnCtx` guard: `new` resets the
+    // state at construction and `Drop` resets it on scope exit, so the reset
+    // is tied to the body's scope, not to per-boundary book-keeping.
     let mut emit = EmitFnCtx::new(cg);
-    // Function-scoped heap-pointer cache uses entry-block defs as
-    // its dominance reference: SSA values produced in entry
-    // dominate every other BB in the function. Stash the entry BB
-    // here so `record_heap_ptr` can promote a per-block entry to
-    // the fn-scope cache when its def site is `entry`.
+    // Entry-block defs dominate every other BB, so they are the fn-scope
+    // heap-pointer cache's dominance reference: stash the entry BB so
+    // `record_heap_ptr` can promote an entry whose def site is it.
     emit.state.bindings.entry_block = Some(entry);
 
     seed_per_function_state(&mut emit, f)?;
@@ -60,20 +50,16 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // Emits nothing at all unless this is a profiling build.
     emit.state.bindings.prof_depth_slot = prof_hooks::emit_enter(emit.cg, f)?;
 
-    // Snapshot the arena position this frame inherits, while the
-    // builder is still in the entry block: the mark must dominate
-    // every exit edge that rewinds to it. Emitted before any body
-    // allocation so the rewind reclaims exactly this frame's chunks
-    // and leaves the caller's untouched.
+    // Snapshot the inherited arena position while still in the entry block:
+    // the mark must dominate every rewinding exit, and emitting it before any
+    // body allocation keeps the rewind to this frame's chunks.
     emit.cg.emit_arena_mark_if_used()?;
 
     emit_program_entry_prologue(&mut emit, f)?;
 
-    // Lower the body. When the source used an implicit tail
-    // expression for a non-Unit return (`fn f() : i32 { 1 + 1 }`, whose
-    // tail sema parks in `block.result`), route the tail into
-    // a real `ret`. Everything else — explicit `return`, void fns,
-    // early terminators — stays on the standard `lower_block` path.
+    // When the source used an implicit tail expression for a non-Unit return
+    // (parked by sema in `block.result`), route it into a real `ret`; every
+    // other shape stays on the standard `lower_block` path.
     let body_result = lower_body(&mut emit, f);
 
     // Insert a fallback terminator if the body didn't branch/return.
@@ -81,15 +67,13 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
     // `emit_function_exit`, which owns the canonical
     // cleanup → arena rewind → ret chain.
     if body_result.is_ok() && !emit.current_block_is_terminated() {
-        let effective_return = effective_return_type(f);
+        let effective_return = signature_return_type(f);
         emit_default_return(&mut emit, f, &effective_return)?;
     }
 
-    // Catch leaks at the leak site (this function's success tail),
-    // not at the next `EmitFnCtx::new`'s pre-check. Only fires on
-    // the success path — a panic in Drop would abort the process
-    // during unwind. Skipped on Err so a sema-bug-triggered
-    // codegen error surfaces with its own diagnostic intact.
+    // Assert cleanliness at the leak site, not at the next `EmitFnCtx::new`'s
+    // pre-check: skipped on Err so a sema-bug codegen error surfaces with its
+    // own diagnostic intact, and safe to drop while unwinding.
     if body_result.is_ok() {
         emit.assert_per_function_state_clean();
     }
@@ -99,8 +83,10 @@ pub(in crate::hir_codegen) fn emit_body<'ctx, 'hir>(
 }
 
 /// Anchor, on `EmitState`, the per-function facts every lowering below reads:
-/// which parameter is `self`, which class owns the body, the FP mode, the
-/// local index, and the arena / entry-point flags.
+/// which parameter is `self`, the current-fn anchor, and the local index.
+/// Every other per-function fact — the FP mode, the arena flags, the
+/// entry-point flag — is read off that anchor through
+/// [`ProgramCodegen::current_fn`] rather than copied here (CONV-004).
 fn seed_per_function_state(
     emit: &mut EmitFnCtx<'_, '_, '_>,
     f: &HirFunction,
@@ -108,12 +94,7 @@ fn seed_per_function_state(
     // `self` is recorded on `HirFunctionKind::{Method, Constructor,
     // Destructor}`; reading it there rather than assuming `params.first()`
     // means a change to parameter layout cannot silently misroute it.
-    emit.state.bindings.current_self = f.kind.self_param().map(|p| p.0);
-    emit.state.bindings.current_class = f.kind.class().map(|tid| tid.0);
-    // Snapshot the function's FP mode so every `build_float_*`
-    // lowering can stamp the matching fast-math flag bundle on
-    // the resulting instruction.
-    emit.state.bindings.current_fp_mode = f.fp_mode;
+    emit.state.bindings.current_self = read::function::kind(f).self_param().map(|p| p.0);
     // Set the current-fn anchor so `cg.current_local(id)` resolves to
     // the matching `HirLocal` in `f.locals`. Reading `slot_class`,
     // `owns_ffi_string`, and `static_buf_count` off that record avoids
@@ -123,15 +104,6 @@ fn seed_per_function_state(
     // this body so `cg.current_local(id)` is a Vec index, not an O(L)
     // linear scan repeated on every per-expression local read.
     emit.build_local_index(f)?;
-    // The "function uses arena" decision is precomputed by sema's
-    // `hir_analyses::arena_usage::compute` and stored on
-    // `HirFunction::uses_arena`. Mirror the flag onto the per-fn
-    // `EmitState` slot so the arena-scope helpers read a single
-    // `bool` instead of dereferencing through `cg.hir.functions[i]`
-    // at every exit path.
-    emit.state.bindings.current_fn_uses_arena = f.uses_arena;
-    emit.state.bindings.current_fn_uses_arena_finalizers = f.uses_arena_finalizers;
-    emit.state.bindings.current_fn_is_program_entry = f.is_program_entry();
     Ok(())
 }
 
@@ -162,33 +134,22 @@ fn emit_program_entry_prologue(
         return Ok(());
     }
     // Resolve the CPU's SIMD level once before user code runs so every
-    // `__axle_simd_fma_*` / `_reduce_*` trampoline reads the best
-    // multi-versioned kernel pointer (`axle_runtime::simd_dispatch`).
-    // Gated on `uses_simd` — stamped by sema's
-    // `vector_builtins::make_vec_call` — so a binary that calls no
-    // `VectorBuiltin` pays neither the `cpuid` probe nor its stores.
+    // `__axle_simd_*` trampoline reads the best kernel pointer. Gated on
+    // sema's `uses_simd` stamp, so a binary calling no `VectorBuiltin` pays
+    // neither the `cpuid` probe nor its stores.
     if read::program::needs_simd_init(emit.cg) {
         main_prologue::emit_simd_init(emit.cg)?;
     }
-    // Class registry is queried by `axle_native_throw` when a
-    // catch site needs the class id. Without any `try` / `catch`
-    // / `throw` in the program (sema's `uses_exceptions` flag),
-    // a native throw walks straight to `axle_unhandled_exception`
-    // and the registry would never be consulted — skip the
-    // per-class `axle_register_exception_class` prologue.
+    // The class registry is consulted by `axle_native_throw` at a catch site.
+    // Gated on sema's `uses_exceptions`: without any `try` / `catch` / `throw` a
+    // native throw walks straight to `axle_unhandled_exception`, so the
+    // per-class registration prologue would never be read.
     if read::program::needs_class_registry(emit.cg) {
         main_prologue::emit_class_registry(emit)?;
     }
-    // `@axle_hash_seed_lo` / `_hi` are loaded by every `hash_key`
-    // site — the inline integer mix and the seeded string backend
-    // alike. Gated on sema's `uses_hash_key`, which
-    // `hir_analyses::hash_key_usage` derives from the very property
-    // this prologue must match: does a `hash_key` builtin call
-    // survive in the final HIR? When none does, the seed is dead
-    // state — skip the `__axle_stdlib_random_nextI64` runtime call
-    // AND the global store entirely. When one does, the store must
-    // be emitted here or the loads read zero
-    // (`tools/watchdogs/check_hash_seed_before_use.sh`).
+    // Gated on sema's `uses_hash_key`: when no `hash_key` call survives in the
+    // final HIR the seed is dead state, and when one does the store must be
+    // emitted here or its loads read zero.
     if read::program::needs_hash_seed(emit.cg) {
         builtins::emit_hash_seed_init(emit.cg)?;
     }
@@ -220,16 +181,15 @@ fn lower_body<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     f: &HirFunction,
 ) -> Result<(), CodegenError> {
-    // Whether the implicit tail expression must be routed into a
-    // real `ret` is decided by sema's `hir_analyses::tail_expr` and
-    // stamped on `f.tail_expr_returns`; codegen reads the field
-    // (CONV-001) rather than re-deriving it from `body.result` + the
-    // declared / effective return types.
-    let tail = f.body.result.as_ref();
-    if !f.tail_expr_returns {
-        return stmt::lower_block(cg, &f.body);
+    // Sema's `hir_analyses::tail_expr` decides this and stamps
+    // `f.tail_expr_returns`; codegen reads the field rather than re-deriving
+    // it from `body.result` and the declared / effective return types.
+    let body = read::function::body(f);
+    let tail = body.result.as_ref();
+    if !read::function::tail_expr_returns(f) {
+        return stmt::lower_block(cg, body);
     }
-    for s in &f.body.stmts {
+    for s in &body.stmts {
         stmt::lower(cg, s)?;
         if cg.current_block_is_terminated() {
             return Ok(());

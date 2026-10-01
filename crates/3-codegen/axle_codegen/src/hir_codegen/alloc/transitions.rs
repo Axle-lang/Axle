@@ -1,36 +1,24 @@
 //! `Shared::wrap(own x)` / `Shared::try_unwrap(s)` codegen.
 //!
-//! Both transitions move ownership across the `own` ↔ `Shared<T>`
-//! boundary, and both **consume** their operand — sema marks it
-//! `Consumed` in the ownership-flow lattice and excludes it from
-//! `hir_passes::drop_insertion`, so the operand's storage is reclaimed
-//! here exactly once (never double-freed):
+//! Both transitions move ownership across the `own` ↔ `Shared<T>` boundary and
+//! both **consume** their operand — sema marks it `Consumed` in the ownership
+//! flow lattice and excludes it from `hir_passes::drop_insertion`, so the
+//! operand's storage is reclaimed here exactly once. `ShareOwned` allocates a
+//! fresh refcounted slot, memcpys the payload (RTTI tag included) from the
+//! source and frees the original; `TryUnwrapShared` makes a single refcount
+//! decrement *be* the drop of this handle's reference, yielding `Some(own_ptr)`
+//! on the last-reference branch and `None` on the contended one. The full
+//! derivation — the `__type_id` copy, the null OOM poll, the absent
+//! restore-increment, the `Nullable<own T>` phi — is in the memory lifecycle
+//! page.
 //!
-//! - `ShareOwned(inner)`: allocate a fresh refcounted slot, memcpy the
-//!   payload (including the `__type_id` RTTI slot — leading for a normal
-//!   class, trailing for a throwable one, see `rtti_tag`/`decl_types` —
-//!   so the copy dispatches as the same concrete class) from the source
-//!   heap buffer, `free` the original buffer, return the new shared
-//!   pointer. `axle_shared_alloc` can raise a catchable out-of-memory
-//!   exception (returning null); the post-allocation poll routes it
-//!   before the memcpy dereferences the slot. Escape analysis keeps the
-//!   operand heap-resident so the `free` is valid.
+//! The copy at a `wrap` site is bounded by the **static** type `T`, and sema
+//! guarantees the operand's static type equals its dynamic type there: an
+//! `own Base` holding a `Derived` must be re-typed before it is wrappable, so
+//! the copy never truncates a more-derived payload.
 //!
-//! - `TryUnwrapShared(inner)`: a single `axle_refcount_decrement` IS
-//!   the drop of this handle's reference. The runtime returns `1` when
-//!   the strong count just hit zero (we held the last reference): copy
-//!   the payload into a fresh owned buffer, release the refcount header
-//!   with `axle_shared_free`, and yield `Some(own_ptr)`. Otherwise
-//!   another reference is still live, the handle is gone, and we yield
-//!   `None`. There is no restore-increment: on the contended branch
-//!   the reference is genuinely released (the surviving holders free
-//!   the object at their own scope exits), so the path is leak-free.
-//!   `Nullable<own T>` lowers to an opaque pointer (`null == None`), so
-//!   the merge is a single `phi` of the owned pointer against `null`.
-//!
-//! Sema dispatch from source-level `Shared.wrap(...)` /
-//! `Shared.try_unwrap(...)` call sites to these HIR variants lives in
-//! `axle_sema::hir_builder::expr::dispatch::calls::shared_call::shared_transition_call`.
+//! Sema dispatch from `Shared.wrap(...)` / `Shared.try_unwrap(...)` to these
+//! variants lives in `hir_builder::expr::dispatch::calls::shared_call`.
 
 use axle_common::abi::{fn_name, symbol};
 use axle_hir::{HirExpr, HirType, RefcountAtomicity};
@@ -43,7 +31,7 @@ use axle_codegen_kernel::regions::{CondBranch, CondBranchLabels};
 use super::runtime_call::RuntimeCall;
 use super::{refcount, ProgramCodegen};
 use crate::abi_resolver::runtime_symbol;
-use crate::error::{unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::llvm_helpers::ExpectPointer;
 use crate::labels;
 
@@ -66,7 +54,7 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let elem_id = result_ty
         .peel_class_id()
-        .ok_or_else(|| unsupported("Shared::wrap requires a class payload type"))?;
+        .ok_or_else(|| internal_err(msg::SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA))?;
     let st = cg.resolve_struct_type(elem_id)?;
     let size = cg.struct_alloc_size_i64(st)?;
 
@@ -83,15 +71,10 @@ pub(in crate::hir_codegen) fn emit_share_owned<'ctx, 'hir>(
             .build_basic(labels::LL_SHARED_ALLOC)?,
         "axle_shared_alloc returns a pointer",
     )?;
-    // `axle_shared_alloc` aborts on OOM (it never returns null for a live
-    // allocation), so there is no post-alloc poll: the returned pointer is
-    // always valid to memcpy into.
-    // The whole struct is copied, including the `__type_id` RTTI slot
-    // (leading for a normal class, trailing for a throwable one — see
-    // `rtti_tag` / `decl_types`), so the copy dispatches as the same
-    // concrete class. Both pointers carry at least `T`'s ABI alignment
-    // (the allocators over-align), so passing it lets LLVM widen the
-    // copy into aligned vector stores instead of a byte-wise loop.
+    // `axle_shared_alloc` aborts on OOM, so the returned pointer is always valid
+    // to memcpy into — no post-alloc poll. The whole struct is copied, RTTI slot
+    // included, so the copy dispatches as the same concrete class; both pointers
+    // carry at least `T`'s ABI alignment, letting LLVM use vector stores.
     let align = cg.abi_layout().abi_alignment(st);
     cg.memcpy_buffer(shared, align, src, align, size)?;
     // The operand is `Consumed` at sema (and excluded from
@@ -117,7 +100,7 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     let inner = recovery.inner.as_ref();
     let elem_id = result_ty
         .peel_class_id()
-        .ok_or_else(|| unsupported("Shared::try_unwrap requires a class payload type"))?;
+        .ok_or_else(|| internal_err(msg::SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA))?;
     let st = cg.resolve_struct_type(elem_id)?;
     let size = cg.struct_alloc_size_i64(st)?;
 
@@ -131,15 +114,10 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // this call site instead of threading a stamped field through.
     let atomicity = cg.refcount_atomicity(Some(elem_id));
 
-    // The decrement IS the drop of this handle's reference. The shared
-    // dec-then-compare prologue yields `is_unique` — true when the strong
-    // count just reached zero (this was the last live strong reference).
-    // `inner`'s static type drives the null-check elision the same way the
-    // `RefcountDec` node's operand does.
-    // Read, not re-derived: the operand's *shape* decides whether the guard
-    // stays (a value out of a container holds a null a non-nullable type
-    // denies), and a shape is a fact sema states (CONV-001). Stamped on the
-    // node by the lowering that built it.
+    // The decrement IS the drop of this handle's reference; the shared
+    // dec-then-compare prologue yields `is_unique` (the count just reached zero).
+    // `nullability` is a shape sema stamped on the node — read, not re-derived —
+    // and drives the same null-check elision as `RefcountDec`.
     let nullability = recovery.nullability;
     let is_unique = refcount::emit_dec_is_last(cg, shared, atomicity, nullability)?;
 
@@ -157,12 +135,10 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // a fresh owned buffer, release the now-orphaned refcount header,
     // and yield the owned pointer.
     //
-    // Acquire fence before reading the payload, mirroring the runtime's
-    // last-drop `fence(Acquire)`: the decrement above used `Release`, so this
-    // fence synchronises with every prior release-decrement and the memcpy
-    // below sees the latest payload bytes (the `Arc::drop` discipline).
-    // `RefcountAtomicity::Plain` never had a cross-thread writer to
-    // synchronise with, so the fence is skipped.
+    // Acquire fence before reading the payload, mirroring the runtime's last-drop
+    // `fence(Acquire)`: the decrement used `Release`, so this synchronises with
+    // every prior release and the memcpy sees the latest bytes (`Arc::drop`).
+    // `Plain` never had a cross-thread writer, so the fence is skipped.
     if atomicity == RefcountAtomicity::Atomic {
         cg.ir().fence(Ordering::Acquire, SyncScope::System)?;
     }
@@ -179,11 +155,9 @@ pub(in crate::hir_codegen) fn emit_try_unwrap<'ctx, 'hir>(
     // block that actually reaches the merge.
     let shared_arm = unique_arm.otherwise(&cg.ir(), Some(own.into()))?;
 
-    // Contended branch — another reference is still live. Our reference
-    // is already released by the decrement above; yield `None`. No
-    // restore-increment: the surviving holders own the object now.
-    // `Nullable<own T>` is an opaque pointer, so `Some` is the owned pointer
-    // and `None` is `null`.
+    // Contended branch — another reference is still live. Our reference is
+    // already released by the decrement; yield `None` with no restore-increment,
+    // since the surviving holders own the object. `Some` is the owned pointer.
     let ptr_ty = cg.pointer_type();
     Ok(shared_arm.seal(
         &cg.ir(),

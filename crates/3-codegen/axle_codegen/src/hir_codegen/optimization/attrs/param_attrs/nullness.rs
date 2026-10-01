@@ -30,16 +30,18 @@ use axle_hir::HirParameter;
 use axle_codegen_kernel::annotate::AttrKind;
 
 use super::SlotShape;
+use crate::hir_codegen::read;
 
 /// The nullness attributes one parameter earns, read off sema's stamp.
 pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
     let mut out = Vec::new();
     // `nonnull` describes a pointer; `noundef` describes any value, so it is
     // the one of the two that a non-pointer slot still earns.
-    if p.abi_attrs.nonnull && shape == SlotShape::Pointer {
+    let attrs = read::parameter::abi_attrs(p);
+    if attrs.nonnull && shape == SlotShape::Pointer {
         out.push(AttrKind::Nonnull);
     }
-    if p.abi_attrs.noundef {
+    if attrs.noundef {
         out.push(AttrKind::Noundef);
     }
     out

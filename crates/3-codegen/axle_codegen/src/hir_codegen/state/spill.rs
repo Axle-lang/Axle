@@ -10,8 +10,8 @@
 
 use axle_codegen_kernel::ir::{Pointer, Value};
 
-use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Return `val` as a pointer, spilling into a fresh alloca if

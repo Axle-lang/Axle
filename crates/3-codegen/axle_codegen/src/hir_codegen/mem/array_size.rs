@@ -92,13 +92,9 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     } = size;
     let i64_ty = cg.types().int(IntBits::B64);
     let elem_size = elem_size_bytes(cg, elem);
-    // A constant count is read *zero-extended* because the widened value is an
-    // unsigned byte count everywhere downstream. That reading is only the
-    // count's own value while the count is non-negative, which
-    // `hir_checks::allocation_count` establishes for the constant case — it
-    // refuses a negative one, and the total leaving `u64`, before codegen
-    // runs. The runtime guard covers the other case: a count that is only a
-    // value at run time, where nothing folds and the abort precedes this.
+    // A constant count is read *zero-extended* (the widened value is an unsigned
+    // byte count). That equals the count's value only while non-negative, which
+    // `hir_checks::allocation_count` establishes; the runtime guard covers the rest.
     if let (Some(count_const), Some(sz)) = (count.zero_extended(), elem_size) {
         let bytes = count_const
             .checked_mul(sz)
@@ -110,13 +106,9 @@ pub(in crate::hir_codegen) fn array_total_bytes<'ctx, 'hir>(
     }
     let size_v = match elem_size {
         Some(sz) => cg.ir().const_exact(i64_ty, i128::from(sz))?,
-        // A composite element has no byte size in the HIR view; the LLVM
-        // storage type has one, and it is read as a literal off the layout
-        // oracle rather than as `size_of()`'s constant expression. The `mul`
-        // below is a genuine instruction either way, but a symbolic factor
-        // makes the product unreadable to `Int::zero_extended`, so the
-        // attributes downstream decline for a composite element and attach for
-        // a scalar one.
+        // A composite element has no byte size in the HIR view; the LLVM storage
+        // type has one, read as a literal off the layout oracle so the product
+        // stays readable to `Int::zero_extended`.
         None => {
             let storage = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
             cg.type_alloc_size_i64(storage)
@@ -241,12 +233,10 @@ pub(in crate::hir_codegen) fn emit_checked_total_bytes<'ctx, 'hir>(
     // since the declaration is module state the `FnBuilder` does not hold.
     let fn_ty = cg.ir().overflow_intrinsic_type(i64_ty);
 
-    // product = count * sizeof(T), with the overflow bit. A one-byte element
-    // needs neither: `count * 1` is `count`, and it cannot overflow whatever
-    // `count` holds — so the intrinsic, its overflow bit, and (header-less) the
-    // whole guard branch it feeds are emitted for a product that does not exist.
-    // Every `u8[]` / `bool[]` buffer takes this path, and `-O0` runs no
-    // instcombine to notice afterwards.
+    // product = count * sizeof(T), with the overflow bit. A one-byte element needs
+    // neither: `count * 1` is `count` and cannot overflow, so the intrinsic, its
+    // overflow bit and (header-less) the guard branch would be dead work. Every
+    // `u8[]` / `bool[]` buffer takes this path, and `-O0` runs no instcombine.
     let (product, mul_ovf) = match size_v.zero_extended() {
         Some(1) => (count, cg.ir().const_bool(false)),
         _ => {

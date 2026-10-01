@@ -43,11 +43,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         CastKind::FloatWidening => fpext(cg, v, target_ty),
         CastKind::FloatTruncation => fptrunc(cg, v, target_ty),
         CastKind::Reinterpret => reinterpret(cg, v, target_ty),
-        // `ptr → extern "C" (…) => R`. Both sides are one opaque pointer in
-        // LLVM, so the value passes through unchanged — there is nothing to
-        // convert, which is exactly why the cast exists on the Axle side and
-        // not here: it is where the type changes and where the `unsafe` gate
-        // sits, not where an instruction is emitted.
+        // `ptr → extern "C" (…) => R`: both sides are one opaque LLVM pointer,
+        // so the value passes unchanged. The cast exists on the Axle side for
+        // the type change and the `unsafe` gate, not to emit an instruction.
         CastKind::PtrToFn => Ok(v),
         // `enum → int` — unwrap the single-field `{ tag }` wrapper to its
         // discriminant, then reconcile the tag width with the target int.
@@ -56,11 +54,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             cg.match_int_width(
                 downcast::expect_int(tag, "unwrapped enum tag is an integer discriminant")?,
                 downcast::expect_int_type(target_ty, "EnumToInt cast target is an integer type")?,
-                // The stamp, which for an enum operand is its **backing**
-                // type's rule (`hir_analyses::scalar_signedness`): a tag of
-                // `enum E : u8` widens with `zext` and one of `enum E : i8`
-                // with `sext`. Reading `User(id)`'s own default here would
-                // sign-extend `E::B = 200` into `-56`.
+                // The stamp, which for an enum operand is its **backing** type's
+                // rule: `enum E : u8` widens with `zext`, `enum E : i8` with
+                // `sext`. `User(id)`'s own default would sign-extend `E::B = 200`.
                 signedness,
             )
             .map(Into::into)
@@ -68,11 +64,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         // Upcast (child → parent) is a no-op since the child's LLVM
         // struct layout is a prefix of the parent's by construction.
         CastKind::Upcast => Ok(v),
-        // Downcast (parent → child) needs a runtime type check.
-        // Until RTTI lowering lands (TypeId tag slot per object +
-        // tag-equality check + ClassCastException throw), refuse
-        // the cast at codegen time so user programs don't silently
-        // return garbage through a mismatched layout.
+        // Downcast (parent → child) needs a runtime type check (TypeId tag slot
+        // + tag-equality check + ClassCastException). Refuse it here so a
+        // mismatched layout cannot silently return garbage.
         CastKind::Downcast => Err(unsupported(msg::DOWNCAST_NEEDS_RTTI)),
         // `T → T | null` widening at a call boundary — lift the value
         // into the nullable representation the parameter declares.

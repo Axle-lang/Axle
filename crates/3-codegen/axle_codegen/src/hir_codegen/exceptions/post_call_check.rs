@@ -48,14 +48,10 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
         return Ok(());
     }
 
-    // The runtime `axle_has_exception` returns a Rust `extern "C"`
-    // `bool`, which is ABI-equivalent to an `i8` carrying a canonical
-    // `0`/`1`. We read it as `i1`: that is sound *because* the runtime
-    // guarantees the canonical low bit (`Option::is_some()`), so the
-    // truncation to i1 always observes the right value. Any future
-    // widening of the runtime return (`-> u8` / `-> i32`) MUST update
-    // this declaration in lock-step, or the i1 read would silently pick
-    // the wrong bit.
+    // The runtime `axle_has_exception` returns an `extern "C" bool` (ABI-equal to
+    // an `i8` carrying canonical 0/1). Reading it as `i1` is sound because the
+    // runtime guarantees the canonical low bit; any widening of that return type
+    // MUST update this declaration, or the i1 read picks the wrong bit.
     let has_exc = Cond::assume(downcast::expect_int(
         RuntimeCall::new(cg, symbol::HAS_EXCEPTION).build_basic(labels::LL_HAS_EXCEPTION_CALL)?,
         "axle_has_exception returns a bool (i1)",
@@ -74,25 +70,18 @@ pub(in crate::hir_codegen) fn emit_post_call_unwind_check(
             },
         )?
         .ok_or_else(|| internal_err(msg::POST_CALL_GUARD_FOLDED))?;
-    // Nothing runs on this edge before the terminator: no try-scope to
-    // dispatch into, no `finally` body, no call-site cleanup, and an empty
-    // unwind chain. Taking the exception out of the runtime thread-local
-    // only to hand it straight back via `__axle_throw` would be a
-    // round-trip — three opaque runtime calls that restore the state they
-    // found. Leave it armed and terminate: `main` aborts on it,
-    // any other frame returns undef and the caller's own poll observes the
-    // very slot this frame would have rewritten.
+    // Nothing runs on this edge before the terminator, so taking the exception
+    // out of the thread-local only to hand it back via `__axle_throw` would be a
+    // round-trip: leave it armed — `main` aborts on it, another frame returns
+    // undef, and the caller's own poll observes the slot.
     if is_bare_unwind_edge(cg, unwind_cleanups) {
         emit_unwind_terminator(cg)?;
         return weight_unwind_edge(cg, split);
     }
-    // Take the exception into SSA *first* on BOTH branches — read
-    // class_id (non-clearing) then `take_exception` (clears both
-    // slots) — so the runtime thread-local is clear before any
-    // `finally` body runs. Otherwise a call inside `finally` would
-    // re-observe this still-pending exception via its own post-call
-    // poll and spuriously unwind (skipping the enclosing finallies and
-    // re-arming an already-in-flight exception).
+    // Take the exception into SSA *first* on both branches — `class_id`
+    // (non-clearing), then `take_exception` (clearing) — so the thread-local is
+    // clear before any `finally` runs; otherwise a call inside it re-observes
+    // this exception via its own poll and spuriously unwinds.
     let (ptr_val, class_val) = take_exception_into_ssa(cg)?;
     match cg.state.scopes.try_catch_stack.last().copied() {
         Some(scope) => route_into_try_scope(cg, scope, unwind_cleanups, ptr_val, class_val)?,
@@ -162,14 +151,10 @@ fn propagate_out_of_frame<'ctx>(
     cg.emit_finallies_above_depth(0)?;
 
     if !cg.current_block_is_terminated() {
-        // Re-run the owned-local scope-exit cleanups sema stamped for this
-        // call. The normal-exit edge runs them as HIR statements, and this
-        // synthesised unwind edge bypasses the statement list — without
-        // re-running them every owned local in the frame leaks. Sound against
-        // a double free: this edge propagates OUT of the frame, so the
-        // normal-path decrements for these locals are never reached, and the
-        // unwind chain's own cleanups (synchronized / ffi-strings / arena)
-        // cover a disjoint set.
+        // Re-run the owned-local scope-exit cleanups sema stamped for this call:
+        // this synthesised edge bypasses the statement list, so without them every
+        // owned local in the frame leaks. Sound against a double free — the edge
+        // propagates OUT of the frame, so the normal-path decrements never run.
         emit_call_site_unwind_cleanups(cg, unwind_cleanups)?;
     }
 

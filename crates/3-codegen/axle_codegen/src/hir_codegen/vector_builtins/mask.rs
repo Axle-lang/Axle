@@ -1,6 +1,6 @@
 //! `Movemask` — pack each lane's MSB into the low `lanes` bits of the
-//! shape's mask word (`i32`, or `i64` above 32 lanes). The canonical post-comparison reducer for SwissTable
-//! probing and similar bit-scan patterns.
+//! shape's mask word (`i32`, or `i64` above 32 lanes); the purpose the node
+//! serves is the HIR variant's to state.
 //!
 //! Portable lowering: `icmp slt v, 0` produces `<lanes x i1>`
 //! (lane bit set ⇔ original MSB set); a bitcast packs the bool

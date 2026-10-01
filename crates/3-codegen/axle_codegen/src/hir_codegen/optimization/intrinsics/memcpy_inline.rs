@@ -1,11 +1,5 @@
-//! `@llvm.memcpy.inline` emission helper.
-//!
-//! Differs from regular `@llvm.memcpy` on two counts:
-//! - The length operand MUST be a compile-time constant.
-//! - LLVM is required to inline the copy as a load+store sequence
-//!   (or a vector store on wide enough targets) — no libc memcpy
-//!   call is emitted, even if the inliner's cost model would
-//!   otherwise prefer the call form.
+//! `@llvm.memcpy.inline` emission helper — one half of the inline-copy
+//! contract [`super`] states.
 //!
 //! Used for array-slice copies whose total byte count folds to a
 //! small literal (≤ [`MEMCPY_INLINE_MAX_BYTES`](axle_common::limits::MEMCPY_INLINE_MAX_BYTES)).

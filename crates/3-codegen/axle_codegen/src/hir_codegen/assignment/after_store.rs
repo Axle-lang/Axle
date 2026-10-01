@@ -108,30 +108,20 @@ pub(super) fn attach_field_tbaa_load<'ctx, 'hir>(
     Ok(())
 }
 
-/// Feed the GEP store-forwarding cache after a write through
-/// `target`. Three cases:
+/// Feed the GEP store-forwarding cache after a write through `target`, so a
+/// later `arr[i]` read of the same SSA pointer in the same block forwards
+/// instead of reloading.
 ///
-/// * `Index { ... }` — the canonical case. Records `value` against
-///   `ptr` so a subsequent `arr[i]` read of the same SSA pointer in
-///   the same block forwards instead of reloading.
-/// * `Field { ... }` / `Deref(...)` — the write may alias an
-///   address we've cached through an `arr[i]` GEP (e.g. a struct
-///   field that overlaps a heap-array slot, or `*p = x` where `p`
-///   was synthesised from `&arr[i]`). Without alias analysis we
-///   can't prove non-aliasing, so the cache is conservatively
-///   cleared.
-/// * `Local` / `Param` — writes the alloca slot of a local /
-///   parameter, never an indexed-into heap address. The
-///   `local_load_cache` and `heap_ptr_cache` paths already track
-///   those slots; the GEP value cache is unaffected.
+/// An `Index` write is the case the cache is for, and it records. A `Field` /
+/// `Deref` write may alias an address cached through an `arr[i]` GEP (a struct
+/// field overlapping a heap-array slot, `*p = x` where `p` came from `&arr[i]`),
+/// and with no alias analysis to prove otherwise the cache is cleared. A
+/// `Local` / `Param` write touches an alloca slot, never an indexed heap
+/// address, so the GEP cache is untouched.
 ///
-/// `value` is the storage-shaped value actually written to memory
-/// (post `widen_to_storage`). Read-side consumers run it back
-/// through `narrow_to_hir` to recover the HIR shape.
-///
-/// Shared with `super::inc_dec` (`arr[i]++` writes through the same
-/// GEP and must keep the cache coherent — otherwise a subsequent
-/// `arr[i]` read in the same block would forward a stale value).
+/// `value` is the storage-shaped value written to memory; read-side consumers
+/// run it back through `narrow_to_hir`. Shared with `super::inc_dec`, whose
+/// `arr[i]++` writes through the same GEP and must keep the same coherence.
 fn record_gep_store_forwarding<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -147,33 +137,24 @@ fn record_gep_store_forwarding<'ctx, 'hir>(
 
 /// Refresh the per-block load cache after writing to `target`.
 ///
-/// For `HirLValue::Local`, the value we just stored is exactly what
-/// a subsequent read of the same local in the same block must
-/// observe — record it directly so the next `load_local(id)` is a
-/// cache hit instead of an `alloca` reload. This is store-forwarding
-/// at the codegen level: at -O2+ mem2reg + GVN produce the same
-/// shape, but at -O0 the unoptimised IR pays a load+store+load on
-/// every `x = x + 1` style update. Dropping the second load matters
-/// most in tight inner loops (rolling hash, accumulators, induction
-/// counters that don't fit the for-of phi shape).
+/// A `Local` write records the stored value as that local's cached load: a
+/// later read of the same local in the same block must observe exactly it, so
+/// the read becomes a cache hit rather than an `alloca` reload. At `-O2` mem2reg
+/// and GVN reach the same shape, but at `-O0` every `x = x + 1` would otherwise
+/// pay a load+store+load — which matters most in the accumulators and induction
+/// counters that do not fit the for-of phi shape.
 ///
-/// The heap-pointer cache for the same slot is **invalidated** in
-/// the same call: `arr = otherArr` rebinds the buffer pointer, so
-/// any cached `arr[i]` base pointer is stale. Caching the new
-/// pointer would also be sound — the stored value *is* the new
-/// buffer for pointer-typed locals — but it would mean threading
-/// the pointer-typed `Value` through a narrow channel for
-/// little gain in practice. Pessimistic invalidation keeps the
+/// The same slot's heap-pointer cache is **invalidated** instead: `arr =
+/// otherArr` rebinds the buffer pointer, so any cached `arr[i]` base is stale.
+/// Caching the new pointer would be sound, but threading a pointer-typed value
+/// through this narrow channel buys little; pessimistic invalidation keeps the
 /// rule simple.
 ///
-/// `Field` / `Deref` writes can mutate a by-value struct stored
-/// inline in a local's slot (`p.x = …` stores into `p`'s own alloca),
-/// so the whole-struct value cached for that local is stale: they
-/// clear the load cache. `Index` writes mutate the pointed-to buffer
-/// rather than the receiver local's own value, so they keep their
-/// GEP-forwarding path. Other aliasing concerns (call clobbers,
-/// `&local`) conservatively full-clear the cache elsewhere; only the
-/// single-local store here forwards the written value.
+/// A `Field` / `Deref` write can mutate a by-value struct stored inline in the
+/// receiver local's slot, so that local's cached whole-struct value is stale and
+/// the load cache is cleared; an `Index` write mutates the pointed-to buffer
+/// rather than the receiver's own value, so it keeps its GEP-forwarding path.
+/// Every other aliasing concern (call clobbers, `&local`) full-clears elsewhere.
 fn refresh_local_cache_after_store<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     target: &HirLValue,
@@ -195,11 +176,9 @@ fn refresh_local_cache_after_store<'ctx, 'hir>(
             // pointer.
             cg.invalidate_heap_ptr(HeapPtrSlot::Param(id.0));
         }
-        // A field / deref write can mutate a by-value struct held
-        // inline in a local's slot, so the whole-struct value cached
-        // for that local is stale. Without alias analysis to pinpoint
-        // the receiver local, drop the load cache wholesale — the next
-        // read reloads the mutated slot.
+        // A field / deref write can mutate a by-value struct held inline in a
+        // local's slot, so its cached whole-struct value is stale. Without alias
+        // analysis to pinpoint the receiver, drop the load cache wholesale.
         HirLValue::Field { .. } | HirLValue::Deref(_) => cg.clear_local_load_cache(),
         HirLValue::Index { .. } | HirLValue::Error => {}
     }

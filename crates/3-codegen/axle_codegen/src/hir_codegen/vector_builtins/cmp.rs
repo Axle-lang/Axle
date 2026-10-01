@@ -86,7 +86,7 @@ pub(super) fn lower_compare<'ctx, 'hir>(
             .vector_float_compare(relation.float(), a, b, label)?;
         // Align the vector `fcmp` on the scalar path (`ops/cmp.rs`): under
         // `@float(fast)` its `nnan`/`ninf` flags fold NaN/Inf edge cases.
-        fast_math::apply_to_value(c.into(), cg.state.bindings.current_fp_mode);
+        fast_math::apply_to_value(c.into(), cg.current_fp_mode());
         c
     } else {
         let reading = Signedness::from_signed(shape.elem.is_signed());

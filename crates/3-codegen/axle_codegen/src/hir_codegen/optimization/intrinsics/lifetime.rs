@@ -1,37 +1,24 @@
-//! `@llvm.lifetime.start` / `@llvm.lifetime.end` intrinsics around
-//! stack allocations.
+//! `@llvm.lifetime.start` / `@llvm.lifetime.end` around stack allocations.
 //!
-//! Win: the LLVM stack-colouring pass can reuse a single physical
-//! slot for two disjoint Axle allocas once
-//! it sees the lifetime markers — without them every alloca pins
-//! its slot for the function's full duration.
+//! The markers let LLVM's stack-colouring pass reuse one physical slot for two
+//! disjoint Axle allocas; without them every alloca pins its slot for the whole
+//! function. Emission is **function-scope**: every
+//! [`crate::hir_codegen::ProgramCodegen::entry_slot`] call registers the alloca,
+//! `start` goes right after it in the entry block, and `end` is emitted on the
+//! clean-exit chain only ([`crate::hir_codegen::exit::ExitReason`]) — throw and
+//! `unreachable` paths skip it, being terminators LLVM already treats as an
+//! escape. Only a non-escaping alloca is registered, guaranteed upstream by
+//! sema's escape analysis; the invariant and the lexical-scope limitation are
+//! in the lifetime page.
 //!
-//! ## Coverage
-//!
-//! Function-scope. Every call to
-//! [`crate::hir_codegen::ProgramCodegen::entry_slot`] registers
-//! the alloca with the per-function tracker; every clean function
-//! exit ([`crate::hir_codegen::exit::ExitReason`]) emits a matching
-//! `lifetime.end` for each registered alloca. Throw / unreachable
-//! paths skip emission — they're terminators that LLVM treats as
-//! escapes anyway, so an extra lifetime.end is redundant.
-//!
-//! ## Invariant
-//!
-//! This only ever marks allocas whose address does NOT escape the
-//! frame — guaranteed upstream by sema's escape analysis, which
-//! routes any escaping value to a non-stack tier before codegen.
-//! A `lifetime.end` on a slot whose address has escaped (returned,
-//! stored into a live heap object) would make every later access
-//! UB, so an escaping slot must never be registered here.
-//!
-//! ## Limitation
-//!
-//! Lifetimes are function-scoped, not lexical. A `for { let tmp = … }`
-//! allocates `tmp` in the entry block (LLVM idiom) and its
-//! `lifetime.end` lands at the function end rather than the closing
-//! `}`, so the colourer cannot reuse the slot for a sibling scope.
-//! Tightening this requires a HIR-side scope tracker.
+//! The `i64` size operand is the **exact ABI byte-size** of the allocation, a
+//! literal `ConstantInt` accepted by the intrinsic's `immarg i64` operand
+//! (where `size_of()`'s `ptrtoint` constant expression is not), never a `-1`
+//! whole-object sentinel. The exact size lets the colourer pack
+//! differently-sized slots tightly and is always sound, being the full
+//! allocation the alloca reserves — never under-reported. A failed declaration
+//! or emit is swallowed: a missing marker pessimises layout but cannot produce
+//! incorrect code, so it is never a reason to abort compilation.
 
 use axle_common::IntBits;
 

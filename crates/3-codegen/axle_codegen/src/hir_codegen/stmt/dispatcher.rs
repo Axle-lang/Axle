@@ -33,12 +33,9 @@ pub(in crate::hir_codegen) fn lower_block<'ctx, 'hir>(
             return Ok(());
         }
     }
-    // Trailing expression (invariant I11). In statement context the
-    // terminal expression is evaluated for its side effects only; its
-    // value is deliberately dropped (`lower_block` returns `()`). The
-    // value-producing block-expression is lowered separately by
-    // `control::block_expr` (the `HirExprKind::Block` arm), which owns
-    // the result and threads it to the caller.
+    // Trailing expression (invariant I11): in statement context it is evaluated
+    // for its side effects only and its value dropped. The value-producing
+    // `HirExprKind::Block` arm is lowered by `control::block_expr`.
     if let Some(result) = &block.result {
         expr::lower(cg, result)?;
     }
@@ -115,12 +112,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
             owned_fields,
         } => closures::lower_drop_closure_env(cg, *env_local, *tier, field_tys, owned_fields),
 
-        // Statements whose runtime implementation is pending fail
-        // loudly with `CodegenError::Unsupported` — silently walking
-        // their bodies would produce binaries that appear to
-        // "compile" but don't honour the source semantics (a
-        // `try { … } catch { … }` that never catches, a
-        // `defer free(ptr)` that runs eagerly).
         HirStmtKind::TryCatch(axle_hir::HirTryCatchStmt {
             try_block,
             catches,
@@ -133,13 +124,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::Synchronized(axle_hir::HirSynchronizedStmt { lock, body }) => {
             synchronized::lower_synchronized(cg, lock.as_ref(), body)
         }
-        // `hir_passes::drop_insertion` takes the deferred body over and
-        // emits it into the HIR at every exit of its frame, interleaved
-        // LIFO with that frame's releases — the interleaving is why the
-        // schedule cannot live here, where the only position available is
-        // "after the whole body". That pass is `PassTier::Lower`, so a
-        // surviving `Defer` is a pass that did not run, not a shape
-        // codegen may lower on its own.
+        // `hir_passes::drop_insertion` takes the deferred body over and emits it
+        // at every exit of its frame, interleaved LIFO with that frame's releases
+        // — the interleaving is why the schedule cannot live here. That pass is
+        // `PassTier::Lower`, so a surviving `Defer` is a pass that did not run.
         HirStmtKind::Defer(_) => Err(internal_err(msg::DEFER_LEAKED_PAST_SEMA)),
         HirStmtKind::SuperCall(sc) => super_call::lower_super_call(cg, sc),
         // Memset / memcpy / memmove idioms recognised by sema's
@@ -148,11 +136,9 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         HirStmtKind::ArrayCopy(ac) => loops::lower_array_copy(cg, ac),
         HirStmtKind::ArrayMove(am) => loops::lower_array_move(cg, am),
         HirStmtKind::NestedItem(item) => match item {
-            // Nested functions are lifted to the top of
-            // `HirProgram.functions` during HIR construction — the
-            // body is emitted independently by the normal top-level
-            // function walk, so the nest-point marker is a no-op
-            // for codegen purposes.
+            // Nested functions are lifted to the top of `HirProgram.functions`
+            // during HIR construction — the body is emitted by the normal
+            // top-level walk, so the nest-point marker is a no-op here.
             NestedItemRef::Function(_) => Ok(()),
             // Sema rejects with E0705.
             NestedItemRef::Type(_) => Err(internal_err(msg::NESTED_TYPE_LEAKED_PAST_SEMA)),

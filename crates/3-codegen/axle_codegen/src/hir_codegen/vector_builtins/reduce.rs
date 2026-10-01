@@ -32,7 +32,7 @@ fn finish_reduce<'ctx>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let basic = downcast::call_site_basic(site)
         .ok_or_else(|| internal_err(msg::VECTOR_BUILTIN_NO_BASIC_VALUE))?;
-    fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
+    fast_math::apply_to_value(basic, cg.current_fp_mode());
     Ok(basic)
 }
 

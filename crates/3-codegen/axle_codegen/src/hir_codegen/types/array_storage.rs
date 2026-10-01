@@ -5,7 +5,7 @@
 //! stored as `i8` (so LLVM's loop vectoriser emits `<N x i8>` stores
 //! / `memcpy` / `memset` cleanly), used as `i1` in SSA so branches
 //! and selects keep their predicate shape. The mapping itself lives
-//! on [`super::types::HirTypeMapper::array_elem_storage_type`].
+//! on [`super::table::HirTypeMapper::array_elem_storage_type`].
 //!
 //! [`narrow_to_hir`] runs after a load (`storage → SSA`); [`widen_to_storage`]
 //! runs before a store (`SSA → storage`). Both are no-ops when the
@@ -17,8 +17,8 @@ use axle_hir::{HirLValue, HirType};
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Int, Value};
 
-use super::ProgramCodegen;
 use crate::error::CodegenError;
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// `true` when the lvalue points at an array slot — the only case

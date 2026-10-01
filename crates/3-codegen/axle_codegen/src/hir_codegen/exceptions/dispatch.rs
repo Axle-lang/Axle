@@ -70,13 +70,10 @@ pub(super) fn emit_dispatch_chain<'ctx, 'hir>(
         .ir()
         .load_int_at(layout.class_slot, labels::LL_TRY_CLASS_LOAD)?;
     for (i, catch) in catches.iter().enumerate() {
-        // Union the subclass id-set of every type in this clause: a
-        // multi-catch `X | Y` matches a thrown class in ANY member's
-        // closure, so each member contributes its `expected_id` AND
-        // its subclasses, mirroring sema's polymorphic exception_check.
-        // Sema rejects non-class catch types upstream; a breach here is
-        // surfaced as an Internal error rather than orphaning
-        // `handler_bbs[i]` in the CFG (which the LLVM verifier rejects).
+        // Union every member's subclass id-set: a multi-catch `X | Y` matches a
+        // thrown class in ANY member's closure, mirroring sema. A non-class type
+        // is an Internal error (sema rejects it upstream) rather than orphaning
+        // `handler_bbs[i]` in the CFG.
         let mut ids: Vec<u32> = Vec::new();
         for ty in &catch.exception_types {
             let Some(expected) = ty.peel_class_id() else {
@@ -174,17 +171,10 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             .load_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         bind_caught_exception(cg, catch, bound)?;
         dispatch_stmt::lower_block(cg, &catch.body)?;
-        // Catch-binding drop glue: the handler is the single owner of the
-        // caught exception object. Free it here under two conditions, both
-        // read off sema-stamped / structural facts (CONV-001):
-        //  * `binding_owned` — sema proved the caught pointer does not escape
-        //    the handler (it is never aliased into storage that outlives the
-        //    catch). When it can escape, freeing here would dangle that alias,
-        //    so the object is deliberately leaked (safe) instead.
-        //  * the block is still live — a `throw e` rethrow or an abrupt exit
-        //    (`return` / `break` / `continue`) already terminated it and handed
-        //    the object to its next owner (the outer catch / propagation edge),
-        //    so freeing there would double-free.
+        // Catch-binding drop glue: free when sema proved the caught pointer
+        // does not escape (`binding_owned`; an escaping alias would dangle, so
+        // the object is deliberately leaked instead) and the block is still live
+        // (a rethrow or abrupt exit already handed the object on).
         if catch.binding_owned && !cg.current_block_is_terminated() {
             emit_caught_exception_free(cg, catch, layout.value_slot)?;
         }

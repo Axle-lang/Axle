@@ -6,16 +6,14 @@
 //! ids are monotone). Each slot enum carries the Direct-vs-Alloca
 //! distinction, so every reader goes through a `match` the borrow /
 //! IR shape guards exhaustively rather than cascading lookups across
-//! separate alloca / SSA maps. A future refactor that introduces a
-//! third storage class (`Phi`, `Captured`, …) breaks every site that
-//! hasn't opted in.
+//! separate alloca / SSA maps. A third storage class (`Phi`,
+//! `Captured`, …) breaks every site that has not opted in.
 //!
 //! `as_alloca` is the write-side accessor — `Direct` is by construction
-//! immutable (only set by `param_analysis::mutated_param_ids` for
-//! never-written params, and by `lower::for_of_range` for the
-//! induction variable that sema marks `Const`). Asking for the
-//! alloca of a `Direct` slot is a sema bug and surfaces as
-//! [`CodegenError::Internal`].
+//! immutable: sema's `slot_class` stamps it for a binding no statement
+//! rebinds and no site takes the address of, and the for-of induction
+//! variable is bound `Direct` outright. Asking for the alloca of a
+//! `Direct` slot is a sema bug and surfaces as [`CodegenError::Internal`].
 
 use axle_codegen_kernel::ir::{Addr, FnBuilder, Value};
 
@@ -27,8 +25,8 @@ use crate::error::{internal_err, msg, CodegenError};
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum LocalSlot<'ctx> {
     /// Bound once via SSA — no alloca was emitted. Reads return the
-    /// value verbatim; writes are forbidden (the binding is `Const`
-    /// at the HIR level: today, for-of induction variables).
+    /// value verbatim; a write or an address-of is a sema bug, because
+    /// sema stamps `Direct` only for a binding it proved immutable.
     Direct(Value<'ctx>),
     /// Bound to an entry-block alloca, **with the type it was created at**.
     /// Reads emit `load`; writes emit `store`; `&local` returns the alloca
@@ -45,9 +43,8 @@ pub(crate) enum LocalSlot<'ctx> {
 impl<'ctx> LocalSlot<'ctx> {
     /// Resolve to the backing alloca. Fails loudly on `Direct` —
     /// writing through (or taking the address of) an immutable
-    /// SSA binding is a sema bug; the diagnostic path runs through
-    /// `param_analysis` and `lower::for_of_range` which both mark
-    /// their respective bindings `Const`.
+    /// SSA binding is a sema bug, since `slot_class` stamps `Direct`
+    /// only where it proved the binding carries no write and no `&`.
     pub(in crate::hir_codegen) fn as_alloca(&self) -> Result<Addr<'ctx>, CodegenError> {
         match self {
             LocalSlot::Alloca(a) => Ok(*a),
@@ -61,9 +58,9 @@ impl<'ctx> LocalSlot<'ctx> {
 /// `bind_parameters` can't accidentally swap maps.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ParamSlot<'ctx> {
-    /// Read-only param — `param_analysis::mutated_param_ids` proved
-    /// no body writes through it and no body takes its address. The
-    /// LLVM `FunctionValue` parameter is the SSA value verbatim.
+    /// Read-only param — `slot_class` proved no body statement writes
+    /// through it and no site takes its address. The LLVM
+    /// `FunctionValue` parameter is the SSA value verbatim.
     Direct(Value<'ctx>),
     /// Mutated or address-taken param — bound to an entry-block alloca
     /// initialised from the incoming SSA value, with the type it was created

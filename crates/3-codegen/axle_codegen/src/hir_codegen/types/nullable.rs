@@ -4,7 +4,7 @@
 //! sentinel to spend: `0` is a valid `i32`, and a `struct` is laid out
 //! inline with nothing to reserve. Both therefore lower to a tagged
 //! `{ i1 present, T value }` struct — see
-//! [`HirTypeMapper::map`](super::types). This module owns the two halves
+//! [`HirTypeMapper::map`](super::table). This module owns the two halves
 //! of that representation, read off the stamped HIR type through
 //! `HirTypeMapper::is_tagged_nullable`:
 //!
@@ -13,8 +13,8 @@
 //!   literal) to widen into a nullable slot: variable init, return, call
 //!   argument, match arm.
 //! * **read back** — [`present_flag`] / [`extract_value`] feed the
-//!   `== null` compare ([`super::ops::cmp`]) and the `??` coalesce
-//!   ([`super::expr`] control flow).
+//!   `== null` compare ([`crate::hir_codegen::ops::cmp`]) and the `??` coalesce
+//!   ([`crate::hir_codegen::expr`] control flow).
 //!
 //! Pointer-shaped inners (`String`, classes, traits, heap wrappers) keep
 //! the opaque-pointer representation (null = null pointer) and never

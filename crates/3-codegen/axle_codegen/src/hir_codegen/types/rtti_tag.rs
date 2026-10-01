@@ -1,66 +1,42 @@
 //! The hidden `__type_id` RTTI slot of a class struct, at the width
 //! [`abi::rtti::TAG_KIND`] declares.
 //!
-//! A class's tag placement follows its **dispatch mechanism**, giving
-//! three layout families:
-//!
-//! * **Polymorphic normal class** — dispatched by its runtime tag
-//!   (`x is T`, trait calls). The tag is the **leading** header field
-//!   at index 0, a position every such class shares regardless of field
-//!   count, so a receiver of unknown concrete class (trait-typed or
-//!   upcast) can always read it. User fields shift up by one
-//!   ([`CLASS_HEADER_SLOTS`]).
-//! * **Throwable class** (`HirProgram::class_is_throwable`) — dispatched
-//!   by name + `subclass_closure`, never by reading the object's tag, and
-//!   bound to the runtime's fixed `ExceptionPayload { message@0,
-//!   type_id@8 }` ABI (`axle_runtime::exception::native_throw`). Its tag
-//!   stays **trailing**, one past the user fields, so `message` keeps
-//!   offset 0 and the layout mirrors the runtime struct exactly.
-//! * **Monomorphic class** ([`axle_hir::RttiLayout::Tagless`], stamped by
-//!   sema's `hir_analyses::rtti_layout`) — proven never observed through
-//!   its tag: no base, no subclass, no trait, never an `is`/dispatch
-//!   receiver, and not a frozen-layout stdlib class. It carries **no**
-//!   slot at all, so `class_carries_tag` is false and its allocation
-//!   skips the stamp; fields map 1:1.
+//! The slot exists so a `type_check` and a trait dispatch can answer *what is
+//! this object's concrete class* without a vtable walk. It holds the class's
+//! **name-keyed** id — an FNV-1a hash of the class name, never a `TypeId` —
+//! because a `TypeId` is minted per module and the stdlib's per-module bitcode
+//! blobs are merged into one, which would renumber every id a stamped tag had
+//! baked in.
 //!
 //! This module is the single owner of **where** the slot lives, **how** user
 //! fields shift around it, and **what number goes in it**, so the write sites
 //! (`alloc::heap::stamp_type_id`, `concurrency::thunk`) and the read sites
 //! (`expr::rtti::type_check`, trait dispatch) never drift on the layout or on
-//! the value. Structs / enums / coroutine frames carry no tag at all.
+//! the value (CONV-001). Three families: a normal class's tag is **leading**,
+//! the sole hidden header slot before its first user field
+//! ([`CLASS_HEADER_SLOTS`]); a throwable class's is **trailing**, so its
+//! user-visible field offsets match the non-throwing layout; and a
+//! **monomorphic** class carries none, since nothing can downcast to a class
+//! with no subclass. Structs, enums and coroutine frames carry none either.
 //!
-//! # The value, and why it is not a `TypeId`
+//! The layout families, the `TAG_KIND` width and the name-keyed value are
+//! developed in the type-mapping page.
 //!
-//! An object can be **built** by one compilation and **dispatched** by
-//! another: the standard library compiles each module to its own bitcode blob,
-//! the blobs are merged into the user's program, and `new File(p).openRead()`
-//! allocates inside `std/io`'s blob while the `switch` selecting a trait body
-//! is emitted where the user wrote the call. A `TypeId` is a dense index
-//! minted in registration order **within one compilation**, so the two units
-//! hold different numbers for one class, every case misses, and the program
-//! aborts on a receiver whose class plainly implements the trait — with
-//! nothing refused at build time, because each unit is internally consistent.
-//!
-//! So a normal class's tag is [`abi::rtti::tag_for_name`] of its **qualified
-//! name**, the identity that already survives leaving a compilation and the
-//! same key the TBAA type nodes are built from, for the same reason.
-//!
-//! A **throwable** class keeps its `TypeId`. Its identity already crosses by
-//! name through the runtime's exception-class registry, which the entry point
-//! fills with the ids of the unit owning `main` and which stamps those ids
-//! into the payloads the runtime builds. A second bridge over one identity
-//! would have to be kept in step with the first; there is one, and it is the
-//! registry's.
+//! The tag's offset is the module's own: a normal class's header slot sits at
+//! byte 0 and shifts every user field by [`CLASS_HEADER_SLOTS`], so the field
+//! GEPs the rest of codegen emits must come through here rather than recompute
+//! the layout. A throwable class pays the slot on the other end for the same
+//! reason in reverse — its field offsets then match the non-throwing layout.
 
 use axle_common::abi;
-use axle_hir::{HirTypeDef, TypeId};
+use axle_hir::TypeId;
 
 use axle_codegen_kernel::ir::{Addr, Int, Pointer};
 use axle_codegen_kernel::types::{Repr, StructRepr};
 
-use super::read::class;
-use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::read::class;
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
 /// Number of hidden header slots a normal class carries before its first
@@ -93,14 +69,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// Number of user fields on `ty`, or 0 if it is not a class. Used to
-    /// place a throwable class's trailing tag past its user fields.
+    /// place a throwable class's trailing tag past its user fields. The count
+    /// itself is `class::field_count`, the one door for it; the class test here
+    /// only supplies the 0 for a non-class, a shape no tagged class reaches.
     fn class_field_count(&self, ty: TypeId) -> u32 {
-        match self.class_def(ty) {
-            Some(HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. }) => {
-                fields.len() as u32
-            }
-            _ => 0,
-        }
+        self.class_def(ty)
+            .map_or(0, |_| class::field_count(self, ty) as u32)
     }
 
     /// LLVM field index of the `__type_id` slot for `ty`: index 0 for a

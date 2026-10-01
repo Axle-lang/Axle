@@ -18,15 +18,16 @@ mod policy;
 mod registry;
 
 pub(in crate::hir_codegen) use hierarchy::{
-    catch_accepts, descendants, exception_registrations, has_subclass, trait_dispatch_rows,
-    trait_implementers,
+    base_chain, catch_accepts, descendants, exception_registrations, has_subclass,
+    trait_dispatch_rows, trait_implementers,
 };
 pub(in crate::hir_codegen) use layout::{
-    field_slot, field_slots, field_type, has_inlined_children, inlined_child, layout_repr,
+    field_count, field_slot, field_slots, field_type, has_inlined_children, inlined_child,
+    layout_repr,
 };
 pub(in crate::hir_codegen) use naming::{
     exception_name, handle_ctor, is_stdlib_exception, is_stdlib_handle, is_throwable,
     qualified_name,
 };
 pub(in crate::hir_codegen) use policy::{keeps_rtti_header, needs_zero_init};
-pub(in crate::hir_codegen) use registry::{all_classes, base, constructor, destructor};
+pub(in crate::hir_codegen) use registry::{all_classes, constructor, destructor};

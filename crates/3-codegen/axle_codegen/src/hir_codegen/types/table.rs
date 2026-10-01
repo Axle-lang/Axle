@@ -1,9 +1,11 @@
-//! [`HirType`] → LLVM type mapping.
+//! [`HirType`] → LLVM type mapping — the back end's one HIR-to-LLVM type
+//! table.
 //!
-//! Distinct from [`crate::types::TypeMapper`], which consumes
-//! [`axle_ast::AxleType`]; this mapper consumes HIR. LLVM types
-//! emitted here follow the same layout conventions so the two paths
-//! are binary-compatible where they overlap.
+//! A *shape* question — is a bare `User` a parameter carried by pointer, is a
+//! `T | null` carried as the tagged pair — is answered by the crate that owns
+//! the type and read here; this module only transcribes the verdict into a
+//! [`Repr`]. `map` is exhaustive over [`HirType`], so an unmapped variant is a
+//! compile error rather than a silent default.
 
 use std::collections::{HashMap, HashSet};
 use std::vec::Vec;
@@ -21,33 +23,36 @@ use crate::error::{internal_err, msg, CodegenError};
 /// Mapper from [`HirType`] to LLVM [`Repr`]. Caches named
 /// user types (struct/class layouts) by `TypeId`.
 pub(crate) struct HirTypeMapper<'ctx> {
-    pub(super) types: Types<'ctx>,
+    pub(in crate::hir_codegen) types: Types<'ctx>,
     /// Cache of declared user types — keyed by the `TypeId.0` value.
     user_types: HashMap<u32, StructRepr<'ctx>>,
     /// TypeIds synthesised by sema as stdlib handle classes. Their
     /// LLVM representation is `i32` (a registry handle owned by the
     /// native FFI side) rather than a struct pointer.
     stdlib_handle_classes: HashSet<u32>,
-    /// TypeIds whose `HirTypeDef` is a `Class` (reference type). A
-    /// class instance lives in an alloca and is handled by the
-    /// address of that storage everywhere (method receivers, args,
-    /// GEPs run on `ptr`), so in *parameter* position a bare
-    /// `User(class)` lowers to an opaque pointer — never the struct
-    /// by value. Records (`HirTypeDef::Struct`) are absent from this
-    /// set and keep their by-value ABI.
-    class_value_type_ids: HashSet<u32>,
+    /// TypeIds whose `HirTypeDef::param_abi_is_pointer` holds — a class, an
+    /// exception or a trait. Such a value is a reference: it lives in an
+    /// alloca and is handled by the address of that storage everywhere
+    /// (method receivers, args, GEPs run on `ptr`), so in *parameter*
+    /// position a bare `User(id)` lowers to an opaque pointer — never the
+    /// struct by value. Records (`HirTypeDef::Struct`) answer `false` and
+    /// keep their by-value ABI. The verdict is stated once, in the crate
+    /// that owns the type; what lives here is only its answer, since `map`
+    /// runs with no program in reach.
+    param_abi_pointer_ids: HashSet<u32>,
     /// `User` ids a `T | null` must carry as the tagged
     /// `{ present, value }` pair — the value types, minus the handle
     /// classes. Seeded from `HirProgram::tagged_nullable_user_ids`: the
     /// rule is `axle_hir::nullable::is_tagged`, and what lives here is
     /// only its answer, since `map` runs with no program in reach.
     tagged_nullable_user_ids: HashSet<u32>,
-    /// TypeIds whose `HirTypeDef` is a `Trait`. A trait is a
-    /// reference type with no layout of its own: a value typed as the
-    /// trait is a plain pointer to the concrete object (RTTI-backed
-    /// dispatch, no fat pointer). Its LLVM struct stays opaque, so a
-    /// bare `User(trait)` lowers to an opaque pointer everywhere —
-    /// never the bodyless struct by value.
+    /// TypeIds whose `HirTypeDef` is a `Trait`. A trait is a reference type
+    /// with no layout of its own: a value typed as the trait is a plain
+    /// pointer to the concrete object (RTTI-backed dispatch, no fat
+    /// pointer), so a bare `User(trait)` lowers to an opaque pointer
+    /// *everywhere*, not only at a parameter boundary. That is a different
+    /// question from `param_abi_pointer_ids`, where a class is a pointer at
+    /// the call boundary while still carrying a registered struct.
     trait_type_ids: HashSet<u32>,
 }
 
@@ -57,45 +62,48 @@ impl<'ctx> HirTypeMapper<'ctx> {
             types,
             user_types: HashMap::new(),
             stdlib_handle_classes: HashSet::new(),
-            class_value_type_ids: HashSet::new(),
+            param_abi_pointer_ids: HashSet::new(),
             tagged_nullable_user_ids: HashSet::new(),
             trait_type_ids: HashSet::new(),
         }
     }
 
-    /// Seed the set of class (reference-type) `TypeId`s from the HIR
-    /// type table — only `HirTypeDef::Class` entries feed it. Called
-    /// from `ProgramCodegen::new` before any signature lowering runs so
-    /// [`Self::param_abi_type`] can route a bare `User(class)` parameter
-    /// to a pointer; records and the other type-def variants keep their
-    /// by-value ABI.
-    pub(in crate::hir_codegen) fn set_class_value_types(
+    /// Seed the ids whose definition [`HirTypeDef::param_abi_is_pointer`]
+    /// answers true — the reference types a bare `User(id)` parameter lowers
+    /// to an opaque pointer for. Called from `ProgramCodegen::new` before any
+    /// signature lowering runs so [`Self::is_pointer_abi_param`] can route the
+    /// parameter; records keep their by-value ABI.
+    pub(in crate::hir_codegen) fn set_param_abi_pointer_types(
         &mut self,
-        types: &[(axle_hir::TypeId, axle_hir::HirTypeDef)],
+        types: &[(TypeId, HirTypeDef)],
     ) {
-        self.class_value_type_ids = types
+        self.param_abi_pointer_ids = types
             .iter()
-            .filter_map(|(id, def)| {
-                matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
-                    .then_some(id.0)
-            })
+            .filter_map(|(id, def)| def.param_abi_is_pointer().then_some(id.0))
             .collect();
+    }
+
+    /// Seed the ids naming a trait. A trait has no layout of its own, so
+    /// [`Self::user_value_type`] lowers a bare `User(trait)` to a pointer — a
+    /// question about the type's own layout, which a class answers differently
+    /// (it has a registered struct), kept apart from the parameter-ABI set
+    /// above. Called from `ProgramCodegen::new`, beside the other id sets.
+    pub(in crate::hir_codegen) fn set_trait_types(&mut self, types: &[(TypeId, HirTypeDef)]) {
         self.trait_type_ids = types
             .iter()
             .filter_map(|(id, def)| matches!(def, HirTypeDef::Trait { .. }).then_some(id.0))
             .collect();
     }
 
-    /// `true` when `ty` is a bare `User(class)` whose ABI shape is a
-    /// pointer (a non-handle reference type). Handle classes lower to
-    /// `i64` and are excluded; records / structs keep their by-value
-    /// shape and are absent from `class_value_type_ids`.
-    fn is_pointer_class_param(&self, ty: &HirType) -> bool {
+    /// `true` when `ty` is a bare `User(id)` whose ABI shape is a pointer (a
+    /// non-handle reference type). Handle classes lower to `i64` and are
+    /// excluded; records keep their by-value shape and are absent from
+    /// `param_abi_pointer_ids`.
+    fn is_pointer_abi_param(&self, ty: &HirType) -> bool {
         matches!(
             ty,
             HirType::User(id)
-                if (self.class_value_type_ids.contains(&id.0)
-                    || self.trait_type_ids.contains(&id.0))
+                if self.param_abi_pointer_ids.contains(&id.0)
                     && !self.stdlib_handle_classes.contains(&id.0)
         )
     }
@@ -127,7 +135,7 @@ impl<'ctx> HirTypeMapper<'ctx> {
     /// The address representation, for a site holding the type mapper and no
     /// builder. Both codegen spellings reach the kernel's one definition, so
     /// they cannot answer differently.
-    pub(super) fn pointer_type(&self) -> PointerRepr<'ctx> {
+    pub(in crate::hir_codegen) fn pointer_type(&self) -> PointerRepr<'ctx> {
         self.types.pointer()
     }
 
@@ -188,10 +196,8 @@ impl<'ctx> HirTypeMapper<'ctx> {
                 self.tagged_nullable_type(inner)?
             }
             // Every other pointer-shaped variant lowers to an opaque LLVM
-            // pointer: codegen keeps the distinction in runtime wrappers
-            // (refcount metadata and the rest), not in the LLVM type system.
-            // For a `T | null` over a pointer inner, the null pointer is the
-            // sentinel.
+            // pointer: codegen keeps the distinction in runtime wrappers, not in
+            // the LLVM type system. A `T | null` over a pointer uses null.
             HeapOwned(_)
             | HeapShared(_)
             | HeapWeak(_)
@@ -366,16 +372,11 @@ impl<'ctx> HirTypeMapper<'ctx> {
         if ty.is_static_array() {
             return Ok(self.pointer_type().into());
         }
-        // A class instance is reference-typed: it lives in an alloca
-        // and travels by the address of that storage (method receivers,
-        // args). A bare `User(class)` therefore lowers to an opaque
-        // pointer at the ABI boundary, matching the call-site shape and
-        // the pointer-receiver the stdlib definitions emit. Without this
-        // the user-side external declaration (`self : User(C)` from the
-        // stdlib metadata) would lower the receiver by value while every
-        // call passes the pointer — invalid IR that `module.verify()`
-        // rejects.
-        if self.is_pointer_class_param(ty) {
+        // A class instance is reference-typed: it lives in an alloca and travels
+        // by that storage's address, so a bare `User(class)` lowers to an opaque
+        // pointer at the ABI boundary, matching the call site and the stdlib's
+        // pointer receiver. A by-value lowering would produce invalid IR.
+        if self.is_pointer_abi_param(ty) {
             return Ok(self.pointer_type().into());
         }
         self.map(ty)

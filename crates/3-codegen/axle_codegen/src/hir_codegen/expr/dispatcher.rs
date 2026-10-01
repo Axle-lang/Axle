@@ -70,9 +70,7 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::Unary(u) => ops::unary(cg, u.op, &u.operand, &expr.ty),
         HirExprKind::LogicBinary(b) => logic::logic(cg, b.op, &b.lhs, &b.rhs),
 
-        HirExprKind::Call(c) => {
-            calls::lower_call(cg, &c.target, &c.args, &expr.ty, &c.effect, expr.id)
-        }
+        HirExprKind::Call(c) => calls::lower_call(cg, &c.target, &c.args, &expr.ty, &c.effect),
 
         HirExprKind::Assign(a) => assignment::assign(cg, &a.target, &a.value, &expr.ty),
         HirExprKind::Compound(c) => assignment::compound(cg, c.op, &c.target, &c.value, &expr.ty),
@@ -153,21 +151,16 @@ fn lower_kind<'ctx, 'hir>(
         ),
         HirExprKind::ArrayLen(l) => mem::array_len(cg, l),
         HirExprKind::StructInit(s) => mem::struct_init(cg, s.ty, &s.fields),
-        HirExprKind::HeapAlloc(a) => {
-            allocation::heap_alloc(cg, allocation::AllocSite::new(a, expr.id))
-        }
-        HirExprKind::StackAlloc(a) => {
-            allocation::stack_alloc(cg, allocation::AllocSite::new(a, expr.id))
-        }
+        HirExprKind::HeapAlloc(a) => allocation::heap_alloc(cg, allocation::AllocSite::new(a)),
+        HirExprKind::StackAlloc(a) => allocation::stack_alloc(cg, allocation::AllocSite::new(a)),
         // `HirArenaAllocation` carries no splice disposition: `ctor_inline`
         // never rewrites an arena site, so its constructor is always invoked.
         HirExprKind::ArenaAlloc(a) => allocation::arena_alloc(
             cg,
-            allocation::AllocSite::invoked(a.ty, &a.args, expr.id).with_finalizer(a.finalizer),
+            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.cleanups())
+                .with_finalizer(a.finalizer),
         ),
-        HirExprKind::SharedAlloc(a) => {
-            allocation::shared_alloc(cg, allocation::AllocSite::new(a, expr.id))
-        }
+        HirExprKind::SharedAlloc(a) => allocation::shared_alloc(cg, allocation::AllocSite::new(a)),
         HirExprKind::MallocArray(m) => mem::malloc_array(
             cg,
             &m.elem,
@@ -201,15 +194,15 @@ fn lower_kind<'ctx, 'hir>(
         }
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
-        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner, expr.id),
+        HirExprKind::Spawn(inner) => concurrency::spawn_expr(cg, inner),
         HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
-            concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, expr.id)
+            concurrency::await_expr(cg, &a.future, a.runtime, &expr.ty, a.unwind.cleanups())
         }
         HirExprKind::TaskIsAlive(task) => concurrency::task_is_alive(cg, task),
         HirExprKind::FutureIsDone(fut) => concurrency::future_is_done(cg, fut),
         HirExprKind::AwaitTimeout(at) => {
-            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, expr.id)
+            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.cleanups())
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
         HirExprKind::JoinCreate(jc) => concurrency::join_create(cg, jc),

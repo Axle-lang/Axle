@@ -79,9 +79,6 @@ fn build_induction_inc<'ctx, 'hir>(
 /// becomes the second incoming edge of the header phi (after the
 /// preheader's `lo`). Step is hardcoded to 1; non-1 strides would need
 /// a new HIR shape.
-///
-/// # Errors
-/// Propagates any IR-emission failure.
 pub(super) fn emit_range_update<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     update_bb: Block<'ctx>,
@@ -131,18 +128,11 @@ fn emit_latch<'ctx, 'hir>(
 /// (e.g. an `if` whose merge block becomes the new tail). The
 /// caller wires the header phi back-edge against `increment_bb`.
 ///
-/// **Self-terminated body** — every path through `body` already
-/// terminates (return / throw / break). The body's tail therefore
-/// has no fall-through to attach the increment to. We can't simply
-/// skip emission either: the header phi was created with two
-/// expected predecessors (preheader + back-edge). To keep the IR
-/// well-formed, we synthesise a fresh basic block, emit the
-/// increment + branch-to-header inside it, and return that block as
-/// `increment_bb`. The block is unreachable from the function entry,
-/// so it carries no runtime weight; `simplify-cfg` (or LLVM's
-/// verifier-internal cleanup at any opt level) drops it. The
-/// induction phi remains valid because LLVM accepts unreachable
-/// CFG predecessors in phi nodes.
+/// **Self-terminated body** — the body has no fall-through to attach
+/// the increment to, yet the header phi already expects this
+/// predecessor. A fresh unreachable block carries the increment and
+/// the back-edge instead; DCE drops it, and LLVM accepts an
+/// unreachable predecessor in a phi.
 pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     body_bb: Block<'ctx>,
@@ -157,12 +147,8 @@ pub(super) fn emit_range_increment_in_body_tail<'ctx, 'hir>(
     // becomes the loop back-edge.
     let increment_bb = cg.ir().insert_block().unwrap_or(body_bb);
 
-    // Self-terminated body (every path returns / throws / breaks)
-    // — no fall-through, no increment to emit. Wire the phi's
-    // back-edge to a dummy add at the body's tail anyway: emit it
-    // in a fresh, unreachable continuation block so the SSA value
-    // is well-formed and the back-edge predecessor exists. LLVM
-    // DCE clears the dead block at any opt level above -O0.
+    // Self-terminated body: no fall-through, so the increment goes in a
+    // fresh unreachable block that keeps the phi's back-edge predecessor.
     if cg.current_block_is_terminated() {
         let function = cg.current_function()?;
         let dead_bb = cg.ir().append_in(function, labels::LL_FOR_UPDATE_DEAD);

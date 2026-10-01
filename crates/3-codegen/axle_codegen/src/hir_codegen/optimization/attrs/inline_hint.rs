@@ -20,10 +20,12 @@ use axle_hir::{HirFunction, InlineHint};
 
 use axle_codegen_kernel::annotate::AttrKind;
 
+use crate::hir_codegen::read;
+
 /// The attribute `f`'s stamped hint earns, or `None` for a body sema left to
 /// the inliner's own judgement.
 pub(in crate::hir_codegen) fn attr(f: &HirFunction) -> Option<AttrKind> {
-    match f.inline_hint {
+    match read::function::inline_hint(f) {
         InlineHint::Always => Some(AttrKind::Alwaysinline),
         InlineHint::Hint => Some(AttrKind::Inlinehint),
         InlineHint::None => None,

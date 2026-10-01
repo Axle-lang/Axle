@@ -40,7 +40,7 @@
 //! mutable state and require them to become atomic.
 //!
 //! String keys route through the pure-Axle `hashStringSeeded`
-//! (`stdlib/axle/text/hashing.axle`) — a keyed multiply-mix over the
+//! (`axle_stdlib/axle/text/hashing.axle`) — a keyed multiply-mix over the
 //! AxleString's byte buffer, finalised through a `k1`-keyed SplitMix
 //! step. The Axle body inlines `__string_byte_at` /
 //! `__string_byte_len` (which lower to `gep i8 + load i8`
@@ -51,47 +51,9 @@
 //! equality and precision-as-identity are footguns this side
 //! intentionally omits.
 //!
-//! # Why the string path is not AES-NI
-//!
-//! `aesenc` is a full diffusion round in about one cycle per 16 bytes, so
-//! an aHash-style hasher built on it would recover what SipHash-1-3 costs on
-//! hash-dominated workloads. It is deliberately not
-//! taken, and the reason is a property rather than an effort estimate: the
-//! aHash family has **no proof**; its author states it is DoS-resistant by
-//! construction. Trading an analysed primitive for a fast plausible one is
-//! a defensible choice for a hash table, but it is a choice, and the
-//! hasher this one replaced is the argument for writing it down — its doc
-//! claimed a property it had never argued.
-//!
-//! SipHash-1-3 is what ships: analysed, and at parity with Rust's own
-//! default. The two paths need to be equally good, not equal.
-//!
-//! The route is recorded for whenever that trade is worth revisiting.
-//! [`call_hash_string`] is the single site that turns `hash_key(string)`
-//! into the stdlib call, so the branch belongs there — target has AES-NI,
-//! emit inline; otherwise keep the call. Two constraints shape it:
-//!
-//! - **The AES path cannot live in the stdlib.** The blob is merged whole
-//!   by `link_in_module`, not per referenced symbol, so an `.axle`
-//!   function containing `aesenc` would land in every module including
-//!   non-x86 ones, and the `-O0` pipeline
-//!   (`always-inline,mem2reg,sroa,simplifycfg`) has no `globaldce` to
-//!   remove it — it would reach ISel and fail. It has to be emitted here.
-//! - **AES-NI is not implied by the target.** `CodegenOptions::target`
-//!   now reaches codegen, but a `TargetSpec` names a platform and an
-//!   architecture; AES-NI is orthogonal to both and to the
-//!   `x86-64-v{2,3,4}` levels `simd_dispatch::cpu_features` ranks, so it
-//!   needs its own `cpuid` bit (leaf 1, `ECX` bit 25) plus a CLI override
-//!   for cross compilation. That probe is deliberately **not** added
-//!   until something reads it.
-//!
 //! `hashString(s)` — the content hash documented stable across runs —
 //! calls `hashStringSeeded` directly rather than through this builtin, so
-//! only `hash_key` would ever take an AES path, and its digest is already
-//! process-random. Nothing can depend on its value, so there is no
-//! cross-target stability constraint to satisfy. The verification bar is
-//! the one the SipHash vectors met: known-answer vectors *proven to move*
-//! when a round is dropped or a constant changed.
+//! only `hash_key` reaches the seeded path.
 
 use axle_common::abi::{fn_name, mod_path, stdlib_symbol};
 use axle_common::hashing::{
@@ -113,16 +75,11 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (exactly one key) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(1)` check before this lowering runs.
-    // Peel the ownership wrappers sema attaches to user-class
-    // bindings (`HeapOwned<User(_)>` / `HeapShared<User(_)>`) so
-    // the dispatcher sees the underlying value type. The ABI
-    // representation is the same — `i32` handle for user classes,
-    // raw bytes for primitives — so the lowering is identical
-    // either way. `HirType::peel_hash_key` is the single source of
-    // truth for the predicate (mirrors `is_nonnull_pointer`).
-    let arg_ty = args[0].ty.peel_hash_key().clone();
+    // Arity (exactly one key) is guaranteed by the dispatcher's `Arity::Exact(1)`
+    // check. Peel the ownership wrappers sema attaches to user-class bindings
+    // (`HeapOwned<User(_)>` / `HeapShared<User(_)>`) so the dispatcher sees the
+    // underlying type; the ABI representation is the same either way.
+    let arg_ty = args[0].ty.peel_ownership();
     let lowered = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::String => call_hash_string(cg, lowered),
@@ -131,10 +88,8 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
             inline_mix_i64(cg, key)
         }
         // Every narrow key widens by `zext`, signed or not: the hash is over
-        // the key's bits, and a `sext` would make `i8(-1)` and `u8(255)` —
-        // the same byte — hash apart while the map compares them within one
-        // instantiation only. Zero-extension keeps the hash a function of the
-        // bytes the equality is also over.
+        // the key's bits, so `i8(-1)` and `u8(255)` — one byte — must hash
+        // alike, matching the equality. A `sext` would split them apart.
         HirType::I32
         | HirType::I16
         | HirType::I8
@@ -146,14 +101,9 @@ pub(super) fn lower_hash_key<'ctx, 'hir>(
             let widened = widen_int_to_i64(cg, lowered)?;
             inline_mix_i64(cg, widened)
         }
-        // User-class instances are LLVM pointers at the ABI; the
-        // pointer identity IS the hash basis (same semantics as
-        // an identity `hashCode` — distinct `new T(...)`
-        // sites get distinct hashes even with structurally-equal
-        // fields). `ptrtoint` widens to i64 ; the inline mix then
-        // smears the lower bits across the full word so SwissTable
-        // probing isn't pathological on the monotonic-allocation
-        // case.
+        // A user-class instance is an LLVM pointer: pointer identity IS the hash
+        // basis, so distinct sites hash apart even with equal fields. `ptrtoint`
+        // widens to i64; the mix smears low bits to keep monotonic addresses sane.
         HirType::User(_) => {
             let ptr_v =
                 downcast::expect_ptr(lowered, "hash_key user-class handle lowers to a pointer")?;
@@ -186,11 +136,9 @@ fn hash_seed_global<'ctx>(
     // (a drift guard mirroring `get_or_declare_fn`); the `?` surfaces that as
     // a typed `CodegenError` via `From<IrError>` rather than a mistyped load.
     let g = module::get_or_create_global(&cg.mcg.module, name, i64_ty, scope)?;
-    // The kernel leaves a freshly-created global without an initializer (an
-    // external declaration); install the zero initializer on that first
-    // creation so the seed lands in `.bss` and is set from `main`'s prologue.
-    // A pre-existing global already carries it — leave it untouched, and an
-    // importing unit must stay a declaration.
+    // The kernel leaves a fresh global uninitialised (a declaration); install
+    // the zero initializer on first creation so the seed lands in `.bss` and is
+    // set from `main`'s prologue. An importing unit stays a declaration.
     if scope.defines_storage() && g.initializer().is_none() {
         g.set_initializer(i64_ty.const_zero());
     }
@@ -227,10 +175,9 @@ fn load_hash_key<'ctx>(
     Ok((lo, hi))
 }
 
-/// Emit the runtime calls that fill `@axle_hash_seed_lo/_hi` with a
-/// 128-bit process-random key (two `__axle_stdlib_random_nextI64`
-/// draws). Invoked from `main`'s prologue (`emit_class_registry`'s
-/// sibling) so the key is set before any user statement runs.
+/// Fill `@axle_hash_seed_lo/_hi` from two `__axle_stdlib_random_nextI64` draws,
+/// from `main`'s prologue so the key is set before any user statement runs —
+/// the ordering [`call_hash_string`] documents.
 pub(in crate::hir_codegen) fn emit_hash_seed_init(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
@@ -267,12 +214,9 @@ fn call_stdlib_returning_i64<'ctx>(
     cg.call_basic_value(site, msg::HASH_KEY_NATIVE_NO_VALUE)
 }
 
-/// Inline double-keyed SplitMix64 (Steele 2014): `splitmix64(x ^ k0) ^ k1`.
-/// A handful of scalar ops the optimiser keeps in registers across
-/// the SwissTable probe loop, with the key loads folded into the
-/// function's hot prologue. The post-XOR with `k1` keeps the key
-/// non-recoverable from an observed output (SplitMix64 alone is an
-/// invertible bijection).
+/// The integer-key backend of the module table: SplitMix64 (Steele 2014)
+/// inlined so its handful of scalar ops stay in registers across the SwissTable
+/// probe loop rather than crossing an FFI boundary per call.
 fn inline_mix_i64<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     x: Int<'ctx>,
@@ -311,20 +255,30 @@ fn inline_mix_i64<'ctx, 'hir>(
     Ok(keyed.into())
 }
 
+/// `hash_key(string)` → `__axle_stdlib_hashing_hashStringSeeded(s, k0, k1)`.
+///
+/// The one site that could take an **AES-NI** path — an `aesenc` round would
+/// recover what the SipHash-1-3 stdlib call costs on hash-dominated workloads.
+/// Not taken, on a property rather than an effort estimate: the aHash family has
+/// **no proof**, its author claiming DoS-resistance by construction, and this
+/// side declines to trade an analysed primitive for a fast plausible one. The
+/// branch would also be codegen-only (the stdlib blob is merged whole, so an
+/// `.axle` `aesenc` would land in every module including non-x86 ones) and needs
+/// its own `cpuid` bit, since AES-NI is orthogonal to the `x86-64-v{2,3,4}`
+/// levels `TargetSpec` names. Nothing depends on the value — the digest is
+/// already process-random.
+///
+/// Ordering invariant: passing the key needs it populated, and a call reached
+/// before `main`'s prologue observes key=0 (HashDoS-vulnerable). It holds
+/// because Axle has no static initialisers and `main` is the sole entry point.
+/// `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
 fn call_hash_string<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     s: Value<'ctx>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Pass the 128-bit process-random key as two trailing args so
-    // pure-Axle `hashStringSeeded` keys both ends of its mix. The key
-    // lives in `@axle_hash_seed_lo/_hi`, populated once by
+    // The key travels as two trailing args so the Axle body keys both ends of
+    // its mix; `load_hash_key` reads `@axle_hash_seed_lo/_hi`, written once by
     // `emit_hash_seed_init` at `main`'s prologue.
-    //
-    // Ordering invariant: any call to `hash_key` reached BEFORE `main`'s
-    // prologue runs observes key=0 (HashDoS-vulnerable). It holds because Axle
-    // has no static initialisers and `main` is the sole entry point; either of
-    // those changing would need an explicit re-init hook before the assumption
-    // stands again. `tools/watchdogs/check_hash_seed_before_use.sh` freezes it.
     let (k0, k1) = load_hash_key(cg)?;
     let args = CallArgs::new().and(s).and(k0).and(k1);
     call_stdlib_returning_i64(cg, mod_path::HASHING, fn_name::HASH_STRING_SEEDED, args)

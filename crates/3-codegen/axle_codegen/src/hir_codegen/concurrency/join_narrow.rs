@@ -51,11 +51,9 @@ pub(super) fn narrow_children_into<'ctx>(
 ) -> Result<(), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
 
-    // A raw kernel entry-alloca (not `cg.entry_slot`): the latter
-    // registers a matching `llvm.lifetime.end` against the *outer* function's
-    // normal exit chain (`EmitState`'s tracking), which this synthesised,
-    // separately-terminated join-resume function does not have — that mismatch
-    // is a cross-function instruction reference LLVM rejects at verification.
+    // A raw kernel entry-alloca, not `cg.entry_slot`: the latter registers an
+    // `llvm.lifetime.end` against the outer function's exit chain, which this
+    // separately-terminated join-resume function lacks — LLVM rejects that.
     let j_slot = cg
         .ir()
         .slot_in_entry(i64_ty, labels::LL_JOIN_RESUME_J_SLOT)?;

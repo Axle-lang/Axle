@@ -49,11 +49,9 @@ pub(super) fn cmp_nullable<'ctx, 'hir>(
         _ => return Ok(None),
     };
     let other_raw = other.value;
-    // The tagged-nullable operand normally lowers to the `{ i1, T }`
-    // struct. If it lowered to a pointer instead, it is a bare `null`
-    // literal that happened to carry a tagged type annotation — defer to
-    // the pointer-pair path (`ptr == null`) rather than treating it as a
-    // struct.
+    // A tagged-nullable operand normally lowers to `{ i1, T }`. Lowered to a
+    // pointer instead, it is a bare `null` carrying a tagged annotation — defer
+    // to the pointer-pair path (`ptr == null`) rather than treating it as a struct.
     let Some(present) = nullable::present_flag(cg, nv)? else {
         return Ok(None);
     };

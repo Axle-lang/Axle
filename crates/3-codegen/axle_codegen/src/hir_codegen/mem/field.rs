@@ -1,15 +1,13 @@
 //! `obj.field` (eager) and `obj?.field` (null-guarded) lowering.
 //!
-//! Both shapes share the struct-GEP pattern; `safe_field` adds the
-//! null check + branchy load-into-slot dance described in its
-//! doc-comment. Read-only — writes through `Field` go through
-//! `assignment::lvalue` instead.
+//! Both shapes share the struct-GEP pattern; `safe_field` adds the null check
+//! and the branchy load-into-slot dance its doc-comment describes. Read-only —
+//! writes through `Field` go through `assignment::lvalue`.
 //!
 //! Read/write asymmetry: this read path spills a by-value receiver to a
-//! throwaway alloca via `as_ptr_or_spill`, whereas the write path resolves
-//! the receiver's real backing pointer through
-//! `index::receiver::place_base_ptr` so the store lands in the
-//! owning storage, not a copy.
+//! throwaway alloca via `as_ptr_or_spill`, whereas the write path resolves the
+//! receiver's real backing pointer through `index::receiver::place_base_ptr`
+//! so the store lands in the owning storage, not a copy.
 
 use axle_hir::{HirFieldExpr, HirType, LoadAbiAttrs};
 
@@ -74,7 +72,6 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // is shifted to the physical slot — `field_tbaa_plan` does its own
     // header shift off the layout.
     let field_tbaa = tbaa::field_tbaa_plan(cg, origin, index);
-    // Shift past the class `__type_id` header (no-op for structs).
     let phys_index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(
         cg,
@@ -83,25 +80,16 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
         phys_index,
         &labels::ll_field_gep(phys_index),
     )?;
-    // A child stored **inside** its parent has no pointer to load: a class
-    // value is its address, and a sub-object's address is this GEP. Returning
-    // it is the whole saving — `p.a.value` becomes two constant offsets where
-    // it was an offset, a dependent load, and another offset.
-    //
-    // No `!nonnull` / `!dereferenceable` stamp goes with it, and none is
-    // needed: an interior pointer into a live parent is trivially both, and
-    // `load_attrs` describes a *load* this path does not emit. No load cache
-    // entry either, for the same reason — the GEP itself is already CSE'd by
-    // `cached_struct_field_gep`.
+    // A child inside its parent has no pointer to load: a class value is its
+    // address, and a sub-object's address is this GEP. No `!nonnull` /
+    // `!dereferenceable` stamp goes with it (an interior pointer into a live
+    // parent is trivially both), nor a load-cache entry (the GEP is already CSE'd).
     if read::class::inlined_child(cg, origin, index).is_some() {
         return Ok(addr.ptr().into());
     }
-    // Forward a repeated `obj.field` read in the same block: the field
-    // GEP is CSE'd (same SSA pointer), so a prior load through it is
-    // still valid until a store/call invalidates the cache. Mirrors the
-    // store-forwarding the `arr[i]` read path already does — see
-    // `read::index` — but through a dedicated HIR-typed cache (the value
-    // is loaded at `result_ty`, not storage-typed).
+    // Forward a repeated `obj.field` read in the same block: the field GEP is
+    // CSE'd, so a prior load through it stays valid until a store/call
+    // invalidates the cache (mirrors the `arr[i]` store-forwarding path).
     if let Some(forwarded) = cg.cached_field_load(addr.ptr()) {
         return Ok(forwarded);
     }
@@ -109,12 +97,9 @@ pub(in crate::hir_codegen) fn field<'ctx, 'hir>(
     // not `map(result_ty)` beside it. The two answered the same thing and
     // nothing held them to it.
     let loaded = cg.load_with(addr, result_ty, labels::LL_FIELD_LOAD, tag)?;
-    // Everything below is a claim about the bytes this load read: that the
-    // pointer in them is non-null and dereferenceable, and — refining the flat
-    // per-primitive tag `load_with` stamps — which field of which struct they
-    // are, so LLVM can prove a write to `obj.x` misses a read of `obj.y`. They
-    // rest on one premise, that the address holds what its type says, so an
-    // access reached through a raw pointer makes none of them.
+    // These claims — non-null, dereferenceable, and the field-path TBAA tag
+    // refining `load_with`'s flat tag — all rest on one premise: that the
+    // address holds what its type says. A raw-pointer access makes none of them.
     if tag.states_the_bytes() {
         nonnull_md::attach_from_stamp(cg.md(), loaded, load_attrs)?;
         attach_dereferenceable(cg, loaded, load_attrs)?;
@@ -161,15 +146,9 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
         bytes,
     } = access;
     // What the load reads is the field's **declared** type, asked of the
-    // declaration rather than guessed by peeling `result_ty`. The two are not
-    // the same question and the peel cannot tell them apart: `x?.f` is
-    // `T | null` whether `f` was written `T` or already `T | null`, because
-    // the two collapse — and peeling the second loads an `i8` out of an
-    // `{ i1, i8 }` slot.
-    // The *HIR* type of the field, for the TBAA tag and the `!range` the load
-    // carries. Its LLVM width is the address's, read off the struct layout by
-    // the GEP — asking `map` for it here would be a second answer to a question
-    // already settled.
+    // declaration rather than guessed by peeling `result_ty` — the peel cannot
+    // tell `T` from an already-`T | null` `f` and would load an `i8` out of an
+    // `{ i1, i8 }` slot. Its LLVM width is the address's, off the struct layout.
     let inner_hir = read::class::field_type(cg, origin, index)
         .ok_or_else(|| internal_err(msg::safe_field_unknown_field(origin, index)))?;
 
@@ -203,16 +182,11 @@ pub(in crate::hir_codegen) fn safe_field<'ctx, 'hir>(
     // Load branch — GEP into the struct layout, load the field at its declared
     // LLVM type, and store it into the slot.
     //
-    // The slot holds the *result*, and the two shapes a nullable takes are not
-    // the same width: over a pointer payload `Nullable<T>` is the pointer
-    // itself and the loaded value goes in as it stands, while over a value
-    // payload it is the tagged `{ i1 present, T }` pair and a bare `T` would
-    // fill it with a present-flag it never set. `coerce_nullable_boundary` is
-    // the one place that wrap is written — the same one the nullable ternary
-    // and the `?.` method path already go through — and it answers "nothing to
-    // do" for the pointer shape, so that path stays what it was.
+    // The slot holds the *result*, whose width differs by payload shape: a
+    // pointer nullable is the pointer and the loaded value goes in as it stands;
+    // a value nullable is `{ i1 present, T }`, so a bare `T` needs the
+    // `coerce_nullable_boundary` wrap (a no-op for the pointer shape).
 
-    // Shift past the class `__type_id` header (no-op for structs).
     let index = cg.phys_field_index(origin, index);
     let addr = cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_gep(index))?;
     let loaded = cg.load_with(addr, inner_hir, labels::LL_FIELD_LOAD, tag)?;

@@ -50,19 +50,10 @@ pub(in crate::hir_codegen) fn assign<'ctx, 'hir>(
     }
     let addr = lvalue_ptr(cg, target)?;
     let v = cg.lower_expr(value)?;
-    // A `Unit` value written into a slot that holds something else is the shape
-    // a **diverging** arm takes: the arm is typed `Unit` *because* every path
-    // out of it left, and the desugar still emits the assignment so both arms
-    // of a `catch` have one shape. The store cannot run and what it stores
-    // cannot be read — but it is emitted, so it is given the slot's own zero
-    // instead of the `Unit` placeholder's `i8`. An untyped dead store reads
-    // exactly like a live one that is wrong.
-    //
-    // Measured against the **address**, not against `target_ty`: for this shape
-    // sema stamps the assignment with the arm's type rather than the target's,
-    // so `seen = <diverging arm>` on an `i32` local arrives claiming `Unit` on
-    // both sides while the slot holds an `i32`. The binding's own declared type
-    // is what the slot was made from, and that is what the address reports.
+    // A `Unit` in a differently-typed slot is a **diverging** arm: every path
+    // left, but both `catch` arms need one shape. It cannot run, so give it the
+    // slot's own zero, not the placeholder `i8` — compared against the
+    // **address**, not `target_ty`, since sema stamps the arm's type.
     let v = if matches!(value.ty, HirType::Unit) && v.repr() != addr.holds() {
         cg.zero_of(addr.holds())
     } else {
@@ -109,12 +100,10 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     // index / field path (e.g. `arr[f()] |= 1`) are evaluated once.
     let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = array_storage::is_array_element_target(target);
-    // The read width is the address's — for an element it is the *storage*
-    // shape (`Bool` → i8) the `ElemGep` was computed through, which is what
-    // read↔write staying in lock-step means. Deriving it a second time here
-    // was two answers to one question. `narrow_to_hir` below still takes the
-    // value back to the HIR shape (i8 → i1), which is the other half and asks
-    // `result_ty`, not a width.
+    // The read width is the address's — for an element the *storage* shape
+    // (`Bool` → i8) the `ElemGep` was computed through, keeping read↔write in
+    // lock-step. `narrow_to_hir` below takes the value back to the HIR shape
+    // (i8 → i1), which asks `result_ty`, not a width.
     let loaded = cg.load_with(
         addr,
         result_ty,
@@ -123,12 +112,10 @@ pub(in crate::hir_codegen) fn compound<'ctx, 'hir>(
     )?;
     attach_field_tbaa_load(cg, target, loaded)?;
     let current = array_storage::narrow_to_hir(cg, loaded, result_ty)?;
-    // The load consumed the slot's most recent store, so it can no
-    // longer be treated as a dead pending store. Without this the
-    // upcoming compound store records a new pending store and erases
-    // the init store this read depends on — the load would then read
-    // uninitialised memory. `load_local` honours the same invariant;
-    // a raw `typed_load` on a local pointer does not, so drop it here.
+    // The load consumed the slot's most recent store, so that pending-store entry
+    // must be dropped. Without this the upcoming compound store would erase the
+    // init store this read depends on and the load would read uninitialised
+    // memory. `load_local` honours the same invariant; a raw `typed_load` does not.
     if let Some(id) = target.as_local() {
         cg.drop_pending_local_store(id.0);
     }
@@ -180,19 +167,16 @@ fn apply_bit_op<'ctx, 'hir>(
     }
     let lhs = coerce_numeric(cg, lhs, result_ty)?;
     let rhs = coerce_numeric(cg, rhs, result_ty)?;
-    // Defence in depth for the "sema decides, codegen reads" contract:
-    // sema's compound bitwise gate rejects non-integer operands (E0001),
-    // so by the time we get here both sides are integers. Extract through the
-    // typed guard: a narrowing that assumed the kind would abort on a float,
-    // crashing the compiler (CONV-021/023) if the gate ever regressed.
+    // Defence in depth: sema's compound bitwise gate rejects non-integer
+    // operands (E0001), so both sides are integers here. Extract through the
+    // typed guard so a narrowing that assumed the kind could not crash the
+    // compiler if the gate ever regressed.
     let l = downcast::expect_int(lhs, msg::COMPOUND_BIT_NON_INTEGER)?;
     let r = downcast::expect_int(rhs, msg::COMPOUND_BIT_NON_INTEGER)?;
-    // `x >>= n` must select the same instruction `x = x >> n` does, and that
-    // is the shifted value's signedness. `result_ty` is the target's type,
-    // which for a compound assignment *is* the left operand — the witness
-    // `HirBitBinary::signedness` carries on the stand-alone path. Both sides
-    // read it through `HirType::scalar_signedness`, the single producer, so
-    // the two paths cannot drift onto different opcodes.
+    // `x >>= n` must select the same instruction `x = x >> n` does — the shifted
+    // value's signedness. `result_ty` is the target's type, which for a compound
+    // assignment *is* the left operand (the witness `HirBitBinary::signedness`
+    // carries on the stand-alone path); both read `scalar_signedness`.
     let signed = result_ty.scalar_signedness().is_signed();
     let out: Int<'ctx> = match op {
         BitOp::And => cg.ir().and(l, r, labels::LL_AND)?,
@@ -231,12 +215,10 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
     rhs: Value<'ctx>,
     result_ty: &HirType,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // SIMD compound (`v += w`, `v /= w`): route through the shared
-    // vector path so the lane-wise division guard and the lane's own
-    // signedness apply exactly as for a stand-alone
-    // `v + w`. `coerce_numeric` is a no-op on `Vec`, and the scalar
-    // extractions below would refuse a lane bundle, so this branch must come
-    // first.
+    // SIMD compound (`v += w`, `v /= w`): route through the shared vector path so
+    // the lane-wise division guard and lane signedness apply as for a stand-alone
+    // `v + w`. `coerce_numeric` is a no-op on `Vec` and the scalar extractions
+    // would refuse a lane bundle, so this branch must come first.
     if let HirType::Vec { elem, .. } = result_ty {
         return ops::arith_vector(cg, op, lhs, rhs, elem.scalar_signedness());
     }
@@ -251,11 +233,10 @@ pub(super) fn apply_arith_op<'ctx, 'hir>(
         let out = ops::arith_float(cg, op, l, r)?;
         Ok(out.into())
     } else {
-        // Delegate to the standalone arith path so the signed-div /
-        // signed-rem guard fires on compound `x /= y` too; the shared
-        // helper owns the canonical per-op label. A compound target
-        // carries no per-node signedness stamp, and every current scalar
-        // is signed, so the signed witness matches the standalone path.
+        // Delegate to the standalone arith path so the signed-div / -rem guard
+        // fires on compound `x /= y` too; the shared helper owns the canonical
+        // label. A compound target carries no per-node signedness stamp, so the
+        // signed witness matches the standalone path.
         let l = downcast::expect_int(lhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         let r = downcast::expect_int(rhs, msg::COMPOUND_ARITH_NON_INTEGER)?;
         // A compound target carries no per-node `div_guard` stamp, so the

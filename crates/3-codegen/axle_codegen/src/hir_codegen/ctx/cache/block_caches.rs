@@ -1,34 +1,29 @@
-//! Cache-flush registry over [`super::emit_state::EmitState`]'s value
-//! caches, with two entry points that each enumerate their membership
-//! exactly once:
+//! Cache-flush registry over
+//! [`crate::hir_codegen::ctx::emit_state::EmitState`]'s value caches: the two
+//! points where a cached value stops being entailed.
 //!
-//! - [`BlockCacheRegistry::rotate_for_new_block`] flushes every
-//!   **per-block** cache (`local_load_cache`, `heap_ptr_cache`,
-//!   `gep_cache`, `gep_value_cache`, `field_load_cache`, `arith_cache`,
-//!   `cast_cache`, `pending_local_stores`, `array_arg_spill_cache`) on a
-//!   basic-block change, leaving the function-scoped caches intact —
-//!   their entries are dominator-stable across blocks.
-//! - [`BlockCacheRegistry::clear_all_fn_scope_caches`] flushes every
-//!   **function-scoped** cache (`heap_ptr_cache_fn`) on an alias-leaking
-//!   call, where even a dominator-stable pointer is suspect (the callee
-//!   may `realloc` a buffer behind an aliased pointer).
+//! - [`BlockCacheRegistry::rotate_for_new_block`] on a basic-block change, where
+//!   a per-block entry may name a value recorded in a block that does not
+//!   dominate its use.
+//! - [`BlockCacheRegistry::clear_for_alias_leaking_call`] on a call that may
+//!   write through an alias, or `realloc` a buffer behind one, where even a
+//!   dominator-stable pointer is suspect.
 //!
-//! Forgetting to flush a cache would surface as a silent miscompile in
-//! branchy code (a cache hit from a dominator-disjoint block, or a
-//! stale buffer pointer surviving a `realloc` behind an aliased call).
+//! Forgetting to flush would surface as a silent miscompile in branchy code.
 //!
 //! Neither entry point enumerates anything. A cache declares its own scope by
-//! the wrapper it is stored in, `BlockCaches::scoped` registers the lot once
-//! beside those declarations, and both methods here ask that set — so no
-//! invalidation point keeps its own list of caches from memory. The single
-//! registration is countable: `ScopedCacheSet::live_entries` is what the
-//! tests below assert on, so a cache missing from it fails as a number
-//! rather than as a name nobody noticed was absent.
+//! the wrapper it is stored in — `BlockScoped` or `FnScoped`, from
+//! `axle_codegen_kernel::caches` — `BlockCaches::scoped` registers the lot once
+//! beside those declarations, and both methods here ask that set, so no
+//! invalidation point keeps its own list of caches from memory. The
+//! registration is countable: `ScopedCacheSet::live_entries` is what the tests
+//! below assert on, so a cache missing from it fails as a number rather than as
+//! a name nobody noticed was absent.
 //!
-//! Ownership of the underlying HashMaps stays on `EmitState`; the
-//! registry only takes a `&mut EmitState` borrow.
+//! Ownership of the underlying HashMaps stays on `EmitState`; the registry only
+//! takes a `&mut EmitState` borrow.
 
-use super::emit_state::EmitState;
+use crate::hir_codegen::ctx::emit_state::EmitState;
 
 /// View over [`EmitState`] that exposes the per-block / function
 /// scopes of its cache fields. Constructed on demand at every
@@ -45,20 +40,12 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 
     /// Drop every per-block cache entry, leaving the function-scoped ones —
     /// their entries are dominator-stable.
-    ///
-    /// Which caches those are is not decided here. Each field wraps itself in
-    /// [`BlockScoped`](axle_codegen_kernel::caches::BlockScoped) or
-    /// [`FnScoped`](axle_codegen_kernel::caches::FnScoped) at its declaration, and
-    /// `BlockCaches::scoped` hands the set every one of them; this asks the
-    /// set. A cache left out of that registration is still full after this
-    /// call, which `ScopedCacheSet::live_entries` counts.
     pub(in crate::hir_codegen) fn rotate_for_new_block(&mut self) {
         self.state.caches.scoped().rotate_for_new_block();
     }
 
-    /// Full flush for an alias-leaking call: both scopes. A callee may write
-    /// through an aliased pointer or `realloc` a buffer behind one, so even a
-    /// dominator-stable pointer is suspect.
+    /// Both scopes — see the module doc for why an alias-leaking call reaches
+    /// past the dominator-stable ones.
     pub(in crate::hir_codegen) fn clear_for_alias_leaking_call(&mut self) {
         self.state.caches.scoped().clear_all();
     }
@@ -75,10 +62,9 @@ mod tests {
     use axle_codegen_kernel::module::Module;
     use axle_codegen_kernel::widths::SignFill;
 
+    use crate::hir_codegen::ctx::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
+
     use super::*;
-    use crate::hir_codegen::ctx::cache_keys::{
-        ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex,
-    };
     use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
     use crate::labels;
 

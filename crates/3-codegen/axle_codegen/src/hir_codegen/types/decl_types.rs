@@ -20,11 +20,11 @@ use axle_hir::{HirField, HirProgram, HirType, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::types::{array_type_of, ArrayRepr, Packing, Repr};
 
-use super::{read, ProgramCodegen};
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::{read, ProgramCodegen};
 use crate::labels;
 
-pub(super) fn declare_all<'ctx, 'hir>(
+pub(in crate::hir_codegen) fn declare_all<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     hir: &'hir HirProgram,
 ) -> Result<(), CodegenError> {
@@ -44,11 +44,10 @@ pub(super) fn declare_all<'ctx, 'hir>(
         let Some(body) = body_field_types(cg, id, def)? else {
             continue;
         };
-        // `packed` is a property LLVM takes on the type rather than an
-        // arrangement it can be handed: the field order already says where
-        // everything goes, and this says whether it may insert bytes between
-        // them. Read off the stamped repr — a type that promised nothing pads
-        // as LLVM sees fit, which is what it has always done.
+        // `packed` is a property LLVM takes on the type, not an arrangement it
+        // is handed: the field order already says where everything goes, and
+        // this says whether bytes may be inserted between them. Read off the
+        // stamped repr — a type that promised nothing pads as LLVM sees fit.
         let packing = if read::class::layout_repr(cg, id).is_some_and(|r| r.is_packed()) {
             Packing::Packed
         } else {
@@ -144,7 +143,7 @@ fn body_order<'hir>(
     let mut done: HashSet<TypeId> = HashSet::new();
     let mut order: Vec<(TypeId, &HirTypeDef)> = Vec::with_capacity(hir.types.len());
     for (id, _) in &hir.types {
-        visit_body(cg, hir, *id, &mut done, &mut HashSet::new(), &mut order);
+        visit_body(cg, *id, &mut done, &mut HashSet::new(), &mut order);
     }
     order
 }
@@ -152,7 +151,6 @@ fn body_order<'hir>(
 /// Push `id`'s children before `id`. `visiting` holds the current DFS path.
 fn visit_body<'hir>(
     cg: &ProgramCodegen<'_, 'hir>,
-    hir: &'hir HirProgram,
     id: TypeId,
     done: &mut HashSet<TypeId>,
     visiting: &mut HashSet<TypeId>,
@@ -162,28 +160,21 @@ fn visit_body<'hir>(
         return;
     }
     if read::class::has_inlined_children(cg, id) {
-        for logical in 0..field_count_of(hir, id) {
+        for logical in 0..read::class::field_count(cg, id) as u32 {
             if let Some(child) = read::class::inlined_child(cg, id, logical) {
-                visit_body(cg, hir, child, done, visiting, order);
+                visit_body(cg, child, done, visiting, order);
             }
         }
     }
-    let def = hir.types.iter().find(|(t, _)| *t == id).map(|(_, d)| d);
+    let def = cg.type_def(id);
     // An enum's payload storage is *measured*, not referenced: `enum_body`
-    // maps each variant's field types, builds the widest of them, and asks
-    // the target for its size and alignment. A field naming another user
-    // type therefore needs that type's body already set — an opaque struct
-    // measures zero, so the union comes out too small and every field past
-    // the first is addressed outside it. That is a wrong layout, not a
-    // build error: the program links and reads garbage. The inline-children
-    // walk above does not cover it, because a payload is not an inlined
-    // child; it is the same "LLVM cannot size an opaque struct" constraint
-    // reached by a second road.
+    // builds the widest field type and sizes it, so a field naming another user
+    // type must have its body set first — an opaque struct measures zero.
     if let Some(HirTypeDef::Enum { variants, .. }) = def {
         for v in variants {
             for field in &v.fields {
                 if let HirType::User(child) = field {
-                    visit_body(cg, hir, *child, done, visiting, order);
+                    visit_body(cg, *child, done, visiting, order);
                 }
             }
         }
@@ -194,21 +185,6 @@ fn visit_body<'hir>(
             order.push((id, def));
         }
     }
-}
-
-/// Declared field count of `id`, read off the program rather than through the
-/// codegen context so [`body_order`] can run before any body is set.
-fn field_count_of(hir: &HirProgram, id: TypeId) -> u32 {
-    hir.types
-        .iter()
-        .find(|(t, _)| *t == id)
-        .map(|(_, def)| match def {
-            HirTypeDef::Struct { fields, .. }
-            | HirTypeDef::Class { fields, .. }
-            | HirTypeDef::Exception { fields, .. } => fields.len() as u32,
-            _ => 0,
-        })
-        .unwrap_or(0)
 }
 
 /// Reorder a type's field types into the slots sema assigned them.

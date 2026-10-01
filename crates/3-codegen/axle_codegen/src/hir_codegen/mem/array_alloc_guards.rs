@@ -117,7 +117,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             refusal.labels(),
             GuardAbort {
                 panic_fn,
-                args: &CallArgs::new().and(msg_ptr),
+                args: &CallArgs::new().and(msg_ptr.as_c_arg()),
             },
         )?)
     }

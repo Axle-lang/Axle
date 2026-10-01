@@ -84,10 +84,12 @@ fn while_with_break_compiles() {
     run(mk("f", HirType::I32, stmts));
 }
 
-/// `for-of` over a non-Range iterable is rejected with
-/// `CodegenError::Unsupported`. Iterator protocol lowering is pending.
+/// A non-`Range` iterable reaching codegen is the shape sema's `range_check`
+/// refuses (E0517). Hand-built HIR bypasses that check, which is exactly the
+/// drift the arm guards: the answer must be `CodegenError::Internal`, not a
+/// user-facing refusal.
 #[test]
-fn for_of_non_range_is_rejected_with_unsupported() {
+fn test_for_of_non_range_reports_internal_err() {
     use axle_hir::{HirForOfStmt, HirForPattern, LocalId};
 
     use crate::error::CodegenError;
@@ -121,8 +123,8 @@ fn for_of_non_range_is_rejected_with_unsupported() {
         compile_hir_to_module(&hir, &ctx, "t").expect_err("non-range for-of must be rejected");
     assert!(
         errs.iter()
-            .any(|e| matches!(e, CodegenError::Unsupported { .. })),
-        "expected at least one CodegenError::Unsupported, got {:?}",
+            .any(|e| matches!(e, CodegenError::Internal { .. })),
+        "expected at least one CodegenError::Internal, got {:?}",
         errs
     );
 }

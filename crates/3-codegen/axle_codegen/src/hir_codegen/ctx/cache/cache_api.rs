@@ -25,7 +25,8 @@ use std::hash::Hash;
 use axle_codegen_kernel::ir::{Instruction, Value};
 
 use super::block_cache_state::BlockCaches;
-use super::{block_caches, cache_keys, ProgramCodegen};
+use super::{block_caches, cache_keys};
+use crate::hir_codegen::ctx::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Both per-block caches (`local_load_cache` + `heap_ptr_cache`)
@@ -117,17 +118,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// including the function-scoped cache, since the callee can
     /// observe whichever alias was passed to it.
     pub(in crate::hir_codegen) fn clear_local_load_cache(&mut self) {
-        // For cache purposes an alias-leaking call is exactly a block
-        // rotation PLUS the loss of the dominator-stable pointer cache:
-        // the callee may have written through an aliased pointer or
-        // `realloc`'d a buffer, so even the fn-scoped `heap_ptr_cache_fn`
-        // is suspect here (unlike on a plain block change). Both scopes are
-        // asked of the same registration, so this operation cannot drift from
-        // the block-rotation membership; the fn-scoped pointer cache is the
-        // only extra.
-        // (Casts of the same SSA source stay valid across calls, but the
-        // cache is block-scoped and rotation drops it anyway, keeping the
-        // value-cache family's invalidation uniform.)
+        // An alias-leaking call rotates the block AND drops the fn-scoped
+        // pointer cache too (the callee may have realloc'd a buffer); both
+        // scopes come from the same registry, so they cannot drift.
         block_caches::BlockCacheRegistry::new(&mut self.state).clear_for_alias_leaking_call();
     }
 

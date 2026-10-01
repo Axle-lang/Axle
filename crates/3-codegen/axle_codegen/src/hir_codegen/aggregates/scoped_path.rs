@@ -59,11 +59,9 @@ pub(in crate::hir_codegen) fn scoped_path<'ctx, 'hir>(
     let tag = cg
         .ir()
         .const_exact(int_ty, i128::from(variant.discriminant))?;
-    // An enum is the kernel's tag-first aggregate: field 0 is the
-    // discriminant, anything after it the payload union a variant named
-    // without arguments does not write. The layout is asserted there rather
-    // than re-spelled here, so the shape this produces and the shape
-    // `enum_ctor` writes into cannot drift apart.
+    // An enum is the kernel's tag-first aggregate: field 0 is the discriminant,
+    // what follows the payload union a nullary variant does not write. The layout
+    // is asserted there, so this and `enum_ctor` cannot drift apart.
     let enum_st = cg
         .mcg
         .type_mapper

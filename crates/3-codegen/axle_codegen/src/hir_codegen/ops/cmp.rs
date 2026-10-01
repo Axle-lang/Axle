@@ -52,12 +52,10 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let l_raw = cg.lower_expr(lhs)?;
     let r_raw = cg.lower_expr(rhs)?;
-    // A tagged `Nullable<value-primitive>` operand (a `{ i1, T }` struct)
-    // on either side: `x == null` is a present-flag test, and
-    // `x == concrete` folds the present flag into the payload compare —
-    // `null` is unequal to every concrete value. Must precede every path
-    // below, which all assume scalar / pointer operands and would
-    // mis-handle the struct.
+    // A tagged `Nullable<value-primitive>` operand (a `{ i1, T }` struct): `x ==
+    // null` is a present-flag test, and `x == concrete` folds the flag into the
+    // payload compare. Must precede every path below, which assume scalar /
+    // pointer operands.
     let l = CmpOperand {
         ty: &lhs.ty,
         value: l_raw,
@@ -75,21 +73,16 @@ pub(in crate::hir_codegen) fn cmp<'ctx, 'hir>(
     if let Some(res) = strings::cmp_string_nullable(cg, op, lhs, rhs, l_raw, r_raw)? {
         return Ok(res);
     }
-    // String comparison is by content, not pointer identity: route to
-    // the stdlib `__stringEquals` (the same native `s.equals(t)` uses).
-    // Read off the sema-stamped `unified_ty` — for a monomorphised
-    // `HashMap<string, V>` key compare, `body_subst` rewrites the
-    // generic operand type to `String`, so this fires there too. Must
-    // precede the pointer-pair shortcut below, which would otherwise
-    // `icmp eq ptr` the two AxleString pointers.
+    // String comparison is by content, not pointer identity: route to the stdlib
+    // `__stringEquals`. Read off the sema-stamped `unified_ty` — a monomorphised
+    // `HashMap<string, V>` key compare has `body_subst` rewrite the operand to
+    // `String`, so this fires there too. Must precede the pointer-pair shortcut.
     if matches!(unified_ty, HirType::String) {
         return strings::cmp_strings(cg, op, l_raw, r_raw);
     }
-    // Pointer↔pointer / pointer↔null comparison: skip the numeric
-    // coercion path entirely (it assumes both operands are int /
-    // float) and emit `icmp eq/ne` directly on the pointer pair via
-    // `ptrtoint`. Triggered by `q == null` and `q1 == q2` once the
-    // strict null discipline let the comparison through sema.
+    // Pointer / null comparison: bypass the numeric coercion path and emit
+    // `icmp eq/ne` straight on the pointer pair. Reached by `q == null` and
+    // `q1 == q2` once sema's strict null discipline let them through.
     if l_raw.as_pointer().is_some() || r_raw.as_pointer().is_some() {
         return cmp_pointers(cg, op, l_raw, r_raw);
     }
@@ -164,7 +157,7 @@ fn scalar_cmp<'ctx, 'hir>(
         // Float compares accept fast-math flags too; stamp via the
         // underlying instruction.
         if let Some(inst) = cmp_result.as_int().instruction() {
-            fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
+            fast_math::apply_to_instruction(inst, cg.current_fp_mode());
         }
         Ok(cmp_result.into())
     } else {
@@ -211,12 +204,9 @@ fn cmp_pointers<'ctx, 'hir>(
     let pred = match op {
         CmpOp::Eq => IntCmp::Eq,
         CmpOp::NotEq => IntCmp::Ne,
-        // Ordering on pointers is rejected by sema (`is_ordered`
-        // only accepts numeric / char / unit). Reaching this arm
-        // therefore signals a sema/codegen drift, and we fail loud
-        // with `Internal` rather than silently coerce to `EQ` —
-        // coercing would mask the upstream bug as a
-        // wrong-but-not-crashing comparison.
+        // Ordering on pointers is rejected by sema (`is_ordered` accepts only
+        // numeric / char / unit), so this arm is a sema/codegen drift; fail loud
+        // rather than coerce to `EQ`, which would mask the upstream bug.
         CmpOp::Less | CmpOp::LessEq | CmpOp::Greater | CmpOp::GreaterEq => {
             return Err(internal_err(msg::CMP_POINTERS_ORDERED_UNSUPPORTED));
         }

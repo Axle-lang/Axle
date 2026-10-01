@@ -1,43 +1,28 @@
 //! Pointee-layout parameter attributes (`dereferenceable(N)` + `align`)
 //! — lowering only.
 //!
-//! Complements [`super::nullness`] (which answers `nonnull` / `noundef`):
-//! where a pointer param is both `nonnull` and addresses a *sized, live*
-//! value, this answers the pointee's layout — `dereferenceable(size_of)`,
-//! so the whole pointee is readable and LLVM may hoist / CSE / speculate
-//! loads through it, plus `align(align_of)` for aligned accesses and
-//! vectorisation, opaque pointers having erased the pointee alignment.
-//! Both are projections of one sized-live-pointee fact, read off the
-//! kernel's [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle through
-//! [`pointee::layout_of`] — the copy the return slot shares — with no extra
-//! sema.
+//! Complements [`super::nullness`] (which answers `nonnull` / `noundef`): where
+//! a pointer param is both `nonnull` and addresses a *sized, live* value, this
+//! answers the pointee's layout — `dereferenceable(size_of)`, so the whole
+//! pointee is readable and LLVM may hoist / CSE / speculate loads through it,
+//! plus `align(align_of)` for aligned accesses and vectorisation, opaque
+//! pointers having erased the pointee alignment. Both are projections of one
+//! sized-live-pointee fact, read off the kernel's
+//! [`crate::hir_codegen::ProgramCodegen::abi_layout`] oracle through
+//! [`pointee::layout_of`] — the copy the return slot shares. Why only
+//! `own` / `shared` / `borrow` / `arenaref` of a class qualify is in the attrs
+//! page; the gate here is sema's non-null stamp, projected, never re-derived
+//! (CONV-001).
 //!
-//! ## Soundness — why only own / shared / borrow / arenaref of a class
-//!
-//! `dereferenceable(N)` is a promise that `N` bytes at the pointer are
-//! always safe to read; an over-stated `N` is UB on a speculative load.
-//! It is stamped only for the pointer wrappers whose pointee is a
-//! resolvable user class of statically-known size AND whose payload is
-//! guaranteed live for the callee's duration:
-//!
-//!   - `own<T>`      — the callee owns a heap `T` (`malloc(size_of T)`).
-//!   - `shared<T>`   — the caller holds a strong ref, so the payload is
-//!                     live; the pointer addresses the `size_of(T)`
-//!                     payload (the copy in `alloc::transitions` writes
-//!                     exactly that many bytes at it).
-//!   - `borrow<T>`   — an immutable borrow of a live `T`.
-//!   - `arenaref<T>` — an arena-allocated live `T`.
-//!
-//! Which of those a type is, and what it measures, is
-//! [`pointee::layout_of`]'s answer — shared with the return slot so the two
-//! positions cannot disagree. What this module decides is the *gate*: sema's
-//! non-null stamp, projected, never re-derived (CONV-001).
+//! The two travel together because both rest on that same sized-live-pointee
+//! fact: a pointer whose extent is known but whose alignment is not would still
+//! need a second door, and the layout oracle answers both in one query.
 
 use axle_hir::HirParameter;
 
 use super::SlotShape;
 use crate::hir_codegen::optimization::attrs::pointee::{self, PointeeLayout};
-use crate::hir_codegen::ProgramCodegen;
+use crate::hir_codegen::{read, ProgramCodegen};
 
 /// The pointee layout one parameter's slot promises, or `None` when it
 /// promises nothing.
@@ -50,10 +35,10 @@ pub(in crate::hir_codegen) fn promised_layout(
     p: &HirParameter,
     shape: SlotShape,
 ) -> Option<PointeeLayout> {
-    if !p.abi_attrs.nonnull || shape != SlotShape::Pointer {
+    if !read::parameter::abi_attrs(p).nonnull || shape != SlotShape::Pointer {
         return None;
     }
-    pointee::layout_of(cg, &p.ty)
+    pointee::layout_of(cg, read::parameter::ty(p))
 }
 
 #[cfg(test)]

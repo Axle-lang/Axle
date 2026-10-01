@@ -132,9 +132,6 @@ const fn loop_backedge_weight(trip: HirTripCount) -> u32 {
 
 /// Attach the `!prof` metadata node corresponding to `profile` onto
 /// `branch_inst` (a conditional `br`).
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
     branch_inst: Instruction<'ctx>,
@@ -147,9 +144,6 @@ pub(in crate::hir_codegen) fn attach<'ctx>(
 /// Like [`attach`] but with the (true, false) weights swapped. Used
 /// at sites whose conditional was built on the inverse predicate
 /// (e.g. `is_null` where `cond=true` is the cold null path).
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_flipped<'ctx>(
     md: MdBuilder<'ctx>,
     branch_inst: Instruction<'ctx>,
@@ -196,10 +190,9 @@ mod tests {
         );
     }
 
-    /// An unclassified loop must come out byte-for-byte as it did before
-    /// the trip-count stamp existed. This is the whole no-regression
-    /// claim of the refinement: if this moves, every unproven loop in the
-    /// program moved with it.
+    /// An unclassified loop must come out byte-for-byte unchanged by the
+    /// trip-count stamp. This is the refinement's whole claim: if this moves,
+    /// every unproven loop in the program moved with it.
     #[test]
     fn test_loop_continuation_unknown_trip_keeps_the_untightened_weight() {
         assert_eq!(

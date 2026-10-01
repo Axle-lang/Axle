@@ -1,34 +1,22 @@
-//! `HirStmtKind::FreeArray` lowering — release a dynamic-array
-//! buffer with an optional per-element cleanup walk.
+//! `HirStmtKind::FreeArray` lowering — release a dynamic-array buffer with an
+//! optional per-element cleanup walk.
 //!
-//! The variant tag on `ArrayElementCleanup` selects the per-slot
-//! shape :
+//! The walk loads each slot, skips a null one (sparse capacity), runs the
+//! per-slot emission the sema-stamped [`ArrayElementCleanup`] tag selects, then
+//! releases the buffer. The tag → emission table, and the array layout
+//! (`[ capacity | length ] [ T x capacity ]`) the walk reads its length from,
+//! are in the memory lifecycle page.
 //!
-//! * `None` — POD element type. Collapses to a single
-//!   `libc::free(ptr)` (same as [`super::free::lower_free`]).
-//! * `RefcountDec(class)` — `Shared<U>` element. Codegen emits
-//!   `axle_refcount_decrement(slot)` on every non-null slot ; on the
-//!   strong count's `== 1` branch it calls U's destructor (when `class`
-//!   is `Some` — U has one registered) and then `axle_shared_free(slot)`
-//!   before the buffer is freed. `axle_shared_free` only releases the
-//!   block, so the dtor call is the compiler's responsibility here.
-//! * `DtorThenFree(class)` — user class with a `drop()` destructor. Codegen
-//!   emits `<class>::__dtor(slot) + libc::free(slot)` on every
-//!   non-null slot before the buffer is freed.
-//! * `FreeString` — owned `string` element (a collection's stamped backing
-//!   field). Codegen emits `axle_string_free(slot)` on every non-null slot
-//!   before the buffer is freed — no dtor branch (a `string` carries no
-//!   destructor). The call is safe on a literal (the runtime no-ops on the
-//!   static length-tag) and on an unwritten capacity slot (zeroed → null →
-//!   skipped by the walk).
-//! * `WeakDec` — non-owning `Weak<U>` element. Codegen emits
-//!   `axle_weak_decrement(slot)` on every non-null slot before the buffer is
-//!   freed — never a strong dtor/free, so the `U` a live strong owner still
-//!   holds is left untouched (releasing it here would double-free it).
-//!
-//! The walk reads the dynamic-array length from the `i64`
-//! immediately above the user-visible pointer — the array layout
-//! is `[ i64 capacity | i64 length ] [ T x capacity ]`.
+//! A null guard wraps the whole teardown: the walk reads the length header and
+//! the base free computes `arr_ptr` less the header, both UB on a null buffer,
+//! and a null slot is reachable (a zero-init'd never-set array field). The
+//! buffer's allocator tier is known only at runtime — an owned `T[]` may hold a
+//! libc or an mmap'd huge buffer — so the release recomputes the exact byte size
+//! from the capacity header and routes through the tier dispatcher rather than
+//! handing an mmap'd buffer to `libc::free`. The walk's length compare is
+//! **signed**, because that length comes out of the heap header: a corrupted
+//! header with its top bit set ends the walk at once, where an unsigned compare
+//! reads the same bits as a huge count and walks off the end.
 
 use axle_common::abi::fn_name;
 use axle_common::limits::{ARRAY_HEADER_KIND, ARRAY_HEADER_SIZE};
@@ -82,11 +70,9 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
     element_cleanup: &ArrayElementCleanup,
 ) -> Result<(), CodegenError> {
     // Null guard: the element walk reads the length header and the base free
-    // computes `arr_ptr - 16` — both are UB on a null buffer. A null slot is
-    // reachable (a zero-init'd never-set array field, or a reclaim of an
-    // owned-array slot before its first store), so skip the whole teardown
-    // when `arr_ptr` is null. `libc::free(NULL)` alone would be a no-op, but
-    // the header GEP is not, hence the guard rather than relying on `free`.
+    // computes `arr_ptr - 16`, both UB on a null buffer (a zero-init'd never-set
+    // array field, or a reclaim before the first store). `free(NULL)` alone would
+    // be a no-op, but the header GEP is not.
     let guard = NullGuard::open(&cg.ir(), arr_ptr, null_guard_labels())?;
     match element_cleanup {
         ArrayElementCleanup::None => {}
@@ -125,12 +111,10 @@ pub(in crate::hir_codegen) fn lower_free_array_ptr<'ctx, 'hir>(
         }
     }
 
-    // The user pointer sits past the `[ capacity | length ]` header; the
-    // free releases the real base 16 bytes below it. A field/local `T[]`
-    // may hold either a libc or an mmap'd huge buffer — a tier known only at
-    // runtime — so the free recovers the exact original byte size from the
-    // capacity header and routes through the tier-dispatching
-    // `huge_free(base, n)` (munmap when huge, libc otherwise).
+    // The user pointer sits past the `[ capacity | length ]` header; the free
+    // releases the real base 16 bytes below. A `T[]` may hold either a libc or an
+    // mmap'd huge buffer — a tier known only at runtime — so the free recovers the
+    // exact byte size from the capacity header and routes through `huge_free`.
     let base = dynamic_array_alloc_base(cg, arr_ptr)?;
     free_dynamic_array_buffer(cg, arr_ty, base)?;
     guard.close(&cg.ir())?;
@@ -183,11 +167,9 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
         return emit_buffer_free(cg, base, None);
     }
     // The capacity slot *is* the allocation base: `base` is `arr_ptr` less
-    // `ARRAY_HEADER_SIZE`, and `limits.rs` pins
-    // `ARRAY_HEADER_SIZE == -ARRAY_CAP_OFFSET` with a `const _` assert. Reading
-    // it through `base` rather than re-deriving `arr_ptr + ARRAY_CAP_OFFSET`
-    // keeps one address under one name — the two GEPs were byte-identical and
-    // differed only in their label.
+    // `ARRAY_HEADER_SIZE`, and `limits.rs` pins `ARRAY_HEADER_SIZE ==
+    // -ARRAY_CAP_OFFSET` with a `const _` assert. Reading through `base` keeps one
+    // address under one name — the two GEPs were byte-identical.
     let cap_ty = cg.ir().int_type_of(ARRAY_HEADER_KIND);
     let cap = cg.ir().load(cap_ty, base, labels::LL_ARR_FREE_CAP)?;
     let n = array_total_bytes(
@@ -197,12 +179,8 @@ pub(super) fn free_dynamic_array_buffer<'ctx, 'hir>(
             elem,
             header: ARRAY_HEADER_SIZE,
             // The teardown has no count *expression* to have proved anything
-            // about — but it does not need one. This capacity is in the header
-            // because an allocation put it there, and that allocation sized
-            // itself with this same `count * sizeof(T) + header`, through this
-            // same function, trapping rather than wrapping. Recomputing a total
-            // that already fit cannot overflow, so the checked pair here would
-            // guard against a value the program cannot hold.
+            // about, but needs none: this capacity is in the header because an
+            // allocation sized it, trapping rather than wrapping.
             bound: CountBound::HeaderRoundTrip,
         },
     )?;
@@ -280,19 +258,15 @@ where
 
     // Entry-block alloca: `emit_element_walk` can run inside a user loop (a
     // dynamic array declared-and-freed each iteration), so a body-positioned
-    // counter slot would re-allocate every iteration and overflow the stack.
-    // Where a slot lives is codegen's rule, so the slot is made here and the
-    // kernel loop is handed it; the loop re-initialises it to 0 on entry.
+    // counter slot would overflow the stack. The loop re-initialises it to 0.
     let i_slot = cg.entry_slot(i64_ty.into(), labels::LL_ARR_FREE_I_SLOT)?;
     let walk = CountedLoop::open(
         &cg.ir(),
         i_slot,
         len_val,
         // Signed, where every other buffer walk reads its count unsigned: this
-        // length comes out of the heap header rather than a register the
-        // compiler filled. A corrupted header with its top bit set reads as
-        // negative and ends the walk at once, where an unsigned compare reads
-        // the same bits as a huge count and walks off the end.
+        // length comes from the heap header, not a register the compiler filled,
+        // so a corrupted top bit ends the walk at once instead of walking off.
         Signedness::Signed,
         CountedLoopLabels {
             header: labels::LL_ARR_FREE_HEADER_BB,

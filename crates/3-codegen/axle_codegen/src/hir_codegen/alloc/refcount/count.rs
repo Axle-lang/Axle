@@ -4,7 +4,7 @@
 //! [`RefcountAtomicity`] and nothing else — no null guard, no overflow abort,
 //! no drop diamond. Keeping it alone is what makes the atomic and the plain
 //! spelling of one operation sit side by side, where a reader checks them
-//! against `axle_runtime/src/refcount.rs` in one pass instead of finding one of
+//! against `axle_runtime/src/mem/shared/refcount.rs` in one pass instead of finding one of
 //! them inlined in a guard.
 //!
 //! Entry: a `shared<T>` **user** pointer — the address `axle_shared_alloc`

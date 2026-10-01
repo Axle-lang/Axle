@@ -1,44 +1,26 @@
 //! Exception-related statement lowering — `throw` and `try/catch`.
 //!
-//! **Direct** throws inside a `try { … }` body are caught by
-//! compile-time class-id comparison — no LLVM `invoke` /
-//! `landingpad`, no RTTI, no stack unwinding. Throws that escape
-//! via a function call are stashed in a thread-local by
-//! `__axle_throw(ptr, class_id)` (which returns normally) and
-//! picked up by codegen-emitted `axle_has_exception()` polling
-//! around every user call.
+//! Axle's model is **polling**, not LLVM-EH: a direct throw inside a `try` body
+//! is caught by compile-time class-id comparison, and a throw escaping through
+//! a call is stashed in a thread-local by `__axle_throw` and picked up by
+//! codegen-emitted `axle_has_exception()` polling around every user call. No
+//! `invoke` / `landingpad` is emitted, which is what makes the model
+//! Windows-MSVC-compatible; the design page owns why, and the re-open condition
+//! for strict LLVM-EH.
 //!
-//! LLVM-native EH (`invoke` / `landingpad`) needs the MSVC SEH funclet
-//! primitives — a catch pad and a catch switch — and the kernel opens no
-//! door onto either. The polling model is the cross-platform stand-in until
-//! one exists; the ledger carries the re-open condition.
+//! - **finally { F }** runs on every exit path. The two normal-completion edges
+//!   (try fall-through and each catch fall-through) route through one shared
+//!   `finally` block that runs `F` then branches to the merge point; the rethrow
+//!   tail and every abrupt exit (`return` / `break` / `continue` / a `throw`
+//!   escaping a catch body) emit `F` inline via
+//!   `ProgramCodegen::emit_finallies`.
 //!
-//! Lowering shape:
-//!
-//! - **throw** outside a try-scope → `__axle_throw(ptr, class_id)`,
-//!   then `axle_unhandled_exception()` + `unreachable`.
-//! - **throw** inside a try-scope → store the exception pointer
-//!   and its static class id into the scope's allocas, branch to
-//!   the scope's dispatch BB. Compile-time only.
-//! - **try { B } catch e1 : T1 { H1 } catch e2 : T2 { H2 }** is
-//!   orchestrated by [`try_catch::lower_try_catch`] — see the body
-//!   of that function for the per-phase blow-by-blow.
-//! - **finally { F }** runs on every exit path, and [`finally`] owns which
-//!   path lowers it where. A `finally` that itself exits abruptly (its own
-//!   `return` / `throw`) supersedes the in-flight transfer — the block is
-//!   then terminated and the original exception / return is dropped.
-//!
-//! ## Module map
-//!
-//! - [`throw`] — `lower_throw` + the runtime-stash helper.
-//! - [`try_catch`] — orchestrator for `try / catch` lowering.
-//! - [`try_layout`] — `TryCatchLayout` allocas + BB allocation.
-//! - [`finally`] — the `finally` push / pop / lower protocol.
-//! - [`dispatch`] — body / dispatch-chain / handler emission.
-//! - [`unwind`] — `emit_unwind_terminator` + propagation +
-//!   rethrow.
-//! - [`post_call_check`] — `axle_has_exception` polling after
-//!   user-function calls.
+//! Module map: [`throw`] lowers `throw` + the runtime-stash helper;
+//! [`try_catch`] orchestrates `try / catch`; [`try_layout`] owns the
+//! `TryCatchLayout` allocas + BBs; [`finally`] the `finally` push / pop /
+//! lower protocol; [`dispatch`] the body / dispatch-chain / handler emission;
+//! [`unwind`] the unwind terminator, propagation and rethrow;
+//! [`post_call_check`] the `axle_has_exception` poll after user calls.
 
 pub(super) mod dispatch;
 pub(super) mod finally;

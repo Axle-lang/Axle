@@ -27,6 +27,7 @@ use axle_codegen_kernel::annotate::AttrKind;
 
 use super::SlotShape;
 use crate::hir_codegen::optimization::attrs;
+use crate::hir_codegen::read;
 
 /// The reference-discipline attributes one parameter earns: `readonly` /
 /// `writeonly` / `nocapture`, all pointer-only.
@@ -36,10 +37,11 @@ pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<A
     }
     // `readonly` and `writeonly` are mutually exclusive in sema, so at most
     // one of the first two rows holds.
+    let stamped = read::parameter::abi_attrs(p);
     attrs::holding([
-        (p.abi_attrs.readonly, AttrKind::ReadonlyParam),
-        (p.abi_attrs.writeonly, AttrKind::WriteonlyParam),
-        (p.abi_attrs.nocapture, AttrKind::CapturesNone),
+        (stamped.readonly, AttrKind::ReadonlyParam),
+        (stamped.writeonly, AttrKind::WriteonlyParam),
+        (stamped.nocapture, AttrKind::CapturesNone),
     ])
     .collect()
 }

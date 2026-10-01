@@ -19,8 +19,9 @@
 use axle_codegen_kernel::caches::SsaIdentity;
 use axle_codegen_kernel::ir::{Block, Pointer, Value};
 
-use super::emit_state::HeapPtrSlot;
-use super::{cache_keys, ProgramCodegen};
+use super::cache_keys;
+use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
+use crate::hir_codegen::ctx::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up a previously-stored value at the same SSA GEP
@@ -160,12 +161,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         slot: HeapPtrSlot,
         value: Pointer<'ctx>,
     ) {
-        // A fn-scoped entry is returned in every later block, before any
-        // rotation, so the caller's dominance promise is what stops a value
-        // being forwarded into a block its def does not reach. The full check
-        // needs the use sites, which record time does not have; what it does
-        // have is the one condition a codegen bug breaks and valid nesting
-        // never does — the value belongs to the function being emitted.
+        // A fn-scoped entry is returned in every later block before any rotation,
+        // so the caller's dominance promise stops a value being forwarded into a
+        // block its def does not reach. Record time has no use sites; what it has
+        // is the one condition a codegen bug breaks and valid nesting never does.
         debug_assert!(
             dominator_stable_def_in_current_fn(value, self.state.bindings.entry_block),
             "record_heap_ptr_dominator_stable: value's def block is not in the \

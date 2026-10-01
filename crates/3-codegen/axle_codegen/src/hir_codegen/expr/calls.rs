@@ -9,9 +9,9 @@
 
 use std::mem;
 
-use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirNodeId, HirType, TailPosition};
+use axle_hir::{CallEffect, HirCallTarget, HirExpr, HirType, TailPosition};
 
-use axle_codegen_kernel::calls::CallShape;
+use axle_codegen_kernel::calls::Callee;
 use axle_codegen_kernel::downcast;
 use axle_codegen_kernel::ir::{Function, Value};
 
@@ -29,24 +29,19 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
     args: &[HirExpr],
     result_ty: &HirType,
     effect: &CallEffect,
-    expr_id: HirNodeId,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // A call may clobber any local we cached a load for — by writing
-    // through an alias handed out via `addr_of`, or via a global a
-    // cached value depends on. Sema's `hir_analyses::call_effects`
-    // proves which calls are alias-free and stamps
-    // `preserves_caller_locals`; codegen reads the field (CONV-001) and
-    // keeps the cache across proven-safe helpers in tight loops.
+    // A call may clobber any cached local load — by writing an alias handed out
+    // via `addr_of`, or a global a cached value depends on. Sema's
+    // `hir_analyses::call_effects` stamps `preserves_caller_locals`; codegen reads
+    // the field and keeps the cache across proven-safe helpers.
     if !effect.preserves_caller_locals {
         cg.clear_local_load_cache();
     }
     match target {
         HirCallTarget::Function(id) => {
-            // Sema's `intrinsic_lowering` pass stamps `intrinsic` on a
-            // faithful libm binding (`sqrt` / `fabs` / …). When present,
-            // emit the `@llvm.<op>.f64` intrinsic instead of a `call
-            // @<sym>` into libm — codegen reads the stamped fact off the
-            // callee (CONV-001), never inspecting the symbol name.
+            // Sema's `intrinsic_lowering` stamps `intrinsic` on a faithful libm
+            // binding; when present, emit the `@llvm.<op>.f64` intrinsic instead
+            // of a `call @<sym>`, reading the fact off the callee.
             if let Some(kind) = function::intrinsic(cg, *id) {
                 return ops::lower_float_intrinsic(cg, kind, args);
             }
@@ -76,21 +71,12 @@ pub(in crate::hir_codegen) fn lower_call<'ctx, 'hir>(
             method_index,
         } => trait_dispatch::lower(cg, *trait_id, *method_index, args, result_ty, effect),
         HirCallTarget::Constructor(ty) => {
-            // `Foo(args)` as a call expression — treat as
-            // `new Foo(args)`: allocate, then let
-            // `alloc_and_construct` invoke the ctor.
-            //
-            // This path always heap-allocates.
-            // If sema's escape-analysis pass had promoted the
-            // construction to stack, the HIR carries
-            // `HirExprKind::StackAlloc`, NOT this `Call(Constructor)`
-            // variant — so reaching here means the receiver
-            // genuinely escapes (assigned to a `let`, returned,
-            // passed to an `own<T>` parameter) and heap is correct.
-            // Sema/codegen contract: `HirCallTarget::Constructor`
-            // implies "user wrote bare `Foo(args)` as an expression
-            // and escape analysis found no stack candidate".
-            allocation::heap_alloc(cg, allocation::AllocSite::invoked(*ty, args, expr_id))
+            // `Foo(args)` as a call means `new Foo(args)`: allocate, then let
+            // `alloc_and_construct` invoke the ctor. This path always
+            // heap-allocates — a stack-promoted construction arrives as
+            // `StackAlloc`, so reaching here means the receiver genuinely escapes.
+            let site = allocation::AllocSite::invoked(*ty, args, effect.unwind_cleanups());
+            allocation::heap_alloc(cg, site)
         }
         // Indirect call through a function value (a hoisted lambda / function
         // reference held in a local, param, or field). The callee's
@@ -121,38 +107,30 @@ fn lower_indirect_call<'ctx, 'hir>(
         return Err(internal_err(msg::INDIRECT_CALLEE_NOT_FUNCTION));
     };
     let param_refs: Vec<&HirType> = sig.params.iter().collect();
-    // Which of the two callable shapes this value is, read off the ABI sema
-    // stamped on its type — never re-derived from the value, which looks the
-    // same either way once it is in a register.
-    let shape = if sig.abi.is_thin() {
-        CallShape::Thin
-    } else {
-        CallShape::Fat
-    };
-    let fn_ty = cg
-        .mcg
-        .type_mapper
-        .callable_fn_type(&sig.return_type, &param_refs, shape)?;
     let callee_val = cg.lower_expr(callee)?;
-    // A thin value *is* the code pointer; a fat one carries it in field 0
-    // with the environment in field 1.
-    let (code, env) = if shape.is_thin() {
-        (
-            downcast::expect_ptr(callee_val, "a thin function value is a code pointer")?,
-            None,
-        )
+    // Which callable shape this value is, read off the ABI sema stamped on its
+    // type — never re-derived, since thin and fat look the same in a register. A
+    // thin value *is* the code pointer; a fat one carries it in field 0 with the
+    // environment in field 1, and the `Callee` carries that to the call.
+    let callee_value = if sig.abi.is_thin() {
+        let code = downcast::expect_ptr(callee_val, "a thin function value is a code pointer")?;
+        Callee::Thin(code)
     } else {
         let fat =
             downcast::expect_struct(callee_val, "indirect call callee is a fat function value")?;
         let (code, env) = cg
             .ir()
             .split_fat_pointer(fat, LL_FNVAL_CODE, LL_FNVAL_ENV)?;
-        (code, Some(env))
+        Callee::Fat { code, env }
     };
+    let fn_ty =
+        cg.mcg
+            .type_mapper
+            .callable_fn_type(&sig.return_type, &param_refs, callee_value.shape())?;
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
     let site = cg
         .ir()
-        .call_through(fn_ty, code, &lowered, env, shape, LL_CALL)?;
+        .call_through(fn_ty, callee_value, &lowered, LL_CALL)?;
     let result = match (downcast::call_site_basic(site), result_ty) {
         (Some(v), _) => v,
         (None, HirType::Unit) => cg.unit_placeholder(),
@@ -171,30 +149,22 @@ fn lower_llvm_call<'ctx, 'hir>(
     effect: &CallEffect,
 ) -> Result<Value<'ctx>, CodegenError> {
     let lowered = args::lower_args(cg, args, args::ArgProofs::Stamped(effect))?;
-    // The callee marks `@axle_arena_cursor` at its entry; the fast path bumps a
-    // local slot, so flush it to the global first or the callee would allocate
-    // over this frame's live arena objects. No-op outside an arena scope.
+    // The callee marks the arena cursor at its entry, so the bump slot the fast
+    // path holds must reach the global before the call.
     arena_inline::sync_arena_cursor(cg)?;
     let site = cg.ir().call(fn_val, &lowered, LL_CALL)?;
-    // The callee may have allocated, swapping the active chunk, and may have
-    // rewound to its own mark — either way the runtime wrote `chunk_base` /
-    // `chunk_end`, so this frame's cached pair is stale. No-op outside an
-    // arena scope.
+    // It may have swapped the active chunk or rewound to its own mark.
     arena_inline::refill_chunk_slots(cg)?;
-    // Stamp the LLVM `tail` qualifier on call sites sema proved
-    // are eligible (tail-position Return + by-value-scalar args).
-    // The qualifier permits (but doesn't force) tail-call
-    // optimisation; the strict `musttail` form is left for a later
-    // pass that can verify ABI match. Read off the call node's
-    // sema-stamped `effect` (CONV-001), not the program-level set.
+    // Stamp the LLVM `tail` qualifier on call sites sema proved eligible
+    // (tail-position Return + by-value-scalar args). It permits (not forces)
+    // tail-call optimisation; `musttail` is left for a pass that can verify ABI
+    // match. Read off the call node's stamped `effect`.
     if matches!(effect.tail_position, TailPosition::Tail) {
         site.mark_tail_call();
     }
-    // Mirror the declaration's calling convention (`functions::declare`):
-    // an internal, non-address-taken free callee is `fastcc` on both its
-    // definition and here. The same `is_fastcc_eligible` predicate gates
-    // both sides so the convention never diverges (a mismatch is UB); an
-    // ineligible or `None`-keyed callee stays `ccc`.
+    // Mirror the declaration's calling convention (`functions::declare`): the
+    // same `is_fastcc_eligible` predicate gates both sides, so a fastcc callee
+    // is fastcc here and an ineligible or `None`-keyed one stays `ccc`.
     if let Some(id) = callee_id {
         call_conv::apply_to_call_site(cg, site, id);
     }
@@ -209,20 +179,10 @@ fn lower_llvm_call<'ctx, 'hir>(
         // a zero that LLVM's verifier may or may not catch downstream.
         (None, _) => return Err(internal_err(msg::callee_void_but_non_unit(result_ty))),
     };
-    // Polling-model exception propagation: the callee may have
-    // stashed an exception via `__axle_throw` and returned
-    // `undef`. Insert the post-call check so a try-scope can
-    // dispatch immediately and an outer-frame catch eventually
-    // picks it up frame by frame. Builtins and runtime calls go
-    // through other lowering paths and don't throw — only
-    // user-function and method calls land here.
-    //
-    // Skip-the-check optimisation: when sema's `may_throw` analysis
-    // proved the callee never propagates an exception, the post-
-    // call check is dead code. Both `Function` and `Method` carry a
-    // `FunctionId` (`Method` via `resolve_method_with_id` — methods
-    // ARE indexed in `program.functions`), so both participate in
-    // the skip; only the rare `None`-keyed path keeps the check.
+    // Polling-model propagation: the callee may have stashed an exception and
+    // returned `undef`, so a try-scope needs the post-call check. Sema's
+    // `may_throw` proves which callees never propagate; both `Function` and
+    // `Method` carry a `FunctionId`, so only the rare `None`-keyed path keeps it.
     let skip_check = match callee_id {
         Some(id) => !cg.callee_may_throw(id),
         None => false,

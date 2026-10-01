@@ -27,13 +27,10 @@ pub(crate) use super::{
 pub(crate) use super::{
     ArithCacheKey, Cleanup, EmitFnCtx, HeapPtrSlot, LoopContext, ProgramCodegen,
 };
-// Same flat-path aliases the other sub-folders use so the
-// dispatcher's `super::runtime_call`, `super::synchronized`,
-// `super::dispatch_expr`, `super::alloca`, etc. keep resolving.
+// Flat-path aliases the dispatcher reaches as `super::runtime_call`,
+// `super::synchronized`, `super::dispatch_expr`, `super::free_stmt`, …
 #[allow(unused_imports)]
-pub(crate) use super::{
-    alloca, allocation, dispatch_expr, free_stmt, refcount, runtime_call, synchronized,
-};
+pub(crate) use super::{allocation, dispatch_expr, free_stmt, runtime_call, synchronized};
 // expr-children aliases (flat-root paths used by the dispatcher).
 #[allow(unused_imports)]
 pub(crate) use super::expr::{

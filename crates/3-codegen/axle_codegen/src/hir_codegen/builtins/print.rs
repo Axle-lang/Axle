@@ -57,11 +57,9 @@ pub(super) fn lower_print<'ctx, 'hir>(
     line_ending: LineEnding,
     stream: PrintStream,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Fold the trailing newline into the LAST arg's format string
-    // when there is one. `println(x)` then lowers to a single
-    // `axle_printf_d("%d\n", x)` instead of
-    // `axle_printf_d("%d", x) + axle_printf_0("\n")`, one libc call fewer per
-    // `println`-with-args site.
+    // Fold the trailing newline into the LAST arg's format string when there is
+    // one: `println(x)` becomes a single `axle_printf_d("%d\n", x)` instead of
+    // two calls, one libc call fewer per `println`-with-args site.
     let last_idx = args.len().checked_sub(1);
     for (i, arg) in args.iter().enumerate() {
         let ending = if Some(i) == last_idx {
@@ -80,8 +78,11 @@ pub(super) fn lower_print<'ctx, 'hir>(
             PrintStream::Stderr => fn_name::EPRINTF_0,
         };
         let printf_0 = cg.declare_runtime(printf_0_symbol)?;
-        cg.ir()
-            .call(printf_0, &CallArgs::new().and(nl), labels::LL_PRINTLN_NL)?;
+        cg.ir().call(
+            printf_0,
+            &CallArgs::new().and(nl.as_c_arg()),
+            labels::LL_PRINTLN_NL,
+        )?;
     }
     // print/println return void at the source level; HIR models the
     // call as having `Unit` type — represented by `cg.unit_placeholder()`
@@ -176,7 +177,7 @@ fn emit_print_arg<'ctx, 'hir>(
             intern_cstring(cg, body, labels::LL_CSTR)
         }
     };
-    let fmt_ptr = fmt_of(cg, spec.fmt)?;
+    let fmt_ptr = fmt_of(cg, spec.fmt)?.as_c_arg();
     // A nullable that is null prints `null`, and it does so by **selecting the
     // format string** rather than by branching: a format with no directive
     // renders its literal and ignores the argument, so both arms are the one
@@ -184,7 +185,7 @@ fn emit_print_arg<'ctx, 'hir>(
     let fmt_ptr = match absent {
         None => fmt_ptr,
         Some(is_null) => {
-            let null_fmt = fmt_of(cg, NULL_TEXT)?;
+            let null_fmt = fmt_of(cg, NULL_TEXT)?.as_c_arg();
             cg.ir()
                 .select(is_null, null_fmt, fmt_ptr, labels::LL_PRINT_NULL_FMT)?
         }

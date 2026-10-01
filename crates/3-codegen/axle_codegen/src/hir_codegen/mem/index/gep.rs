@@ -23,6 +23,7 @@ use super::length::{emit_bounds_trap, load_dynamic_array_len, IndexGuard};
 use super::receiver;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::{CastCacheKey, CastOp, GepCacheKey, GepIndex};
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
@@ -65,9 +66,7 @@ impl<'a> IndexAccess<'a> {
     /// by the builtin's contract, so no guard can disagree with it.
     pub fn unchecked(cg: &ProgramCodegen<'_, '_>, receiver: &'a HirExpr, idx: &'a HirExpr) -> Self {
         let len_source = match &receiver.kind {
-            HirExprKind::Local(id) => cg
-                .current_local(*id)
-                .and_then(|l| l.static_buf_count)
+            HirExprKind::Local(id) => read::local::static_buffer_count(cg, *id)
                 .map_or(HirLenSource::Unknown, HirLenSource::Const),
             _ => HirLenSource::Unknown,
         };
@@ -177,12 +176,10 @@ fn widen_index<'ctx, 'hir>(
         return Ok(idx_raw);
     }
 
-    // `zext` when the index is provably non-negative, `sext` otherwise. Both
-    // produce the same 64-bit value for a non-negative i32, but `zext` carries
-    // the non-negativity onward so SCEV / IndVarSimplify see the canonical
-    // unsigned shape. The signedness is the sema-stamped
-    // `HirIndexExpr.idx_signedness`; codegen reads the field rather than
-    // matching on the HIR shape (CONV-001).
+    // `zext` when the index is provably non-negative, `sext` otherwise: both give
+    // the same 64-bit value for a non-negative i32, but `zext` carries the
+    // non-negativity onward so SCEV / IndVarSimplify see the canonical unsigned
+    // shape. The signedness is the sema-stamped `idx_signedness`, read here.
     let idx_is_nonneg = matches!(idx_signedness, IndexSignedness::KnownNonNeg);
 
     // Per-block CSE on the cast itself, keyed on the chosen opcode and the
@@ -263,13 +260,9 @@ fn discharge_bounds<'ctx, 'hir>(
                 },
             )?)
         }
-        // No length exists for this receiver — a scalar `HeapOwned<T>` or a raw
-        // `ptr<T>` addressed as a buffer. A header load would compare the index
-        // against whatever precedes the allocation, so no guard is emitted; and
-        // because nothing bounds the index, no claim is made either. `inbounds`
-        // on an index that can leave the allocation lets the optimiser fold
-        // against a range nobody established, including deleting a bounds check
-        // further down — a clean trap becomes a wrong read.
+        // No length exists — a scalar `HeapOwned<T>` or raw `ptr<T>`. Reading a
+        // header would compare against whatever precedes the allocation, and an
+        // `inbounds` here would fold a clean trap into a wrong read.
         (BoundsCheckPolicy::Checked, HirLenSource::Unknown) => IndexProof::Unbounded {
             because: "no length exists for this receiver",
         },
@@ -307,11 +300,9 @@ fn gep_shape<'ctx, 'hir>(
     receiver: &axle_hir::HirExpr,
     len_source: axle_hir::HirLenSource,
 ) -> Result<ElemGep<'ctx>, CodegenError> {
-    // `peel_array` returns `Some` for both static `T[N]` and dynamic `T[]`
-    // shapes. Only STATIC arrays sit inline in their parent storage; a dynamic
-    // array lowers to an opaque pointer (the heap buffer's address), and
-    // emitting `[0 x T] [0, i]` on it would walk a zero-sized array and
-    // silently corrupt whatever is stored after the pointer slot.
+    // `peel_array` matches static `T[N]` and dynamic `T[]` alike; only a static
+    // array is inline in its parent. A dynamic array lowers to an opaque pointer,
+    // where `[0 x T] [0, i]` walks a zero-sized array and corrupts its neighbour.
     if let Some(arr_hir) = receiver.ty.peel_array().filter(|t| t.is_static_array()) {
         return Ok(ElemGep::Inline(downcast::expect_array_type(
             cg.mcg.type_mapper.map(arr_hir)?,
@@ -332,20 +323,13 @@ fn gep_shape<'ctx, 'hir>(
         return Ok(ElemGep::Flat(elem_storage));
     };
 
-    // Heap-backed buffer whose element count sema resolved to a constant
-    // (`hir_analyses::len_source` folds in the declaring local's
-    // `static_buf_count` for `T[N]` / `T[N](v)` / `malloc<T>(N)`): synthesise
-    // the `[N x elem]` type so LLVM sees the typed inline shape. Without it,
-    // SCEV / IndVarSimplify keep the loop induction at `i32 + sext` instead of
-    // widening to `i64`, which trips the LoopVectorize cost model into
-    // vectorising strided-store loops as N-way scatter — slower than scalar on
-    // x86-64 even with AVX-512. clang and rustc both reach the typed shape.
+    // A heap buffer with a sema-constant count (`hir_analyses::len_source`):
+    // synthesise `[N x elem]` so LLVM sees the typed shape. Without it
+    // LoopVectorize turns a strided-store loop into a slower N-way scatter.
     //
-    // `types::array_type_of` refuses a count LLVM cannot carry rather than truncating:
-    // a shorter synthesised array would mark every index past its end as
-    // `inbounds` UB. Sema and `limits` reject such a count first, so the door's
-    // refusal is unreachable — and it is the door rather than a local
-    // `try_from` so a count is converted in one place across codegen.
+    // `types::array_type_of` refuses a count LLVM cannot carry (a shorter array
+    // marks later indexes `inbounds` UB) rather than truncating. Sema rejects
+    // such a count first, so this is the door, not a local `try_from`.
     Ok(ElemGep::Inline(types::array_type_of(elem_storage, n)?))
 }
 

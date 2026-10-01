@@ -73,10 +73,10 @@ pub(super) fn lower_sort_key<'ctx, 'hir>(
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     // Arity (one operand) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(1)` check before this lowering runs. `peel_hash_key`
+    // `Arity::Exact(1)` check before this lowering runs. `peel_ownership`
     // is the shared ownership-peel predicate (identical ABI to the bare
     // value), the same peel `compare` / `hash_key` apply.
-    let arg_ty = args[0].ty.peel_hash_key().clone();
+    let arg_ty = args[0].ty.peel_ownership();
     let v = cg.lower_expr(&args[0])?;
     match arg_ty {
         HirType::I8
@@ -106,7 +106,7 @@ fn non_radix_key<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let msg_ptr = cg.panic_message_ptr(abi::SORT_KEY_NON_RADIX_MSG)?;
     RuntimeCall::new(cg, abi::symbol::PANIC_MSG)
-        .arg(msg_ptr)
+        .arg(msg_ptr.as_c_arg())
         .build(labels::LL_SORT_KEY_NON_RADIX_ABORT)?;
     Ok(cg.ir().const_i64(0).into())
 }
@@ -225,38 +225,74 @@ mod tests {
             .0
     }
 
-    fn call_sort_key(arg: HirExpr) -> HirExpr {
+    /// A `HirCallExpr` to the builtin `name`, answering `ret`.
+    fn builtin_call(name: &str, ret: HirType, args: Vec<HirExpr>) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
-            HirType::I64,
+            ret,
             HirExprKind::Call(axle_hir::HirCallExpr {
-                target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(fn_name::SORT_KEY))),
-                args: vec![arg],
+                target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(name))),
+                args,
                 callee_span: sp(),
                 effect: Default::default(),
             }),
         )
     }
 
-    /// Compile `fn f() : i64 { return sortKey(<arg>); }` and return the
-    /// emitted IR. The operand is a literal in every case, so the whole
-    /// bit-twiddling chain (sext/zext/bitcast/ashr/or/xor/select) folds
-    /// at IR-build time into the single `ret i64 <k>` LLVM's constant
-    /// folder can prove — a stronger check than matching instruction
-    /// text, since a wrong sign-bit / mask constant changes the folded
-    /// value.
-    fn compile_sort_key_returning(arg: HirExpr) -> String {
-        let stmts = vec![HirStmt::new(
-            HirStmtKind::Return(Some(call_sort_key(arg))),
-            sp(),
-        )];
+    fn call_sort_key(arg: HirExpr) -> HirExpr {
+        builtin_call(fn_name::SORT_KEY, HirType::I64, vec![arg])
+    }
+
+    /// Compile `fn f() : ret { return call; }` and return the emitted IR.
+    /// The call's operands are literals in every case, so the whole lowering
+    /// folds at IR-build time into a single `ret iN <k>` LLVM's constant
+    /// folder can prove — a stronger check than matching instruction text,
+    /// since a wrong sign-bit / mask constant changes the folded value.
+    fn compile_returning(call: HirExpr, ret: HirType) -> String {
+        let stmts = vec![HirStmt::new(HirStmtKind::Return(Some(call)), sp())];
         let mut hir = HirProgram::new();
-        hir.push_function(fn_from_stmts("f", HirType::I64, stmts));
+        hir.push_function(fn_from_stmts("f", ret, stmts));
         let ctx = Context::new();
-        let module = compile_hir_to_module(&hir, &ctx, "t").expect("sortKey must compile");
+        let module = compile_hir_to_module(&hir, &ctx, "t").expect("the builtin must compile");
         module.verify().expect("emitted IR must verify");
         module.ir_text()
+    }
+
+    fn compile_sort_key_returning(arg: HirExpr) -> String {
+        compile_returning(call_sort_key(arg), HirType::I64)
+    }
+
+    /// The constant a fully-folded `return` emits, read back from the IR text.
+    fn folded_int(ir: &str) -> i128 {
+        ir.lines()
+            .find_map(|line| line.trim().strip_prefix("ret i"))
+            .and_then(|rest| rest.split_whitespace().last())
+            .expect("a folded call emits a `ret iN <k>`")
+            .parse()
+            .expect("the returned constant is an integer literal")
+    }
+
+    /// `sortKey(v)` as the unsigned `i64` key radix sort compares by.
+    fn sort_key_bits(v: f64) -> u64 {
+        let ir = compile_returning(
+            builtin_call(fn_name::SORT_KEY, HirType::I64, vec![float_lit(v)]),
+            HirType::I64,
+        );
+        folded_int(&ir) as i64 as u64
+    }
+
+    /// `compare(a, b)` as its `{-1, 0, +1}` result.
+    fn compare_of(a: f64, b: f64) -> i32 {
+        let ir = compile_returning(
+            builtin_call(
+                fn_name::COMPARE,
+                HirType::I32,
+                vec![float_lit(a), float_lit(b)],
+            ),
+            HirType::I32,
+        );
+        folded_int(&ir) as i32
     }
 
     fn int_lit(ty: HirType, v: i128) -> HirExpr {
@@ -434,5 +470,57 @@ mod tests {
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "sortKey arity mismatch must be a typed Internal error — got {errs:?}"
         );
+    }
+
+    /// `compare` and `sortKey` are contracted to describe the same total order
+    /// over `f64`: a radix sort keyed by `sortKey` must order two elements the
+    /// way `compare` would. They agree on every pair **except** the two signed
+    /// zeros — `compare` follows IEEE equality and calls `-0.0` and `+0.0`
+    /// equal, while the radix key separates them (`-0.0` keys below `+0.0`).
+    /// The divergence is harmless — the two zeros carry an equal value and
+    /// their keys are adjacent — and this test pins it so a change to either
+    /// primitive that widened it, or that lost the ordering elsewhere, goes
+    /// red here.
+    #[test]
+    fn test_sort_key_and_compare_agree_on_the_float_order() {
+        let values = [
+            f64::NEG_INFINITY,
+            -1.0,
+            -0.0,
+            0.0,
+            1.0,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+        for &a in &values {
+            for &b in &values {
+                let key_a = sort_key_bits(a);
+                let key_b = sort_key_bits(b);
+                let cmp = compare_of(a, b);
+                let mixed_zeros =
+                    a == 0.0 && b == 0.0 && a.is_sign_negative() != b.is_sign_negative();
+                if mixed_zeros {
+                    assert_eq!(cmp, 0, "compare({a}, {b}) must follow IEEE equality");
+                    assert_ne!(key_a, key_b, "the two zeros must key apart");
+                    // `-0.0` keys below `+0.0`, whichever side it is on.
+                    let (neg_zero_key, pos_zero_key) = if a.is_sign_negative() {
+                        (key_a, key_b)
+                    } else {
+                        (key_b, key_a)
+                    };
+                    assert!(neg_zero_key < pos_zero_key, "-0.0 must key below +0.0");
+                    continue;
+                }
+                let key_ord = match key_a.cmp(&key_b) {
+                    core::cmp::Ordering::Less => -1,
+                    core::cmp::Ordering::Equal => 0,
+                    core::cmp::Ordering::Greater => 1,
+                };
+                assert_eq!(
+                    cmp, key_ord,
+                    "compare({a}, {b}) and the sortKey order disagree"
+                );
+            }
+        }
     }
 }

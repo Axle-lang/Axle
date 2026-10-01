@@ -29,9 +29,6 @@ use crate::error::CodegenError;
 /// instruction (the LLVM verifier rejects `!dereferenceable` on a
 /// non-pointer load) or when `n == 0` (a zero-size pointee carries no
 /// readable region to promise).
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,

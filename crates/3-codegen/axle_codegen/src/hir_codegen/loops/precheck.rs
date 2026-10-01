@@ -63,11 +63,9 @@ fn emit_precheck<'ctx, 'hir>(
     if pc.levels.is_empty() {
         return Err(internal_err(msg::PRECHECK_WITHOUT_LEVEL));
     }
-    // One guard per level, each level's bounds lowered inside the guards of
-    // the levels around it: an inner loop's bounds are evaluated by the
-    // program only on an outer iteration, and a bound that can trap (a
-    // division by a value that is zero when the nest is empty) must not run
-    // where the program runs none.
+    // One guard per level, each level's bounds lowered inside the guards of the
+    // levels around it: a bound that can trap (a division by zero when the nest
+    // is empty) must not run on an iteration the program never reaches.
     let mut levels = Vec::with_capacity(pc.levels.len());
     let mut guards = Vec::with_capacity(pc.levels.len());
     for level in &pc.levels {

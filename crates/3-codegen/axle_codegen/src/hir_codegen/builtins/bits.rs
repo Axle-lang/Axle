@@ -252,15 +252,9 @@ fn lower_unary_intrinsic<'ctx, 'hir>(
     int_ty: IntRepr<'ctx>,
     shape: OperandShape,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (exactly one arg) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(1)` check before this lowering runs.
-    // The LLVM intrinsic is monomorphic on width. Sema's
-    // implicit-widening cast already brings the operand to the exact
-    // width (`cttz_i32` types its arg `i32`, `cttz_i64` types it
-    // `i64`), so the operand width must equal the intrinsic width
-    // here. A widen at this point would be wrong for `ctlz` — zext
-    // pads the high bits with zeros, inflating the leading-zero count —
-    // so a mismatch is surfaced as a sema↔codegen drift, never patched.
+    // Arity (exactly one arg) is guaranteed by the dispatcher's `Arity::Exact(1)`.
+    // The LLVM intrinsic is monomorphic on width and sema's implicit widening
+    // already matches it, so a mismatch is a sema↔codegen drift, never patched.
     let arg = check_intrinsic_width(cg.lower_int(&args[0])?, int_ty, intrinsic)?;
     // The declaration's parameter list is the arguments' own types, so the two
     // cannot say different things about the poison flag.
@@ -301,6 +295,7 @@ fn check_intrinsic_width<'ctx>(
 #[cfg(test)]
 mod tests {
     use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::module::int_intrinsic_symbol;
 
     use super::family::{BITREVERSE, BSWAP, CTLZ, CTPOP, CTTZ, FSHL, FSHR};
     use super::{BitIntrinsicRow, OperandShape};
@@ -343,9 +338,12 @@ mod tests {
                 bits,
                 "family {family}: the signature width must be the one the row named"
             );
-            assert!(
-                row.symbol.ends_with(&format!(".i{bits}")),
-                "family {family}: symbol {} must name width i{bits}",
+            let (stem, _) = BitIntrinsicRow::family_of(family)
+                .unwrap_or_else(|| panic!("family {family} is a declared family"));
+            assert_eq!(
+                row.symbol,
+                int_intrinsic_symbol(stem, bits),
+                "family {family}: symbol {} must be {stem} mangled at width i{bits}",
                 row.symbol
             );
         }

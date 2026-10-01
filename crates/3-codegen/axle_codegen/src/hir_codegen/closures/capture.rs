@@ -37,12 +37,10 @@ pub(in crate::hir_codegen) fn lower_env_capture<'ctx, 'hir>(
         .closure_env
         .as_ref()
         .ok_or_else(|| internal_err(msg::ENV_CAPTURE_OUTSIDE_CLOSURE))?;
-    // The closure ABI appends the environment *after* the parameters the
-    // signature actually carries, and `read::function::abi_params` is the single
-    // answer to which those are — the same one the declaration and the body's
-    // parameter binding build from. Counting `f.params` instead would include a
-    // receiver the signature drops (`SelfAbiKind::SynthesizedNotPassed`) and
-    // name a slot one past the end of the signature on exactly that shape.
+    // The closure ABI appends the environment *after* the parameters the signature
+    // carries, and `abi_params` is the single answer to which those are — the same
+    // one the declaration and the body's parameter binding build from. Counting
+    // `f.params` would include a dropped receiver and name a slot past the end.
     let env_slot = read::function::abi_params(f).len();
     let env_st = env_struct_type(cg, &layout.field_tys)?;
 

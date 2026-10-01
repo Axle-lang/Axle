@@ -61,11 +61,9 @@ pub(in crate::hir_codegen) fn lower_close_stdlib_handle<'ctx, 'hir>(
     handle: &axle_hir::HirExpr,
     teardown: axle_hir::FunctionId,
 ) -> Result<(), CodegenError> {
-    // Synthesize `close(handle)` and lower it through the ordinary expression
-    // path (`cg.lower_expr`), so the teardown is emitted identically to a
-    // user-written `handle.close()` — same callee resolution, same throwing-FFI
-    // exception-slot ABI, same (dead-here) post-call poll — without this
-    // statement lowering re-deriving any of it.
+    // Synthesize `close(handle)` and lower it through `cg.lower_expr`, so the
+    // teardown matches a user-written `handle.close()` — same callee resolution,
+    // throwing-FFI slot ABI and post-call poll — with nothing re-derived here.
     let close_call = HirExpr::new(
         handle.id,
         handle.span,

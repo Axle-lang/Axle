@@ -111,11 +111,9 @@ pub(in crate::hir_codegen) fn lower_array_move<'ctx, 'hir>(
     let dst_buffer = resolve_array_buffer_ptr(cg, &am.dst)?;
     let src_buffer = resolve_array_buffer_ptr(cg, &am.src)?;
 
-    // `range.lo` / `range.hi` are lowered exactly once and shared by
-    // both offset computations below — an ArrayMove's `dst`/`src` are
-    // the same buffer, so evaluating the bounds twice would double
-    // any (hoisted, but not necessarily side-effect-free) expression
-    // the original loop header only ran once.
+    // Bounds are lowered once and shared by both offsets: an ArrayMove's
+    // `dst`/`src` are the same buffer, so a second evaluation would repeat
+    // the original loop header's side effects.
     let (lo_i64, count) = lower_range_bounds(cg, &am.range)?;
     let total_bytes = cg
         .ir()
@@ -196,10 +194,8 @@ fn offset_bytes_from_lo<'ctx, 'hir>(
         .ir()
         .int_add(lo_i64, offset_const, labels::LL_ARR_FILL_COUNT_I64)?;
     if let Some(s) = array::elem_size_bytes(cg, elem) {
-        // Only fold a non-negative shifted start — a shift that pushes
-        // the range below zero (an out-of-bounds source loop to begin
-        // with) falls through to the dynamic multiply instead of
-        // const-folding a huge unsigned offset.
+        // Fold only a non-negative shifted start: a negative one would
+        // const-fold a huge unsigned offset, so it takes the dynamic multiply.
         if let Some(lo_const) = shifted_lo.sign_extended() {
             if lo_const >= 0 {
                 return Ok(cg
@@ -226,10 +222,9 @@ fn emit_memset_for_range<'ctx, 'hir>(
         .type_size_i64(storage_ty, labels::LL_ELEM_SIZE)
         .map_err(|_| internal_err(msg::MEMSET_IDIOM_UNSIZED))?;
     let buffer = resolve_array_buffer_ptr(cg, receiver)?;
-    // Buffer is a typed array of `storage_ty` — its natural alignment
-    // is the element's byte size for primitive scalars (i32 → 4,
-    // i64 → 8, f64 → 8, …). Pass that through so LLVM can widen
-    // the lowered memset to vector stores ; aggregates fall back to 1.
+    // Natural alignment of a typed array is the element's byte size for a
+    // primitive scalar, which lets LLVM widen the memset to vector stores;
+    // aggregates fall back to 1.
     let align = array::elem_align_bytes(cg, elem_hir);
 
     let (lo_i64, count) = lower_range_bounds(cg, range)?;
@@ -277,10 +272,9 @@ fn emit_memcpy_for_range<'ctx, 'hir>(
         scale_extent(cg, lo_i64, count, elem_size, &ac.elem_ty)?;
     let dst_ptr = offset_buffer(cg, dst_buffer, start_offset_bytes)?;
     let src_ptr = offset_buffer(cg, src_buffer, start_offset_bytes)?;
-    // Sema picked the lowering shape : `Inline { bytes }` routes
-    // through `@llvm.memcpy.inline` (LLVM lowers to a fixed
-    // load+store sequence) ; `RuntimeIntrinsic` falls back to
-    // `@llvm.memcpy` where LLVM's own heuristics pick the form.
+    // Sema picked the shape: `Inline` routes through `@llvm.memcpy.inline`
+    // (a fixed load+store sequence); `RuntimeIntrinsic` leaves the form to
+    // `@llvm.memcpy`'s own heuristics.
     use crate::hir_codegen::optimization::intrinsics::memcpy_inline::emit_memcpy_inline;
 
     match ac.lower_mode {
@@ -305,16 +299,11 @@ fn offset_buffer<'ctx, 'hir>(
     if is_zero_constant(start_offset_bytes) {
         return Ok(buffer);
     }
-    // SAFETY: the offset stays within the array allocation. Sema's
-    // `array_idioms` emits an `ArrayFill`/`ArrayCopy`/`ArrayMove` only when
-    // it has proven the loop's `[lo, hi)` span lies within the buffer's
-    // element count (`recognise::range_within_buffer` /
-    // `array_move::shifted_span_within_buffer`, reading the declared
-    // `static_buf_count`), or — for a `BulkBounds::Checked` copy — after
-    // `bulk_bounds::trap_outside` stopped the program on a span past either
-    // buffer; an unproven span keeps the guarded scalar loop upstream and
-    // never reaches here. `lower_range_bounds` additionally clamps a
-    // reversed range to a zero length.
+    // SAFETY: the offset stays within the allocation. `array_idioms` emits a bulk
+    // op only when it proved the `[lo, hi)` span lies within the buffer's element
+    // count (or, for a `BulkBounds::Checked` copy, after `bulk_bounds::trap_outside`
+    // stopped a span past either buffer); an unproven span keeps the guarded scalar
+    // loop, and a reversed range is clamped to zero length.
     let gep = unsafe {
         cg.ir()
             .byte_gep(buffer, start_offset_bytes, labels::LL_INDEX_GEP)?
@@ -361,11 +350,10 @@ fn scale_extent<'ctx, 'hir>(
     if let Some(s) = array::elem_size_bytes(cg, elem) {
         if let (Some(lo_const), Some(count_const)) = (lo_i64.sign_extended(), count.sign_extended())
         {
-            // Only fold a non-negative offset and a strictly-positive
-            // count. A reversed literal range (`hi < lo`) yields a
-            // negative count; reinterpreting it as `u64` would const-fold
-            // a multi-exabyte `memset`. Degenerate ranges fall through to
-            // the dynamic path instead.
+            // Fold only a non-negative offset and strictly-positive count: a
+            // reversed literal range yields a negative count that as `u64`
+            // would const-fold a multi-exabyte memset, so it takes the
+            // dynamic path.
             if lo_const >= 0 && count_const > 0 {
                 let start = cg
                     .ir()

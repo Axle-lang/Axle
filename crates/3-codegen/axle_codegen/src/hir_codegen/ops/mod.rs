@@ -43,25 +43,14 @@ use crate::labels;
 /// Lower a bitwise op. `>>` is arithmetic (sign-replicating, `ashr`);
 /// `>>>` is logical (zero-fill, `lshr`).
 ///
-/// LLVM's `and` / `or` / `xor` / `shl` / `lshr` / `ashr`
-/// instructions all require both operands to have the same integer
-/// type. Sema does not always insert an explicit cast — `a & 1` or
-/// `a << 6` typically arrive with `a : i64` and a small literal
-/// typed `i32` by default. Without the reconciliation below,
-/// codegen emits `and i64 %0, i32 1` : the LLVM IR text printer
-/// accepts it (the verifier short-circuits the width-mismatch
-/// diagnostic), but the binary bitcode writer encodes it with
-/// mismatched record arities and the bitcode reader rejects the
-/// result with `Invalid record (Producer / Reader …)`. Reconcile
-/// widths up-front so every bitwise op round-trips through bitcode.
-///
-/// Reconciliation policy : widen the narrow side to the wider type
-/// via `sext` (for the symmetric ops where sign matters semantically
-/// — and / or / xor on signed ints) or `zext` for shift counts (the
-/// count is always non-negative). When the narrow side is also the
-/// constant, sema's default literal type is `i32` and we widen it ;
-/// when both are dynamic with mismatched widths the result is the
-/// wider type, matching C's usual-arithmetic-conversion rule.
+/// **Widths are reconciled here, not left to sema.** LLVM's `and` / `or` /
+/// `xor` / `shl` / `lshr` / `ashr` require both operands to share an integer
+/// type, and `a & 1` arrives with `a : i64` beside an `i32`-defaulted literal.
+/// Emitting the mismatch is not a diagnostic: the IR text printer and verifier
+/// both wave it through, the bitcode writer encodes it with wrong record
+/// arities, and the reader rejects the module with `Invalid record`. The narrow
+/// side therefore widens to the wider — `sext` for the symmetric ops, `zext`
+/// for a shift count, which is never negative.
 ///
 /// A `Vec` result lowers through [`bit_vector`], where sema has already made
 /// both operands the same vector and nothing is reconciled.
@@ -72,10 +61,8 @@ pub(in crate::hir_codegen) fn bit<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     // Sema's stamp, restated in the vocabulary the kernel's doors take. The
     // conversion happens here and nowhere below, because everything below asks
-    // the same question of it — how the operands' bits are read, by the
-    // widening, by the shift's instruction, by its label — and a `bool`
-    // carried between them is that question's answer with the question
-    // dropped.
+    // the same question of it — how the operands' bits are read — and a `bool`
+    // carried between them is that answer with the question dropped.
     let reading = Signedness::from_signed(b.signedness.is_signed());
     if let HirType::Vec { .. } = result_ty {
         let l = cg.lower_expr(&b.lhs)?;
@@ -217,7 +204,7 @@ fn lower_neg<'ctx, 'hir>(
             downcast::expect_float(v, "float negation operand is a float")?,
             labels::LL_FNEG,
         )?;
-        optimization::fast_math::apply_to_float(fneg, cg.state.bindings.current_fp_mode);
+        optimization::fast_math::apply_to_float(fneg, cg.current_fp_mode());
         return Ok(fneg.into());
     }
     Ok(cg

@@ -10,8 +10,8 @@
 
 use axle_codegen_kernel::ir::Function;
 
-use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::hir_codegen::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// `true` iff the builder's current insertion block already

@@ -1,42 +1,29 @@
 //! Canonical function-exit emission.
 //!
-//! Every clean function-exit path — explicit `return`, implicit
-//! tail expression, and the fallback terminator inserted when a
-//! body falls off the end — runs the same ordered chain:
+//! Every clean function-exit path — explicit `return`, implicit tail
+//! expression, and the fallback terminator when a body falls off the end —
+//! runs the one ordered chain through [`ProgramCodegen::emit_function_exit`]:
+//! the pending cleanups, the per-function arena rewind, then the terminator.
 //!
-//!   1. [`ProgramCodegen::emit_pending_cleanups`]   (synchronized unlocks, …)
-//!   2. [`ProgramCodegen::emit_arena_rewind_if_used`]
-//!   3. terminator (`ret <value>` / `ret void`)
+//! ### Why one funnel
 //!
-//! A source `defer` is **not** a step here: `hir_passes::drop_insertion`
-//! owns the schedule and has already emitted the deferred body into the
-//! HIR at every exit that reaches it, interleaved LIFO with the scope's
-//! releases. That interleaving is the whole point — a `defer b.close()`
-//! written under `let b` must run while `b` is still whole, and a chain
-//! that fires after the body cannot express it.
+//! Hand-written, the cleanup step is one call per exit site, enumerated from
+//! memory — and a site left out is neither a compile error nor a failing test:
+//! the function returns with a resource still live and a later read sees it.
+//! Routing every site through one door makes the step impossible to forget and
+//! gives the ordering exactly one place to live.
 //!
-//! Routing every site through [`ProgramCodegen::emit_function_exit`]
-//! makes step 2 impossible to forget: a tail-expression path that
-//! emitted its own terminator could otherwise skip
-//! `emit_pending_cleanups`. That skip is unreachable while
-//! `Synchronized` is always a stmt, never an expr, but the single
-//! exit funnel guards against a regression should a construct ever
-//! push a cleanup frame in expression position.
+//! ### What is deliberately outside
 //!
-//! `Throw` is **not** routed through here. The unwind chain
-//! ([`super::ctx::cleanup::unwind_chain::run`]) uses the same
-//! cleanups → arena rewind order as this clean-exit chain,
-//! but the throw site still needs to branch on try-scope presence
-//! (dispatch vs propagate) before emitting the chain — folding it
-//! into [`ExitReason`] would obscure that branch without removing
-//! it, so the two helpers stay separate.
+//! A source `defer` is not a step here (drop insertion owns its schedule and has
+//! already written the body into the HIR, LIFO with the scope's releases), and
+//! neither `Throw` nor `unreachable` is in [`ExitReason`] — they are terminators
+//! LLVM already treats as an escape. The chain's order and both exclusions are
+//! in the control-flow page.
 //!
-//! `unreachable` (used for sema-bug fall-through paths where no
-//! clean exit is possible) is also not in [`ExitReason`] — those
-//! call sites emit `cg.ir().unreachable()` directly. None
-//! of the clean-exit chain runs in that case (cleanups / arena
-//! rewind would themselves be unreachable), so funnelling them
-//! through this dispatcher would only add a no-op branch.
+//! [`ExitReason`] names the three clean exits — an explicit `Return`, a tail
+//! expression, and the fall-through terminator a body without one gets — so the
+//! chain orders its steps per reason and every caller passes the right one.
 
 use std::mem;
 
@@ -46,11 +33,12 @@ use axle_hir::HirType;
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::Value;
 
-use super::functions::prof_hooks;
-use super::nullable;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
+use crate::hir_codegen::functions::prof_hooks;
+use crate::hir_codegen::nullable;
 use crate::hir_codegen::optimization::lifetime;
+use crate::hir_codegen::read;
 use crate::hir_codegen::ProgramCodegen;
 
 /// Discriminator for the two clean-exit shapes
@@ -72,16 +60,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &mut self,
         reason: ExitReason<'ctx>,
     ) -> Result<(), CodegenError> {
-        // Idempotent guard: if the current insertion block is
-        // already sealed by a terminator, don't pile on another one.
-        // The verifier rejects "Terminator found in the middle of a
-        // basic block!" when codegen emits e.g. an explicit `return`
-        // and the fall-off `emit_default_return` both fire — most
-        // callers gate via `current_block_is_terminated`, but a
-        // mutation that nests an early-exit inside a control-flow
-        // tail can sneak past the outer gate. Centralising the check
-        // here costs one branch and makes the contract impossible to
-        // bypass.
+        // Idempotent guard: a sealed block must not take another terminator
+        // (the verifier rejects one mid-block). Most callers gate via
+        // `current_block_is_terminated`, but a nested early-exit inside a
+        // control-flow tail can sneak past the outer gate.
         if self.current_block_is_terminated() {
             return Ok(());
         }
@@ -106,35 +88,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         prof_hooks::emit_exit(self)?;
 
         // Close every alloca lifetime registered during body emission.
-        // `mem::take` empties the vec so the
-        // [`super::ctx::ScopeStacks::assert_clean`] post-condition holds
-        // — a leftover slot would surface here as an "lifetime_slots
-        // leaked across functions" panic in the next `EmitFnCtx::new`.
+        // `mem::take` empties the vec so `ScopeStacks::assert_clean` holds — a
+        // leftover slot would surface as a leak panic in the next `EmitFnCtx::new`.
         let slots = mem::take(&mut self.state.scopes.lifetime_slots);
         for slot in slots {
             lifetime::emit_end(self.context, &self.mcg.module, self.ir(), slot);
         }
 
-        // Source-side widening (`return EXPR;` against an `i64` slot
-        // when EXPR is `i32`) is handled by sema's
-        // `transforms::return_widening`, so `Some(v)` / `TailExpr`
-        // reach here with the correct LLVM width and need no
-        // coercion. The only zero-substitution left is `return;`
-        // against a non-Unit effective slot — `void main` promoted
-        // to `i32 main` falls off here.
-        // Both valued shapes terminate identically; the split exists
-        // so call sites read which source form produced the exit.
+        // Source-side widening (`return EXPR` against an `i64` slot) is handled
+        // by sema's `transforms::return_widening`, so `Some(v)` / `TailExpr`
+        // arrive at the right LLVM width; the only zero-substitution left is
+        // `return;` against a non-Unit slot (a promoted `void main`).
         let value = match reason {
             ExitReason::Return { value } => value,
             ExitReason::TailExpr { value } => Some(value),
         };
         let valued = match value {
             Some(v) => {
-                // A coroutine resume function returns through the
-                // uniform i64 machine ABI: widen the logical `T`
-                // value with the same conventions the spawn thunk
-                // uses (the pump narrows on the await side). Sema
-                // stamped the machine on `async_frame`.
+                // A coroutine resume returns through the uniform i64 machine
+                // ABI: widen the logical `T` as the spawn thunk does (the pump
+                // narrows on the await side). Sema stamped the machine.
                 Some(match self.async_resume_logical_ty() {
                     Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
                     None => self.coerce_return_value(v)?,
@@ -199,8 +172,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(f) = self.current_fn() else {
             return Ok(v);
         };
-        let ret_ty = f.return_type.clone();
-        nullable::coerce_nullable_boundary(self, &ret_ty, v)
+        let ret_ty = read::function::return_type(f);
+        nullable::coerce_nullable_boundary(self, ret_ty, v)
     }
 
     /// `Some(return_type)` when the current function is an async
@@ -208,7 +181,8 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// returns widen to the i64 machine ABI.
     fn async_resume_logical_ty(&self) -> Option<HirType> {
         let f = self.current_fn()?;
-        f.async_frame.map(|_| f.return_type.clone())
+        read::function::async_frame(f)?;
+        Some(read::function::return_type(f).clone())
     }
 
     /// The canonical zero of the current function's effective return
@@ -222,10 +196,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let Some(f) = self.current_fn() else {
             return Ok(None);
         };
-        if matches!(f.effective_return_type, HirType::Unit) {
+        if matches!(read::function::effective_return_type(f), HirType::Unit) {
             return Ok(None);
         }
-        let ty = self.mcg.type_mapper.map(&f.effective_return_type)?;
+        let ty = self
+            .mcg
+            .type_mapper
+            .map(read::function::effective_return_type(f))?;
         Ok(Some(self.zero_of(ty)))
     }
 }

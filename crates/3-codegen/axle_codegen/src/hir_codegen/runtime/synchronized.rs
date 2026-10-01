@@ -33,19 +33,15 @@ pub(in crate::hir_codegen) fn lower_synchronized<'ctx, 'hir>(
         .scopes
         .cleanup_stack
         .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
-    // Pop unconditionally before propagating any body Err so the
-    // cleanup_stack stays balanced — otherwise the next function
-    // inherits an orphan MutexUnlock frame and `emit_pending_cleanups`
-    // unlocks a null pointer at first exit. A `Drop` guard can't run
-    // user code (`emit_cleanup` needs `&mut cg`) so we restore the
-    // stack manually.
+    // Pop unconditionally before propagating any body Err so the cleanup_stack
+    // stays balanced — otherwise the next function inherits an orphan
+    // MutexUnlock frame. A `Drop` guard can't run user code (`emit_cleanup` needs
+    // `&mut cg`), so restore the stack manually.
     let body_result = dispatch_stmt::lower_block(cg, body);
-    // We pushed exactly one frame above, so the pop is `Some` on every
-    // nominal path. A `None` here means the body emission popped a
-    // frame it does not own — a structural invariant breach. Surface
-    // it as a typed internal error rather than swallowing it: an empty
-    // `unwrap_or_default()` would skip the unlock loop below and leak
-    // the mutex permanently (a silent deadlock).
+    // The push above guarantees `Some` on every nominal path. A `None` means the
+    // body emission popped a frame it does not own — a structural breach: an
+    // `unwrap_or_default()` would skip the unlock loop and leak the mutex
+    // permanently.
     let Some(frame) = cg.state.scopes.cleanup_stack.pop() else {
         return Err(internal_err(msg::cleanup_stack_unbalanced("synchronized")));
     };

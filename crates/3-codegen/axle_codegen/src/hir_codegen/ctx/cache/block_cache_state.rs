@@ -2,14 +2,15 @@
 //!
 //! # Why it lives here and not on `EmitState`
 //!
-//! [`super::block_caches`] owns the two enumerations that decide when each of
-//! these fields is emptied: `rotate_for_new_block` for the per-block ones,
-//! `clear_all_fn_scope_caches` for the function-scoped ones. Those lists are
-//! exhaustive by hand — a field added to the struct and forgotten in the
-//! enumeration is a stale entry served into a dominator-disjoint block, which
-//! is a miscompile with no diagnostic.
+//! [`super::block_caches`] owns the two entries that decide when each of these
+//! fields is emptied: `rotate_for_new_block` for the per-block ones,
+//! `clear_for_alias_leaking_call` for the function-scoped ones. Neither list is
+//! kept by hand — the scope is the wrapper each field is declared with, and
+//! `BlockCaches::scoped` registers the lot once — so a cache cannot be omitted
+//! from a flush by a field added to the struct and forgotten beside one: the
+//! registration is what the registry asks, and it is counted.
 //!
-//! The struct sits beside those lists so a field and the line that clears it
+//! The struct sits beside the registry so a field and the line that clears it
 //! are one `Read` apart, rather than a pairing kept from memory.
 //!
 //! # Entry / exit invariants
@@ -26,7 +27,7 @@ use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
-use super::emit_state::HeapPtrSlot;
+use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
 /// what mem2reg / GVN do at -O2+. Reset between functions via
@@ -105,16 +106,10 @@ pub(crate) struct BlockCaches<'ctx> {
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {
-    /// Pre-size every cache to a small power-of-two so the first
-    /// dozen inserts in each fresh function avoid the `HashMap`
-    /// grow + rehash. Empty `HashMap::new()` allocates lazily on the
-    /// first insert and then rehashes twice before settling — paying
-    /// 64 buckets up front is a few hundred bytes per function and
-    /// trades one alloc for none in the hot codegen path.
     fn default() -> Self {
-        /// Buckets pre-allocated per per-function cache: a small
-        /// power-of-two chosen so the first dozen inserts avoid the
-        /// `HashMap` grow + rehash (see the doc above).
+        /// Buckets pre-allocated per cache: `HashMap::new` allocates lazily and
+        /// rehashes as it grows, so paying them up front trades one allocation
+        /// for none on the codegen hot path.
         const CACHE_PRESIZE_BUCKETS: usize = 64;
         Self {
             local_load_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),

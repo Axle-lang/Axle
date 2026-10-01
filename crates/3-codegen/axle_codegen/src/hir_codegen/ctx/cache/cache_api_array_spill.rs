@@ -10,12 +10,12 @@
 
 use axle_codegen_kernel::ir::Pointer;
 
-use super::ProgramCodegen;
+use crate::hir_codegen::ctx::ProgramCodegen;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Look up the entry alloca already spilled for a computed
     /// (non-`Local`/`Param`) static-array argument at `node` — see
-    /// [`super::emit_state::BlockCaches::array_arg_spill_cache`].
+    /// [`crate::hir_codegen::ctx::cache::block_cache_state::BlockCaches::array_arg_spill_cache`].
     /// Returns `None` on first sight or after a block change.
     pub(in crate::hir_codegen) fn cached_array_arg_spill(
         &mut self,

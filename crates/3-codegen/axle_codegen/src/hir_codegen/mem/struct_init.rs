@@ -25,16 +25,10 @@ pub(in crate::hir_codegen) fn struct_init<'ctx, 'hir>(
     for f in fields {
         let v = cg.lower_expr(&f.value)?;
         let v = widen_to_field(cg, ty, f.index, v)?;
-        // Shift past the class `__type_id` header (no-op for structs,
-        // which are the usual `Foo { … }` literal target).
         let idx = cg.phys_field_index(ty, f.index);
-        // Through the kernel's checked store, which asks the struct what the
-        // field holds and refuses a value of another shape. Only the width is
-        // adapted above: a value widening into a `T | null` field arrives
-        // already wrapped, because `coerce::into_slot` stamps that cast in
-        // sema. This is the guard that says so: a bare `T` reaching a tagged
-        // `{ i1, T }` field would land on the present flag and leave the value
-        // at 0 — a wrong read with nothing red.
+        // Through the kernel's checked store; only the width was adapted above.
+        // A value widening into a `T | null` field already carries its wrapper
+        // (`coerce::into_slot` stamped it in sema), so no bare `T` hits the tag.
         cg.ir()
             .store_field(st, alloca.ptr(), idx, v, &labels::ll_struct_init_gep(idx))?;
     }

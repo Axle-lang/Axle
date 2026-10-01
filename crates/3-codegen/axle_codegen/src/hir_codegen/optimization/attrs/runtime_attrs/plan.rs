@@ -26,8 +26,8 @@ use axle_codegen_kernel::types::Types;
 
 use super::catalog::{RuntimeAttrSet, CATALOG};
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::attr;
 use crate::hir_codegen::optimization::attrs;
+use crate::hir_codegen::optimization::attrs::{memory_effect, names};
 
 /// Apply the catalogued attribute set for `symbol`. No-op when the
 /// symbol is absent from [`CATALOG`].
@@ -135,7 +135,7 @@ impl RuntimeAttrSet {
             // The map onto the kernel spec owns the skip-the-default policy:
             // an effect that equals LLVM's implicit full read-write answers
             // `None`, so no redundant `memory(...)` is planned.
-            memory: attr::api::memory_effect_spec(self.memory),
+            memory: memory_effect::memory_effect_spec(self.memory),
             allocsize: self.allocsize,
             strings: self.strings(),
             ret: self.return_plan(),
@@ -162,8 +162,8 @@ impl RuntimeAttrSet {
     /// The two allocator-shaping string attributes, when the row carries them.
     fn strings(self) -> Vec<(String, String)> {
         [
-            (attr::names::FN_ALLOCKIND, self.allockind),
-            (attr::names::FN_ALLOC_FAMILY, self.alloc_family),
+            (names::FN_ALLOCKIND, self.allockind),
+            (names::FN_ALLOC_FAMILY, self.alloc_family),
         ]
         .into_iter()
         .filter_map(|(key, value)| value.map(|v| (key.to_string(), v.to_string())))
@@ -280,11 +280,11 @@ mod tests {
         // `SHARED_ALLOC` is deliberately absent: an `alloc-family` tag comes
         // with the allocator model it must NOT carry (offset return).
         let by_family = [
-            (attr::names::ALLOC_FAMILY_MALLOC, sym::MALLOC),
-            (attr::names::ALLOC_FAMILY_MALLOC, sym::CALLOC),
-            (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_ALLOC),
-            (attr::names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_CALLOC),
-            (attr::names::ALLOC_FAMILY_AXLE_ARENA, sym::ARENA_ALLOC_SLOW),
+            (names::ALLOC_FAMILY_MALLOC, sym::MALLOC),
+            (names::ALLOC_FAMILY_MALLOC, sym::CALLOC),
+            (names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_ALLOC),
+            (names::ALLOC_FAMILY_AXLE_HUGE, sym::HUGE_CALLOC),
+            (names::ALLOC_FAMILY_AXLE_ARENA, sym::ARENA_ALLOC_SLOW),
         ];
         for (family, name) in by_family {
             let entry = CATALOG
@@ -513,7 +513,7 @@ mod tests {
         let a = entry(sym::SPAWN_ARGS_ALLOC);
         assert!(a.returns_noalias, "a fresh frame is noalias");
         assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
-        assert_eq!(a.alloc_family, Some(attr::names::ALLOC_FAMILY_AXLE_FRAME));
+        assert_eq!(a.alloc_family, Some(names::ALLOC_FAMILY_AXLE_FRAME));
         assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
         for s in &[sym::FUTURE_IS_DONE, sym::TASK_IS_ALIVE] {
             let e = entry(s);
@@ -662,12 +662,12 @@ mod tests {
     /// here (and thus consciously attributed) before it can land.
     #[test]
     fn catalog_matches_golden_attribute_matrix_exactly() {
-        let uninit = attr::names::ALLOCKIND_UNINITIALIZED;
-        let zeroed = attr::names::ALLOCKIND_ZEROED;
-        let fam_malloc = attr::names::ALLOC_FAMILY_MALLOC;
-        let fam_huge = attr::names::ALLOC_FAMILY_AXLE_HUGE;
-        let fam_arena = attr::names::ALLOC_FAMILY_AXLE_ARENA;
-        let fam_frame = attr::names::ALLOC_FAMILY_AXLE_FRAME;
+        let uninit = names::ALLOCKIND_UNINITIALIZED;
+        let zeroed = names::ALLOCKIND_ZEROED;
+        let fam_malloc = names::ALLOC_FAMILY_MALLOC;
+        let fam_huge = names::ALLOC_FAMILY_AXLE_HUGE;
+        let fam_arena = names::ALLOC_FAMILY_AXLE_ARENA;
+        let fam_frame = names::ALLOC_FAMILY_AXLE_FRAME;
         let ro = MemoryEffect::ReadOnly;
         let inacc = MemoryEffect::InaccessibleMemRead;
         let readnone = MemoryEffect::None;
@@ -1348,14 +1348,14 @@ mod tests {
             );
             assert_eq!(
                 e.allockind,
-                Some(attr::names::ALLOCKIND_UNINITIALIZED),
+                Some(names::ALLOCKIND_UNINITIALIZED),
                 "{s}: uninitialised"
             );
         }
         // The frame allocator is malloc-shaped too.
         let frame = entry(sym::SPAWN_ARGS_ALLOC);
         assert_eq!(frame.allocsize, Some(AllocSizePlan::bytes(0)));
-        assert_eq!(frame.allockind, Some(attr::names::ALLOCKIND_UNINITIALIZED));
+        assert_eq!(frame.allockind, Some(names::ALLOCKIND_UNINITIALIZED));
     }
 
     /// The calloc-shape base allocators return zeroed memory sized by
@@ -1370,11 +1370,7 @@ mod tests {
                 Some(AllocSizePlan::elements(1, 0)),
                 "{s}: (elt=1, num=0)"
             );
-            assert_eq!(
-                e.allockind,
-                Some(attr::names::ALLOCKIND_ZEROED),
-                "{s}: zeroed"
-            );
+            assert_eq!(e.allockind, Some(names::ALLOCKIND_ZEROED), "{s}: zeroed");
             let alloc = e.allocsize.expect("calloc-shape has allocsize");
             assert_ne!(
                 Some(alloc.elt_size_arg),
@@ -1409,7 +1405,7 @@ mod tests {
             members
         };
         assert_eq!(
-            group(attr::names::ALLOC_FAMILY_MALLOC),
+            group(names::ALLOC_FAMILY_MALLOC),
             {
                 let mut e = vec![sym::CALLOC, sym::MALLOC];
                 e.sort_unstable();
@@ -1418,7 +1414,7 @@ mod tests {
             "malloc family is exactly malloc + calloc"
         );
         assert_eq!(
-            group(attr::names::ALLOC_FAMILY_AXLE_HUGE),
+            group(names::ALLOC_FAMILY_AXLE_HUGE),
             {
                 let mut e = vec![sym::HUGE_ALLOC, sym::HUGE_CALLOC];
                 e.sort_unstable();
@@ -1427,18 +1423,18 @@ mod tests {
             "huge family is exactly huge_alloc + huge_calloc"
         );
         assert_eq!(
-            group(attr::names::ALLOC_FAMILY_AXLE_ARENA),
+            group(names::ALLOC_FAMILY_AXLE_ARENA),
             vec![sym::ARENA_ALLOC_SLOW],
             "arena family holds only the slow-path allocator"
         );
         assert_eq!(
-            group(attr::names::ALLOC_FAMILY_AXLE_FRAME),
+            group(names::ALLOC_FAMILY_AXLE_FRAME),
             vec![sym::SPAWN_ARGS_ALLOC],
             "frame family holds only the spawn-args allocator"
         );
-        // The offset-return allocator's family must be entirely absent. The
-        // `"axle_shared"` family tag is retired with the SHARED_ALLOC model, so
-        // this asserts on the literal rather than the (now dead) constant.
+        // The offset-return allocator's family must be entirely absent:
+        // SHARED_ALLOC carries no `"axle_shared"` family, so this asserts on
+        // the literal rather than the constant.
         assert!(
             !by_family.contains_key("axle_shared"),
             "axle_shared must have NO members — SHARED_ALLOC carries no family"
@@ -1454,20 +1450,20 @@ mod tests {
     /// free-pairing tags would corrupt LLVM's alloc/free reasoning.
     #[test]
     fn allockind_and_family_constants_have_exact_spellings() {
-        assert_eq!(attr::names::ALLOCKIND_UNINITIALIZED, "alloc,uninitialized");
-        assert_eq!(attr::names::ALLOCKIND_ZEROED, "alloc,zeroed");
-        assert_eq!(attr::names::ALLOC_FAMILY_MALLOC, "malloc");
-        assert_eq!(attr::names::ALLOC_FAMILY_AXLE_HUGE, "axle_huge");
+        assert_eq!(names::ALLOCKIND_UNINITIALIZED, "alloc,uninitialized");
+        assert_eq!(names::ALLOCKIND_ZEROED, "alloc,zeroed");
+        assert_eq!(names::ALLOC_FAMILY_MALLOC, "malloc");
+        assert_eq!(names::ALLOC_FAMILY_AXLE_HUGE, "axle_huge");
         // `ALLOC_FAMILY_AXLE_SHARED` is intentionally NOT asserted: no
         // allocator carries the `axle_shared` family anymore (the offset-return
         // fix), so the constant is dead and slated for removal.
-        assert_eq!(attr::names::ALLOC_FAMILY_AXLE_ARENA, "axle_arena");
-        assert_eq!(attr::names::ALLOC_FAMILY_AXLE_FRAME, "axle_frame");
+        assert_eq!(names::ALLOC_FAMILY_AXLE_ARENA, "axle_arena");
+        assert_eq!(names::ALLOC_FAMILY_AXLE_FRAME, "axle_frame");
         // Every catalogued allockind is one of the two known spellings.
         for (name, set) in CATALOG {
             if let Some(k) = set.allockind {
                 assert!(
-                    k == attr::names::ALLOCKIND_UNINITIALIZED || k == attr::names::ALLOCKIND_ZEROED,
+                    k == names::ALLOCKIND_UNINITIALIZED || k == names::ALLOCKIND_ZEROED,
                     "{name}: unknown allockind spelling {k:?}"
                 );
             }
@@ -1604,10 +1600,9 @@ mod tests {
     /// The type already forces a verdict to be typed out — `memory` is not an
     /// `Option`. What the type cannot force is that the verdict was *thought
     /// about*: `MemoryEffect::Unknown` emits exactly what an unclassified row
-    /// used to, so a row that keeps it out of inertia is indistinguishable
-    /// from one that keeps it out of necessity. Thirty-eight of these rows
-    /// were in the first state, and each one made LLVM treat the call as a
-    /// read-write clobber of every location.
+    /// does, so a row that keeps it out of inertia is indistinguishable
+    /// from one that keeps it out of necessity — and LLVM then treats the call
+    /// as a read-write clobber of every location.
     ///
     /// So the refusals are enumerated. A row that wants `Unknown` joins this
     /// list and says why above its entry in the catalogue; a row that drops
@@ -1781,14 +1776,10 @@ mod tests {
             entry(sym::SHARED_ALLOC).allocsize.is_none(),
             "shared alloc carries no allocsize despite its (i64)->ptr shape"
         );
-        // Every catalogued `allocsize` index is a real parameter slot of the
-        // signature the symbol is declared with. `annotate::apply_fn_plan` refuses an
-        // out-of-range operand when the row is stamped, which is the guard
-        // that holds in a build; this reads the same question off the two
-        // tables, so a row and a signature that disagree fail here — naming
-        // the row — rather than on whichever compilation first declares it.
-        // Only the symbols `RUNTIME_FUNCTIONS` describes can be asked: the
-        // libc bindings are declared from their own shapes.
+        // Every catalogued `allocsize` index must be a real parameter slot of
+        // the declared signature; `apply_fn_plan` refuses an out-of-range
+        // operand in a build, this reads the same question off the two tables.
+        // Only the symbols `RUNTIME_FUNCTIONS` describes can be asked.
         for (name, set) in CATALOG {
             let (Some(alloc), Some(d)) = (
                 set.allocsize,
@@ -1827,16 +1818,16 @@ mod tests {
                 // No `nosync`: libc's allocator takes a lock, so it
                 // synchronises.
                 fn_attrs: vec![AttrKind::Nounwind, AttrKind::Nofree, AttrKind::Willreturn],
-                memory: attr::api::memory_effect_spec(MemoryEffect::InaccessibleMem),
+                memory: memory_effect::memory_effect_spec(MemoryEffect::InaccessibleMem),
                 allocsize: Some(AllocSizePlan::bytes(0)),
                 strings: vec![
                     (
-                        attr::names::FN_ALLOCKIND.to_string(),
-                        attr::names::ALLOCKIND_UNINITIALIZED.to_string()
+                        names::FN_ALLOCKIND.to_string(),
+                        names::ALLOCKIND_UNINITIALIZED.to_string()
                     ),
                     (
-                        attr::names::FN_ALLOC_FAMILY.to_string(),
-                        attr::names::ALLOC_FAMILY_MALLOC.to_string()
+                        names::FN_ALLOC_FAMILY.to_string(),
+                        names::ALLOC_FAMILY_MALLOC.to_string()
                     ),
                 ],
                 ret: ReturnAttrPlan {

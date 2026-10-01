@@ -99,11 +99,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             return Ok(f);
         }
         let fn_val = self.mcg.module.declare_function(symbol, fn_ty, None);
-        // Attributes are attached at first declaration only — the short-circuit
-        // above returns the already-attributed function on every later lookup.
-        // A symbol the attribute catalogue does not name declares nothing,
-        // which LLVM reads as "may unwind and may read and write every
-        // location".
+        // Attributes attach at first declaration only — the short-circuit above
+        // returns the attributed function on every later lookup. A symbol the
+        // catalogue does not name declares nothing.
         runtime_attrs::apply(self.types(), symbol, fn_val)?;
         Ok(fn_val)
     }

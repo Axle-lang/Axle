@@ -21,11 +21,12 @@ use axle_common::abi::symbol;
 use axle_codegen_kernel::bounds::SplitLabels;
 use axle_codegen_kernel::calls::{ArgMismatch, CallArgs, ShapedReturn};
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Cond, Function, Pointer, Value};
+use axle_codegen_kernel::ir::{Cond, Function, Value};
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::expr::leaves::string_literal::CStringPtr;
 use crate::hir_codegen::optimization::branch_weights::{self, BranchProfile};
 use crate::labels;
 
@@ -114,14 +115,11 @@ impl<'cg, 'ctx, 'hir> RuntimeCall<'cg, 'ctx, 'hir> {
             }
         };
         // A runtime call may run a user callback (comparator, spawn thunk) that
-        // allocates arena and marks `@axle_arena_cursor`; flush the local bump
-        // slot to the global first. No-op outside an arena scope.
+        // marks the arena cursor, so the bump slot the fast path holds must
+        // reach the global before the call.
         arena_inline::sync_arena_cursor(cg)?;
         let site = cg.ir().call(fn_val, &args, label)?;
-        // The callee may have allocated, swapping the active chunk, and may have
-        // rewound to its own mark — either way the runtime wrote `chunk_base` /
-        // `chunk_end`, so this frame's cached pair is stale. No-op outside an
-        // arena scope.
+        // It may have swapped the active chunk or rewound to its own mark.
         arena_inline::refill_chunk_slots(cg)?;
         // The callee is opaque to this frame: it may write through a pointer it
         // was handed, and a stdlib native may `realloc` the buffer behind one.
@@ -199,14 +197,14 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     pub(in crate::hir_codegen) fn panic_message_ptr(
         &mut self,
         msg: &str,
-    ) -> Result<Pointer<'ctx>, CodegenError> {
+    ) -> Result<CStringPtr<'ctx>, CodegenError> {
         if let Some(cached) = self.mcg.cstring_cache.get(msg).copied() {
             return Ok(cached);
         }
         let global = self
             .ir()
             .global_string_ptr(msg, labels::LL_PANIC_MSG_CSTR)?;
-        let p = global.address();
+        let p = CStringPtr::new(global.address());
         self.mcg.cstring_cache.insert(msg.to_string(), p);
         Ok(p)
     }
@@ -220,7 +218,7 @@ pub(in crate::hir_codegen) fn emit_panic_msg<'ctx, 'hir>(
     let msg_ptr = cg.panic_message_ptr(msg)?;
 
     RuntimeCall::new(cg, symbol::PANIC_MSG)
-        .arg(msg_ptr)
+        .arg(msg_ptr.as_c_arg())
         .build(label)?;
     cg.ir().unreachable()?;
     Ok(())
@@ -295,12 +293,10 @@ fn emit_guard_with<'ctx, 'hir>(
     // is what carries the invariant downstream (a `count <= 0` guard leaves
     // every later `count` use known-positive), and it needs no restating.
     let br = cg.ir().resume_after_guard(split);
-    // The `RuntimeErrorGuard` profile (`(1, 1000)`) was authored for this site
-    // (see `branch_weights::BranchProfile` doc). Without it, LLVM's CFG layout
-    // treats the unwind-and-abort branch as equally likely and leaves the
-    // panic block inline with the hot path — poisoning branch prediction and
-    // stretching the I-cache window around every divisor / array-size /
-    // bounds check.
+    // The `RuntimeErrorGuard` profile (see `branch_weights::BranchProfile`) was
+    // authored for this site: without it LLVM treats the unwind-and-abort branch
+    // as equally likely, leaving the panic block inline with the hot path and
+    // stretching the I-cache window around every bounds / divisor check.
     branch_weights::attach(cg.md(), br, BranchProfile::RuntimeErrorGuard)?;
     Ok(())
 }

@@ -5,16 +5,16 @@
 //! Split from [`super::heap`], which owns the allocation *pipeline*: take the
 //! storage, build into it. This owns the **question** that pipeline is asked —
 //! which class, which arguments, whether the constructor is still owed, which
-//! node the unwind edge is keyed on, and what the object registers with its
+//! cleanups the unwind edge replays, and what the object registers with its
 //! allocator. Those five travel together through every stage (CONV-014), and a
-//! reader looking for "what does a call site hand the allocator" should not
-//! have to read the lowering to find out.
+//! reader looking for "what does a call site hand the allocator" should not have
+//! to read the lowering to find out.
 
-use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, HirNodeId, TypeId};
+use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, HirStmt, TypeId};
 
 /// One `new T(args)` site: the class, its constructor arguments, whether
-/// the constructor call is still owed here, and the node id the post-ctor
-/// unwind edge is keyed on.
+/// the constructor call is still owed here, and the cleanups the post-ctor
+/// unwind edge replays.
 ///
 /// The four fields travel together through the whole allocation pipeline
 /// (CONV-014), and grouping them keeps `ctor` next to the `args` it governs
@@ -29,8 +29,10 @@ pub(in crate::hir_codegen) struct AllocSite<'a> {
     /// [`HirAllocation::ctor`] — never re-derived from the shape of the
     /// statements that follow the allocation.
     pub ctor: CtorDisposition,
-    /// The node id the post-ctor unwind edge reads its cleanups under.
-    pub unwind_id: HirNodeId,
+    /// The owned-local cleanups the post-ctor unwind edge replays, read off the
+    /// allocation's own [`axle_hir::UnwindEdge`] — never re-derived here
+    /// (CONV-001).
+    pub unwind: &'a [HirStmt],
     /// The destructor an arena-resident object registers with the arena, when
     /// tearing it down does anything — read off
     /// [`axle_hir::HirArenaAllocation::finalizer`], never re-derived from a
@@ -41,13 +43,13 @@ pub(in crate::hir_codegen) struct AllocSite<'a> {
 
 impl<'a> AllocSite<'a> {
     /// The site described by an allocation payload, carrying its stamped
-    /// constructor disposition.
-    pub(in crate::hir_codegen) fn new(a: &'a HirAllocation, unwind_id: HirNodeId) -> Self {
+    /// constructor disposition and its unwind edge.
+    pub(in crate::hir_codegen) fn new(a: &'a HirAllocation) -> Self {
         Self {
             ty: a.ty,
             args: &a.args,
             ctor: a.ctor,
-            unwind_id,
+            unwind: a.unwind.cleanups(),
             finalizer: None,
         }
     }
@@ -58,13 +60,13 @@ impl<'a> AllocSite<'a> {
     pub(in crate::hir_codegen) fn invoked(
         ty: TypeId,
         args: &'a [HirExpr],
-        unwind_id: HirNodeId,
+        unwind: &'a [HirStmt],
     ) -> Self {
         Self {
             ty,
             args,
             ctor: CtorDisposition::Invoked,
-            unwind_id,
+            unwind,
             finalizer: None,
         }
     }

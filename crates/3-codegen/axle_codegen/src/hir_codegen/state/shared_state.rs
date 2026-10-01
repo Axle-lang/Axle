@@ -5,15 +5,16 @@
 //! per binary, so a split build gives them `external` linkage with a single
 //! owning unit; two `internal` copies would bump two cursors over one chunk
 //! pool and hash against two keys, with valid IR and no diagnostic. The linkage
-//! itself is each site's ([`super::alloc::arena_inline::arena_globals`],
-//! `super::builtins`'s hash seed); this module names the set and materialises
-//! it in the owner.
+//! itself is each site's
+//! ([`crate::hir_codegen::alloc::arena_inline::arena_globals`],
+//! `crate::hir_codegen::builtins`'s hash seed); this module names the set and
+//! materialises it in the owner.
 
 use axle_common::abi::symbol;
 
-use super::alloc::arena_inline;
-use super::{builtins, ProgramCodegen};
 use crate::error::CodegenError;
+use crate::hir_codegen::alloc::arena_inline;
+use crate::hir_codegen::{builtins, ProgramCodegen};
 use crate::labels::{LL_HASH_SEED_HI, LL_HASH_SEED_LO};
 
 /// Every symbol in the set, for the post-link pass that must not internalise

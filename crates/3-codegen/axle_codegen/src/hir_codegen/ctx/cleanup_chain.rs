@@ -146,6 +146,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// loop family. Returns the `ffi_string_depth` snapshot, which the
     /// caller reuses to free this iteration's owned strings before the
     /// back-edge.
+    ///
+    /// Every entry owes a matching pop, on the error path included — a frame
+    /// left behind by a body that failed to lower would make the *next*
+    /// function unwind against a loop that is not its own. The callers
+    /// therefore capture `lower_block`'s result, pop, and only then `?`.
     pub(in crate::hir_codegen) fn push_loop_context(
         &mut self,
         continue_block: Block<'ctx>,

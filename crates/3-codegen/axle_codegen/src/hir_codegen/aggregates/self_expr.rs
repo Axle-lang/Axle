@@ -23,14 +23,10 @@ pub(in crate::hir_codegen) fn self_expr<'ctx, 'hir>(
         .bindings
         .current_self
         .ok_or_else(|| internal_err(msg::SELF_OUTSIDE_METHOD))?;
-    // `self` is read-only in const methods (`ParamSlot::Direct`)
-    // and mutated in ctors (`ParamSlot::Alloca`). Both shapes
-    // resolve to the same `Value` — a direct value or a
-    // load from the alloca — through the slot's `read` helper.
-    // Route through `resolve_param` so the standard "param not bound"
-    // diagnostic carries the contextual hint. A missing `self` slot
-    // here means `bind_parameters` skipped the implicit receiver — a
-    // sema/codegen wiring bug, not a user error.
+    // `self` is read-only in const methods (`ParamSlot::Direct`) and mutated in
+    // ctors (`ParamSlot::Alloca`); both resolve to a `Value` through the slot's
+    // `read`. Routing through `resolve_param` gives the standard "param not
+    // bound" diagnostic with the contextual hint.
     let slot = cg.resolve_param(ParamId(self_id), ctx_hint::THIS)?;
     slot.read(cg.ir(), labels::LL_SELF_LOAD)
 }

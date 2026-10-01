@@ -127,7 +127,7 @@ fn compound_add_assign_compiles() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
     let ir = m.ir_text();
-    // F1 regression: the compound read must consume the slot's pending
+    // The compound read must consume the slot's pending
     // store rather than let the DSE erase it. The init `store i32 1`
     // must survive, or `x += 2` reads uninitialised memory. A
     // verify()-only assertion misses this — the IR stays well-formed.
@@ -535,7 +535,7 @@ fn post_inc_compiles() {
     let m = compile_hir_to_module(&hir, &ctx, "t").unwrap();
     m.verify().unwrap();
     let ir = m.ir_text();
-    // F1 regression: `x++` must consume the slot's pending store. The
+    // `x++` must consume the slot's pending store. The
     // init `store i32 0` must survive, or the increment reads
     // uninitialised memory.
     assert!(
@@ -887,7 +887,7 @@ fn compound_add_assign_to_array_element_compiles() {
 }
 
 /// `arr[i]++` on an `i32[]` element must verify — inc/dec on an indexed
-/// target now routes its load/store through `typed_load`/`typed_store`,
+/// target routes its load/store through `typed_load`/`typed_store`,
 /// carrying the same TBAA the compound path does.
 #[test]
 fn post_inc_array_element_compiles() {
@@ -1029,7 +1029,7 @@ fn addr_of_literal_uses_fallback_temp() {
 
 /// `*p = …`-style deref read of a pointer param compiles: the operand is
 /// a pointer, so `deref` loads through it. Guards the happy path of the
-/// `deref` lowering (previously untested in this module).
+/// `deref` lowering.
 #[test]
 fn deref_pointer_param_loads() {
     use axle_hir::{HirParameter, ParamId};

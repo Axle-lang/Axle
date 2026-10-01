@@ -52,9 +52,6 @@ struct CopyInc {
 
 /// Co-own one copied slot's referent. A no-op for a `class = None` element
 /// (nothing refcounted was copied).
-///
-/// # Errors
-/// Propagates the guard / atomicrmw IR-assembly failures.
 fn emit_copy_inc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inc: CopyInc,

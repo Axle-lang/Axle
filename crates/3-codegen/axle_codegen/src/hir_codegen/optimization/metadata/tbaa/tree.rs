@@ -200,9 +200,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Stamp `!tbaa` on the load instruction backing `value`. No-op
     /// when `value` is not a Load result or when the HIR type maps
     /// to `Unknown`. Mirrors the safety pattern of `range_md`.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_load(
         &mut self,
         value: Value<'ctx>,
@@ -223,9 +220,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Stamp `!tbaa` on a freshly-built store instruction. The caller passes
     /// the store's `Instruction` directly, because that is what the kernel's
     /// `store` answers with — no round trip through a `Value` that names it.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_store(
         &mut self,
         store_inst: Instruction<'ctx>,
@@ -247,9 +241,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// aliases them and nothing of another type. A `byte` wider than one byte
     /// is refused by the kernel door; one with no alias class is left
     /// untagged.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_byte_buffer_word(
         &mut self,
         access: Instruction<'ctx>,
@@ -275,9 +266,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// and wider than a byte, the shape the plain door refuses as a
     /// reinterpretation, while its bytes still hold the lane type. A lane with
     /// no alias class is left untagged.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_lane_access(
         &mut self,
         access: Instruction<'ctx>,
@@ -299,9 +287,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// (`attach_load` ran first through `typed_load`). No-op when
     /// `value` is not a Load result. `set_metadata` replaces the node of
     /// the same kind, so the load ends up carrying only the path tag.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_load(
         &mut self,
         value: Value<'ctx>,
@@ -321,9 +306,6 @@ impl<'ctx> TbaaTree<'ctx> {
     /// Tagging the store (not only the load) is what lets LLVM reorder a
     /// read of one field past a write to a different field of the same
     /// struct.
-    ///
-    /// # Errors
-    /// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
     pub(in crate::hir_codegen) fn attach_field_store(
         &mut self,
         store_inst: Instruction<'ctx>,

@@ -49,11 +49,9 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
     let ty = l.repr();
     let width = ty.bits();
 
-    // Unsigned: only a power-of-two divisor reduces (to `lshr` / `and`
-    // mask). Read the divisor *unsigned* — a high-bit-set power of two
-    // (`u8` 128, `u16` 32768, `u64` 2^63) is a genuine `2^k`, but its
-    // sign-extended i64 is negative and would fail the `>= 2` test,
-    // needlessly keeping the hardware `udiv`.
+    // Unsigned: only a power-of-two divisor reduces (to `lshr` / `and`). Read
+    // the divisor *unsigned* — a high-bit-set power of two (`u8` 128, `u64` 2^63)
+    // is a genuine `2^k`, but its sign-extended i64 would fail the `>= 2` test.
     if !signed {
         let Some(u) = r.zero_extended() else {
             return Ok(None);
@@ -109,11 +107,9 @@ pub(in crate::hir_codegen) fn const_int_div_strength_reduce<'ctx, 'hir>(
         return Ok(Some(out));
     }
 
-    // Any other constant divisor → magic-multiply (`d ∉ {−1,0,1}`, signed).
-    // Narrow widths (`iN`, N < 64) reuse the proven 64-bit magic *by value*:
-    // `x ⊘ C ≡ truncᵢₙ(sextᵢ₆₄(x) ⊘ C)` — sign-extension preserves the value,
-    // and the i64 quotient/remainder of an iN-range dividend fits back in iN
-    // (`C ∉ {−1,0,1}` rules out the one overflowing quotient, `iN::MIN / −1`).
+    // Any other divisor → magic-multiply (`d ∉ {−1,0,1}`). Narrow widths reuse
+    // the proven 64-bit magic by value: `sext` to i64 preserves the value, and
+    // the quotient of an iN-range dividend fits back in iN.
     if c == 0 || c == 1 || c == -1 {
         return Ok(None);
     }
@@ -149,11 +145,9 @@ fn magic_div_i64<'ctx, 'hir>(
     // mulhiₛ(l, M): the shared kernel primitive.
     let m = ty.const_bits(magic as u64, SignFill::SignExtended);
     let mut q = cg.ir().mulhi_signed(l, m, labels::LL_MAGIC_MULHI)?;
-    // The magic omits a copy of the numerator when its sign disagrees with M.
-    // Selected at compile time from the known `(c, magic)` signs — one `add` /
-    // `sub` / nothing, never a `mul` (the constant path must stay lean at
-    // `-O0`, which folds nothing); the runtime path reads `add` out of `aux`
-    // and emits `add · l` instead.
+    // The magic omits a copy of the numerator when its sign disagrees with M:
+    // picked at compile time from the `(c, magic)` signs — `add` / `sub` /
+    // nothing, never a `mul`, so the `-O0` path stays lean.
     if c > 0 && magic < 0 {
         q = cg.ir().int_add(q, l, labels::LL_ADD)?;
     } else if c < 0 && magic > 0 {
