@@ -28,6 +28,9 @@ pub enum Rule {
     DeadLink,
     /// A `page.md#anchor` link whose heading does not exist on that page.
     DeadAnchor,
+    /// A `§"Title"` reference naming a section the page it points at does not
+    /// carry.
+    DeadSection,
     /// A `path/file.rs:120` reference to a line the file does not reach.
     DeadLineRef,
     /// A backticked repository path that does not exist.
@@ -37,6 +40,9 @@ pub enum Rule {
     /// A backticked Rust path into the workspace whose module or item does
     /// not exist.
     UnknownModulePath,
+    /// A generated module inventory whose rows disagree with the tree it
+    /// counts.
+    StaleInventory,
 }
 
 impl Rule {
@@ -45,22 +51,26 @@ impl Rule {
         match self {
             Rule::DeadLink => "dead-link",
             Rule::DeadAnchor => "dead-anchor",
+            Rule::DeadSection => "dead-section",
             Rule::DeadLineRef => "dead-line-ref",
             Rule::DeadPath => "dead-path",
             Rule::UnknownSymbol => "unknown-symbol",
             Rule::UnknownModulePath => "unknown-module-path",
+            Rule::StaleInventory => "stale-inventory",
         }
     }
 
     /// Every rule, so `--list-rules` and the exception validator enumerate
     /// rather than carry a hand-kept copy.
-    pub const ALL: [Rule; 6] = [
+    pub const ALL: [Rule; 8] = [
         Rule::DeadLink,
         Rule::DeadAnchor,
+        Rule::DeadSection,
         Rule::DeadLineRef,
         Rule::DeadPath,
         Rule::UnknownSymbol,
         Rule::UnknownModulePath,
+        Rule::StaleInventory,
     ];
 }
 

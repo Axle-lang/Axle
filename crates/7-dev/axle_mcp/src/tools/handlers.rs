@@ -330,7 +330,8 @@ pub fn build(args: &Value) -> Envelope {
     let result = match emit {
         // Only the linked-executable emit carries the final-exe intent
         // (ELF/Linux → non-PIE); object / bitcode stay relocatable (PIC).
-        "binary" => compiler
+        "binary" => unit
+            .link_into(compiler)
             .with_final_exe(true)
             .compile_hir_to_binary(&unit.hir, &out, None),
         "object" => compiler.compile_hir_to_object(&unit.hir, &out),

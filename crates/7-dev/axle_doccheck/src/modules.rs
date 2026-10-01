@@ -54,6 +54,27 @@ impl Module {
     pub fn may_define_family(&self, prefix: &str) -> bool {
         self.opaque || self.names.iter().any(|n| n.starts_with(prefix))
     }
+
+    /// Whether the module defines `name`, opacity notwithstanding.
+    ///
+    /// An item macro — `include!`, a generator — adds *names* to a module; it
+    /// does not hide the modules that module declares. So opacity excuses a
+    /// name that ends a path, and never a segment in the middle of one: a
+    /// reader writing `crate::mem::shared_obj` for a crate whose modules are
+    /// declared flat is wrong about `mem`, and no macro makes that true.
+    pub fn defines(&self, name: &str) -> bool {
+        self.names.contains(name)
+    }
+
+    /// [`Self::defines`] for a family prefix.
+    pub fn defines_family(&self, prefix: &str) -> bool {
+        self.names.iter().any(|n| n.starts_with(prefix))
+    }
+
+    /// Whether this module's names were only partly read.
+    pub fn is_opaque(&self) -> bool {
+        self.opaque
+    }
 }
 
 /// Every module of every workspace crate.

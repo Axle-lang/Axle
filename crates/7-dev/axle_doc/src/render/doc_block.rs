@@ -60,13 +60,10 @@ impl DocBlock {
             } else if in_tags {
                 // Continuation of the current tag's body, **as written**.
                 //
-                // Joined with a newline and not a space, and not trimmed at
-                // the front: a tag body is prose like any other, and the
-                // Markdown renderer needs the line structure to tell a
-                // wrapped sentence from a new paragraph, and the indent to
-                // tell a bullet's continuation from a new bullet. Collapsing
-                // it here destroyed that before anything could read it — no
-                // stylesheet downstream could put it back.
+                // Joined with a newline and not a space, and not front-trimmed:
+                // a tag body is prose, and the Markdown renderer needs the line
+                // structure to tell a wrapped sentence from a new paragraph and
+                // the indent to tell a bullet's continuation from a new bullet.
                 if let Some((_, _, body)) = current.as_mut() {
                     if !body.is_empty() {
                         body.push('\n');

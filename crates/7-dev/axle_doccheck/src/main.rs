@@ -44,6 +44,11 @@ struct Cli {
     #[arg(long)]
     full: bool,
 
+    /// Regenerate the module-inventory blocks of every registered page from
+    /// the tree, instead of checking them.
+    #[arg(long)]
+    write: bool,
+
     /// Machine-readable output.
     #[arg(long)]
     json: bool,
@@ -61,6 +66,21 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
+
+    if cli.write {
+        return match axle_doccheck::checks::inventory::write_all(&repo) {
+            Ok(written) => {
+                for line in written {
+                    println!("axle_doccheck: {line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(problem) => {
+                eprintln!("axle_doccheck: {problem}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     let mut cfg = Config::for_repo(repo);
     if let Some(roots) = cli.roots {

@@ -77,7 +77,8 @@ pub fn run(unit: &Unit, opt: OptLevel, args: &Value) -> Envelope {
         consts::EXE_SUFFIX
     ));
 
-    if let Err(errors) = make_compiler("mcp_run", opt)
+    if let Err(errors) = unit
+        .link_into(make_compiler("mcp_run", opt))
         .with_final_exe(true)
         .compile_hir_to_binary(&unit.hir, &exe, None)
     {

@@ -23,9 +23,10 @@ A rustdoc intra-doc link is left alone too, because `cargo doc` already
 resolves it and warns on a broken one.
 
 ```bash
-cargo run -p axle_doccheck             # the three checks, non-zero exit if broken
+cargo run -p axle_doccheck             # the checks, non-zero exit if broken
 cargo run -p axle_doccheck -- --full   # + mesh + coverage
 cargo run -p axle_doccheck -- --json   # for CI
+cargo run -p axle_doccheck -- --write  # regenerate the tree.md inventory blocks
 ```
 
 ## What it checks
@@ -34,9 +35,18 @@ cargo run -p axle_doccheck -- --json   # for CI
 |---|---|---|
 | `dead-link` | does the link land? | the file system |
 | `dead-anchor` | does `page.md#heading` exist? | the headings of the target page |
+| `dead-section` | does `§"Title"` name a section? | the headings and bold lead-ins of the linked pages, and of the page itself |
 | `dead-line-ref` | does `file.rs:120` have 120 lines? | the file's length |
 | `dead-path` | does this backticked path exist? | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
 | `unknown-symbol` | does this name exist? | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
+| `unknown-module-path` | does this Rust path lead somewhere? | every crate's module tree and the names each module defines |
+| `stale-inventory` | does this `tree.md` describe the tree it counts? | the files under the `src/` directories the page's registry declares |
+
+`stale-inventory` is the one check that also **writes**: `--write` regenerates
+every registered page's `src/` blocks from the tree, which is how a page is
+created and how a drifted one is repaired. The registry — which page
+inventories which directories — is declared in
+`src/checks/inventory.rs`, not read from a data file.
 
 Plus two health readings, which **measure** without failing the run:
 

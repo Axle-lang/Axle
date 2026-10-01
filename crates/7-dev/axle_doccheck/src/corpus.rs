@@ -33,6 +33,9 @@ pub struct Page {
     pub code_spans: Vec<(usize, String)>,
     /// Anchor slugs this page offers, in GitHub's heading form.
     pub anchors: Vec<String>,
+    /// The texts a `§"Title"` reference may name on this page — its headings
+    /// and its bold lead-ins, normalised. See [`section_anchors`].
+    pub sections: Vec<String>,
     /// Byte offset of the start of each line, for `line_of`.
     line_starts: Vec<usize>,
 }
@@ -101,6 +104,7 @@ fn load_page(repo: &Path, path: &Path) -> Option<Page> {
 pub fn page_from_text(repo: &Path, path: &Path, raw: String, content: String) -> Page {
     let (prose, code_spans) = split_code(&content);
     let anchors = headings(&content, &prose);
+    let sections = section_anchors(&content, &prose);
     let mut line_starts = vec![0usize];
     line_starts.extend(raw.match_indices('\n').map(|(i, _)| i + 1));
     Page {
@@ -110,7 +114,56 @@ pub fn page_from_text(repo: &Path, path: &Path, raw: String, content: String) ->
         prose,
         code_spans,
         anchors,
+        sections,
         line_starts,
+    }
+}
+
+/// The texts a `§"Title"` reference may name on a page.
+///
+/// Two shapes anchor a section in this corpus, and a reference is written
+/// against whichever the author used: an ATX **heading**, and a **bold
+/// lead-in** (`**Two peeks, one per question.**`) opening a paragraph. The
+/// second is a real anchor here rather than a sloppy reference — several
+/// pages mark a sub-topic that way inside a longer section, and a reader
+/// following the reference lands on the sentence either way.
+///
+/// `prose` decides which lines offer an anchor, so a `#` or a `**` inside a
+/// fenced block — a shell comment, a glob — offers none. `raw` supplies the
+/// text, for the reason [`headings`] does: a title written as inline code
+/// (`` ## `Fma` — `a.fma(b, c)` ``) has its words blanked in the prose view,
+/// and `§"Fma"` would name nothing.
+fn section_anchors(raw: &str, prose: &str) -> Vec<String> {
+    raw.lines()
+        .zip(prose.lines())
+        .filter_map(|(r, p)| {
+            let t = p.trim_start();
+            if t.starts_with('#') {
+                return Some(r.trim_start().trim_start_matches('#').trim());
+            }
+            t.strip_prefix("**")?;
+            r.trim_start().strip_prefix("**")?.split("**").next()
+        })
+        .map(normalise_anchor)
+        .collect()
+}
+
+/// Fold an anchor text and a `§"…"` reference to the form they are compared
+/// in: emphasis dropped, whitespace collapsed (a reference wraps across a
+/// line like any prose), and the leading section number dropped — a page
+/// numbered `## 5. The ledger` is referenced as `§"The ledger"`.
+pub fn normalise_anchor(text: &str) -> String {
+    let plain = text.replace(['*', '`'], "");
+    let collapsed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let digits = collapsed
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .count();
+    let (head, rest) = collapsed.split_at(digits);
+    if head.ends_with('.') && rest.starts_with(' ') {
+        rest.trim_start().to_string()
+    } else {
+        collapsed
     }
 }
 

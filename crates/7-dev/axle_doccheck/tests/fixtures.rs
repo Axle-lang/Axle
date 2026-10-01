@@ -190,6 +190,113 @@ fn test_dead_link_ignores_an_expression_inside_an_indented_fenced_block() {
     );
 }
 
+// ── dead-section ────────────────────────────────────────────────────
+
+/// A second page, so a `§"…"` reference can be pointed at a page other than
+/// the one carrying it — which is the whole shape the check exists for.
+impl Fixture {
+    fn also(&self, rel: &str, body: &str) {
+        write(self.dir.path(), rel, body);
+    }
+}
+
+#[test]
+fn test_dead_section_rejects_a_reference_to_a_section_the_page_lacks() {
+    let f = Fixture::with_page("See [the other page](other.md) §\"Nowhere At All\".\n");
+    f.also(".claude/docs/other.md", "## A Real Section\n");
+    assert!(
+        f.rejects(Rule::DeadSection),
+        "a reference naming a section no candidate page carries must be reported"
+    );
+}
+
+#[test]
+fn test_dead_section_accepts_a_reference_to_a_heading_of_a_linked_page() {
+    let f = Fixture::with_page("See [the other page](other.md) §\"A Real Section\".\n");
+    f.also(".claude/docs/other.md", "## A Real Section\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "a section named on the linked page resolves"
+    );
+}
+
+/// The corpus quotes the head of a title and drops the tail, so equality is
+/// the wrong comparison: `§"Execution model"` names `## Execution model: one
+/// event loop per thread`.
+#[test]
+fn test_dead_section_accepts_a_reference_that_quotes_the_head_of_a_title() {
+    let f = Fixture::with_page("See §\"Execution model\".\n\n## Execution model: one loop\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "the reference quotes the head of the heading and drops its tail"
+    );
+}
+
+/// A title written as inline code keeps its words: a heading read from the
+/// prose view would arrive with `` `Fma` `` blanked to spaces and `§"Fma"`
+/// would name nothing.
+#[test]
+fn test_dead_section_accepts_a_reference_to_a_title_written_as_inline_code() {
+    let f = Fixture::with_page("See §\"Fma\".\n\n## `Fma` — `a.fma(b, c)`\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "a heading's own inline code is part of the section it names"
+    );
+}
+
+/// The reference's own text is read from the raw view too: a title quoted in
+/// full carries its inline code, and the prose view would have dropped it.
+#[test]
+fn test_dead_section_accepts_a_reference_quoting_a_title_with_its_inline_code() {
+    let f = Fixture::with_page(
+        "See §\"A native `@link(symbol = s)` import\".\n\n## A native `@link(symbol = s)` import\n",
+    );
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "the reference quotes the title as the heading spells it, inline code and all"
+    );
+}
+
+/// A bold lead-in anchors a section here exactly as a heading does — several
+/// pages mark a sub-topic that way inside a longer section.
+#[test]
+fn test_dead_section_accepts_a_reference_to_a_bold_lead_in() {
+    let f = Fixture::with_page("See §\"Two peeks\".\n\n**Two peeks, one per question.** Both.\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "a bold lead-in opens a section a reference may name"
+    );
+}
+
+/// A link that carries a fragment still links to its page. A checker that
+/// joined `other.md#anchor` onto the directory would find no candidate there
+/// and report a reference the page it names does carry.
+#[test]
+fn test_dead_section_accepts_a_reference_beside_a_link_carrying_a_fragment() {
+    let f =
+        Fixture::with_page("See [a part of it](other.md#a-real-section) §\"A Real Section\".\n");
+    f.also(".claude/docs/other.md", "## A Real Section\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "the fragment is dropped and the link still names the page holding the section"
+    );
+}
+
+/// Resolving against the page carrying the reference *or* against a page its
+/// paragraph links to is what keeps an own-page reference from being reported
+/// merely because the same sentence links elsewhere.
+#[test]
+fn test_dead_section_accepts_an_own_page_reference_beside_an_unrelated_link() {
+    let f = Fixture::with_page(
+        "See [the other page](other.md) and §\"Here At Home\".\n\n## Here At Home\n",
+    );
+    f.also(".claude/docs/other.md", "## Somewhere Else\n");
+    assert!(
+        !f.rejects(Rule::DeadSection),
+        "the section is on the page carrying the reference, not on the linked one"
+    );
+}
+
 /// Reference-style links are a second syntax reaching the same targets, and a
 /// checker that only understood the inline form would be silent over them.
 #[test]

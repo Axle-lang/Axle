@@ -58,11 +58,9 @@ fn main() {
 
 fn run(args: &Args) -> Result<(), String> {
     fs::create_dir_all(&args.out).map_err(|e| format!("creating {}: {e}", args.out.display()))?;
-    // Clean stale generated `*.json` at the top level of `--out`.
-    // Without this, renaming a module — or collapsing `text/text` to
-    // `text` — would leave the old slug file behind and the rendered
-    // nav would carry two entries pointing at the same content. The
-    // index is regenerated below.
+    // Clean stale generated `*.json` at the top level of `--out`: renaming a
+    // module (or collapsing `text/text` to `text`) would leave the old slug
+    // behind, and the nav would carry two entries for one page.
     if let Ok(read) = fs::read_dir(&args.out) {
         for entry in read.flatten() {
             let path = entry.path();

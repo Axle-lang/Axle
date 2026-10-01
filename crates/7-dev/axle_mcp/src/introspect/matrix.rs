@@ -194,12 +194,10 @@ struct HirCounts {
 impl HirVisit for HirCounts {
     fn visit_expr(&mut self, e: &HirExpr) {
         // One `matches!` per tally rather than one `match` over the kind: a
-        // counter has nothing to say about the ~60 shapes it does not count,
-        // and enumerating them to satisfy exhaustiveness would state a
-        // relationship to each of them that does not exist. Exhaustiveness
-        // earns its keep where a missed variant is a missed *decision*; here
-        // it would only be a missed increment of a metric that names what it
-        // counts.
+        // counter has nothing to say about the shapes it does not count, and
+        // enumerating them would state a relationship that does not exist.
+        // Exhaustiveness earns its keep where a missed variant is a missed
+        // *decision*, not a missed increment.
         self.nodes += 1;
         self.arithmetic += usize::from(matches!(e.kind, HirExprKind::ArithBinary(_)));
         self.calls += usize::from(matches!(e.kind, HirExprKind::Call(_)));
@@ -210,12 +208,11 @@ impl HirVisit for HirCounts {
                 | HirExprKind::BoolLiteral(_)
                 | HirExprKind::CharLiteral(_)
         ));
-        // Every kind that takes storage, minus `StackAlloc` — which is the
-        // point: `escape_promote` turns a `HeapAlloc` into one, and this
-        // counter dropping is how that shows. The array-producing kinds are
-        // here for the reason the IR-side list is complete: each carries an
-        // `HirAllocStrategy`, so each is an allocation, and one left out is a
-        // transform whose effect this tool cannot see.
+        // Every kind that takes storage, minus `StackAlloc` — the point:
+        // `escape_promote` turns a `HeapAlloc` into one, and this counter
+        // dropping is how that shows. The array-producing kinds carry an
+        // `HirAllocStrategy` too, so each is an allocation, and one left out
+        // hides a transform's effect.
         self.allocations += usize::from(matches!(
             e.kind,
             HirExprKind::HeapAlloc(_)

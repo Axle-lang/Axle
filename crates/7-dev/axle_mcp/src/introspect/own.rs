@@ -136,14 +136,12 @@ impl LifeWalk {
 }
 
 impl HirVisit for LifeWalk {
-    // The wildcard is what makes this a *view* rather than a second copy of
-    // the statement taxonomy: the arms below name the release kinds and the
-    // declaration, and every other statement is walked without comment. Its
-    // cost is real and worth stating — a release kind added to `HirStmtKind`
-    // will not appear here until it is added below, and nothing will go red.
-    // The exhaustive readers that must not miss one are the walkers in
-    // `axle_hir::visitor` and the codegen dispatchers; `check_no_hir_stmt_walk_wildcard.sh`
-    // exempts an `impl HirVisit*` for exactly that division.
+    // The wildcard makes this a *view* rather than a second copy of the
+    // statement taxonomy: the arms below name the release kinds and the
+    // declaration, every other statement is walked without comment. The cost
+    // is real — a release kind added to `HirStmtKind` will not appear here and
+    // nothing goes red. The readers that must not miss one are the walkers in
+    // `axle_hir::visitor` and the codegen dispatchers.
     #[allow(clippy::wildcard_enum_match_arm)]
     fn visit_stmt(&mut self, s: &HirStmt) {
         match &s.kind {

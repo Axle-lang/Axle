@@ -151,13 +151,18 @@ fn judge(scan: &Scan, tree: &ModuleTree, token: &str) -> Option<Result<(), Strin
             candidates = nested;
             continue;
         }
+        // Opacity is consulted only for the name that ends the path: a
+        // segment in the middle of one is claimed to be a module, and the
+        // tree knows those without reading a macro.
+        let last = depth + 1 == rest.len();
         let defined = |m: &usize| {
             let module = tree.module(*m);
-            if segment.ends_with('_') {
-                module.may_define_family(segment)
+            let outright = if segment.ends_with('_') {
+                module.defines_family(segment)
             } else {
-                module.may_define(segment)
-            }
+                module.defines(segment)
+            };
+            outright || (last && module.is_opaque())
         };
         if candidates.iter().any(defined) {
             return Some(Ok(()));

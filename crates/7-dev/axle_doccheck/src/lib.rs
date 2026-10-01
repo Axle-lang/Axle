@@ -9,9 +9,11 @@
 //! and the citation now points at a blank line with nothing to notice it. This
 //! crate is that gate.
 //!
-//! **What it checks, and what it deliberately does not.** Three reference
-//! checks (links, repository paths, closed-namespace symbols) plus two health
-//! readings (mesh, coverage). Every check answers a question that is
+//! **What it checks, and what it deliberately does not.** Five reference
+//! checks (links and their anchors, `§"…"` section references, repository
+//! paths and line citations, closed-namespace symbols, Rust module paths), the
+//! generated module inventories, plus two health readings (mesh, coverage).
+//! Every check answers a question
 //! *decidable from a closed set*: does this file exist, does this heading
 //! exist, is `E0756` in the catalogue. Nothing here guesses at open sets —
 //! a scanner that also verified every backticked Rust identifier would report
@@ -74,11 +76,10 @@ impl Config {
             roots: vec![
                 ".claude/docs".to_string(),
                 "docs".to_string(),
-                // `.claude/rules/CONVENTIONS.md` is the authoritative list of
-                // watchdogs, so it is the one file where a gate name that
-                // names nothing has nobody to contradict it: no other page has
-                // to agree with it, and the list it heads is what a reader
-                // consults instead of `ls`.
+                // The rules directory is the authoritative list of watchdogs,
+                // so it is the one place where a gate name that names nothing
+                // has nobody to contradict it: no other page agrees with it,
+                // and its list is what a reader consults instead of `ls`.
                 ".claude/rules".to_string(),
                 // The crate READMEs. `crates` is named in `rust_roots` too, and
                 // the two readings are disjoint: there the `.rs` comments, here
@@ -125,7 +126,7 @@ impl Scan {
         }
         // Rust comments join the same corpus rather than getting a second
         // pipeline: the universe of closed namespaces, the exception file and
-        // the three checks are the same question asked of the same kind of
+        // the checks are the same question asked of the same kind of
         // claim, and a second copy of any of them would be free to disagree.
         for root in &cfg.rust_roots {
             pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
@@ -178,9 +179,11 @@ pub fn run(cfg: &Config) -> Report {
 
     for check in [
         checks::links::check,
+        checks::sections::check,
         checks::paths::check,
         checks::symbols::check,
         checks::module_paths::check,
+        checks::inventory::check,
     ] {
         let (findings, examined) = check(&scan);
         report.findings.extend(findings);
