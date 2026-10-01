@@ -59,15 +59,16 @@ LLVM `tail` call qualifier be stamped on the matching
 
 ## Inline decision
 
-Every function is classified as one of three inline hints :
+Every function is classified as one of four inline hints :
 
 ```
 None    — emit no inline attribute; the LLVM cost model decides
 Hint    — emit `inlinehint`; the optimiser should prefer inlining
 Always  — emit `alwaysinline`; the optimiser must inline
+Never   — emit `noinline`; the optimiser must not inline
 ```
 
-The classifier applies a three-tier rule :
+The classifier applies a four-tier rule :
 
 - **`inline fn`, or a small body → `Always`.** The keyword is the
   author's own answer to "is this worth folding", and the only
@@ -81,6 +82,11 @@ The classifier applies a three-tier rule :
   the body's size *after* its `Always` callees have landed in it,
   which is what LLVM's cost model will see. An `inline fn` the
   `Always` gates below refused lands here too.
+- **A body split out of its caller, or `@heat(cold)` → `Never`.** A
+  body the compiler itself carved out of a caller is not one the inliner
+  should fold back, and a function declared cold is sized for the binary
+  rather than for the call site. `Never` emits `noinline` and outranks
+  every tier above.
 - **Anything else → `None`.** Larger bodies get no attribute and
   let the LLVM cost model decide. `extern "C"` and `async` functions
   are always `None` — they have no inlinable Axle body.
@@ -179,9 +185,9 @@ recursion (O(depth) frames)      loop rewrite (O(1) frame)
   deep input → stack overflow      deep input → still fine
 ```
 
-The rewrite fires only when it is provably equivalent : the
-function takes no implicit receiver, every parameter is a by-value
-scalar, the body returns on every path, and the rewritten
+The rewrite fires only when it is provably equivalent : the function takes
+no implicit receiver, every parameter is a by-value scalar or one the
+callee does not retain, the body returns on every path, and the rewritten
 `return fact(…)` sits at the function's top level or inside plain
 `if` branches — never inside an inner loop (the inserted back-jump
 would target the wrong loop) or inside `try` / `synchronized` /

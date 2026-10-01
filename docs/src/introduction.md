@@ -9,8 +9,8 @@ an arena, on the heap, or behind a refcount.
 
 ```axle
 class Point {
-    x : i64,
-    y : i64,
+    x : i64;
+    y : i64;
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;

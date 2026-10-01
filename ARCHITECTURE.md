@@ -61,7 +61,7 @@ L2  FRONT-END     axle_lexer · axle_parser · axle_hir_facts · axle_sema
      │            tokenize → AST → HIR + analysis walkers (side-effect free)
      ▼
 L1  DATA / CORE   axle_common · axle_diagnostics · axle_ast · axle_hir
-     │            pure data: types, ids, ABI constants, Span/Diagnostic, AST, HIR
+     │            pure data: types, ids, ABI constants, Span, AST, HIR
      ▼
 L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
                   language-agnostic mechanism: the pass scheduler + fixpoint
@@ -73,7 +73,7 @@ L0  KERNEL        axle_sema_kernel · axle_codegen_kernel
 | **L0** kernel | [`axle_sema_kernel`](crates/2-sema/axle_sema_kernel/) | Pass scheduler, monotone fixpoint engines, interval domain, CFG/dominators, scope stack — reusable apart from Axle |
 | | [`axle_codegen_kernel`](crates/3-codegen/axle_codegen_kernel/) | The guarded `FnBuilder` over `inkwell`: terminator / φ / type guards, fallible downcasts |
 | **L1** data / core | [`axle_common`](crates/0-base/axle_common/) | Shared constants, ABI symbol names, limits, `NodeId` |
-| | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceMap` / `Diagnostic` / `ErrorCode` |
+| | [`axle_diagnostics`](crates/0-base/axle_diagnostics/) | `Span` / `SourceId` / `SourceMap` / `SourceSpan` |
 | | [`axle_ast`](crates/0-base/axle_ast/) | AST nodes + visitor traits (pure, zero external deps) |
 | | [`axle_hir`](crates/0-base/axle_hir/) | Resolved, typed HIR — the sema↔codegen contract — and the verdicts, stamps and decision journal a node carries |
 | **L2** front-end | [`axle_lexer`](crates/1-frontend/axle_lexer/) | Source bytes → tokens (`logos`) |

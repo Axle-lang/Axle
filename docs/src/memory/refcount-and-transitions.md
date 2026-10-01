@@ -47,12 +47,13 @@ strong 0, and the block is freed at weak 0.
 The strong and weak counts are each an `AtomicU32` (four billion
 references is unreachable before OOM, so carrying both still fits the
 16-byte header). Every operation uses an explicit, deliberate
-ordering — never `SeqCst`; the clone-side increment is the one
-`Relaxed` op, its happens-before carried by the drop side.
+ordering — never `SeqCst`; the initial store and the clone-side
+increments are the `Relaxed` ops, their happens-before carried
+by the drop side.
 
 | Op | Order | Why |
 |---|---|---|
-| Init (shared allocator returns) | `Release` store of `1` | First observer of the freshly published pointer sees the initialised header (the matching `Acquire` happens implicitly on every load that follows the publishing store) |
+| Init (shared allocator returns) | `Relaxed` store of `1` | The block is not yet published when the counts are written, so no ordering is owed — exactly `Arc::new` |
 | `inc` (clone) | `Relaxed` `fetch_add(1)` | The caller already holds a live strong reference, so the block is valid; the cross-thread happens-before is carried by the `Release` dec and the last-drop `Acquire` fence — exactly `Arc::clone`'s discipline |
 | `dec` (drop, count > 1) | `Release` `fetch_sub(1)` | Publishes the dropper's writes ; pairs with the last-drop fence so the eventual destructor sees them |
 | `dec` (last drop, count == 1) | `Acquire` `fence` after the `Release` `fetch_sub` | The destructor about to run must observe every write any prior holder made — even on cores that haven't seen the dec yet |
@@ -112,7 +113,7 @@ atomic reference counting only when the object actually crosses a thread.
 ## Overflow
 
 The `inc` path checks the pre-increment value and calls
-`std::process::abort()` when the 32-bit count is about to wrap
+libc `abort()` when the 32-bit count is about to wrap
 from `u32::MAX` to `0`. The alternative — silent wrap — would
 cause the next decrement to bring a still-live object to refcount
 zero and free it. A program with > 2³² live references to one
@@ -120,14 +121,14 @@ object is already broken ; aborting is the safer failure mode.
 The check costs one compare + a never-taken branch in the steady
 state, both perfectly predicted.
 
-`Arc<T>` in Rust's stdlib makes the same trade-off (saturate +
-abort), so the per-clone overhead is identical.
+`Arc<T>` in Rust's stdlib makes the same trade-off — an abort-on-overflow
+branch on the clone — so the per-clone overhead is identical.
 
 ## `Shared::wrap` lowering
 
 ```axle
 class Cache {
-    hits : i32,
+    hits : i32;
     constructor() { self.hits = 0; }
 }
 
@@ -154,7 +155,7 @@ preserved bit-for-bit ; no constructor is re-invoked.
 
 ```axle
 class Cache {
-    hits : i32,
+    hits : i32;
     constructor() { self.hits = 0; }
 }
 

@@ -6,10 +6,21 @@ tags: ["generics", "traits", "bounds", "derive", "match type", "dyn", "when"]
 
 # Generics and traits
 
-This page covers the type-system surface that goes beyond a basic
-class declaration: generic **classes** with bounds, the `match type`
-compile-time type switch, and `@derive` boilerplate synthesis. For trait
-declaration basics and dynamic dispatch see
+Generics let one declaration work over many types; a **trait** is the
+contract that says which types it may work over. Together they give you
+reusable, statically checked code with no boxing on the fast path.
+
+This page covers:
+
+- the vocabulary — what a trait is, static vs dynamic dispatch, what
+  monomorphisation means;
+- generic **classes** and the bounds on their type parameter, with the
+  three ways to satisfy one;
+- the `match type T` compile-time type switch;
+- `impl Self`, which gives a primitive a trait;
+- `@derive(...)`, which synthesises the standard boilerplate.
+
+For trait declaration basics and dynamic dispatch see
 [Object-oriented programming](../recipes/oop.md).
 
 ## Concepts first — the vocabulary
@@ -109,7 +120,7 @@ instantiation is compiled on demand:
 
 ```axle
 class Box<T> {
-    value : T,
+    value : T;
     constructor(value : T) {
         self.value = value;
     }
@@ -129,8 +140,8 @@ Several type parameters are monomorphised independently:
 
 ```axle
 class Pair<K, V> {
-    key   : K,
-    value : V,
+    key   : K;
+    value : V;
     constructor(k : K, v : V) {
         self.key = k;
         self.value = v;
@@ -172,7 +183,7 @@ fn markI32(x : i32) : i32 {
 }
 
 class Tagged<K : Marker> {
-    v : K,
+    v : K;
     constructor(v : K) {
         self.v = v;
     }
@@ -215,43 +226,54 @@ bound through `impl Self` only for a **single-method** trait (the table
 holds one body per type); a primitive offered for a multi-method trait's
 bound is rejected with **E0601**.
 
-## Monomorphisation and the four representations
+## Monomorphisation
 
-Axle generics are **fully monomorphised**: each distinct type argument
-produces a standalone compiled version of the class. The compiler groups
-every possible type argument into four concrete runtime representations:
+Axle generics are **fully monomorphised**: each distinct type-argument list
+produces its own compiled version of the class or function. The instantiation
+cache is keyed on the identity of the concrete argument list, so `Box<Point>`
+and `Box<Task>` are two instances with two bodies — they never share code.
 
-| Representation | Covers |
+Stdlib generic classes (`HashMap<K, V>`, `ArrayList<T>`, `HashSet<T>`) work
+the same way: their method bodies travel in the stdlib metadata and are
+instantiated locally in your compilation, so any type argument works without a
+fixed precompiled matrix.
+
+### FFI dimensions
+
+A stdlib generic's *mangled symbol* is spelled from a coarser tag than the
+argument list — its **FFI dimension**. This is an ABI detail, not a source
+rule: it lets two arguments that cross the boundary identically share a symbol
+name. There are six tags:
+
+| Dimension | Covers |
 |---|---|
-| `i32` | `i32` and user-defined class arguments (pointer-sized values) |
-| `i64` | `i64` |
-| `f64` | `f64` |
+| `i32` | `i8` / `i16` / `i32` / `bool` / `char` |
+| `u32` | `u8` / `u16` / `u32` |
+| `u64` | `u64` |
+| `i64` | `i64`, and every **class** argument — a handle or a heap pointer is 64-bit at the ABI level |
+| `f64` | `f32` / `f64` |
 | `string` | `string` |
 
-User class arguments — `Box<Point>`, `Box<Task>` — share the `i32`
-representation at runtime while remaining distinct types at the source
-level, so a `Box<Point>` and a `Box<Task>` never mix even though they
-reuse the same compiled bodies. Storing a **class**-typed `T` in a field
-takes an `own` constructor parameter to move ownership into the field; the
-instance's synthesised destructor then frees that concrete field exactly
-once at scope exit.
+Unsigned widths keep a tag of their own rather than sharing the signed slot of
+the same width: the dimension is part of the mangled name, so collapsing `u32`
+onto `i32` would compile `ArrayList<u32>` to read its elements as signed — it
+would sort four billion below one.
 
-Stdlib generic classes (`HashMap<K, V>`, `ArrayList<T>`, `HashSet<T>`)
-work the same way: their method bodies travel in the stdlib metadata and
-are instantiated locally in your compilation, so any type argument works
-without a fixed precompiled matrix.
+Storing a **class**-typed `T` in a field takes an `own` constructor parameter to
+move ownership into the field; the instance's synthesised destructor then frees
+that concrete field exactly once at scope exit.
 
 ## `match type T` — compile-time type switch
 
 `match type T { Pattern => arm, … }` (a bare type, **no angle brackets**)
 selects a value by the **static identity of a type**, resolved entirely
-at compile time. It is the type-level counterpart of a value `match`,
-and is written inside a generic **class** method, switching on the
-class's own type parameter. The arm arrow is `=>`.
+at compile time. It is the type-level counterpart of a value `match`, and is
+written inside a generic body — a class method or a free function — switching
+on a type parameter in scope. The arm arrow is `=>`.
 
 ```axle
 class Tag<T> {
-    v : T,
+    v : T;
     constructor(v : T) {
         self.v = v;
     }
@@ -307,8 +329,11 @@ class Width<T> {
 ## `impl Self` — equipping a primitive with a trait
 
 A trait's `impl Self` table lets concrete types (primitives, stdlib
-types) carry a trait method without a `: Trait` clause. A method call
-on a concrete primitive resolves statically to the matching branch:
+types) carry a trait method without a `: Trait` clause. A branch names no
+method — it is `Type => body` — so the table serves a trait that declares
+**exactly one method**, and only that; on a multi-method trait nothing of it is
+kept. A method call on a concrete primitive resolves statically to the matching
+branch:
 
 ```axle
 trait Doubler {
@@ -344,7 +369,7 @@ trait Printable {
 }
 
 class Label : Printable {
-    text : string,
+    text : string;
     constructor(t : string) {
         self.text = t;
     }
@@ -354,7 +379,7 @@ class Label : Printable {
 }
 
 class Wrapper<T> {
-    value : T,
+    value : T;
     constructor(own v : T) {                 // `own` — a class-typed T moves into the field
         self.value = v;
     }
@@ -391,8 +416,8 @@ the class evolves:
 ```axle
 @derive(Eq, Ord, Hashable, ToString)
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;
@@ -421,12 +446,17 @@ Derivable traits:
 | `ToString` | `toString() : string` | Field-by-field string concatenation |
 | `Clone` | `clone() : Class` | Field-by-field copy through the constructor |
 
-Restrictions, all rejected at parse time: a collision between a derived
-method and a hand-written method of the same name (`cannot derive Eq:
-equals is already defined`), an unknown derivable name, a non-identifier
-argument (`@derive("Eq")`), and `@derive` on an `exception` — it
-synthesises a trait's methods, and an exception implements no trait.
-Derivation on a generic class is not yet supported.
+`@derive` applies to a **concrete `class`** only. The parser refuses it
+on an `exception` — an exception implements no trait — and on a generic
+class, whose synthesised members would have to carry the class's own type
+arguments. On a `struct` or an `enum` sema rejects it with `E0012`, the
+same error an annotation on the wrong site earns anywhere else.
+
+Three more parse errors surround it: a name that is not a derivable trait,
+a non-identifier argument (`@derive("Eq")`), and a collision with a
+hand-written method the trait would have synthesised — `equals` for `Eq`,
+`compareTo` for `Ord`, `hashCode` for `Hashable`, `toString` for
+`ToString`, `clone` for `Clone`.
 
 ## See also
 

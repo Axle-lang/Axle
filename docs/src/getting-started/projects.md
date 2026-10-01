@@ -237,14 +237,14 @@ rather than building anything. A Windows box says what the Linux port is
 missing. Promise nothing and neither check runs, which is what lets a
 port be written one module at a time.
 
-A third refusal comes with the promise, and it is the one a file listing
+A third refusal comes with the promise, and it is the one `axle ports`
 cannot make: two ports that implement the same seam with **different
 shapes**. If one port's `SysClock` declares `frequency()` and the other's
 declares `freqHz()`, both files exist — and a portable caller compiles for
 one target and fails for the other:
 
 ```
-error: `platform::sys_clock` is implemented with different surfaces:
+error: axle.toml: `platform::sys_clock` is implemented with different surfaces:
   port `win32` does not declare `SysClock.freqHz()` — x11 does
       in src/platform/win32/sys_clock.axle
   port `x11` does not declare `SysClock.frequency()` — win32 does
@@ -256,8 +256,9 @@ not the compiler's. It follows that a port's private helper does not
 belong on a seam's class — put it in another file of the port, which
 nothing outside imports and which therefore owes nothing to the others.
 
-Those three answer "is it there, and is it the same shape". To ask whether
-it still *compiles*, check for that target:
+This refusal is a question about *name sets*, not about types: two ports
+may declare `freqHz()` with different return types and pass. To ask
+whether a seam still *compiles* for another target, check for that target:
 
 ```bash
 axle check --target x86_64-unknown-linux-gnu
@@ -275,14 +276,19 @@ other platform has no API for, a constant, a small function — write the
 condition on the declaration:
 
 ```axle
-@target(os = windows)
-pub fn setDarkTitleBar(mut self, on : bool) : void { … }
+class Window {
+    dark : bool;
+    constructor() { self.dark = false; }
+
+    @target(os = windows)
+    pub fn setDarkTitleBar(mut self, on : bool) : void { self.dark = on; }
+}
 
 @target(os = linux)
-fn pageSize() : i32 { return sysconf(SC_PAGESIZE); }
+fn pageSize() : i32 { return 4096; }
 
 @target(os = [windows, macos])
-fn pageSize() : i32 { return 4096; }
+fn pageSize() : i32 { return 16384; }
 ```
 
 On a target the condition excludes, the declaration **does not exist** —
@@ -302,10 +308,10 @@ resolved, so it may call APIs this target does not have — that is the
 whole point, and it is why `axle check --target <triple>` is what tells
 you the other platform's half still compiles.
 
-`feature = …` inside `@target` is not accepted yet: a feature is declared
-in `axle.toml` and the compiler cannot yet check the name exists, so
-gating a declaration on one would make it silently apply nowhere. Gate a
-file through a `[port]` whose `when` names the feature instead.
+`feature = …` inside `@target` is refused (`E0757`): a feature is declared
+in `axle.toml` and this compiler has no way to check that the name exists,
+so gating a declaration on one would make it silently apply nowhere. Gate
+a whole file through a `[port]` whose `when` names the feature instead.
 
 ### Seeing the seams
 
@@ -328,8 +334,10 @@ smalt (…/smalt)
 
 One row per module path that crosses a port boundary, one column per
 port, and the file to write for each hole. It is the same reading the
-build refuses on, so a listing that shows a port complete is a tree the
-build agrees about.
+build refuses on for a missing file or a doubly-implemented path — but the
+listing compares **presence**, not shape: two ports that implement a seam
+with different method sets both show a tick here, and only `axle check`
+or `axle build` refuses them (see above).
 
 ## Using a dependency
 
@@ -383,11 +391,13 @@ structs **by value** (such as raylib's `Vector3` / `Color`) need a thin C
 shim that flattens those structs into scalar arguments, since Axle's FFI
 marshals scalars, pointers, and strings — not by-value aggregates.
 
-On Windows, after a successful build the compiler also copies each
-linked library's `<name>.dll` (found in your `--lib-path` /
-`[link] paths` directories) **next to the produced executable**, so
-the binary runs without touching `PATH`. Static and system
-libraries have no DLL — that's fine, the copy is skipped.
+After a successful binary build, the compiler looks for each linked
+library's `<name>.dll` in the directories you named — the `--lib-path`
+flags and the manifest's `[link] paths` — and copies the first hit
+**next to the produced executable**, so a Windows binary runs without
+touching `PATH`. A library with no `.dll` in those directories is skipped
+without a word, which is the right outcome for a static or system library
+and for a build on a platform that has no DLLs at all.
 
 ## Rebuilding only what changed
 
@@ -409,9 +419,16 @@ newer `axle` all rebuild. The stamp lives in `.axle-cache/` beside the
 artefact; deleting it costs one rebuild and nothing else. `axle run` ignores
 the cache and always builds fresh.
 
-## What is not here yet
+## Limitations
 
-Path dependencies only — there is no remote registry or git source, and
-no lockfile. Cross-compiling a project (`--target`) builds the code for
-the target but names the artefact for the host; pass `--output` to
-override.
+- **Path dependencies only.** There is no remote registry and no git
+  source, and no lockfile — a dependency is a sibling directory reached
+  through `path`.
+- **`--target` names the artefact for the host.** Cross-compiling a
+  project builds the code for the target but derives the output name from
+  the host; pass `--output` to override.
+- **`@target` takes no `not`, `any`, `all`, or nesting.** The closed
+  grammar, over the axes `os` and `arch`, is what keeps "does this project
+  serve every target it promises" a question with an answer.
+- **`feature` is a `[port]` condition, not a `@target` axis.** A `[port]`
+  `when` may name a feature; a `@target(feature = …)` is refused.

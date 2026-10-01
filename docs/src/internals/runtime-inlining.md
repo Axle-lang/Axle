@@ -21,8 +21,8 @@ that, and both are automatic.
 
 ## One module, one optimizer pass
 
-The standard library is shipped as LLVM bitcode — roughly 400 KB of
-function bodies. When your program is compiled, that bitcode (and the
+The standard library is shipped as LLVM bitcode. When your program is
+compiled, that bitcode (and the
 runtime's inlinable leaves, below) is **merged into your module's IR
 before** LLVM's optimizer runs. There is then a single IR unit — your
 code, the stdlib bodies, the folded runtime leaves — and one
@@ -41,13 +41,15 @@ debug binary doesn't carry the whole standard library it never calls.
 On top of the merge, the runtime functions you hit on nearly every line
 of string-heavy or `Shared<T>`-heavy code are compiled a **second** way:
 as self-contained, inlinable LLVM IR, folded into your module as
-`available_externally` definitions. At `-O≥1` on the host target, LLVM
+`available_externally` definitions. At `-O≥2` on the host target, LLVM
 inlines them to a handful of instructions right where you call them,
-instead of a jump across the runtime boundary. Five leaves fold:
+instead of a jump across the runtime boundary. Six entry points, from four
+source modules, fold:
 
 | Leaf | Inlines to |
 |---|---|
 | `axle_string_byte_len` | the O(1) string-length header read — a `load` + a mask |
+| `axle_string_byte_at` | the bounded read of one byte of a `string` |
 | `axle_string_free` | the drop of an owned `string` |
 | `axle_shared_free` | the last-reference free of a `Shared<T>` |
 | `axle_shared_downgrade` | `Shared<T>` → `Weak<T>` |

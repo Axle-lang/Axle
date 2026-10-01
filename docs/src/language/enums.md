@@ -212,10 +212,11 @@ fn main() : i32 {
 ```
 
 Because an enum is a value type, `self` crosses **by value**: a method
-receives a copy. A `mut self` receiver is accepted, but a mutation of
-`self` would touch only the callee's copy — the caller's binding is
-unchanged. The idiomatic "mutating" operation on an enum therefore
-**returns a new value** rather than mutating in place:
+receives a copy, and the caller's binding keeps its variant whatever the
+method does. A `mut self` receiver is accepted, but there is nothing to
+write through — an enum carries no named field, and assigning `self`
+itself is rejected (`E0001`, invalid assignment target). The idiomatic
+"mutating" operation therefore **returns a new value**:
 
 ```axle
 enum Switch {
@@ -354,6 +355,19 @@ destructuring, guards, or-patterns) are in
 Prefer an `enum` over a bag of strings or loose integers for any state a
 program branches on: the compiler then rejects an impossible value and a
 forgotten case before the program runs.
+
+## Limitations
+
+- **An enum takes no `@derive`** — `E0012`. `@derive` synthesises a trait's
+  methods and applies to a non-generic `class` only; a `struct` is refused
+  the same way. An enum that needs `equals` or `hashCode` writes it, or
+  implements a trait declaring it.
+- **`static` is refused on a variant** — a variant is not storage. A
+  class-level constant belongs to a `static` field on a `class`.
+- **A payload field is positional.** It is bound by `match`, not reached by
+  name, so a variant's payload carries no accessor.
+- **The variant set is closed.** There is no way to add a variant from
+  another file or another module.
 
 ## See also
 

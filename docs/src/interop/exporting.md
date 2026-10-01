@@ -11,6 +11,11 @@ The FFI page covers Axle calling out. This one is the other direction:
 C or C++ application, a Python `ctypes` binding, a plugin host, anything
 that can dlopen an object and speak the C ABI.
 
+**What this page covers:** the same `extern "C"` marker pointing the other way ·
+a library end to end · the generated header · which signatures may cross and
+which are refused · choosing the symbol name with `@link(symbol = …)` · linking
+the object into a C program · what an export costs the optimiser.
+
 It is the same marker, and the **body** is what says which way it points:
 
 ```axle
@@ -27,6 +32,9 @@ extern "C" fn axle_clamp(v : i32) : i32 {
 That is deliberate. The presence of a body is already the thing that
 decides; a second keyword to say it again is a second thing that can
 disagree with the first.
+
+An export is a definition, and calling it from Axle code is an ordinary
+call — the same as any function this program declares.
 
 ## A library, end to end
 
@@ -119,11 +127,14 @@ silently.
 
 ## Linking it
 
-The object needs the Axle runtime beside it — allocation, refcounting and
-teardown live there:
+The object needs the Axle runtime archives beside it — allocation,
+refcounting and teardown live there. The compiler links **four** on
+every link line and refuses to produce a binary without any of them
+(`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`), so a
+consumer links the same set:
 
 ```console
-$ cc main.c lib.o -laxle_runtime -o app
+$ cc main.c lib.o -laxle_stdlib -laxle_runtime -laxle_tls -laxle_reactor -o app
 ```
 
 ```c
@@ -214,6 +225,21 @@ must assume it is called with arbitrary arguments, so it cannot be
 specialised to its callers or removed when the program appears not to use
 it. Export the boundary, not the internals: `helper` above stays unmarked
 for exactly that reason.
+
+---
+
+## Limitations
+
+What an export cannot do, gathered from the sections above:
+
+| Limit | Why it holds |
+|---|---|
+| `--emit=staticlib` is not implemented | the artefact is the object, and the consumer's build links it like any other |
+| An export keeps external linkage and survives internalisation | it is a boundary, so the optimiser must assume arbitrary arguments and cannot drop it |
+| No Axle-managed value crosses the boundary | a `string`, a class reference, a `Shared<T>` handle or a trait object has no form the caller can build (**E0753**) |
+| An `extern "C"` record may not cross by value | Axle hands a record over by pointer while the SysV and Windows ABIs classify its fields into registers (**E0753**) |
+| The generated header writes no sizes and no offsets | those are the consuming compiler's to compute from the declaration |
+| The consumer must link the Axle runtime beside the object | allocation, refcounting and teardown live there |
 
 ## See also
 

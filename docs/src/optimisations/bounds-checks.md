@@ -225,11 +225,10 @@ what the type is called.
 
 Take a Dijkstra shortest-path implementation — a binary heap, a
 CSR adjacency structure, an `ArrayList` of distances, the usual
-shape. Compiled unoptimised, the relational proofs remove **40
-nullable boxes and 13 exception polls** from that one file: every
-one of them a `?? 0` unwrap or a post-call exception check that the
-program was paying for an out-of-range case the caller had already
-ruled out.
+shape. Compiled unoptimised, the relational proofs remove the bulk of
+its nullable boxes and exception polls: every one of them a `?? 0`
+unwrap or a post-call exception check that the program was paying for
+an out-of-range case the caller had already ruled out.
 
 The bounds traps that remain in it are instructive, because they
 are the honest ones. `dist[node]` where `node` was read out of the
@@ -238,10 +237,8 @@ value that came out of an `i32[]`. The CSR walk needs a fact about
 the *contents* of the offsets array. Those checks stay, and should.
 
 **What it costs to compile.** The expensive whole-program stage only
-runs where a function offers it something to prove. On that same
-program it takes the analysis from 3.7 ms to 38.5 ms, and the whole
-compile from 0.11 s to 0.14 s. A program that proposes nothing to
-prove pays nothing measurable.
+runs where a function offers it something to prove. A program that
+proposes nothing to prove pays nothing for it.
 
 The point is not a headline ratio. It is that the elisions are the
 ones you could have argued for yourself, and the checks that remain

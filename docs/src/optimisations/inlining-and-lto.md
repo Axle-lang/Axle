@@ -22,7 +22,7 @@ see through it. Three mechanisms, all automatic.
 **Inlining** pastes a function's body into the caller at the call
 site, so `x = size(p)` becomes `x = p.len` — no jump, and the
 surrounding optimiser now reasons about `x` as *the field itself*.
-Every function is classified at compile time into one of three inline
+Every function is classified at compile time into one of four inline
 hints:
 
 - **`inline fn` keyword, or a small body → always inline.** The
@@ -33,10 +33,14 @@ hints:
   inlining.
 - **Anything larger → no hint.** The body is left to LLVM's cost
   model, which weighs the code-size cost of duplicating it.
+- **A body that must stay out of line → no-inline.** A function the
+  compiler itself splits out, or one marked `@heat(cold)`, is vetoed;
+  a veto wins over the keyword.
 
 The trade-off is code size: paste a large body into a thousand call
 sites and the binary balloons, so a body nobody marked is inlined
-eagerly only while it stays small. The full three-tier rule, and how the hint is stamped, is in
+eagerly only while it stays small. The full four-tier rule, and how the
+hint is stamped, is in
 [Inlining and tail calls](../internals/inlining-and-tail-calls.md#inline-decision).
 
 ## Self-tail-recursion becomes a loop
@@ -65,9 +69,10 @@ nodes, a compare, and a back-edge. The recursion became O(1) stack
 frames instead of O(depth) — a deep input that would have overflowed
 the stack now runs fine.
 
-The rewrite fires only when it's provably equivalent (every parameter
-a by-value scalar, the call at the function's top level or inside
-plain `if` branches, never inside an inner loop or a `try` /
+The rewrite fires only when it's provably equivalent (every parameter is
+a by-value scalar or one the callee does not retain, the call at the
+function's top level or inside plain `if` branches, never inside an inner
+loop or a `try` /
 `synchronized` / `defer` that has cleanup to run). The exact
 conditions, and the two-phase argument update that makes it sound,
 are in [Inlining and tail
@@ -93,8 +98,8 @@ archive, so the inliner, loop-invariant hoisting, and dead-store
 elimination all have to assume the worst about what happens across
 that call.
 
-In Axle they don't. The standard library — roughly 400 KB of function
-bodies, shipped as LLVM bitcode — is **merged into your module's IR
+In Axle they don't. The standard library — the function bodies
+themselves, shipped as LLVM bitcode — is **merged into your module's IR
 before** the optimiser runs. There is then one IR unit (your code,
 the stdlib bodies, the folded runtime leaves) and one optimiser pass
 over all of it. `mem2reg`, the inliner, LICM, dead-store elimination,
@@ -111,7 +116,7 @@ calls.)
 On top of the merge, the runtime functions you hit on nearly every
 line of string-heavy or `Shared<T>`-heavy code are also compiled as
 self-contained, inlinable IR and folded in as `available_externally`
-definitions. At `-O1` and above on the host target, LLVM inlines them
+definitions. At `-O 2` and above on the host target, LLVM inlines them
 to a few instructions right where you call them:
 
 ```console
@@ -120,8 +125,8 @@ $ grep -c 'call.*@axle_string_byte_len' hot.ll
 0                       # the length-header read inlined; no call left
 ```
 
-At `-O0`, or when cross-compiling to a non-host target, those leaves
-stay ordinary calls — the fold is a release-build win, and debug
+Below `-O 2`, or when cross-compiling to a non-host target, those
+leaves stay ordinary calls — the fold is a release-build win, and debug
 builds keep clean stack traces and fast compiles. And because the
 folded copy is only inlining metadata, the real symbol still lives in
 the runtime archive: nothing changes when the fold doesn't apply. The
@@ -139,7 +144,7 @@ inlining](../internals/runtime-inlining.md).
   scalar parameters. Mutual recursion and pointer-argument tail calls
   get the `tail` qualifier (a permission LLVM may or may not act on),
   not the guaranteed loop.
-- **Leaf folding is a host-target, `-O≥1` feature.** Cross-compiled or
+- **Leaf folding is a host-target, `-O ≥ 2` feature.** Cross-compiled or
   debug builds keep the plain cross-boundary call — correct, just not
   inlined.
 

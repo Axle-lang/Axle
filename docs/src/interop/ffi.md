@@ -30,6 +30,13 @@ Around it:
 The same marker **with a body** goes the other way — see
 [Exporting to C](./exporting.md).
 
+**What this page covers:** what "the C ABI" means here · `extern "C"` imports
+and `@link` · `ptr<T>` and `unsafe` blocks · the unchecked array and word
+accessors · `extern "C"` records and how to measure their layout · callbacks ·
+grouping a file of bindings · where a pointer comes from · a complete
+allocate-fill-read-free example · `static fn` · the dangers at the boundary ·
+what the stdlib already wraps, and what the boundary cannot promise.
+
 ## What "the C ABI" means
 
 An **ABI** (Application Binary Interface) is the machine-level contract
@@ -63,10 +70,12 @@ in `std/ffi/libc/mem` without naming the `mem` module.
 
 ## `extern "C" fn` + `@link`
 
-**The symbol is the name as written.** A declaration needs nothing else:
+**The symbol is the name as written.** A declaration needs nothing beyond
+the signature:
 
 ```axle
 extern "C" fn getpid() : i32;          // resolves the symbol "getpid"
+
 extern "C" fn sqrt(x : f64) : f64;     // resolves the symbol "sqrt"
 ```
 
@@ -371,7 +380,8 @@ extern "C" from "user32" {
 ```
 
 The same declarations the long form produces, plus the library name — which
-goes on the link line beside `axle.toml`'s `[link]`.
+goes on the link line beside `axle.toml`'s `[link]`. The block saves the
+library name and the ABI; the symbol name stays each member's own.
 
 ## Where a pointer comes from
 
@@ -559,6 +569,23 @@ the constants and two-argument forms are free functions of
 `std::numeric::math` (`math::pi()`, `math::atan2(y, x)`,
 `math::hypot(x, y)`). Drop down to `std::ffi::libm` only when you need
 the raw FFI shape (e.g. for benchmarking).
+
+---
+
+## Limitations
+
+The FFI edge is where the compiler's guarantees stop. The hazards under
+[Dangers at the boundary](#dangers-at-the-boundary) are the concrete form; the
+shape of the surface itself has these limits:
+
+| Limit | Why it holds |
+|---|---|
+| An `extern "C" fn` signature is matched by **name only** | the linker never compares types, so a wrong signature links and then reads the wrong registers |
+| Nothing bounds-checks or null-checks a `*p` | the dereference lowers to a raw load |
+| An Axle `string` is not a C `char*` | it carries a length and is not guaranteed NUL-terminated |
+| An Axle array does not decay to a pointer | a managed value is not a bare address; allocate through the C allocator instead |
+| Only primitives, `ptr` / `ptr<T>`, `extern "C"` records **by pointer**, static arrays and thin function pointers may cross | any other type has no representation the other side can build or read |
+| An exported function's library name is not its symbol name | the block's `from "…"` names the library; each member keeps its own symbol, or pins one with `@link` |
 
 ## See also
 

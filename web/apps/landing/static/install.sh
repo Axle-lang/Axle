@@ -5,7 +5,8 @@
 #
 # Mirrors packaging/docker-prod-iso/Dockerfile: trust the apt signing
 # key, add the apt.axle-lang.dev repository, then install the `axle`
-# package (LLVM 21 / lld are pulled in automatically as dependencies).
+# package (an lld alternative and a C driver are pulled in automatically
+# as dependencies; LLVM itself is linked into the binary).
 # For non-Debian systems, build from source:
 #   https://gitlab.com/axle-lang/axle  (Rust stable + LLVM 21)
 set -eu

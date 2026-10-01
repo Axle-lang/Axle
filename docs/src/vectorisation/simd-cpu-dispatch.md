@@ -156,6 +156,19 @@ the compiler that this shape now has a runtime kernel. Every
 remaining piece — symbol naming, init gating, call-site
 lowering — is shared with the existing shapes.
 
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| Two kernels per shape, not one per level | the table holds a portable scalar variant and an AVX2+FMA one; a v4 host runs the AVX2 kernel |
+| Only FMA and the floating reductions are dispatched | `splat`, `load`, `store`, `select`, `shuffle`, `eq` and `movemask` are plain LLVM vector IR, legalised at compile time |
+| `max` / `min` reductions have no AVX2 variant | the AVX2 kernels exist for the sums; the maximum and minimum run the portable loop on every host |
+| Outside x86-64 the probe answers `Baseline` | no per-architecture level is wired for NEON, so the portable kernel is the installed one |
+| A program that only annotates loops does not start the dispatch | the init call is emitted when a vector builtin appears in the program; a `@vectorize` loop is compiled for the build's `target-features` |
+| The dispatched shapes are `f32x4`, `f32x8`, `f64x2`, `f64x4` | a wider or narrower shape takes the inline LLVM intrinsic on the compile-time baseline |
+
 ## See also
 
 - [SIMD and auto-vectorisation](./simd.md) — user-facing

@@ -105,7 +105,7 @@ in front of the allocation (`stack` vs a bare `new` for heap):
 
 ```axle
 class Box {
-    v : i64,
+    v : i64;
     constructor(v : i64) { self.v = v; }
 }
 
@@ -167,24 +167,27 @@ bypass the arena : the handle integer is registered with a
 separate thread-local table that owns the actual underlying
 state.
 
-## The eight routing strategies
+## The eight array-routing strategies
 
-Once the analysis has picked the tier, every allocation in the
-program is tagged with one of these strategies. The decision is
-made once at compile time; the code emitter mechanically picks
-the matching call shape and never re-inspects allocation sizes,
-types, or escape state.
+Once the analysis has picked the tier, every **array** allocation in the
+program is tagged with one of these strategies. An object allocation
+(`new T(...)`) is routed by the same analysis but carries its tier on the
+expression itself — `StackAlloc` / `ArenaAlloc` / `HeapAlloc` /
+`SharedAlloc` — not through this enum, which answers for `T[N](v)` and
+`malloc<T>(n)` sites. The decision is made once at compile time; the code
+emitter mechanically picks the matching call shape and never re-inspects
+allocation sizes, types, or escape state.
 
 | Strategy | When it's picked | What gets emitted |
 |---|---|---|
-| **Stack** | A `new T(...)` whose receiver provably doesn't escape its frame (no size limit), **or** a constant-count `T[N]` below the 32 KiB stack-allocation threshold | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
+| **Stack** | A constant-count `T[N]` below the 32 KiB stack-allocation threshold | A single `alloca [N x T]` in the function's entry block plus an optional zero-init memset |
 | **`calloc`** | Constant-count, both `count` and `sizeof(T)` known at compile time, product below the huge-page threshold, and the buffer is read before being fully overwritten | `libc::calloc(count, size)` — zero-fill in one call |
 | **Huge `calloc`** | Same as `calloc` but the total allocation is ≥ 2 MiB | `__axle_runtime_huge_calloc(count, size)` — `mmap` + `MADV_HUGEPAGE` + zero-fill |
 | **`malloc`** | Dynamic-count `malloc<T>(n)`, or constant-count above the stack threshold but below huge-page, **or** any allocation where the compiler proved the buffer is fully overwritten before the first read (so the zero-fill is skipped) | `libc::malloc(N)` — uninitialised |
 | **Huge `malloc`** | Allocation ≥ 2 MiB with the zero-init proven unnecessary | `__axle_runtime_huge_alloc(size)` — `mmap` + `MADV_HUGEPAGE`, no zero-fill |
 | **Arena bump** | `new T(...)` that escapes the local but not the per-function arena scope, and the class has no user-declared destructor | Inline bump of the per-thread `@axle_arena_cursor`, dropping to `axle_arena_alloc_slow` only when the active chunk is full |
 | **Shared allocator** | `new shared T(...)` (or any `Shared<T>` binding) | `axle_shared_alloc(size)` — 16-byte refcount header + 16-aligned payload |
-| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<Class>_new(args)` — returns an `i64` handle into a thread-local registry; no `malloc` runs on the Axle side |
+| **Stdlib FFI handle** | `new ClassName(args)` on a stdlib handle class (`ReentrantLock`, `BoundedChannel`, `ThreadPoolExecutor`, …) | `__axle_stdlib_<module>_<Class>_new(args)` — e.g. `__axle_stdlib_io_File_new` — returns an `i64` handle into a thread-local registry; no `malloc` runs on the Axle side |
 
 The most conservative strategy (`malloc`) is the default — it's
 always correct, never always fastest. Every other strategy is an

@@ -43,11 +43,12 @@ fn main() : i32 ! IndexOutOfBoundsException {
 }
 ```
 
-API surface :
+API surface:
 
 | Method | Effect |
 |---|---|
-| `add(v)` | append |
+| `add(v)` | append ; returns `true` (the append always changes the list) |
+| `reserve(capacity)` | pre-allocate room for `capacity` elements |
 | `get(i)` | indexed read, returns `T \| null` (`null` if out of range) |
 | `set(i, v)` | indexed write, returns old value — throws `IndexOutOfBoundsException` |
 | `removeAt(i)` | delete at index, returns removed value — throws `IndexOutOfBoundsException` |
@@ -56,10 +57,20 @@ API surface :
 | `size()` / `isEmpty()` | size queries |
 | `clear()` | empties the list |
 
+`reserve(n)` makes a bulk load pay one allocation instead of the
+doubling sequence: call it when you know the final size, then `add` `n`
+times without a reallocation in between.
+
+`removeAt(i)` is **O(n) and reallocates**: it copies the surviving
+elements into a fresh backing buffer (one `malloc` per call) to keep
+exactly one live reference per element. It is not a stack `pop`, so avoid
+it in a hot loop; to drain a list, iterate by descending index rather
+than repeatedly removing at `0`.
+
 `set` and `removeAt` are the two throwing members — a bad index is an
 `IndexOutOfBoundsException`, not a silent no-op. The example above lists
 it in `main`'s `!` set so the throw propagates. To handle it right at the
-call, the `try` statement covers a call whose value you drop :
+call, the `try` statement covers a call whose value you drop:
 
 ```axle
 use std::collections::ArrayList;
@@ -140,7 +151,7 @@ fn fibs(n : i32) : ArrayList<i64> {
 
 ### Filtering / mapping
 
-No combinator API — write the loop :
+No combinator API — write the loop:
 
 ```axle
 use std::collections::ArrayList;
@@ -197,11 +208,14 @@ fn main() : i32 {
 }
 ```
 
-`sort()` is an in-place **introsort** — a median-of-3 quicksort that falls
-back to heapsort past a `2*floor(log2 n)` recursion-depth budget (so the
-worst case stays O(n log n)), with an insertion-sort base case under 16
-elements. Unlike `get` / `set` it never indexes out of range, so it carries
-no `!` error set.
+`sort()` is in-place, and the algorithm depends on the element type. For
+every integer width (`i8`–`i64`), `bool`, `char` and both floats it runs an
+**LSD radix sort** — a linear-time pass over the key bytes. For `string`
+and class elements it falls back to an **introsort**: a median-of-3 quicksort that
+falls back to heapsort past a `2*floor(log2 n)` recursion-depth budget
+(so the worst case stays O(n log n)), with an insertion-sort base case
+under 16 elements. Either way it never indexes out of range, so it
+carries no `!` error set.
 
 > **Ordering, not equality.** `sort()` orders `string` elements
 > *lexicographically*, never by the pointer identity a bare `>` would use
@@ -260,7 +274,7 @@ fn main() : i32 {
 }
 ```
 
-API surface :
+API surface:
 
 | Method | Effect |
 |---|---|
@@ -335,7 +349,7 @@ fn wordCount(words : ArrayList<string>) : HashMap<string, i32> {
 use std::collections::HashMap;
 
 class Session {
-    token : string,
+    token : string;
     constructor(token : string) {
         self.token = token;
     }
@@ -378,7 +392,7 @@ fn main() : i32 {
 }
 ```
 
-API surface :
+API surface:
 
 | Method | Effect |
 |---|---|
@@ -400,8 +414,8 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
     let i : i32 = 0;
     while (i < list.size()) {
         let v : string = list.get(i) ?? "";
-        if (seen.add(v + "")) {    // test membership with a copy …
-            out.add(v);            // … and move the original into the output
+        if (seen.add(v)) {         // true the first time v is seen
+            out.add(v);            // both containers copied the string
         }
         i = i + 1;
     }
@@ -413,28 +427,28 @@ fn unique(list : ArrayList<string>) : ArrayList<string> {
 for the first time — combine with an `ArrayList` to keep insertion
 order.
 
-Note the `v + ""`. Adding a `string` to a collection **moves** it —
-the container takes ownership — so the same `string` value can't be
-handed to two collections on one path (the compiler stops the reuse
-with `E0501`). `v + ""` produces a fresh, independent copy for the
-set, leaving the original `v` free to move into the output list. The
-same rule applies to a `string` that arrives as a borrowed parameter:
-insert `name + ""`, not the borrowed `name` itself.
+A collection **copies** a `string` element on store: `ArrayList.add`
+clones the payload and `HashMap.put` copies both key and value, so the
+caller keeps its own binding. That is why the same `v` above can go to
+the set and the list on one path without a `v + ""`; the container's
+copy is independent of yours, and mutating your binding afterwards does
+not change what was stored. A `Shared<U>` element is the exception — it
+is referenced, not copied, so the container merely increments its count.
 
 ## Collections of user classes
 
 A collection of a user class type stores each element as a reference
 to the instance. The element must be `Shared<T>` : a by-value owned
 element declares a destructor, which a carried-body collection has no
-per-element store increment for, so `ArrayList<Task>` is refused with
-`E0604` and `ArrayList<Shared<Task>>` is what compiles.
+per-element store increment for, so `ArrayList<Job>` is refused with
+`E0604` and `ArrayList<Shared<Job>>` is what compiles.
 
 ```axle
 use std::collections::ArrayList;
 
-class Task {
-    pub id   : i32,
-    pub body : string,
+class Job {
+    pub id   : i32;
+    pub body : string;
     constructor(id : i32, body : string) {
         self.id = id;
         self.body = body;
@@ -442,12 +456,12 @@ class Task {
 }
 
 fn main() : i32 {
-    let tasks : ArrayList<Shared<Task>> = new ArrayList<Shared<Task>>();
-    tasks.add(new shared Task(1, "first"));
-    tasks.add(new shared Task(2, "second"));
+    let jobs : ArrayList<Shared<Job>> = new ArrayList<Shared<Job>>();
+    jobs.add(new shared Job(1, "first"));
+    jobs.add(new shared Job(2, "second"));
 
-    let t : Shared<Task> | null = tasks.get(0);
-    if (t != null) { return t.id; }              // narrowed to Shared<Task> here
+    let j : Shared<Job> | null = jobs.get(0);
+    if (j != null) { return j.id; }              // narrowed to Shared<Job> here
     return -1;                                    // absent
 }
 ```
@@ -472,8 +486,8 @@ class Index {
     }
 
     pub fn add(self, id : i64, name : string) : void {
-        self.byId.put(id, name + "");     // a fresh copy for the value …
-        self.byName.put(name + "", id);   // … and one for the key
+        self.byId.put(id, name);        // put copies the value …
+        self.byName.put(name, id);      // … and copies the key
     }
 
     pub fn lookupById(self, id : i64) : string | null {

@@ -7,9 +7,9 @@ tags: ["io", "files", "filesystem", "streams"]
 # Files and I/O
 
 `std/io` ships the file-and-stream API. The pieces that cover most
-needs :
+needs:
 
-- **`Path`** (`std/io/path`) — whole-file convenience :
+- **`Path`** (`std/io/path`) — whole-file convenience:
   `readText` / `writeText` / `appendText`, plus lexical path work.
 - **`File`** — a path wrapper for `exists` / `length` / `delete` and
   for opening the byte streams below (`openRead` / `openWrite` /
@@ -29,7 +29,7 @@ bytes (large files).
 ## Read a whole file
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
 use std::lang::IOException;
 
 fn loadText(path : string) : string ! IOException {
@@ -53,7 +53,7 @@ appropriate for files that fit in memory.
 ## Write a whole file
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
 
 fn saveText(path : string, content : string) : void ! IOException {
     Path::from(path).writeText(content);        // truncates and writes
@@ -72,7 +72,7 @@ fn dump(path : string) : void ! IOException {
     let f : File = new File(path);
     defer f.close();
     if (!f.exists()) {
-        // File doesn't exist on disk yet ; treat as zero-byte.
+        // An absent file reads as zero bytes.
         return;
     }
     let bytes : i64 = f.length();
@@ -139,7 +139,7 @@ fn writeLines(
 }
 ```
 
-The `mode : FileOpenMode` argument on `FileOutputStream` :
+The `mode : FileOpenMode` argument on `FileOutputStream`:
 - `FileOpenMode::WRITE` truncates the file before writing.
 - `FileOpenMode::APPEND` opens for append (writes go after existing content).
 
@@ -150,7 +150,7 @@ a long pause).
 ## Typed reads from stdin — `Scanner`
 
 `Scanner` reads **standard input** line by line and parses each
-line as a typed value :
+line as a typed value:
 
 ```axle
 use std::io::Scanner;
@@ -221,7 +221,7 @@ For bulk text, wrap the stream in a `BufferedReader`, or reach for
 
 ## In-memory streams
 
-For tests or buffer manipulation without touching disk :
+For tests or buffer manipulation without touching disk:
 
 ```axle
 use std::io::ByteArrayInputStream;
@@ -253,7 +253,7 @@ without copying.
 
 `PrintWriter` wraps a `FileOutputStream` (e.g. stdout would be a
 fixed path on POSIX `/dev/stdout`) and adds `print` / `println` /
-`printf` :
+`printf`:
 
 ```axle
 use std::io::PrintWriter;
@@ -272,7 +272,7 @@ For plain stdout / stderr, `print` / `println`
 ## Whole-file copy
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
 
 fn copy(src : string, dst : string) : void ! IOException {
     Path::from(dst).writeText(Path::from(src).readText());
@@ -286,10 +286,10 @@ above to avoid pulling the whole content into RAM.
 ## Paths — `Path`
 
 `std::io::path` (alias `std::path`) ships a `Path` class for
-lexical path manipulation and direct file operations :
+lexical path manipulation and direct file operations:
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
 
 fn main() : i32 ! IOException {
     let p : Path = Path::from("/tmp/notes/todo.txt");
@@ -325,7 +325,7 @@ Lexical operations accept both `/` and `\` separators and emit `/`.
 ### Atomic write through a temp file
 
 ```axle
-use std::path::Path;
+use std::io::path::Path;
 
 fn writeAtomic(path : string, content : string) : void ! IOException {
     let tmp : Path = Path::from(path + ".tmp");
@@ -371,7 +371,7 @@ fn leak(path : string) : i32 ! IOException, FileNotFoundException {
 
 You can't actually forget: a `Closeable` resource with no visible
 `close()` is rejected at compile time with `E0511`, not leaked at
-runtime. Pair the open with a `defer close()` :
+runtime. Pair the open with a `defer close()`:
 
 ```axle
 use std::io::FileInputStream;

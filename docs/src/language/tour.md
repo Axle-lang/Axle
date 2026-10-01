@@ -22,7 +22,7 @@ them: **error sets** live in the return type (`: i32 ! IOException`),
 2. **[Control flow](#control-flow)** and **[Operators](#operators)** — how you compute with them.
 3. **[Structs](#structs--value-semantics)**, classes, traits, **[enums](#top-level-declarations)** — how you model data and behaviour.
 4. **[Exceptions](#exceptions)** and **[Deferred cleanup](#deferred-cleanup)** — how you handle failure.
-5. **[Ownership keywords](#ownership-keywords-on-parameters)**, **[concurrency](#concurrency)**, **[modules](#modules-and-imports)**, **[FFI](#ffi)** — the rest of the surface.
+5. **[Lambdas](#lambdas)**, **[ownership keywords](#ownership-keywords-on-parameters)**, **[concurrency](#concurrency)**, **[modules](#modules-and-imports)**, **[FFI](#ffi)** — the rest of the surface.
 
 > **Note** — every code block below is real Axle. The self-contained
 > ones (those with a `fn main`) compile as-is; the shorter fragments
@@ -55,8 +55,8 @@ trait Greeter {                  // trait — the capability contract
 
 @derive(Eq, ToString)                // synthesises `equals` + `toString`
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;
@@ -73,7 +73,7 @@ enum Shape {                         // value-type enums — access a variant
 Free functions, classes, [structs](#structs--value-semantics),
 traits, and `enum` declarations all live at the top level of a
 `.axle` file. Inside classes: fields first (each terminated by
-`,`), then `constructor` / `destructor`, then methods.
+`;`), then `constructor` / `drop()` (the destructor), then methods.
 
 The class header places the base class and any traits in one
 `:` list — `class Sprite : Shape, Renderable, Serialisable { … }`.
@@ -223,7 +223,7 @@ before any member access:
 
 ```axle
 class Box {
-    pub value : i32,
+    pub value : i32;
 }
 
 fn firstValue(b : Box | null) : i32 {
@@ -248,7 +248,7 @@ so the result is nullable and pairs with `??`:
 
 ```axle
 class Box {
-    pub value : i32,
+    pub value : i32;
     constructor(v : i32) { self.value = v; }
     pub fn doubled(self) : i32 { return self.value * 2; }
 }
@@ -343,7 +343,7 @@ type parameter, folded to the matching branch per instantiation:
 
 ```axle
 class Tag<T> {
-    v : T,
+    v : T;
     constructor(v : T) {
         self.v = v;
     }
@@ -366,7 +366,7 @@ for the complete rules. A free function can also be generic
 
 The usual arithmetic (`+ - * / %`), comparison
 (`== != < <= > >=`), logical (`&& || !`) and bitwise
-(`& | ^ ~ << >>`, integer operands) sets, plus:
+(`& | ^ ~ << >> >>>`, integer operands) sets, plus:
 
 ```axle
 class Box { v : i32; constructor(v : i32) { self.v = v; } }
@@ -379,7 +379,7 @@ fn retry() : bool { return false; }
 fn main() : i32 {
     let x : i32 = 12;
     x += 5;            // every binary op has a compound form:
-    x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>=
+    x <<= 2;           // += -= *= /= %=  &= |= ^= <<= >>= >>>=
     x++;               // increment / decrement (prefix or postfix)
 
     let s : Box | null = lookup();
@@ -529,8 +529,8 @@ bindings never alias:
 
 ```axle
 struct Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
 }
 
 fn main() : i32 {
@@ -584,7 +584,10 @@ that names nothing and means all of them:
 ```axle
 struct Opts { retries : i32 = 3; label : string = "none"; }
 
-let quiet = Opts { };                   // retries 3, label "none"
+fn main() : i32 {
+    let quiet = Opts { };               // retries 3, label "none"
+    return quiet.retries - 3;
+}
 ```
 
 Those braces are a literal because of **where** they are. A `{` opens a block
@@ -630,7 +633,7 @@ class Holder {
 }
 
 class Holder {
-    r : Shared<Leaf>,
+    r : Shared<Leaf>;
     constructor(r : Shared<Leaf>) { self.r = r; }   // ✓ always assigned
 }
 ```
@@ -755,7 +758,7 @@ is the default and the most common.
 ```axle
 struct Point { x : i64; y : i64; }
 
-fn read   (p : Point)        : i64  { return p.x; }    // borrowed — read-only
+fn read   (p : Point)        : i64  { return p.x; }    // borrowed — caller keeps ownership
 fn modify (mut p : Point)    : void { p.x = p.x + 1; } // mutable in place
 fn consume(own p : Point)    : void { }                // takes ownership
 fn share  (p : Shared<Point>): void { }                // refcounted handle
@@ -789,7 +792,7 @@ front of, so the call site says what each value is:
 struct Colour { r : f64; g : f64; b : f64; }
 
 class Texture {
-    pub px : i32,
+    pub px : i32;
     constructor(px : i32) { self.px = px; }
     pub static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
         return new Texture(size * cells);
@@ -813,6 +816,40 @@ A label **annotates a position; it does not move the value**. `checker(cells:
 1, size: 2)` is an error (E0745), not a reorder — so a swapped pair is caught
 at compile time instead of running. A name the callee has no parameter for is
 an error too.
+
+## Lambdas
+
+`(params) => expr` is a first-class **function value**; the type is written
+the same way, with the parameter types in parentheses:
+
+```axle
+fn main() : i32 {
+    let add = (x : i32, y : i32) => x + y;   // non-capturing
+    let r : i32 = add(2, 3);                 // 5
+    return r - 5;
+}
+```
+
+A lambda that reads an enclosing binding **captures it by value**. The
+capture is restricted: a by-value scalar, or a `Shared<T>` handle (co-owned
+into the closure's environment, so its refcount is balanced like any other
+alias).
+
+```axle
+fn makeAdder(n : i32) : (i32) => i32 {
+    return (x : i32) => x + n;      // captures `n` by value
+}
+```
+
+Everything else is refused, each with its own code:
+
+| Rejected shape | Error |
+|---|---|
+| A parameter with no type and no context to infer it from | E0730 |
+| Capturing an owning / non-scalar value | E0731 |
+| Writing to a captured binding — the capture is a copy, so the write would not be visible outside | E0733 |
+| A capturing closure flowing into `spawn`, or held live across `await` | E0734 |
+| `async (params) => body`, a lambda referencing `self`, or a nested capturing lambda | E0700 |
 
 ## Exceptions
 
@@ -1120,12 +1157,17 @@ fn main() : i32 {
     let state : i32 = 0;
     let accum : i32 = 0;
 
-    @vectorize         for (i of 0..n) { out[i] = a[i] + b[i]; }
+    @vectorize
+    for (i of 0..n) { out[i] = a[i] + b[i]; }
+
     @vectorize(width: 8)
-                       for (i of 0..n) { out[i] = a[i] * b[i]; }
+    for (i of 0..n) { out[i] = a[i] * b[i]; }
+
     @vectorize(disable)
-                       for (i of 0..n) { state = mix(state, table[i]); }
-    @unroll(4)         for (i of 0..count) { accum = accum + xs[i]; }
+    for (i of 0..n) { state = mix(state, table[i]); }
+
+    @unroll(4)
+    for (i of 0..count) { accum = accum + xs[i]; }
     return accum + state;
 }
 ```

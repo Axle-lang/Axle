@@ -1,17 +1,33 @@
 ---
 title: "Install the compiler"
-description: "Install Axle the fast way: a pre-built binary from the apt repository (Debian/Ubuntu) or the official Docker image. Get running in minutes."
-tags: ["install", "setup", "apt", "docker"]
+description: "Install Axle the fast way: a pre-built binary from the apt repository (Debian/Ubuntu), a Windows MSI, or a container you build yourself. Get running in minutes."
+tags: ["install", "setup", "apt", "docker", "windows"]
 ---
 
 # Install the compiler
 
 The fast path: install a pre-built `axle` binary from the
-project's apt repository (Debian / Ubuntu) or run it from the
-official Docker image. If you want to hack on the compiler
-itself, see [Build the compiler](./build.md) instead.
+project's apt repository (Debian / Ubuntu) or its Windows MSI, or
+build the container below and run `axle` inside it. If you want to
+hack on the compiler itself, see [Build the compiler](./build.md)
+instead.
+
+This page covers:
+
+- the apt repository setup, and what apt pulls in alongside `axle`;
+- the Windows MSI, and what to do on macOS or arm64 Linux;
+- a Dockerfile for a reproducible Linux environment;
+- the CLI subcommand surface and the two flags worth knowing early.
 
 ## Debian / Ubuntu (apt)
+
+The repository setup is scripted:
+
+```bash
+curl -fsSL https://axle-lang.dev/install.sh | sh
+```
+
+or done by hand:
 
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
@@ -24,9 +40,11 @@ sudo apt install axle
 axle --help
 ```
 
-Pulls the latest `axle` package (the compiler driver) plus its
-runtime dependencies — LLVM 21 and `lld-21` are dragged in
-automatically by apt.
+Pulls the latest `axle` package (the compiler driver) plus the two
+tools it drives at link time: an LLD alternative (`lld`, `lld-21`,
+`lld-17` … `lld-14`) and a C driver (`gcc` or `clang`). LLVM itself is
+not installed — the compiler links it into the binary, so no `llvm-*`
+package is needed.
 
 Updates land via plain `sudo apt upgrade` once the repository is
 configured.
@@ -69,20 +87,34 @@ docker run --rm -v "$PWD":/work axle build hello.axle -o hello
 The `hyperfine` and `time` packages are pre-installed so you can
 benchmark from inside the container without rebuilding the image.
 
-## macOS / Windows
+## Windows
 
-A native apt package is Linux-only. Two options on other
-platforms:
+The release pipeline publishes an `x86_64` MSI — the compiler, the
+language server, and the runtime static libraries — from the
+[download page](https://axle-lang.dev/download):
 
-- **Docker** — same Dockerfile as above; the `--rm -v "$PWD":/work`
+```text
+https://dl.axle-lang.dev/latest/axle-windows-x86_64.msi
+```
+
+The installer is unsigned, so SmartScreen warns on first run.
+
+## macOS and arm64 Linux
+
+There is no native package on either. The apt repository is
+x86-64 Linux and no macOS artefact is published. Two options:
+
+- **Docker** — the Dockerfile above; the `--rm -v "$PWD":/work`
   invocation works identically on Docker Desktop / Colima.
-- **Build from source** — follow [Build the compiler](./build.md);
-  ~5 min on a warm Rust + LLVM 21 toolchain.
+- **Build from source** — follow [Build the compiler](./build.md),
+  which pins the Rust toolchain and LLVM 21 the compiler needs.
 
 ## CLI subcommands
 
 ```text
-axle new    <name>          Create a new project (manifest + src/main.axle)
+axle new    <name>          Create a new project (manifest + src/main.axle);
+                            --lib scaffolds a library, --workspace a
+                            multi-crate workspace (the two are exclusive)
 axle build  [input]         Compile a file or project to a native binary
 axle run    [input]         Compile + run a file or project
 axle check  [input]         Type-check only, no binary produced.
@@ -117,6 +149,17 @@ with no LLVM pipeline behind it; `-O 2` and `-O 3` add LLVM's own.
 `axle run` builds a native binary and executes it, on a bare `.axle` file
 as inside a project directory; `axle build` is the same build with the
 binary kept.
+
+## Limitations
+
+- **The apt repository serves x86-64 Linux only.** Its sources line is
+  pinned to `arch=amd64`. arm64 Linux and macOS have no native package:
+  use the Dockerfile above or [build from source](./build.md). Windows
+  gets its `x86_64` MSI from the download page, not apt.
+- **There is no published image to run.** The project pushes one image
+  to a registry — its pinned CI base, not a distribution of the compiler.
+  The Dockerfile above is for you to `docker build`; there is nothing to
+  `docker pull`.
 
 ## What's next
 

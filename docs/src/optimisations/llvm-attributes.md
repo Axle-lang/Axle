@@ -1,6 +1,6 @@
 ---
 title: "What the compiler tells LLVM"
-description: "Axle's ownership types know more about your memory than C's do — no-alias, exact sizes, immutable fields, bounded ranges. The compiler stamps those facts onto the IR as LLVM attributes and metadata so the backend optimises harder, and this page is the honest inventory of which facts it stamps and which it doesn't yet."
+description: "Axle's ownership types know more about your memory than C's do — no-alias, exact sizes, immutable fields, bounded ranges. The compiler stamps those facts onto the IR as LLVM attributes and metadata so the backend optimises harder, and this page is the honest inventory of which facts it stamps and which it does not."
 tags: ["optimisation", "llvm", "attributes", "metadata", "alias-analysis"]
 ---
 
@@ -23,7 +23,7 @@ None of this changes what your program *does* — it changes what the
 optimiser is *allowed to assume*, which is often the difference
 between a vectorised loop and a scalar one. This is a big part of why
 two look-alike programs can compile very differently. This page is
-the honest inventory: what gets stamped, and what doesn't yet.
+the honest inventory: what gets stamped, and what does not.
 
 ## No-alias: "these pointers don't overlap"
 
@@ -32,8 +32,9 @@ can't touch the same memory. Axle stamps it in three places where the
 ownership system guarantees it:
 
 - **A freshly allocated array or object** is based on no pre-existing
-  pointer, so the allocation site carries `noalias` — LLVM knows a
-  store through it can't disturb anything the caller already holds.
+  pointer, so the allocator's return slot carries `noalias` — LLVM
+  knows a store through it can't disturb anything the caller already
+  holds.
 - **A function that returns a freshly-minted `new T()`** carries
   `noalias` on its result, the same malloc-style contract: the
   returned pointer is not reachable any other way. A function that
@@ -41,6 +42,8 @@ ownership system guarantees it:
   get it — that pointer might alias the caller's own storage.
 - **The lone pointer parameter of an `own T` function** has nothing
   for it to alias, so it too is `noalias`.
+
+You can also ask for it directly with `@noalias` on a parameter.
 
 ## Parameter facts: what a function does to its pointers
 
@@ -54,15 +57,18 @@ stamped attributes:
 |---|---|---|
 | `readonly` | the body never writes through this pointer, and never lets it escape | keep a load of it hoisted out of a loop |
 | `writeonly` | the body writes through it but never reads its target | drop a redundant load |
-| `nocapture` | the pointer never escapes the call | reuse the caller's storage across the call |
+| `captures(none)` | the pointer never escapes the call | reuse the caller's storage across the call |
 | `nonnull` | the pointer is one of the non-null owning/borrowing shapes | delete the null-check on every downstream use |
-| `dereferenceable(N)` | it addresses at least `N` valid bytes | speculate a load out of a branch or loop |
+| `dereferenceable(N)` | it addresses at least `N` valid bytes — stamped only for an `own` / `shared` / `borrow` / `arenaref` of a resolvable class | speculate a load out of a branch or loop |
+| `dereferenceable_or_null(N)` | it addresses at least `N` valid bytes *or* is null — the array-allocation path, where the byte count is a compile-time constant | hoist a load, keeping the null case explicit |
 | `align N` | it has known alignment | pick the aligned load/store form |
 
 Each of these is a proof, not a hope: a wrong `readonly` would let
 `-O2` delete a store you needed, so the analysis defaults to the
 conservative answer (assume written, assume captured) for anything it
-can't model.
+can't model. A pointer that is not statically known to be non-null
+gets no `dereferenceable` / `align`: the bytes it might address are
+not known to exist.
 
 ## Type-based alias analysis: disjoint fields
 
@@ -88,11 +94,17 @@ fixed percentage.
 On individual loads, the compiler attaches what it has proven about
 the value they produce:
 
-- **`!range`** — a bounded value. A `bool` load is `[0, 2)`, a `char`
-  is a Unicode scalar, an enum tag is `[0, n_variants)`, a runtime
-  type-id is bounded by the class count. LLVM then folds away
+- **`!range`** — a value whose storage constrains it. A `bool` load
+  (`i8`) is `[0, 2)`, a `char` (`i32`) is `[0, 0x110000)`, and the
+  array-length header load is `[0, i64::MAX)`. LLVM then folds away
   redundant comparisons (`if (b > 2)` on a `bool`) and builds tighter
-  jump tables.
+  jump tables. The bound is a property of how the language *stores*
+  the value, so it holds on every execution of the load — which is
+  what lets LLVM move the load speculatively. An enum tag is exactly
+  such a storage-bounded integer. A runtime type-id is not: it is a
+  hash of the class's qualified name and reaches every value of its
+  word, so no `!range` on it could hold — the compiler stamps none on
+  either (see [Limitations](#limitations)).
 - **`!invariant.load`** — a value that never changes after it's first
   set: the runtime type-id of an object, and a dynamic array's length
   header in a program where no buffer is ever grown in place. LLVM can
@@ -138,16 +150,22 @@ reciprocal multiply. `@float(fast)` on a function opts it into the full
 fast-math bundle; `@float(strict)` pins it to bare IEEE-754, refusing even the
 default contraction. See [Annotations reference](../vectorisation/annotations.md).
 
-## Landed vs planned — honestly
+## Limitations
 
-Everything above ships. The list below is what the compiler leaves
+Everything above ships. What follows is what the compiler leaves
 conservative, so you don't count on it:
 
+- **Enum-tag and type-id `!range`.** A tag's bound is known — it
+  indexes the variant list. A type-id's is not: the tag is an FNV-1a
+  hash of the class's qualified name, spread over the whole `u32`. Only
+  the `bool` / `char` / array-length loads are actually stamped, so a
+  tag or type-id load carries no `!range`.
 - **General-integer and loop-induction `!range`.** The interval
-  analysis computes these bounds, but does not publish them as a
-  persistent per-load fact, so a general integer load carries no
-  `!range` even when the compiler knows its bounds. (The `bool` /
-  `char` / enum / type-id ranges above *are* stamped.)
+  analysis computes these bounds, but announces them at the site that
+  owns them (`@llvm.assume`, which is control-dependent) rather than
+  publishing them as a per-load fact that could hoist out of the
+  branch which established it. A general integer load therefore
+  carries no `!range` even when its bounds are known.
 - **`!invariant.load` on your own immutable fields.** Proving a field
   is never written after construction needs an alias analysis the
   compiler does not perform — a field reachable through an aliased

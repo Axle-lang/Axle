@@ -77,7 +77,8 @@ class Rectangle {
     constructor(w : f64, h : f64) { self.w = w; self.h = h; }
 }
 
-// Read-only — the default. Use for 95% of params.
+// Borrowed — the default. The caller keeps ownership and the
+// borrow cannot escape the call.
 fn area(rect : Rectangle) : f64 { return rect.w * rect.h; }
 
 // You will mutate fields of the param ; caller still owns it.
@@ -273,7 +274,7 @@ single primitive operation :
 
 ```axle
 class Counter {
-    pub value : i32,
+    pub value : i32;
     constructor() {
         self.value = 0;
     }
@@ -296,11 +297,14 @@ fn main() : i32 ! InterruptedException {
 }
 ```
 
-A `Shared<T>` is reached through its **fields**, not its methods: a
-method declares a `T` receiver, and a `Shared<T>` is a distinct type, so
-`c.bump()` is rejected where `c.value` is accepted. Put the state behind
-fields and keep the operations as free functions that take the
-`Shared<T>`.
+A `Shared<T>` is used through its handle exactly as the object is used
+directly: its **fields** read and write (`c.value`), and its **methods** are
+called on the handle (`c.bump()`) — a `self` or `mut self` method borrows the
+object for the call while the handle keeps it alive. Only an `own self` method
+is refused (`E0504`), since it would take the object away from every other
+handle. The examples here keep the state in fields and the operations as free
+functions, so the reader sees a plain field read rather than a receiver
+conversion.
 
 The lock is just an object — its **identity** keys the per-pointer
 reentrant mutex inside the runtime. A common pattern is to lock on
@@ -372,9 +376,9 @@ enum Role {
 
 class User {
     // 1. Fields (immutable refs / data first, mutable state after)
-    id   : i64,
-    name : string,
-    role : Role,
+    id   : i64;
+    name : string;
+    role : Role;
 
     // 2. Constructor(s)
     constructor(id : i64, name : string, own role : Role) {
@@ -421,13 +425,14 @@ reaching for:
 | a type (class / trait / exception) | `use std::collections::ArrayList;` | `new ArrayList<i32>()` |
 | a module's free functions | `use std::text;` | `text::f64ToString(x)` |
 
-Do **not** import an individual free function
-(`use std::text::f64ToString;`). Import the module once (`use std::text;`)
-and call `text::f64ToString(...)` — the `module::` prefix documents the
-origin at every call site, and one `use` line then covers the whole
-module's surface. Wildcard imports (`use std::collections::*;`) are not
-supported either — spell every type name out. Greps for callers are
-faster and the diff says exactly what each file pulls in.
+Prefer importing the **module** for its free functions (`use std::text;`) and
+calling `text::f64ToString(...)` — the `module::` prefix documents the origin
+at every call site, and one `use` line then covers the whole module's surface.
+Importing a single free function (`use std::text::f64ToString;`) is accepted by
+the compiler, and is the natural form when a file reaches for exactly one
+symbol. Wildcard imports (`use std::collections::*;`) are not supported —
+spell every type name out. Greps for callers are faster and the diff says
+exactly what each file pulls in.
 
 ## Test programs
 

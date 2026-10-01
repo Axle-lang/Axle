@@ -53,8 +53,9 @@ shows the server state:
 | **Code actions** | Quick-fix lightbulbs: "did you mean …?" on a typo (`E0002`), auto-`use` insertion for stdlib types, `let` → `const`. |
 | **Folding & smart select** | Fold functions, types and blocks; `Shift+Alt+→` expands the selection through enclosing expressions. |
 | **Inlay hints** | Inferred types beside `let` bindings without an explicit type annotation. Toggle them off with `axle.inlayHints.enable` if you find them noisy. |
-| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `await`, `@vectorize`, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
-| **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
+| **Snippets** | `fn main`, `class`, `try / catch`, `defer`, `spawn` / `join`, `@vectorize` / `@unroll` loops, `extern "C" fn`, struct literal, multi-arm `match`, generic class / function, doc-comment template, … |
+| **Tasks** | `axle: build`, `axle: run`, `axle: check`, `axle: bench`, `axle: profile` are surfaced under "Tasks: Run Task". `Ctrl+Shift+B` runs `axle build ${file}` by default. |
+| **CodeLens** | An "N references" lens above each function, and an "N implementors" lens above each class or trait; clicking one lists the locations. Toggle with `axle.codeLens.enable`. |
 
 ### Settings
 
@@ -78,12 +79,13 @@ Live filters (applied without restart) :
 | `axle.inlayHints.parameterNames` | `true` | Parameter names at call sites. |
 | `axle.semanticHighlighting.enable` | `true` | Use the server's precise tokens. Disabling falls back to grammar-only highlighting. |
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
+| `axle.codeLens.enable` | `true` | Show the server's code lenses. Toggle at runtime with the `Axle: Toggle Code Lens` command. |
 
 Toggled at extension start :
 
 | Setting | Default | Effect |
 |---|---|---|
-| `axle.tasks.enable` | `true` | Register the `axle build` / `run` / `check` / `bench` tasks. |
+| `axle.tasks.enable` | `true` | Register the `axle build` / `run` / `check` / `bench` / `profile` tasks. |
 | `axle.statusBar.enable` | `true` | Show the Axle status-bar item. |
 
 ### Customising colours
@@ -96,7 +98,7 @@ Dark+ and Light+ themes. To override the colour of any token type
 "editor.semanticTokenColorCustomizations": {
     "rules": {
         "class:axle":      { "foreground": "#FFD580", "bold": true },
-        "trait:axle":  { "foreground": "#C9A0DC", "italic": true },
+        "interface:axle":  { "foreground": "#C9A0DC", "italic": true },
         "enum:axle":       { "foreground": "#A8E6CF" },
         "enumMember:axle": { "foreground": "#FFB6C1" },
         "namespace:axle":  { "foreground": "#87CEEB" }
@@ -105,13 +107,13 @@ Dark+ and Light+ themes. To override the colour of any token type
 ```
 
 Every token type you can target, scoped to Axle with `:axle` :
-`namespace`, `class`, `trait`, `enum`, `enumMember`, `type`,
-`function`, `method`, `parameter`, `variable`, `property`,
-`keyword`, `string`, `number`.
+`namespace`, `class`, `interface`, `enum`, `enumMember`, `type`,
+`typeParameter`, `function`, `method`, `parameter`, `variable`,
+`property`, `keyword`, `string`, `number`.
 
 ### Tasks
 
-`Ctrl+Shift+P → "Tasks: Run Task"` lists four tasks under the
+`Ctrl+Shift+P → "Tasks: Run Task"` lists five tasks under the
 `axle` provider:
 
 | Task | Command |
@@ -120,6 +122,7 @@ Every token type you can target, scoped to Axle with `:axle` :
 | `axle: run` | `axle run ${file}` |
 | `axle: check` | `axle check ${file}` |
 | `axle: bench` | `axle bench ${file}` |
+| `axle: profile` | `axle profile ${file}` |
 
 You can also write project-local tasks in `tasks.json`:
 
@@ -154,7 +157,7 @@ Type the prefix and hit Tab. The most-used ones:
 | `match` / `matchm` | Two-arm / multi-arm `match` |
 | `try` | `try { … } catch e : Exception { … }` |
 | `defer` | `defer cleanup();` |
-| `spawn` | `Task<T>` spawn + join pair |
+| `spawn` | `let t : Task<T> = spawn work(args);`, then `let r : T = t.join();` |
 | `doc` | Doc-comment skeleton |
 | `extern` | `extern "C" fn` under its own symbol name |
 | `externas` | `@link(…)` + `extern "C" fn`, when the names differ |
@@ -172,12 +175,12 @@ recipe is:
 
 The protocol speaks plain LSP — no custom extensions, no proprietary
 methods. Semantic-token rendering depends on the editor mapping the
-14 token types the server advertises (`namespace`, `class`,
-`trait`, `enum`, `enumMember`, `type`, `function`, `method`,
-`parameter`, `variable`, `property`, `keyword`, `string`, `number`)
-to its theme. The VS Code extension does this through
-`semanticTokenScopes`; other editors typically need a few lines of
-configuration to point each token type at the right theme colour.
+15 token types the server advertises (`namespace`, `class`,
+`interface`, `enum`, `enumMember`, `type`, `typeParameter`,
+`function`, `method`, `parameter`, `variable`, `property`, `keyword`,
+`string`, `number`) to its theme. The VS Code extension does this
+through `semanticTokenScopes`; other editors typically need a few lines
+of configuration to point each token type at the right theme colour.
 
 A TextMate grammar ships with the VS Code extension as a
 syntax-only fallback for editors without an LSP client; it can be

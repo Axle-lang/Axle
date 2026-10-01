@@ -22,9 +22,12 @@ if (a.equalsIgnoreCase(b))        { /* true  */ }
 let cmp : i32 = a.compareTo(b);   // <0, 0, >0 — lexicographic, byte-order
 ```
 
-**Never use `==` on strings** for value comparison — it compares
-pointer identity, not content. Always use `equals` /
-`equalsIgnoreCase`.
+`==` and `!=` on strings compare **content**, the same answer
+`equals` gives — two strings built independently are equal when their
+bytes match. Reach for `equals` when you want the comparison to read
+as one at the call site, and `equalsIgnoreCase` when case must not
+matter. It is *classes* that `==` compares by identity, so an
+`@derive(Eq)` class is where `==` will not do what you meant.
 
 ## Length and emptiness
 
@@ -90,9 +93,9 @@ fn main() : i32 {
 fn main() : i32 {
     let path : string = "/usr/local/bin/axle";
 
-    println(path.startsWith("/usr"));            // true
-    println(path.endsWith("/axle"));             // true
-    println(path.contains("local"));             // true
+    println(path.startsWith("/usr"));            // 1     (true)
+    println(path.endsWith("/axle"));             // 1     (true)
+    println(path.contains("local"));             // 1     (true)
     println(path.indexOf("/"));                  // 0     (first match)
     println(path.lastIndexOf("/"));              // 14    (last match)
     println(path.indexOf("nope"));               // -1    (sentinel)
@@ -101,6 +104,9 @@ fn main() : i32 {
 ```
 
 `indexOf` / `lastIndexOf` return `-1` when the substring is absent.
+
+`println` renders a `bool` as `1` / `0`; call `bool.toString()` to read
+`true` / `false`.
 
 ## Transformation
 
@@ -118,8 +124,10 @@ fn main() : i32 {
 
 ## Character access
 
-`charAt(i)` returns the **codepoint** at byte index `i`, or `-1`
-if `i` is past the end :
+`charAt(i)` returns the **codepoint** at character (codepoint) index `i`,
+or `-1` if `i` is past the end. It indexes codepoints, not bytes — for a
+multi-byte character `charAt(1)` is the second character, whatever its
+byte offset:
 
 ```axle
 let s : string = "AB";
@@ -135,7 +143,7 @@ and your own index — UTF-8 boundary handling is up to you.
 
 A codepoint is just an `i32`, so a `match` with range patterns reads
 the character classes directly — name the categories with an `enum`
-and let the arms map each ASCII range to a variant :
+and let the arms map each ASCII range to a variant:
 
 ```axle
 enum CharClass {
@@ -205,7 +213,7 @@ matches the usual forms (`"42"`, `"3.14"`, `"true"`).
 
 ## Concatenation
 
-`+` on strings is left-to-right concat :
+`+` on strings is left-to-right concat:
 
 ```axle
 let name : string = "Alice";
@@ -223,11 +231,13 @@ let s  : string = "n=" + n;                       // "n=42"
 let s2 : string = n + " is the answer";           // "42 is the answer"
 ```
 
-Caveat — for long iterative concat, use `StringBuilder` :
-
 ## Building strings — `StringBuilder`
 
+For long iterative concatenation, reach for `StringBuilder` — each `+`
+copies the whole growing left operand, so a loop of `+` is O(n²).
+
 ```axle
+use std::collections::ArrayList;
 use std::text::StringBuilder;
 
 fn buildCsv(rows : ArrayList<i32>) : string {
@@ -242,7 +252,7 @@ fn buildCsv(rows : ArrayList<i32>) : string {
 }
 ```
 
-API surface :
+API surface:
 
 | Method | Effect |
 |---|---|
@@ -252,11 +262,11 @@ API surface :
 | `appendF64(v)` | append a float |
 | `appendBool(v)` | append `"true"` / `"false"` |
 | `length()` / `byteLength()` / `isEmpty()` | character count / byte count / empty test |
-| `toString()` | freeze into an immutable `string` |
+| `toString()` | freeze into a fresh owned `string` ; the builder stays usable |
 | `clear()` | reset the buffer for reuse |
 | `reverse()` | in-place reverse |
 
-All `append*` methods return `self` so you can chain :
+All `append*` methods return `self` so you can chain:
 
 ```axle
 use std::text::StringBuilder;
@@ -278,6 +288,15 @@ fn main() : i32 {
 on `string` is O(n²). Use the builder for loops with more than a
 handful of iterations.
 
+**`toString()` allocates a fresh owned string every call** — the builder
+keeps its buffer and stays usable, but the result is a new heap string
+whose ownership moves to you. Bind it or return it, and let scope release
+it; a `toString()` whose result is dropped leaks that allocation. A
+builder reused across a loop must therefore call `toString()` **once**, at
+the end (as `buildCsv` and `join` above do) — calling it per iteration
+allocates a string each pass. Use `clear()` to reset the buffer for reuse
+without freezing.
+
 A `string` carries its byte length in a header just before the
 bytes, so `byteLength` and `byteAt` are O(1) (a header read, not a
 scan) — `byteLength` compiles to the header read itself, with no call.
@@ -289,6 +308,7 @@ amortises away.
 ## JSON
 
 ```axle
+use std::text::StringBuilder;
 use std::text::json;
 
 fn buildPayload(name : string, age : i32) : string {
@@ -306,7 +326,7 @@ fn isValid(payload : string) : bool {
 }
 ```
 
-`std/text/json` exposes :
+`std/text/json` exposes:
 - `jsonValidate(text)` — `true` iff `text` is valid JSON.
 - `jsonQuoteString(s)` — wraps `s` in JSON-escaped quotes
   (`"hi"` → `"hi"` with quotes ; embedded `"` becomes `\"`).
@@ -382,7 +402,7 @@ with a `StringBuilder` and `csvEncode` each cell as you go.
 
 Multi-line records (a `"` straddling a newline) are not supported — feed
 each physical line separately. Split a multi-row document on `"\n"` first
-(see [Patterns § Splitting](#splitting) below), then parse each line.
+(see [Patterns → Splitting](#splitting) below), then parse each line.
 
 ## Regex
 
@@ -537,7 +557,7 @@ semver spec — a release always outranks its own prereleases.
 ### Splitting
 
 `Pattern.split` cuts a string on every match and returns the
-pieces joined by `'\n'` — feed that to a line-by-line consumer :
+pieces joined by `'\n'` — feed that to a line-by-line consumer:
 
 ```axle
 use std::text::regex::Pattern;
@@ -555,6 +575,9 @@ also works — collect the pieces into an `ArrayList<string>`.
 ### Joining
 
 ```axle
+use std::collections::ArrayList;
+use std::text::StringBuilder;
+
 fn join(parts : ArrayList<string>, sep : string) : string {
     let sb : StringBuilder = new StringBuilder();
     let i : i32 = 0;
@@ -577,15 +600,25 @@ fn formatI32Padded(v : i32, width : i32) : string {
 
 ## Common pitfalls
 
-### `==` instead of `equals`
+### `==` on a class
 
 ```axle
-let a : string = "hello";
-let b : string = "hello";
-if (a == b) { /* may be false depending on interning */ }
+class Point {
+    x : i32;
+    y : i32;
+    constructor(x : i32, y : i32) { self.x = x; self.y = y; }
+}
+
+let p : Point = new Point(1, 2);
+let q : Point = new Point(1, 2);
+if (p == q) { /* false — same fields, different objects */ }
 ```
 
-Use `a.equals(b)`.
+`==` compares a *reference* against a reference: two `Point`s with
+identical fields are still different objects. Give the class an
+`equals` — `@derive(Eq)` writes one comparing the fields, or declare
+it by hand. A `string` is the exception: `==` on two strings compares
+their contents, because that is the only identity a string has.
 
 ### `.length` counts characters, not bytes
 
@@ -625,5 +658,5 @@ fn fastJoin() : string {
 - [`std/text` reference](../stdlib/reference/text.md) — full string surface
 - [`std/text/json` reference](../stdlib/reference/text_json.md) — JSON helpers
 - [`std/text/regex` reference](../stdlib/reference/text_regex.md) — regex API
-- [Collections § HashMap word counter](./collections.md) — practical string keys
+- [Collections → HashMap word counter](./collections.md) — practical string keys
 - [Concept index](../language/concept-index.md) — every string / text concept cross-linked

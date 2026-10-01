@@ -1,6 +1,6 @@
 ---
 title: "Pattern matching"
-description: "Axle's match in depth: every pattern kind — literals, bindings, ranges, or-patterns, struct destructuring, enum payloads and null — the guard clause, and the exhaustiveness rule the compiler enforces."
+description: "Axle's match in depth: every pattern kind — literals, bindings, ranges, or-patterns, class destructuring, enum payloads and null — the guard clause, and the exhaustiveness rule the compiler enforces."
 tags: ["match", "pattern", "destructuring", "guards", "exhaustiveness", "control-flow"]
 ---
 
@@ -10,8 +10,19 @@ tags: ["match", "pattern", "destructuring", "guards", "exhaustiveness", "control
 list of **patterns**, top to bottom, and runs the first arm that fits. It
 is the single construct that unifies three jobs other languages split
 apart: a multi-way branch (like `switch`), a value test, and
-**destructuring** (pulling a struct or enum apart into its parts and
+**destructuring** (pulling a class or enum apart into its parts and
 binding them to names in one step).
+
+This page covers:
+
+- the shape of a `match` — arms, guards, statement vs expression position;
+- every pattern kind (wildcard, literal, binding, const, range,
+  or-pattern, class destructuring, enum variant, `null`);
+- the exhaustiveness rule the compiler enforces, and what makes an arm
+  total.
+
+The [tour](./tour.md#control-flow) introduces `match` in a paragraph; this
+page is the complete reference.
 
 Two properties make it more than a `switch`:
 
@@ -21,10 +32,6 @@ Two properties make it more than a `switch`:
 - **`match` is checked for exhaustiveness.** For the types the compiler
   can reason about completely, a missing case is a *compile* error, not a
   value that silently slips through at runtime.
-
-The [tour](./tour.md#control-flow) introduces `match` in a paragraph; this
-page is the complete reference — every pattern kind, the guard clause, and
-the exact exhaustiveness rule.
 
 ## Anatomy of a `match`
 
@@ -80,7 +87,7 @@ fn main() : i32 {
 ## The pattern kinds
 
 Every pattern below is a real, compilable form. They combine freely: a
-struct pattern can nest a range, an or-pattern can hold a mix of literals
+class pattern can nest a range, an or-pattern can hold a mix of literals
 and ranges, any arm can carry a guard.
 
 ### Wildcard — `_`
@@ -89,11 +96,12 @@ and ranges, any arm can carry a guard.
 convention the last arm:
 
 ```axle
-let x : i32 = 7;
-match x {
-    0 => "none",
-    1 => "one",
-    _ => "many",       // everything else
+fn classify(x : i32) : string {
+    return match x {
+        0 => "none",
+        1 => "one",
+        _ => "many",       // everything else
+    };
 }
 ```
 
@@ -102,34 +110,39 @@ match x {
 An integer or boolean literal matches by equality:
 
 ```axle
-let code : i32 = 404;
-let flag : bool = true;
-
-match code {
-    200 => "ok",           // arm bodies may be any type — here strings
-    404 => "not found",
-    _   => "other",
+fn status(code : i32) : string {
+    return match code {
+        200 => "ok",           // arm bodies may be any type — here strings
+        404 => "not found",
+        _   => "other",
+    };
 }
 
-match flag {           // bool needs no `_` — see Exhaustiveness
-    true  => 1,
-    false => 0,
+fn bit(flag : bool) : i32 {
+    return match flag {        // bool needs no `_` — see Exhaustiveness
+        true  => 1,
+        false => 0,
+    };
 }
 ```
 
 A `string` or `char` scrutinee matches literals of its own kind:
 
 ```axle
-match command {
-    "start" => 1,
-    "stop"  => 2,
-    _       => 0,
+fn codeOf(command : string) : i32 {
+    return match command {
+        "start" => 1,
+        "stop"  => 2,
+        _       => 0,
+    };
 }
 
-match c {
-    'a'..='z' => "lower",
-    '0'..='9' => "digit",
-    _         => "other",
+fn kindOf(c : char) : string {
+    return match c {
+        'a'..='z' => "lower",
+        '0'..='9' => "digit",
+        _         => "other",
+    };
 }
 ```
 
@@ -239,18 +252,22 @@ compiler rejects `Some(x) | None`, because the `None` branch would leave
 `x` uninitialised. Match the tag alone (`Some(_) | None`) or split the
 binding into its own arm.
 
-### Struct and class destructuring
+### Class destructuring
 
-A `Type { field: pattern, … }` pattern tests a struct or class scrutinee
-field by field. Each listed field is read and matched against its
-sub-pattern; **unlisted fields are implicit wildcards**. A field's
-sub-pattern can be a literal (test), a binding (capture), or a nested
-struct pattern:
+A `Class { field: pattern, … }` pattern tests a **class** scrutinee field
+by field. Each listed field is read and matched against its sub-pattern;
+**unlisted fields are implicit wildcards**. A field's sub-pattern can be a
+literal (test), a binding (capture), or a nested class pattern.
+
+A destructuring pattern reads the named fields through the field's own
+visibility. A field reached from outside its declaring class needs a
+marker — `pub`, or one of the narrower rungs — exactly as a field read in
+an expression does:
 
 ```axle
 class Point {
-    x : i32,
-    y : i32,
+    pub x : i32;
+    pub y : i32;
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;
@@ -261,26 +278,37 @@ fn describe(p : Point) : i32 {
     return match p {
         Point { x: 0, y: 0 } => 1,       // both fields tested
         Point { x: 0 }       => 2,        // y unlisted → any y
-        Point { x: xv }      => xv * 10,  // binds x, ignores y
-        _                    => 0,        // required (see Exhaustiveness)
+        Point { x: xv }      => xv * 10,  // binds x, ignores y — irrefutable
     };
 }
 ```
 
-Patterns nest to any depth — an outer field can itself be a struct
-pattern, and a deep binding captures the innermost value:
+Patterns nest to any depth — an outer field can itself be a class pattern,
+and a deep binding captures the innermost value:
 
 ```axle
-class Inner { value : i32, constructor(v : i32) { self.value = v; } }
-class Outer { inner : Inner, constructor(own i : Inner) { self.inner = i; } }
+class Inner {
+    pub value : i32;
+    constructor(v : i32) { self.value = v; }
+}
+
+class Outer {
+    pub inner : Inner;
+    constructor(own i : Inner) { self.inner = i; }
+}
 
 fn dig(o : Outer) : i32 {
     return match o {
         Outer { inner: Inner { value: v } } => v,   // v = the innermost i32
-        _                                   => 0,
+        _                                   => 0,   // a nested pattern is refutable
     };
 }
 ```
+
+> **Note** — this pattern shape is for `class`, whose scrutinee is a
+> pointer. A value-type `struct` scrutinee does not take one: sema admits
+> it and codegen stops with an internal error rather than a diagnostic.
+> Match on a `struct`'s fields by reading them (`if (p.x == 0)`).
 
 ### Enum variant patterns
 
@@ -312,12 +340,12 @@ non-null binding can never equal `null`, so the compiler rejects the
 pattern on a non-nullable type:
 
 ```axle
-class Box { value : i32, constructor(v : i32) { self.value = v; } }
+class Box { pub value : i32, constructor(v : i32) { self.value = v; } }
 
 fn unwrap(b : Box | null) : i32 {
     return match b {
         null             => -1,
-        Box { value: v } => v,
+        Box { value: v } => v,     // refutable here — see Exhaustiveness
         _                => 0,
     };
 }
@@ -357,28 +385,47 @@ compile time with **E0001** ("match is not exhaustive"). This is the
 guarantee that a new enum variant, or a forgotten case, becomes a build
 error instead of a silent gap.
 
-An arm is **irrefutable** when it matches every value. A `match` is
-exhaustive when it *either* contains an irrefutable arm, *or* the compiler
-can prove the arms cover the type:
+An arm is **irrefutable** when it matches every value of the scrutinee's
+type. A `match` is exhaustive when it *either* contains an irrefutable
+arm, *or* the compiler can prove the arms cover the type:
 
 | Scrutinee | Proved exhaustive when… | Otherwise |
 |---|---|---|
-| `bool` | both `true` and `false` appear (unguarded) | needs `_` |
-| `enum` | every variant appears (unguarded) | needs `_` |
-| anything else (`i32`, class, `T \| null`, …) | an irrefutable arm is present | needs `_` |
+| `bool` | both `true` and `false` appear (unguarded) | needs an irrefutable arm |
+| `enum` | every variant appears (unguarded) | needs an irrefutable arm |
+| `i32`, `char`, `string`, class, `T \| null`, … | an irrefutable arm is present | needs an irrefutable arm |
 
-The two irrefutable arms are **`_`** (wildcard) and a **top-level binding**
-(`other => …`). A struct pattern that binds a field — `Point { x: xv }` —
-is **refutable** (it could fail to be a `Point` in a nullable context, and
-in general the compiler treats field patterns as tests), so a class or
-struct `match` still needs a `_` even when a field-binding arm is present.
+An arm is irrefutable in exactly these shapes:
+
+| Arm | Irrefutable when… |
+|---|---|
+| `_` (wildcard) | always |
+| a bare binding (`other => …`) | always |
+| an or-pattern (`A \| B`) | any branch is irrefutable — `1 \| _` is total |
+| a class pattern (`Point { x: xv }`) | **every listed field** binds or ignores its value, **and** the scrutinee is not nullable |
+
+A **guard** takes an arm out of this count: the compiler cannot prove a
+runtime condition covers anything, so a guarded arm never contributes to
+exhaustiveness (see [Guards](#guards--pattern-if-condition)).
+
+Two consequences that surprise people:
+
+- **`Point { x: xv }` is total on a non-nullable `Point`.** Every listed
+  field binds, and an unlisted field is an implicit wildcard, so the arm
+  matches every `Point`. The earlier example's third arm therefore needs no
+  `_`.
+- **The same arm is refutable on `Point | null`**, because `null` is a
+  value of the scrutinee's type and the pattern can miss it. Nested
+  patterns are refutable for the same reason: `Outer { inner: Inner { … } }`
+  carries an inner pattern the compiler does not descend into, so a `_`
+  stays required.
 
 ```axle
 enum Direction { North, East, South, West }
 
 class Point {
-    pub x : i32,
-    pub y : i32,
+    pub x : i32;
+    pub y : i32;
     constructor(x : i32, y : i32) { self.x = x; self.y = y; }
 }
 
@@ -397,8 +444,11 @@ fn main() : i32 {
     // i32: a bare binding is irrefutable → exhaustive
     match x { 0 => 0, n => n * 3 }
 
-    // class: field patterns are refutable → a `_` (or bare binding) is required
+    // class: a literal test is refutable, so a `_` is required …
     match p { Point { x: 0 } => 1, _ => 0 }
+
+    // … while a pattern that binds every listed field is total on its own
+    match p { Point { x: a, y: b } => a + b }
 
     return 0;
 }
@@ -419,6 +469,24 @@ shape:
 An enum plus an exhaustive `match` is the idiomatic way to model a closed
 set of states: add a variant, and every `match` that forgot to handle it
 fails to compile — the compiler becomes your checklist.
+
+## Limitations
+
+- **No float literal in pattern position.** The parser stops at `1.5` and
+  asks for a pattern. Compare floats with an `if` chain, where the
+  tolerance is written down.
+- **A class pattern reads fields, not methods.** Only stored fields can be
+  listed; a computed property has no slot for the pattern to load.
+- **A destructured field needs its visibility marker.** An unmarked field
+  belongs to its declaring class, so a pattern written elsewhere stops with
+  `E0004` — the same rule as a field read.
+- **A value-type `struct` scrutinee is not supported.** Sema admits
+  `Vec2 { x: 0 }` against a `struct`, and codegen stops with an internal
+  error rather than a diagnostic. Read the fields directly instead.
+- **Exhaustiveness stops at the outer pattern.** The compiler descends into
+  an or-pattern, but not into a nested class pattern: `Outer { inner: Inner
+  { value: v } }` counts as refutable, so a redundant `_` is required. The
+  miss is in the safe direction — an extra arm, never a fall-through.
 
 ## See also
 

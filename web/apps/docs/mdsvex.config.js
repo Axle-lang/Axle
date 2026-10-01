@@ -13,6 +13,29 @@ function highlighter(code, lang) {
   return `<pre class="${PRE_CLASS}"><code class="text-fg">${safe}</code></pre>`;
 }
 
+// Tailwind Typography gives a table no scroll container of its own, so a
+// table wider than the column widens the page instead of scrolling inside
+// it. Wrapping each one in a block gives it a box of its own to scroll in;
+// the table keeps `width: 100%`, so it still fills the column when it fits
+// and overflows into the scroll only when its content outgrows it.
+function rehypeScrollableTables() {
+  const wrap = (node) => {
+    if (node.tagName === 'table') {
+      return {
+        type: 'element',
+        tagName: 'div',
+        properties: { className: ['table-scroll'] },
+        children: [node]
+      };
+    }
+    if (node.children) node.children = node.children.map(wrap);
+    return node;
+  };
+  return (tree) => {
+    tree.children = tree.children.map(wrap);
+  };
+}
+
 // Map a docs/src-relative path to a docs-site route (mirrors gen-nav).
 function toHref(p) {
   if (p === 'introduction.md') return '/';
@@ -62,5 +85,5 @@ export const mdsvexOptions = {
   extensions: ['.svx', '.md'],
   highlight: { highlighter },
   remarkPlugins: [remarkGfm, remarkRewriteLinks],
-  rehypePlugins: [rehypeSlug]
+  rehypePlugins: [rehypeSlug, rehypeScrollableTables]
 };

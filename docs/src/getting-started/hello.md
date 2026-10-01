@@ -20,6 +20,11 @@ fn main() : i32 {
 # Hello, Axle!
 ```
 
+The commands on this page call the from-source binary by its path
+(`./target/release/axle`). If you installed `axle` from apt or the
+Windows MSI, it is already on your `PATH` — drop the prefix and run
+`axle build hello.axle -o hello`.
+
 Four things to read off that program:
 
 - **`fn main() : i32`** — every program starts at `main`. The `: i32`
@@ -80,9 +85,12 @@ fn main() : i32 {
 `for (i of 0..n)` walks a range — the idiomatic loop in Axle. Index a
 collection over `0..xs.size()` rather than iterating it directly.
 
-`println` is overloaded over `string` / `i32` / `i64` / `f64` / `bool`;
-the compiler picks the matching overload at the call site, so there is no
-per-type variant name to remember.
+`println` is **one** prelude builtin, not a family of overloads. It is
+variadic, and the compiler picks the format from the argument's static
+type at the call site — so there is no per-type variant name to remember.
+The types it accepts: `bool`, `char`, `string`, every sized integer
+(`i8`–`i64`, `u8`–`u64`), `f32` / `f64`, a class or `Shared<T>` reference
+(printed as its address), and a `T | null` of one of those.
 
 `ArrayList` lives in `std::collections` — see the
 [API reference](../stdlib/reference/README.md) for the
@@ -120,6 +128,19 @@ kind and the exhaustiveness rule. The rest of the type-system surface —
 the [Language tour](../language/tour.md) and
 [Generics and traits](../language/generics-and-traits.md).
 
+## Limitations
+
+- **`println` does not take a `struct` value.** A value-type `struct` has
+  no static type `println` knows how to print, and codegen stops with an
+  internal error rather than a diagnostic. Print the fields — `p.x`, or a
+  `toString` your class provides — instead.
+- **A class prints as its address.** `println(obj)` is a pointer, not a
+  rendering; give the class a `toString` and print that when the address is
+  not what you meant.
+- **`for (v of xs)` wants a range or an array.** A collection is walked by
+  index: `for (j of 0..squares.size())`. The loop head over anything else
+  is `E0517`.
+
 ## See also
 
 - [Language tour](../language/tour.md) — the surface syntax in
@@ -130,6 +151,6 @@ the [Language tour](../language/tour.md) and
   [Pattern matching](../language/pattern-matching.md) — the two
   constructs from the last example, in depth.
 - [Recipes](../recipes/README.md) — task-oriented examples
-  (collections, I/O, multithreading, …).
+  (collections, I/O, processes, …).
 - [Concept index](../language/concept-index.md) — every concept on one
   page with a link to where it's documented.

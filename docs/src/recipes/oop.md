@@ -20,8 +20,8 @@ at compile time over six representations — `i32`, `i64`, `u32`, `u64`,
 
 ```axle
 class Point {
-    x : f64,
-    y : f64,
+    x : f64;
+    y : f64;
 
     constructor(x : f64, y : f64) {
         self.x = x;
@@ -58,7 +58,7 @@ Notes :
 use std::numeric::math;
 
 class Shape {
-    name : string,
+    name : string;
     constructor(name : string) {
         self.name = name;
     }
@@ -69,7 +69,7 @@ class Shape {
 }
 
 class Circle : Shape {
-    radius : f64,
+    radius : f64;
 
     constructor(radius : f64) {
         super("Circle");
@@ -82,7 +82,7 @@ class Circle : Shape {
 }
 
 class Square : Shape {
-    side : f64,
+    side : f64;
 
     constructor(side : f64) {
         super("Square");
@@ -118,20 +118,20 @@ supported — use traits for cross-cutting capabilities.
 
 ```axle
 class A {
-    pub x : i32,
+    pub x : i32;
     constructor(x : i32) {
         self.x = x;
     }
 }
 class B : A {
-    pub y : i32,
+    pub y : i32;
     constructor(x : i32, y : i32) {
         super(x);
         self.y = y;
     }
 }
 class C : B {
-    pub z : i32,
+    pub z : i32;
     constructor(x : i32, y : i32, z : i32) {
         super(x, y);
         self.z = z;
@@ -163,7 +163,7 @@ trait Reader {
 }
 
 class Mem : Reader {
-    v : i32,
+    v : i32;
     constructor(v : i32) {
         self.v = v;
     }
@@ -218,7 +218,7 @@ at most one base class is allowed (E0033 otherwise).
 
 ```axle
 class Shape {
-    name : string,
+    name : string;
     constructor(name : string) {
         self.name = name;
     }
@@ -237,8 +237,8 @@ trait Serialisable {
 
 // Shape is the base class; Renderable and Serialisable are traits.
 class Sprite : Shape, Renderable, Serialisable {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
 
     constructor(name : string, x : i32, y : i32) {
         super(name);
@@ -275,7 +275,7 @@ trait Printable {
 }
 
 class Label : Printable {
-    text : string,
+    text : string;
     constructor(text : string) {
         self.text = text;
     }
@@ -394,8 +394,8 @@ trait Area {
 }
 
 struct Rect : Area {
-    w : i32,
-    h : i32,
+    w : i32;
+    h : i32;
 
     pub fn area(self) : i32 {                 // inherent method, `self` receiver
         return self.w * self.h;
@@ -446,8 +446,8 @@ bound mandatory for every use.
 
 ```axle
 class Holder<T> {
-    item  : T,
-    count : i32,
+    item  : T;
+    count : i32;
     constructor(own it : T, c : i32) {   // `own` moves a class-typed T into the field
         self.item = it;
         self.count = c;
@@ -475,14 +475,14 @@ when one routine must run different bodies per concrete type.
 
 ```axle
 class Base {
-    id : i32,
+    id : i32;
     constructor(id : i32) {
         self.id = id;
     }
 }
 
 class Derived : Base {
-    extra : string,
+    extra : string;
     constructor(id : i32, extra : string) {
         super(id);                              // MUST be first
         self.extra = extra;
@@ -502,7 +502,7 @@ Rules :
 
 ```axle
 class Counter {
-    value : i32,
+    value : i32;
     constructor() {
         self.value = 0;
     }
@@ -550,14 +550,14 @@ fn measure(s : Shape) : i32 {
 
 ```axle
 class Animal {
-    pub legs : i32,
+    pub legs : i32;
     constructor(legs : i32) {
         self.legs = legs;
     }
 }
 
 class Dog : Animal {
-    pub barks : i32,
+    pub barks : i32;
     constructor(barks : i32) {
         super(4);
         self.barks = barks;
@@ -598,13 +598,13 @@ trait Flies {
 }
 
 class Goblin : Mob {
-    hp : i32,
+    hp : i32;
     constructor() { self.hp = 10; }
     pub fn hit(mut self) : void { self.hp = self.hp - 1; }
 }
 
 class Bat : Mob, Flies {
-    hp : i32,
+    hp : i32;
     constructor() { self.hp = 3; }
     pub fn hit(mut self) : void { self.hp = self.hp - 1; }
     pub fn flee(mut self) : void { self.hp = 0; }
@@ -644,7 +644,7 @@ its super-trait) is always a free reinterpret and needs no `is`.
 
 ```axle
 class Box<T> {
-    value : T,
+    value : T;
     constructor(value : T) {
         self.value = value;
     }
@@ -683,8 +683,8 @@ independently:
 
 ```axle
 class Pair<K, V> {
-    key   : K,
-    value : V,
+    key   : K;
+    value : V;
     constructor(k : K, v : V) {
         self.key = k;
         self.value = v;
@@ -736,8 +736,8 @@ The expansion is field-by-field and stays correct as the class evolves.
 ```axle
 @derive(Eq, ToString)
 class Vector2 {
-    x : f64,
-    y : f64,
+    x : f64;
+    y : f64;
     constructor(x : f64, y : f64) {
         self.x = x;
         self.y = y;
@@ -781,7 +781,7 @@ class Block {
 }
 
 class Dirt : Block {
-    depth : i32,
+    depth : i32;
     constructor(depth : i32) {
         self.depth = depth;
     }
@@ -851,7 +851,7 @@ stdlib I/O class follows, paired with `defer`, stays the explicit tool :
 
 ```axle
 class FileHandle {
-    fd : i32,
+    fd : i32;
     constructor(fd : i32) {
         self.fd = fd;
     }
@@ -879,7 +879,7 @@ inserts the drop when a heap instance leaves scope, and a
 
 ```axle
 class Derived : Base {
-    extra : string,
+    extra : string;
     constructor(extra : string) {
         self.extra = extra;                     // base fields stay zero-initialised !
     }
@@ -893,7 +893,7 @@ silently reads as `0`. Call `super(id)` explicitly.
 
 ```axle
 class A {
-    x : i32,
+    x : i32;
     constructor() {
         // bug — initialiser depends on `x` before init
         self.x = self.x + 1;
@@ -906,7 +906,7 @@ reads as `0` here. Cleaner :
 
 ```axle
 class A {
-    x : i32,
+    x : i32;
     constructor(start : i32) {
         self.x = start + 1;
     }
@@ -917,8 +917,8 @@ class A {
 
 ```axle
 class Point {
-    x : f64,
-    y : f64,
+    x : f64;
+    y : f64;
     constructor(x : f64, y : f64) {
         self.x = x;
         self.y = y;
