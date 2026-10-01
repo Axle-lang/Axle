@@ -1,0 +1,173 @@
+//! The read-only context every step of the interpretation reads, and the
+//! interior-mutable channels it records proofs through.
+//!
+//! Role: carry the facts that are fixed for one function's interpretation —
+//! which locals are poisoned, what each local's declared type confines its
+//! stored interval to, the widening ladder, the parameter seeds, the published
+//! callee summaries — beside the three channels the fixpoint *writes* as it
+//! converges.
+//!
+//! Entry invariant: the collectors in [`super::collect`] have run over the body.
+//! Exit invariant: the interior-mutable maps hold the converged stamping
+//! round's verdicts — only the `stamp == true` pass writes, so a mid-widening
+//! round never reaches them.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::{FunctionId, HirNodeId, HirReturnBound, LocalId, ParamId};
+
+use axle_sema_kernel::interval::Interval;
+
+use super::jumps::PendingJumps;
+
+/// Read-only per-function context: the alias-poisoned locals (always ⊤) and
+/// each integer local's declared-type value range (the two's-complement wrap
+/// bound `env_set` confines every stored interval to).
+///
+/// No element counts: the length an access is proven against is the stamped
+/// `HirLenSource` on the access itself, not a table this pass keeps beside it.
+pub(crate) struct RangeCtx {
+    pub(super) poisoned: HashSet<LocalId>,
+    pub(super) local_ranges: HashMap<LocalId, Interval>,
+    pub(super) widen_thresholds: Vec<i128>,
+    /// Seed intervals for this function's parameter reads, set only by the
+    /// interprocedural `hir_analyses::nonneg_params` re-interpretation — the
+    /// join of a parameter's proven call-site argument intervals. Empty on the
+    /// intraprocedural `run` pass, where a `Param` read is ⊤. Never widened
+    /// past the seed, which soundly over-approximates every value the parameter
+    /// can take (all call sites are statically visible when a seed exists).
+    pub(super) param_ranges: HashMap<ParamId, Interval>,
+    /// Node-ids proven `>= 0` on the converged stamping pass, each keyed to
+    /// its full proven [`Interval`] — drained into
+    /// [`HirProgram::nonneg_values`](axle_hir::HirProgram::nonneg_values).
+    /// Interior-mutable because `eval` records through a shared `&RangeCtx`.
+    pub(super) nonneg: RefCell<HashMap<HirNodeId, Interval>>,
+    /// Every `return <expr>` value's interval, recorded **unconditionally** — the
+    /// raw answer, not the non-negative subset [`Self::nonneg`] keeps.
+    ///
+    /// The summary producer needs the interval even when it is *not* non-negative:
+    /// that is what it narrows a premise candidate against. Filtered, the first
+    /// round would hand back nothing to narrow with.
+    pub(super) ret_ranges: RefCell<HashMap<HirNodeId, Interval>>,
+    /// The conditional return summaries published so far
+    /// (`HirProgram::fn_return_bounds`). Empty on the intraprocedural `run`
+    /// pass, where a `Call` is ⊤.
+    pub(super) fn_returns: HashMap<FunctionId, HirReturnBound>,
+    /// The jump frames of the loop bodies (and `finally` blocks) enclosing the
+    /// statement being interpreted, innermost last — see `jumps`.
+    pub(super) jump_frames: RefCell<Vec<PendingJumps>>,
+}
+
+impl RangeCtx {
+    /// `true` when `id`'s address is taken somewhere in the function — a
+    /// mutation channel this pass cannot follow, so the local reads as ⊤.
+    pub(super) fn is_poisoned(&self, id: LocalId) -> bool {
+        self.poisoned.contains(&id)
+    }
+
+    /// The declared integer-type range of `id`, or `None` for a non-integer
+    /// local. `env_set` confines every stored interval to this: an Axle
+    /// integer holds a two's-complement value, so a math-interval exceeding
+    /// the type is unsound as a bound and collapses to ⊤ (see `env::env_set`).
+    pub(super) fn local_range(&self, id: LocalId) -> Option<Interval> {
+        self.local_ranges.get(&id).copied()
+    }
+
+    /// The seeded interval of parameter `id` — the interprocedural
+    /// non-negativity join set by `nonneg_params` — or ⊤ when unseeded. The
+    /// intraprocedural `run` pass seeds no parameter, so every `Param` read is
+    /// ⊤ there; only the `nonneg_params` re-interpretation supplies a seed, and
+    /// only for a parameter proven non-negative at every visible call site.
+    pub(super) fn param_range(&self, id: ParamId) -> Interval {
+        self.param_ranges
+            .get(&id)
+            .copied()
+            .unwrap_or(Interval::top())
+    }
+
+    /// What a call to `id` returns, given that every integer argument at the site
+    /// sits inside the summary's premise — ⊤ when no summary is published, or when
+    /// the arguments do not establish the premise.
+    ///
+    /// The premise is checked *here*, against the intervals the site actually
+    /// proved, so a summary can never be read under weaker assumptions than the
+    /// ones it was derived under.
+    pub(super) fn return_range(&self, id: FunctionId, int_args: &[Interval]) -> Interval {
+        let Some(bound) = self.fn_returns.get(&id).copied() else {
+            return Interval::top();
+        };
+        if int_args.iter().all(|iv| iv.le(bound.premise)) {
+            bound.result
+        } else {
+            Interval::top()
+        }
+    }
+
+    /// The loop-widening threshold ladder for this function: the `C-1` /
+    /// `-(C-1)` bounds of every `% C` and the `mask` of every `& mask` in the
+    /// body. Widening a moving endpoint snaps to the tightest of these instead
+    /// of jumping to ∓∞, so a bound a modulus re-establishes each iteration
+    /// (the LCG `seed = (seed*A) % M` staying `<= M-1`) survives the fixpoint.
+    pub(super) fn widen_thresholds(&self) -> &[i128] {
+        &self.widen_thresholds
+    }
+
+    /// Record that the expression `id` is provably `>= 0`, with its full
+    /// proven `interval` (the tightest bound reaches `codegen`, not just the
+    /// sign). Called from `eval` only on the converged stamping pass, at the
+    /// two positions codegen reads (a `Call` argument, a `Div`/`Mod`
+    /// operand).
+    pub(super) fn mark_nonneg(&self, id: HirNodeId, interval: Interval) {
+        if !id.is_table_keyable() {
+            return;
+        }
+        self.nonneg.borrow_mut().insert(id, interval);
+    }
+
+    /// Record a `return` value's interval, whatever it is — see
+    /// [`Self::ret_ranges`].
+    pub(super) fn mark_return(&self, id: HirNodeId, interval: Interval) {
+        if !id.is_table_keyable() {
+            return;
+        }
+        self.ret_ranges.borrow_mut().insert(id, interval);
+    }
+
+    /// Constructor from a raw poison set, with no local-type ranges (stores are
+    /// left unclamped — the interval-domain unit tests exercise the transfer
+    /// functions directly; the store-clamp and threshold paths are covered
+    /// end-to-end through `run` via `func_with_locals`).
+    #[cfg(test)]
+    pub(crate) fn for_test(poisoned: HashSet<LocalId>) -> Self {
+        Self {
+            poisoned,
+            local_ranges: HashMap::new(),
+            widen_thresholds: Vec::new(),
+            param_ranges: HashMap::new(),
+            nonneg: RefCell::new(HashMap::new()),
+            ret_ranges: RefCell::new(HashMap::new()),
+            fn_returns: HashMap::new(),
+            jump_frames: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Constructor carrying declared per-local type ranges — the input
+    /// `env_set`'s two's-complement store clamp reads. Lets the clamp be
+    /// exercised on its own frontier (an interval that exactly fits its width
+    /// vs one value past it) rather than only end-to-end through a loop
+    /// fixpoint.
+    #[cfg(test)]
+    pub(crate) fn for_test_with_ranges(local_ranges: HashMap<LocalId, Interval>) -> Self {
+        Self {
+            poisoned: HashSet::new(),
+            local_ranges,
+            widen_thresholds: Vec::new(),
+            param_ranges: HashMap::new(),
+            nonneg: RefCell::new(HashMap::new()),
+            ret_ranges: RefCell::new(HashMap::new()),
+            fn_returns: HashMap::new(),
+            jump_frames: RefCell::new(Vec::new()),
+        }
+    }
+}

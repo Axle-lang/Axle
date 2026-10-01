@@ -1,0 +1,170 @@
+//! Per-type "needs a pre-ctor `memset(self, 0)`" analysis.
+//!
+//! Stamps the program-level [`axle_hir::HirProgram::requires_zero_init`]
+//! map: for every aggregate `TypeId`, `true` when a fresh allocation must be
+//! zero-filled before the ctor runs — no registered ctor, or a ctor that
+//! does not provably initialise every field (`!ctor_inits_all`). Codegen's
+//! `read/class/policy.rs` reads the map by `TypeId` instead of re-combining the
+//! `constructors` index with `ctor_inits_all` — "sema decides, codegen
+//! reads" (CONV-001).
+//!
+//! The domain is every definition the index holds, not the classes that carry
+//! [`axle_hir::ClassFacts`]: a struct and an exception are allocated through
+//! the same pipeline and are zeroed or not by the same rule, so the fact has
+//! no per-class home it could live in.
+//!
+//! The fact is per-*type* (it depends only on the allocated type's ctor,
+//! not the allocation site), so one map keyed by `TypeId` serves both the
+//! `*Alloc` HIR nodes and the bare-`Foo(args)` constructor-call path that
+//! carries no alloc node.
+//!
+//! Entry invariant: `ctor_init::run` has stamped `ctor_inits_all` on every
+//! constructor. Exit invariant: `requires_zero_init` holds an entry for
+//! every indexed type; codegen treats an absent key as `true` (conservative).
+
+use std::collections::HashMap;
+
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::{HirProgram, Reason, TypeId, TypeIndices};
+
+/// Stamp `requires_zero_init` for every class type in `program`.
+pub(crate) fn run(program: &mut HirProgram) {
+    // Compute the type→ctor index from the same source codegen used
+    // (`TypeIndices::constructors`), snapshot the per-type decision into
+    // an owned map, then drop the borrow before writing it back.
+    let map: HashMap<TypeId, bool> = {
+        let indices = TypeIndices::compute(program);
+        indices
+            .class_defs
+            .keys()
+            .map(|&ty| (ty, needs_zero_init(program, &indices, ty)))
+            .collect()
+    };
+    program.requires_zero_init = map;
+}
+
+/// Mirror of codegen's former `needs_zero_init`: `true` (memset required)
+/// when no ctor is registered for `ty`, the ctor function is missing, or
+/// the ctor does not initialise every field along the straight-line path.
+fn needs_zero_init(program: &HirProgram, indices: &TypeIndices<'_>, ty: TypeId) -> bool {
+    // A surviving memset is a per-allocation cost with no diagnostic, and all
+    // three ways of earning one leave the same `true` behind. Which one it was
+    // decides what a reader does about it: write a constructor, or finish the
+    // one that already exists.
+    let (needed, outcome, detail) = match indices
+        .constructors
+        .get(&ty)
+        .and_then(|fid| program.functions.get(fid.0 as usize))
+    {
+        None => (
+            true,
+            Outcome::Declined(Blocker::BodyNotAnalysable),
+            "the class has no constructor body to inspect",
+        ),
+        Some(ctor) if ctor.ctor_inits_all => (
+            false,
+            Outcome::Applied(Reason::ProvenBoundIsInert),
+            "the constructor writes every field before anything reads one",
+        ),
+        Some(_) => (
+            true,
+            Outcome::Declined(Blocker::ObligationNeverPosed),
+            "the constructor leaves at least one field unwritten",
+        ),
+    };
+    record(move || Decision {
+        pass: "zero_init",
+        function: None,
+        node: None,
+        subject: Subject::ZeroInit,
+        outcome,
+        detail: detail.to_string(),
+    });
+    needed
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirTypeDef, ParamId};
+
+    fn class(name: &str) -> HirTypeDef {
+        HirTypeDef::Class {
+            name: name.into(),
+            base: None,
+            traits: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+            facts: Default::default(),
+        }
+    }
+
+    #[test]
+    fn test_zero_init_no_ctor_requires_memset() {
+        let mut p = HirProgram::new();
+        let ty = p.push_type(class("Bare"));
+        super::run(&mut p);
+        assert_eq!(p.requires_zero_init.get(&ty), Some(&true));
+    }
+
+    #[test]
+    fn test_zero_init_total_ctor_skips_memset() {
+        let mut p = HirProgram::new();
+        let ty = p.push_type(class("Full"));
+        p.push_function(HirFunction {
+            name: "Full::__ctor".into(),
+            kind: HirFunctionKind::Constructor {
+                class: ty,
+                self_param: ParamId::new(0),
+            },
+            ctor_inits_all: true,
+            ..Default::default()
+        });
+        super::run(&mut p);
+        assert_eq!(p.requires_zero_init.get(&ty), Some(&false));
+    }
+
+    #[test]
+    fn test_zero_init_partial_ctor_requires_memset() {
+        let mut p = HirProgram::new();
+        let ty = p.push_type(class("Partial"));
+        p.push_function(HirFunction {
+            name: "Partial::__ctor".into(),
+            kind: HirFunctionKind::Constructor {
+                class: ty,
+                self_param: ParamId::new(0),
+            },
+            ctor_inits_all: false,
+            ..Default::default()
+        });
+        super::run(&mut p);
+        assert_eq!(p.requires_zero_init.get(&ty), Some(&true));
+    }
+
+    /// The map covers the definitions that carry no class facts as well as the
+    /// classes. A struct is allocated through the same pipeline and zeroed by
+    /// the same rule, so a reader that looked the class facts up instead would
+    /// find no entry for it and emit a memset the analysis proved dead — or
+    /// lose the one it proved live.
+    #[test]
+    fn test_zero_init_covers_a_definition_that_carries_no_class_facts() {
+        let mut p = HirProgram::new();
+        let s = p.push_type(HirTypeDef::Struct {
+            name: "S".into(),
+            fields: Vec::new(),
+            implements: Vec::new(),
+            methods: Vec::new(),
+            type_params: Vec::new(),
+            type_args: Vec::new(),
+            template_id: None,
+            span: Span::dummy(),
+        });
+        super::run(&mut p);
+        assert!(p.type_def(s).class_facts().is_none());
+        assert_eq!(p.requires_zero_init.get(&s), Some(&true));
+    }
+}

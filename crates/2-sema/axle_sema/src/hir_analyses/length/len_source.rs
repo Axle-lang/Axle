@@ -1,0 +1,187 @@
+//! Completion of the `HirLenSource` stamp — where an indexed receiver's
+//! element count comes from, resolved down to the single answer codegen emits.
+//!
+//! ## What it folds in, and why it beats the header
+//!
+//! Lowering stamps what the receiver *type* says ([`HirLenSource`]); this pass
+//! folds in the count the **declaring local** carries (`malloc<T>(16)`,
+//! `T[16](v)`), which beats the header load because a compile-time length lets
+//! LLVM's SCEV drop the guard outright where a loaded one cannot. Codegen reads
+//! the completed stamp at `mem/index/gep.rs` and `array_len`; the one writing is
+//! here.
+//!
+//! ## The premise that makes a declared count sound
+//!
+//! A declared count is only the buffer's length while the local still names the
+//! *first* buffer. The premise is that the body never re-binds the local: if it
+//! does, the count belongs to the first buffer and only the header describes the
+//! one being indexed, so the stamp is downgraded back to
+//! [`HirLenSource::Header`] — never left as `Const`, and never widened to a
+//! third "unknown" spelling. Dropping the count *and* downgrading are the two
+//! halves of one soundness step, and the downgrade is the conservative
+//! direction: a stale `Const` would let codegen elide a guard the real buffer
+//! does not satisfy.
+//!
+//! Entry: every index node carries its lowering-time stamp, and
+//! [`axle_hir::HirLocal::static_buf_count`] still holds the *raw* declaring
+//! count — `buf_count` has not run and must not run first, since it clears
+//! exactly the field this pass reads. Exit: a receiver that is a `Local` with a
+//! declaring count reads `Const(n)` when the body never re-binds it, and
+//! [`HirLenSource::Header`] when it does; every other node keeps its lowering
+//! stamp.
+//!
+//! [`Complete`] visits every `HirExprKind::Index` and every `HirLValue::Index`,
+//! and completes the two lengths of a checked [`BulkBounds`] on an `ArrayCopy`
+//! — a bulk copy stands for the guards of the loop it replaced. A receiver that
+//! is not a bare `Local` — a field, an index, a call result — has no declaring
+//! local to consult and keeps whatever its type said, so a `Header` or `Unknown`
+//! stamp is passed through untouched. The pass runs over every user function,
+//! carried and async bodies included, and files a `Decision` per receiver so a
+//! surviving check can be traced to the premise that went missing.
+//!
+//! The decision's `Reason` names which answer won — `DeclaringInitConstCount`
+//! for `Const`, `HeaderedBuffer` for `Header` — and its `Blocker` names the
+//! receiver whose count could not be read.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::decision::{record, Blocker, Decision, Outcome, Subject};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_lvalue_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::{
+    collect_binding_writes, BulkBounds, HirExpr, HirExprKind, HirLValue, HirLenSource, HirProgram,
+    HirStmt, HirStmtKind, LocalId, Reason,
+};
+
+/// Entry point — complete the length-source stamp across every user function.
+///
+/// Skips nothing: the stamp is read by codegen for every body it emits, and a
+/// carried / async body reaches codegen like any other.
+pub(crate) fn run(program: &mut HirProgram) {
+    for f in program.iter_user_functions_mut() {
+        let buf_counts: HashMap<LocalId, u64> = f
+            .locals
+            .iter()
+            .filter_map(|l| l.static_buf_count.map(|n| (l.id, n)))
+            .collect();
+        if buf_counts.is_empty() {
+            // Skipping is correct — no buffer here whose count this pass could
+            // complete — but silence is the wrong report: "it never had a site" and
+            // "it could not read a length" send a reader to different places.
+            let fid = f.id;
+            record(move || Decision {
+                pass: "len_source",
+                function: Some(fid),
+                node: None,
+                subject: Subject::BoundsCheck,
+                outcome: Outcome::Declined(Blocker::ObligationNeverPosed),
+                detail: "no local in this function carries a known element count".to_string(),
+            });
+            continue;
+        }
+        let mut pass = Complete {
+            buf_counts,
+            rebound: collect_binding_writes(&f.body).0,
+        };
+        pass.visit_block(&mut f.body);
+    }
+}
+
+/// Per-function state: the const element count sema stamped on each declaring
+/// local, and whether the body ever re-binds that local — the two facts that
+/// together decide whether the count is a length or merely a buffer's first
+/// size.
+struct Complete {
+    buf_counts: HashMap<LocalId, u64>,
+    rebound: HashSet<LocalId>,
+}
+
+impl Complete {
+    /// What a bare `Local` buffer receiver's length is, or `None` when the
+    /// receiver is not one — a field / index / call receiver has no declaring
+    /// local to consult and keeps whatever its type said.
+    fn buffer_len(&self, receiver: &HirExpr) -> Option<HirLenSource> {
+        let HirExprKind::Local(id) = &receiver.kind else {
+            return None;
+        };
+        let n = self.buf_counts.get(id).copied()?;
+        // Re-bound: the count belongs to the *first* buffer, so only the header
+        // still tells the truth about this one.
+        Some(if self.rebound.contains(id) {
+            HirLenSource::Header
+        } else {
+            HirLenSource::Const(n)
+        })
+    }
+
+    /// Overwrite the stamp with what the declaring local proves. A constant
+    /// wins over [`HirLenSource::Header`] deliberately — the two describe the
+    /// same buffer and the constant is the more precise description — but only
+    /// where the binding is single-assignment.
+    fn complete(&self, receiver: &HirExpr, len_source: &mut HirLenSource) {
+        // Every bounds proof downstream rests on this answer, so a reader
+        // chasing a surviving check needs to know whether the length was the
+        // premise that went missing — a runtime header proves nothing about a
+        // constant index, and the refusal says which of the two it is.
+        let found = self.buffer_len(receiver);
+        let node = receiver.id;
+        let detail = match &found {
+            Some(f) => format!("{f:?}"),
+            None => "no declaring initialiser gives this receiver a count".to_string(),
+        };
+        let outcome = match &found {
+            Some(HirLenSource::Const(_)) => Outcome::Applied(Reason::DeclaringInitConstCount),
+            Some(_) => Outcome::Applied(Reason::HeaderedBuffer),
+            None => Outcome::Declined(Blocker::NoRecognisedLengthAccessor),
+        };
+        record(move || Decision {
+            pass: "len_source",
+            function: None,
+            node: Some(node),
+            subject: Subject::BoundsCheck,
+            outcome,
+            detail,
+        });
+        if let Some(found) = found {
+            *len_source = found;
+        }
+    }
+}
+
+impl HirVisitMut for Complete {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if let HirExprKind::Index(i) = &mut expr.kind {
+            self.complete(&i.receiver, &mut i.len_source);
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &mut HirLValue) {
+        if let HirLValue::Index {
+            receiver,
+            idx: _,
+            check: _,
+            idx_signedness: _,
+            len_source,
+            ..
+        } = lvalue
+        {
+            self.complete(receiver, len_source);
+        }
+        walk_hir_lvalue_mut(self, lvalue);
+    }
+
+    /// A checked bulk copy stands for the guards of the loop it replaced, so
+    /// its two lengths are completed by the rule those guards' were.
+    fn visit_stmt(&mut self, stmt: &mut HirStmt) {
+        if let HirStmtKind::ArrayCopy(copy) = &mut stmt.kind {
+            if let BulkBounds::Checked { dst_len, src_len } = &mut copy.bounds {
+                self.complete(&copy.dst, dst_len);
+                self.complete(&copy.src, src_len);
+            }
+        }
+        walk_hir_stmt_mut(self, stmt);
+    }
+}
+
+#[cfg(test)]
+mod tests;
