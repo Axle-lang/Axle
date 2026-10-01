@@ -86,11 +86,11 @@ against an implementor in another unit, not a local dispatch table.
 
 A trait-typed **field** (`source : Trait`, including the `own` / `shared`
 spellings) splits into two cases the field storage cannot distinguish (both
-lower to a guarded opaque pointer — `decl_types` / `types.rs` route
+lower to a guarded opaque pointer — `decl_types` / `types/table.rs` route
 `User(trait)` through `trait_type_ids`):
 
 - A **boxed value** — a primitive / `struct` / `enum` coerced into the trait
-  at the argument / var-init / return / element boundary (`calls::trait_box`),
+  at the argument / var-init / return / element boundary (`calls::traits::trait_box`),
   stored as a header-carrying box. Reached through a trait-typed
   field it is *conservatively leaked* (a documented limitation), but it is
   memory-safe and **compiles**
@@ -105,7 +105,7 @@ lower to a guarded opaque pointer — `decl_types` / `types.rs` route
 
 | | Boxed value | Class implementer |
 |---|---|---|
-| Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::trait_box`) | an object of a class that implements the trait |
+| Source | primitive / `struct` / `enum` coerced into the trait at a boundary (`calls::traits::trait_box`) | an object of a class that implements the trait |
 | Field storage | header-carrying box (guarded opaque pointer, same shape as the other case) | guarded opaque pointer to the object itself |
 | Ownership qualifier | irrelevant — boxed on coercion | `own` / `shared` **dropped** by `type_def::lower_field` (parser collapses onto `StructField.is_shared`, sema never reads it) |
 | Reached through the field | conservatively **leaked** — memory-safe, documented limitation | `own` leaks its object; `shared` is never refcount-balanced — silent resource leak |

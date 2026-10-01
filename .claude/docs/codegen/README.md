@@ -92,8 +92,9 @@ the only place in `axle_codegen` that may open `cg.hir`.
 | File | Facts it answers |
 |---|---|
 | `read/class/` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
-| `read/function.rs` | `self` ABI shape, the parameters the signature carries, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
+| `read/function.rs` | `self` ABI shape, the parameters the signature carries, the declared and effective return types, the async resume frame, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
+| `read/local.rs` | a binding's storage class, FFI-string ownership, non-null loads, and the constant element count of the buffer its initialiser fixed |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |
 | `read/place.rs` | the `(class, field)` pair a stamped layout decision is keyed on, recovered from the single `HirExpr` a statement lowerer is handed |
 | `read/program.rs` | the conditional prologues the entry point emits (SIMD init, class registry, hash seed), the interning tables, the two stamps parked on side tables because their node has no field for them (call-site unwind cleanups, cold `if` arms), and the whole-program premises a piece of LLVM metadata rests on (the array header's write-once claim) |
@@ -103,10 +104,11 @@ and returns either a stamped value or the field's own conservative default. A
 fact the HIR does not carry has **no** function here — a reader that would have
 to *compute* one is a decision, and belongs in sema.
 
-`hir_codegen/ctx/resolve.rs` is the addressing layer this folder is built on:
-`current_fn` / `type_def` answer *which node*, the `read/` functions answer
-*what it says*. It is the single exemption to the confinement gate, because a
-bounds-checked table lookup decides nothing.
+`hir_codegen/ctx/resolve.rs` and `hir_codegen/ctx/local_index.rs` are the
+addressing layer this folder is built on: `current_fn` / `type_def` and
+`current_local` / `current_param` answer *which node*, the `read/` functions
+answer *what it says*. They are the exemptions to the confinement gate, because
+a bounds-checked table lookup decides nothing.
 
 ## Invariants
 
@@ -120,7 +122,7 @@ bounds-checked table lookup decides nothing.
 8. **Per-loop metadata attached at the latch branch**, never elsewhere.
 9. **All IR plumbing through `cg.ir()`** — the guarded `axle_codegen_kernel::ir::FnBuilder`; the raw `cg.mcg.builder` is forbidden except the one `unsafe` general GEP (`axle_internal_lint`'s `raw-builder-in-codegen`).
 10. **All value & type downcasts through `downcast::expect_*` / `expect_*_type`** — LLVM's panicking `into_*_value()` / `into_*_type()` are banned in production (`axle_internal_lint`'s `panicking-downcast`).
-11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
+11. **The HIR is read only through `hir_codegen/read/`** — a lowerer that cannot reach `cg.hir` cannot re-derive a fact from it. The rule holds the node's own fields to the same rule: a field read off a `&HirLocal` / `&HirParameter` / `&HirFunction` is a finding wherever it sits, `id` excepted (`axle_internal_lint`'s `hir-read-outside-reading-surface`).
 12. **All allocas in the entry block** — via `ProgramCodegen::entry_slot` over the kernel's `slot_in_entry` (`axle_internal_lint`, rule `alloca-outside-entry`).
 13. **LLVM's backend is invoked through one door, which verifies first** — `axle_codegen_kernel::machine::verify_and_write`, reached from `binary::write_module` (`axle_internal_lint`'s `object-emit-outside-door`). A module written without verification produces an object the linker accepts.
 

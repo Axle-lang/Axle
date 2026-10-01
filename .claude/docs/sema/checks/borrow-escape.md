@@ -9,6 +9,16 @@ stored through a pointer — would outlive its owner with no diagnostic.
 This check forbids those escape positions outright — only `own` and
 `Shared<T>` may outlive the call.
 
+**Entry / exit.** Entry: the HIR is built and ownership-annotated. Exit: every
+escape of a reference-typed `borrowed`/`mut` binding — `return <borrow>`, the
+implicit return of a function-body tail expression (`fn f() : Box { b }`), or a
+store into a field / array element / through a pointer (`obj.f = b`, `arr[i] = b`,
+`*p = b`) — has surfaced E0513, and so has every such store of an owning field
+read out of one. A return position that is itself control flow in value position
+(`return cond ? a : b`, a `match`/`if`/`??` whose branches are borrows, a value
+block) is destructured into its branches: each branch is itself a return position,
+so a borrow laundered through a conditional is caught.
+
 A sibling rule already covers the concurrency escape: `spawn(&local)` is
 **E0509** (`hir_builder::expr::dispatch::concurrency`).
 
@@ -18,6 +28,15 @@ A sibling rule already covers the concurrency escape: `spawn(&local)` is
 the ownership check entry (`ownership::check`) alongside `mutate` and
 `flow` — it runs per user function during the blocking-check phase. It
 rides `HirVisit` (the light pattern, like `closeable_check`).
+
+The flat alias tracking assumes per-function-unique `LocalId`s: `borrow_locals`
+grows in source order and is never cleared at a branch exit, so an alias
+established inside one branch stays marked for the rest of the body. This is
+sound *only* because a `LocalId` is minted once per `let` and never reused across
+scopes within a function, so two distinct source bindings never collide on the
+same id — the flow lattice that would clear an alias at scope exit is not needed
+under the invariant, and a `debug_assert!` in `check_function` pins it against a
+future slot-reuse pass.
 
 ## What it flags (E0513)
 
@@ -91,7 +110,7 @@ field, `| null` or not, is refcounted and stays out.
    it into the slot, so the field holds a new object and no borrow is
    left addressing the caller's. `check_function` therefore drops a
    parameter whose type is a value type owning **nothing**, transitively
-   (`HirProgram::is_inert_value_type`, `axle_hir/src/program/value_type.rs`).
+   (`HirProgram::is_inert_value_type`, `axle_hir/src/program/model/value_type.rs`).
 
    The exemption stops where ownership starts. A `struct Label { text :
    string }` is still gated: its copy duplicates a heap handle, and `own`
@@ -116,6 +135,23 @@ expressions, by design: under-report rather than risk a false positive).
 The reachable, common dangling shapes (return / field-store / array-store
 / pointer-store / spawn) are covered; the residue is noted in
 `memory/philosophy.md`.
+
+Two further edges are left out on purpose:
+
+- **Interior address-of (`return &p.field`) is not modelled.** Taking the
+  *address* of an interior field would produce a pointer into the borrowed object
+  that dangles past the call, but `&expr` producing a `ptr<T>` is already
+  `unsafe`-gated in surface Axle (`check_no_raw_ptr_outside_unsafe`, E0707), so
+  the user has crossed an explicit `unsafe` barrier before this position is
+  reachable. The guarantee is stated for safe code; an interior `&p.field` escape
+  is the responsibility of the `unsafe` block that took the address.
+- **A store into a stack-local array / through a stack pointer is rejected
+  conservatively.** `arr[i] = b` / `*p = b` surface E0513 without distinguishing
+  the destination's memory tier: a store into a strictly stack-local `arr` does
+  not actually let `b` outlive the call and is in fact safe, but is rejected
+  anyway. This errs toward rejecting safe code, never toward missing an escape —
+  the correct side for a defensive check — because the destination's tier is
+  stamped elsewhere and threading it here would only *relax* the rule.
 
 ## Tripwires
 

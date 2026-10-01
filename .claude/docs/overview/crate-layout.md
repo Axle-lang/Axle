@@ -8,7 +8,7 @@
 | Crate | Layer | Role | README |
 |---|---|---|---|
 | `axle_common` | L1 | NodeId, ABI constants (`abi::*`), `limits::*`, `VectorizeHint`, `SimdCapabilities`, `Profiler` | `crates/0-base/axle_common/README.md` |
-| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, Diagnostic, Severity, ErrorCode | `crates/0-base/axle_diagnostics/README.md` |
+| `axle_diagnostics` | L1 | Span, SourceId, SourceMap, SourceFile, SourceSpan, LspPosition/LspRange | `crates/0-base/axle_diagnostics/README.md` |
 | `axle_ast` | L1 | AST nodes + AstVisitor | `crates/0-base/axle_ast/README.md` |
 | `axle_hir` | L1 | HIR nodes + HirVisit/HirVisitMut + naming + stdlib_metadata, plus what the HIR **carries**: `verdict/` (the total enums a node holds for a decision sema makes and codegen transcribes), `stamp/` (the pass and rule behind each), `decision/` (the journal of what a pass refused), `query/` (read-only derivations over one subtree) and the analysis side tables on `HirProgram`. Reaches `axle_sema_kernel` (L0) for the two abstract-domain types those tables are keyed on, and `axle_common::layout` for the record-layout solver | `crates/0-base/axle_hir/README.md` |
 | `axle_sema_kernel` | L0 | Language-agnostic semantic kernel: `pass::Pipeline` (ordered pass driver, with tier + edge validation), `dataflow` (fixpoint engines incl. `forward_dataflow`), `interval` (the integer-interval abstract domain — join / meet / widening + saturating transfers), `scope` (shadowing scope stack), `graph` (CFG assembly: `cfg::CfgGraph` predecessor accumulator + `dominators::DomTree`), `relational` (the difference-bound domain — sparse `hi − lo ≤ c` constraints over opaque keys with a hop-capped transitive query), `bounds` (the access obligation `0 ≤ idx < bound`, discharged from the interval and difference stores together). Depends only on `axle_common`; references no Axle type. `axle_sema` builds its policy on top. See [`kernels.md`](kernels.md). | `crates/2-sema/axle_sema_kernel/README.md` |
@@ -82,7 +82,7 @@
 No disk/network I/O, no mutable global state, no `process::exit`. Diagnostics are returned.
 
 ### R-03 — Single source for shared types
-`Span`/`SourceId`/`Diagnostic` → `axle_diagnostics`. `NodeId`/ABI constants → `axle_common`. `AxleType` → `axle_ast`. `HirProgram` → `axle_hir`.
+`Span`/`SourceId`/`SourceMap` → `axle_diagnostics`. `NodeId`/ABI constants → `axle_common`. `AxleType` → `axle_ast`. `HirProgram` → `axle_hir`.
 
 ### R-04 — ABI names in `axle_common::abi`
 All runtime symbols are `pub const &str` in `axle_common::abi`. Never hand-typed string literals on the codegen or runtime side.

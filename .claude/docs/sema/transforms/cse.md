@@ -1,6 +1,6 @@
 # `cse` — intra-block common-subexpression elimination
 
-`hir_passes/cse/` (`mod.rs` driver + `key.rs` + `writes.rs`). Within a single block, computes a repeated
+`hir_passes/redundancy/cse/` (`mod.rs` driver + `key.rs` + `writes.rs`). Within a single block, computes a repeated
 pure-arithmetic subexpression **once** into a temporary and reuses it.
 
 ## Example
@@ -23,9 +23,15 @@ A subexpression is a candidate only when:
   No memory reads, calls, or allocations.
 - It contains **no `Div` / `Mod`**, so materialising it once before the
   first use never moves a divide-by-zero trap.
-- **Every operand it reads is never written anywhere in the block** — no
-  reassignment, compound-assign, `++` / `--`, or address-of (collected up
-  front by `WriteWindow::build`, which descends through nested blocks).
+- **No operand it reads is written at or before that occurrence** — the
+  position-sensitive window (`WriteWindow`, F2) records each binding's
+  earliest writing statement index; occurrences that all precede it share
+  one write-free window, and an occurrence after it forms no key. The
+  collector descends through nested blocks, so a nested `if` / loop writing
+  `r` attributes the write to the enclosing index, and it poisons every
+  address-taken binding at any statement that can write memory (a store
+  through a place, a call, an allocation) — closing the hole an escaped
+  `&x` would otherwise open.
 
 Under those rules every textual occurrence evaluates to the same value,
 and the single temporary — inserted just before the statement of the
@@ -42,19 +48,30 @@ replace each occurrence in that statement with a read of the temporary.
 
 ## Scope (intra-block)
 
-Candidates are gathered only from a statement's **top-level value** —
-`let x = init`, an assignment RHS, an expression statement, a
-`return e`. Never from inside a nested block / `if` / ternary / `match` /
-short-circuit operand: the visitor recurses bottom-up, so each nested
-block is CSE'd independently.
+Candidates are gathered from a statement's **top-level value** —
+`let x = init`, an assignment RHS, an expression statement, a `return e`
+— **and** from an `if` / `while` **condition** (F5: a guard's arithmetic
+dominates the reuses after it, and F2 disqualifies it when the loop writes
+its operands). The descent reaches the arithmetic nested under a
+**read-only carrier** — `Index.idx`, `Call.args`, `Cast.expr`,
+`Field.receiver` (F1) — gated by `HirExpr::is_read_only_expr`, so nothing
+is hoisted across a side effect. It never enters a nested block / `if`
+body / ternary / match / short-circuit operand: the visitor recurses
+bottom-up, so each nested block is CSE'd independently. This F1 descent is
+local to CSE — the shared `HirExpr::trivial_leaf_children` predicate LICM
+reads is left untouched.
 
 ## `HirNodeId` duplication contract
 
 The temporary's initialiser is a clone of the first occurrence, so its
 parser-assigned node ids appear twice. Safe because a candidate is pure
 arithmetic — never a `Call`, the only kind keyed by id in
-`tail_call_sites` — mirroring the `auto_vectorize` contract. A temporary
-left single-use after rewriting is removed by the following `dce`.
+`tail_call_sites` — mirroring the `auto_vectorize` contract. The F7 key
+memo keys on node identity (address), never on `HirNodeId` (the zero
+placeholder is shared by many structurally distinct nodes), and is cleared
+whenever a statement moves, so a hit is always the identical node. A
+temporary left single-use after rewriting is removed by the following
+`dce`.
 
 ## Commutative operands
 

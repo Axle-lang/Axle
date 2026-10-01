@@ -179,8 +179,8 @@ A `crate`-rooted path names a module of the project, and which *file* that
 module is may depend on the target. A crate that declares a
 [port](../overview/ports.md) in its `axle.toml` puts that backend's code in
 the port's directories, and `crate::platform::sys_clock` resolves to
-`platform/sys_clock.axle` or to the active port's
-`platform/<dir>/sys_clock.axle`.
+the file `sys_clock.axle` under the crate's `platform` directory, or to the
+same file under the active port's directory there (`<dir>/sys_clock.axle`).
 
 The importing file never changes:
 

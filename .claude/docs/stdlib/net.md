@@ -1,4 +1,4 @@
-# `std/net` + `std/net/dns`
+# `std/net` — sockets, HTTP and TLS, + `std/net/dns`
 
 ## `class Socket : Closeable`
 

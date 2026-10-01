@@ -1,0 +1,135 @@
+# `axle_fmt` — module inventory
+
+Every file of the formatter with its production lines, so a question about
+where a rendering rule lives, or how large the printer is, is answered by
+lookup rather than by a tree walk.
+
+[`README.md`](README.md) says what the formatter guarantees — above all that
+formatting never changes a token — and how it is laid out; this page states the
+tree it describes, counted.
+
+## The stop rule
+
+Formatting stops at the **parser**. `format_source` tokenizes and parses exactly
+as the front end does, lowers the AST to a `Doc`, and lays that out; the crate
+depends only on `axle_common`, `axle_ast`, `axle_lexer` and `axle_parser`, so it
+can reach neither sema nor codegen. That boundary is the design and not an
+omission: a formatter that consulted semantic facts would produce different text
+once a type resolved differently, and reformatting is meant to be a function of
+the source alone.
+
+The failure side is the same boundary. A lex or parse failure returns
+`Err(Vec<FmtError>)` — the upstream phases' own typed errors, no god-type — and
+the caller **leaves the file untouched**. Both drivers follow it: the CLI
+reports and moves on, the LSP returns `Ok(None)` so an un-parseable mid-edit
+buffer is never edited.
+
+## The `Doc` IR
+
+Lowering builds a Wadler/Prettier document algebra rather than text, so
+line-breaking is decided by one width-aware pass. The variants are `Nil`,
+`Text`, `Line`, `SoftLine`, `HardLine`, `Concat`, `Group`, `Indent` and
+`IfBreak`, in `crates/6-tools/axle_fmt/src/doc/mod.rs`. Two properties carry the
+intent:
+
+- **Lowering is free of columns.** A `Group` records only "one line if it fits,
+  broken otherwise" and an `Indent` a relative depth; nothing commits to an
+  absolute column until the renderer runs. `doc/layout.rs` is iterative rather
+  than recursive, and decides each `Group` by the `fits` lookahead, which
+  measures the group flat **plus the text already queued to follow on the same
+  line** — a group that fits alone but not with its continuation is not called
+  flat.
+- **`doc::flat` resolves the breaks at build time.** A document that is part of
+  a *token* rather than of the layout — the `${…}` hole of a string literal —
+  must carry no break for the renderer to choose: a break there does not lay the
+  expression out, it edits the literal, and the lexer accepts the result in
+  silence. The one column question asked before the renderer is
+  `LowerCtx.indent_cols`, which decides where a trailing comment lands — a fit
+  measured at column zero for a node that will sit indented is a wrong answer
+  with nothing to catch it.
+
+## What must not change, and what holds it
+
+`axle fmt` rewrites the file in place, so a construct the lowering forgets to
+print is a construct **deleted** from the user's source. Nothing goes red when
+that happens — the output still parses and still means *something*: a `static`
+field that became a per-instance slot, a `dyn` parameter that became a class of
+that name, an `extern "C"` class whose layout the compiler may now rearrange, an
+enum whose methods are simply gone. The guard is a **test**, not a construction:
+`crates/6-tools/axle_fmt/tests/preserves_the_program.rs` round-trips each
+modifier per construct and, over the repository corpus, asserts the count of
+`static` / `dyn` / `extern` / `fn` never drops — those four can only be *lost*,
+since what the formatter is entitled to change only ever adds tokens — and that
+the output re-parses and formats to itself.
+
+Two declaration kinds sidestep reconstruction for the same reason: a `trait` and
+an `@derive` class are re-emitted **verbatim** from their source slice, because
+the `trait`'s `impl Self` table is not rebuilt and the `@derive` expansion the
+parser already performed would print synthesised methods `@derive` then
+re-synthesises. Two surface forms the AST cannot tell apart are recorded beside
+the value by the parser and read by nothing but this crate —
+`FieldInit::shorthand` (`Vec3 { x, y }`) and
+`FunctionDecl::return_clause_written`. A `MethodCall`'s `generic_args` has no
+grammar spelling, so the lowering must not print one; a test is again the guard.
+
+## What this crate does not hold
+
+- **Comments as AST data.** The lexer discards comments and the parser stores
+  none, so preservation is a re-scan of the raw source (`comments.rs`) drained
+  in source order. Leading and standalone comments are reattached ahead of the
+  nearest following item or statement at item / statement granularity; a member
+  whose declaration span under-covers its head has that offset *derived* by the
+  member walk rather than read (`lower/decls/member_span.rs`).
+- **Config ownership.** The `[fmt]` table is parsed by `axle_project` into plain
+  data and mapped onto `FmtOverrides` at the call sites, so `axle_project` keeps
+  no dependency on this crate — the conversion lives with the two drivers.
+
+## What is not held
+
+Comment fidelity is **granularity-bounded, not total**. An `@vectorize` /
+`@unroll` loop decorator is parsed into a hint — neither a comment nor an
+annotation — and is not re-emitted, and a zero-init `T[N]` array constructor is
+rendered verbatim from the source slice because its element type survives on the
+AST only as a synthesised default value. A file carrying either is formatted
+with that piece displaced, and nothing goes red. So the formatter's central
+promise — that it deletes nothing — rests on the corpus test above, not on a
+construction that cannot drop a node.
+
+## Full tree
+
+Generated by `axle_doccheck --write`, and gated by the same run: a file added
+or a body grown cannot leave the block behind. A number is a file's production
+lines — its total minus every `#[cfg(test)]` module. `[test]` marks a file its
+parent declares under `#[cfg(test)] mod …`, listed with its raw lines so its
+size is visible without being counted. Files come first in name order, then
+subdirectories.
+
+```
+src/
+  comments.rs                                217
+  config.rs                                  111
+  error.rs                                    47
+  lib.rs                                      69
+  doc/                                       286  (2 fichiers)
+    layout.rs                                181
+    mod.rs                                   105
+  lower/                                    3135  (16 fichiers)
+    decls.rs                                 330
+    mod.rs                                   238
+    punct.rs                                  89
+    sequence.rs                              268
+    stmts.rs                                 383
+    types.rs                                  98
+    decls/                                   878  (4 fichiers)
+      aggregates.rs                          267
+      extern_block.rs                        171
+      member_span.rs                         195
+      members.rs                             245
+    exprs/                                   851  (6 fichiers)
+      atoms.rs                               157
+      calls.rs                               108
+      from_source.rs                         103
+      matching.rs                             59
+      mod.rs                                 371
+      patterns.rs                             53
+```

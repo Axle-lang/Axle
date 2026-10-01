@@ -76,9 +76,8 @@ pub extern "C" fn __axle_simd_init() {
   a second call rewrites the same pointers with the same release
   ordering, so re-entry is safe (e.g. dlopen-style scenarios).
 
-`current_level()` is `pub` (an ungated wrapper over the same
-`detect()` call) so a host can query its resolved CPU tier without
-triggering installation.
+The CPU tier itself comes from `cpu_features::detect()`, which the runtime
+calls once and caches in the dispatch slots.
 
 ## FMA dispatch (`fma.rs`)
 

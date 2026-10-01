@@ -9,14 +9,16 @@ a `: Trait` clause and a trait-typed receiver dispatches at
 runtime off the RTTI header. A trait also carries **default method bodies**
 (grafted onto an implementer that omits the method) and an `impl Self` table
 that equips types it owns (primitives, stdlib) with the capability without a
-`: Trait` clause.
+`: Trait` clause. A branch of that table is `Type => body` and names no method,
+so the table serves a trait declaring exactly one method and nothing of it
+survives on a multi-method one.
 
 ```axle
 trait Reader {
     fn read(self) : i32;
 }
 class Mem : Reader {                 // class Mem : Reader, Other for more supertypes
-    v : i32,
+    v : i32;
     constructor(v : i32) {
         self.v = v;
     }
@@ -65,7 +67,7 @@ free function — switching on a type parameter in scope:
 
 ```axle
 class Tag<T> {
-    v : T,
+    v : T;
     constructor(v : T) {
         self.v = v;
     }
@@ -86,8 +88,8 @@ fields change. Derivable today: **`Eq`** (`equals`), **`Ord`** (`compareTo`),
 ```axle
 @derive(Eq, Ord, Hashable)
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;

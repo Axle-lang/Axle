@@ -19,9 +19,9 @@ reads that stamped scalar and never re-derives it from `HirType`
 
 Each OS thread owns an **independent, lock-free event loop**. The task
 registry is a `thread_local!` `LazySlot<TaskTable>`
-(`concurrency/thread.rs`, `TASKS`), reached through `with_tasks` — a
+(`concurrency/thread/mod.rs`, `TASKS`), reached through `with_tasks` — a
 plain borrow, no mutex — and the IO reactor's `Poller` / `ARMED` /
-`EVENTS` are thread-locals too (`concurrency/io_poller.rs`).
+`EVENTS` are thread-locals too (`concurrency/coro/io_poller.rs`).
 So N threads pump N loops that never contend with each other.
 
 One thing *is* process-global: the handle counter `NEXT_HANDLE`

@@ -68,6 +68,11 @@ method is caught downstream by its resolved callee's `self` parameter slot, and
 a trait method resolves against a contract that has no slot, so the check has
 to sit above the dispatch rather than inside a branch of it.
 
+`?.` carries no exemption: it reaches the check through
+`safe_method::safe_method_call`, whose guard binds the receiver to a temporary
+declared with the **peeled** type — inside the else-branch the value is proven
+non-null, so the predicate answers for it like any other narrowed read.
+
 ## Narrowing triggers
 
 Driven from `if` conditions by `null_propagate.rs`:

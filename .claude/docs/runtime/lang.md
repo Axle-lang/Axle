@@ -1,6 +1,6 @@
 # `runtime/lang` — root types
 
-**File**: `crates/4-runtime/axle_runtime/axle/lang.axle`.
+**File**: `axle_runtime/axle/lang.axle`.
 **Auto-imported**: yes, via `prelude.toml::[types]` and lazy synthesis at first reference — user code references these roots in `!` effect annotations / `catch` and declares its own `exception MyError { … }` without a `use`.
 
 ## Inheritance status
@@ -42,7 +42,7 @@ Both names are **reserved by the language**, the way `AutoCloseable` is in Java:
 
 ### The failure-branch roots
 
-`std/lang.axle` declares the roots a recoverable failure hangs off — `IOException`, `InterruptedException`, `TimeoutException`, `ParseException` — and a subclass is covered through the same `base` chain that already carries catch coverage, so `catch e : IOException` catches `FileNotFoundException` without either of them restating anything.
+`axle_stdlib/axle/lang/lang.axle` declares the roots a recoverable failure hangs off — `IOException`, `InterruptedException`, `TimeoutException`, `ParseException` — and a subclass is covered through the same `base` chain that already carries catch coverage, so `catch e : IOException` catches `FileNotFoundException` without either of them restating anything.
 
 None of them is marked, and none can be: there is one error model and no exemption from it, so a root has no property to declare that would change what a thrower owes. Every throwable is declared in the enclosing `!` set or caught, in the standard library as in user code. Enforcement: [`../sema/checks/exception-and-return.md`](../sema/checks/exception-and-return.md).
 

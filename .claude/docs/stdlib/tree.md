@@ -1,0 +1,296 @@
+# The stdlib crates — module inventory
+
+Every file of the stdlib — its Rust half and the proc-macro crate that carries
+the FFI attribute it shares with the runtime — with its line count, production
+lines in Rust and raw lines in the `.axle` surface, so the size of the surface
+and of its native edge is read rather than guessed.
+
+[`README.md`](README.md) says what the stdlib exposes and how the `.axle`
+surface and its `native/` half are kept in step; this page states the trees it
+describes, counted: `src/`, the `.axle` surface under `axle/`, and the Rust
+shims under `native/`. The `build.rs` and its `build_modules/` are the one
+foyer left out, and are counted where their crate is built.
+
+## The three trees
+
+The generated blocks inventory the crate's three foyers, one block each:
+
+- **`axle/`** — the `.axle` modules, the user-facing surface: 48 thematic
+  modules plus 6 FFI-binding modules under `ffi/`. They are *inputs* that
+  `build.rs` compiles into the embedded bitcode, not Rust modules. Their block
+  counts raw lines: an Axle source carries no `#[cfg(test)]` region, so a whole
+  file is production.
+- **`native/`** — the Rust shims, mounted from `lib.rs` by
+  `#[path = "../native/mod.rs"]`. Rust, a sibling of `src/`, and its block is
+  counted in production lines exactly as a `src/` tree is.
+- **`src/`** — the crate proper: the two embedded blobs (`STDLIB_BITCODE`,
+  `STDLIB_METADATA`) and the source fingerprint.
+
+So the page carries both the crate's shell and the surface it ships;
+`build.rs` and `build_modules/` — the host-side compiler of that surface —
+remain the one foyer outside every block.
+
+## What is `.axle`, what stays Rust, and why
+
+The line is narrow and deliberate: **a Rust native exists for what the language
+cannot express, and for nothing else.** Today that is
+
+- **mutable global state** — a level threshold, a cached table, an atomic
+  counter; Axle has no writable global, so a module holding one keeps a native;
+- **a callback crossing the FFI boundary** — an Axle closure reaching a Rust
+  trampoline; the Runnable ABI is not wired, so `Thread.start()` and
+  `ThreadPoolExecutor.execute()` refuse;
+- **a Rust-side type the marshalling layer owns** — anything that must
+  construct an `AxleString` or an `AxleException` from Rust rather than return a
+  value.
+
+Crossing the OS boundary is **not** the test. `@target(os = …)` puts the
+platform split inside the language — a gated declaration is removed before any
+name is registered, so it binds that platform's own syscall directly — and two
+gated `extern "C"` declarations plus one Axle body express what a pair of
+`#[cfg]` blocks used to. Everything above a syscall that is computation over
+bytes — parsing, formatting, buffering, framing, argument assembly, error
+mapping — is `.axle`. `crates/5-stdlib/axle_stdlib/axle/io/io.axle` is the
+worked example: the stream classes, buffering and error paths over
+`@link(symbol = …)` bindings to `fopen` / `fread` / `fwrite`, with no native
+pair.
+
+**And the choice is a link-time consequence, not taste.** A native compiles into
+`axle_stdlib`'s **object**; an `.axle` module compiles into its **bitcode**. A
+staticlib fuses its codegen units into one object, so one `std` symbol undefined
+in that object pulls `std`'s whole unit — the panic hook, the DWARF backtrace
+reader, the symbol demangler — into *every* compiled program, reached or not.
+Moving a module to `.axle` does not route that edge somewhere better: the object
+that carried it stops existing.
+
+## The mechanism that keeps the two halves in step
+
+`crates/5-stdlib/axle_stdlib/build.rs` walks `axle/`, lexes / parses / semas
+each module, scans the matching `native/<group>/<stem>.rs` for `#[axle_native]`
+exports, and **fails the build** when a `.axle` `extern "C" fn` has no
+correspondingly-named Rust shim, or when the receiver + arity disagree — the
+mismatch that links fine and then reads a receiver as its first user argument.
+A green `cargo build -p axle_stdlib` is therefore coherence by construction, not
+by review.
+
+`#[axle_native]` (in `axle_stdlib_macros`) is deliberately dumb: it expands to
+`#[no_mangle] pub extern "C"` and **mangles nothing**, so `build.rs`'s validator
+is the only place the naming convention is enforced. The FFI mangling keys on
+the trailing **stem** alone (`__axle_stdlib_<stem>_*`), so moving a module
+between groups moves no symbol, while renaming its stem renames every one of
+them and the shims must follow in lock-step or the linker looks for symbols
+nobody emits.
+
+The build also refuses a **handle class** that declares a fallible constructor
+(`constructor(...) ! E`): a handle class's constructor is its native `_new`
+shim, and the call graph trusts that edge to raise nothing, so the exception
+would cross every `new C(...)` without a poll.
+
+## The staleness guard
+
+Both blobs enter a driver at **link** time, so `cargo build -p axle_stdlib`
+refreshes them without relinking the compiler already in `target/` — a binary
+that keeps compiling against the stdlib as it was before an edit, with a
+well-formed blob whose *facts* are old. `build_modules/fingerprint.rs` is
+compiled into both `build.rs` and `axle_stdlib_drift`, so producer and consumer
+share one **content**-addressed digest; a `git checkout` or a `touch` rewrites
+mtimes without changing a byte and must not be read as a change. `axle_cli`
+refuses to build against a diverged tree, and the LSP warns the editor, since a
+server has no command to refuse. The consumer is a crate of its own because
+re-hashing walks a directory and those names are `std` entry points — the same
+edge the previous section is about. [`README.md`](README.md) carries the full
+argument.
+
+## What this crate does not hold
+
+- **The `.axle` semantics.** Class synthesis, the exception cascade and the `!`
+  error-set checking are sema's; the roots (`Object`, `Exception`, `Closeable`,
+  `Console`) live in `axle_runtime/axle`, loaded *before* any `std/*`
+  ([`../runtime/README.md`](../runtime/README.md)).
+- **The prelude decision.** What is auto-imported is `axle/prelude.toml`, plus
+  the bare print vocabulary that lives on the builtin
+  (`axle_hir::builtins::bare_prelude`), not here.
+- **The public reference.** The docs site's reference pages are generated by
+  `axle_doc`, which walks the same `axle/` tree; the surface is the SSOT and
+  this crate embeds a compiled view of it.
+
+## What is not held
+
+The coherence check runs **one way**: it enforces that every `.axle`
+`extern "C" fn` has a Rust export, but a `#[axle_native]` Rust function with no
+matching `.axle` declaration is not rejected — the reverse direction is noisier
+(compiler-internal fns like `__string_concat` share the namespace) and is not
+wired. An orphan shim therefore compiles, is scanned, and is never noticed.
+`crates/5-stdlib/axle_stdlib/tests/ffi_symbols.rs` counts the exports against a
+floor, which catches a collapse but not an extra.
+
+## Full tree
+
+Generated by `axle_doccheck --write`, and gated by the same run: a file added
+or a body grown cannot leave a block behind. A number is a file's production
+lines — its total minus every `#[cfg(test)]` module; a block walked for `.axle`
+counts raw lines, since the language has no `#[cfg(test)]`. `[test]` marks a
+file its parent declares under `#[cfg(test)] mod …`, listed with its raw lines
+so its size is visible without being counted. Files come first in name order,
+then subdirectories. One block per directory, in the order the registry
+declares them.
+
+`axle_stdlib` — the crate shell:
+
+```
+src/
+  lib.rs                                      81
+```
+
+`axle_stdlib/axle` — the `.axle` surface:
+
+```
+axle/
+  collections/                              1777  (4 fichiers)
+    arraylist.axle                           600
+    collections.axle                         129
+    hashmap.axle                             656
+    hashset.axle                             392
+  concurrent/                                664  (1 fichiers)
+    concurrent.axle                          664
+  core/                                     1071  (5 fichiers)
+    ascii.axle                               252
+    bits.axle                                224
+    bytes.axle                               385
+    checks.axle                              132
+    util.axle                                 78
+  ffi/                                       854  (6 fichiers)
+    libm.axle                                197
+    runtime.axle                             296
+    libc/                                    361  (4 fichiers)
+      cstr.axle                               95
+      fs.axle                                141
+      mem.axle                               100
+      proc.axle                               25
+  io/                                       1735  (2 fichiers)
+    io.axle                                 1162
+    path.axle                                573
+  lang/                                      128  (1 fichiers)
+    lang.axle                                128
+  net/                                      3253  (11 fichiers)
+    dns.axle                                 341
+    http.axle                                305
+    httpbody.axle                            299
+    httpbytes.axle                           345
+    httpcall.axle                            451
+    httphead.axle                            271
+    httpline.axle                            117
+    httpreq.axle                             254
+    httpxchg.axle                            231
+    net.axle                                 581
+    tls.axle                                  58
+  numeric/                                   665  (3 fichiers)
+    ieee.axle                                134
+    math.axle                                428
+    random.axle                              103
+  sys/                                      1198  (6 fichiers)
+    cli.axle                                 154
+    env.axle                                 210
+    process.axle                             369
+    sys.axle                                 203
+    sysinfo.axle                             219
+    target.axle                               43
+  system/                                    111  (1 fichiers)
+    log.axle                                 111
+  text/                                     5304  (12 fichiers)
+    boxing.axle                              581
+    checksum.axle                             98
+    csv.axle                                 248
+    encoding.axle                            345
+    escape.axle                              366
+    hashing.axle                             304
+    json.axle                                842
+    regex.axle                               168
+    text.axle                               1315
+    url.axle                                 455
+    uuid.axle                                 93
+    version.axle                             489
+  time/                                      653  (2 fichiers)
+    datetime.axle                            508
+    time.axle                                145
+```
+
+`axle_stdlib/native` — the Rust shims:
+
+```
+native/
+  diagnostics.rs                              15
+  errors.rs                                   31
+  handles.rs                                 267
+  mod.rs                                      36
+  concurrent/                                948  (7 fichiers)
+    async_facade.rs                           20
+    atomics.rs                               295
+    channels.rs                              249
+    latch.rs                                 122
+    locks.rs                                 225
+    mod.rs                                    16
+    threads.rs                                21
+  net/                                      3733  (20 fichiers)
+    addr.rs                                  144
+    async_io.rs                              419
+    connect.rs                                97
+    dns.rs                                   103
+    inet.rs                                  120
+    mod.rs                                    46
+    server_socket.rs                         182
+    socket.rs                                371
+    stream.rs                                256
+    timeout.rs                                89
+    sys/                                    1906  (10 fichiers)
+      mod.rs                                 356
+      sys_unix/                              660  (4 fichiers)
+        error.rs                              68
+        mod.rs                               353
+        resolve.rs                           141
+        sockaddr.rs                           98
+      sys_windows/                           890  (5 fichiers)
+        error.rs                              77
+        ffi.rs                               210
+        mod.rs                               355
+        resolve.rs                           144
+        sockaddr.rs                          104
+  numeric/                                   221  (3 fichiers)
+    math.rs                                   24
+    mod.rs                                     4
+    random.rs                                193
+  sys/                                      2300  (12 fichiers)
+    mod.rs                                    17
+    process.rs                                68
+    subprocess.rs                            239
+    sys.rs                                   247
+    subprocess/                             1729  (8 fichiers)
+      spawn.rs                               188
+      spawn/                                1541  (7 fichiers)
+        sys_unix.rs                          326
+        sys_windows.rs                       380
+        sys_unix/                            285  (2 fichiers)
+          actions.rs                         175
+          marshal.rs                         110
+        sys_windows/                         550  (3 fichiers)
+          encode.rs                          228
+          ffi.rs                             193
+          handles.rs                         129
+  system/                                    102  (2 fichiers)
+    log.rs                                    96
+    mod.rs                                     6
+  text/                                      777  (5 fichiers)
+    json.rs                                   19
+    mod.rs                                     6
+    regex.rs                                 336
+    text.rs                                  317
+    uuid.rs                                   99
+```
+
+`axle_stdlib_macros`:
+
+```
+src/
+  error.rs                                    24
+  lib.rs                                      75
+```

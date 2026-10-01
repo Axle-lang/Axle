@@ -107,12 +107,15 @@ boundary — `use std::io::FileOpenMode` resolves it in user code.
 ## `class ByteArrayInputStream : InputStream`
 
 In-memory read cursor over an `i8[]`. `read` returns -1 at EOF without throwing.
+`len` is clamped to `data.length` at construction, so a caller's miscount reads
+short rather than reaching past the buffer.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(data, len)` | `(i8[], i64)` — wraps, does not copy | — |
+| `constructor(data, len)` | `(i8[], i64)` — wraps, does not copy; `len` clamped to `data.length` | — |
 | `static fromString(s)` | `(string) : ByteArrayInputStream` — copies the bytes | — |
-| `read` / `readBytes` / `skip` / `available` | (the `InputStream` contract) | — |
+| `read` / `skip` / `available` | (the `InputStream` contract) | — |
+| `readBytes` | (the `InputStream` contract) | `IOException` if the window reaches past `buf` |
 | `reset` | `() : void` — rewind the cursor to 0 | — |
 | `close` | `() : void` — no-op | `IOException` |
 
@@ -123,10 +126,18 @@ Growable in-memory `i8[]` sink.
 | Method | Signature | Throws |
 |---|---|---|
 | `constructor()` | `()` — 16-byte initial capacity, grows on demand | — |
-| `write(b)` / `writeBytes(buf, offset, len)` | (the `OutputStream` contract) | — |
+| `write(b)` | (the `OutputStream` contract) | — |
+| `writeBytes(buf, offset, len)` | (the `OutputStream` contract) | `IOException` if the window reaches past `buf` |
 | `toByteArray` / `toString` | `() : i8[]` / `() : string` | — |
 | `size` / `reset` | `() : i64` / `() : void` | — |
 | `flush` / `close` | `() : void` — no-ops | `IOException` |
+
+Both in-memory streams measure a `(offset, len)` window against the buffer with
+the same `spanFits` the file streams use, and **refuse** rather than clamp a
+window that reaches past it — a miscount is a caller error, not a short read, so
+it is reported instead of silently serving a prefix. `toString` hands the
+backing store straight to the string seam, which copies; there is no
+intermediate array.
 
 ## Text wrappers over a file stream
 
@@ -135,9 +146,16 @@ text-oriented access on top of a file stream. Each takes ownership of the
 source stream's open handle at construction (the source is left inert) and
 holds it as an `i64`.
 
+`BufferedReader` pulls its bytes a block at a time (`fread`, 4 KiB) into its
+own buffer and scans lines in memory, so the cross-boundary read is paid once
+per block rather than once per byte.
+
 - `BufferedReader(input : FileInputStream)` or `BufferedReader.open(path)` —
   `readLine() : string` (strips a trailing `\r?\n`; "" at EOF),
-  `hasMoreLines() : bool` (one-byte lookahead via `ungetc`), `close()`.
+  `hasMoreLines() : bool` (drains-checked against the block — no pushback
+  needed now that the lookahead is in memory), `close()`. A `\r` not followed
+  by `\n` is line content, as is a `\r` that ends the file — so a lone-CR
+  file round-trips its CRs rather than losing them.
 - `BufferedWriter(output : FileOutputStream)` — `write(content)`,
   `writeLine(content)`, `flush()`, `close()`.
 - `PrintWriter(output : FileOutputStream)` — `print` / `println` / `printf`

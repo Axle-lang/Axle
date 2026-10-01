@@ -12,11 +12,11 @@ How Axle renders its error messages.
 
 ## Wire format
 
-Rendered via `ariadne` (Severity + spans + coloured labels). `Severity` values are exposed by `axle_diagnostics` (`Error` / `Warning` / `Note`); sema emits only `Error` — no pass uses the `Warning` / `Note` channels. Editor lints (`axle.unused`, `axle.prefer-const`) are computed by the LSP itself (`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
+Rendered via `ariadne` (spans + coloured labels). Each phase carries its own error type — `SemanticError`, `CodegenError`, `ParseError` — and every one of them is an error: there is no separate severity value, and `axle_cli` renders each report as `ReportKind::Error`. Editor lints (`axle.unused`, `axle.prefer-const`) are computed by the LSP itself (`axle_lsp::lints`) directly from the HIR, outside the sema diagnostic stream.
 
 ## Implementation
 
-- Sema: `SemanticError::*` factories (e.g. `SemanticError::type_mismatch(span, expected, got)`)
+- Sema: `SemanticError::*` factories (e.g. `SemanticError::type_mismatch(message, span)`)
 - Codegen: `axle_codegen::error::msg::*` constants
 
 No multi-line `format!(` inline at diagnostic sites. `grep` must return zero results.

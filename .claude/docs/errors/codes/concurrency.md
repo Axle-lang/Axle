@@ -23,7 +23,7 @@ Sema-time rejections on `spawn` call shapes whose ABI codegen cannot lower into 
 
 ## Async structural gates (E0721-E0723, E0725-E0726)
 
-`hir_checks/async_check` — the shapes the flat coroutine state
+`hir_checks/concurrency/async_check` — the shapes the flat coroutine state
 machine cannot express, rejected before the `async_lowering`
 transform rewrites the body. Each of these fires **only inside an
 `async fn` body** (`AsyncRules` is built with

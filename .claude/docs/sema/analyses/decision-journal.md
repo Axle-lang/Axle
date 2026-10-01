@@ -56,7 +56,7 @@ GC), `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source`,
 `loop_bounds_hoist` (the bounds chain, premise to verdict), `thread_locality`
 (atomic refcounts), `zero_init` (a surviving memset), `loop_unroll`,
 `trip_count`, `auto_vectorize`, `div_guard`, `alloc_routing`, `assume_utility`,
-`inline_decision`, `relational/width_stamp`.
+`inline_decision`, `relational/dataflow/width_stamp`.
 
 The other tier costs nothing per pass: `PassObserver` (`axle_sema_kernel::pass`)
 sits on the loops that drive the schedules — the analyses
@@ -132,13 +132,23 @@ the pass that fills it as inert.
 | expression | `Index::check` | `decision::fields::for_each` + the node's discriminant |
 | local | `HirLocal::slot_class` | `hash_function_facts` |
 | function | `HirFunction::may_throw` | `hash_function_facts` |
-| program | `HirProgram::div_guard_safe` | `hash_side_tables` |
+| program | `HirProgram::tail_call_sites` | `hash_side_tables` |
+
+The expression row is exhaustive over the *stamped* surface, not merely over the
+nodes a walk visits. A write site carries a verdict of its own — bounds policy,
+count source, index signedness, byte claim — proved against the store rather
+than against a load, and it lives on a `HirLValue`, a shape no expression walk
+reaches: `for_each` reads it through the `Assign` / `Compound` / `IncDec`
+payload. Every kind that carries a decision is paired with the fields it
+carries, from `Index::check` to a call's per-argument ranges and unwind cleanups.
+A field left out is a stamp the dump does not print and the observer does not
+hash — the pass that wrote it reported as having changed nothing.
 
 The last is not a curiosity. A side table keyed by node, function or type is the
 shape a decision takes whenever its *absence* has to mean the unoptimised
 answer: an un-run analysis leaves the table empty, and empty is the guard kept
 and the zero-fill emitted. That safety is bought by writing the decision nowhere
-a body walk can see it — so an expression-only fingerprint reports `div_guard`
+a body walk can see it — so an expression-only fingerprint reports `tail_call`
 and `zero_init` as inert on the programs they changed, and the tool that exists
 to say which pass did that says nobody did.
 

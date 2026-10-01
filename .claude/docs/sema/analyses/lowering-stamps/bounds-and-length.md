@@ -47,8 +47,22 @@ as `T[]`, so `Header` is also the lowering stamp the downgrade returns it to,
 never a claim invented here. The true runtime length is always obtainable, paid
 for with a load.
 
+`Header` is also a claim the pass cannot check for itself — it sees a `LocalId`
+and a count, not an allocation tier. The claim holds because of a rule in another
+pass: `static_buf_count` is stamped for `malloc<T>(N)` (always header-carrying)
+and `T[N](v)`, and an `ArrayRepeat` initialising a **dynamic `T[]` slot** is
+marked `headered`, which `strategy::decide_array_repeat` routes to the libc heap
+and never to `StackAlloca`. A slot that can be re-bound is dynamic, so every local
+downgraded here is header-carrying. Nothing here would change if the stack tier
+became reachable for a re-bindable repeat: the stamp would stay `Header` and
+codegen would read eight bytes below an alloca — a frame slot — as the element
+count, comparing the index against whatever it held.
+`test_decide_array_repeat_headered_forces_libc_malloc_not_stack` is the
+mechanical guard, and `rebound_repeat_buffer_reads_its_header.axle` runs the
+shape end to end.
+
 The re-binding question is answered by the shared
-`axle_hir_facts::place::writes::written_locals` scan — the same one `const_fold`
+`axle_hir::collect_binding_writes` scan — the same one `const_fold`
 consults before propagating an immutable `let` like the constant it means. Both
 readers fail identically (a value substituted, or a length assumed, that the
 running program does not hold), so the scan lives in one place and rides
@@ -206,7 +220,7 @@ That is the struct-of-arrays shape: one index, a row of same-capacity buffers,
 thirty stores in a line, one guard.
 
 **Where it lives.** One module per premise, under
-`crates/2-sema/axle_sema/src/hir_analyses/field_len/`: `candidates.rs` (which
+`crates/2-sema/axle_sema/src/hir_analyses/length/field_len/`: `candidates.rs` (which
 fields may be keyed at all), `scan.rs` (the whole-program write walk and the
 `Unseen`/`Const`/`Disqualified` lattice), `count.rs` (the element count an
 allocation writes into its header), `stamp.rs` (the rewrite). `mod.rs` is the
@@ -266,8 +280,9 @@ single-assignment binding.**
 `hir_passes::array_idioms` are transforms, and every transform runs before every
 analysis, so neither can wait for this pass. They ask the same question
 themselves, through `axle_hir_facts::place::counts::trusted_buf_counts` — the
-projection of the field over the locals the same `written_locals` scan does not
-report — and consult it wherever a range is measured against a constant count.
+projection of the field over the locals the same `collect_binding_writes` scan
+does not report — and consult it wherever a range is measured against a constant
+count.
 Their absence from the table above is the point of the rule: the repair covers
 the readers scheduled after it, and a reader scheduled before must take the
 scan. Without it, a re-bound local's stale count reads a literal span as
@@ -284,8 +299,8 @@ receiver, which is the only shape whose count the idiom ever consults.
 compile-time length: the access falls back to the header load it would have used
 anyway, and the GEP to the flat `T [i]` shape. Keeping a stale one un-guards a
 real overrun. So every write form counts, through the same
-`axle_hir_facts::place::writes::written_locals` scan `len_source` and `const_fold`
-use, whose `HirLValue` match is exhaustive — a new place kind breaks the build
+`axle_hir::collect_binding_writes` scan `len_source` and `const_fold` use, whose
+`write` classification is exhaustive — a new place kind breaks the build
 rather than reading as "not a write".
 
 **Ordering.** Runs immediately **after** `len_source` (`requires =

@@ -129,17 +129,22 @@ extern "C" from "user32" {
 ```
 
 Expands to exactly the declarations the long form produces — the same AST
-node, under the block's ABI — plus the one thing the long form cannot
-say: which library the symbols come from. That reaches the link line as
+node, under the block's ABI, each member parsing its own annotations — plus
+the one thing the long form cannot say: which library the symbols come
+from. That reaches the link line as
 `Program::link_libs`, beside whatever `axle.toml`'s `[link]` and
 `--link-lib` already asked for.
 
 The library is the **crate's**, and it travels with it: a dependency whose
 block names `gdi32` links `gdi32` into whatever binary uses that dependency,
-without the consumer's manifest repeating it. Both build paths collect it —
-the single-source one in `pipeline::emit`, the workspace one in
-`pipeline::workspace`, over every member — because the artefact is one binary
-and the linker is asked once.
+without the consumer's manifest repeating it. Every build path collects it —
+both single-crate entry points in `pipeline::emit` (`compile_to_binary_with_opts`
+for one source, `compile_emit_unit` for a resolved unit) and the workspace one
+in `pipeline::workspace`, over every member — because the artefact is one
+binary and the linker is asked once. A path that parses the block and does not
+append `Program::link_libs` to the linker's options loses the answer silently:
+the only symptom is an `undefined symbol` at link time, with no dependency edge
+needed to reach it.
 
 ### Callbacks
 

@@ -1,9 +1,10 @@
 # The watchdog suite — what each gate holds
 
 The gates in `tools/watchdogs/`, and the harness that proves each one still
-looks for something. The rule-to-mechanism mapping lives with the rules, in
-[`CONVENTIONS.md` §11](../../rules/CONVENTIONS.md); this page is the list a
-reader consults instead of `ls`.
+looks for something. The rule-to-mechanism mapping lives with the rules, in the
+`Enforcement:` line each one carries in
+[`CONVENTIONS.md`](../../rules/CONVENTIONS.md); this page is the list a reader
+consults instead of `ls`.
 
 Gates not tied to a single CONV. **Each one carries its own rationale in its
 file header** — what it forbids, the bug that paid for it, and why it is
@@ -13,10 +14,10 @@ this list exists so nothing is reachable only by `ls`.
 | Gate | Holds |
 |---|---|
 | `axle_internal_lint` `unsupported-ratchet` | caps the `CodegenError::Unsupported` sites — each is a feature sema should have refused upstream with an E0xxx |
-| `check_layers.sh` | R-01…R-08: every dependency edge descends |
+| `check_layers.sh` | R-01…R-09: every dependency edge descends |
 | `check_l0_purity.sh` | R-09: the L0 kernels name no Axle domain type |
 | `check_layer_declaration.sh` | R-07: every library `lib.rs` declares its layer and its dependencies, cross-checked against the manifest |
-| `axle_internal_lint` `hir-read-outside-reading-surface` | `cg.hir` is reachable only from `hir_codegen/read/` — the access-level half of CONV-001 |
+| `axle_internal_lint` `hir-read-outside-reading-surface` | `cg.hir` is reachable only from `hir_codegen/read/`, and so is any field of a `HirLocal` / `HirParameter` / `HirFunction` — the access-level half of CONV-001, anchored on the node's type rather than on how the value was obtained |
 | `check_no_hir_stmt_walk_wildcard.sh` | a hand-rolled statement walk carries no `_` arm |
 | `check_no_manual_full_hir_walk.sh` | and does not re-roll the visitor’s descent skeleton at all |
 | `axle_internal_lint` `raw-builder-in-codegen` | every IR op goes through the kernel’s guarded `FnBuilder`, and the one file that hands it onward is the door that builds one |
@@ -30,18 +31,18 @@ this list exists so nothing is reachable only by `ls`.
 | `axle_internal_lint` `lld-reached-outside-door` | one place calls LLD, and it is the kernel's door — reaching the shim directly skips the poison flag that stops a link running on state LLD declared spent, and spawning a linker again puts `lld-link` back on the user's `PATH` |
 | `axle_internal_lint` `bulk-write-outside-facade` | a bulk write drops the value caches it invalidates, because that duty belongs to the write |
 | `check_no_local_id_in_metadata_label.sh` | a TBAA label is built from a name, never from an id that is minted per module |
-| `check_no_dead_ssot_entry.sh` | every `pub` entry of `axle_codegen`'s two SSOT tables — `labels.rs` and `error/msg/` — is named by a call site. They are `pub` items in `pub` modules, so `dead_code` never looks at them: when the last reader goes, the entry stays and the next reader of the table believes it describes a live emission path. A self-test beside the entry does not count as a reader |
+| `axle_internal_lint` rule `dead-ssot-entry` | every `pub` entry of `axle_codegen`'s two SSOT tables — `labels.rs` and `error/msg/` — is named by a call site. They are `pub` items in `pub` modules, so `dead_code` never looks at them: when the last reader goes, the entry stays and the next reader of the table believes it describes a live emission path. A self-test beside the entry does not count as a reader. A rule of code rather than a gate of text: it reads the declarations off the syntax tree, so a `#[cfg(test)]` const is not a table entry |
 | `check_hash_seed_before_use.sh` | the hash seed is stored in `main`’s prologue, before anything reads it |
 | `check_pass_is_scheduled.sh` | a sema pass is a row of a pass table, not a statement in the driver |
 | `check_agent_names_are_unique.sh` | every agent file under `.claude/agents/` declares a `name:` no other one declares. The name is the identity and the folders are organisation, so a duplicate resolves by read order and one of the two becomes unreachable — silently, because nothing at load time reports it and nothing says which of the two answered |
 | `axle_internal_lint` `visibility-resolved-twice` | one resolver turns a rung into a verdict, so a field and a method cannot answer differently |
 | `axle_internal_lint` `subject-has-no-producer` | every decision `Subject` is filed by at least one pass |
 | `check_release_filed_through_one_door.sh` | a release is granted only against a backing whose origin one door stated |
-| `check_platform_cross.sh` | the platform-bearing crates check for **both** targets, so an OS-specific import outside a seam fails the gate rather than the other platform |
+| `check_platform_cross.sh` | the platform-bearing crates `cargo check` at each of the two triples the gate names — `x86_64-pc-windows-gnu` and `x86_64-unknown-linux-gnu` — so an OS-specific import outside a seam fails the gate rather than the other platform. It answers from a compiler run rather than a parse, so a triple `rustup` has not installed is reported as a skip and never counted as checked; under `AXLE_GATE_STRICT` that skip is itself the finding, because on a machine meant to answer the question the unread arm is the whole risk |
 | `axle_internal_lint` `std-in-runtime-leaf` | the runtime leaf names no `std` OS entry point — one undefined `std` symbol in its object pulls `std`'s whole codegen unit into every compiled program, and no size check sees it, because the floor is all-or-nothing |
 | `check_no_raw_ptr_outside_unsafe.sh` | every `as ptr` in the `.axle` surface sits inside `unsafe` |
 | `check_no_native_keyword.sh` | the C boundary has one spelling, `extern "<abi>"` — never `native fn` |
-| `check_sema_tree_is_current.sh` | `sema/tree.md`'s module inventory is generated from the tree, and says so in production lines |
+| `axle_doccheck` `stale-inventory` | each area's `tree.md` module inventory is generated from the tree, and says so in line counts (production for a Rust tree, raw for the `.axle` surface) |
 | `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
 | `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists |
@@ -108,8 +109,8 @@ ones a reader of this page is most likely to go looking for:
 
 ## See also
 
-- [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — §11, the
-  rule-to-mechanism mapping each gate above enforces
+- [`../../rules/CONVENTIONS.md`](../../rules/CONVENTIONS.md) — each rule's
+  `Enforcement:` line, the mapping the gates above hold
 - [`doc-integrity.md`](doc-integrity.md) — `axle_doccheck`, the reading the
   documentation itself is held to
 - [`../overview/pipeline.md`](pipeline.md) — the passes

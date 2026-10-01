@@ -58,7 +58,7 @@ declare". `memcpy_inline` stamps the pointee alignment on its two
 pointer call-args through the kernel helper
 `axle_codegen_kernel::annotate::apply_call_param_align` rather than a local literal.
 The integer-valued attributes (`allocsize`, `memory`, `dereferenceable`,
-`align`) are the kernel's to spell; `ctx::attr::names` holds only the
+`align`) are the kernel's to spell; `optimization::attrs::names` holds only the
 free-form *string* key/value attributes (`allockind`, `alloc-family`).
 
 ## Sema → codegen contract
@@ -152,7 +152,7 @@ of the equivalent Rust `.clone()`. The measurements are in the ledger's perf
 entry.
 
 For each such leaf, `axle_runtime`'s `build.rs` compiles a **self-contained**
-module (`src/mem/shared_obj.rs`,
+module (`src/mem/shared/shared_obj.rs`,
 `src/ffi/marshal/{string_free,string_len,byte_at}.rs`)
 to **textual** LLVM IR (textual because the kernel's `parse_ir` rejects rustc's
 *bitcode* encoding even at a matching LLVM version), and generates the
@@ -181,13 +181,15 @@ of debug assertions) becomes byte-identical, and `-O ≥ 2`'s `mergefunc` pass
 would then try to alias one `available_externally` definition to the
 other — invalid IR, since `available_externally` is not an alias-able
 definition. It keeps calling the linked staticlib body instead, correct but
-not inlined; see `axle_runtime::mem::shared_obj`'s module doc.
+not inlined; see `axle_runtime::shared_obj`'s module doc.
 
-Not (yet) inlined by measurement: `axle_shared_alloc` / `__string_concat`
-are `malloc`-bound (inlining the wrapper only elides a call around the
-dominant allocation) and pull `marshal::raise` on their error paths, so they
-are not clean self-contained leaves — deferred until the ratio justifies the
-`raise` seam.
+`axle_shared_alloc` is folded, not deferred: it is a self-contained leaf
+(`src/mem/shared/shared_obj.rs`, folded `Inline`) whose OOM **aborts** rather
+than raising, so the body reduces to `alloc` + three stores and every
+`new shared T()` inlines at its call site with no post-alloc exception poll.
+`__string_concat` is the counterpart that stays a real call: a stdlib native
+rather than a runtime leaf, `malloc`-bound, so inlining the wrapper would only
+elide a call around the dominant allocation.
 
 ## Why attach so much
 

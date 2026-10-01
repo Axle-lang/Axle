@@ -51,7 +51,7 @@ refcount_balance}` skip it so they are not inserted twice (a double free). See
 
 A type-parameter bound is verified **at instantiation**, not at the
 template. `stdlib_class/instantiate/bounds.rs::verify` calls the unified
-predicate (`axle_hir::program::queries`) which accepts the argument when it
+predicate (`axle_hir::program::query::queries`) which accepts the argument when it
 satisfies the trait by any of three paths:
 
 1. **`class_implements`** — the class declares the trait via `:`.
@@ -62,7 +62,7 @@ satisfies the trait by any of three paths:
    primitive covered only by a blanket branch fails the bound (ledger
    `features.md` §5.11).
 3. **structural conformance** — the class structurally has every method of
-   the trait (`hir_checks/trait_conformance::class_satisfies_trait`,
+   the trait (`hir_checks/traits/trait_conformance::class_satisfies_trait`,
    reusing the signature-matching used for trait conformance). A class that
    satisfies the bound *only* structurally (no `:` clause) gets its
    `trait_dispatch_rows` row grafted at the instantiation site
@@ -95,7 +95,7 @@ the body's `TraitMethod` target, and the post-pass
 An **exception** (the `HirTypeDef::Exception` variant; `HirProgram::class_is_throwable`
 is the O(1) `matches!(.., Exception)` test) may not
 declare a trait supertype — **E0609**,
-raised by `hir_checks/trait_conformance`. An exception carries its
+raised by `hir_checks/traits/trait_conformance`. An exception carries its
 `__type_id` RTTI tag in a *trailing* slot (the fixed `ExceptionPayload`
 ABI), whereas trait dispatch reads the tag from the *leading* header slot,
 so a trait call on a throwable implementor would read its first user field

@@ -5,7 +5,7 @@ the Rust crate that becomes `libaxle_runtime.a`.
 
 ## The `.axle` side
 
-Loaded **before** any `std/*`, so the exception cascade in `std/lang.axle` can
+Loaded **before** any `std/*`, so the exception cascade in `axle_stdlib/axle/lang/lang.axle` can
 extend `Exception` from here. Both are auto-imported via `prelude.toml` — user
 code needs no `use`.
 
@@ -29,7 +29,7 @@ to a flat module name by a `#[path]` attribute in `lib.rs` — plus top-level
 | Page | Modules |
 |---|---|
 | [`modules/memory.md`](modules/memory.md) | `arena`, `refcount` + `shared_obj`, `memory` (huge tier), `block_cache`, `shared_cache`, `string_cache`, `frame_pool`, `alloc_stats` |
-| [`modules/concurrency.md`](modules/concurrency.md) | `thread`, `task_table`, `coro/` + `coro_scheduler` + `coro_round` + `io_poller`, `mutex` |
+| [`modules/concurrency.md`](modules/concurrency.md) | `thread`, `task_table`, `coro/` (incl. `scheduler` + `round`) + `io_poller`, `mutex` |
 | [`modules/ffi-and-exceptions.md`](modules/ffi-and-exceptions.md) | `ffi` + `marshal/`, `fs_shims/`, `exception/`, `axle_native_lang`, `diag` |
 | [`modules/native-ir-leaves.md`](modules/native-ir-leaves.md) | which hot leaves are folded into user code, and why the fold stops where it does |
 
@@ -99,7 +99,7 @@ Each of those modules has its seam instead: `ffi/os_time.rs` (both clocks and
 sleep), `ffi/os_env.rs` (the runtime's own tuning knobs) and
 `ffi/process_env/` (the environment as the *language* exposes it),
 `ffi/process_args/` (the command line), `ffi/fs_shims/` (the filesystem),
-`concurrency/os_thread.rs` (threads), `concurrency/sync/sys_*.rs` (parking),
+`concurrency/thread/os_thread.rs` (threads), `concurrency/sync/sys_*.rs` (parking),
 `diag.rs` and `halt.rs` (stderr and the two early stops). A new need extends a
 seam; there is no exception to grant, which is why
 `axle_internal_lint` `std-in-runtime-leaf` carries no allowlist. `Duration` is the one

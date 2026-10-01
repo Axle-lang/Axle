@@ -160,12 +160,13 @@ leaks past the branch out. A source `defer` is not among them: its body
 is already in the HIR ahead of this edge, emitted there by
 `hir_passes::drop_insertion`. When sema stamped
 `HirLoopMeta::arena_per_iteration`, each break / continue / body
-fall-through edge also runs `arena_inline::emit_arena_reset_to_mark`
-against the `LoopContext.arena_mark` snapshot, rewinding the arena to its
+fall-through edge also leaves the per-iteration arena scope through
+`ProgramCodegen::emit_arena_scope_exit` against the
+`LoopContext.arena_mark` snapshot, rewinding the arena to its
 per-iteration mark (see [`loops.md`](loops.md)).
 
 `return` runs the single `ProgramCodegen::emit_function_exit` chain
-(`exit.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)),
+(`exit/clean.rs`; see [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md)),
 in this order — the `finally` step guarded by the
 `current_block_is_terminated` probe, so a `finally` that itself returns
 or throws supersedes the rest:
@@ -197,7 +198,7 @@ pushed them (`lower_synchronized` for cleanups).
 
 ## `termination` / `exit`
 
-- `termination.rs` — the block-termination probes: `current_function()`
+- `exit/termination.rs` — the block-termination probes: `current_function()`
   and `current_block_is_terminated()` — the kernel `FnBuilder`'s
   insert-block terminator probe, read through `cg.ir()` — the guard
   every exit / cleanup site checks before emitting more IR.
@@ -205,10 +206,20 @@ pushed them (`lower_synchronized` for cleanups).
   already terminated; the guard makes the post-call check, the finally
   emission, and the function-exit chain bail rather than append an
   instruction past the block's terminator.
-- `exit.rs` — the canonical function-exit chain (`emit_function_exit`):
+- `exit/clean.rs` — the canonical function-exit chain (`emit_function_exit`):
   active `finally` bodies → `synchronized` unlocks → owned-FFI-string
   frees → arena rewind → alloca-lifetime close → terminator. For `main` the
   terminator is `__axle_exit(code)` (bypassing the C-runtime exit sequence), not a `ret`.
+
+Routing every clean-exit site through the one `emit_function_exit` funnel is
+what makes the cleanup step impossible to forget. `Throw` is deliberately
+**not** routed through it: the unwind chain
+(`ctx::cleanup::unwind_chain::run`) uses the same cleanups → arena-rewind order,
+but the throw site must still branch on try-scope presence (dispatch vs
+propagate) before emitting the chain, so folding it into `ExitReason` would
+obscure that branch without removing it. `unreachable` is outside `ExitReason`
+too — no clean-exit chain runs on a sema-bug fall-through, so funnelling those
+sites through the dispatcher would only add a no-op branch.
 
 ## See also
 

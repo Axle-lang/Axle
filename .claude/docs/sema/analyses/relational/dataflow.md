@@ -131,15 +131,6 @@ that faults only under a relational guard qualifies.
 proof and retargets the call to the raw access — sema stamps the fact, the
 consumer reads it (CONV-001), never re-deriving the dataflow.
 
-The projection onto the call nodes themselves is `relational::fault_stamp`:
-it takes the harvested set and writes `CallFaultDisposition::DischargedByRelation`
-onto each call it names, leaving every other call at the fail-closed default.
-Keeping the verdict on the node as well as in the side table is what survives a
-copy — a keyed entry does not follow a cloned subtree, and `inline_trivial` /
-generic instantiation renumber what they copy, so a discharge held only by node
-id would silently revert to "not proven" (safe) or attach to an unrelated node
-(not safe) after a copy.
-
 ## Width stamping
 
 `size_ctx::call_record` admits an index actual `X as TP` only after gating

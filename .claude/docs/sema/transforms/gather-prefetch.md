@@ -161,7 +161,7 @@ anticipate, so no decision was taken.
 
 ## Guards
 
-- `hir_passes/gather_prefetch/tests.rs` — recognition, all ten refusals, the
+- `hir_passes/loops/gather_prefetch/tests.rs` — recognition, all ten refusals, the
   length stamps reaching the minted nodes, the re-materialisation clause in both
   directions, and the journal.
 - `tests/samples/compile_pass/optimize/gather_prefetch_hints_a_scattered_read.axle`

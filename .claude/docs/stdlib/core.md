@@ -30,8 +30,9 @@ toolbox the hand-rolled scanners / encoders / parsers (`version`, `url`,
 `escape`, `csv`, `json`, `encoding`, …) reuse instead of rewriting the
 same loop. Buffers are `libc_malloc` allocations addressed as a `ptr<i8>`;
 `getByte` / `putByte` index it. A `string`'s bytes are read with the
-`byteAt` builtin, bounded by `byteLength` — which counts **codepoints**,
-so a walk over bytes uses the string's byte length instead. Single-character
+`byteAt` builtin, bounded by `byteLength` — the **byte** count in octets —
+while `length` counts **codepoints**, so a walk over bytes uses
+`byteLength` and a walk over characters uses `length`. Single-character
 classification and case / hex-digit conversion live in `std/core/ascii`.
 
 The buffer travels as a pointer rather than an `i64` so every access keeps

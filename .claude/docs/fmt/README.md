@@ -61,8 +61,8 @@ the closing quote and not at a line end — accepts the result in silence.
 | `lower/mod.rs` | `LowerCtx`, the program / block sequencer (`lower_seq`, `SeqLevel`), blank-line preservation, the `punctuated` list helpers |
 | | `LowerCtx.indent_cols` — how deep the node being lowered will sit, opened one level at a time by `LowerCtx::indented`. The `Doc` algebra is free of columns on purpose; this is the one question asked *before* the renderer runs, and the answer decides where a trailing comment goes. |
 | | `LowerCtx.in_interpolation` — the node sits inside a `${…}` hole, where neither the author's line breaks nor the renderer's mean anything (see `doc::flat`). |
-| `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker |
-| `lower/aggregates.rs` | `class` / `struct` / `trait` / `enum` and their members |
+| `lower/decls.rs` | functions, variables, type aliases, `use`, annotations, the `pub` marker; the parent of the declaration slice below |
+| `lower/decls/` | aggregate types — `aggregates.rs` (`class` / `struct` / `trait` / `enum` and their bodies), `members.rs` (one member reads as), `member_span.rs` (where a member begins), `extern_block.rs` (the `extern … { … }` block printed back) |
 | `lower/stmts.rs` | `let`/`if`/`while`/`for`/`match`/`try`/`return`/`defer`/blocks/… |
 | `lower/exprs/` | expressions (`mod.rs` dispatcher) + operator precedence / literal escaping (`atoms.rs`); `exprs/matching.rs` reconstructs a `match type T { Pattern => body, … }` arm-by-arm; `exprs/patterns.rs` lowers the value-`match` pattern grammar (variants, literals, ranges, or-patterns, struct shapes) |
 | `lower/types.rs` | type syntax (surface spelling, generics, SIMD, nullable, …) |
@@ -233,6 +233,33 @@ next run of the formatter moves it back — the output was never a fixed point. 
 `max_blank_lines`, counted from the run of whitespace immediately before
 each node (robust to a compound statement's AST span under-covering its
 trailing block).
+
+**Where a member's comments attach**
+(`crates/6-tools/axle_fmt/src/lower/decls/member_span.rs`). "Ahead of the nearest
+following item" is a byte offset, and a class member does not carry the one it
+starts at: a method's AST span opens at its body's `{`, and the comments
+documenting it are on no AST node at all. The offset is therefore *derived* —
+the walk answers the member's declaration keyword (`fn` / `constructor` /
+`drop`), and everything the cursor holds before that keyword re-emits above the
+member. Get it wrong in either direction and nothing disappears: the comment is
+drained by the *body* sequence of the member it documents, i.e. printed inside
+it, which is a reformat a reader reads as damage.
+
+Two properties make the walk land where it should, and each is pinned by a test
+in `crates/6-tools/axle_fmt/tests/format_decls.rs`:
+
+- **the keyword is searched, not assumed at one position.** The walk starts at
+  the nearest `;` / `{` / `}`, and that start is a *lower bound* on where the
+  previous member ended rather than that end: a member may be terminated by a
+  `,`, which no byte-level scan can tell from the comma inside a signature. So
+  the walk steps over what it meets — comments, literals, the tail of the field
+  above — and takes the keyword as a whole word, closed on both sides against a
+  longer identifier.
+- **a comment's body is not source.** The backward scan that finds the start
+  skips the comment bodies it crosses — a `/* … */` block *and* a `//` line —
+  because a `;` written inside a banner is not a member boundary. Without that,
+  the forward walk begins inside the prose and reads the rest of it as code,
+  answering a keyword the banner happens to spell.
 
 **Known limitations (tracked, not yet implemented):**
 

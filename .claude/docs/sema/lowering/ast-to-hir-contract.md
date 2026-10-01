@@ -17,7 +17,7 @@ What sema guarantees when it hands a `HirProgram` to codegen.
    - **Method dispatch** — classes, structs, and enums all route through `HirCallTarget::Method { class, method }`. The dispatcher resolves a receiver by calling `resolve_method` / `resolve_method_with_id` identically across all three types.
    - **Struct methods** — `HirTypeDef::Struct` carries `methods: Vec<FunctionId>` + `method_tables`. An instance method receives its receiver **by reference** (`&receiver`, a pointer typed `HeapOwned<User>`), so a `mut self` write is visible to the caller. An **associated function** (no receiver, called `Struct::assoc(…)`) lowers to `StaticMethod` with no receiver.
    - **Enum methods** — `HirTypeDef::Enum` carries identical `methods` + `method_tables`. An instance method receives its receiver **by value** (not `&receiver`), so `self` lowers to a `Param` read of the enum value. This lets `match self` dispatch on the variant tag. A `mut self` body mutates its local copy only.
-   - Receiver kind (instance vs associated) is decided by the AST's leading `self` parameter (`self`-named, `Inferred` type), stripped by `convert_struct_method` / `convert_enum_method`.
+   - Receiver kind (instance vs associated) is decided by the AST's leading `self` parameter (`self`-named, `Inferred` type), stripped by `convert_method` (class **and** struct — nothing downstream distinguishes them) / `convert_enum_method`.
 9. **`may_throw` is precomputed.** After `hir_analyses::may_throw`, every `HirFunction.may_throw` is settled.
 10. **Errors sorted deterministically.** When `analyze_with_opts` returns `Err(vec)`, the vec is sorted by `(span.start, code)`.
 11. **Identifier spans are exposed for LSP-shaped consumers.**
@@ -156,8 +156,8 @@ What sema guarantees when it hands a `HirProgram` to codegen.
     narrower side of the very mismatch being closed.
 
     The *argument* boundaries settle the width in the HIR instead, by stamping
-    an explicit `wrap_implicit_widening` cast on the operand: `calls::signature`
-    for a call argument, `calls::enum_ctor` for an enum variant's payload. Every
+    an explicit `wrap_implicit_widening` cast on the operand: `calls::args::signature`
+    for a call argument, `calls::path::enum_ctor` for an enum variant's payload. Every
     slot an operand can flow into belongs to one family or the other, and the
     enum payload is the case that shows why the enumeration has to be complete
     rather than approximately right. It was in neither: assignability accepted

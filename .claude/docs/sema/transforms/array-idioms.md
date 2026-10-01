@@ -1,6 +1,10 @@
-# Array idioms — fill → memset, copy → memcpy
+# Array idioms — fill → memset, copy → memcpy, shift → memmove
 
-`hir_passes/array_idioms/` (`mod.rs` + `alias.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy`.
+`hir_passes/idioms/array_idioms/` (`mod.rs` + `alias.rs` + `array_move.rs` + `calloc_elision.rs` + `for_loop.rs` + `recognise.rs` + `fission.rs`) — recognises canonical fill / copy / same-array shift loops and rewrites them as `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove`. Codegen lowers them to `@llvm.memset` / `@llvm.memcpy` / `@llvm.memmove`.
+
+It runs in the **pre-check** order, before `uninit_alloc`: once a fill loop is an `ArrayFill` it is no longer a `ForOf`, so the later pass can no longer recognise the exhaustive write it exists to find — this pass settles that buffer's calloc itself, in the same step (see [Reconciling the fill with the allocation](#reconciling-the-fill-with-the-allocation)).
+
+Every gate reads **towards declining**: a loop left un-recognised runs element by element and is always correct, where a bulk op minted over a shape outside the gates is undefined behaviour — an overlapping `memcpy`, a partial fill over raw heap bytes, a `memmove` addressing outside the buffer.
 
 ## Both loop forms feed one matcher
 
@@ -134,6 +138,47 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
 - **`realloc_idiom` takes only a proven copy.** It deletes the copy it
   subsumes, and a checked copy's check would go with it.
   Codegen additionally rejects the same-SSA-pointer `arr[i] = arr[i]` case.
+
+## Shift pattern
+
+```axle
+for (i of 0..N) {
+    a[i + dst] = a[i + src];
+}
+```
+→ `HirStmtKind::ArrayMove { dst, src, elem_ty, range, dst_offset, src_offset }`
+
+Codegen emits:
+```llvm
+call void @llvm.memmove.p0.p0.i64(ptr a+dst, ptr a+src, i64 N * sizeof(T), i1 false)
+```
+
+**Conditions** — all of them, or the loop is left exactly as it is:
+
+- **One buffer.** Both receivers peel to the *same* bare local. A shift
+  between two different arrays has no aliasing hazard to begin with, and is
+  left to the ordinary element copy.
+- **Constant offsets.** Each index is `i + <integer literal>`, and both
+  offsets must fit an `i64`. An offset no `i64` can name is not an offset
+  into any buffer this compiler can allocate, so the idiom is refused rather
+  than narrowed — a wrapped offset names the wrong elements, and a memmove is
+  the one rewrite where that is silent.
+- **`dst_offset < src_offset`.** This is the direction proof. The sequential
+  loop writes ascending, so at the moment it writes `a[i + dst]` every higher
+  index still holds its original value. When `dst >= src` the write lands on
+  an element the loop has not yet read, and each iteration reads what the
+  previous one wrote — a cascade with no bulk-op equivalent. The degenerate
+  `dst == src` self-store belongs to the same bucket: `memmove` of a span onto
+  itself is a no-op, the loop is not.
+- **The shifted span is inside the buffer.** The `memmove` addresses
+  `[lo + off, hi + off)` on each side with no per-iteration guard, so the whole
+  span must be proven inside the buffer: a literal, non-negative ascending
+  range and a statically-known count, with `lo + dst_offset >= 0` — a shift
+  below the base is an out-of-bounds GEP, poison even on an exactly-sized
+  buffer — and, for the highest element addressed,
+  `last + src_offset < count`. Both sides share the buffer, so one count
+  bounds both. A runtime bound, a reversed range, or a buffer with no proven
+  count keeps the guarded scalar loop.
 
 ## See also
 

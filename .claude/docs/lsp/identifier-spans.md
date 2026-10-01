@@ -48,19 +48,19 @@ its own span).
 Each sema lowering site that builds a `HirCallExpr` populates
 `callee_span` explicitly. The sites are :
 
-- `hir_builder/expr/dispatch/calls/free_function.rs` — `callee.span`
+- `hir_builder/expr/dispatch/calls/path/free_function.rs` — `callee.span`
 - `hir_builder/expr/dispatch/calls/method.rs` — `method_span`
   (threaded from `MethodCall.method_span` through `method_call`,
   `static_method_call`, `try_string_method`, `try_numeric_method`)
-- `hir_builder/expr/dispatch/calls/primitives.rs` — receives
+- `hir_builder/expr/dispatch/calls/intrinsics/primitives.rs` — receives
   `callee_span` from its caller in `method.rs`
-- `hir_builder/expr/dispatch/calls/vector_builtins/mod.rs` — falls
+- `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/mod.rs` — falls
   back to `span` (no per-op identifier; the source shape is
   `f32x4.splat(0.0)` and the split between `f32x4` and `splat`
   isn't recovered at lowering time)
 - `hir_builder/expr/coerce/string_concat.rs` — sema-synthesised;
   uses the enclosing `span`
-- `hir_passes/abs_idiom.rs` — sema-synthesised; uses the matched
+- `hir_passes/numeric/abs_idiom.rs` — sema-synthesised; uses the matched
   modulus expression's `span`
 
 `HirStructInit.name_span` is populated in
@@ -155,5 +155,5 @@ non-breaking for the codegen pipeline.
 - [`../sema/lowering/ast-to-hir-contract.md`](../sema/lowering/ast-to-hir-contract.md)
   — sema's full set of HIR guarantees
 - `crates/0-base/axle_hir/src/expr/payloads.rs` — field definitions
-- `crates/0-base/axle_hir/src/program/type_def.rs` — `HirTypeDef` shape
-- `crates/0-base/axle_hir/src/program/queries.rs` — the helpers
+- `crates/0-base/axle_hir/src/program/model/type_def.rs` — `HirTypeDef` shape
+- `crates/0-base/axle_hir/src/program/query/queries.rs` — the helpers

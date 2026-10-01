@@ -1,8 +1,11 @@
 # Bounds analysis — `bounds/infer` + `bounds/propagate`
 
-`hir_builder/bounds/` infers `[lo, hi]` ranges on integral values and propagates
-them through the flow, producing the first bounds-guard verdict for every
-`arr[i]`. Five later analyses may upgrade that verdict; none may downgrade it.
+`hir_builder/bounds/` infers half-open `[lo, hi)` ranges on integral values and
+propagates them through the flow, producing the first bounds-guard verdict for
+every `arr[i]`. The half-open convention is the `0..n` for-of form's; the kernel
+interval domain it narrows through is closed, and `IntRange::to_interval` /
+`from_interval` are the only place the two meet. Five later analyses may upgrade
+that verdict; none may downgrade it.
 
 ## What it produces
 
@@ -56,7 +59,7 @@ runs towards *emitting* a check, never towards dropping one.
 | `0..N` loop induction variable | `[0, N)` |
 | `if (i < 10)` then-branch | narrows `i` to `[lo, 10)` |
 | the right operand of `a && b` / `a \|\| b` | narrowed by `a`'s truth / falsity |
-| `x & C`, `C` a non-negative constant | `[0, C]` for **any** `x` — masking clears the high bits |
+| `x & C`, `C` a non-negative constant | `[0, C+1)` for **any** `x` — masking clears the high bits |
 | a `const` binding's initialiser | the initialiser's range, at every later read |
 | a `let` binding's initialiser, when no write in the body can reach the name | the same |
 
@@ -82,6 +85,21 @@ cannot be written at all; a `let` is asked of the AST before the walk starts
 (`hir_builder::rebound`, `Rebind::Never` — no assignment, no compound, no
 `++`, no `&x` anywhere names it), so a binding that carries a range has no
 second value for a back edge to bring. Every other `let` carries none.
+
+`&x` is a write channel, so the walk drops every range and length bound keyed on
+the binding it names: a store through the pointer can move `x` past a proof made
+earlier. `&arr[i]` and `&obj.f` invalidate **nothing**, because `place_key_of`
+names a binding (`Local` / `Param`) and nothing else. That is deliberate, and
+sound on today's facts rather than on principle: what those two hand out is one
+element's or one field's real address, and no fact reachable here is stated about
+either. The scope keys lengths on bindings; `range::eval` answers
+`Interval::top()` for every `Index` read, so it holds no interval an element store
+could falsify; and `bounds_dom`'s signature has no element leaf (`Base` and `Idx`
+bottom out at `Local` / `Param` / literal), which is also why its
+`target_invalidates` lets an element store through. A fact keyed on an element or
+a field *value* — an interval for `arr[i]`, a length read out of a field — makes
+this a hole the moment it lands, and closing it means giving `place_key_of` a key
+for that shape, never adding a case at the store.
 
 Both readers are the same range: bounds-check elision, and the narrowing-cast
 refusal in `hir_builder::expr::coerce::type_ops` — which is why widening the

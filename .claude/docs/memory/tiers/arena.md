@@ -81,7 +81,7 @@ runtime.
 ## When sema picks the arena
 
 Sema runs two escape passes back-to-back inside
-[`hir_passes::escape`](../../../../crates/2-sema/axle_sema/src/hir_passes/escape):
+[`hir_passes::escape`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/escape):
 
 1. **Stack promotion** ([`promoter::StackPromoter`]) — rewrites any
    `HeapAlloc` whose `HirNodeId` does **not** appear in any escape
@@ -174,13 +174,13 @@ field, or an escaping container all keep the heap path unchanged.
 
 The un-inlined `C::__ctor` stays in the program: an escaping
 `new C(...)` (returned / stored / thrown) still calls it and frees on the
-normal `dtor + free` path. Measured on
-`tests/bench/memory/arena_micro/arena_micro.axle` (`-O0`): 2 `malloc` +
-2 `free` per iteration → **0**, ~14% faster with far lower variance.
+normal `dtor + free` path. Where the fold applies, the per-iteration
+`malloc`/`free` pair disappears entirely — the micro-benchmark that holds this
+is `tests/bench/memory/arena_micro/arena_micro.axle`.
 
 ## When codegen emits the mark and the rewind
 
-For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag (mirrored onto `current_fn_uses_arena` at `emit_body`) and never re-walks the HIR — arena-free functions pay nothing.
+For any function whose body reaches an `HirExprKind::ArenaAlloc`, codegen emits the **inlined mark** in the **entry block** — where it dominates every exit — and the **inlined reset** at every exit point. Neither is an FFI call on the hot path: the mark packs the count/cursor globals, and the reset restores the cursor with a bare `store` whenever the counts are unchanged, dropping to `axle_arena_reset_to_mark` only when chunks/bigs must be freed. The decision is made in sema : the `hir_analyses::arena_usage` pass runs a `HirVisit` walker and stamps `HirFunction.uses_arena`. Codegen reads that flag off the enclosing `HirFunction` (`current_fn().uses_arena`) and never re-walks the HIR — arena-free functions pay nothing.
 
 Emit order at return:
 1. Flush pending `defer`s (LIFO)

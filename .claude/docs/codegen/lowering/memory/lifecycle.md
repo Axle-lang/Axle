@@ -96,6 +96,16 @@ For refcounted or destructor-bearing element types, a per-slot loop:
    path; a `<class>::__dtor + libc::free` pair for user classes with a `drop()`)
 4. then a tier-dispatching buffer free once the walk completes
 
+The variant tag on `ArrayElementCleanup` selects the per-slot shape:
+
+| Tag | Element | Per-slot emission |
+|---|---|---|
+| `None` | POD | collapses to a single `libc::free(ptr)` |
+| `RefcountDec(class)` | `Shared<U>` | `axle_refcount_decrement(slot)`; on the `== 1` branch, U's dtor (when `class` is `Some`) then `axle_shared_free(slot)` |
+| `DtorThenFree(class)` | user class with `drop()` | `<class>::__dtor(slot)` + `libc::free(slot)` |
+| `FreeString` | owned `string` | `axle_string_free(slot)` — no dtor branch; safe on a literal (the runtime no-ops on the static tag) and on a zeroed null slot |
+| `WeakDec` | non-owning `Weak<U>` | `axle_weak_decrement(slot)` — never a strong dtor/free, so the `U` a live strong owner holds is untouched |
+
 The cleanup reads the `[capacity|length]` header, recomputes the exact allocation
 byte size, and routes through `__axle_runtime_huge_free(base, n)` (munmap when
 `n ≥ HUGE_PAGE_MIN_BYTES`, `libc::free` otherwise) — so a field/local `T[]`
@@ -170,6 +180,29 @@ disposition — reusing the per-slot cleanup emitters verbatim:
 This is exactly one iteration of the `array_free` element walk without the loop.
 The current block continues at `reclaim.cont` (`LL_RECLAIM_*` labels), so the
 following store lowers into a live block.
+
+### The two premises the reclaim rests on
+
+Releasing a slot **before** the store that refills it is safe only under two
+facts neither decided nor checkable in `mem/reclaim_slot.rs`; both are sema's,
+and both are silent when they break — the IR stays well-formed and the program
+reads freed memory.
+
+- **The store's source may not read the slot.** The paired
+  `self.<arr>[slot] = <value>` cannot evaluate `<value>` out of the slot just
+  released, because `hir_builder::stdlib_class::instantiate::element_reclaim`
+  mints a `ReclaimSlot` only for a store whose source is a bare `Param(_)` — a
+  value already on the stack, naming no memory. The source-spelled
+  `releaseSlot(arr, i)` path (`hir_builder::stmt::release_slot`) pairs the
+  reclaim with a store of the empty value, which reads nothing either.
+- **An unwritten capacity cell must read null.** The null-skip keeps a walk
+  over sparse capacity from tearing down whatever the allocator left there, so
+  the backing buffer must have been zeroed — decided elsewhere,
+  `hir_analyses::alloc_routing::zero_data_for` stamping `zero_data` on the
+  `malloc<T>(n)` from `ArrayElementCleanup::classify` at the widest ownership.
+  Every element type reaching a non-`None` disposition here is therefore one the
+  buffer was zeroed for. The two tables are separate and both exhaustive on
+  `HirType`, so a new element type is answered in each or compiles in neither.
 
 ## Transitions — ownership shifts
 

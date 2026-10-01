@@ -143,8 +143,19 @@ argument, which actually bounds `a`. Scope is signedness only
 (`sdiv`↔`udiv`, the signed `/2` sequence ↔ `lshr`) — value-equivalent on
 non-negative operands; the divide-by-zero guard is untouched (`>= 0` does
 not imply `!= 0`). No `AnalysesRun` bit — an un-run pass keeps the signed
-form, like `range` / `div_guard`. Single tour (pessimistic start, seed
-only on proof), so recursion / mutual calls are handled soundly.
+form, like `range` / `div_guard`.
+
+**Fixpoint depth.** Seeding repeats until a tour adds neither a non-negativity
+mark nor a return summary, under a hard tour budget owned by
+`axle_sema_kernel::dataflow::iterate_to_fixpoint` rather than a loop written in
+the pass. Each tour carries a proven fact one call **hop** further, so the budget
+bounds call-chain depth, not correctness: a helper reached through a few layers
+of orchestration (`main → concoct → brew → stir`) is proven only once its
+caller's parameter is. Repeating is monotone-safe — a seed is applied only on
+proof and `nonneg_values` only ever grows — so a recursive or mutually-recursive
+call whose argument no tour proved non-negative simply leaves the parameter
+unseeded (correct, unoptimised), and an exhausted budget means the walk stopped
+one hop short of a further optimisation, never that an applied seed is in doubt.
 
 ## See also
 

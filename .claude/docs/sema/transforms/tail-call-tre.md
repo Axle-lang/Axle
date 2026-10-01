@@ -1,6 +1,6 @@
 # `self_tail_call` — tail-recursion elimination (TRE)
 
-`hir_passes/self_tail_call/` (`mod.rs` driver + `rewrite.rs` body rewriter).
+`hir_passes/loops/self_tail_call/` (`mod.rs` driver + `rewrite.rs` body rewriter).
 Rewrites a function's **direct self-recursive tail calls** into a
 `while(true)` loop with a simultaneous parameter update, turning
 O(depth) stack frames into O(1).
@@ -71,6 +71,31 @@ target the wrong loop) or inside `try` / `synchronized` / `defer`
 (turning `return` into `continue` would skip finalisation). Self-calls
 that don't qualify are left as ordinary recursive calls — correct, just
 not loop-optimised.
+
+## Owned body locals
+
+Eligibility constrains only the **parameters**; the body may still declare
+owned heap locals (`let b = new Thing()`, a `malloc<T>` array). Their
+lifetimes stay correct because `drop_insertion` — a blocking-check
+transform that runs *before* this pass — has already stamped the explicit
+scope-exit drop (`DropOwnedObject` / `StackDtor` / `DropArray`) ahead of
+the tail `return`. The rewrite re-emits those drops verbatim (they fall
+through the enumerated pass-through arm) and only turns the `Return` into
+the continue-sequence, so each drop still runs before the `continue` and
+the next iteration re-initialises the local — no leak, no double-free.
+Locked by `compile_pass/optimize/tre_owned_body_local.axle`.
+
+## Non-terminating input
+
+A recursion with no base case (`fn loop(n) { return loop(n+1); }`) still
+satisfies `block_terminates` (every leaf is a `return`) and is eligible.
+Both the original and the rewrite are non-terminating, so the "does it
+stop" semantics is preserved — but the *manifestation* changes: the
+original overflows the stack (`SIGSEGV` / abort, an observable abnormal
+exit), while the `while(true)` rewrite no leaf can leave spins forever (a
+hang). This is the intended effect of TRE (the whole point is to stop
+overflowing the stack); a reader seeing a hang on an already-broken
+program should not mistake it for a regression this pass introduced.
 
 ## Not wired
 

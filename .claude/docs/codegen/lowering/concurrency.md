@@ -114,7 +114,7 @@ class destructor and `axle_shared_free`; `OWNED` — the class destructor
 then `libc::free`), and `result_dtor` is the resolved class `__dtor`
 function pointer for the `SHARED`/`OWNED` kinds (`ptr_ty.const_null()`
 when the class has none, or the kind doesn't use one). The runtime never
-re-derives the kind — see `axle_runtime::concurrency::coro::types::ResultDrop`.
+re-derives the kind — see `axle_runtime::coro::types::ResultDrop`.
 The descriptor is emitted as a constant global named via
 `labels::ll_frame_drops(resume_fid)`, and codegen also nulls every field it
 names at frame creation — `frame_pool` recycles frames, so a stale pointer
@@ -129,7 +129,7 @@ signature falls out of `effective_return_type = I64` + the sole
 `HeapOwned` frame param; a suspension `return;` produces `ret i64 0`
 via the effective-type zero substitution in the exit chain, and every
 valued `return` widens through the spawn thunk's shared
-`widen_value_to_i64` (`exit.rs::async_resume_logical_ty`).
+`widen_value_to_i64` (`exit/clean.rs::async_resume_logical_ty`).
 
 ## Consumption — verb dispatch (`await_op.rs`)
 

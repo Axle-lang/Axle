@@ -83,7 +83,15 @@ template class from the carried bodies, then monomorphises per concrete arg:
    (a name declared but unbuildable is left to its synthesiser's own
    diagnostic). Nothing downstream would catch a stale class id — it names
    whichever user class inherited the slot, and that class's layout is what
-   every field access through it reads. Self-method calls are
+   every field access through it reads. The function map is completed on the
+   one axis the naming table cannot answer: a carried body may call a stdlib
+   **free function** the user's own code never names — a helper the generic
+   class uses internally — which no import registered. `build_fn_map` hands
+   each unresolved name to `stdlib_class::free_function::synthesize`, the same
+   door a user's bare-name `sqrt(x)` goes through, binding the call target to
+   a bodiless extern over the symbol the stdlib build emitted for it. Left
+   unresolved, the target keeps its stdlib-relative id and the body is given
+   up as drift. Self-method calls are
    `HirCallTarget::Method { class, .. }` slots, retargeted by
    `body_remap::MethodSlotRemapper` against the class's final method table;
    that stdlib→user slot map matches the k-th stdlib occurrence of a short

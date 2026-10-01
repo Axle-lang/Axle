@@ -1,6 +1,6 @@
 # `slot_class` — binding storage-class annotation
 
-`hir_passes/slot_class/` — annotates each `HirParameter`
+`hir_passes/memory/slot_class/` — annotates each `HirParameter`
 and each `HirLocal` with its final [`SlotClass`]. Runs **last** in the
 post-check pipeline so the analysis sees the post-inline shape.
 
@@ -13,7 +13,7 @@ tier (stack / arena / shared / heap); the tier is encoded in the
 of the binding's initializer.
 
 ```rust
-// crates/0-base/axle_hir/src/program/binding.rs
+// crates/0-base/axle_hir/src/program/model/binding.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SlotClass {
     /// Read-only, non-address-taken — keep on the LLVM SSA register.

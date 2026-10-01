@@ -141,8 +141,7 @@ publishes the job's `OffloadOutcome` into. The scheduler polls
 `try_consume` takes the outcome from the slot and raises the error outcome on
 the consuming thread if `error.is_some()`.
 
-Used for: DNS resolution (`net/dns.rs`), `HttpClient` async get/post
-(`net/http_async.rs`), a **hostname** `Socket.connectAsync` (the
+Used for: DNS resolution (`net/dns.rs`), a **hostname** `Socket.connectAsync` (the
 `getaddrinfo` + connect run on the worker so the lookup never blocks the
 loop, `net/async_io.rs`), and the blocking-fallback socket write
 (`net/async_io.rs`) — any operation where no readiness fd is available.

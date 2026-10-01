@@ -148,8 +148,12 @@ The kernel validates the argument count against the registered arity before
 handing off to the lowering; a mismatch or an unregistered id surfaces as a
 typed `internal_err`.
 
-`codegen_builtins` carries **22 rows**, one per wired builtin, and its `; N`
+`codegen_builtins` carries **23 rows**, one per wired builtin, and its `; N`
 length is compiler-checked — a new row that forgets to bump it reddens here.
+A row whose reserved name, or whose id's arity, is absent from the `BUILTINS`
+table is name/spec drift: dispatcher construction refuses it with a typed
+`internal_err` rather than dropping it, so a builtin can never vanish from the
+router in silence.
 Adding a builtin is one row plus its lowering fn, plus the L1 `BUILTINS` spec
 sema reads for name / arity / return type.
 

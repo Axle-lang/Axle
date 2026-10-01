@@ -48,6 +48,10 @@ prefix across, release the old one — into a single stamped allocation, and
 | `HirMallocArray` | `supersedes: Option<Box<HirReallocSource>>` | the buffer replaced (`old`), the element count the deleted copy preserved (`preserved`), and whether that copy was proven in bounds or guarded (`copy_bounds: CopyBounds`) |
 | `HirProgram` | `has_buffer_realloc: bool` | this program holds at least one of those stamps |
 
+Both payload expressions (`old`, `preserved`) belong to the enclosing body, so
+every `HirVisit` walk descends into them as it does any other child — skipping
+them would leave an id-remap or a reference validation blind to a live subtree.
+
 The program-level flag is the withdrawal half. A stamped allocation grows the
 block through `realloc`, which rewrites the live `[ capacity | length ]` header
 in place, so no length load anywhere may carry `!invariant.load` — codegen reads
@@ -140,15 +144,22 @@ count.
 ## `zero_init`
 
 Stamps the program-level `HirProgram::requires_zero_init:
-HashMap<TypeId, bool>` — for every class type, whether a fresh
+HashMap<TypeId, bool>` — for every indexed type, whether a fresh
 allocation needs a pre-ctor `memset(self, 0)` (`true` when no
 registered ctor or `!ctor_inits_all`). The fact is per-*type* (it
 depends only on the allocated type's ctor, not the allocation site),
 so one map keyed by `TypeId` serves both the `*Alloc` HIR nodes and the
-bare-`Foo(args)` constructor-call path. Codegen's `alloc/heap.rs` reads
-the map (absent key → `true`, conservative) instead of re-combining its
-`constructors` index with `ctor_inits_all`. Must run **after**
-`ctor_init` (it reads `ctor_inits_all`).
+bare-`Foo(args)` constructor-call path. Codegen's
+`read/class/policy.rs::needs_zero_init` reads the map (absent key →
+`true`, conservative) instead of re-combining its `constructors` index
+with `ctor_inits_all`; `alloc/heap.rs` reaches it through that one
+reader. Must run **after** `ctor_init` (it reads `ctor_inits_all`).
+
+The domain is wider than the definitions carrying `ClassFacts`: a struct
+and an exception are allocated through the same pipeline and are zeroed
+by the same rule, so the fact has no per-class home. A reader that
+looked the class facts up instead would find no entry for them and
+re-add a memset this analysis proved dead.
 
 ## See also
 

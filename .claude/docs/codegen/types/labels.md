@@ -105,13 +105,18 @@ lowering site:
   signature is built at another. `labels::tests` pins that no stem carries a
   width suffix and that the near-twins (`cttz`/`ctlz`, `fshl`/`fshr`) stay
   distinct.
-- **Factories for the rest** — `ll_fma_intrinsic(lanes, scalar)`, the
+- **Vector-overloaded stems** — `ll_fma_intrinsic(lanes, scalar)` and the
   horizontal reductions (`ll_reduce_fadd_intrinsic(lanes, scalar)` →
   `llvm.vector.reduce.fadd.v8f32`; `ll_reduce_or_i1_intrinsic(lanes)` →
   `llvm.vector.reduce.or.v4i1`, used by the vector div guard to fold the
-  per-lane mask to one `i1`), `ll_float_unary_intrinsic(op)`, and the
+  per-lane mask to one `i1`). The lane tag belongs to the call site, and the
+  `.v<lanes><lane>` mangling lives once, in
+  `axle_codegen_kernel::intrinsics::vector_intrinsic_symbol(stem, lanes, lane)`,
+  which each factory delegates to — the vector twin of the integer rule above.
+- **Dual-type-overloaded factories** — `ll_float_unary_intrinsic(op)` and the
   saturating float→int pair (`ll_fptosi_sat_intrinsic` /
-  `ll_fptoui_sat_intrinsic`).
+  `ll_fptoui_sat_intrinsic`) mangle two types into one name, a shape no other
+  intrinsic shares, so each keeps its own body.
 
 So one file answers "what LLVM intrinsics does codegen declare".
 

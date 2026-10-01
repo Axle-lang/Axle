@@ -2,7 +2,7 @@
 
 Two analyses producing hints for codegen.
 
-## `hir_analyses/tail_call.rs`
+## `hir_analyses/effects/tail_call.rs`
 
 Detects whether a `return` is in tail-call position: `return callee(args)` where
 `callee(args)` is the function's last act (no pending cleanup, no defer). The pass
@@ -22,7 +22,7 @@ LLVM can then do **tail call optimisation**: reuse the current frame instead of 
 
 This analysis is the *hint*; the HIR-side rewriter that turns terminal recursion into an explicit loop is `self_tail_call` (TRE) — see [`../transforms/tail-call-tre.md`](../transforms/tail-call-tre.md). When a function qualifies for TRE, the recursion is removed outright; for the calls TRE can't convert (non-tail, mutual, ineligible), the `tail` qualifier is all the help LLVM gets.
 
-## `hir_analyses/inline_decision.rs`
+## `hir_analyses/dispatch/inline_decision.rs`
 
 Decides whether a function should be inlined at its call sites. A
 three-tier rule (`verdict`), each tier reading the count its own question

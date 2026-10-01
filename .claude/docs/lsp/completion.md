@@ -60,7 +60,7 @@ drives the producer:
   variants are reached through `Enum::Variant`, not `e.Variant`).
 - `String` → the `axle_hir::primitive_methods::STRING_METHODS` table —
   the same SSOT sema dispatches against in
-  `expr/dispatch/calls/primitives.rs`, so what completes and what
+  `expr/dispatch/calls/intrinsics/primitives.rs`, so what completes and what
   type-checks cannot drift.
 - `HeapOwned`, `HeapShared`, `Borrow`, `Nullable` → unwrap and
   recurse on the inner type.
@@ -102,10 +102,10 @@ model.
 
 `bare_items` ships snippet templates with placeholders for the
 common shapes (`fn`, `class`, `struct`, `for`, `if`, `match`,
-`let`). The VS Code extension also contributes its own snippets
-(`fn main`, `try / catch`, `defer`, `spawn` / `await`, …) — both
-sets converge on the same prefix names where they overlap, so the
-user sees one consistent suggestion regardless of source.
+`let`), plus the annotated shapes (`main`, `slit`, `try`,
+`defer`, `spawn`, `extern`, …). The VS Code extension contributes
+no snippets of its own: it renders the server's set and filters it
+client-side on the `axle.completion.snippets` setting.
 
 ## Keyword filtering by context
 

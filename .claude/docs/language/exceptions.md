@@ -24,7 +24,7 @@ exception BadInput : RuntimeException {         // subclass another exception
     }
 }
 exception Timeout {
-    ms : i64,
+    ms : i64;
     constructor(message : string, ms : i64) {
         super(message);
         self.ms = ms;

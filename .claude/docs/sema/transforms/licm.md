@@ -1,6 +1,6 @@
 # `licm` — loop-invariant code motion
 
-`hir_passes/licm/` (`mod.rs` driver + `invariance.rs` analysis). Hoists a
+`hir_passes/loops/licm/` (`mod.rs` driver + `invariance.rs` analysis). Hoists a
 loop body's **top-level** `let x = <invariant>` bindings — plus a call to
 a function proven pure and non-throwing, and an invariant sub-expression
 buried inside a larger still-variant term — into the pre-header so the

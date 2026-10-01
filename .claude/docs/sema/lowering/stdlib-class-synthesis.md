@@ -31,24 +31,45 @@ stdlib_class/
 │                              one door (`synthesize_value_type`) an annotation uses
 ├── synthesize_trait.rs      — build the HirTypeDef::Trait from metadata
 │                              (also hosts `synthesize_enum`)
+├── synthesize_const.rs      — turn a `HirConstExport` from the metadata into a
+│                              global of the consuming program
 ├── type_ref.rs              — turn `HirTypeRef` (metadata) into `HirType`
 └── instantiate/
     ├── mod.rs               — `try_instantiate` orchestrator + `mono_dimension_in`
+    ├── args.rs              — resolve and validate a generic application's type
+    │                          arguments
     ├── queries.rs           — `method_substitution`, `wrap_class_or_handle`
     ├── method_clone.rs      — clone a method body per instantiation
     ├── body_subst.rs        — `BodySubstituter`: substitute type params inside a body
     ├── match_type_fold.rs   — collapse concrete `match type` nodes
     ├── element_ownership.rs — per-instance element co-ownership / reclaim rewrites
+    ├── element_reclaim.rs   — the reclaim half: the per-slot drop before an
+    │                          overwriting store, and how the container acquires
+    ├── slot_ownership.rs    — what one container slot owes when its element goes
+    │                          away; the table both reclaim halves read
+    ├── mint.rs              — which `HirTypeDef` an instantiation pushes
+    ├── respecialise.rs      — re-specialise generic free-function calls inside a
+    │                          body whose type parameters were just substituted
     ├── free_fn.rs           — generic free-function monomorphisation
     ├── bounds.rs            — bound enforcement (E0601) + the E0604 gate
     ├── table_rebuild.rs     — rebuild the instance's method table
     ├── when_materialise.rs  — instantiation-trigger decision
-    └── subst.rs             — substitute type params in signatures
+    ├── subst.rs             — substitute type params in signatures
+    └── fuse_entries/        — fuse two parallel type-parameter arrays into one
+                               array of pairs, per instantiation
+        ├── mod.rs           — the fusion and the `entries` array it produces
+        ├── verify.rs        — is every use of the fused pair one the rewrite handles?
+        └── rewrite.rs       — re-point the cloned bodies onto the fused array
 ```
+
+This listing is the roster with a one-line reason each; the **inventory** — every
+file with its size, regenerated and gated — is the `stdlib_class/` block of
+[`../tree.md`](../tree.md). A file added here and not above is caught there, not
+by a reader noticing.
 
 ## The need
 
-Checked exceptions (`IOException`, `NullPointerException`, …) are declared in `std/lang.axle`. User code writes:
+Checked exceptions (`IOException`, `NullPointerException`, …) are declared in `axle_stdlib/axle/lang/lang.axle`. User code writes:
 
 ```axle
 fn main() : void ! IOException { ... }
@@ -312,7 +333,7 @@ annotation has no reason to know which it named. So the two synthesisers sit
 behind one door, `synthesize_value_type`, and the export's own `kind` decides
 which answers. The four sites that reach it are the annotation resolver
 (`types/mod.rs`), the metadata type-ref lowerer (`type_ref.rs`), the `use`
-directive (`synthesis.rs`), and the generic template's id remap
+directive (`synthesis/mod.rs`), and the generic template's id remap
 (`generic_template.rs`).
 
 A struct carries one thing an enum does not: **the default a field falls back

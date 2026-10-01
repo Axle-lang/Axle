@@ -51,9 +51,9 @@ nothing finds it for you.
   `tools/watchdogs/check_no_split_backtick_in_doc.sh`. Wrapping a long path
   across two lines turns a claim into two fragments that name nothing.
 - A generated page says it is generated, and a gate holds the two in step:
-  `tools/watchdogs/check_sema_tree_is_current.sh` over
-  [`sema/tree.md`](../sema/tree.md). A hand-edited inventory is regenerated away
-  by the next run, so the edit belongs in the generator.
+  `axle_doccheck` over each area's `tree.md`, the
+  [sema one](../sema/tree.md) among them. A hand-edited inventory is
+  regenerated away by the next run, so the edit belongs in the generator.
 
 Both are enumerated with the rest under
 [`watchdogs.md`](watchdogs.md).

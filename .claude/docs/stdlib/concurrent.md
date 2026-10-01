@@ -28,8 +28,8 @@
   advances. A call demonstrably reaching that one loop is what the class
   buys.
 - `await f1; await f2; …` advances **all** in-flight futures registered on
-  this thread (Promise.all semantics fall out for free — a thousand 30 ms
-  sleepers finish in ~30 ms on one thread).
+  this thread (Promise.all semantics fall out for free — a thousand sleepers
+  of the same duration finish in the time of one, on a single thread).
 - `Async::all(futures)` / `await all futures` joins a `Future<T>[]` into
   one storable `Future<T[]>`; wait-for-all, and the first exception **by
   array index** wins.
@@ -170,6 +170,8 @@ answers `true`.
 | `set(newValue)` | `(i32) : void` |
 | `incrementAndGet` / `decrementAndGet` | `() : i32` |
 | `addAndGet(delta)` | `(i32) : i32` |
+| `compareAndSet(expected, update)` | `(i32, i32) : bool` |
+| `swap(newValue)` | `(i32) : i32` |
 
 ### `class AtomicI64`
 
@@ -180,6 +182,8 @@ answers `true`.
 | `set(newValue)` | `(i64) : void` |
 | `incrementAndGet` / `decrementAndGet` | `() : i64` |
 | `addAndGet(delta)` | `(i64) : i64` |
+| `compareAndSet(expected, update)` | `(i64, i64) : bool` |
+| `swap(newValue)` | `(i64) : i64` |
 
 ### `class AtomicBoolean`
 

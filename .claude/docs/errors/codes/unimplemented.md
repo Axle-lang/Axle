@@ -2,7 +2,7 @@
 
 Surface the parser accepts and sema rejects. Each code names a reserved shape and the gap that blocks it; E0707 and E0708 are enforced safety gates rather than gaps.
 
-## Unimplemented language features (E0700-E0708)
+## Unimplemented language features (E0700-E0709)
 
 These are sema-side rejections with a precise span for shapes the parser accepts but codegen does not lower yet.
 

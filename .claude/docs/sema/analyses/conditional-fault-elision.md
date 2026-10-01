@@ -53,7 +53,7 @@ because the callee is an opaque call at the point the relational engine runs.
 For every user function, extract its **fault guard** `P` — the relation under
 which it returns `null` / throws, read off a leading guard clause `if (P) {
 return null / throw }`. `P` is stored as a predicate over `Param(i)` / self
-`Field(f)` terms (the same term model as [`relational/terms.rs`]). A function
+`Field(f)` terms (the same term model as [`relational/domain/terms.rs`]). A function
 with no such guard has no summary. Nothing container-specific: the summary is a
 property of *any* function's control flow.
 
@@ -200,8 +200,8 @@ it.
 
 ## 7. Files
 
-- **Sema.** `relational/fault_summary.rs` (extraction, §3a);
-  `relational/fault_lower/` — `mod.rs` (the guard-tracking `HirVisitMut` walk,
+- **Sema.** `relational/fault/fault_summary.rs` (extraction, §3a);
+  `relational/fault/fault_lower/` — `mod.rs` (the guard-tracking `HirVisitMut` walk,
   discharge §3b + retarget §3c), `recognise.rs` (pure shape predicates: bounded
   read + length accessor + the index/length width gate — and the **strict
   happy-path rule**: the non-fault return must be a *single unconditional*
@@ -215,12 +215,12 @@ it.
   the `discharged_faults` dataflow bridge), and `write.rs` (the write channel:
   `bounded_writes` recognition + the statement-context `recv.set(i, v)` → raw
   unchecked store retarget).
-  `relational/interproc_fault/` — `mod.rs` (`entry_facts`: the closed-world
+  `relational/fault/interproc_fault/` — `mod.rs` (`entry_facts`: the closed-world
   gate, the per-function entry `Dbc` over canonical interface keys, and the
   `mutated_or_addressed_params` / shrinking-container fail-closed drops) and
   `call_site.rs` (what one call site proves about its actuals — the dataflow
   harvest, the syntactic `v.size()` shape, and the integer-literal pin).
-  `relational/accessor_stamp.rs` stamps the shape both channels read.
+  `relational/interproc/accessor_stamp.rs` stamps the shape both channels read.
   **Wired into** the schedule (`fault_lower`,
   `requires = ["relational", "accessor_shape"]`).
 - **Width gate (soundness).** The index actual may be a single cast `i as TP`

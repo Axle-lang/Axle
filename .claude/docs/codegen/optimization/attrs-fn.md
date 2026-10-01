@@ -30,7 +30,7 @@ substring search cannot answer.
 | `nosync` | `purity.no_sync` | `hir_analyses::purity` |
 
 `.with_purity` projects the sema `MemoryEffect` onto LLVM's **typed**
-`memory(...)` attribute via `attr::api::memory_effect_spec`, which maps the
+`memory(...)` attribute via `memory_effect::memory_effect_spec`, which maps the
 sema effect onto the kernel's `MemoryEffectSpec` and files it as a field of the
 plan — so it lands through `apply_fn_plan` like everything else rather than
 through a stamping call of its own. The legacy single-bit `readnone` /

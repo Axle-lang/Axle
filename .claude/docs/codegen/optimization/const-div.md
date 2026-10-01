@@ -92,9 +92,9 @@ hardware `idiv` even at `-O3`. When that divisor is **loop-invariant**, the
 magic prep can be computed once and hoisted, turning a per-iteration `idiv` into
 a multiply. `magic_div.rs` does exactly this.
 
-**Sema decides** (`hir_analyses::loop_invariant_divisor`): it stamps
-`HirProgram::loop_invariant_divisors` with each signed `i64` `/` `%` inside a
-loop whose divisor reads a parameter (immutable) or a local that is neither
+**Sema decides** (`hir_analyses::loop_invariant_divisor`): it stamps the
+magic-multiply half of the node's `DivGuard` on each signed `i64` `/` `%` inside
+a loop whose divisor reads a parameter (immutable) or a local that is neither
 address-taken nor assigned in any enclosing loop. A division whose result is
 truncated to a narrower int (the `arr.get((v % len) as i32)` index idiom) is
 *not* stamped — that case belongs to the `range` non-negativity path, whose
@@ -153,12 +153,11 @@ dead, along one of three paths, in this order:
    `const_int_div_strength_reduce` returns `Some`, the divisor was a
    constant `≠ 0, ±1`: neither UB shape can fire, and the multiply/shift
    sequence has no `sdiv` to guard. The guard is never reached.
-2. **Sema `div_guard` stamp** — `arith` reads
-   `HirProgram::div_guard_safe.contains(node_id)` and passes
-   `SignedDivGuard::Elide`. Sema's `hir_analyses::div_guard` proved the
-   divisor `≥ 1` (so both `== 0` and `INT_MIN / −1` are impossible)
-   through the value-range scope. This is the CONV-001 read: codegen
-   consults the stamped `HirNodeId` set, never re-deriving the range.
+2. **Sema `div_guard` stamp** — `arith` reads the node's stamped
+   `DivGuard` and passes `SignedDivGuard::Elide` when it proves the divisor
+   `≥ 1` (so both `== 0` and `INT_MIN / −1` are impossible). This is the
+   CONV-001 read: codegen consults the field the node carries, never
+   re-deriving the range.
    The compound `x /= y` path carries no per-node stamp and always passes
    `SignedDivGuard::Emit`.
 3. **Constant-fold fallback** — `is_const_signed_div_safe(l, r)` catches
@@ -174,8 +173,8 @@ dead, along one of three paths, in this order:
                                 │                  no sdiv/srem — no guard
                                 │ None (r not a usable constant)
                                 ▼
-   HirProgram::div_guard_safe.contains(node_id)?  ── yes ──▶ SignedDivGuard::Elide
-                                │                             (sema proved r ≥ 1)
+   the node's `DivGuard` proves r ≥ 1?  ── yes ──▶ SignedDivGuard::Elide
+                                │                 (sema proved r ≥ 1)
                                 │ no (or the node-less `/=` path)
                                 ▼
    is_const_signed_div_safe(l, r)?  ── true ──▶ guard skipped
@@ -198,9 +197,9 @@ the float `f / 0.0` guard is `emit_float_div_guard`, both in
 
 | Fact | Source field | Producer |
 |---|---|---|
-| Divisor proven `≥ 1` → drop signed guard | `HirProgram::div_guard_safe` (`HirNodeId` set) | `hir_analyses::div_guard` |
+| Divisor proven `≥ 1` → drop signed guard | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::div_guard` |
 | Signed vs unsigned `div`/`rem` | `ScalarSignedness` on the arith node | `hir_analyses::scalar_signedness` |
-| Divisor loop-invariant → magic-multiply | `HirProgram::loop_invariant_divisors` (`HirNodeId` set) | `hir_analyses::loop_invariant_divisor` |
+| Divisor loop-invariant → magic-multiply | `HirArithBinary::div` (`DivFacts.guard`) | `hir_analyses::loop_invariant_divisor` |
 | Dividend / operands proven `≥ 0` → `udiv`/`urem` | `HirProgram::nonneg_values` | `hir_analyses::range` |
 
 Codegen never inspects the operand range or re-classifies signedness at

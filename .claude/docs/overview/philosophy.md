@@ -33,5 +33,5 @@ We compile to LLVM 21 via `inkwell`, then link via `lld`. We attach metadata mas
 ## See also
 
 - [`pipeline.md`](pipeline.md) — how the AST becomes a binary
-- [`crate-layout.md`](crate-layout.md) — the 20 crates and their roles
+- [`crate-layout.md`](crate-layout.md) — the 26 crates and their roles
 - [`../memory/philosophy.md`](../memory/philosophy.md) — why no GC / no borrow checker in detail

@@ -242,9 +242,10 @@ confined".
   distinct type argument produces its own instance, cached per concrete-arg
   tuple. Any argument works (primitives, strings, user classes, nested
   generics); user classes do **not** collapse to a shared dimension. A generic
-  free function infers its type arguments from the call (`id(42)` → `T = i32`;
-  no explicit `id<i32>(…)` syntax); a parameter inferable from no argument
-  (return-type-only) is `E0603`.
+  free function infers its type arguments from the call (`id(42)` → `T = i32`),
+  or takes them explicitly with a **turbofish** (`id<i32>(…)`); a parameter
+  inferable from no argument (return-type-only) is `E0603`, and a turbofish on a
+  non-generic function is `E0608`.
 - Stdlib collections (`HashMap` / `HashSet` / `ArrayList`) instantiate in your
   compilation from method bodies carried in the metadata — see
   [`../stdlib/collections.md`](../stdlib/collections.md). Any `K`/`V` is allowed

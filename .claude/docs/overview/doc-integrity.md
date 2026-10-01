@@ -49,10 +49,36 @@ script that was never written.
 |---|---|---|
 | `dead-link` | the link lands | the files a checkout has |
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
+| `dead-section` | `§"Title"` names a section | the headings and bold lead-ins of the linked pages and of the page itself |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
 | `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
 | `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
+| `stale-inventory` | a `tree.md` describes the tree it counts | the files under the directories the page's registry declares |
+
+**A generated inventory is a claim too.** An area's `tree.md` lists every file
+of the directories it inventories with its line count — production lines for a
+Rust tree, raw lines for the `.axle` surface — which is a reference
+that rots exactly as a link does — a file added, a body grown, and the row is
+wrong while reading as fresh. `stale-inventory` walks the tree and fails on a
+block too many, one too few, a diverging row or a wrong row count. It is the
+one check that also writes: `cargo run -p axle_doccheck -- --write` regenerates
+the blocks from the tree, which is how a page is created and how a drifted one
+is repaired. The registry of pages and directories lives in
+`crates/7-dev/axle_doccheck/src/checks/inventory.rs`.
+
+**A `§"…"` reference is a link nobody follows.** The corpus cross-references a
+*section* in running prose — `[destructors.md](../memory/runtime/destructors.md) §"Arena objects"` —
+where a markdown link would name the same page but
+not the passage. Nothing renders the section name and no reader clicks it, so
+it rots exactly as a link does and stays broken longer. The page it points at
+is read from the paragraph holding it: every page that paragraph links to, plus
+the page the reference sits on, since a page indexing its own sections writes
+the reference with no link beside it. What counts as a section is a heading or
+a bold lead-in opening a paragraph
+([`crates/7-dev/axle_doccheck/src/corpus.rs`](../../../crates/7-dev/axle_doccheck/src/corpus.rs)),
+and a reference resolves when a candidate's section *starts with* it: the
+corpus quotes the head of a title and drops the tail.
 
 **"Exists" means in a checkout, not on this disk.** A path git ignores counts
 as absent even when the file is there, and a page in an ignored file is not

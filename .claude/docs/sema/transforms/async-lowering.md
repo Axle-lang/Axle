@@ -1,6 +1,6 @@
 # Async lowering — `async fn` → coroutine state machine
 
-`hir_passes/async_lowering/{mod,normalize,frame,rewrite,segments}.rs`
+`hir_passes/concurrency/async_lowering/{mod,normalize,frame,rewrite,segments}.rs`
 — the transform that makes the async world real. A dedicated pipeline
 stage (`SemaPipeline::lower_async`) between `run_blocking_checks` and
 `run_post_check`; skipped on the LSP path (hover wants source-shaped
@@ -53,7 +53,7 @@ HIR) and whenever a blocking check errored.
   machine shape**; `run_analyses` (`may_throw`, …) computes over it.
 
 The structural gates the machine cannot express are rejected *before*
-the transform by `hir_checks/async_check` (E0721 await-in-loop, E0722
+the transform by `hir_checks/concurrency/async_check` (E0721 await-in-loop, E0722
 await-in-`defer`/`synchronized`/`try`-with-`finally`/`try`-with-resources
 — a **bare `try`/`catch` is allowed**, see
 [`async-exceptions.md`](async-exceptions.md), E0723 async main,
@@ -100,23 +100,20 @@ retired E0724 slot stays unused.
    frame pointer: the method builds, links, runs, and answers with the
    frame's own bytes (`async_instance_method_receiver.axle`); `let x = init` becomes a
    field store; every `return e` is prefixed with the
-   `__state = ASYNC_STATE_DONE` store. Immediately after,
-   `rewrite::rewrite_unwind_cleanups` applies the SAME rewrite to this
-   function's own entries of `HirProgram::call_site_unwind_cleanups` — the
-   per-throwing-site cleanup snapshots `walker_ops::stamp_throwing_calls`
-   took on the pre-lowering body, still holding raw `Local` / `Param` reads.
-   Scoped to the node ids `drop_insertion::collect_throwing_site_ids` finds
-   in THIS function's body: `LocalId` is scoped per function
-   (`LocalMinter::for_function` restarts every counter at 0), so sweeping
-   the whole program-wide table against one frame's layout could
-   misidentify an unrelated function's `LocalId(0)` as its own.
+   `__state = ASYNC_STATE_DONE` store. The same walk also reaches each
+   raising node's own unwind edge — the per-throwing-site cleanup
+   snapshot `walker_ops::stamp_throwing_calls` took on the pre-lowering
+   body, still holding raw `Local` / `Param` reads — and redirects those
+   reads onto the frame. The edge travels with the node it is stamped
+   on, so the rewrite is scoped to THIS function's body by construction:
+   `LocalId` is scoped per function (`LocalMinter::for_function` restarts
+   every counter at 0), and no other function's body is walked.
 4. **`segments`** — split the stream at suspensions and assemble
    `while(true) { if (__state == k) {arm k} else if … }`:
    - suspension: `frame.__pend_j = <fut>; __state = next; return;`
      (the bare return emits `ret i64 0` via the effective-type zero); the
-     pre-lowering `await`'s own node id may key an entry in
-     `call_site_unwind_cleanups` (drop_insertion's throwing-site stamp) —
-     `emit_suspension` re-keys that entry onto the freshly-minted re-entry
+     pre-lowering `await`'s own `UnwindEdge` (drop_insertion's
+     throwing-site stamp) travels into the freshly-minted re-entry
      `Await` below, the node codegen's post-await unwind check actually
      queries;
    - re-entry arm: a **guard** first —
@@ -179,8 +176,9 @@ sides, matching the frame's first promoted field.
 calling thread: every registered coroutine — not just the awaited
 one — is resumed round-robin; the re-entry guards make
 pending-blocked machines yield instantly, so N machines interleave
-on ONE thread (a thousand 30 ms sleepers complete in ~30 ms total —
-pinned by `async_thousand_one_thread.axle`). A finished machine
+on ONE thread (sleepers parked on the same deadline complete in the
+time of one wait rather than the sum of their sleeps — pinned by
+`async_thousand_one_thread.axle`). A finished machine
 parks its result (or its captured in-flight exception, re-stashed at
 consumption) in a `Done` entry; its frame is freed at completion.
 When a full round makes no progress the loop parks until the nearest

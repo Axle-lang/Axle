@@ -108,7 +108,7 @@ slot**. This covers a **primitive** (via `impl Self`) and a **value type** — a
 `struct` / `enum`, both stored inline with no `__type_id` header. When such a
 value flows into a trait-typed slot — a call/ctor argument (`take(v)` for `fn
 take(x : D)`), a variable init (`let x : D = v;`), or a function return —
-`calls::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
+`calls::traits::trait_box::try_box_coercion` wraps it in a synthesised one-field **box
 class** laid out so its RTTI tag sits at offset 0 like any class. The coercion
 is hooked at each of those boundaries (`signature.rs` / `allocation.rs` for
 arguments, `stmt::var_decl` for the init, `stmt::return_stmt` against the
@@ -142,8 +142,33 @@ reads the variant tag) — and the shim passes the receiver in whichever shape
 that body's own `self` slot declares.
 
 Only value types whose fields / payloads are trivially-copyable scalars are
-boxed (`is_copy_safe_value`) — a value owning a resource would risk a
-double-free on the box copy, so it is not boxed.
+boxed **at a coercion site** (`is_copy_safe_value`) — a value owning a resource
+would risk a double-free on the box copy, so no coercion into it is emitted.
+
+### A box per declared pair, not per coercion site
+
+A coercion site is not the only place a box is needed. Codegen lowers a
+`TraitMethod` call in **every** body that writes one — a `fn total(a : Area)`
+nothing calls included — and resolves it against the trait's dispatch rows, so a
+row must exist for every pair the program's declarations state, not only for the
+pairs a reachable coercion happens to build.
+`calls::traits::trait_box::synth_declared_boxes` therefore mints one box, once every
+crate has been lowered and before the freeze, for every pair `boxable_shape`
+states:
+
+- each **concrete** struct / enum (not a template, and not an instantiation whose
+  substitution still names a type parameter) naming the trait in its
+  `implements` closure;
+- each primitive carrying an `impl Self` body for the trait.
+
+`boxable_shape` is the *declaration* question — does the type satisfy the trait —
+and is the predicate `classify` builds on, so the synthesis half and the coercion
+half cannot disagree about what a boxable pair is. A declaration box is **inert**
+until a coercion site allocates one: the class exists, but no object carries its
+`__type_id`, so the extra dispatch row is never selected and `x is Trait` (whose
+accept-set is `trait_dispatch_rows`' keys) gains a tag nothing holds. The
+copy-safety gate above therefore applies **only** to the coercion path, where a
+value is actually copied in.
 
 The escape analysis chooses storage: a **non-escaping** box demotes to a
 stack slot (no drop); an **escaping** box (stored in a field / returned)

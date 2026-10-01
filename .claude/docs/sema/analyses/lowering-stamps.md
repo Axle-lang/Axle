@@ -35,8 +35,8 @@ program.
 A fact reaches codegen one of two ways, and the choice is not cosmetic.
 
 **On the node.** `axle_hir::verdict::*` holds the fact types as **total enums**
-the HIR node carries — one module per family: `abi`, `array`, `async_result`,
-`call`, `class`, `ctor`, `div`, `range`, `vector`. They live in `axle_hir`
+the HIR node carries — one module per family: `abi`, `arith`, `class`, `ctor`,
+`div`, `escape`, `range`. They live in `axle_hir`
 because the HIR *is* the contract between the two crates: a classification
 written on the codegen side is a fact codegen derived (CONV-001 forbids it),
 and one written on the sema side with no carrier has to travel in a side table.
@@ -59,15 +59,37 @@ with it — rather than a silent fall-through to whichever boolean happened to b
 A fact may also carry **who proved it**: `axle_hir::Stamped<T>` wraps a value
 with the `PassId` that concluded it and the `Reason` it concluded from. That is
 what makes a wrong stamp traceable to a pass instead of merely visible in the
-emitted IR.
+emitted IR. It is worn **only when something consumes the provenance**: a reader
+of `by` / `why`, or the function-level fingerprint, which hashes the stamp whole
+so a change of rule changes the hash. A wrapper whose provenance reaches nobody
+leaves the fact with the same single writer, and makes every reader pay a
+dereference for an answer it discards.
+
+## Who writes a fact, and how it is read
+
+- **One writer concludes it, and writes it directly.** Naming a door for a fact
+  one pass concludes buys a hop and a second name for one assignment.
+- **Several writers ⇒ a named door** (CONV-040). The field is written through
+  `set_<fact>` and nowhere else, so `git grep set_may_throw` names exactly who
+  concludes the fact. The field stays `pub`: Rust has no private-readonly, and
+  `..Default::default()` (CONV-026) needs every field visible at the literal's
+  site — so the door, not visibility, is what confines the write.
+- **Reading is always bare.** `f.may_throw`, never `f.may_throw()`. A read door
+  over a `pub` field guards nothing: the field is reachable either way, and the
+  accessor is one more name over one more line.
+- **A fact is carried once.** A node field and a `HirProgram` table holding the
+  same fact, written by the same pass, are two answers to one question: they
+  drift at the first pass that updates one of them, and nothing goes red. The
+  node the fact describes holds it; a program table holds only what is *about
+  the program*.
 
 ## Master table of stamps
 
 | Stamp | Concern | Stamped by | Read by | Un-run default |
 |---|---|---|---|---|
 | `alloc_routing` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::alloc_routing` | codegen `mem::allocation_strategy` | omit tier decision (error) |
-| `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_passes::realloc_idiom` | codegen `mem::malloc_array` | no fold (lost optimization) |
-| `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` (conservative) |
+| `realloc_idiom` | [allocation](lowering-stamps/allocation.md) | `hir_passes::idioms::realloc_idiom` | codegen `mem::malloc_array` | no fold (lost optimization) |
+| `zero_init` | [allocation](lowering-stamps/allocation.md) | `hir_analyses::zero_init` | codegen `read::class::policy` | `true` (conservative) |
 | `len_source` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::len_source` | codegen `mem::index::gep`, `array_len` | `Unknown` (no guard) |
 | `field_len` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::field_len` | sema `bounds_dom`; codegen `mem::index::gep` | `Header` (a load, not a fold) |
 | `buf_count` | [bounds-and-length](lowering-stamps/bounds-and-length.md) | `hir_analyses::buf_count` (repair) | sema `range`, `bounds_dom`; codegen `mem::index::gep` | stale (miscompile if written) |

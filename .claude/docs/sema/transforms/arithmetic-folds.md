@@ -4,7 +4,7 @@ Four complementary passes reducing arithmetic expressions. Const_fold + peephole
 
 ## `const_fold`
 
-`hir_passes/const_fold.rs` — folds pure literal expressions.
+`hir_passes/numeric/const_fold.rs` — folds pure literal expressions.
 
 ```
 2 + 3        → 5
@@ -29,9 +29,24 @@ stride reader see one spelling of a constant and read no globals table. The
 editor path (`ConstOnly`) leaves the name standing, as it does for a `let`, so
 hover still resolves it.
 
+### The second turn — `const_fold_cleanup`
+
+The catalogue runs once more in the post-check schedule, under its own
+declaration. `inline_trivial` substitutes an argument for its parameter
+verbatim, so a callee body `a + k` reached with `x` and `0` yields `x + 0`, and
+`2 + k` with a const-propagated `3` yields `2 + 3` — shapes neither the
+pre-check `const_fold` nor the pre-check `peephole` ever saw.
+
+What separates the two runs is the **position**, not the pass. Before the
+checks, freezing an allocation's count is free: no plan exists to invalidate.
+Here the plan is drawn, and a frozen count can move the buffer to the frame
+while a `FreeArray` already stands for it. This turn therefore leaves every
+tier-deciding operand alone, and that costs it nothing — the `x + 0` and
+`2 + 3` that `inline_trivial` created are untouched by the refusal.
+
 ## `peephole`
 
-`hir_passes/peephole.rs` — expression rewriting patterns.
+`hir_passes/numeric/peephole.rs` — expression rewriting patterns.
 
 | Pattern | Rewrite |
 |---|---|
@@ -57,11 +72,39 @@ hover still resolves it.
 | `b && true` / `b \|\| false` | `b` |
 | `b && false` / `b \|\| true` | `false` / `true` (purity-gated) |
 | `c ? x : x` | `x` (purity-gated) |
+| `x - x` | `0` (purity-gated) |
+| `x ?? c` | branchless `select` (when `c` is side-effect-free and non-trapping; stamps `NullCoalesce.branchless`) |
 | `!!b` | `b` |
+| `a.eq(b).movemask()` | one `VectorOp::EqMovemask` node (integer lanes) |
+| `(x as N) as M` | `x as M` (both hops truncating) |
+| `(a as W) <OP> (b as W)` | `a <OP> b` (widened past every operand) |
+
+The catalogue runs bottom-up: `try_rewrite_in_place` visits children before
+the node, so `(x + 0) * 1` collapses to `x` in one pass. `vector.rs` folds the
+`eq`/`movemask` pair into one node — the pair's `sext` to the lane width and
+the `icmp slt v, 0` back down are both the identity against a comparison result,
+so only integer lanes qualify. `narrow.rs` owns the two casting folds: the
+double truncation `(x as N) as M → x as M` is exact because a truncation keeps
+the low bits and consults no sign; the widened comparison
+`(a as W) <OP> (b as W) → a <OP> b` fires only when each side is a widening of
+one common narrower type (or a literal that type represents) *and* the widening
+is sign-consistent with the predicate — its full condition lives in the file.
+
+### Where the catalogue is worth having
+
+It stops at simplifications LLVM's instcombine also performs, and it runs where
+instcombine runs: the pass is `PassTier::Optimise`, so `-O0` drops it and `-O1+`
+would have folded the same shapes anyway. The purchase is handing one canonical
+shape to the **sema** passes behind it — `licm` and `cse` hoist and share one
+spelling rather than several, `three_way`'s fold leaves a `CmpBinary` for
+`scalar_signedness` to stamp, and `--emit=hir` reads as what the program means.
+What it catches that the const-folder cannot is the identity whose operand is a
+variable (`x * 1`, `x + 0`): neither side is a literal, so there is nothing
+there to evaluate.
 
 ### `three_way` — `compare(a, b) <OP> 0` → `a <OP> b`
 
-`hir_passes/peephole/three_way.rs`, a sibling file of the catalogue. The
+`hir_passes/numeric/peephole/three_way.rs`, a sibling file of the catalogue. The
 builtin `compare(a, b)` (the introsort driver, -1/0/1) compared against a
 literal `0` on either side folds to the direct comparison of its operands —
 the mirror `0 <OP> compare(a, b)` flips the predicate. One `icmp` replaces
@@ -99,14 +142,38 @@ a bound check or call), `c ? x : x → x` may only drop a pure `c`, and
 
 ## `abs_idiom`
 
-`hir_passes/abs_idiom.rs` — statement-level pattern:
+`hir_passes/numeric/abs_idiom.rs` — statement-level pattern, seen wherever an
+LCG-style PRNG feeds a positive array index:
+
+```axle
+let v = e % c;          v = e % c;
+if v < 0 { v = -v; }    if v < 0 { v = -v; }
 ```
-if (x < 0) { x = -x; }   →   x = abs(x);
-```
+
+Both collapse to one statement whose RHS is `Call(Builtin(abs), [e % c])`;
+codegen routes `Builtin(abs)` to `@llvm.abs.iN`. The matching lives in sema — the
+source-level pair is what is recognised — and codegen sees only the rewritten
+form.
+
+Three gates, all required, all declining toward leaving the `if` (a branch)
+rather than accepting a shape outside them (a wrong value):
+
+- the induction variable's HIR type is a signed integer (`i8` / `i16` / `i32` /
+  `i64`) — unsigned and float modulo do not share abs semantics;
+- the divisor is a *positive* integer literal — srem is UB at `c == 0`, and the
+  proof that `srem(x, c) ∈ [-(|c|-1), |c|-1]` never reaches `INT_MIN` (so
+  `@llvm.abs` with `is_int_min_poison = false` is safe) holds only for `c > 0`;
+- the negation is `0 - v` or `-v`, with no `else` / `else if` — either could
+  write a different value to `v`.
+
+A pre-check row sharing the `peephole` toggle with its two sibling
+canonicalisers. It carries no fact past itself, so a program that skips it
+computes the same values through the branch; its `PassTier::Lower` records the
+position ahead of the verifiers, not a dependency.
 
 ## `strength_reduce`
 
-`hir_passes/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
+`hir_passes/numeric/strength_reduce.rs` — substitutes expensive ops with cheaper ones.
 Gated to the signed integer widths `i8` / `i16` / `i32` / `i64` (Axle has no
 unsigned integer types).
 
@@ -140,6 +207,20 @@ while `ashr` rounds toward negative infinity, and the two agree only where the
 dividend cannot be negative. With no such proof the `Div` / `Mod` is left
 standing for LLVM's instcombine; the `(x % k).abs()` shape is covered by
 codegen's `srem_abs_peephole`.
+
+A **constant non-power-of-two** divisor (`x / C`, `x % C`) is not handled here:
+codegen's `ops::const_div::const_int_div_strength_reduce` already lowers it to an
+exact magic-multiply at every opt level (the number theory lives in
+`axle_common::strength_reduce::signed_magic_64`), so a second producer would be
+a drift channel for the same sequence.
+
+The pass is `PassTier::Optimise`. For the shift family that makes it redundant
+with instcombine, kept so the cheaper shape is in the HIR the later sema passes
+and `--emit=hir` read. The `Div` / `Mod` family is not redundant: it rests on the
+per-body non-negativity set shared with `index_signedness`, a proof that reaches
+LLVM only as the rewrite itself, so dropping the pass costs the proof — and
+costs nothing else, since the `Div` / `Mod` left standing is the shape codegen
+lowers on every other path.
 
 ## Why not all in LLVM
 

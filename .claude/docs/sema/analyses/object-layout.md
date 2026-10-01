@@ -11,8 +11,8 @@ type, a skipped pass, or a disabled feature cost density and nothing else.
 
 | Pass | Writes | Read by |
 |---|---|---|
-| `hir_analyses/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
-| `hir_analyses/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
+| `hir_analyses/layout/field_inline/` (`gate` + `scan`) | `HirProgram::inline_fields: HashMap<TypeId, HashSet<u32>>` | `read::class` (codegen) |
+| `hir_analyses/layout/field_layout/` (`mod` + `rank`) | `HirProgram::field_slots: HashMap<TypeId, Vec<u32>>` | `read::class::field_slots` (codegen) |
 | `hir_builder/type_def/layout_decl.rs` | `HirProgram::layout_repr: HashMap<TypeId, LayoutRepr>` | both passes above, and `read::class::layout_repr` (codegen) |
 
 **Where the arithmetic lives.** `field_layout` is the *policy* — which types
