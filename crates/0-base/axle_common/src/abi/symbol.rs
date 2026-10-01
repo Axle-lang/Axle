@@ -40,33 +40,30 @@ pub const STRING_POOL_FREE: &str = "axle_string_pool_free";
 
 // Counting stand-ins for the four libc allocator entries, defined in
 // `axle_runtime::alloc_stats`. A `--alloc-stats` build redirects the linked
-// module's allocator *declarations* onto these names, so the tally covers
-// stdlib and runtime allocations as well as the user's; an ordinary build
-// never names them and the linker drops them. Paired with the libc constants
-// above in `axle_codegen`'s `compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, the one place
-// the pairing is written down.
+// module's allocator *declarations* onto these names, so the tally covers stdlib
+// and runtime allocations as well as the user's; an ordinary build never names
+// them and the linker drops them. Paired with the libc constants in
+// `compiler::alloc_stats::ALLOC_STATS_REDIRECTS`, the one place the pairing lives.
 pub const STATS_MALLOC: &str = "__axle_stats_malloc";
 pub const STATS_CALLOC: &str = "__axle_stats_calloc";
 pub const STATS_REALLOC: &str = "__axle_stats_realloc";
 pub const STATS_FREE: &str = "__axle_stats_free";
 
-// The huge tier is redirected too, and for a reason the libc four do not
-// show: `__axle_runtime_huge_alloc` / `_huge_free` are *runtime* functions,
-// so the `libc::malloc` / `libc::free` they perform happens inside the
-// staticlib, where no module-level redirect can see it. Leaving them out
-// makes every array-heavy program read as allocating and never freeing — a
-// tally that is not merely incomplete but misleading. `_huge_free` is handed
-// the block's byte size, so this pair is also the one place the counters can
-// tell how many bytes came back.
+// The huge tier is redirected too, and for a reason the libc four do not show:
+// `__axle_runtime_huge_alloc` / `_huge_free` are *runtime* functions, so the
+// `libc::malloc` / `libc::free` they perform happen inside the staticlib, where
+// no module-level redirect sees them. Leaving them out makes an array-heavy
+// program read as allocating and never freeing — misleading, not merely
+// incomplete. `_huge_free` is handed the block's byte size, so the pair is the
+// one place the counters learn how many bytes came back.
 pub const STATS_HUGE_ALLOC: &str = "__axle_stats_huge_alloc";
 pub const STATS_HUGE_CALLOC: &str = "__axle_stats_huge_calloc";
 pub const STATS_HUGE_FREE: &str = "__axle_stats_huge_free";
 
-// The string-buffer recycler is an allocator like any other, and counting the
-// libc entries without it made a program that allocates three million string
-// buffers report thirty. An allocation the compiler routes somewhere new is not
-// an allocation that stopped happening — the tool that says otherwise is worse
-// than no tool.
+// The string-buffer recycler is an allocator like any other: counting the libc
+// entries without it reports every one of its allocations as missing. An
+// allocation the compiler routes somewhere new is not an allocation that stopped
+// happening — a tool that says otherwise is worse than no tool.
 pub const STATS_STRING_POOL_ALLOC: &str = "__axle_stats_string_pool_alloc";
 pub const STATS_STRING_POOL_FREE: &str = "__axle_stats_string_pool_free";
 

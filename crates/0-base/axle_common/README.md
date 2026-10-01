@@ -9,7 +9,7 @@ another, or the linker resolves a name the runtime no longer exports. Neither
 failure has a diagnostic. That is the whole reason this crate sits at the
 bottom of the graph.
 
-The position machinery — `Span`, `SourceId`, `SourceMap`, `Diagnostic` — is
+The position machinery — `Span`, `SourceId`, `SourceMap` — is
 **not** here. It lives in the sibling [`axle_diagnostics`](../axle_diagnostics/),
 and this crate re-exports none of it.
 

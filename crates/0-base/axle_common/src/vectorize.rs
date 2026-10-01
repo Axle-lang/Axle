@@ -31,8 +31,10 @@ pub enum VectorizeHint {
     Disable,
     /// `@vectorize(width: N)` — pin the vectorization width to `N`
     /// lanes (`llvm.loop.vectorize.width = i32 N` plus implicit
-    /// `vectorize.enable = true`). LLVM rejects a non-power-of-two
-    /// width at the loop pass; we don't sema-check here.
+    /// `vectorize.enable = true`). Sema rejects a width above the
+    /// compiling machine's largest lane count (E0292); a width that
+    /// fits but is not a power of two reaches LLVM, which rejects it
+    /// at the loop pass.
     Width(u32),
     /// `@unroll(N)` — request a loop unroll factor of `N`
     /// (`llvm.loop.unroll.count = i32 N`). `N == 1` is a no-op,

@@ -48,19 +48,6 @@ pub mod runtime_fn;
 pub mod runtime_symbol;
 pub mod stdlib_math;
 pub mod stdlib_naming;
-/// Stdlib FFI symbol mangling — single source of truth for the
-/// `__axle_stdlib_*` names produced by
-/// `crates/5-stdlib/axle_stdlib/native/*.rs` and consumed by
-/// `axle_codegen::hir_codegen`.
-///
-/// Mangling rule: `__axle_stdlib_{module_flat}_{symbol_flat}` where
-/// `module_flat` is the `"std/…"` path with `/` → `_` and lowercased,
-/// and `symbol_flat` is the Axle symbol path with `.` → `_` and the
-/// original casing preserved.
-///
-/// Only the prefix is exposed as a constant — every other name is
-/// built at the call site via [`mangle`] / [`mangle_method`] so the
-/// rule has exactly one definition in the codebase.
 pub mod stdlib_symbol;
 pub mod stdlib_text;
 pub mod symbol;

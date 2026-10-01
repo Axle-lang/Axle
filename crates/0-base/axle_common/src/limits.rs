@@ -298,7 +298,7 @@ const _: () = assert!(SHARED_SIZE_OFFSET + SHARED_SIZE_KIND.width().bytes() == 0
 ///
 /// The *initial* strong / weak counts are **not** here: only the runtime writes
 /// them (`axle_shared_alloc`), codegen never observes them, so they live as
-/// runtime-local consts (`axle_runtime::mem::refcount`) rather than as a
+/// runtime-local consts (`axle_runtime::refcount`) rather than as a
 /// cross-crate contract (CONV-007).
 pub const REFCOUNT_LAST_DROP: u32 = 1;
 
@@ -484,25 +484,15 @@ pub const SIMD_DISPATCH_SHAPES: &[(&str, u32)] = &[("f32", 4), ("f32", 8), ("f64
 
 // ── Arena mark bit-packing ────────────────────────────────────────────────
 //
-// The arena `mark` snapshots the allocator state into a single opaque `u64`
-// that a later `reset_to_mark` rewinds to. The pack / unpack happens in TWO
-// places that MUST agree bit-for-bit, or a rewind restores a fabricated state
-// (freeing a live object, or leaking):
-//   - the runtime `axle_arena_mark` / `axle_arena_reset_to_mark`
-//     (`axle_runtime::mem::arena`), and
-//   - the codegen-inlined fast path `emit_arena_mark` /
-//     `emit_arena_reset_to_mark` (`axle_codegen::hir_codegen::alloc::arena_inline`),
-//     which packs / unpacks the same layout in LLVM IR with no FFI call on the
-//     hot path.
+// A `mark` snapshots the allocator state into one `u64` that `reset_to_mark`
+// rewinds to, packed and unpacked in two places that must agree bit-for-bit —
+// the runtime (`axle_arena_mark` / `axle_arena_reset_to_mark`) and the
+// codegen-inlined fast path (`axle_codegen::hir_codegen::alloc::arena_inline`) — or a rewind restores a
+// fabricated state, freeing a live object or leaking.
 //
-// Layout of the packed `u64`:
-//   bits 48..64 — `chunks.len()`     (in-use chunk count, 16-bit field)
-//   bits 32..48 — `big_allocs.len()` (16-bit field)
-//   bits  0..32 — the bump cursor within the active chunk (32-bit field)
-//
-// The three fields tile the `u64` exactly (16 + 16 + 32 = 64), so a count that
-// overflows its 16-bit field is saturated (the runtime clamps with
-// `ARENA_MARK_COUNT_MASK`) rather than shifting bits into a neighbour.
+//   bits 48..64 — `chunks.len()`     (saturating 16-bit)
+//   bits 32..48 — `big_allocs.len()` (saturating 16-bit)
+//   bits  0..32 — bump cursor within the active chunk (32-bit)
 
 /// Left-shift of the `chunks.len()` field in a packed arena mark (its low bit
 /// sits at bit 48). Read by both the runtime pack/unpack and the codegen
