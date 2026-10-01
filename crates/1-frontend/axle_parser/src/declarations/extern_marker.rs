@@ -155,10 +155,8 @@ impl Parser {
             if let DeclarationKind::Function(f) = &mut decl.kind {
                 f.annotations.clone_from(&decl.annotations);
                 // The library the block named, kept per declaration so the
-                // desugaring is reversible: a formatter that could not tell
-                // which block a declaration came from would print the long
-                // form and drop the name, which is the link line's only
-                // source.
+                // desugaring is reversible: without it a formatter would print the
+                // long form and drop the name, the link line's only source.
                 f.extern_from = Some(lib.clone());
             }
             decls.push(decl);

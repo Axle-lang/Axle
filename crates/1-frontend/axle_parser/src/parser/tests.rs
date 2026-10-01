@@ -355,11 +355,9 @@ fn one_token_parser(token: Token) -> Parser {
 
 #[test]
 fn test_expect_generic_close_splits_shift_right_into_greater() {
-    // The lexer fuses `Point<Shared<T>>`'s two closing `>` into one
-    // `ShiftRight` token. The inner `expect_generic_close` call must
-    // consume ONE `>` worth and rewrite the token in place to the bare
-    // `Greater` remainder, leaving `pos` untouched so the outer level
-    // consumes it next.
+    // The lexer fuses `Point<Shared<T>>`'s two `>` into one `ShiftRight`;
+    // the inner `expect_generic_close` consumes one `>` worth and rewrites
+    // the token to a bare `Greater`, leaving `pos` for the outer level.
     let mut parser = one_token_parser(Token::ShiftRight);
     assert!(parser.expect_generic_close().is_ok());
     assert_eq!(parser.pos(), 0, "the rewritten token is not yet consumed");

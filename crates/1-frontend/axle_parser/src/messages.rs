@@ -76,13 +76,9 @@ pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 
 // === `async` on a declaration that doesn't accept it ===
-// One full pre-formatted message per declaration kind. Routed
-// through `parse_declaration`'s `deny_async(is_async, message)`
-// helper. Concatenating the kind label with the template ("async
-// cannot be applied to …") at each call site would duplicate the
-// label across nine sites; one pre-formatted message per kind avoids
-// drift in the diagnostic phrasing when a new declaration kind
-// joins the dispatch.
+// One pre-formatted message per kind, routed through `parse_declaration`'s
+// `deny_async`; concatenating the template at each site would duplicate it
+// and let the phrasing drift as new kinds join.
 pub const ERR_ASYNC_ON_VARIABLE_DECL: &str = "async cannot be applied to variable declaration";
 pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
 pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";
@@ -94,10 +90,8 @@ pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
 pub const ERR_ASYNC_ON_FIELD: &str = "async cannot be applied to field";
 
 // === `static` where there is nothing for it to modify ===
-// On a method it says the member takes no receiver; on a *class* field it says
-// the slot belongs to the class rather than to each instance. A struct has no
-// class behind it, and an enum variant is not storage — so in those two bodies
-// the modifier has no meaning, and is refused rather than consumed and dropped.
+// A struct has no class behind it and an enum variant is not storage, so
+// the modifier is refused rather than consumed and dropped.
 pub const ERR_STATIC_ON_STRUCT_FIELD: &str =
     "static cannot be applied to a struct field — it is class-level storage, \
      and a struct is a value with no class behind it";
@@ -106,10 +100,9 @@ pub const ERR_STATIC_ON_ENUM_VARIANT: &str =
     "static cannot be applied to an enum variant — a variant is not storage";
 
 // === `extern "<abi>"` marker ===
-// The ABI string is part of the marker, not an optional decoration: it
-// is what decides the calling convention and the record layout, and a
-// defaulted one would be a guess made silently at the one boundary where
-// a wrong guess is unrecoverable.
+// The ABI string is part of the marker: it decides the calling convention and the
+// record layout, and a defaulted one would be a silent guess at the one boundary
+// where a wrong guess is unrecoverable.
 pub const ERR_EXTERN_ABI_MISSING: &str = "`extern` must name its ABI as a string literal";
 pub const HINT_EXTERN_ABI: &str = "write `extern \"C\"` — the platform C ABI is the one supported";
 
@@ -151,11 +144,9 @@ pub const ERR_NATIVE_IS_NOT_A_KEYWORD: &str =
 // === Expression messages ===
 pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
-// A postfix `!` on an expression is the reserved surface for capturing a
-// fallible expression's outcome into a `Result`-like value. That carrier
-// and its lowering are not built, so a trailing `!` is rejected with a
-// signposted message instead of the generic "expected `;`" a bare `!`
-// would otherwise produce.
+// A postfix `!` is the reserved surface for capturing a fallible expression's
+// outcome into a `Result`-like value; that carrier is not built, so a trailing `!`
+// gets a signposted message instead of the generic "expected `;`".
 pub const ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED: &str =
     "capturing a fallible expression's outcome with a postfix `!` is not supported";
 pub const HINT_POSTFIX_BANG_CAPTURE: &str =
@@ -170,18 +161,16 @@ pub const ERR_EXPECTED_LAMBDA_PARAM_NAME: &str = "Expected parameter name in lam
 pub const ERR_NOT_A_LAMBDA: &str = "Not a lambda expression";
 
 // === Statement terminator ===
-// The language has no automatic semicolon insertion: every statement
-// ends with `;`. A missing terminator is recorded as a local error and
-// recovered from (the rest of the block keeps parsing) rather than
-// aborting the whole block.
+// The language has no automatic semicolon insertion: every statement ends with
+// `;`. A missing terminator is a local error the parser recovers from, parsing the
+// rest of the block rather than aborting it.
 pub const ERR_EXPECTED_SEMICOLON: &str = "expected `;` to end the statement";
 pub const HINT_EXPECTED_SEMICOLON: &str = "add a `;` after the statement";
 
 // === `@derive(...)` desugaring ===
 // One message per derivable trait's hand-written-collision case, plus the
-// generic-class refusal. The "unknown trait" message is built dynamically
-// from the registry in `parser::Parser::unknown_trait_msg` (it lists the
-// available set), so it has no constant here.
+// generic-class refusal. The "unknown trait" message is built dynamically from the
+// registry (it lists the available set), so it has no constant here.
 pub const ERR_DERIVE_ON_GENERIC_CLASS: &str = "@derive is not supported on a generic class yet";
 pub const ERR_DERIVE_ON_EXCEPTION: &str =
     "@derive synthesises a trait's methods, and an exception implements no trait";

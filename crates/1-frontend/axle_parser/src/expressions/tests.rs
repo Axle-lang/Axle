@@ -202,11 +202,10 @@ mod tests {
 
     #[test]
     fn string_interpolation_hole_spans_the_source_it_was_written_in() {
-        // The hole is read by a second lexer that counts from zero. Left in
-        // those coordinates the span addresses whatever sits at that offset
-        // near the top of the file: a diagnostic underlines an unrelated
-        // construct, and a tool slicing the source by it reads bytes that
-        // belong to something else.
+        // The hole is read by a second lexer that counts from zero: left in
+        // those coordinates the span addresses whatever sits at that offset,
+        // so a diagnostic underlines an unrelated construct and a tool slicing
+        // by it reads foreign bytes.
         let src = "\"hello ${name}!\"";
         let expr = parse_expr_ok(src);
         let ExpressionKind::StringInterpolation(parts) = &expr.kind else {

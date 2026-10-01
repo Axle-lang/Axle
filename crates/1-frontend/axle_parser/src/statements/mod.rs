@@ -42,11 +42,9 @@ impl Parser {
                     start.merge(self.previous_span()),
                 ))
             }
-            // `unsafe { ... }` — a marked block. The marker is kept on
-            // the AST (not collapsed to a plain block) so sema can gate
-            // raw-pointer operations (deref of `ptr<T>`, `i64 ↔ ptr`
-            // casts) to this region; codegen treats it as an ordinary
-            // block.
+            // `unsafe { ... }` — a marked block. The marker stays on the AST (not
+            // collapsed to a plain block) so sema can gate raw-pointer operations
+            // (deref of `ptr<T>`, `i64 ↔ ptr` casts) to this region.
             Token::Unsafe => {
                 self.advance();
                 let block = self.parse_block()?;

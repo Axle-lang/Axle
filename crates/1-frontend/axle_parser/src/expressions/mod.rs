@@ -136,10 +136,9 @@ impl Parser {
                 continue;
             }
 
-            // `expr catch e { … }` inline catch. The expression-position
-            // `catch` has no `: Type` (it catches everything), which
-            // distinguishes it from the statement `try … catch e : T`
-            // (parsed inside `parse_try`, never here). `_` lexes as an
+            // `expr catch e { … }` inline catch. The expression-position `catch`
+            // has no `: Type` (it catches everything), distinguishing it from the
+            // statement `try … catch e : T` (parsed in `parse_try`). `_` lexes as an
             // identifier, so a `_` binding maps to "catch, discard name".
             //
             // It binds looser than every operator (bp `CATCH_BINDING_POWER`
@@ -191,12 +190,11 @@ impl Parser {
                 continue;
             }
 
-            // A postfix `!` following a completed expression is the reserved
-            // capture-into-`Result` surface. The prefix `!` (logical not) is
-            // consumed in `parse_prefix` before this loop, and `!=` lexes as a
-            // single `NotEqual` token, so a `Token::Not` reaching here is always
-            // a trailing `!`. Reject it at the `!` itself with a signposted
-            // diagnostic rather than leaving it to surface as "expected `;`".
+            // A postfix `!` after a completed expression is the reserved
+            // capture-into-`Result` surface. The prefix `!` is consumed in
+            // `parse_prefix` and `!=` lexes as a single `NotEqual`, so a
+            // `Token::Not` reaching here is always a trailing `!` — reject it at the
+            // `!` with a signposted diagnostic rather than "expected `;`".
             if matches!(token, Token::Not) {
                 return Err(self.error_hint(
                     messages::ERR_POSTFIX_BANG_CAPTURE_UNSUPPORTED,

@@ -26,14 +26,10 @@ impl Parser {
         let name = self.expect_identifier()?;
         let generic_params = self.maybe_parse_generic_params()?;
 
-        // A `: Base [, Trait…]` clause names the base exception first (an
-        // exception always derives an exception) and any trailing traits;
-        // with no clause it implicitly derives `exception_name::BASE`.
-        // The root is the one declaration that cannot: a type never derives
-        // itself, so `exception Exception { … }` is base-less — which is
-        // exactly what `HirTypeDef::Exception { base: None }` models. The
-        // injected name and the guard read the same constant, so the root
-        // is identified by self-reference, never by a list of names.
+        // A `: Base [, Trait…]` clause names the base exception and any trailing
+        // traits; with no clause it derives `exception_name::BASE`. The root is
+        // the one declaration that cannot — a type never derives itself — so it
+        // is base-less (`HirTypeDef::Exception { base: None }`).
         let (base, traits) = if self.match_token(&Token::Colon) {
             let base = Some(self.parse_type()?);
             let mut traits = vec![];

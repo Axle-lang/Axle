@@ -338,11 +338,9 @@ mod tests {
 
     #[test]
     fn test_unit_tokens_table_is_exhaustive_against_the_enum() {
-        // Total unit-variant count in `Token` today: everything except the
-        // 6 data-carrying variants (Identifier, IntLiteral, FloatLiteral,
-        // StringLiteral, CharLiteral, DocComment) covered by the dedicated
-        // tests below. A drift here (variant added/removed without
-        // updating this table) means the count silently goes stale.
+        // Every unit variant of `Token` but the data-carrying ones (identifier,
+        // literals, doc comment), which the dedicated tests below cover. A variant
+        // added or removed without updating this table makes the assertion stale.
         assert_eq!(UNIT_TOKENS.len(), 127);
     }
 

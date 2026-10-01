@@ -204,8 +204,8 @@ fn test_every_radix_reaches_the_widest_integer_window() {
     assert!(tokenize("0x10000000000000000").is_err());
 }
 
-/// The bit patterns that used to be the boundary. `i64::MAX` still lexes as
-/// itself, and the value one past it is no longer an error — it is a `u64`.
+/// The boundary bit patterns: `i64::MAX` lexes as itself, and the value one
+/// past it is a `u64`, not an error.
 #[test]
 fn test_a_literal_past_the_signed_window_is_no_longer_an_error() {
     let tokens = tokenize("9223372036854775807").unwrap();
