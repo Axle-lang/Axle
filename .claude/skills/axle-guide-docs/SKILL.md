@@ -26,7 +26,7 @@ touched, and writing one that survives, is the other half and the other skill:
 - @.claude/docs/overview/doc-integrity.md — what `axle_doccheck` resolves (every markdown link, `#anchor`, backticked repo path, `file.rs:120` citation and closed-namespace name) and **where**: both doc trees, `CONVENTIONS.md`, the four top-level pages, every crate README, **and every Rust comment**.
 - @crates/7-dev/axle_doccheck/README.md — the crate, its `--full` mesh and coverage readings, and the rule the exception file lives under.
 - @tools/doccheck.toml — the allowlist: one entry per silenced finding, each justified, and **an entry that silences nothing fails the run**.
-- @.claude/docs/overview/watchdogs.md — the doc-shaped gates: `check_no_split_backtick_in_doc.sh` (a backticked span names a token, so it never spans a line break) and `check_sema_tree_is_current.sh` (`sema/tree.md`'s inventory is generated and says so).
+- @.claude/docs/overview/watchdogs.md — the doc-shaped gates: `check_no_split_backtick_in_doc.sh` (a backticked span names a token, so it never spans a line break) and `axle_doccheck`'s `stale-inventory` (each area's `tree.md` inventory is generated and says so).
 - @.claude/docs/lsp/doc-comments.md — the generated reference: `/** … */` on the stdlib surface is the source of the published API pages, so a doc comment is documentation too.
 
 ## The ledger — three verbs, and only three

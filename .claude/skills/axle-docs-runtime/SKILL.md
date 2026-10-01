@@ -27,7 +27,7 @@ the Rust crate that becomes `libaxle_runtime.a`.
 ## Related
 
 - @.claude/docs/memory/runtime/allocator-routing.md — the routing table from HIR allocation variant to allocator symbol.
-- @.claude/docs/memory/runtime/block-cache.md — the recycler implementation, in `mem/block_cache.rs`.
-- @.claude/docs/memory/tiers/huge-alloc.md — the huge-page allocator defined in `mem/memory.rs`.
+- @.claude/docs/memory/runtime/block-cache.md — the recycler implementation, in `mem/recycle/block_cache.rs`.
+- @.claude/docs/memory/tiers/huge-alloc.md — the huge-page allocator defined in `mem/heap/memory.rs`.
 - @.claude/docs/simd/cpu-dispatch.md — `axle_runtime::simd_dispatch`, the multi-versioned SIMD kernels selected at startup.
 - @.claude/docs/codegen/runtime-interface/ffi-resolver.md — how codegen resolves an internal role to the symbol this crate defines.

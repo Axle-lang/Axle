@@ -38,7 +38,7 @@ tiers on one page), then the page the question names. Never `crates/` as a whole
 | `.claude/docs/memory/runtime/allocator-routing.md` | HIR variant → allocator symbol, and who routes |
 | `.claude/docs/memory/runtime/destructors.md` | auto-dtors, `defer`, the synthetic `__dtor` a `drop()` compiles to |
 | `crates/2-sema/axle_sema/src/hir_passes/{escape,slot_class,drop_insertion,uninit_alloc,realloc_idiom}/` | the passes that decide the tier, the class and the release point |
-| `crates/2-sema/axle_sema/src/hir_passes/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
+| `crates/2-sema/axle_sema/src/hir_passes/memory/refcount_balance.rs` | the `Shared<T>` inc/dec ledger |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/{alloc,mem}/` | the emitters: GEPs, `malloc`, refcount, the drop call |
 | `crates/4-runtime/axle_runtime/src/mem/` | what actually runs: the arena, the block cache, the free paths |
 
@@ -50,7 +50,7 @@ like it is deciding any of them, that is the bug.
 | Fact | Stamped by | Read by | Un-run default |
 |---|---|---|---|
 | `alloc_routing` | `hir_analyses::alloc_routing` | codegen `mem::allocation_strategy` | omit the tier decision (an error) |
-| `realloc_idiom` | `hir_passes::realloc_idiom` | codegen `mem::malloc_array` | no fold, an optimisation lost |
+| `realloc_idiom` | `hir_passes::idioms::realloc_idiom` | codegen `mem::malloc_array` | no fold, an optimisation lost |
 | `zero_init` | `hir_analyses::zero_init` | codegen `alloc::heap` | `true` — conservative, a memset is kept |
 | `thread_locality` | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic — safe, slower |
 | `shared_weak_usage` | `hir_analyses::shared_weak_usage` | codegen `alloc::refcount::emit_refcount_dec_with_drop` | `false` — weak-aware free |

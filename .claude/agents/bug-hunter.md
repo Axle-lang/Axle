@@ -362,7 +362,7 @@ VERDICT: BLOCKED (2 bloquants, 2 pesticides proposés)
 |---|---|
 | Un bug précis à reproduire/isoler | `@debugger` |
 | Le fix demande un refacto multi-fichiers | `@dev` |
-| Le nid révèle une mauvaise frontière sema/codegen | `@architect` |
+| Le nid révèle une mauvaise frontière sema/codegen | `@arch` |
 | Une violation de couches (R-01…R-08) | `@coherence` |
 
 ---

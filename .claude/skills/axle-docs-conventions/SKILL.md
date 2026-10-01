@@ -11,7 +11,7 @@ hard half mechanically.
 
 ## The rules
 
-- @.claude/rules/CONVENTIONS.md — the full constitution: §0 meta (the three references and their roles), §1 the pipeline contract (CONV-001…004), §2 single source of truth (CONV-005…009), §3 method vs free function (CONV-010…012), §4 signatures (CONV-013…016), §5 module size (CONV-017…019), §6 errors (CONV-020…024), §7 HIR/codegen invariants (CONV-025…028), §8 comments (CONV-029…031, 038, 039), §9 tests (CONV-032…034), §10 the docs knowledge base (CONV-035…037), §11 the rule→gate mapping table, §12 the anti-pattern catalogue, §13 generic Rust hygiene G-1…G-7.
+- @.claude/rules/CONVENTIONS.md — the full constitution: §0 meta (the three references and their roles), §1 the pipeline contract (CONV-001…004), §2 single source of truth (CONV-005…009), §3 method vs free function (CONV-010…012), §4 signatures (CONV-013…016), §5 module size (CONV-017…019), §6 errors (CONV-020…024), §7 HIR/codegen invariants (CONV-025…028), §8 comments (CONV-029…031, 038, 039), §9 tests (CONV-032…034), §10 the docs knowledge base (CONV-035…037), §11 the two enforcement mechanisms, §12 generic Rust hygiene G-1…G-7.
 - @.claude/docs/overview/watchdogs.md — what each CI gate holds, its file-header rationale, and the harness that proves a gate still looks for something.
 - @.claude/docs/overview/doc-integrity.md — the doc duty: `axle_doccheck`'s five checks and the exceptions allowlist in `tools/doccheck.toml`.
 
