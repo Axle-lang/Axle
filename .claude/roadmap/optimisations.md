@@ -57,26 +57,29 @@ relationnel ne portent pas jusqu'aux endroits qui en auraient besoin. C'est de
 loin le plus gros bloc du catalogue, et la plupart des autres sections en
 dépendent.
 
-### 1.1 — `mask == len - 1` : la taxe dominante de toute la suite
+### 1.1 — Le probing masqué : le miroir `ctrl` et la moitié « put »
 
 Le probing SwissTable / open-addressing indexe `slot = X & self.mask` dans des
 tableaux à longueur runtime dimensionnés `cap`, avec `mask == cap-1` et
-`arr.len == cap` (`ctrl` : `cap+16`). `slot ∈ [0,mask] < len` est prouvable,
-mais `mask` (un champ) et `len` (un load du header `-8`) sont deux SSA
-indépendants : LLVM ne peut pas les relier.
+`arr.len == cap` (`ctrl` : `cap+16`). `slot ∈ [0,mask] < len` est prouvable, et
+la **lecture** masquée d'un champ l'est : le moteur relationnel infère
+`buf.length == cap` et `mask == cap - 1` à la construction **et au rehash**
+(`relational/invariant/class_invariant.rs`, publié en `HirProgram::class_invariants`), et
+les consomme — `relational_consume.rs::test_masked_field_index_elides_under_a_capacity_guard`
+élide `self.buf[pos & self.mask]`. La preuve passe par la garde
+`probed < self.cap`, qui donne `cap >= 1` puis `mask >= 0` ; sans cette garde le
+même accès garde son check
+(`test_masked_field_index_keeps_check_without_a_capacity_guard`), ce qui est la
+frontière de soundness — `x & mask` n'est borné que si `mask >= 0`.
 
-**Benchs** : `hashmap_int` (2 checks/probe en get, 4-6 en put), `hashmap_string`
-(11 sites), `hashset` (data/ctrl, plus le miroir `slot+cap < ctrl.len` via
-`ctrl.len == cap+16`), `strmap` (4/probe × 500 k).
+**Ce qui reste manquant** :
 
-**Fait manquant** : l'invariant relationnel `mask + 1 == arr.len` (et
-`ctrl.len == cap + 16`), stampé à la construction et au rehash, puis rendu à
-codegen comme `llvm.assume(ult (x & mask), len)` — ou un domaine de range
-**relationnel**.
-**Où** : extension de `hir_analyses/range` aux receveurs à longueur runtime.
-**Corollaire** : dériver `arr.len` du `cap` tracké supprime 4 loads de header
-par insert (`hashmap_int`), et `ArrayList` `idx % size` contre
-`backing_length ≥ size`.
+- le miroir `ctrl.len == cap + 16` : la borne `slot + cap < ctrl.len` n'est
+  énonçable dans aucun des vocabulaires d'invariants de classe ;
+- la moitié « put » : un **store** indexé par la même sonde n'a pas la route de
+  consommation que la lecture a.
+
+**Benchs** : `hashmap_int`, `hashmap_string`, `hashset`, `strmap`.
 
 ### 1.2 — L'intervalle des **éléments** d'un tableau
 
@@ -90,7 +93,7 @@ load.
 
 **Fait manquant** : l'intervalle d'élément, sous deux conditions de soundness
 (aucun alias qui s'échappe, aucune écriture partielle).
-**Où** : `hir_analyses/range` étendu aux éléments, plus `!range` sur les loads
+**Où** : `hir_analyses/bounds/range` étendu aux éléments, plus `!range` sur les loads
 (l'annotation est valide sur un `load`, contrairement à un `srem`).
 
 ### 1.3 — Émettre la non-négativité déjà prouvée
@@ -128,7 +131,7 @@ prouvablement dans `[i*i, N)`.
 (`while (i < N)`).
 **Fait manquant** : (a) la condition de boucle borne l'induction, (b) les
 inductions à init non constante ou réassignées dans un `while`.
-**Où** : `hir_analyses/range`.
+**Où** : `hir_analyses/bounds/range`.
 
 ### 1.5 — L'accumulateur saturant
 
@@ -194,18 +197,6 @@ relations sur les champs du receveur**. `whole_program/keys.rs` n'énumère que
 `TERMS_PER_PARAM = 3` : le fait ne peut être énoncé dans aucun des deux sens,
 alors que `terms::PlaceField` / `PlaceFieldLen` existent déjà.
 
-### 1.9 — La garde div d'euler7
-
-La règle « diviseur monotone » a été retirée parce qu'elle était **non sound**
-(les entiers Axle wrappent ; un `let d = 1; d += C` peut atteindre `-1`, et
-`INT_MIN % -1` est un UB). Elle coûtait la garde div de `n % i` (~12 ms).
-
-**La récupération sound** : faire consommer à `div_guard` l'intervalle du
-diviseur calculé par `hir_analyses::range` (déjà width-safe) — stamper
-`div_guard_safe` quand `range` prouve `is_positive()`.
-**Prérequis** : exposer la map `HirNodeId → Interval` du range analysis,
-aujourd'hui jetée après le stamp des bornes.
-
 ### 1.10 — La queue courte de la stdlib porte encore sa décision dans la source
 
 `trip_count` tourne avant `loop_unroll`, qui lit le compte stampé : une boucle
@@ -233,7 +224,7 @@ tour) gardent leurs comptes inchangés, parce que leurs valeurs viennent de la
 mémoire ou d'une taille de conteneur et qu'aucun intervalle ne les borne.
 
 **Fait manquant** : une taille rendue en `i32` ne peut pas dépasser `i32::MAX`
-— ce que `relational/size_ctx.rs:88 size_ceiling` calcule déjà pour les
+— ce que `relational/interproc/size_ctx.rs:88 size_ceiling` calcule déjà pour les
 invariants de classe. Le rendre disponible au témoin de troncature couvrirait
 ces sites sans demander un intervalle à la valeur.
 
@@ -514,7 +505,6 @@ qui l'écrit.
 
 | Item | Ce qui bloque |
 |---|---|
-| `stdlib.bc` / `runtime.bc` compilés à `-O0` dans `build.rs` | Changement d'une ligne (`with_opt_level(OptLevel::Os)`), touche `axle_stdlib/build.rs`. |
 | `.eh_frame` / `.eh_frame_hdr` émis même pour un binaire 100 % `nounwind` | inkwell 0.9 n'expose aucun seam `TargetOptions` équivalent à `-fno-asynchronous-unwind-tables`. Le fait sema (`may_throw` vide) existe déjà ; seul le canal d'émission manque. |
 | `internal_linkage_default` à `false` pour les chemins d'émission hors CLI | Décision de politique (durcir le défaut, ou documenter que tout chemin produisant un exécutable autonome doit l'activer), pas encore prise. |
 | Le `.a` runtime est construit `target-cpu=generic`, jamais re-tuné `--native` | Réellement ouvert, mais seulement pour les appels qui restent hors-ligne (inline décliné, cross-compile, ou les exceptions documentées `axle_weak_decrement` / `axle_mutex_lock` / `_unlock`) — une feuille native-IR entièrement inlinée est codegen'd dans le corps host-tuné de son appelant, quels que soient ses propres attributs. Mineur. |

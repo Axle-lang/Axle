@@ -415,9 +415,11 @@ table (§5.11.6).
    reached through a *trait-typed binding* is **conservatively leaked**
    (memory-safe), because a trait-typed binding is a borrow-view neither
    `drop_insertion` nor `synth_dtor` claims. True single-free under escape needs
-   an **owned-trait representation** (`own D` / boxed-trait); `String` stays
-   excluded from `is_boxable` until then (an escaping boxed `String` would
-   use-after-free its buffer).
+   an **owned-trait representation** (`own D` / boxed-trait); `String` is
+   excluded from box-on-coercion — `classify` admits only a trivially-copyable
+   scalar (`is_value_primitive`) or a copy-safe `struct` / `enum` value, and
+   `HirType::String` is neither — because an escaping boxed `String` would
+   use-after-free its buffer.
 
 6. **Blanket `impl Self` branches are outside bound satisfaction.**
    `resolve_impl_self_types` (`type_def/trait_def.rs`) records only exact
@@ -436,7 +438,7 @@ fat pointer); that is a deliberate impl note, not a bug — see
 
 Source (folded): sprint-11 expr-call-dispatch audit (S3).
 
-`resolve_overload` (`hir_builder/expr/dispatch/calls/resolution.rs`) now
+`resolve_overload` (`hir_builder/expr/dispatch/calls/args/resolution.rs`) now
 scores candidates (exact `<` numeric-widened) and picks the tightest, but
 when two overloads tie on score the **first by declaration order wins
 silently** — no ambiguity diagnostic. A genuinely ambiguous call (two
@@ -563,7 +565,7 @@ génériques). Ce qui manque est de la stdlib et de la perf :
   Brancher le premier demande une variante `NarrowingFit::UnsignedValue` et la
   preuve qui va avec.
 - **`relational::width_stamp`** — projette vers `NarrowingFit::SignedValue`
-  (`relational/width_stamp.rs`), l'unique variante non-`Unknown` de
+  (`relational/dataflow/width_stamp.rs`), l'unique variante non-`Unknown` de
   `NarrowingFit` (`axle_hir/src/expr/signedness.rs`), et sur une source non
   signée codegen ignore donc le stamp. Un `nsw` perdu sur un aller-retour
   `zext (trunc x)` : gain de perf, pas correction.
@@ -719,11 +721,11 @@ files are `hir_checks/exception_check.rs` and `hir_codegen/exceptions/**`.
 
 The two-world surface is shipped: `spawn` → `Task<T>` (`.join()` /
 `.isAlive()`), `async fn` → `Future<T>` (`await`), real coroutine
-state machines (`hir_passes/async_lowering`, runtime pump in
+state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
 - **Reactor refinements.** The event loop waits on the OS event queue
-  (epoll / kqueue / event ports / IOCP behind `concurrency/io_poller.rs`),
+  (epoll / kqueue / event ports / IOCP behind `concurrency/coro/io_poller.rs`),
   and the multi-loop substrate is in place (`TaskTable`, `Poller`, `ARMED`
   and `EVENTS` are thread-locals; `spawn` of an `async fn` drives a
   coroutine on the worker's own loop). Two levers left: the offload pool is
@@ -809,10 +811,8 @@ Ce qui reste ouvert, chacune reproduite :
   est une erreur de parse.
 - PROP-029 : `parse_field_separator` accepte toujours indifféremment `,`, `;`
   ou rien entre deux champs — le corpus a été normalisé, pas la grammaire.
-- PROP-057 : `use std::math;` puis `math::sqrt(…)` — « Undefined function ».
-  Seul l'import item-par-item résout.
 - PROP-012 : `volatile` parsé puis ignoré, bloqué faute de canal de warning
-  (cf. [`reference.md`](reference.md) §11.2).
+  (cf. §75).
 
 Each proposition is independent unless marked otherwise ; the
 audit table includes the suggested prompt and tests to touch.
@@ -952,7 +952,7 @@ lui le chantier, pas le parser. Le périmètre se décide avec : `unsafe` seul e
 ## §72. Un appel `extern "C"` n'est pas une opération unsafe 🟡
 
 `extern "C" fn abs(...)` appelé hors `unsafe` compile : aucun gate dans
-`hir_builder/expr/dispatch/calls/free_function.rs`.
+`hir_builder/expr/dispatch/calls/path/free_function.rs`.
 `.claude/docs/memory/philosophy.md` énumère ce qui est gaté — déréférencement de
 `ptr<T>`, cast `i64 ↔ ptr<T>` — et l'appel étranger n'y est pas. C'est un
 **silence, pas une décision**.
@@ -1038,13 +1038,14 @@ change ce qu'un programme a le droit d'écrire, et se tranche avec un
 
 ## §27 — La confidentialité des champs s'arrête au seuil du stdlib
 
-`is_field_visible_here`
-([`access.rs`](../../crates/2-sema/axle_sema/src/hir_builder/expr/access_grp/access.rs))
+`is_visible_here`
+([`hir_builder/visibility/mod.rs`](../../crates/2-sema/axle_sema/src/hir_builder/visibility/mod.rs))
 rend `true` pour tous les barreaux quand `ctx.is_stdlib_module`. Le
 drapeau n'est posé que si la **source compilée** est un module du stdlib,
 donc il n'accorde rien au code utilisateur — mais à l'intérieur du
-stdlib, un champ ne protège personne : les 44 fichiers ne portent aucun
-marqueur et un module en lit librement un autre.
+stdlib, un champ ne protège personne : aucun des 54 fichiers `.axle` ne
+marque un champ d'un barreau restrictif (quatre fichiers `net/` en
+marquent quelques-uns `pub`) et un module en lit librement un autre.
 
 Ce n'est pas un trou de sûreté, c'est une dette d'hygiène : le jour où le
 stdlib est annoté, le court-circuit se retire et la règle vaut partout.
@@ -1066,7 +1067,7 @@ volontairement, pas par omission — d'où cette entrée.
 
 ## §29 — `&param` ne compte pas comme une mutation pour E0281 🟢
 
-`hir_checks/ownership/mutate.rs:42` lit `lvalue_write_target`, qui rend une
+`hir_checks/ownership/mutate.rs:45` lit `lvalue_write_target`, qui rend une
 *destination* et jamais un `ExprWrite::AddrOf` — livrer une adresse nomme un
 opérande, pas une destination. Donc `&p` sur un paramètre `borrowed` ne déclenche
 pas E0281, alors qu'un store à travers ce pointeur mute exactement ce que le
@@ -1131,7 +1132,7 @@ est le garde de ce dernier partitionnement.
 emprunt simple / `shared`) ; (2) sema `lower_field` : envelopper le type du
 champ par tier (`own`→`HeapOwned(User(trait))`, `shared`→`HeapShared(...)`,
 simple→`Borrow(...)`), pour que la machinerie champ-pointeur / refcount / drop
-existante le transcrive ; (3) brancher `calls::trait_box::try_box_coercion` au
+existante le transcrive ; (3) brancher `calls::traits::trait_box::try_box_coercion` au
 site de store de champ (`expr/assignment/mod.rs::assign`, entre le lowering du
 rhs et `check_assignable`, miroir de `var_decl.rs`) ; (4) le single-free d'un
 champ `own` demande la **représentation trait possédée** différée (libérer un
@@ -1160,7 +1161,7 @@ proprement un module à fonctions natives, mais deux cas restent bloqués :
   déclaration (`hir_builder::type_def::class`) stampe le même verdict pour que le
   corps de façade compile avec le receveur handle. Cela touche toute classe
   portant un `extern "C" fn`, classes utilisateur comprises — un arbitrage
-  @architect, pas un correctif local.
+  @arch, pas un correctif local.
 - **DayOfWeek** (datetime) différé — faible valeur face à la façade int→enum à
   sept branches plus le renommage des shims natifs.
 - **Chemin de variante module-qualifié** (`fs::SeekOrigin::END`, où l'espace de

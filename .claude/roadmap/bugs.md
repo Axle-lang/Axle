@@ -86,47 +86,47 @@ lui donne son compte, `handle_decl` son dec. **Garde** : le repro en
 
 ---
 
-### 109. Un transfert que rien ne relit libère deux fois 🟡
+### 122. Un local réaffecté laisse l'objet de sa déclaration sans destructeur 🟡
 
 ```axle
-class Holder {
-    pub(file) buf : i8[];
-
-    constructor(n : i64) { self.buf = malloc<i8>(n); }
-}
-
-class Wrapper {
-    pub(file) w : i8[];
-
-    constructor(b : i8[]) { self.w = b; }
-}
-
-fn main() : i32 {
-    let h : Holder = new Holder(8);
-    let w : Wrapper = new Wrapper(h.buf);   // `h.buf` part chez `w`
-    return 0;                                // les deux teardowns libèrent le bloc
+fn run(n : i64) : i64 {
+    let prev : Tracker = new Tracker(10);   // <- celui-ci n'est jamais détruit
+    let i : i64 = 1;
+    while (i <= n) {
+        prev = new Tracker(10 + i);         // chaque réaffectation en détruit un
+        i = i + 1;
+    }
+    return 0;
 }
 ```
 
-Le transfert est celui que le treillis refuse déjà — `h.buf` cédé, puis relu —
-mais ici rien ne le relit : la marche d'ownership charge `h` et aucun diagnostic
-ne part, parce que le diagnostic vit sur la **lecture** qui suit. La faute, elle,
-est au teardown : `h` libère encore un bloc que `w` possède.
+Quand un `Tracker` porteur d'un `drop()` utilisateur est résident de l'arène,
+le local réaffecté reçoit un `StackDtor` **de sortie de portée** qui s'exécute
+sur ce que le local contient *au moment de sortir* — le dernier objet — alors
+que chaque objet de l'arène a déjà enregistré le sien. L'objet de la
+**déclaration** n'a donc aucun chemin qui le détruise : la réaffectation
+libère les suivants, la sortie de portée libère le dernier, et le premier
+tombe entre les deux.
 
-**Pour le fermer** : la faute n'est pas la lecture, c'est le transfert, et elle se
-dit au site du store (ou de l'allocation dont le constructeur a été splicé) — un
-code neuf dans la famille E05xx, ou une face de E0501 qui nomme le lieu vidé
-plutôt que la lecture qui suit. C'est une décision de catalogue avant d'être une
-décision de code : E0502 / E0503 / E0507 sont réservés.
+**Repro, et il est vérifié sans rien exécuter de plus** :
+`tests/samples/compile_pass/concurrency/arena_across_suspend.axle` construit
+huit `Tracker` — quatre par tâche, la déclaration puis les trois
+réaffectations — et son `ctr.hits != 6` passe, donc exactement deux destructeurs
+manquent, un par tâche. Ce qui reste à établir est *lequel* : l'entrée n'affirme
+pas que c'est la déclaration, elle rapporte le compte.
 
-**La même marche a une imprécision à l'autre bout** : le transfert est chargé au
-binding **racine**, pas au champ, donc un objet re-rempli champ par champ
-(`h.buf = malloc<i8>(8)` après le déplacement) reste chargé et une lecture
-légitime est refusée. Modéliser la vivacité du champ — `(binding, field)` dans
-l'état, effacé par l'écriture du champ — ferme les deux.
+La forme est déjà écrite dans
+`tests/samples/compile_pass/memory/arena_runs_user_destructor.axle:26-30`, qui
+nomme le `StackDtor` de sortie de portée sur un local réaffecté comme le second
+mode d'échec qu'il surveille — sans que son propre compte l'épingle.
 
-Garde : le programme ci-dessus, refusé ; et en `compile_pass`, le même transfert
-suivi d'une réaffectation du champ, accepté.
+**Pourquoi ça ne disqualifie pas le garde de l'arène par tâche** : ce garde
+distingue un rewind légitime d'un rewind étranger par la valeur de `ctr.first`
+(sortie 3), pas par `hits`. Le compte de destructeurs y est un témoin
+secondaire, et c'est pourquoi la fuite n'a pas été vue plus tôt.
+
+**La garde à poser** : un échantillon qui attend **huit** destructeurs pour
+huit constructions, dans la forme ci-dessus. Il doit se voir rouge aujourd'hui.
 
 ---
 

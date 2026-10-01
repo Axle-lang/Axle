@@ -25,34 +25,40 @@ off the stdlib rather than derived from the rule.
 
 #### 10.2 Folder re-clustering proposed
 
-- `axle_codegen/src/hir_codegen/` — group `slot.rs`, `spill.rs`,
-  `array_storage.rs`, `termination.rs`, `exit.rs` under a
-  `lowering_helpers/` sub-dir, or rattach to natural family.
-- `axle_codegen/src/hir_codegen/ctx/` — sortir `attr/` dans
-  son propre dossier sous optimization ; ne garder dans `ctx/`
-  que les carriers (`EmitState`, `ModuleCg`, `ProgramCodegen`,
-  `EmitFnCtx`).
+**Les deux items d'origine sont clos le 2026-10-01, et l'un des deux l'était
+déjà.** Le premier visait la racine de `hir_codegen/` (`slot.rs`, `spill.rs`,
+`array_storage.rs`, `termination.rs`, `exit.rs` → `lowering_helpers/`) : la
+racine ne contient plus que `mod.rs`, le déménagement ayant été fait sous une
+autre forme par le lot FLAT-6 (`state/{slot,spill,shared_state}` +
+`exit/termination` + `types/array_storage`), `hir_codegen/mod.rs` gardant les
+anciens noms plats vivants par ré-export. Le second (`ctx/attr/` « dans son
+propre dossier sous optimization ») portait une **forme fausse** : un
+`optimization/attr/` aurait créé deux dossiers pour une seule famille, à côté
+du `optimization/attrs/` qui l'attendait déjà. Exécuté en **fusion** —
+`ctx/attr/names.rs` → `optimization/attrs/names.rs`, `ctx/attr/api.rs` →
+`optimization/attrs/memory_effect.rs` (le nom `api` ne disait rien, CONV-039) —
+et `optimization/attrs/mod.rs` absorbe le `//!` qui expliquait la glue. Aucune
+visibilité élargie : les items déplacés étaient `pub`, et `memory_effect_spec`
+est `pub(in crate::hir_codegen)`, une portée **absolue** que la profondeur ne
+touche pas.
 
-#### 10.3 Architectural rewrites (gros chantiers)
+Ce qui reste, trouvé en chemin :
 
-- `LowerCtx` (`hir_builder/ctx/lower_ctx.rs`) — the remaining cluster is
-  **crate resolution**: `current_crate` / `dep_aliases` / `exports` /
-  `current_module` still sit directly on the carrier, with `enter_crate`,
-  `resolve_crate_item` and `crate_class_statics` beside them. The other
-  clusters are out (`opts: LoweringOptions`, `generics: GenericsCtx`,
-  `synthesis_guards: SynthesisGuards`, `fn_ctx: FunctionCtx`), each in its own
-  `ctx/` module with the `impl LowerCtx` door that reaches it. Repro for the
-  move: `git grep -n 'ctx\.\(current_crate\|dep_aliases\|exports\|current_module\)'`
-  — 19 sites, all under `hir_builder/`.
-- `axle_internal_lint`'s `file-too-long` rule still allowlists
-  `hir_builder/ctx/lower_ctx.rs` as organic. The file is now 384 production
-  lines, so the entry silences nothing and can be deleted.
+- `axle_codegen/src/hir_codegen/ctx/` — `cleanup/` (le dispatcher `Cleanup` et
+  l'ordre partagé des chaînes de sortie propre et de déroulement) et
+  `cleanup_chain.rs` (les méthodes de vidage sur `ProgramCodegen`) sont un
+  **mécanisme**, pas un carrier : leur famille naturelle est `exit/`, où vit
+  déjà la chaîne de sortie de corps. Ce qui les retient est la portée — leurs
+  lecteurs sont `runtime/synchronized.rs` et
+  `exceptions/{throw,unwind,post_call_check}.rs`. Repro :
+  `git grep -ln 'cleanup_chain\|ctx::cleanup' -- crates/3-codegen/axle_codegen/src`.
 
 #### 10.4 Visibility refactor
 
 - `EmitState` / `ProgramCodegen::state` exposed `pub(crate)`
-  direct. Method-API refactor is invasive (~150 `cg.state` /
-  `self.state` access sites).
+  direct. Method-API refactor is invasive (114 `cg.state` /
+  `self.state` access sites in `axle_codegen/src`, `git grep
+  -c 'cg\.state\|self\.state'`).
 
 #### 10.5 Pipeline build vs CLI duplication
 
@@ -70,7 +76,8 @@ Mechanical opportunities ; each is a single-PR refactor that
 removes duplication across passes.
 
 - **`bottom_up_rewriter!` declarative macro** (B1). The sema rewriters
-  (≈40 files reach for `walk_hir_expr_mut`) duplicate the
+  (45 files under `crates/2-sema` reach for `walk_hir_expr_mut`; repro:
+  `git grep -l walk_hir_expr_mut -- crates/2-sema | wc -l`) duplicate the
   walk + try-rewrite glue. One macro generates the visitor + recursion.
 - **`CurrentFnTrackingVisitor`** (B4). `axle_lsp`'s `goto.rs` and
   `references.rs` each maintain a `current_fn: Option<FunctionId>`
@@ -101,7 +108,7 @@ Two low-priority residuals, opportunistic pickup :
 Résidu de l'audit de responsabilité côté `axle_runtime` : rien d'actif, mais
 quatre endroits où la même décision est prise plusieurs fois.
 
-- **Le tier d'allocation est déduit, pas porté.** `mem/memory.rs`
+- **Le tier d'allocation est déduit, pas porté.** `mem/heap/memory.rs`
   `__axle_runtime_huge_free` retrouve le tier depuis l'alignement du pointeur.
   Ce **n'est pas un bug** — vérifié : glibc rend `base + 16` pour un chunk
   mmap'é (en-tête de chunk), donc jamais 2 MiB-aligné. Ce qui reste est une
@@ -110,19 +117,19 @@ quatre endroits où la même décision est prise plusieurs fois.
   question, comme `STRING_STATIC_LEN_TAG` le fait déjà pour les chaînes.
 - **Trois arrondis à la puissance de deux, deux disciplines d'overflow** :
   `mem/arena.rs::align_up` (plain `+`, borné par `CHUNK_SIZE` — argumenté en
-  commentaire), `mem/block_cache.rs::class_bytes` et
-  `mem/memory.rs::round_up_to_huge` (saturants tous les deux). Un helper commun
+  commentaire), `mem/recycle/block_cache.rs::class_bytes` et
+  `mem/heap/memory.rs::round_up_to_huge` (saturants tous les deux). Un helper commun
   paramétré par la discipline retirerait le risque qu'une quatrième copie
   choisisse au hasard.
 - **Trois caches thread-local divergents** — `mem/arena.rs`
-  (`MAX_FREELIST_CHUNKS = 8`), `mem/block_cache.rs` (`DEPTH_CAP = 64`, servant
-  `shared_cache`), `mem/frame_pool.rs` (`BUCKET_CAP = 1024`), avec des
+  (`MAX_FREELIST_CHUNKS = 8`), `mem/recycle/block_cache.rs` (`DEPTH_CAP = 64`, servant
+  `shared_cache`), `concurrency/frame_pool.rs` (`BUCKET_CAP = 1024`), avec des
   politiques cross-thread différentes (`frame_pool` se désactive dès qu'un
   thread est spawné, le cache de blocs laisse n'importe quel thread recycler).
   Un `BoundedFreeList` commun rendrait la politique explicite par site au lieu
   d'implicite.
 - **La classe de taille de `shared_alloc` est recalculée à l'exécution**
-  (`mem/block_cache.rs::class_bytes` / `class_index`) alors que `sizeof(T)` est
+  (`mem/recycle/block_cache.rs::class_bytes` / `class_index`) alors que `sizeof(T)` est
   une constante LLVM au site d'appel (`alloc/heap.rs`). Les deux sont déjà des
   `const fn` ; ce qui manque est de porter la formule dans
   `axle_common::limits`, la seule table que codegen puisse lire, pour la plier
@@ -136,16 +143,6 @@ Chacune est sûre aujourd'hui parce qu'aucun appelant ne se trompe. Le coût est
 que rien n'empêcherait le prochain, et les trois se ferment de la même façon —
 mettre la distinction dans le type (CONV-016).
 
-- **`intern_cstring` et une valeur `string` partagent le même `PointerValue`.**
-  Le global C-string n'a pas d'en-tête de longueur, donc son `value - 8` lit des
-  octets arbitraires ; le doc du module l'avertit et c'est tout ce qui sépare les
-  deux. Un `CStringPtr` distinct de la valeur `string` ferait refuser le mélange
-  par le compilateur Rust. `string_literal.rs`.
-- **`peel_hash_key` sert trois builtins et n'en nomme qu'un.** `hash_key`,
-  `compare` et `sortKey` épluchent par lui, et le type épluché **choisit le
-  backend** — un peel qui divergerait des besoins de l'un router ait vers le
-  mauvais transform. Soit un nom neutre partagé, soit un test verrouillant que
-  les trois épluchent le même ensemble de wrappers. `builtins/sortkey.rs`.
 - **`sortKey` et `compare` ne décrivent pas le même ordre sur les zéros.**
   `sortKey` mappe `-0.0` et `+0.0` sur des clés distinctes (`-0.0` trie avant),
   `compare` suit l'égalité IEEE et les dit égaux. Inoffensif pour un tri — les
@@ -169,22 +166,27 @@ mettre la distinction dans le type (CONV-016).
   — every arm is a `None` / `Err(shape)` the kernel must spell because the
   enum is exhaustive. Wait for inkwell to gate the variants behind a feature,
   or add an `unimplemented_unreachable_branch!` macro.
-- **Nineteen `error::msg::*` factories in `axle_codegen` have no caller.**
-  `ARRAY_FILL_VALUE_NOT_REPLICABLE`, `CALLOC_RETURNED_NO_VALUE`,
-  `FFI_STRING_FREE_NON_PTR`, `LVALUE_BINDING_HAS_NO_TYPE`,
-  `REALLOC_RETURNED_NO_POINTER`, `REFCOUNT_DEC_VOID_RETURN`,
-  `REFCOUNT_OP_NOT_POINTER`, `arith_coerce_non_numeric_for_float`,
-  `builtin_name_unregistered`, `free_operand_not_pointer`,
-  `index_lvalue_non_indexable`, `no_system_signature`,
-  `sort_key_unsupported_ty`, `spawn_return_type_unsupported`,
-  `struct_pattern_field_idx_oor`, `system_fn_returned_void` and their
-  siblings. `pub` items in `error::msg`, so `dead_code` never reports them.
-  Repro: for each `pub const` / `pub fn` in `src/error/msg/*.rs`, grep
-  `msg::<name>` over `src/` and `tests/` — a zero count is a message no
-  program can ever read. Several are only kept alive by the `assert_ne!`
-  tests that compare two sibling factories, which is a pair of dead
-  factories checking each other. Deleting one means deleting its test; the
-  guard against re-introduction is that same grep, run as a gate.
+- **Nineteen `error::msg::*` factories Le compte était déjà faux dans son énoncé — la ligne
+  annonçait dix-neuf et n'en nommait que **seize** — et il l'est devenu dans son
+  fond : **aucun des seize noms n'existe plus nulle part**, `git grep` sur le
+  dépôt ne les rend que dans ce fichier-ci. Plusieurs ont été consolidés ou
+  renommés en chemin (`expected_pointer_at("free" / "refcount_dec" /
+  "ffi_string_free")`, `runtime_basic_call_returned_void`,
+  `ARRAY_REPEAT_STACK_ALLOCA_NON_REPLICABLE_FILL`,
+  `builtin_registry_name_unknown`, `index_receiver_not_indexable`, …). Re-compté
+  à neuf : la table de messages déclare **222** entrées et la table de labels
+  **614**, et **aucune** n'est sans lecteur hors de sa propre racine de table —
+  un mensonge que `dead_code` ne verrait pas, les deux étant des `pub` items dans
+  des modules `pub`.
+  Le **gate** que la ligne demandait existait déjà, mais en `.sh`
+  (`check_no_dead_ssot_entry.sh`). La consigne du propriétaire — une règle
+  mécanique neuve est une passe d'`axle_internal_lint`, jamais un script de plus —
+  l'a fait migrer en **`dead-ssot-entry`**, et le `.sh`, ses fixtures et ses deux
+  `expect_gate` partent avec : deux foyers pour une règle, c'est ce que la
+  doctrine interdit. La passe est **plus forte** que le script qu'elle remplace —
+  elle lit les déclarations sur l'arbre syntaxique, donc un `#[cfg(test)] pub
+  const` de `labels.rs` n'est pas une entrée de table — et son cas rouge est
+  pinné par deux fixtures dans `tests/passes.rs`.
 - **`byte_gep` is still the raw `unsafe` door while every element GEP carries
   a proof.** `element_addr` takes an `IndexProof`, so no spelling reaches
   `inbounds` on an element without evidence. A byte-granular step has no such
@@ -291,38 +293,91 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
 
 `axle_hir_facts::cfg::descent` porte la descente structurée partagée, et deux passes
 la pilotent : `drop_insertion::local_cfg` et
-`loop_bounds_hoist::every_iteration`. Deux autres pilotent encore le
-`StructuredBuilder` du kernel elles-mêmes —
-`hir_analyses::bounds_redundancy::scan` et `hir_analyses::relational::cfg` — et
-elles **divergent déjà** : ni l'une ni l'autre ne modélise `throw`, `try`,
-`do`/`while` ou un `for` à la C, et la relationnelle fait traverser douze
-statements de nettoyage inchangés. Trois lectures du même langage.
+`loop_bounds_hoist::unconditional` (fn `unconditional_accesses` ; `every_iteration`
+n'est qu'un nom de test). Deux autres pilotent encore le `StructuredBuilder` du
+kernel elles-mêmes — `hir_analyses::bounds_redundancy::scan` et
+`hir_analyses::relational::cfg`, exactement deux, aucune troisième — et elles
+**divergent déjà** : trois lectures du même langage qui ne s'accordent ni sur
+leur couverture ni sur leur structure.
 
-**Ce qui les retient n'est pas le même obstacle**, et ce n'est pas non plus le
-câblage. Vérifié dans les deux fichiers :
+La version précédente de cette entrée portait quatre faits faux, et le plus
+grave inversait le remède :
 
-- **`bounds_redundancy::scan` est bien en deux temps.** Il parcourt le corps
-  deux fois — un parcours qui *enregistre* chaque accès indexé, un qui
-  *estampille* la `BoundsCheckPolicy` de ceux que la dominance a élus — et
-  apparie les deux par **numéro de séquence**, en s'appuyant sur le fait que le
-  n-ième accès du second parcours est le n-ième du premier. `descend` ne rend
-  qu'un `BuiltCfg` sur un corps **immuable** : il n'a pas de seconde phase
-  mutable, et la donner en dupliquant l'ordre d'évaluation dans un jumeau
-  `DescendMut` recrée la divergence qu'on retire. Il faut un seul ordre décrit
-  une fois, consommé dans les deux sens.
+- ~~« ni l'une ni l'autre ne modélise `throw` »~~ — **faux pour la
+  relationnelle**, qui modélise `throw` en terminateur (`graph/cfg/stmt.rs:54-59`).
+- ~~« douze statements de nettoyage inchangés »~~ — il y en a **treize**
+  (`stmt.rs:135-147`), et `ReclaimSlot` est traité à part, dans la spine de la
+  place (`stmt.rs:123-127`).
+- Divergence **non relevée** : `scan` modélise `ForOf` (comme un `while` sur
+  l'itérable, `scan.rs:274-277`), la relationnelle non (elle tombe dans son arm
+  par défaut, `stmt.rs:151`).
+- **`relational::cfg` *est* en deux temps**, et c'est le point qui change tout :
+  `build_units` marche la passe sur un **clone** du corps
+  (`relational/dataflow/units.rs:70-71`), puis la phase 4 — « the only mutable
+  walk, and the only place the real body is touched » (`relational/mod.rs:229`)
+  — re-marche le **corps réel** (`mod.rs:243-244`), et les deux sont appariés par
+  le **même** compteur `access_ix`, remis à zéro à chaque marche, avec le
+  commentaire « The counter advances in both phases so the numbering stays
+  aligned » (`graph/cfg/expr.rs:103-125`). Le `//!` que l'entrée citait parle de
+  l'absence d'une liste *parallèle au graphe*, pas de l'absence d'une seconde
+  *marche* : la phase que l'entrée croyait propre à `scan` est **commune aux
+  deux**.
 
-- **`relational::cfg` n'est *pas* en deux temps** — son propre `//!` le dit :
-  « the payload is assembled first and the builder mints the node for it, so no
-  id is ever computed here », il n'y a pas de seconde liste à tenir en phase. Ce
-  qui le retient est le **vocabulaire de `Part`** : la relationnelle a besoin de
-  nœuds d'hypothèse *polarisés* (`if (i < n)` prouve `i < n` dans une branche et
-  `i ≥ n` dans l'autre, cf. `cfg::wire::assume_payload(cond, truth)`), et
-  `cfg::descent` frappe `guard_true`, `guard_false`, `exit_join` et les jonctions
-  de branche toutes sous le même `Part::Synthetic` opaque. Un consommateur ne
-  peut pas distinguer « l'arme vraie de cette condition » d'« une jonction ».
-  L'ouvrir demande une variante qui nomme la garde et sa polarité (`Part::Guard
-  { cond, truth }`), ce qui est une extension petite et bien définie — et c'est
-  le prérequis réel de cette migration-là.
+**Ce qui les retient, dans l'ordre où ça bloque :**
+
+1. **L'obstacle partagé — la seconde marche mutable appariée par numéro
+   d'accès.** Les deux parcourent le corps deux fois : une marche qui
+   *enregistre* chaque accès indexé, une qui *estampille* la
+   `BoundsCheckPolicy` de ceux que l'analyse a élus, appariées par le fait que
+   le n-ième accès du second parcours est le n-ième du premier. `descend` ne
+   rend qu'un `BuiltCfg` sur un corps **immuable** : il n'a pas de seconde phase
+   mutable, et la donner en dupliquant l'ordre d'évaluation dans un jumeau
+   `DescendMut` recrée la divergence qu'on retire. Il faut un seul ordre décrit
+   une fois, consommé dans les deux sens — **et ce mécanisme n'existe pas
+   aujourd'hui**.
+2. **L'obstacle propre à `relational` — le vocabulaire de `Part`.** La
+   relationnelle a besoin de nœuds d'hypothèse *polarisés* (`if (i < n)` prouve
+   `i < n` dans une branche et `i ≥ n` dans l'autre, cf.
+   `graph/cfg/wire::assume_payload(cond, truth)`), et `cfg::descent` frappe
+   `guard_true`, `guard_false`, `exit_join` et les jonctions de branche toutes
+   sous le même `Part::Synthetic` opaque (`descent.rs:250-266, 380`). Un
+   consommateur ne peut pas distinguer « l'arme vraie de cette condition »
+   d'« une jonction ». L'ouvrir demande une variante qui nomme la garde et sa
+   polarité (`Part::Guard { cond, truth }`), et elle doit couvrir aussi le cas
+   `if`, où `descent` ne mint **aucun** nœud synthétique parce que les bras
+   *sont* le nœud-condition (`descent.rs:241-246`). C'est une extension petite
+   et bien définie — le prérequis réel de cette migration-là.
+
+**Une troisième divergence, de structure et non de couverture** : `descent`
+joint un `if` par `close_branch`, qui mint un nœud-jonction
+(`descent.rs:250-254`), tandis que `scan` et `relational` joignent par
+`Frontier::union` **sans nœud**, faisant du *prochain* nœud la jonction
+(`scan.rs:268`, `stmt.rs:78`). Les trois lectures sont valides ; aucune n'est un
+défaut, mais un partage doit trancher laquelle la porte commune adopte.
+
+**Ce n'est pas un défaut de correction, et il faut le dire pour que la ligne ne
+soit pas relue comme telle** : les deux passes sont des analyses *must* qui
+**bail** sur tout ce qu'elles ne modélisent pas (`scan.rs:292-295`,
+`stmt.rs:151-154`), et *bail* vaut garde conservée. Leurs sorties
+(`BoundsCheckPolicy`) sont indépendantes — aucune ne consomme le graphe de
+l'autre — donc trois graphes différents pour le même HIR ne peuvent pas produire
+un résultat faux : chacun est interne à sa passe et chacune est conservatrice. Le
+coût est la **duplication** et le risque qu'une quatrième lecture apparaisse, pas
+un miscompile.
+
+Et le faire « à comportement identique » veut dire garder leur jeu de refus tel
+quel via `Descend::admits` — l'élargir changerait quelles fonctions reçoivent
+une réponse, dans une passe d'élision de bornes, ce qui se décide avec ses
+propres mesures et pas en effet de bord d'un partage. La garde de cette mesure
+existe : `bounds_redundancy_ir.rs` et `relational_bound_ir.rs` côté intégration,
+qui doivent rendre le **même** nombre de gardes élidées avant et après.
+
+**Préalable nommé, non instruit** : `relational::width_stamp::stamp(program, …)`
+(`relational/mod.rs:205`) mute le programme **entre** la marche sur clone et la
+marche sur le corps réel. Si cette mutation réordonnait un jour un accès indexé,
+l'appariement par `access_ix` désignerait le mauvais accès — un miscompile dans
+l'analyse, silencieux. Aucun défaut observé ni repro à ce jour ; à lire le jour
+où cette passe touche la structure des `Index`.
 
 Et le faire « à comportement identique » veut dire garder leur jeu de refus tel
 quel via `Descend::admits` — l'élargir changerait quelles fonctions reçoivent
@@ -344,7 +399,7 @@ Il ne descend pas dans `axle_hir_facts` tel quel : la politique de débordement
 est la partie qui n'en est pas une — le pliage lui-même — la politique restant
 un paramètre du site appelant. À trancher avant de bouger quoi que ce soit.
 
-## §32. `HirProgram` porte 39 tables annexes 🟡
+## §32. `HirProgram` porte des tables annexes 🟡
 
 52 champs publics, dont 45 collections, dont **10 clées par `HirNodeId`** —
 portant notamment un `Interval` et trois `Dbc`, c'est-à-dire de l'état de
@@ -368,17 +423,16 @@ parfois non. Les dix ne se traitent pas ensemble.
 `axle_hir_facts::ownership::retention::OwnershipFacts::build` parcourt tout le
 programme (résolution d'appel, table de propriété par paramètre, plus la
 saturation interprocédurale de `param::store_away`) et est reconstruite à **9**
-sites de production, dont deux dans `escape` seul (`escape/mod.rs:109` et
-`:124`). `axle_hir::query::indices::TypeIndices::compute` l'est **5** fois
-(`zero_init.rs:32`, `exception_check.rs:55`, `no_constructor.rs:24`,
-`drop_insertion/mod.rs:305`, `collectors.rs:895`).
+sites de production, dont deux dans `escape` seul (`escape/mod.rs:111` et
+`:126`). `axle_hir::query::indices::TypeIndices::compute` l'est **5** fois
+(`zero_init.rs:31`, `exception_check.rs:61`, `no_constructor.rs:24`,
+`drop_insertion/driver.rs:67`, `drop_insertion/moved_out.rs:523`).
 
 Ce n'est pas une divergence — c'est la même réponse recalculée, donc le coût
 est du temps de compilation et rien d'autre. La forme du correctif n'est pas
 un cache : c'est une place où le fait vit une fois pour la durée d'un run.
-`OwnershipFacts` est le cas dur, et pour une raison énoncée
-(ledger S3-001) : il garde un snapshot autonome parce qu'il survit à un emprunt
-mutable du programme.
+`OwnershipFacts` est le cas dur, et pour une raison énoncée : il garde un
+snapshot autonome parce qu'il survit à un emprunt mutable du programme.
 
 ## §80. Un type LLVM est minté au site de lowering, pas demandé au mapper 🟡
 
@@ -387,13 +441,21 @@ mutable du programme.
 registre), les `T | null` tagués, les traits sans layout propre. Elle n'est pas
 la seule à produire des types LLVM.
 
-Comptés sur `axle_codegen/src` :
+Comptés sur `axle_codegen/src`. Repro : `for p in '.int_type(' '.int_type_of(' '.bool_type()' '.pointer_type(' '.fn_type(' '.fn_type_void('; do printf '%s %s\n' "$(git grep -o -F "$p" -- crates/3-codegen/axle_codegen/src | wc -l)" "$p"; done`.
 
-| forme | sites |
-|---|---|
-| `context.iN_type()` / `bool_type()` / `ptr_type()` | 269 |
-| `.fn_type(…)` — une signature construite sur place | 125 |
-| `.struct_type(…)` | 12 |
+| forme | sites | ce qu'elle porte |
+|---|---|---|
+| `.int_type(` | 1 | une largeur de stockage choisie sur place |
+| `.int_type_of(` | 5 | une largeur d'ABI — slot d'en-tête de tableau, id de classe d'exception, tag RTTI, compte de refcount |
+| `.bool_type()` | 8 | le `i1` d'un prédicat |
+| `.pointer_type()` | 40 | le pointeur opaque, qui ne vient d'aucun `HirType` |
+| `.fn_type(` | 37 | une signature assemblée sur place |
+| `.fn_type_void(` | 36 | la même, sans retour |
+
+Les formes brutes d'inkwell ne sont plus appelées à ce niveau : ni `iN_type()`,
+ni `ptr_type(`, ni `struct_type(`, ni `float_type(`, ni `void_type()`, et
+`array_type` passe par le mapper (`types.rs::HirTypeMapper::array_type`). Le
+seul `i64_type()` restant du crate est dans un commentaire.
 
 **Ce n'est pas une violation de CONV-001**, et il faut le dire pour que
 l'entrée ne soit pas relue comme telle : CONV-001 admet explicitement qu'un
@@ -402,8 +464,9 @@ est ailleurs — une signature assemblée à la main peut nommer une largeur et 
 construire une autre, ce qui n'est signalé qu'au `module.verify()`, loin du
 site. `builtins/bits.rs` a livré exactement cette forme.
 
-**Ce qui est désormais tenu** : les en-têtes d'objet runtime, et les 38 symboles
-que `abi::runtime_fn` catalogue. Un en-tête de tableau, de chaîne ou de
+**Ce qui est désormais tenu** : les en-têtes d'objet runtime, et les 80 lignes
+que `abi::runtime_fn` catalogue (repro :
+`git grep -c -F 'RuntimeFnDef {' -- crates/0-base/axle_common/src/abi/runtime_fn/catalogue.rs`). Un en-tête de tableau, de chaîne ou de
 `Shared<T>` se lit par une porte du kernel qui prend son offset *et* sa largeur
 au même bloc de `axle_common::limits`, donc aucun site ne peut plus atteindre la
 bonne fente à la mauvaise largeur. Le tag `__type_id` suit la même règle par des
@@ -417,12 +480,13 @@ passaient. Reste ouvert ce que le tableau ne couvre pas — les intrinsèques LL
 et les symboles SIMD par forme, qui n'ont pas de ligne et n'en veulent pas.
 
 **Ce qui le bloque** : rien de conceptuel, mais le périmètre n'est pas un seul
-geste. Les 269 `iN_type()` ne sont pas tous la même chose — certains sont la
-traduction d'un `HirType` (à faire passer par le mapper), d'autres sont la
-largeur *de l'ABI runtime* (`i64` de slot, `i32` de compteur de refcount, `i1`
-de prédicat), qui ne vient d'aucun `HirType` et n'a rien à faire dans le mapper.
-Trier les deux est le travail ; poser une porte avant de l'avoir fait
-déplacerait simplement le problème.
+geste. Ces 127 appels ne sont pas tous la même chose — la largeur *de l'ABI
+runtime* (`i64` de slot, `i32` de compteur de refcount, `i1` de prédicat, `ptr`
+opaque, et les `*_KIND` que `int_type_of` prend en argument) ne vient d'aucun
+`HirType` et n'a rien à faire dans le mapper, alors qu'un site qui munit la
+représentation d'un `HirType` devrait passer par lui. Séparer les deux est le
+travail ; poser une porte avant de l'avoir fait déplacerait simplement le
+problème.
 
 **Et la question à ne pas confondre avec celle-là** : faire parler le kernel en
 `HirType` est refusé par R-09, et pas pour la forme. `axle_codegen_kernel` vaut
@@ -473,7 +537,7 @@ de la fuite, par construction.
 pour `Shared<U>` : leaf `ArrayElementCleanup::FreeString`, stamp d'instance
 `HirProgram::owned_string_array_fields` lu par `synth_dtor`, et nœud
 `HirStmtKind::ReclaimSlot { place, cleanup }` inséré avant chaque store
-d'écrasement par `element_ownership::insert_reclaim_and_mark_moves` sous le
+d'écrasement par `element_reclaim::insert_reclaim_and_mark_moves` sous le
 gate public-mutator.
 
 Ce qui manque — la généralisation à l'élément owned-class (`HeapOwned<U>[]`).
@@ -497,13 +561,20 @@ l'élément *inatteignable mais vivant* dans le buffer ; seul le balayage pleine
 capacité du destructeur le libère. Quand un `__rehashInto` / `__growTo` passe
 avant, il ne copie que les entrées **vivantes**, et le buffer abandonné est
 libéré **nu** : lié à un local (`oldData` / `oldMeta` / `oldKeys` / `oldVals`)
-et relâché en sortie de portée sans nettoyage par élément. Mesuré avec des
-repros drop-counter (`HashMap<i32, Shared<Guard>>`, une cellule partagée) :
+et relâché en sortie de portée sans nettoyage par élément. Les repros
+drop-counter (`HashMap<i32, Shared<Guard>>`, une cellule partagée) donnent :
 clear seul → 10/10 ; clear + grow forcé → 48/50 ; remove ×10 + grow forcé →
 43/50.
 
-Non réparable depuis `.axle` — mesuré : lier chaque slot mort à un local dans
-`__rehashInto` (`let deadVal : V = oldVals[i];`) ne change rien (48/43), car un
+**Remesure requise.** Ces comptes viennent d'exécutions ponctuelles. Ce que la
+mesure doit montrer, pour que l'entrée tienne : le nombre de `drop()` manquants
+dans chacune des trois formes, l'écart entre elles qui désigne le buffer
+abandonné comme seul coupable, et le compte inchangé que donne la variante liant
+chaque slot mort à un local.
+
+Non réparable depuis `.axle` — les mêmes repros montrent que lier chaque slot
+mort à un local dans `__rehashInto` (`let deadVal : V = oldVals[i];`) ne change
+rien (48/43), car un
 corps porté contourne `refcount_balance` et `element_ownership` ne stampe que
 les **stores de paramètre**. Le fermer demande un dec par élément sur le buffer
 abandonné plus une mise à null des slots déplacés, pour que le null-skip du

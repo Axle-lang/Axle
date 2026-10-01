@@ -12,8 +12,8 @@
 ### 7. LSP Phase 5
 
 Salsa incremental layer (spec §6-10) for O(uses) reference
-lookups and sub-300-ms re-analysis on files > 1 kLOC, plus
-ancillary polish (VSCode extension, formatter, find-impl). See
+lookups and sub-300-ms re-analysis on files > 1 kLOC. The
+ancillary items that remain are enumerated in
 [`lsp-roadmap.md`](lsp-roadmap.md).
 
 Scope: 1-2 weeks. Not blocked on anything external.
@@ -22,7 +22,7 @@ Scope: 1-2 weeks. Not blocked on anything external.
 resolve to `JoinCreate`: sema stamps it with the exact same span as its
 wrapping `Await`. Not fixable inside `axle_lsp`; tracked with the root cause in
 [`lsp-roadmap.md`](lsp-roadmap.md) §"P1 — Navigation completeness" for
-`@architect`/`@dev`.
+`@arch`/`@dev`.
 
 #### 7.1 Editor distributions
 
@@ -46,7 +46,8 @@ Client-side editor packagings, distinct from the server-side LSP work
 > Scoping note: the flags below (`--sanitize`, `-g` DWARF, `--no-strip`,
 > the valgrind memcheck hook, the musl lib-list) all bottom out in
 > **`axle_codegen`** — the linker invocation (`binary/linker.rs`
-> `configure_unix_linker`) and the instrumentation / debug-info emitters —
+> `link_to_executable`, whose Unix link line is assembled by
+> `binary/linker/argv.rs::unix`) and the instrumentation / debug-info emitters —
 > not in `axle_cli`. They are CLI-*surfaced* but codegen-*owned*, so a
 > pure-CLI pass cannot land them without a matching codegen change (add
 > the flag to `PipelineOptions`, thread it through `make_compiler`, and
@@ -83,14 +84,14 @@ Client-side editor packagings, distinct from the server-side LSP work
 
 #### Link-target coverage
 
-- **musl / non-glibc Unix unsupported** — `configure_unix_linker`
+- **musl / non-glibc Unix unsupported** — `binary/linker/argv.rs::unix`
   hardcodes `-lrt -lutil` and assumes glibc CRT objects; musl folds
   those symbols into libc. Needs per-target lib lists or a documented
   wrapper path.
 
 #### Workflow
 
-- The cross-pass invariants suite (13 tests) in
+- The cross-pass invariants suite (14 tests) in
   `crates/2-sema/axle_sema/tests/invariants.rs`. Add more as new pass
   orderings ship.
 
@@ -141,9 +142,10 @@ Tripwire for refactors that silently change user-visible output.
 
 #### 16.4 Fuzz harness integration
 
-See §15.3 — fuzz/ is its own workspace but the regression promotion
-path lands tests in this main workspace's `tests/regression/`.
-Once fuzz lands, this section becomes the home for cross-referencing.
+See §15.3 — `crates/axle_fuzz` is its own workspace, and the committed
+regression home is `crates/axle_fuzz/regression/<target>/`, not a
+`tests/regression/` under this one. Once fuzz lands, this section becomes the
+home for cross-referencing.
 
 #### 16.5 Watchdog fixture coverage
 
@@ -180,9 +182,8 @@ failure.
 
 #### 16.6 Residue of the responsibility campaign
 
-**The seven `HirNodeId`-keyed side tables are still double-written.**
-`div_guard_safe`, `loop_invariant_divisors`, `nonneg_values`,
-`assume_suppressed`, `inlined_ctor_sites`, `discharged_faults`,
+**Four `HirNodeId`-keyed side tables are still double-written.**
+`nonneg_values`, `assume_suppressed`, `discharged_faults`,
 `call_site_unwind_cleanups` all live on `HirProgram` beside the field each
 fact now also occupies on its node. Their remaining readers are sema-internal,
 which is why they were kept; retiring them is a reader migration, one table at
@@ -280,7 +281,7 @@ d'autre. L'empreinte que la spec appelle A2 gate trois comportements annoncés :
 `flow.guard` (anti-boucle), un cache adressé par contenu invalidé par la version
 du compilateur, et `expect_fingerprint` (un agent qui dit sur quel état il croit
 travailler). La brique existe et n'est pas câblée — `axle_stdlib_drift::fingerprint`,
-que `tools/health.rs` utilise déjà pour la fraîcheur du stdlib.
+que `crates/7-dev/axle_mcp/src/tools/health.rs` utilise déjà pour la fraîcheur du stdlib.
 
 Source : [`../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md`](../audit/design/tooling/AXLE_MCP_SERVER_FEATURE_SPEC_2026-06-19.md) §1.
 
@@ -441,7 +442,7 @@ String)>` à une carte portant ces noms, à travers `use_paths` → `graph` →
 `--alloc-stats` redirige `malloc` / `free` via
 `axle_codegen::compiler::alloc_stats::redirect_allocators`, qui réécrit les références
 **dans le module LLVM**. Or `axle_runtime` appelle `libc::free` depuis son propre
-code — 32 sites — et cette archive est *liée*, pas fusionnée. Ces libérations ne
+code — 21 sites — et cette archive est *liée*, pas fusionnée. Ces libérations ne
 sont donc jamais comptées, alors que l'allocation correspondante, faite par le
 module, l'est.
 
@@ -486,23 +487,24 @@ et exécutés par la CLI, assertions en stdlib, aucun attribut nouveau — livra
 sans toucher au front-end. (c) Rien, et on écrit que l'exemple-qui-rend-un-code
 est la méthode, ce qui est au moins une position plutôt qu'un silence.
 
-## §75. La famille de warnings est déclarée et jamais émise 🟢
+## §75. La famille de warnings n'est pas déclarée, et rien ne l'émet 🟢
 
-`W0101` / `W0102` / `W0103` existent dans
-`crates/0-base/axle_diagnostics/src/code.rs` et **aucun site ne les produit**.
-Trois avertissements muets : import inutilisé, paramètre inutilisé, convention
-de nommage.
+Trois avertissements avaient un code et aucun producteur : code inatteignable
+(`W0101`), variable inutilisée (`W0102`), fonction morte (`W0103`). Les codes
+vivaient dans le `ErrorCode` d'`axle_diagnostics`, que rien ne lisait hors de la
+crate et qui a été retiré — **la famille n'est plus déclarée du tout**, et la
+question qu'elle posait reste entière.
 
 La conséquence se mesure ailleurs : un `use` que rien n'utilise ne coûte rien à
 personne et ne se voit jamais. Un paramètre nommé `_` ne lie aucun nom et peut
 se répéter, mais tant que l'avertissement de paramètre inutilisé n'existe pas,
 `_` n'éteint rien : le jour où il existera, c'est `_` qui devra le taire.
 
-**Ce qui le bloque** : rien de conceptuel, mais chacun des trois a besoin d'un
-producteur à un endroit différent — l'import inutilisé se décide après la
-résolution de noms, le paramètre inutilisé après la construction du HIR, la
-convention de nommage au parsing. Les livrer ensemble n'a aucun intérêt ; le
-premier qui part fixe la mécanique d'émission que les deux autres réutilisent.
+**Ce qui le bloque** : rien de conceptuel, mais les trois ne se décident pas au
+même endroit — l'atteignabilité et la variable inutilisée demandent le HIR bâti,
+la fonction morte le graphe d'appels résolu. Les livrer ensemble n'a aucun
+intérêt ; le premier qui part fixe la mécanique d'émission que les deux autres
+réutilisent.
 
 ## §22.2 — `bincode` est mort : `stdlib_meta.bin` dépend d'un crate non maintenu 🟠
 
@@ -513,7 +515,8 @@ y sommes — mais plus rien n'arrivera derrière.
 
 Ce qui en dépend chez nous : la sérialisation de `stdlib_meta.bin`
 (`axle_hir::stdlib_metadata`, encodé par `axle_stdlib/build.rs`, décodé au
-démarrage du CLI) et les round-trips de `axle_hir::facts::*`. Le blob est
+démarrage du CLI) et les round-trips de `axle_hir` (`verdict::abi`,
+`stdlib_metadata`, `HirFunction`). Le blob est
 régénéré à chaque build, donc un changement de format n'est pas un problème de
 compatibilité ascendante — c'est un remplacement mécanique, pas une migration
 de données.
@@ -620,7 +623,7 @@ liaison en trop disparaît et la règle s'élargit à `std/ffi` lui-même.
 
 ## §114 — `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire
 
-`new_workspace_command` (`crates/6-tools/axle_cli/src/commands/new.rs:119`) écrit
+`new_workspace_command` (`crates/6-tools/axle_cli/src/commands/new.rs:125`) écrit
 à la racine du projet une seule ligne de manifeste :
 
 ```toml
@@ -640,7 +643,7 @@ autre. `axle build w` (ou `check`, ou `ports`) sur la racine scaffoldée meurt
 donc sur un message serde brut — `missing field 'package'` — et jamais sur un
 diagnostic du compilateur.
 
-**Ce que ça rend inatteignable** : `crates/6-tools/axle_project/src/workspace/builder.rs:126`
+**Ce que ça rend inatteignable** : `crates/6-tools/axle_project/src/workspace/builder.rs:127`
 ne capture `[workspace] members` que sur le **premier** manifeste chargé. Comme
 le seul manifeste racine lisible est celui qui porte *aussi* `[package]`, la
 table `[workspace]` du scaffold ne sert jamais à rien : le flux documenté par

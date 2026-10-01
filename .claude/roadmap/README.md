@@ -22,6 +22,11 @@ est ici n'est que l'index — les entrées vivent dans les sept fichiers ci-dess
 que le compilateur pourrait établir et n'établit pas, avec le prérequis qui
 bloque chacun) et [`lsp-roadmap.md`](lsp-roadmap.md) (le périmètre LSP).
 
+Un chantier en cours a son fichier à lui : [`cleanup.md`](cleanup.md) — la
+simplification des cinq crates du cœur (`axle_hir`, `axle_sema`,
+`axle_sema_kernel`, `axle_codegen`, `axle_codegen_kernel`), avec les trouvailles,
+leur lot et leur preuve.
+
 Une spec de chantier vit ici le temps d'être codée, et **part avec lui**. Ce qui
 en survit est ce qui reste ouvert, replié dans le fichier thématique qui le
 concerne — un fait résolu ne reste pas dans le ledger, sinon la seule façon de
@@ -91,7 +96,6 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§10` | Maintenance refactors | [`refactor.md`](refactor.md) |
 | `§10.1` | Oversize files (> 450 LoC) — split needed | [`refactor.md`](refactor.md) |
 | `§10.2` | Folder re-clustering proposed | [`refactor.md`](refactor.md) |
-| `§10.3` | Architectural rewrites (gros chantiers) | [`refactor.md`](refactor.md) |
 | `§10.4` | Visibility refactor | [`refactor.md`](refactor.md) |
 | `§10.5` | Pipeline build vs CLI duplication | [`refactor.md`](refactor.md) |
 | `§10.6` | DRY helpers (sprint-01 P3 items) | [`refactor.md`](refactor.md) |
@@ -138,7 +142,7 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§28` | Un littéral de struct initialise un champ que le site ne voit pas | [`features.md`](features.md) |
 | `§29` | `&param` ne compte pas comme une mutation pour E0281 | [`features.md`](features.md) |
 | `§31` | `int_eval` dérive un fait partagé depuis `hir_builder` | [`refactor.md`](refactor.md) |
-| `§32` | `HirProgram` porte 39 tables annexes | [`refactor.md`](refactor.md) |
+| `§32` | `HirProgram` porte des tables annexes | [`refactor.md`](refactor.md) |
 | `§35` | Une dérivation à l'échelle du programme est refaite jusqu'à neuf fois | [`refactor.md`](refactor.md) |
 | `§38` | Un champ `static` est une constante, pas encore du stockage mutable | [`features.md`](features.md) |
 | `§42` | Les deux côtés du compteur d'allocations ne couvrent pas les mêmes chemins | [`tooling.md`](tooling.md) |
@@ -169,10 +173,10 @@ La table ci-dessous dit où chaque id vit aujourd'hui. C'est le seul endroit à 
 | `§103` | Une sortie retient les opérandes d'un appel dont le résultat peut les atteindre | [`bugs.md`](bugs.md) |
 | `§107` | Un `finally` retient ce que le `try` a reçu, même pour une classe qu'aucune clause n'accepte | [`bugs.md`](bugs.md) |
 | `§108` | Un handle dont l'index sort en `i64` garde sa place de registre | [`bugs.md`](bugs.md) |
-| `§109` | Un transfert que rien ne relit libère deux fois | [`bugs.md`](bugs.md) |
 | `§112` | Un motif de `match` ne couvre ni un tuple ni un littéral flottant | [`features.md`](features.md) |
 | `§114` | `axle new --workspace` écrit un `axle.toml` racine qu'aucune commande ne peut lire | [`tooling.md`](tooling.md) |
 | `§119` | Un `Shared<T>` qui ne franchit aucun fil paie quand même le chemin partagé | [`perf.md`](perf.md) |
+| `§122` | Un local réaffecté laisse l'objet de sa déclaration sans destructeur | [`bugs.md`](bugs.md) |
 | `§141` | Un `Shared<T>` produit par un appel et jamais lié n'est jamais décrémenté | [`bugs.md`](bugs.md) |
 | `§142` | Deux liaisons utilisateur d'un même symbole C non catalogué, à deux signatures, échouent au link | [`bugs.md`](bugs.md) |
 
