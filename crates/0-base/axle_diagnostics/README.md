@@ -1,11 +1,11 @@
 # axle_diagnostics
 
-Everything diagnostic-shaped: source positions, the source map, and the
-phase-agnostic `Diagnostic`.
+Where a node came from: `Span`, the source map, and the offset-to-position
+machinery.
 
-A crate of its own so every phase produces and consumes the *same* `Span` and
-`Diagnostic`. Two phases with two span types cannot render one error list, and
-the conversion between them is where a position quietly shifts.
+A crate of its own so every phase produces and consumes the *same* `Span`. Two
+phases with two span types cannot render one error list, and the conversion
+between them is where a position quietly shifts.
 [`axle_common`](../axle_common/) re-exports none of it: a consumer depends on
 this crate directly, or not at all.
 
@@ -25,9 +25,7 @@ lets a diagnostic point somewhere a reader recognises. A wrong variant points it
 somewhere real and wrong, and nothing goes red.
 
 Around it: `source.rs` holds the `SourceMap` and the LSP position conversions,
-colocated so position arithmetic has one home; `diagnostic.rs` the
-phase-agnostic shape (message, primary span, labelled secondaries, hint); and
-`code.rs` the `E0xxx` newtype.
+colocated so position arithmetic has one home.
 
 ## Invariants
 
