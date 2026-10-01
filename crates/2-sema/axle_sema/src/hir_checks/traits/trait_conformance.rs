@@ -17,8 +17,8 @@
 use axle_hir::program::collect_trait_closure;
 use axle_hir::{HirFunction, HirProgram, HirTraitMethod, HirType, HirTypeDef, TypeId};
 
-use super::exception_check::{thrown_name_chain, type_name};
 use crate::error::SemanticError;
+use crate::hir_checks::exception_check::{thrown_name_chain, type_name};
 
 /// Run the trait-conformance checks over `program`.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -41,24 +41,19 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         else {
             continue;
         };
-        // A synthesised stdlib class (e.g. `FileInputStream` materialised
-        // from `stdlib_meta.bin`) exposes body-less `extern "C"` methods whose
-        // names are the FFI link symbols, not the dotted `Class.method`
-        // form `resolve_class_method` matches on — so the lookup below
-        // would spuriously report every contract method missing. Its
-        // conformance was already verified when the stdlib itself compiled
-        // (local trait + real bodies). Skip it; a *user* class that
-        // implements a stdlib trait carries real dotted-name bodies and
-        // is still checked.
+        // A synthesised stdlib class (`FileInputStream` from `stdlib_meta.bin`)
+        // exposes body-less `extern "C"` methods named by their FFI symbols, not
+        // the dotted `Class.method` form the lookup matches — so its contract
+        // would read as missing. Its conformance was verified when the stdlib
+        // compiled; a user class implementing a stdlib trait keeps real bodies
+        // and is still checked.
         if is_synthesized_stdlib_class(program, *id) {
             continue;
         }
-        // A throwable class dispatches by name and stores its `__type_id`
-        // tag in a trailing slot (the fixed `ExceptionPayload` ABI), while
-        // trait dispatch reads the tag from the leading header slot. Letting
-        // an exception implement a trait would make a trait call misread its
-        // first user field as the type tag — a silent miscompile. Reject the
-        // combination outright (and skip conformance, which is moot).
+        // A throwable class stores its `__type_id` in a trailing slot (the fixed
+        // `ExceptionPayload` ABI) while trait dispatch reads the leading header
+        // slot. A trait on an exception would make a trait call misread its first
+        // user field as the tag — reject the combination.
         if !traits.is_empty() && program.class_is_throwable(*id) {
             for &i in traits {
                 errors.push(SemanticError::throwable_implements_trait(
@@ -69,27 +64,21 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
             }
             continue;
         }
-        // The full implements closure over the *whole base chain*: each
-        // trait this class or any base implements, plus everything those
-        // traits `extends`. A subclass inherits its bases' contracts, and
-        // `trait_dispatch_rows` builds a `(trait, subclass)` row for every one of
-        // them keyed on the subclass's own `__type_id` — so an inherited
-        // contract whose method the subclass *overrides* with an
-        // incompatible signature must be re-verified here, or the row points
-        // at a body that disagrees with the contract the caller sees (an ABI
-        // miscompile with no diagnostic). The closure is the shared
-        // `HirProgram::implemented_trait_closure` query the vtable build also
-        // iterates, so the two take the contract over an identical set.
+        // The full implements closure over the whole base chain: a subclass
+        // inherits its bases' contracts, and `trait_dispatch_rows` keys a row on
+        // the subclass's own `__type_id`, so an inherited contract the subclass
+        // overrides with an incompatible signature must be re-verified here (an
+        // ABI miscompile otherwise). Shares `implemented_trait_closure` with the
+        // vtable build, so both take the contract over one identical set.
         for iface in program.implemented_trait_closure(*id) {
             check_type_against_trait(program, *id, class_name, *class_span, iface, errors);
         }
     }
-    // A struct / enum is a value type: it carries no base chain and reaches a
-    // trait-typed slot by being boxed (`hir_builder::…::trait_box`), whose
-    // shims tail-call the type's inherent methods. Conformance is the same
-    // compile-time obligation as for a class — every contract method must
-    // resolve to a matching inherent body (or a grafted default) — so each
-    // value-type implementer is checked over its own implements closure.
+    // A struct / enum is a value type: no base chain, reaching a trait-typed slot
+    // by being boxed (`trait_box`), whose shims tail-call the inherent methods.
+    // Conformance is the same obligation as for a class — every contract method
+    // resolves to an inherent body or a grafted default — so each value-type
+    // implementer is checked over its own implements closure.
     for (id, def) in &program.types {
         let (name, span) = match def {
             HirTypeDef::Struct { name, span, .. } | HirTypeDef::Enum { name, span, .. } => {
@@ -351,10 +340,8 @@ fn signature_matches(
     class_id: TypeId,
 ) -> bool {
     // A trait method dispatches on a receiver, so its implementer must be an
-    // instance method carrying a leading `self`. A static class method has no
-    // receiver slot: were it selected as the dispatch body, the call-site's
-    // prepended receiver would have no parameter to land in — an arity/ABI
-    // mismatch. A static method therefore never satisfies an instance contract.
+    // instance method with a leading `self`; selecting a static method would leave
+    // the call-site's prepended receiver no parameter to land in (an ABI mismatch).
     if func.kind.is_static_method() {
         return false;
     }

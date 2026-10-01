@@ -17,8 +17,8 @@ use std::collections::HashSet;
 
 use axle_hir::{HirProgram, HirType, HirTypeDef, TypeId};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 
 /// Flag every value-position use of a trait that has zero implementors.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -81,10 +81,12 @@ fn consider(
 
 /// `true` when at least one class, primitive (`impl Self`), boxed value, or
 /// value type (struct / enum) implements `trait_id`. A class carries a
-/// `trait_dispatch_rows` row; a primitive an `impl_self_methods` entry; a coerced
-/// value a `trait_box_rows` entry; and a struct / enum names the trait in its
-/// `implements` closure (its box is materialised only where it is actually
-/// coerced, so the declaration itself is the durable implementor surface).
+/// `trait_dispatch_rows` row; a primitive an `impl_self_methods` entry; a
+/// declared value a `trait_box_rows` entry — a box is minted for every
+/// declared `(trait, value)` pair, not only where a coercion site asks, so the
+/// pair's row exists whatever the coercion's reachability. The declaration is
+/// read too, because it is the only surface that reaches a value type no box
+/// can wrap — a template, which has no concrete layout to hold.
 fn has_implementor(program: &HirProgram, trait_id: TypeId) -> bool {
     program
         .trait_dispatch_rows

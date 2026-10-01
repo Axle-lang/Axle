@@ -20,8 +20,6 @@ use crate::hir_checks::ownership::flow::tracker::Tracker;
 /// missed). Off by default — a diagnostics aid, not part of the contract.
 const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
 
-/// Walk a loop body to fixpoint.
-///
 /// Walking once with the entry state misses any binding that gets
 /// consumed during iteration N and read on iteration N+1
 /// (`while (cond) { consume(p); }` would let the second iteration's
@@ -49,48 +47,40 @@ const DEBUG_FIXPOINT_ENV: &str = "AXLE_DEBUG_OWNERSHIP_FIXPOINT";
 /// the body fires once per iteration on the per-iteration exit
 /// state, then the meet folds that exit state back into the
 /// fixpoint entry. A `defer` whose body reads a loop-body local
-/// that the post-iteration `forget_local_keys` then evicts is
+/// that the post-iteration `leave_scope` then reports and evicts is
 /// modelled correctly because the deferred walk runs **before**
-/// the forget (inside `walk_block` itself). A future change that
-/// hoists `forget_local_keys` into `walk_block`'s tail must keep
-/// that ordering or the deferred walk would observe a forgotten
-/// state.
+/// it (inside `walk_block` itself). Hoisting `leave_scope` into
+/// `walk_block`'s tail must keep that ordering, or the deferred
+/// walk would observe a forgotten state.
 pub(super) fn walk_loop_body_fixpoint(t: &mut Tracker<'_>, body: &HirBlock, state: &mut State) {
     const MAX_LOOP_ITERS: u32 = 8;
     let errors_before = t.errors.len();
-    // Body-introduced `let` bindings are scope-local to one
-    // iteration: a `let b = make_box(); consume(b);` shape rebinds
-    // `b` to a fresh value at the start of every turn, so the
-    // analyser must not let iter N's `b: Consumed` (or
-    // `MaybeConsumed`) leak into iter N+1's entry state via the
-    // fixpoint meet. Collect once before iterating; forget after
-    // each `walk_block` and before the meet.
+    // Body-introduced `let` bindings are scope-local to one iteration: a
+    // `let b = make_box(); consume(b);` rebinds `b` each turn, so iter N's
+    // `Consumed` must not leak into iter N+1 via the meet. Collect the
+    // body-locals once, forget them before each meet.
     let mut body_locals: Vec<u32> = Vec::new();
     collect_block_locals(body, &mut body_locals);
 
-    // The bounded converge-until-`state == prev` loop is the kernel's
-    // `iterate_to_fixpoint`; sema supplies the lattice as the step closure.
-    // Each round re-walks the body from a clone of the entry state (pushing
-    // any diagnostics into `t.errors` as a side effect), forgets the
-    // body-locals so a fresh iteration's rebind starts from a clean slot,
-    // and branch-joins with the entry state via `meet` — so bindings that
-    // disagree across iterations widen to `MaybeConsumed` (or `Dropped` /
-    // etc., per `meet`).
+    // The kernel's `iterate_to_fixpoint`, with the lattice as the step closure:
+    // each round re-walks the body from a clone of the entry state (pushing
+    // diagnostics into `t.errors` as a side effect), forgets the body-locals so
+    // a rebind starts from a clean slot, and joins back via `meet`.
     let outcome = dataflow::iterate_to_fixpoint(state.clone(), MAX_LOOP_ITERS, |prev| {
         let mut next = prev.clone();
         walk_block(t, body, &mut next);
-        next.forget_local_keys(&body_locals);
+        t.leave_scope(&mut next, &body_locals);
         next.meet(prev)
     });
-    *state = outcome.state;
-    // Hitting the cap without converging is sound: the lattice widens to
-    // the last computed state — it may miss a diagnostic but never reports
-    // a false one, and never aborts a legal program. `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1`
-    // logs to stderr so a user can confirm whether the cap ever fires.
-    if !outcome.converged
-        && outcome.iterations == MAX_LOOP_ITERS
-        && env::var_os(DEBUG_FIXPOINT_ENV).is_some()
-    {
+    // Hitting the cap is sound: the lattice widens to the last computed state,
+    // which may miss a diagnostic but never reports a false one, so the walk
+    // keeps that widening. `widened` names it as such, so the read is never a
+    // `state` taken behind an unconverged flag.
+    let (converged, iterations) = (outcome.converged, outcome.iterations);
+    *state = outcome.widened();
+    // `AXLE_DEBUG_OWNERSHIP_FIXPOINT=1` logs to stderr so a user can confirm
+    // whether the cap ever fires.
+    if !converged && iterations == MAX_LOOP_ITERS && env::var_os(DEBUG_FIXPOINT_ENV).is_some() {
         eprintln!(
             "axle: ownership flow lattice widened after {} iterations \
              on a loop body at {:?}; some E05xx diagnostics may be missed",

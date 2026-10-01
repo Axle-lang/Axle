@@ -9,11 +9,11 @@
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_hir::{HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, TypeId};
 
-use super::harness;
 use crate::assignability::{
     is_assignable_checked, is_subclass_of, plain_new_into_shared, AssignContext,
 };
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 use crate::pretty::{pretty_type, pretty_type_id};
 
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
@@ -59,12 +59,11 @@ impl<'a> ReturnTypeChecker<'a> {
 impl<'a> HirVisit for ReturnTypeChecker<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-            // A plain `return new T(...)` into a `Shared<T>` return slot is
-            // an unsound tier promotion: the owned allocation carries no
-            // refcount header. The pointer-peeling assignability rules would
-            // accept it here (the signature's return type keeps a redundant
-            // owning layer, `Shared<T*>`), so reject it explicitly with the
-            // `new shared` hint before the generic check can wave it through.
+            // A plain `return new T(...)` into a `Shared<T>` slot is an unsound
+            // tier promotion — the owned allocation carries no refcount header.
+            // The pointer-peeling assignability rules would accept it (the return
+            // type keeps a redundant `Shared<T*>` layer), so reject it here with
+            // the `new shared` hint before the generic check waves it through.
             if let Some(class_id) = plain_new_into_shared(e, self.expected) {
                 let name = pretty_type_id(self.types, class_id);
                 self.errors
@@ -86,11 +85,9 @@ impl<'a> HirVisit for ReturnTypeChecker<'a> {
             if !ok {
                 let found = pretty_type(self.types, &e.ty);
                 let expected = pretty_type(self.types, self.expected);
-                // A `return <float>;` into an integer slot is the same
-                // lossy conversion the surface `as` cast rejects — give
-                // it the dedicated diagnostic so the implicit and
-                // explicit paths stay consistent, rather than the
-                // generic "expected X, found Y".
+                // `return <float>;` into an integer slot is the lossy conversion
+                // the surface `as` cast rejects: give it the dedicated diagnostic
+                // so the implicit and explicit paths stay consistent.
                 let err = if e.ty.is_float() && self.expected.is_integer() {
                     SemanticError::implicit_float_to_int_forbidden(&found, &expected, e.span)
                 } else {

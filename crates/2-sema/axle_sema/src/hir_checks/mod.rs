@@ -1,63 +1,47 @@
-//! Late-pass read-only checkers — they walk the lowered HIR and
-//! emit diagnostics without mutating the program shape.
+//! Late-pass read-only checkers — they walk the lowered HIR and emit
+//! diagnostics without mutating the program shape.
 //!
-//! Each submodule owns one diagnostic family:
+//! One submodule per diagnostic family, grouped by what the check is *about*:
+//! `concurrency/` (the async-fn gates, closure capture, double-await),
+//! `ctor_field_init/` (**E0740** — a constructor that may complete with a
+//! non-nullable heap field unassigned), `exceptions/` (throw coverage,
+//! circuit separation), `ffi/` (what may cross the C ABI), `flow/`
+//! (control-flow validity and reachability), `ownership/` (a value escaped,
+//! moved or closed through the wrong door), `traits/` (conformance and
+//! dispatch) and `types/` (a value whose lowering the type model cannot
+//! carry). A check with no sibling family — [`allocation_count`],
+//! [`main_present`], [`unsupported_features`] — sits at this root, as do the
+//! shared mechanisms `harness` (the per-function driver) and `zero_init_owner`
+//! (the zero-init-owner predicate): mechanisms, not checks.
 //!
-//! - [`aggregate_equality`] — `E0761` `==` on a value no comparison
-//!   lowering can consume (a `struct`, a tuple, a `T[N]`, a vector).
-//! - [`allocation_count`] — `E0762` for an allocation whose constant
-//!   element count is negative or sizes a buffer past `u64`.
-//! - [`closeable_check`] — `E0511` resource leak (a `Closeable`
-//!   local that never observed a `close()` call).
-//! - [`exception_check`] — `E0005` uncaught throw / catch type
-//!   coverage.
-//! - [`flow`] — `E0001` missing-return, `E0008/E0013`
-//!   break/continue-outside-loop, `E0009` bare-return-from-non-void,
-//!   bool-condition arity.
-//! - [`ownership`] — `E0281` mut-never-mutated, the unconditional
-//!   flow-sensitive `E0501..E0508` family (use-after-consume /
-//!   -borrow / -free, conditional consume, refcount imbalance), and
-//!   `E0513` borrow-escape (a `borrowed`/`mut` reference that outlives
-//!   the owner that lent it). The counter-based `E0280` is retired in
-//!   favour of the branch-aware E0501.
-//! - [`range_check`] — `E0517` for-of/for-in over a non-Range
-//!   iterable, and `E0518` for a `Range<T>` whose element `T` is not
-//!   an integer (a floating-point range has no integer-stepped
-//!   induction).
-//! - [`return_type`] — return-type assignability against the
-//!   function's declared return.
-//! - [`trait_handle_dispatch`] — `E0610` for a trait some call dispatches
-//!   through whose implementor is a stdlib handle class (an `i64` registry
-//!   index, with no header for the dispatch switch to read).
-//! - [`type_circuit`] — `E0001` for a `base` edge that crosses between
-//!   the class and exception circuits, in either direction.
+//! The `pub use` re-exports below keep every `hir_checks::<name>` path
+//! resolving: `hir_builder::pipeline` names each check through this module, and
+//! the folder a check lives in is not its caller's concern.
 
-pub mod aggregate_equality;
-pub mod allocation_count;
-pub mod async_check;
-pub mod catalogued_import;
-pub mod closeable_check;
-pub mod closure_capture;
+pub mod concurrency;
 pub mod ctor_field_init;
-pub mod double_await;
-pub mod enum_payload;
-pub mod exception_check;
-mod exception_taxonomy;
-pub mod extern_layout;
+pub mod exceptions;
+pub mod ffi;
 pub mod flow;
+pub mod ownership;
+pub mod traits;
+pub mod types;
+
+pub mod allocation_count;
 mod harness;
 pub mod main_present;
-pub mod nullable_repr;
-pub mod ownership;
-pub mod range_check;
-pub mod return_type;
-pub mod trait_conformance;
-pub mod trait_field_gate;
-pub(crate) mod trait_handle_dispatch;
-pub mod type_circuit;
 pub mod unsupported_features;
-pub mod value_trait_use;
 mod zero_init_owner;
+
+pub use concurrency::{async_check, closure_capture, double_await};
+pub use exceptions::{exception_check, type_circuit};
+pub use ffi::{catalogued_import, extern_layout};
+pub use flow::{range_check, return_type};
+pub use ownership::closeable_check;
+pub use traits::{trait_conformance, trait_field_gate, value_trait_use};
+pub use types::{aggregate_equality, enum_payload, nullable_repr};
+
+pub(crate) use traits::trait_handle_dispatch;
 
 /// Shared fixtures for the `hir_checks` unit-test modules. Hosting the
 /// one `(stmts, locals) -> HirFunction` builder here keeps the flow

@@ -39,8 +39,8 @@ use std::mem;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirStmt, HirStmtKind, PlaceRef};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TaskKey {
@@ -160,19 +160,15 @@ impl<'a> HirVisit for DoubleAwait<'a> {
             self.awaited = intersect(&then_end, &else_end);
             return;
         }
-        // A loop re-executes its body: an `await x` inside it is a
-        // double-await from the second iteration on. Replaying the body
-        // once over the same `awaited` state surfaces that re-consume —
-        // anything awaited on the first pass is already present on the
-        // second, firing E0510 (deduped by the `(code, span)` set so the
-        // replay does not double-report a genuine single-iteration await).
+        // A loop re-executes its body: an `await x` inside it is a double-await
+        // from the second iteration on. Replaying the body once over the same
+        // `awaited` state surfaces that re-consume (deduped by `reported` so a
+        // genuine single-iteration double-await is not counted twice).
         match &stmt.kind {
             HirStmtKind::While(w) => {
-                // The condition re-executes before every iteration, so it
-                // replays with the body: a handle drained in the condition
-                // (`while (t.join() > 0)`) is re-observed as already-consumed on
-                // the second evaluation, firing E0510 — matching the body/update
-                // replay rather than checking the condition just once.
+                // The condition re-executes before every iteration too, so it
+                // replays with the body: `while (t.join() > 0)` drains the handle
+                // on the second evaluation, firing E0510.
                 for _ in 0..2 {
                     self.visit_expr(&w.condition);
                     self.visit_block(&w.body);
@@ -194,11 +190,10 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
                 }
-                // `condition`, `body` and `update` all run on every iteration,
-                // so they replay together twice: a handle drained on iteration 1
-                // (in the condition like `for (; t.join() > 0 ;)`, the body, or
-                // an `update` like `t.join()`) is re-observed as already-consumed
-                // on iteration 2 (E0510).
+                // `condition`, `body` and `update` all run every iteration, so
+                // they replay together: a handle drained on iteration 1 (in the
+                // condition, the body, or an `update`) is re-observed as
+                // already-consumed on iteration 2 (E0510).
                 for _ in 0..2 {
                     if let Some(cond) = &fl.condition {
                         self.visit_expr(cond);
@@ -215,11 +210,10 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 self.visit_loop_body(&fo.body);
                 return;
             }
-            // Not a loop, so no body replay — plain descent. (`If` was
-            // consumed by the branch-join above; listing it here is dead but
-            // keeps the match exhaustive.) Enumerated (not `_`) so a NEW loop
-            // form can't reach here without a `visit_loop_body` replay — which
-            // would miss the second-iteration double-await (E0510).
+            // Not a loop, so no body replay — plain descent. (`If` was consumed
+            // by the branch-join above; listing it keeps the match exhaustive.)
+            // Enumerated (not `_`) so a new loop form cannot reach here without a
+            // replay and miss the second-iteration double-await.
             HirStmtKind::If(_)
             | HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
@@ -304,10 +298,9 @@ impl<'a> HirVisit for DoubleAwait<'a> {
                 self.visit_expr_post(expr);
             }
             // Not an await and not a branch-join value form: plain descent.
-            // Enumerated (not `_`) so a NEW await-like consumption, or a NEW
-            // mutually-exclusive branch form, can't be walked straight-line —
-            // which would miscount the awaited set (a missed or spurious
-            // E0510).
+            // Enumerated (not `_`) so a new await-like consumption, or a new
+            // mutually-exclusive branch form, cannot be walked straight-line and
+            // miscount the awaited set.
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)

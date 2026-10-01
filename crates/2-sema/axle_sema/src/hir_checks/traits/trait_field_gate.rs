@@ -9,7 +9,7 @@
 //!
 //! - A **value** coerced into the trait (a primitive / `struct` / `enum`) is
 //!   boxed at the argument / var-init / return / element boundary
-//!   (`calls::trait_box`) into a header-carrying box class, then
+//!   (`calls::traits::trait_box`) into a header-carrying box class, then
 //!   stored in the field. That box is memory-safe (no double-free, no
 //!   dangle); reached through a trait-typed field it is *conservatively
 //!   leaked*, a documented limitation — but it **works**

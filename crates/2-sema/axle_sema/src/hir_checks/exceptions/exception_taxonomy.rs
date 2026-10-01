@@ -27,7 +27,10 @@ use axle_hir::{primitive_methods, HirProgram, HirType, HirTypeDef, TypeId};
 ///
 /// The name list is shorter than the id list when a level has no resolvable
 /// name; only the ids are keyed on, the names are for display.
-pub(super) fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<TypeId>, Vec<String>) {
+pub(in crate::hir_checks) fn thrown_chains(
+    program: &HirProgram,
+    thrown: &HirType,
+) -> (Vec<TypeId>, Vec<String>) {
     let Some(root) = thrown.peel_class_id() else {
         return (Vec::new(), Vec::new());
     };
@@ -44,7 +47,10 @@ pub(super) fn thrown_chains(program: &HirProgram, thrown: &HirType) -> (Vec<Type
 /// needed (catch-target display, the trait-conformance throws check — which
 /// compares by name because a stdlib exception class synthesised in two units
 /// carries two distinct `TypeId`s).
-pub(super) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<String> {
+pub(in crate::hir_checks) fn thrown_name_chain(
+    program: &HirProgram,
+    thrown: &HirType,
+) -> Vec<String> {
     thrown_chains(program, thrown).1
 }
 
@@ -54,7 +60,7 @@ pub(super) fn thrown_name_chain(program: &HirProgram, thrown: &HirType) -> Vec<S
 /// descendant, but catching the child does NOT cover the parent. Keyed on
 /// the id (not the simple name), so a same-named class from another
 /// crate cannot spuriously cover the throw.
-pub(super) fn is_covered_chain(
+pub(in crate::hir_checks) fn is_covered_chain(
     chain: &[TypeId],
     own: &HashSet<TypeId>,
     catch_stack: &[HashSet<TypeId>],
@@ -70,7 +76,7 @@ pub(super) fn is_covered_chain(
 /// sometimes adds around the underlying `User(TypeId)`, so a
 /// `throws SomeException?` clause matches a `catch e : SomeException`
 /// shape.
-pub(super) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
+pub(in crate::hir_checks) fn type_name(program: &HirProgram, ty: &HirType) -> Option<String> {
     ty.peel_class_id().and_then(|id| class_name(program, id))
 }
 
@@ -95,6 +101,6 @@ fn class_name(program: &HirProgram, id: TypeId) -> Option<String> {
 /// to, and reporting that name tells the author about a symbol they are
 /// forbidden to type (E0002 reserves the prefix) instead of about the call
 /// they wrote. The table that minted the symbol is asked for the spelling.
-pub(super) fn user_facing_callee(resolved: &str) -> &str {
+pub(in crate::hir_checks) fn user_facing_callee(resolved: &str) -> &str {
     primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
 }

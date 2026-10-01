@@ -29,8 +29,8 @@ use std::iter;
 use axle_diagnostics::Span;
 use axle_hir::{HirProgram, HirType, HirTypeDef};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 use crate::pretty;
 
 /// Reject every `T | null` whose `T` is a resource-owning value type.

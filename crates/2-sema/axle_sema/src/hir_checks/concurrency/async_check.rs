@@ -1,5 +1,5 @@
 //! Structural gates on `async fn` bodies (and their callers) — the
-//! restrictions the MVP coroutine state machine cannot express.
+//! restrictions the coroutine state machine cannot express.
 //!
 //! Runs as a blocking check (after `DoubleAwait`); the async-lowering
 //! transform that rewrites the bodies relies on every rule here
@@ -31,8 +31,8 @@ use axle_common::abi::fn_name::MAIN;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, HirType};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 use crate::pretty;
 
 /// Whether a `spawn` result / `await` result type can ride the uniform
@@ -145,13 +145,11 @@ impl HirVisit for AsyncRules<'_> {
                 walk_hir_stmt(self, stmt);
                 self.loop_depth -= 1;
             }
-            // A bare `try`/`catch` is suspension-safe: the resume
-            // function re-establishes the catch dispatch block on every
-            // entry, so an `await` consumed inside the try routes its
-            // throw to the catch within the same invocation. A `finally`
-            // (and a `try`-with-resources, whose implicit `close()` is a
-            // finally) must replay on the suspend/resume edges — not yet
-            // modelled — so those stay gated.
+            // A bare `try`/`catch` is suspension-safe: the resume function
+            // re-establishes the catch block on every entry, so an `await` inside
+            // routes its throw to the catch within the same invocation. A
+            // `finally` (or a `try`-with-resources, whose `close()` is one) would
+            // have to replay on the suspend/resume edges, so those stay gated.
             HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => {
                 walk_hir_stmt(self, stmt);
             }
@@ -160,10 +158,9 @@ impl HirVisit for AsyncRules<'_> {
             HirStmtKind::Synchronized(_) => self.scoped("synchronized", stmt),
             HirStmtKind::Defer(_) => self.scoped("defer", stmt),
             // Not a loop and not a suspend-protected scope: plain descent.
-            // Enumerated (not `_`) so a NEW loop-bearing statement (missing a
-            // `loop_depth` bump → an inner `await` wrongly un-gated) or a NEW
-            // cleanup-bearing scope (missing `scoped()` → cleanup not replayed
-            // on the suspend edge) breaks the build and forces a decision.
+            // Enumerated (not `_`) so a new loop-bearing statement (a missed
+            // `loop_depth` bump) or a new cleanup-bearing scope (a missed
+            // `scoped()`) breaks the build and forces a decision.
             HirStmtKind::VariableDecl(_)
             | HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
@@ -195,9 +192,6 @@ impl HirVisit for AsyncRules<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if self.in_async_body {
             match &expr.kind {
-                // A prefetch reads no value, writes nothing, allocates nothing and
-                // runs no user code: there is nothing here to note. Its address
-                // expression is reached by the descent like any other child.
                 HirExprKind::Prefetch(_) => {}
                 // `.timeout(ms)` (`AwaitTimeout`) is a suspension just like
                 // `await`: the flat loop+dispatch machine cannot re-enter a
@@ -220,10 +214,9 @@ impl HirVisit for AsyncRules<'_> {
                         .push(SemanticError::async_arena_alloc(expr.span));
                 }
                 // Not a suspension point and not an arena alloc: no async gate
-                // here. Enumerated (not `_`) so a NEW await-like suspension
-                // form, or a NEW per-frame arena allocation, cannot reach an
-                // async body ungated — which would miscompile the flat
-                // state-machine coroutine.
+                // here. Enumerated (not `_`) so a new await-like suspension form,
+                // or a new per-frame arena allocation, cannot reach an async body
+                // ungated.
                 HirExprKind::IntLiteral(_)
                 | HirExprKind::LayoutQuery(_)
                 | HirExprKind::FloatLiteral(_)
@@ -293,19 +286,14 @@ impl HirVisit for AsyncRules<'_> {
             }
         }
         if let HirExprKind::Spawn(inner) = &expr.kind {
-            // `spawn asyncFn()` is allowed: the spawned worker thread drives
-            // the coroutine on its own event loop (thread-per-core). The
-            // async-lowering `CallSites` walker rewrites the inner async call
-            // to `CoroCreate` (it descends into `Spawn`), and codegen's spawn
-            // thunk emits `coro_create + axle_coro_await` for it — see
-            // `hir_codegen::concurrency::{spawn,thunk}`. The only guard that
-            // stays is E0729: the spawn thunk widens the target's result to
-            // the uniform i64 handle ABI, and a non-portable result type has
-            // no defined round-trip. The value that rides the `Task` handle is
-            // the resolved result: for a spawned `async fn` the worker DRIVES
-            // the coroutine, so gate the future's `T` (peel one `Future<T>`
-            // layer), not the `Future` wrapper. A sync spawn's `inner.ty` is
-            // already `T`.
+            // `spawn asyncFn()` is allowed: the worker thread drives the
+            // coroutine on its own event loop. async-lowering rewrites the inner
+            // async call to `CoroCreate` and codegen emits the
+            // `coro_create + axle_coro_await` thunk, so only E0729 stays — the
+            // spawn thunk widens the target's result to the uniform i64 handle
+            // ABI, which a non-portable type cannot round-trip. For a spawned
+            // `async fn` the worker DRIVES the coroutine, so gate the future's
+            // `T` (peel one layer); a sync spawn's `inner.ty` is already `T`.
             let result_ty = match &inner.ty {
                 HirType::Future(t) => t.as_ref(),
                 other => other,

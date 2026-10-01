@@ -51,11 +51,9 @@ fn require_bool(
     types: &[(TypeId, HirTypeDef)],
     errors: &mut Vec<SemanticError>,
 ) {
-    // `HirType::Error` is the placeholder for a condition whose type was
-    // already diagnosed upstream; short-circuit it so a second "condition must
-    // be bool, found <type error>" does not cascade on top of the root cause —
-    // the same `Error` short-circuit the rest of `flow` applies (see
-    // `flow::is_non_unit`).
+    // `HirType::Error` is the placeholder for an already-diagnosed condition;
+    // short-circuit it so a second "condition must be bool" does not cascade on
+    // the root cause — the `Error` short-circuit the rest of `flow` applies.
     if !matches!(expr.ty, HirType::Bool | HirType::Error) {
         errors.push(SemanticError::non_bool_condition(
             ctx_name,

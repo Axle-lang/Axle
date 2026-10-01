@@ -163,13 +163,11 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                 let _ = self.run_branch(|s| s.visit_scope(&w.body));
             }
             HirStmtKind::DoWhile(dw) => {
-                // A do-while body runs once, so its assignments normally survive
-                // — but a `break`/`continue` on that first iteration can skip a
-                // tail field assignment. When either can fire, the assignments
-                // are NOT guaranteed: discard them (conservative — E0740 may
-                // fire on otherwise-valid code, but never misses a null field
-                // that would segfault on teardown). A jump-free body threads
-                // straight through as before.
+                // A do-while body runs once, but a `break`/`continue` on that
+                // first iteration can skip a tail assignment, so when either can
+                // fire the assignments are discarded (conservative: E0740 may fire
+                // on valid code, but never misses a null field that would segfault
+                // on teardown). A jump-free body threads straight through.
                 if body_can_break_or_continue(&dw.body) {
                     let _ = self.run_branch(|s| s.visit_scope(&dw.body));
                 } else {
@@ -216,17 +214,13 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
                     self.visit_scope(finally_block);
                 }
             }
-            // `synchronized (lock) { body }` runs its body unconditionally
-            // (no zero-run arm), so a field assigned inside it is guaranteed
-            // on normal exit — thread the body state straight through, like a
-            // nested block. Divergence through it is already modelled by
-            // `stmt_terminates`, so the fall-through report stays correct.
+            // `synchronized (lock) { body }` runs its body unconditionally (no
+            // zero-run arm), so thread its state straight through like a nested
+            // block; divergence is already modelled by `stmt_terminates`.
             HirStmtKind::Synchronized(s) => self.visit_scope(&s.body),
-            // `try(resources) { body }` has no catch clause: the body either
-            // completes — its assignments then hold at the normal exit — or
-            // throws and abandons the half-built object (no join reached). The
-            // resource initialisers and the body run unconditionally, so
-            // thread both straight through, same as a plain block.
+            // `try(resources) { body }` has no catch: the body either completes,
+            // its assignments holding at the normal exit, or throws and abandons
+            // the object. Resource inits and body run unconditionally.
             HirStmtKind::TryResources(tr) => {
                 for r in &tr.resources {
                     self.visit_expr(&r.init);
@@ -245,15 +239,11 @@ impl<'a> HirVisit for CtorFieldInit<'a> {
             // A nested block is entered directly.
             HirStmtKind::Block(b) => self.visit_scope(b),
             // The remaining variants never assign a required field and open no
-            // branch join, so they leave `assigned` unchanged: `break` /
-            // `continue` (loop-local jumps handled by the loop arms), `defer` /
-            // `super(...)` (a base ctor is skipped upstream, `required_fields`
-            // returns empty for a subclass), and the compiler-inserted teardown
-            // / array-idiom statements plus `Error` (none present on the clean
-            // HIR this pass runs over). Enumerated (no `_`) so a NEW
-            // `HirStmtKind` that could carry a field assignment breaks this
-            // match until it is classified — the definite-assignment `_ =>`
-            // trap the wildcard watchdog guards against.
+            // branch join: `break`/`continue` (handled by the loop arms),
+            // `defer`/`super(...)` (a base ctor is skipped upstream), and the
+            // compiler-inserted teardown / array-idiom statements plus `Error`.
+            // Enumerated (no `_`) so a new `HirStmtKind` that could assign a field
+            // breaks this match.
             HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::Free(_)

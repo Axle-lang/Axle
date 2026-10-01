@@ -13,7 +13,7 @@
 //! `implements` on a handle class is legitimate and load-bearing: `Socket`,
 //! `SocketInputStream` and `SocketOutputStream` all declare `: Closeable`, and
 //! that is what
-//! [`closeable_check`](super::closeable_check) reads to know an unreleased
+//! [`closeable_check`](crate::hir_checks::closeable_check) reads to know an unreleased
 //! local is a leak. No call in the repository dispatches *through* `Closeable`,
 //! so no receiver is ever passed the wrong way. Rejecting the declaration would
 //! take that resource check away to prevent a call nobody makes.
@@ -40,8 +40,8 @@
 //!
 //! # Why it is ungated where its two neighbours are not
 //!
-//! [`value_trait_use`](super::value_trait_use) (E0605) and
-//! [`trait_field_gate`](super::trait_field_gate) (E0709) run only on a full user
+//! [`value_trait_use`](crate::hir_checks::value_trait_use) (E0605) and
+//! [`trait_field_gate`](crate::hir_checks::trait_field_gate) (E0709) run only on a full user
 //! compilation, because both conclude from an **absence** — a trait with no
 //! implementor, a field whose trait has no box — and an absence is not a fact
 //! about a partial view: the standard library's implementors live in other

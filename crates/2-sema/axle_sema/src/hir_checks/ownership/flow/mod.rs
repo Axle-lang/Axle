@@ -1,75 +1,64 @@
-//! Flow-sensitive ownership tracker.
+//! Flow-sensitive ownership tracker — the branch- and loop-aware half of the
+//! ownership checks.
 //!
-//! ## Lattice
+//! A flat counter cannot see a move taken on one CFG path and not another; this
+//! walk follows every binding **and its fields** along the arms of a branch,
+//! `meet`s the per-arm states at the join, and iterates a loop body to a bounded
+//! fixpoint so a consume in iteration N surfaces on a read in N+1. Charging a
+//! transfer to the *field* rather than the root is what keeps the object
+//! readable and its other fields usable; a field still charged when its object's
+//! binding leaves scope, or at a `return` or the end of the body, means two
+//! owners will release it.
 //!
-//! Each binding (local or parameter) follows:
+//! ## The lattice
 //!
-//! ```text
-//!                   Live
-//!                    │
-//!        ┌───────────┴───────────┐
-//!        │                       │
-//!     LiveOwned               LiveBorrow
-//!        │                       │
-//!        └───────────┬───────────┘
-//!                    │
-//!                 Consumed         (own<T> passed / moved)
-//!                    │
-//!                 Dropped          (free(x) explicit)
-//!
-//!                 MaybeConsumed    (meet of two branches that disagree)
-//! ```
+//! Each binding (local or parameter) sits in one of five states: `LiveOwned` /
+//! `LiveBorrow` (a readable binding), `Consumed` (an `own<T>` passed / moved),
+//! `Dropped` (an explicit `free(x)`), and `MaybeConsumed` — the meet of two
+//! branches that disagree, which is what makes the walk branch-aware.
 //!
 //! ## Diagnostics emitted
 //!
-//! - **E0501** — `own<T>` consumed multiple times along a path. Refines
-//!   the counter-based [`super::consume`] with branch awareness.
+//! - **E0501** — `own<T>` consumed multiple times along a path. Refines the
+//!   counter-based [`super::consume`] with branch awareness.
+//! - **E0502** — a field's value handed to a new owner while the object it was
+//!   read out of still releases that field at teardown.
 //! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
-//! - **E0505** — Conditional consume: one branch consumed, another
-//!   didn't, and a later read merges into `MaybeConsumed`.
-//! - **E0506** — Use after `free(x)`.
-//! - **E0508** — Refcount imbalance — `__retain(x)` ≠ `__release(x)`.
+//! - **E0505** — conditional consume: one branch consumed, another did not, and
+//!   a later read merges into `MaybeConsumed`.
+//! - **E0506** — use after `free(x)`.
+//! - **E0508** — refcount imbalance (`__retain(x)` ≠ `__release(x)`).
 //!
-//! E0507 (free in unreachable branch) needs full reachability analysis
-//! and is queued as a follow-up.
+//! E0280 is an alias of E0501. E0507 (free in an unreachable branch)
+//! needs full reachability analysis, which this walk does not perform.
 //!
-//! ## Algorithm
-//!
-//! Linear walk with explicit `meet` at `if`/`if-else` joins. Loops
-//! iterate to fixpoint (max 8 turns) so a binding
-//! consumed in iteration N and read in iteration N+1 is caught.
-//!
-//! ## Module layout
-//!
-//! Organized as a directory module:
-//!
-//! - [`state`]       — `BindingKey`, `BindingState`, `State`, lattice
-//!   `meet`, `seed_params`, `dedupe_errors_from`.
-//! - [`tracker`]     — the `Tracker` struct (deps + accumulators) +
-//!   `name_of` / `emit_refcount_imbalance` impl methods.
-//! - [`walk`]        — recursive walker (`walk_block`, `walk_stmt`,
-//!   `walk_expr`, `walk_loop_body_fixpoint`).
-//! - [`diagnostics`] — per-node side-effects: `check_readable`,
-//!   `apply_call_consume`, `apply_lvalue_write`, `key_of`.
+//! Entry: the HIR is built and ownership-annotated. Exit: the codes above have
+//! surfaced for every user function. Submodules: [`state`] (`BindingKey`,
+//! `BindingState`, the lattice + `meet`, `seed_params`), [`tracker`] (the
+//! `Tracker` struct of deps + accumulators), [`walk`] (the recursive walker),
+//! [`diagnostics`] (per-node reads/writes into the state: `check_readable`,
+//! `apply_call_consume`, `apply_lvalue_write`, `key_of`).
 
 mod diagnostics;
+mod field_chain;
 mod state;
 mod tracker;
 mod walk;
 
 use std::collections::HashMap;
 
-use axle_hir::HirFunction;
+use axle_hir::{HirFunction, HirProgram};
 use axle_hir_facts::ownership::retention::OwnershipFacts;
-
-#[cfg(test)]
-use axle_hir::HirProgram;
 
 use crate::error::SemanticError;
 
 /// Run the flow-sensitive ownership tracker on a single function.
+///
+/// `program` is read for the type table, so a field a transfer charged can be
+/// named as the source wrote it.
 pub(super) fn check_function(
     facts: &OwnershipFacts,
+    program: &HirProgram,
     f: &HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
@@ -84,6 +73,7 @@ pub(super) fn check_function(
 
     let mut tracker = tracker::Tracker {
         facts,
+        program,
         local_names: &local_names,
         param_names: &param_names,
         params: &f.params,
@@ -91,11 +81,13 @@ pub(super) fn check_function(
         release_counts: HashMap::new(),
         errors,
         deferred_frames: Vec::new(),
+        reported_charges: Vec::new(),
     };
 
     walk::walk_block(&mut tracker, &f.body, &mut state);
 
     tracker.emit_refcount_imbalance(f);
+    tracker.leave_function(&mut state);
 }
 
 /// [`check_function`] with the facts derived from `program`, which is what
@@ -104,7 +96,7 @@ pub(super) fn check_function(
 #[cfg(test)]
 pub(super) fn run(program: &HirProgram, f: &HirFunction) -> Vec<SemanticError> {
     let mut errors = Vec::new();
-    check_function(&OwnershipFacts::build(program), f, &mut errors);
+    check_function(&OwnershipFacts::build(program), program, f, &mut errors);
     errors
 }
 

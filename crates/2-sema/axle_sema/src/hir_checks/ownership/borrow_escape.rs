@@ -1,87 +1,51 @@
-//! Borrow-escape check (**E0513**).
+//! Borrow-escape check (**E0513**) — a `borrowed` / `mut` reference is a
+//! *second-class* reference: valid only for the duration of the call that lent
+//! it.
 //!
-//! A `borrowed` / `mut` reference is a **second-class** reference: it
-//! is valid only for the duration of the call that lent it. The flow
-//! lattice tracks consume / use-after-free *within* a function but,
-//! deliberately, does no region inference — so a borrow that is
-//! *returned* or *stored into a field* would outlive the owner with no
-//! diagnostic — the dangling-borrow hole.
-//!
-//! This check closes that hole without lifetimes by forbidding the
-//! escape positions outright: only `own` and `Shared<T>` may outlive
-//! the call. A borrow that needs to escape must be received as one of
+//! The flow lattice tracks consume / use-after-free *within* a function but,
+//! deliberately, does no region inference — so a borrow that is *returned* or
+//! *stored into a field* would outlive the owner with no diagnostic, the
+//! dangling-borrow hole. This check closes that hole without lifetimes by
+//! forbidding the escape positions outright: only `own` and `Shared<T>` may
+//! outlive the call. A borrow that needs to escape must be received as one of
 //! those instead.
 //!
-//! Entry invariant: the HIR is built and ownership-annotated.
-//! Exit invariant: every escape of a reference-typed `borrowed`/`mut`
-//! binding to a location that outlives the call — `return <borrow>`, the
-//! implicit return of a function-body tail expression (`fn f() : Box { b }`),
-//! or a store into a field / array element / through a pointer
-//! (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513, and so has
-//! every such store of an owning field read out of one. (`spawn` capture is
-//! the same class of escape but is rejected upstream as E0509.)
+//! Entry: the HIR is built and ownership-annotated. Exit: every escape of a
+//! reference-typed `borrowed`/`mut` binding to a location that outlives the
+//! call — `return <borrow>`, the implicit return of a function-body tail
+//! expression (`fn f() : Box { b }`), or a store into a field / array element /
+//! through a pointer (`obj.f = b`, `arr[i] = b`, `*p = b`) — has surfaced E0513,
+//! and so has every such store of an owning field read out of one. (`spawn`
+//! capture is the same class of escape but is rejected upstream as E0509.)
 //!
-//! A return position (explicit `return` or the body tail) that is itself
-//! control flow in value position (`return cond ? a : b`, a `match`/`if`/
-//! `??` whose branches are borrows, or a value block) is destructured into
-//! its branches: each branch is itself a return position, so a borrow
-//! laundered through a conditional is caught.
+//! A return position that is itself control flow in value position
+//! (`return cond ? a : b`, a `match`/`if`/`??` whose branches are borrows, a
+//! value block) is destructured into its branches, so each branch is itself a
+//! return position and a borrow laundered through a conditional is caught.
 //!
-//! Two deliberate exemptions keep the rule non-breaking:
-//! - **The receiver `self` is never a borrow binding here.** Returning
-//!   `self` for method chaining (the builder pattern, pervasive in the
-//!   stdlib) is sound — the caller owns the receiver and gets back a
-//!   reference to its own live object.
-//! - **Only reference-typed borrows are tracked.** A `borrowed i32`
-//!   (or any primitive / `TypeParam` / `string`) is passed by value;
-//!   returning or storing it copies the value, never a dangling
-//!   pointer.
+//! Two deliberate exemptions keep the rule non-breaking: the receiver `self` is
+//! never a borrow binding here (returning `self` for method chaining is sound —
+//! the caller owns the receiver and gets back a reference to its own live
+//! object), and only **reference-typed** borrows are tracked (a `borrowed i32` /
+//! `string` / `TypeParam` is passed by value, so returning or storing it copies
+//! the value and never dangles).
 //!
-//! **A field read out of a borrow is a borrow when the field owns
-//! something.** `p.x : i32` is a copy, and escaping it is legal; `p.store`
-//! of a class type, or `p.buf` of an array type, is not a copy — it is the
-//! object `p`'s owner releases at its teardown. Stored into a field, an
-//! array element or through a pointer, it gains an owner whose teardown
-//! releases it a second time. So an owning field projection rooted at a
-//! tracked borrow (`p.store`, `p.inner.store`, `r.buf` for an alias `r`) is
-//! refused in those store positions exactly as the borrow itself is, and a
-//! local bound to one carries it. A **return** of one is not refused: it is
-//! the getter shape the receiver exemption below admits for `self.buf`, and
-//! `drop_insertion` answers it at the caller. A `Shared<T>` / `Weak<T>` field
-//! stays out: refcounted, it is co-owned when it outlives the call, never
-//! released twice.
+//! The owning-field rule is the sharp edge: `p.x : i32` is a copy, but
+//! `p.store` / `p.buf` is the object `p`'s owner's to release, so a field read
+//! out of a borrow and **stored** into a field / array element / through a
+//! pointer gains a second owner and is refused exactly as the borrow is. A
+//! **return** of one is not refused — it is the getter shape the receiver
+//! exemption admits, answered at the caller by `drop_insertion` — and a
+//! `Shared<T>` / `Weak<T>` field stays out, refcounted and co-owned.
 //!
-//! Out-of-scope / deliberately-conservative edges:
-//! - **Interior address-of (`return &p.field`) is not modelled.** Reading
-//!   a *value* out of a borrow (`p.x`, `p.method()`, `p as T`) is legal
-//!   when the value is copied out. Taking the *address* of an
-//!   interior field (`&p.field`) would produce a pointer into the borrowed
-//!   object that dangles past the call, but `&expr` producing a `ptr<T>`
-//!   is already `unsafe`-gated in surface Axle (the
-//!   `check_no_raw_ptr_outside_unsafe` seam / E0707), so the user has
-//!   crossed an explicit `unsafe` barrier before this position is even
-//!   reachable. The borrow-escape guarantee is therefore stated for safe
-//!   code; an interior `&p.field` escape is the responsibility of the
-//!   `unsafe` block that took the address.
-//! - **The flat alias tracking assumes per-function-unique `LocalId`s.**
-//!   `borrow_locals` grows in source order and is never cleared at a branch
-//!   exit, so an alias established inside one branch stays marked for the
-//!   rest of the body. This is sound *only* because a `LocalId` is minted
-//!   once per `let` and never reused across scopes within a function — two
-//!   distinct source bindings never collide on the same id. The flow lattice
-//!   that would be needed to clear an alias at scope exit lives in
-//!   `ownership::flow`; this plain walker does not need it under the
-//!   unique-id invariant. A `debug_assert!` in [`check_function`] pins that
-//!   invariant so a future slot-reuse pass cannot silently invalidate the
-//!   analysis.
-//! - **A store into a stack-local array / through a stack pointer is
-//!   rejected conservatively.** `arr[i] = b` / `*p = b` surface E0513
-//!   without distinguishing the destination's memory tier: a store into a
-//!   strictly stack-local `arr` does not actually let `b` outlive the call
-//!   and is in fact safe, but is rejected anyway. This errs toward
-//!   rejecting safe code (never toward missing an escape) — the correct
-//!   side for a defensive check — because the destination's tier is
-//!   stamped elsewhere and threading it here would only *relax* the rule.
+//! Out-of-scope / deliberately-conservative edges: interior address-of
+//! (`return &p.field`) is not modelled — `&expr` is already `unsafe`-gated
+//! (E0707), so the guarantee is stated for safe code; the flat alias tracking
+//! assumes per-function-unique `LocalId`s (never cleared at a branch exit, sound
+//! only because an id is minted once per `let`), pinned by a `debug_assert!`;
+//! and a store into a stack-local array / through a stack pointer is rejected
+//! conservatively — it errs toward rejecting safe code, never toward missing an
+//! escape.
 
 use std::collections::{HashMap, HashSet};
 
@@ -114,11 +78,10 @@ pub(crate) fn check_function(
         );
         if is_borrow
             && Some(p.id) != receiver
-            // A value type that owns nothing is not a reference: it is
-            // copied into the slot it is stored in, so no borrow is left
-            // addressing the caller's. The exemption stops where
-            // ownership starts — a struct holding a `string` still needs
-            // `own`, because its copy duplicates the handle.
+            // A value type that owns nothing is copied into its slot, so no
+            // borrow addresses the caller's. The exemption stops where ownership
+            // starts: a struct holding a `string` still needs `own`, its copy
+            // duplicating the handle.
             && p.ty.is_escapable_ref()
             && !program.is_inert_value_ty(&p.ty)
         {
@@ -129,11 +92,10 @@ pub(crate) fn check_function(
         return;
     }
 
-    // The flat alias tracking (never cleared at a branch exit) is sound
-    // only while every `LocalId` is unique within the function — two
-    // source bindings must never share an id. Pin that invariant in debug
-    // builds so a future slot-reuse pass cannot silently invalidate the
-    // analysis (see the module doc).
+    // The flat alias tracking (never cleared at a branch exit) is sound only
+    // while every `LocalId` is unique within the function — two bindings must
+    // never share an id. Pin that in debug builds so a slot-reuse pass cannot
+    // silently invalidate the analysis (see the module doc).
     debug_assert!(
         {
             let mut seen = HashSet::new();
@@ -322,24 +284,17 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        // `obj.field = <borrow>` / `arr[i] = <borrow>` / `*p = <borrow>`
-        // — storing the borrow into a location that outlives the call
-        // persists it past the owner's lifetime. (`spawn f(<borrow>)` is
-        // a sibling escape, but it is already rejected upstream as E0509
-        // by `dispatch::concurrency::check_spawn_borrow_capture`, so it
-        // is not re-checked here. Throwing a borrow would escape via the
-        // unwind path, but exceptions are not first-class values that a
-        // `borrowed` parameter can hold today, so that position is
-        // unreachable in surface syntax.)
+        // `obj.field = <borrow>` / `arr[i] = <borrow>` / `*p = <borrow>` — a
+        // store into a location outliving the call persists the borrow past the
+        // owner's lifetime. `spawn f(<borrow>)` is a sibling escape rejected
+        // upstream as E0509, and a throw cannot hold a `borrowed` value in
+        // surface syntax.
         if let HirExprKind::Assign(a) = &expr.kind {
             if let Some(via) = escape::classify_escape(&a.target).diagnostic_via() {
-                // A `Shared<T>` value stored into a *field* or an
-                // *array element* is co-ownership, not an escaping borrow:
-                // `refcount_balance::balance_assign` rides a strong-count inc
-                // on both `Field` and `Index` stores and the owner's
-                // destructor decrements it, so the value outlives the call
-                // legitimately (refcounted, never dangling). A pointer
-                // (`Deref`) store carries no inc, so a `Shared` stored there
+                // A `Shared<T>` stored into a field or an array element is
+                // co-ownership, not an escaping borrow: `refcount_balance` rides
+                // a strong-count inc on both stores and the owner's destructor
+                // drops it. A `Deref` store carries no inc, so a `Shared` there
                 // stays flagged.
                 let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
                     && matches!(a.target, HirLValue::Field { .. } | HirLValue::Index { .. });
@@ -347,11 +302,9 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                     self.flag_if_borrow(&a.value, via, Position::Store);
                 }
             }
-            // `r = p;` — an assignment (alongside the `let r = p`
-            // initialiser) of a tracked borrow into a bare local aliases
-            // the borrow, so escaping `r` afterwards is caught. The dual
-            // `r = <non-borrow>;` clears any stale alias so a freshly
-            // re-bound `r` reads as an ordinary owned local, not a borrow.
+            // `r = p;` aliases the tracked borrow into `r`, so escaping `r`
+            // afterwards is caught; the dual `r = <non-borrow>` clears the stale
+            // alias so a re-bound `r` reads as an ordinary local.
             if let HirLValue::Local(id) = &a.target {
                 match self.carried(&a.value) {
                     Some(carried) => {
@@ -363,13 +316,10 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 }
             }
         }
-        // `obj.f += <borrow>` / `arr[i] += <borrow>` / `*p += <borrow>`
-        // — a compound assignment is a read-modify-write that stores
-        // the combined value back into a location outliving the call,
-        // so the borrow on the right-hand side escapes exactly as in the
-        // plain-assign case. A compound into a bare local stays in-frame
-        // (`escape_via` returns `None`) and never establishes a clean
-        // alias, so no alias-tracking is needed here.
+        // `obj.f += <borrow>` — a read-modify-write storing the combined value
+        // back into a location outliving the call, so the right-hand borrow
+        // escapes as in the plain-assign case. A compound into a bare local
+        // stays in-frame and needs no alias tracking.
         if let HirExprKind::Compound(c) = &expr.kind {
             if let Some(via) = escape::classify_escape(&c.target).diagnostic_via() {
                 self.flag_if_borrow(&c.value, via, Position::Store);

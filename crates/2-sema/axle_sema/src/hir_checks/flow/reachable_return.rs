@@ -3,7 +3,7 @@
 //!
 //! The structural termination walk lives in
 //! [`axle_hir::control_flow::block_terminates`] (shared with
-//! `hir_passes::drop_insertion`, which calls it with `tail_is_exit =
+//! `hir_passes::memory::drop_insertion`, which calls it with `tail_is_exit =
 //! false`). Here `tail_is_exit = true`: a block's tail expression is the
 //! function's implicit return value, so it counts as termination.
 
@@ -20,7 +20,7 @@ pub(super) fn check_function(
     errors: &mut Vec<SemanticError>,
 ) {
     // The structural termination walk is shared with
-    // `hir_passes::drop_insertion` via `axle_hir::control_flow`; here a
+    // `hir_passes::memory::drop_insertion` via `axle_hir::control_flow`; here a
     // tail expression IS the function's implicit return, so
     // `tail_is_exit = true`.
     if !control_flow::block_terminates(&f.body, true) {

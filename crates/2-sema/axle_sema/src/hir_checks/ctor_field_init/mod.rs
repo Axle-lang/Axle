@@ -57,26 +57,25 @@ use axle_hir::{HirFunctionKind, HirProgram};
 use self::fields::{class_name, required_fields};
 use self::no_constructor::report_classes_with_no_constructor;
 use self::walk::CtorFieldInit;
+use super::harness;
 use crate::error::SemanticError;
 
 /// Run the rule over every constructor in `program`.
+///
+/// The walk skips native constructors, which is what this check wants: one is
+/// the FFI-facing declaration of a body that lives in another module, and its
+/// empty body is not a path that completes construction — walking it would
+/// report every required field as unassigned. The definition carrying the real
+/// stores is a separate `HirFunction` the same walk visits.
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     report_classes_with_no_constructor(program, errors);
-    for f in &program.functions {
+    harness::for_each_user_function(program, errors, |f, errors| {
         let HirFunctionKind::Constructor { class, .. } = f.kind else {
-            continue;
+            return;
         };
-        // A native constructor is the FFI-facing declaration of a body that
-        // lives in another module: its empty body is not a path that completes
-        // construction, so walking it would report every required field as
-        // unassigned. The definition carrying the real stores is a separate
-        // `HirFunction` this loop also visits.
-        if f.is_native {
-            continue;
-        }
         let required = required_fields(program, class);
         if required.is_empty() {
-            continue;
+            return;
         }
         let mut checker = CtorFieldInit::new(class, class_name(program, class), &required, errors);
         checker.visit_scope(&f.body);
@@ -86,5 +85,5 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         if !arm_leaves_join(&f.body) {
             checker.report_missing(f.body.span);
         }
-    }
+    });
 }

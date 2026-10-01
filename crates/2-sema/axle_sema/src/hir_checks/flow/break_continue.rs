@@ -3,6 +3,11 @@
 //! Walks the function body with a `loop_depth` counter bumped on
 //! `while` / `do-while` / `for` / `for-of` bodies; both `break` and
 //! `continue` resolve against the innermost loop.
+//!
+//! A loop's header parts — a `for`'s init / cond / update, a `for-of`'s
+//! iterable — are evaluated *around* the body, so a `break` embedded in one
+//! belongs to an enclosing loop. They are walked at the outer depth, before the
+//! bump; skipping them would let a stray `break` there pass unflagged.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirFunction, HirStmt, HirStmtKind};
@@ -38,11 +43,9 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
             // Bump depth inside loop bodies so nested break/continue
             // resolve against the innermost loop.
             HirStmtKind::While(w) => {
-                // The condition belongs to the loop being executed, so a
-                // `break` reachable in a block-expr it carries targets
-                // this loop — visit it at the inner depth. Skipping it
-                // (the prior behaviour) would let a stray break there pass
-                // unflagged.
+                // The condition belongs to the loop, so a `break` reachable in a
+                // block-expr it carries targets this loop — visit it at the inner
+                // depth, or a stray break there passes unflagged.
                 self.loop_depth += 1;
                 self.visit_expr(&w.condition);
                 walk_hir_block(self, &w.body);
@@ -57,12 +60,7 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::ForLoop(fl) => {
-                // for init / cond / update run *around* the body; a
-                // `break` / `continue` embedded in any of them (e.g.
-                // `for (;; i = { break; 0 })`) belongs to an enclosing
-                // loop, not this one — so they are walked at the OUTER
-                // depth, before the body bump. Skipping cond / update
-                // would let a stray break there pass unflagged.
+                // Header parts sit outside this loop's depth (module doc).
                 if let Some(init) = &fl.init {
                     self.visit_stmt(init);
                 }
@@ -78,24 +76,18 @@ impl<'a> HirVisit for BreakContinueChecker<'a> {
                 return;
             }
             HirStmtKind::ForOf(fo) => {
-                // The iterable is evaluated *around* the body (like a
-                // `for`'s init): a `break` reachable in it belongs to an
-                // enclosing loop, so visit it at the OUTER depth before
-                // the bump. Skipping it would let a stray break there pass
-                // unflagged.
+                // The iterable is evaluated around the body too.
                 self.visit_expr(&fo.iterable);
                 self.loop_depth += 1;
                 walk_hir_block(self, &fo.body);
                 self.loop_depth -= 1;
                 return;
             }
-            // Not a loop, so no depth change — descent runs via
-            // `walk_hir_stmt` below. `Break`/`Continue` reach here only when
-            // `loop_depth > 0` (the guarded arms above caught depth 0), i.e.
-            // legally nested. Enumerated (not `_`) so a NEW loop-bearing
-            // `HirStmtKind` cannot be silently absorbed here without a
-            // `loop_depth` bump — which would flag a nested `break`/`continue`
-            // as a spurious E0008/E0013.
+            // Not a loop, so no depth change — descent runs via `walk_hir_stmt`
+            // below. `Break`/`Continue` reach here only at `loop_depth > 0` (the
+            // guarded arms caught depth 0), i.e. legally nested. Enumerated (not
+            // `_`) so a new loop-bearing statement cannot be absorbed without a
+            // `loop_depth` bump and flag a nested break as a spurious E0008/E0013.
             HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::VariableDecl(_)

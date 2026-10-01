@@ -38,8 +38,8 @@
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 use axle_hir::{ArraySize, CmpOp, HirExpr, HirExprKind, HirProgram, HirType};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 use crate::pretty;
 
 /// Walk every user function and refuse each aggregate equality.
@@ -109,11 +109,9 @@ impl AggregateEquality<'_> {
                 ..
             } => true,
             HirType::Tuple(_) | HirType::Vec { .. } => true,
-            // A nullable is its payload once present, and the present flag is
-            // what `cmp::nullable` folds in — so it is comparable exactly when
-            // its payload is. (`Nullable<Unit>`, the bare `null` literal, is
-            // handled by the caller and never reaches here as an operand
-            // pair.)
+            // A nullable is comparable exactly when its payload is: the present
+            // flag is what `cmp::nullable` folds in. (`Nullable<Unit>`, the bare
+            // `null` literal, is handled by the caller and never reaches here.)
             HirType::Nullable(inner) => self.is_aggregate(inner),
 
             // Words: compared numerically.

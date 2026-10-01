@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use axle_common::OwnershipKind;
 use axle_diagnostics::{SourceId, Span, SyntheticReason};
 
+use super::field_chain::FieldChain;
 use crate::error::SemanticError;
 
 /// Typed key for the binding state map.
@@ -21,6 +22,65 @@ use crate::error::SemanticError;
 pub(super) enum BindingKey {
     Local(u32),
     Param(u32),
+    /// A **field** of a local or parameter, keyed by the root it belongs to
+    /// and the whole chain of fields read out of it (`n.l.buf` is `n` then
+    /// `l` then `buf`, never `n` and `buf`).
+    ///
+    /// A transfer out of a field leaves only that field: charging the root
+    /// instead would refuse a read of a field that never moved, and would
+    /// refuse an object refilled field by field. What the root keeps is the
+    /// release its synthesised destructor performs, so a field still charged
+    /// when that destructor runs is a block two owners will free — which the
+    /// tracker reports where the binding leaves scope or the function
+    /// returns, not this key.
+    Field {
+        root: BindingRoot,
+        chain: FieldChain,
+    },
+}
+
+/// The binding an object is held in — where a field chain bottoms out.
+///
+/// Its own type rather than a [`BindingKey`] because a projection chain bottoms
+/// out at the binding it started from: `a.b.buf` roots at `a`. Naming the two
+/// roots a field can have keeps the key finite, which a `root: BindingKey`
+/// could not be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum BindingRoot {
+    Local(u32),
+    Param(u32),
+}
+
+impl BindingRoot {
+    /// The key this root addresses in the state map.
+    pub(super) fn key(self) -> BindingKey {
+        match self {
+            BindingRoot::Local(id) => BindingKey::Local(id),
+            BindingRoot::Param(id) => BindingKey::Param(id),
+        }
+    }
+
+    fn is_local_of(self, locals: &[u32]) -> bool {
+        matches!(self, BindingRoot::Local(id) if locals.contains(&id))
+    }
+}
+
+impl BindingKey {
+    /// Whether this key addresses a field read out of one of `locals`.
+    pub(super) fn is_field_of(&self, locals: &[u32]) -> bool {
+        matches!(self, BindingKey::Field { root, .. } if root.is_local_of(locals))
+    }
+
+    /// Whether this key addresses `Local(id)` for one of `locals`, or a field
+    /// read out of such a local. Used to drop a scope's bindings — and the
+    /// fields of the objects they hold — before a branch or loop join.
+    fn is_local_or_field_of(&self, locals: &[u32]) -> bool {
+        match self {
+            BindingKey::Local(id) => locals.contains(id),
+            BindingKey::Field { root, .. } => root.is_local_of(locals),
+            BindingKey::Param(_) => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,26 +116,25 @@ pub(super) enum BindingState {
 /// `==`, so an order-dependent answer never settles. The span comparison
 /// carries that property — see [`earliest`].
 ///
-/// The order runs from most to least permission: `LiveOwned ⊑ LiveBorrow ⊑
+/// The order runs from most to least permission, and it is a **diamond** rather
+/// than a chain: `LiveOwned` at the bottom (the binding is the writer's),
+/// `LiveBorrow` and `Consumed` above it and incomparable with each other — one
+/// weakens the claim, the other ends it — their join `MaybeConsumed`, and
+/// `Dropped` at the top. A join therefore only ever weakens: no arm below
+/// answers with a state more permissive than either arm it met, and none
+/// resurrects a binding a path consumed.
 impl BindingState {
     fn join(&self, other: &Self) -> Self {
         use BindingState::*;
-        // The span kept is the **earliest** of those present, in every arm.
-        // Doing it per-arm instead is what makes a fold over three branches
-        // depend on its association: `(a ∨ b) ∨ c` would keep one move's span
-        // and `a ∨ (b ∨ c)` another, and the double-move diagnostic would name
-        // whichever the walker happened to reach last.
+        // The span kept is the **earliest** of those present, in every arm, so a
+        // fold over three branches does not depend on its association — otherwise
+        // the double-move diagnostic would name whichever arm came last.
         match (*self, *other) {
-            // A drop on either side wins: a use-after-free is already an error
-            // on that path, and letting a live branch pull the join back down
-            // would hide it behind whichever branch the reader looked at.
-            //
-            // The span kept is the earliest **drop**, not the earliest span of
-            // any kind: this one names the `drop()` a use-after-free diagnostic
-            // points at, where a `Consumed` span names a move. Mixing them
-            // would report a move as the release. Restricted this way the arm
-            // is still associative, because a drop on any side always wins and
-            // the drops among themselves reduce to their earliest.
+            // A drop on either side wins: a use-after-free is already an error on
+            // that path, and a live branch must not pull the join back down and
+            // hide it. The span kept is the earliest **drop**, not the earliest of
+            // any kind — a `Consumed` span names a move, and mixing the two would
+            // report a move as the release. Both facts keep the arm associative.
             (Dropped { at: a }, Dropped { at: b }) => Dropped {
                 at: earliest(Some(a), Some(b)).unwrap_or(a),
             },
@@ -85,11 +144,10 @@ impl BindingState {
             // rather than tested by a guard, so adding a third one breaks this
             // match instead of silently falling through to a weaker arm.
             //
-            // Each arm names the span it keeps in the *pattern*, so there is
-            // no `None` case to invent a state for. The three that stood here
-            // fell back to `LiveBorrow` — the one answer that resurrects a
-            // consumed binding and lets the next use through undiagnosed — for
-            // a case the arm's own pattern already rules out.
+            // Each arm names the span it keeps in the *pattern*, so there is no
+            // `None` case to invent a state for. A fallback to `LiveBorrow` — the
+            // one answer that resurrects a consumed binding — is exactly what the
+            // arm's own pattern rules out.
             (Consumed { at }, LiveOwned | LiveBorrow)
             | (LiveOwned | LiveBorrow, Consumed { at }) => MaybeConsumed { at },
             (MaybeConsumed { at }, other) | (other, MaybeConsumed { at }) => MaybeConsumed {
@@ -168,20 +226,64 @@ impl State {
         self.binds.insert(key, s);
     }
 
-    /// Drop every `Local(id)` entry whose id appears in `locals`.
-    /// Used by the loop fixpoint to discard scope-local bindings
-    /// declared inside the body before joining with the entry
-    /// state. Without this, a `let b = ...; consume(b);` shape
-    /// inside a loop leaves `b: Consumed` (or `MaybeConsumed`) at
-    /// the end of iter N; iter N+1's `prev` carries that state,
-    /// and the meet against the freshly-rebound `b` widens to
-    /// `MaybeConsumed` even though each iteration's `b` is a
-    /// distinct semantic binding. Forgetting body-locals before
-    /// the meet keeps the analyser aligned with that intent.
+    /// Drop every `Local(id)` entry whose id appears in `locals`, and every
+    /// field read out of one. Used by the loop fixpoint and the per-arm
+    /// walks to discard scope-local bindings declared inside a body before
+    /// joining with the entry state. Without this, a
+    /// `let b = ...; consume(b);` shape inside a loop leaves `b: Consumed`
+    /// (or `MaybeConsumed`) at the end of iter N; iter N+1's `prev` carries
+    /// that state, and the meet against the freshly-rebound `b` widens to
+    /// `MaybeConsumed` even though each iteration's `b` is a distinct
+    /// semantic binding. A field of `b` goes with it — which is why the
+    /// tracker reports a field still charged on a scope's locals *before*
+    /// calling this (the tracker's `leave_scope`): `b`'s destructor runs at this
+    /// point and releases that field a second time.
     pub(super) fn forget_local_keys(&mut self, locals: &[u32]) {
-        for &id in locals {
-            self.binds.remove(&BindingKey::Local(id));
-        }
+        self.binds
+            .retain(|key, _| !key.is_local_or_field_of(locals));
+    }
+
+    /// Drop the fields charged on `root` — a rebind puts a whole new object
+    /// behind the binding, and the old one's fields left with it.
+    pub(super) fn forget_field_keys(&mut self, root: BindingRoot) {
+        self.binds
+            .retain(|key, _| !matches!(key, BindingKey::Field { root: r, .. } if *r == root));
+    }
+
+    /// Drop the fields charged **inside** the object at `root.outer` — a store
+    /// to `outer` puts a new object there, and the old one's fields left with
+    /// it.
+    pub(super) fn forget_fields_inside(&mut self, root: BindingRoot, outer: &FieldChain) {
+        self.binds.retain(|key, _| {
+            !matches!(key, BindingKey::Field { root: r, chain } if *r == root && chain.is_strictly_inside(outer))
+        });
+    }
+
+    /// Drop every field charge — reported at a function exit, which no later
+    /// point may report a second time.
+    pub(super) fn forget_charged_fields(&mut self) {
+        self.binds.retain(|key, s| {
+            !matches!(
+                (key, s),
+                (BindingKey::Field { .. }, BindingState::Consumed { .. })
+                    | (BindingKey::Field { .. }, BindingState::MaybeConsumed { .. })
+            )
+        });
+    }
+
+    /// Every field still charged at this point, with the span of the transfer
+    /// that charged it. A transfer leaves a field charged; the object it was
+    /// read out of does not stop releasing it, which is what the caller of
+    /// this reads off as the double release.
+    ///
+    /// `MaybeConsumed` counts: one path that hands the field on and then lets
+    /// the destructor release it is one path to a double release.
+    pub(super) fn charged_fields(&self) -> impl Iterator<Item = (BindingKey, Span)> + '_ {
+        self.binds.iter().filter_map(|(&key, s)| match (key, s) {
+            (BindingKey::Field { .. }, BindingState::Consumed { at })
+            | (BindingKey::Field { .. }, BindingState::MaybeConsumed { at }) => Some((key, *at)),
+            _ => None,
+        })
     }
 
     /// Branch join over every key present on either side.
@@ -357,12 +459,10 @@ mod tests {
     /// release-mode fallback — a claim that only held in one build profile.
     #[test]
     fn test_join_is_commutative_and_idempotent_over_every_pair() {
-        // Every span here used to start at a distinct byte, which is the one
-        // shape a `start`-only comparison cannot get wrong — so the guard
-        // certified a commutativity that did not hold. The last four states tie
-        // on `start` with an earlier one and differ from it: two spans of
-        // different *kinds* over the same bytes, and two of the same kind over
-        // bytes that start together and end apart.
+        // A set whose spans all start at distinct bytes is the one shape a
+        // `start`-only comparison cannot get wrong. The last four tie on `start`
+        // with an earlier one and differ from it: two kinds over the same bytes,
+        // and two of one kind over bytes that start together and end apart.
         let src = SourceSpan::new(SourceId::ANONYMOUS, 4, 5);
         let all = [
             BindingState::LiveOwned,

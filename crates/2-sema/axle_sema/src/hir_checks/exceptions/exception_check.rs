@@ -47,12 +47,12 @@ use axle_hir::{
     HirTypeDef, TypeId, TypeIndices,
 };
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 
 // The identity questions this walk asks live beside it; re-exported so a
 // consumer names one module rather than two halves of one subject.
-pub(super) use super::exception_taxonomy::{
+pub(in crate::hir_checks) use super::exception_taxonomy::{
     is_covered_chain, thrown_chains, thrown_name_chain, type_name, user_facing_callee,
 };
 
@@ -96,20 +96,16 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                 self.check_throw(&t.value);
                 walk_hir_stmt(self, stmt);
             }
-            // `super(args)` runs the base constructor from a statement, so
-            // neither the `Call` arm nor the allocation arms below see it.
-            // Its `!` set is held to the same coverage as any other callee's,
-            // otherwise a derived constructor could relay a checked exception
+            // `super(args)` runs the base constructor from a statement, so neither
+            // the `Call` arm nor the allocation arms see it; its `!` set needs the
+            // same coverage, or a derived constructor relays a checked exception
             // unattested.
             //
-            // The callee is the one **codegen** will call, which is not always
-            // the one lowering named: `stmt::misc::resolve_super_target`
-            // climbs the base chain through `method_tables`, and
-            // `hir_codegen::expr::super_call` falls back to the immediate
-            // base's entry in the constructor index. Two tables, so a `None`
-            // here is not "no body runs" — reading it that way would leave
-            // exactly the call sema could not name unattested, which is the
-            // hole this arm exists to close.
+            // The callee is the one codegen will call, not always the one lowering
+            // named: `resolve_super_target` climbs `method_tables` while
+            // `hir_codegen::expr::super_call` falls back to the constructor index.
+            // Two tables, so a `None` here is not "no body runs" — reading it that
+            // way leaves exactly the call sema could not name unattested.
             HirStmtKind::SuperCall(sc) => {
                 if let Some(fid) = sc.base_ctor.or_else(|| self.enclosing_base_ctor()) {
                     self.check_callee_throws(fid, stmt.span);
@@ -133,11 +129,10 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
                     self.check_trait_method_throws(trait_id, method_index, expr.span);
                 }
             }
-            // `new Foo(args)` lowers to an allocation expression, not a
-            // `HirCallTarget::Constructor`, so the `Call` arm never sees
-            // it. Resolve `Foo`'s ctor and run the same coverage check —
-            // otherwise a constructor's checked `!` set is silently
-            // bypassed at every `new` site.
+            // `new Foo(args)` lowers to an allocation, not a
+            // `HirCallTarget::Constructor`, so the `Call` arm never sees it.
+            // Resolve the ctor and run the same coverage check, or a
+            // constructor's checked `!` set is bypassed at every `new` site.
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
             | HirExprKind::SharedAlloc(a) => self.check_ctor_throws(a.ty, expr.span),
@@ -232,14 +227,11 @@ impl<'a> ExceptionVisitor<'a> {
                 continue;
             };
             // Match the thrown class against the catch / throws set
-            // polymorphically — `catch (Exception e)` covers any
-            // subclass of `Exception`, mirroring the standard
-            // semantics. Walks `thrown`'s class `base` chain so a deep
-            // hierarchy (`FileNotFoundException → IOException → Exception`) is
-            // matched at any level. The id-chain drives both coverage and the
-            // checked-family verdict, so the two cannot disagree about which
-            // class they are talking about. The name this call's diagnostic
-            // reports comes from the callee's declared throws, not from here.
+            // polymorphically: `catch (Exception e)` covers any subclass, so walk
+            // `thrown`'s base chain and match at any level. The one id-chain
+            // drives both coverage and the checked-family verdict, so the two
+            // cannot disagree about which class they mean. The name the
+            // diagnostic reports comes from the callee's declared throws.
             let (id_chain, _) = thrown_chains(self.program, thrown);
             if !is_covered_chain(&id_chain, self.own, &self.catch_stack) {
                 self.errors
@@ -321,14 +313,11 @@ impl<'a> ExceptionVisitor<'a> {
         // One walk yields both chains: the name-chain is the diagnostic's
         // display name, the id-chain (codegen-aligned) decides coverage.
         let (id_chain, name_chain) = thrown_chains(self.program, &e.ty);
-        // A throw site requires an ACTUAL throwable class: peel to a class id
-        // and confirm it derives from a stdlib throwable root. Stricter than the
-        // shared `type_is_throwable` (whose `None => true` exists only for the
-        // catch-target path, so a non-class catch target is not double-reported)
-        // — a pointer-like non-class value (`Shared<i32>`, `Borrow<String>`, an
-        // owned array) clears the upstream `is_pointer_like` throw gate but peels
-        // to `None`; delegating here would wrongly accept it and stamp a
-        // parasitic exception tag (a miscompile).
+        // A throw site requires an ACTUAL throwable class: peel to a class id and
+        // confirm it derives from a stdlib root. Stricter than the shared
+        // `type_is_throwable` (whose `None => true` serves only the catch-target
+        // path): a pointer-like non-class value clears the upstream throw gate but
+        // peels to `None`, and accepting it would stamp a parasitic exception tag.
         let throwable =
             e.ty.peel_class_id()
                 .is_some_and(|id| self.program.class_is_throwable(id));
@@ -353,11 +342,9 @@ impl<'a> ExceptionVisitor<'a> {
     fn type_is_throwable(&self, ty: &HirType) -> bool {
         match ty.peel_class_id() {
             Some(id) => self.program.class_is_throwable(id),
-            // A non-class type (`i32`, `bool`, a tuple, …) is never a
-            // catch/throw target; the type system rejects those before
-            // this check runs. Return `true` so the caller's
-            // `!type_is_throwable` filter fires only on classes that fail
-            // throwability, never on a non-class shape.
+            // A non-class type is never a catch/throw target — the type system
+            // rejects it earlier. Return `true` so the caller's filter fires only
+            // on classes that fail throwability.
             None => true,
         }
     }

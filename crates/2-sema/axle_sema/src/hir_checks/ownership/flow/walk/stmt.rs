@@ -21,9 +21,15 @@ use crate::hir_checks::ownership::flow::tracker::Tracker;
 /// hand-rolled match cascade decides what to skip.
 /// The minimal-tracker policy is **read-only on bindings**: any
 /// statement variant that doesn't write a `BindingState` keeps the
-/// shape `=> {}` with a justification grouped at the bottom. If a
-/// new variant introduces ownership-relevant edges (e.g. a hypothetical
-/// `Bind(name = expr)`), it must be wired here, not silently fall through.
+/// shape `=> {}` with a justification grouped at the bottom. A new variant
+/// introducing ownership-relevant edges must be wired here, not silently fall
+/// through.
+///
+/// State flow is best-effort on the exception and cleanup arms: a throw keeps
+/// the pre-throw state (modelling "unreachable after" would need a richer
+/// lattice), and the constructs that bind their own locals — try-resources,
+/// synchronized, the `catch` temp — forget them so a consume inside cannot
+/// smear past the construct across loop iterations.
 pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) {
     match &stmt.kind {
         HirStmtKind::VariableDecl(v) => {
@@ -33,8 +39,11 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             state.set(BindingKey::Local(v.local.0), BindingState::LiveOwned);
         }
         HirStmtKind::Expression(e) => walk_expr(t, e, state),
-        HirStmtKind::Return(Some(e)) => walk_expr(t, e, state),
-        HirStmtKind::Return(None) => {}
+        HirStmtKind::Return(Some(e)) => {
+            walk_expr(t, e, state);
+            t.leave_function(state);
+        }
+        HirStmtKind::Return(None) => t.leave_function(state),
         HirStmtKind::Free(target) => {
             walk_expr(t, target, state);
             if let Some(key) = target.as_place().and_then(key_of) {
@@ -115,26 +124,6 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         }
 
         // ── Exception / concurrency / cleanup flow ────────────────
-        // Each arm below descends into its operand / body so consume
-        // diagnostics surface on these paths. The state-flow semantics
-        // are best-effort:
-        //   - Throw: walks operand; reads after the throw stay in
-        //     the same state (a meaningful "post-throw unreachable"
-        //     model would need a richer lattice).
-        //   - TryCatch: walks try-block + every catch arm from the
-        //     entry state and meets the post-arm states, the same
-        //     branch-merge shape used for If.
-        //   - TryResources: walks the resource init exprs, then the
-        //     body sequentially (resources stay live for the body),
-        //     then forgets the resource + body locals so a consume
-        //     inside the construct cannot smear past it (notably
-        //     across loop iterations).
-        //   - Synchronized: walks the lock expression and the body,
-        //     then forgets the body locals for the same reason.
-        //   - SuperCall: walks every argument.
-        //   - Defer: walked on a cloned state, result discarded —
-        //     `defer` fires at scope exit, so consumes inside it
-        //     must not leak into the rest of the enclosing block.
         HirStmtKind::Break | HirStmtKind::Continue => {} // no binding observed
         HirStmtKind::Throw(thr) => walk_expr(t, &thr.value, state),
         HirStmtKind::TryCatch(tc) => {
@@ -166,7 +155,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             // misses them — seed the list from `tr.resources` first.
             let mut locals: Vec<u32> = tr.resources.iter().map(|r| r.local.0).collect();
             collect_block_locals(&tr.body, &mut locals);
-            state.forget_local_keys(&locals);
+            t.leave_scope(state, &locals);
         }
         HirStmtKind::Synchronized(s) => {
             if let Some(lock) = &s.lock {
@@ -180,23 +169,19 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
             }
         }
         HirStmtKind::Defer(inner) => {
-            // `defer stmt;` does not affect the current scope's
-            // state at the registration point ; its consume / borrow
-            // / refcount transitions apply at scope exit. Stash a
-            // clone of the inner statement on the current frame ;
-            // `walk_block` drains the frame LIFO and walks each
-            // deferred body on the post-scope state.
+            // `defer stmt;` does not affect the current scope's state at the
+            // registration point; its transitions apply at scope exit. Stash a
+            // clone on the current frame, which `walk_block` drains LIFO on the
+            // post-scope state.
             if let Some(frame) = t.deferred_frames.last_mut() {
                 frame.push((**inner).clone());
             }
         }
         HirStmtKind::NestedItem(_) => {} // hoisted to top-level by sema
-        // Cleanup-pass-inserted statements : they release a binding
-        // the ownership walker already classified, so the walk is a
-        // no-op on the lattice. The release happens after the
-        // ownership check, so an alias still readable past the
-        // cleanup would already have been flagged earlier on a
-        // direct read.
+        // Cleanup-pass-inserted statements release a binding this walker already
+        // classified, so they are a no-op on the lattice; the release lands after
+        // the ownership check, so an alias still readable past it was already
+        // flagged on its direct read.
         HirStmtKind::FreeArray { ptr, .. }
         | HirStmtKind::StringFree(ptr)
         | HirStmtKind::MutexDestroy(ptr) => walk_expr(t, ptr, state),

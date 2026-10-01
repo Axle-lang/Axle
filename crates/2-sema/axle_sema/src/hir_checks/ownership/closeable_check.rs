@@ -51,8 +51,8 @@ use axle_hir::{
     HirStmtKind, HirTypeDef, LocalId, TypeId,
 };
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 
 /// Diagnostic span paired with the binding name — kept in declaration
 /// order so the final emission produces stable output.
@@ -105,37 +105,19 @@ fn check_function(
 ) {
     let mut tracked: HashMap<LocalId, Tracked> = HashMap::new();
     for l in &f.locals {
-        // A binding the compiler wrote is not a binding the user can
-        // close. `expr catch e { … }` in value position desugars to
-        // `{ let __catch_tmp : T; try { __catch_tmp = … } catch { … };
-        // __catch_tmp }`, and the temp is neither closed nor returned —
-        // it hands its value to the `let` the user *did* write, which is
-        // tracked here and carries the obligation. Tracking the temp as
-        // well reported the same resource twice, the second time under a
-        // name that exists nowhere in the source and in a diagnostic
-        // whose "call `__catch_tmp.close()`" hint cannot be followed.
-        //
-        // The cost is named: a fallible resource whose value is
-        // *discarded* (`open() catch e { … };` as a statement) is no
-        // longer reported, because the only binding holding it is the
-        // temp. That is this check's standing trade — it under-reports
-        // rather than name something the author cannot act on.
+        // A compiler-written binding is not one the user can close: `expr catch e`
+        // desugars to a temp handing its value to the user's `let`, so tracking it
+        // would report the resource twice under a name the author cannot act on.
         if naming::is_internal(&l.name) {
             continue;
         }
         if let Some(class) = l.ty.peel_class_id() {
-            // A stdlib **handle** class whose release method is registered is
-            // torn down by the compiler: `drop_insertion` stamps a single
-            // scope-exit `CloseStdlibHandle` on the sole owner of the handle,
-            // collapsing every alias onto it. The resource is released, so the
-            // premise of this check — that a local never closed is a local
-            // that leaks — does not hold, and the diagnostic would ask the
-            // author to write a call the compiler already emits.
-            //
-            // Keyed on the registered teardown rather than on "is a handle
-            // class", because a handle class *without* one is left
-            // un-torn-down on purpose (a leak, never a double-free) and is
-            // exactly the case this check should still report.
+            // A stdlib handle class with a registered release is torn down by the
+            // compiler (`drop_insertion` stamps one scope-exit `CloseStdlibHandle`
+            // on the sole owner), so the resource is released and the diagnostic
+            // would ask for a call already emitted. Keyed on the registered
+            // teardown, not on being a handle class: one without a release is left
+            // un-torn-down on purpose and is exactly the case to report.
             if program.stdlib_handle_teardown(class).is_some() {
                 continue;
             }
@@ -161,13 +143,10 @@ fn check_function(
     walk_hir_block(&mut visitor, &f.body);
     let mut closed = visitor.closed;
     // An implicit tail-return (`fn open(): File { ...; f }`) transfers the
-    // resource to the caller exactly like an explicit `return f;`. That tail
-    // lives in `f.body.result`, which `walk_hir_block` routes through
-    // `visit_expr` (which only observes `close()` calls) — never through the
-    // `Return`-clearing `visit_stmt`. Clear it here so the transfer is honoured
-    // on both return forms. Only the function's own result counts: a nested
-    // block-expression tail aliases into an enclosing binding, it does not
-    // return out of the frame.
+    // resource like `return f;`, but lives in `f.body.result`, which the walker
+    // routes through `visit_expr` (only `close()` calls), never the
+    // `Return`-clearing `visit_stmt`. Clear it here; only the function's own
+    // result counts, a nested block tail alias into an enclosing binding.
     if let Some(result) = &f.body.result {
         if let Some(local_id) = receiver_local_id(result) {
             if tracked.contains_key(&local_id) {
@@ -235,7 +214,7 @@ impl<'a> CloseableVisitor<'a> {
 /// `true` iff the method name names `member`, in any form a body carries: the
 /// dotted user form `Class.member`, the bare source spelling (a synthesised
 /// stdlib method keeps its source name, the FFI symbol living in `link_symbol`),
-/// or a legacy FFI-mangled `__axle_stdlib_..._member`.
+/// or a compiler-mangled `__axle_stdlib_..._member`.
 ///
 /// `member` is [`CLOSEABLE_RELEASE_METHOD`]. Linking an implementation to its
 /// contract by name is the language's own rule — it is how `trait_conformance`
@@ -247,13 +226,13 @@ impl<'a> CloseableVisitor<'a> {
 /// whitens a genuine resource leak (E0511) — the worst direction for this
 /// check, since the diagnostic simply stops appearing. So the `'_'` reading is
 /// admitted only for a name carrying the [`abi`] mangling prefix, which is what
-/// the legacy form is and what no author writes.
+/// the compiler-mangled form is and what no author writes.
 fn method_name_is(qualified: &str, member: &str) -> bool {
     match qualified.rsplit_once(naming::LLVM_SEP) {
         // Dotted user form `Class.method`: the segment after the separator is
         // the exact method name — no re-split on '_'.
         Some((_, m)) => m == member,
-        // Bare source spelling (`close`), or the legacy FFI-mangled form whose
+        // Bare source spelling (`close`), or the FFI-mangled form whose
         // prefix is what entitles it to the trailing-segment reading.
         None => {
             qualified == member
@@ -661,10 +640,10 @@ mod tests {
     }
 
     /// The same trap one spelling over. A method whose name carries no
-    /// separator — the form a synthesised stdlib method keeps — used to reach
-    /// the trailing-`_` reading, so a `force_close` matched the contract's
-    /// `close` and quietly cleared the local. The dotted form was guarded and
-    /// tested; this one was neither.
+    /// separator — the form a synthesised stdlib method keeps — must not reach
+    /// the trailing-`_` reading, or a `force_close` matches the contract's
+    /// `close` and quietly clears the local. The dotted form is guarded and
+    /// tested; this one is neither.
     #[test]
     fn closeable_local_with_bare_close_suffix_method_still_leaks() {
         for name in ["force_close", "auto_close", "pre_close"] {
@@ -698,8 +677,8 @@ mod tests {
         );
     }
 
-    /// The legacy FFI-mangled form keeps its trailing-segment reading: its
-    /// prefix is what entitles it to one, and no author writes that prefix.
+    /// The FFI-mangled form keeps its trailing-segment reading: its prefix is
+    /// what entitles it to one, and no author writes that prefix.
     #[test]
     fn closeable_local_with_ffi_mangled_close_is_clean() {
         let stmts = vec![HirStmt::new(

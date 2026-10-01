@@ -2,13 +2,13 @@
 //!
 //! Standalone `a..b` / `a..=b` expressions lower to a
 //! `{ T start, T end, i1 inclusive }` struct value via
-//! `axle_codegen::hir_codegen::stubs::range_binary`. The remaining
+//! `axle_codegen::hir_codegen::expr::range_value::range_binary`. The remaining
 //! sema-time check here is the for-of iterable shape.
 //!
-//! `for x of items` where `items` is **not** a `Range<T>` still
-//! requires the iterator protocol. Until that ships, we reject at
-//! sema time so the user gets a pointed diagnostic with the
-//! iterable's span instead of a spanless `CodegenError::Unsupported`.
+//! `for x of items` where `items` is **not** a `Range<T>` still requires the
+//! iterator protocol, which the compiler does not implement. The rejection is
+//! at sema time so the user gets a pointed diagnostic with the iterable's span
+//! instead of a spanless `CodegenError::Unsupported`.
 
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use axle_hir::{HirBlock, HirExpr, HirProgram, HirStmt, HirStmtKind, HirType};

@@ -20,8 +20,8 @@
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirProgram, HirType};
 
-use super::harness;
 use crate::error::SemanticError;
+use crate::hir_checks::harness;
 
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {

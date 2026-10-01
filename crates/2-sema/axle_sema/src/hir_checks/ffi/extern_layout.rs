@@ -54,13 +54,11 @@ fn check_export_signature(
     f: &axle_hir::HirFunction,
     errors: &mut Vec<SemanticError>,
 ) {
-    // A record *by value* is representable — it has a C declaration and an
-    // `extern "C"` layout — and is still refused, because representable is
-    // not the same question as passable. Axle hands one through a pointer
-    // to the caller's storage; the C ABI classifies its fields into
-    // registers. The callee would read the wrong bytes and report nothing,
-    // so it earns its own message: what is wrong is the convention, and the
-    // fix is a `ptr<T>` parameter rather than a different type.
+    // A record *by value* is representable (it has a C declaration and an
+    // `extern "C"` layout) but not passable: Axle hands it through a pointer to
+    // the caller's storage while the C ABI classifies its fields into registers,
+    // so the callee reads the wrong bytes and reports nothing. Hence its own
+    // message — the fix is a `ptr<T>` parameter, not a different type.
     let render = |ty: &HirType| pretty::pretty_type(&program.types, ty);
     for p in &f.params {
         if matches!(p.ty, HirType::User(_)) {
