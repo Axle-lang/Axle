@@ -47,11 +47,10 @@ impl AxlePass for VestigialHandle {
     fn run(&self, corpus: &AxleCorpus, report: &mut Report) {
         for file in corpus.files() {
             for decl in &file.program.declarations {
-                // An `exception` carries a class body too, and can hold a
-                // `handle : i64` field with no operation on it — the same
-                // vestigial surface. Neither exemption reaches it: an
-                // exception declares no `extern "C"` ABI, and no `when` block
-                // absorbs its methods.
+                // An `exception` carries a class body too and can hold a
+                // vestigial `handle : i64` field; neither exemption reaches it
+                // — an exception declares no `extern "C"` ABI, and no `when`
+                // block absorbs its methods.
                 let (keyword, name, members, extern_abi, when_blocks) = match &decl.kind {
                     DeclarationKind::Class(c) => (
                         "class",

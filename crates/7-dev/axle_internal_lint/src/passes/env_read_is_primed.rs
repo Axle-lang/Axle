@@ -34,7 +34,7 @@ const RUNTIME: &str = "axle_runtime";
 const SEAM: &str = "ffi/os_env.rs";
 
 /// Where the priming happens.
-const SPAWN: &str = "concurrency/os_thread.rs";
+const SPAWN: &str = "concurrency/thread/os_thread.rs";
 
 /// The two reading functions.
 const READERS: &[&str] = &["is_set", "read_ascii"];

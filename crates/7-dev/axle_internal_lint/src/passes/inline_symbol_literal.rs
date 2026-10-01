@@ -31,7 +31,7 @@
 //! the prescribed fix. What is forbidden is spelling one **inline at the call**,
 //! where the vocabulary has no author. So the label half asks whether the
 //! literal sits in argument position, which is the structural form of the
-//! `[(,]` prefix the text pattern used to carry.
+//! `[(,]` prefix a text pattern would key on.
 
 use syn::punctuated::Punctuated;
 use syn::token::Comma;

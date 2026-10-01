@@ -37,7 +37,7 @@ pub struct UnsupportedRatchet;
 const SCOPE: Scope = CODEGEN;
 
 /// The debt as it stands. Lower it in the commit that removes a site.
-pub const BASELINE: usize = 10;
+pub const BASELINE: usize = 3;
 
 /// Where the variant and its factory live — definitions, not sites.
 const DEFINITION: &str = "axle_codegen/src/error/";

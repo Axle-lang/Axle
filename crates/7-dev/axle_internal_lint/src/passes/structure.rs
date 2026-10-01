@@ -3,9 +3,12 @@
 //! * **CONV-026** — a `HirFunction` literal absorbs its analysis-phase fields
 //!   through `..Default::default()` rather than writing them out. Adding an
 //!   analysis field must cost one edit, not N.
-//! * **CONV-004** — `EmitState` carries no map mirroring a field already
-//!   stamped on the HIR. A codegen cache that re-stores HIR data reopens the
-//!   drift channel the founding contract closes.
+//! * **CONV-004** — no codegen carrier (`EmitState` / `ProgramCodegen`) holds a
+//!   field naming a fact a HIR node struct already carries. A codegen cache
+//!   that re-stores HIR data reopens the drift channel the founding contract
+//!   closes. The subject — the fields `HirLocal` / `HirParameter` /
+//!   `HirFunction` declare — is read from `axle_hir`, not carried here, so a
+//!   stamp added there is covered the moment it lands.
 //! * A **panicking inkwell downcast** (`into_int_value`, `into_pointer_type`,
 //!   …) crashes with no diagnostic when the value is not of that shape.
 //! * **The inline test module is the last item in its file**, so a rule that
@@ -18,9 +21,12 @@
 //! explaining why a mirror is forbidden was a violation, and the field written
 //! in an unrelated struct was one too.
 
+use std::collections::BTreeSet;
+
 use syn::visit::{self, Visit};
 use syn::{Item, Member};
 
+use super::hir_fields::{self, name_words};
 use super::scope::{Scope, CODEGEN, SEMA_AND_CODEGEN};
 use super::{impl_item_is_test_gated, item_is_test_gated, line_of, Pass};
 use crate::corpus::{Corpus, SourceFile};
@@ -142,21 +148,44 @@ impl<'ast> Visit<'ast> for StructLitWalk {
     }
 }
 
-// ── CONV-004 — no mirror of a stamped fact in EmitState ───────────────────
+// ── CONV-004 — no mirror of a stamped fact on a codegen carrier ───────────
 
-/// The maps this carrier must not hold, each duplicating a `HirLocal` /
-/// `HirParameter` field. The fact is read through `cg.current_local(id)`.
-const BANNED_MIRRORS: [&str; 4] = [
+/// The two objects that hold a codegen phase's own state — CONV-010's carriers.
+///
+/// Narrower than "every codegen struct" on purpose: a data record whose field
+/// shares a word with a HIR field is not a mirror of it, and reporting those
+/// would drown the rule until nobody reads it.
+const CARRIERS: [&str; 2] = ["EmitState", "ProgramCodegen"];
+
+/// The mirror spellings listed beside the derivation, because each names a fact
+/// by reordering and qualifying the words of the HIR field (`local_slot_classes`
+/// for `slot_class`), which the derivation alone cannot recover. Kept so a
+/// reordered spelling stays rejected whatever the derivation answers.
+const LEGACY_MIRRORS: [&str; 4] = [
     "nonneg_locals",
     "heap_buf_sizes",
     "local_slot_classes",
     "owned_ffi_string_locals",
 ];
 
-/// The carrier whose fields these would be.
-const CARRIER: &str = "EmitState";
-
 pub struct EmitStateMirror;
+
+impl EmitStateMirror {
+    /// `true` when `field` names a fact a HIR node struct carries.
+    ///
+    /// Three grounds, any of which is enough: the field is one of the listed
+    /// spellings, it is exactly a HIR field name, or every word of some HIR
+    /// field's name appears among its own — `nonneg_by_local` mirrors
+    /// `nonneg_locals` because the fact is the same whichever way the words
+    /// move and however they are qualified.
+    fn mirrors(field: &str, exact: &BTreeSet<String>, words: &[BTreeSet<String>]) -> bool {
+        if LEGACY_MIRRORS.contains(&field) || exact.contains(field) {
+            return true;
+        }
+        let mine = name_words(field);
+        words.iter().any(|w| w.is_subset(&mine))
+    }
+}
 
 impl Pass for EmitStateMirror {
     fn rule(&self) -> Rule {
@@ -165,30 +194,54 @@ impl Pass for EmitStateMirror {
 
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         const SCOPE: Scope = CODEGEN;
+        let derived = hir_fields::node_field_names(corpus);
+        // The crate is present and declares none of the node structs: the
+        // subject went missing, so every comparison below would answer no.
+        // Refuse rather than pass, the way a rule with nothing to look for must.
+        if matches!(&derived, Some(names) if names.is_empty()) {
+            report.push(Finding {
+                rule: Rule::EmitStateMirror,
+                file: "crates/0-base/axle_hir/src/program/model/binding.rs".into(),
+                line: 0,
+                found: "no `HirLocal` / `HirParameter` / `HirFunction` field read from \
+                        `axle_hir`"
+                    .to_string(),
+                remedy: "this rule's subject is the fields those structs declare; none was \
+                         read, which means they moved or did not parse, and the rule is \
+                         checking nothing"
+                    .to_string(),
+            });
+        }
+        let empty = BTreeSet::new();
+        let exact = derived.as_ref().unwrap_or(&empty);
+        let words: Vec<BTreeSet<String>> = exact.iter().map(|n| name_words(n)).collect();
+
         for file in corpus.production() {
             if !SCOPE.covers(file) {
                 continue;
             }
             for item in &file.ast.items {
                 let Item::Struct(s) = item else { continue };
-                if s.ident != CARRIER {
+                let carrier = s.ident.to_string();
+                if !CARRIERS.contains(&carrier.as_str()) {
                     continue;
                 }
                 for f in &s.fields {
                     let Some(name) = &f.ident else { continue };
                     let n = name.to_string();
-                    if BANNED_MIRRORS.contains(&n.as_str()) {
-                        report.push(Finding {
-                            rule: Rule::EmitStateMirror,
-                            file: file.path.clone(),
-                            line: line_of(name.span()),
-                            found: format!("EmitState.{n}"),
-                            remedy: "read the fact off `HirLocal` through \
-                                     `cg.current_local(id)`; a codegen cache that \
-                                     re-stores HIR data reopens the drift channel"
-                                .to_string(),
-                        });
+                    if !Self::mirrors(&n, exact, &words) {
+                        continue;
                     }
+                    report.push(Finding {
+                        rule: Rule::EmitStateMirror,
+                        file: file.path.clone(),
+                        line: line_of(name.span()),
+                        found: format!("{carrier}.{n}"),
+                        remedy: "read the fact off the HIR node through \
+                                 `cg.current_local(id)`; a codegen cache that \
+                                 re-stores HIR data reopens the drift channel"
+                            .to_string(),
+                    });
                 }
             }
         }

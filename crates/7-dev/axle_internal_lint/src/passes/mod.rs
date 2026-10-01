@@ -17,11 +17,14 @@ use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
 pub mod alloca_outside_entry;
+mod comments;
 pub mod confine;
+pub mod dead_ssot_entry;
 pub mod diag_message_inline;
 pub mod env_read_is_primed;
 pub mod file_length;
 pub mod hir_fact_call_in_codegen;
+pub mod hir_fields;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
@@ -30,6 +33,7 @@ pub mod inline_threshold;
 pub mod kind_match_outside_dispatcher;
 pub mod no_dummy_span;
 pub mod no_panic_family;
+pub mod no_process_pointer;
 pub mod no_std_in_runtime_leaf;
 pub mod no_temporal_marker;
 pub mod no_typeid_zero;
@@ -85,6 +89,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(env_read_is_primed::EnvReadIsPrimed),
         Box::new(no_std_in_runtime_leaf::NoStdInRuntimeLeaf),
         Box::new(no_temporal_marker::NoTemporalMarker),
+        Box::new(no_process_pointer::NoProcessPointer),
         Box::new(file_length::FileLength),
         Box::new(no_panic_family::NoPanicFamily),
         Box::new(kind_match_outside_dispatcher::KindMatchOutsideDispatcher),
@@ -106,6 +111,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(synth_fn_outside_region::SynthFnOutsideRegion),
         Box::new(inkwell_does_not_grow::InkwellDoesNotGrow),
         Box::new(raw_builder_in_codegen::RawBuilderInCodegen),
+        Box::new(dead_ssot_entry::DeadSsotEntry),
     ];
     passes.extend(
         confine::TABLE
@@ -121,8 +127,8 @@ pub fn all() -> Vec<Box<dyn Pass>> {
 /// which exists only while the test harness is compiled.
 ///
 /// **`any(test, …)` is deliberately not one of them.**
-/// `#[cfg(any(test, feature = "test-mirror"))]` compiles into a real build
-/// whenever that feature is on, so its contents are production code and the
+/// `#[cfg(any(test, debug_assertions))]` compiles into every `dev` build of
+/// the crate, so its contents are production code and the
 /// code beside it is not "after the test module". Scanning the predicate for
 /// the word `test` answers otherwise, which is a name read in place of a
 /// meaning — the same fault a text scanner makes, one level up.

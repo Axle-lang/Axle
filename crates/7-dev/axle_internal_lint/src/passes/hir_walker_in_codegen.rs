@@ -20,9 +20,18 @@
 //!
 //! Asked of the parsed signature it is one question: does a parameter's type
 //! reference an HIR node, and is the return type one of the fact shapes.
+//!
+//! # The reading surface is the door
+//!
+//! A fact-shaped signature *inside* `hir_codegen/read/` is the reader being
+//! declared — the folder's whole purpose is one function per stamped fact, and
+//! its documentation already says so. This rule and the confinement rows share
+//! [`READING_SURFACE_DOOR`] as the door, so a reader is not indicted by the
+//! sibling of the rule that concedes it.
 
 use syn::{FnArg, ImplItem, Item, ReturnType, TraitItem, Type};
 
+use super::confine::READING_SURFACE_DOOR;
 use super::{item_is_test_gated, line_of, Pass};
 use crate::corpus::Corpus;
 use crate::report::{Finding, Report, Rule};
@@ -64,10 +73,6 @@ const ALLOWLIST: &[(&str, &str)] = &[
         "id — an index into the unit's role table — plus the build's linkage knob; no shape read",
     ),
     (
-        "inlined_field",
-        "read::class::inline_fields — CONV-002's declared addressing unpacker",
-    ),
-    (
         "decl_conv",
         "is_fastcc_eligible — the allowlisted predicate above, and nothing else",
     ),
@@ -92,6 +97,17 @@ impl Pass for HirWalkerInCodegen {
     fn run(&self, corpus: &Corpus, report: &mut Report) {
         for file in corpus.production() {
             if file.crate_name() != Some(CRATE) {
+                continue;
+            }
+            // A fact-shaped signature here is the reader being declared, not a
+            // lowerer deriving a fact (see the module docs and
+            // [`READING_SURFACE_DOOR`]).
+            if file
+                .path
+                .to_string_lossy()
+                .replace('\\', "/")
+                .contains(READING_SURFACE_DOOR)
+            {
                 continue;
             }
             for (name, sig, line) in signatures(&file.ast) {
