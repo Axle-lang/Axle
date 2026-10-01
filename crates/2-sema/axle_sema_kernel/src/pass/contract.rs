@@ -249,10 +249,8 @@ impl<U, S, Inv: Default> ScheduledPass<U, S, Inv> for VerifyPass<U, S, Inv> {
 ///
 /// Takes no invalidation for that reason, and answers [`Changed::No`] as a
 /// consequence rather than a claim: with an empty invalidation set by
-/// construction, `No` invalidates exactly as much as `Yes` would — nothing —
-/// while `Yes` would keep [`Pipeline::run_to_fixpoint`](super::Pipeline::run_to_fixpoint)
-/// from ever converging on a table that holds one of these. Where a pass both
-/// derives and rewrites, it is a [`FnPass`] and it declares.
+/// construction, `No` invalidates exactly as much as `Yes` would — nothing.
+/// Where a pass both derives and rewrites, it is a [`FnPass`] and it declares.
 ///
 /// The sink is untouched: a derivation that has something to *report* is a
 /// [`FnPass`] over the same sink as everything else.
@@ -357,7 +355,7 @@ mod tests {
         let mut unit = 0u32;
         // It writes — and answers `No` anyway. Sound only because the adapter
         // accepts no invalidation, so `Yes` would clear exactly as much
-        // (nothing) while stopping `run_to_fixpoint` from ever settling.
+        // (nothing).
         assert_eq!(pass.run(&mut unit, &mut Vec::new()), Changed::No);
         assert_eq!(unit, 1);
         assert!(ScheduledPass::<u32, Vec<u32>, Vec<&'static str>>::invalidates(&pass).is_empty());

@@ -12,7 +12,7 @@ key, lattice and payload types (rule **R-09**).
 | | |
 |---|---|
 | **Layer** | L0 — kernel |
-| **Depends on** | `axle_common`, its mechanism half only (`IntKind`, `span_width::SpanWidth`, the `Profiler`) |
+| **Depends on** | `axle_common`, its **mechanism modules** only — the modules that name no language, listed authoritatively as `MECHANISM_MODULES` in [`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh) (R-09) |
 | **Depended on by** | [`axle_hir`](../../0-base/axle_hir/) (the `Interval` a stamp carries), [`axle_hir_facts`](../axle_hir_facts/), [`axle_sema`](../axle_sema/), and the out-of-workspace [`axle_fuzz_kernel`](../../axle_fuzz_kernel/README.md) |
 | **`unsafe`** | `#![forbid(unsafe_code)]` — none, anywhere |
 | **Gates** | `tools/watchdogs/check_l0_purity.sh` (R-09), `tools/watchdogs/check_layers.sh` (the forbidden edges) |
@@ -57,13 +57,17 @@ L0  axle_sema_kernel       mechanism: this crate
 L1  axle_common            mechanism half only — never `limits`, never `abi`
 ```
 
-`axle_common` is split in two by R-09. `IntKind`, `span_width` and the
-`Profiler` name no language, so a kernel reads them. `limits` states where a
-field of an *Axle* object lives and `abi` names Axle's runtime symbols: a kernel
-reading either is one another language's front end cannot reuse. So a budget
-that is Axle policy — the relational analysis's `axle_common::limits::REL_MAX_HOPS`
-— is chosen above and handed in; the kernel only recommends a default
-(`error::defaults`). The full statement is R-09 in
+`axle_common` is split in two by R-09. Its **mechanism modules** name no
+language, so a kernel reads them; its **policy** modules — `limits`, which states
+where a field of an *Axle* object lives, and `abi`, which names Axle's runtime
+symbols — a kernel reading would be one another language's front end could not
+reuse. The authoritative list of the mechanism modules is `MECHANISM_MODULES` in
+[`check_l0_purity.sh`](../../../tools/watchdogs/check_l0_purity.sh), the gate
+that enforces the split; this page states the rule and does not repeat the list,
+so a module added there is readable here at once rather than after a second edit.
+So a budget that is Axle policy — the relational analysis's
+`axle_common::limits::REL_MAX_HOPS` — is chosen above and handed in; the kernel
+only recommends a default (`error::defaults`). The full statement is R-09 in
 [`crate-layout.md`](../../../.claude/docs/overview/crate-layout.md).
 
 The sibling kernel on the back-end side is
@@ -79,7 +83,7 @@ do not depend on each other.
 | [`graph`](src/graph/mod.rs) | control-flow graphs and the dominance oracle | `StructuredBuilder`, `BuiltCfg`, `CfgGraph`, `StructuredCfg`, `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`, `walk_chain` |
 | [`interval`](src/interval/mod.rs) | the integer interval domain | `Interval`, `NEG_INF`, `POS_INF` |
 | [`relational`](src/relational/mod.rs) | the difference-bound (zone) domain and its transfers | `Dbc`, `DiffKey`, `MaxBound`, `query_diff`, `relax_from`, `Graph`, `KeyIntern`, `SENTINEL_KEY` |
-| [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once | `Obligation`, `Stores`, `discharge`, `verdict`, `FactStore`, `is_nonneg` |
+| [`bounds`](src/bounds.rs) | the `0 ≤ index < bound` obligation, discharged from both domains at once, and the same judgment on a concrete index window | `Obligation`, `Stores`, `discharge`, `verdict`, `window_standing`, `Intervals`, `FactStore`, `is_nonneg` |
 | [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `covered_range`, `wrap_exact_limit`, `admit` |
 | [`ownership`](src/ownership/mod.rs) | exactly-once release | `Backings`, `BackingId`, `ReleaseLedger`, `Claim`, `ResourceState` |
 | [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
@@ -102,8 +106,6 @@ the label is the id, so there is no parallel enum to keep in sync.
 | `Pipeline::try_new` | the **sole** constructor; validates the whole table through `check_order` in every build profile, so a live `Pipeline` is well-ordered by construction. It never re-sorts: order is authored, not inferred |
 | `PipelineEntry` | one row: `label`, `tier`, `requires`, `provides`, `forbids`, `gate` (over the context **and the sink so far**), `pass`, `on_ran` |
 | `Pipeline::run` / `run_observed` | one pass over the table, with per-pass timing through `axle_common::Profiler`; the observed form hands each entry to a `PassObserver` |
-| `Pipeline::run_to_fixpoint` | repeats the table until a round rewrites nothing, and refuses with `KernelError::NotConverged` rather than looping |
-| `PipelineReport` / `PassRun` | what ran, how often, and how often it rewrote something |
 | `Pipeline::order_specs` | the order-relevant face of every row, so a caller driving several tables in sequence can validate the *concatenation* |
 | `ScheduledPass` | the pass contract — `invalidates` and `run`, both **required** |
 | `Changed` | `Yes` / `No`; leans one way on purpose: a `Yes` that changed nothing costs one recomputation, a `No` that changed something is a miscompile |
@@ -166,6 +168,12 @@ is a fixpoint. `Capped` is a truncated ascent — not an over-approximation of
 anything. `NonMonotone` means a transfer moved a state *down* the lattice, a
 broken caller invariant. `Solved::trusted` hands the state back for `Converged`
 and nothing else, so reading a truncated state as a proof is not expressible.
+
+**`Fixpoint` refuses the same read.** `iterate_to_fixpoint`'s state is private;
+`Fixpoint::trusted` hands it back only for a converged run, and `Fixpoint::widened`
+returns the cap-widened state under a name that says so — so a truncated ascent
+cannot be read as a fixpoint the way a public field behind an ignorable
+`converged` flag invites.
 
 ### Graph queries beside the engines
 

@@ -562,8 +562,8 @@ fn prop_a_reassignment_never_leaves_a_backing_with_two_releases() {
 /// `c`'s. The ledger records a withholding against a *backing*, so the
 /// mark stays where it was and `c`'s storage is still filed — which is
 /// correct here and is exactly the fact a consumer has to compensate for.
-/// At runtime the by-hand release goes through the *name*, so it now
-/// reaches the joined storage, and a consumer that left this alone would
+/// At runtime the by-hand release goes through the *name*, so it reaches
+/// the joined storage, and a consumer that left this alone would
 /// emit a scope-exit release of storage the author already freed.
 ///
 /// Stated as a test because it is a contract, not an oversight: the kernel

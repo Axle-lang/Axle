@@ -200,12 +200,18 @@ fn reaches_self(start: usize, succ: &[Vec<usize>]) -> bool {
 
 /// Outcome of [`iterate_to_fixpoint`]: the stable (or cap-widened) state,
 /// the number of rounds run, and whether a fixpoint was reached before
-/// the cap. `converged == false` means the cap was exhausted first — the
-/// `state` is then the last computed widening, which the caller may accept
-/// or react to (the ownership walker logs a debug note in that case).
+/// the cap.
+///
+/// `converged == false` means the cap was exhausted first, and the state is
+/// then the last computed widening. The field is private so a caller cannot
+/// read it behind that flag: [`trusted`](Fixpoint::trusted) hands the state
+/// back for a converged run alone, and [`widened`](Fixpoint::widened) names the
+/// cap-widened state for what it is. A value returned behind an ignorable flag
+/// is a value that gets read anyway — the reading [`crate::dataflow::worklist::Solved`]
+/// refuses for the same reason.
 pub struct Fixpoint<S> {
     /// The converged state, or the last widening if the cap was hit first.
-    pub state: S,
+    state: S,
     /// Rounds of `step` actually run (`1..=max_iters`; `0` iff
     /// `max_iters == 0`).
     pub iterations: u32,
@@ -213,10 +219,34 @@ pub struct Fixpoint<S> {
     pub converged: bool,
 }
 
+impl<S> Fixpoint<S> {
+    /// The state, and only when the run converged.
+    ///
+    /// `None` on a cap-exhausted run: the state exists, but it is a truncated
+    /// ascent, and no analysis is entitled to read it as a fixpoint. Mirror of
+    /// [`crate::dataflow::worklist::Solved::trusted`].
+    pub fn trusted(self) -> Option<S> {
+        self.converged.then_some(self.state)
+    }
+
+    /// The state whatever the run reached, **including** the last widening of a
+    /// cap-exhausted ascent.
+    ///
+    /// Named for what it is so a caller cannot take a widening for a fixpoint: a
+    /// monotone analysis reads this and stays sound because a widening may miss
+    /// facts but never invents one, while a proof fixpoint reaches for
+    /// [`trusted`](Fixpoint::trusted) and discards the capped run.
+    pub fn widened(self) -> S {
+        self.state
+    }
+}
+
 /// A bounded monotone fixpoint over an arbitrary lattice `S`: apply `step`
 /// to the running state until a round leaves it unchanged (`next == prev`)
 /// or `max_iters` rounds elapse, whichever comes first. Returns the final
-/// state alongside whether it converged and how many rounds it took.
+/// state alongside whether it converged and how many rounds it took — read
+/// through [`Fixpoint::trusted`] for a proof, [`Fixpoint::widened`] for a
+/// monotone walk that keeps a cap-exhausted widening.
 ///
 /// This is the lattice-state counterpart to [`grow_fixpoint`]: rather than
 /// a growing id set, the caller carries a whole abstract state (a binding
@@ -525,6 +555,22 @@ mod tests {
         assert_eq!(out.iterations, 0);
     }
 
+    #[test]
+    fn test_fixpoint_trusted_hands_the_state_only_on_convergence() {
+        // The guard the private field exists for: `trusted` returns the state
+        // for a converged run and refuses the cap-exhausted one, so a widening is
+        // never read as a fixpoint without asking for it by name.
+        let converged = iterate_to_fixpoint(42u32, 8, |&n| n);
+        assert_eq!(converged.trusted(), Some(42));
+
+        let capped = iterate_to_fixpoint(0u32, 5, |&n| n + 1);
+        assert_eq!(capped.widened(), 5, "the widening stays reachable by name");
+        // `widened` consumed that value; the cap-exhausted run is taken again to
+        // ask `trusted` its own question, since both take the state by value.
+        let capped = iterate_to_fixpoint(0u32, 5, |&n| n + 1);
+        assert_eq!(capped.trusted(), None, "a capped ascent is not a fixpoint");
+    }
+
     // A `max`-lattice (bottom = 0, meet = max of predecessors) is the toy
     // lattice for the `forward_dataflow` tests: monotone, finite height,
     // easy to hand-compute.
@@ -712,10 +758,8 @@ mod tests {
             _ => i,
         };
         let plain = forward_dataflow_converged(&preds, 0u32, 0u32, max_meet, clamp, 64);
-        // The delay (16) exceeds the clamp's precise convergence (~6 rounds), so
-        // widening never fires — the widened solve equals the plain fixpoint. A
-        // delay set below a loop's precise convergence would widen prematurely and
-        // lose precision, which is why the caller sets it past the plain cap.
+        // A delay below a loop's precise convergence widens prematurely and loses
+        // precision, so the caller sets it past the plain cap.
         let widened = forward_dataflow_widened(
             &preds,
             0u32,

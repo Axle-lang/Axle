@@ -1208,3 +1208,76 @@ fn test_verdict_separates_the_two_halves() {
         }
     );
 }
+
+// ─────────────────────────────────────────────────────────────────
+// The concrete-window judgment the lowering calls instead of its own
+// hand-rolled `0 <= index < len`.
+// ─────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_window_standing_judges_each_endpoint_and_the_length() {
+    // In bounds, entirely negative, reaching past the length, and unknown — the
+    // four answers in one place.
+    assert_eq!(
+        window_standing(Some(0), Some(4), Some(4)),
+        WindowStanding::InBounds
+    );
+    assert_eq!(
+        window_standing(Some(-3), Some(0), Some(4)),
+        WindowStanding::Negative
+    );
+    assert_eq!(
+        window_standing(Some(5), Some(6), Some(4)),
+        WindowStanding::PastBound {
+            lo: 5,
+            hi: 6,
+            len: 4
+        }
+    );
+    assert_eq!(
+        window_standing(None, None, Some(4)),
+        WindowStanding::Unknown
+    );
+}
+
+#[test]
+fn test_window_standing_judges_the_length_in_i128_not_the_windows_width() {
+    // A `u64` window's exclusive top is `2^64`. Read as a `u64` that top is `0`,
+    // which would put the window *inside* a length-4 array; judged in `i128` it
+    // stays past the length, so the guard is kept rather than elided.
+    assert_eq!(
+        window_standing(Some(0), Some(1i128 << 64), Some(4)),
+        WindowStanding::PastBound {
+            lo: 0,
+            hi: 1i128 << 64,
+            len: 4
+        }
+    );
+}
+
+#[test]
+fn test_window_standing_without_a_length_still_answers_the_negative_half() {
+    // A dynamic array has no length, so only the half that needs none is decided:
+    // an entirely negative window is rejected, anything else keeps the check.
+    assert_eq!(
+        window_standing(Some(-1), Some(0), None),
+        WindowStanding::Negative
+    );
+    assert_eq!(
+        window_standing(Some(0), Some(4), None),
+        WindowStanding::Unknown
+    );
+}
+
+#[test]
+fn test_window_standing_of_an_empty_window_proves_and_rejects_nothing() {
+    // `lo >= hi` is dead code: no elision, no error, whichever end is unknown.
+    assert_eq!(
+        window_standing(Some(5), Some(2), Some(6)),
+        WindowStanding::Unknown
+    );
+    assert_eq!(
+        window_standing(Some(3), Some(3), Some(8)),
+        WindowStanding::Unknown
+    );
+}

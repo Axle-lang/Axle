@@ -120,28 +120,34 @@ fn test_contradictions_of_a_consistent_store_is_empty() {
 }
 
 #[test]
-fn test_meet_in_normalises_a_crossed_range_to_bottom() {
+fn test_intervals_insert_normalises_a_crossed_range_to_bottom() {
     // `Interval::Range` is a public variant with public fields, so `lo <= hi` is
     // documentary; a caller that computes a floor and a ceiling separately can
-    // hand over a range that denotes no value. Read verbatim it yields a
-    // ceiling *below its own floor* — a bound tighter than any real one. The
-    // deposit boundary is where that collapses into the ⊥ every reader refuses.
+    // build a range that denotes no value. `Intervals::insert` is the store's
+    // only door, so a crossed range becomes ⊥ there — the gate is insertion
+    // itself, not a reader remembered to normalise. Read verbatim it would bound
+    // a term above by less than its own floor, a bound tighter than any real one.
     let raw = Interval::Range { lo: 5, hi: 3 };
     let diffs = Dbc::new();
 
-    let mut bypassed = Intervals::new();
-    bypassed.insert(1, raw);
+    let mut gated = Intervals::new();
+    gated.insert(1, raw);
+    assert_eq!(
+        gated.get(1),
+        Some(&Interval::Empty),
+        "the one insertion door stores a crossed range as ⊥, never verbatim"
+    );
     assert_eq!(
         upper_of(
             1,
             Stores {
-                intervals: &bypassed,
+                intervals: &gated,
                 diffs: &diffs
             },
             HOPS
         ),
-        3,
-        "read verbatim, a crossed range bounds the term above by less than its own floor"
+        POS_INF,
+        "a crossed range carries no bound at all once stored"
     );
 
     let mut f = FactStore::new();
@@ -432,7 +438,7 @@ fn prop_meet_in_is_order_independent_and_actually_meets() {
                 // A "genuine meet": the result on some key is strictly below
                 // every deposit made on it — a bound no single source stated.
                 if [i, j, k] == sorted {
-                    for (&key, &result) in canonical.intervals() {
+                    for (&key, &result) in canonical.intervals().iter() {
                         let mine: Vec<Interval> = [i, j, k]
                             .iter()
                             .filter(|&&idx| pool[idx].0 == key)
@@ -487,7 +493,7 @@ fn permitted(v: &[i128; KEYS + 1], edges: &[(u32, u32, i128)], f: &FactStore) ->
     edges
         .iter()
         .all(|&(hi, lo, c)| v[hi as usize] - v[lo as usize] <= c)
-        && (1..=KEYS).all(|k| match f.intervals().get(&(k as u32)) {
+        && (1..=KEYS).all(|k| match f.intervals().get(k as u32) {
             Some(&iv) => contains(iv, v[k]),
             None => true,
         })

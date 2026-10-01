@@ -62,18 +62,16 @@
 //! obligation's lower half already runs on — instead of an analysis every
 //! consumer writes again, slightly differently, and stamps somewhere else.
 
-use std::collections::BTreeMap;
-
 use crate::interval::{Interval, NEG_INF, POS_INF};
 use crate::relational::{query_diff_bound, Dbc, DiffBound, SENTINEL_KEY};
 
 mod facts;
+mod intervals;
+mod window;
 
 pub use facts::{is_nonneg, lower_of, nonneg_proof, upper_of, FactStore, TermFact};
-
-/// The per-term interval store: a key's proven `[lo, hi]`. An absent key is ⊤
-/// (nothing proven). Keyed in the same `u32` space as the [`Dbc`].
-pub type Intervals = BTreeMap<u32, Interval>;
+pub use intervals::Intervals;
+pub use window::{window_standing, WindowStanding};
 
 /// The upper limit an index must clear.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -359,7 +357,7 @@ fn bound_of(s: Stores<'_>, key: u32) -> Interval {
     if key == SENTINEL_KEY {
         return Interval::constant(0);
     }
-    s.intervals.get(&key).copied().unwrap_or_else(Interval::top)
+    s.intervals.get(key).copied().unwrap_or_else(Interval::top)
 }
 
 /// Add two bounds, with **unproven dominating**: [`POS_INF`] on either side

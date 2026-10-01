@@ -6,26 +6,16 @@
 //! [`DomTree`] answers the first question. The other three are what a
 //! flow-sensitive analysis asks *next*, and each has one correct derivation
 //! from the tree — so they live beside it rather than being re-derived, subtly
-//! differently, by each consumer:
-//!
-//! - [`DomFrontier`] — the blocks a fact proven at `b` stops being guaranteed
-//!   at. Where a merge undoes what a branch established.
-//! - [`PostDomTree`] — "does `a` always run after `b`?", the question a cleanup
-//!   or a drop placement is about. It is dominance on the reversed graph, and
-//!   getting the reversal right (one virtual exit behind however many real ones)
-//!   is exactly the part each consumer would get subtly wrong.
-//! - [`LoopForest`] — the *body* of a loop, not just its header. A back-edge
-//!   target says where a loop starts; nesting depth, hoisting and "does this run
-//!   every iteration" all need to know which blocks are inside.
-//!
-//! # Irreducibility is reported, never absorbed
+//! differently, by each consumer: [`DomFrontier`], where a merge undoes what a
+//! branch established; [`PostDomTree`], "does `a` always run after `b`?", which
+//! is dominance on the reversed graph and gets the reversal wrong (one virtual
+//! exit behind however many real ones) exactly where a consumer would; and
+//! [`LoopForest`], the *body* of a loop rather than just its header.
 //!
 //! A retreating edge whose target does not dominate its source belongs to no
-//! natural loop: the region it closes has two entries, and treating it as a loop
-//! would let an analysis assume a header every path through the region passes.
-//! [`LoopForest::irreducible_edges`] hands those edges back, so a caller that
-//! needs soundness can abandon the function instead of reasoning about a loop
-//! that is not one.
+//! natural loop; [`LoopForest::irreducible_edges`] hands those back rather than
+//! absorbing them, so a caller that needs soundness can abandon the function
+//! instead of reasoning about a loop that is not one.
 //!
 //! Language-agnostic (L0, R-09): predecessor lists of bare `usize`, block ids as
 //! [`BlockId`]. Nothing here names an Axle type.
@@ -271,18 +261,15 @@ mod tests {
 
     #[test]
     fn test_a_loop_body_can_hold_a_block_the_header_does_not_dominate() {
-        // The sharp edge a consumer would otherwise meet as a wrong hoist. The
-        // body is "the header plus everything that reaches a latch without
-        // passing it", computed backwards over the predecessor lists — and a
-        // predecessor that is unreachable from the entry reaches the latch just
-        // as well. Here `1 → 2` with nothing reaching `1`: block 1 lands in the
-        // loop `0 ← 2` closes, and the header does not dominate it.
+        // The sharp edge a consumer would otherwise meet as a wrong hoist: a
+        // predecessor unreachable from the entry still reaches the latch, so
+        // block 1 lands in the loop `0 ← 2` closes and the header does not
+        // dominate it.
         //
-        // Kept as a pinned fact rather than filtered away: the filter is the
-        // caller's, since only the caller knows whether its graph carries
-        // unreachable blocks at all. `dominates` is the qualifier — anything
-        // reasoning about what runs on every iteration must ask it, not assume
-        // membership implies it.
+        // Kept as a pinned fact rather than filtered away, since only the caller
+        // knows whether its graph carries unreachable blocks at all.
+        // `dominates` is the qualifier — anything reasoning about what runs on
+        // every iteration asks it, never assumes membership implies it.
         let succ = [vec![2usize], vec![2], vec![0]];
         let mut preds = vec![Vec::new(); 3];
         for (i, outs) in succ.iter().enumerate() {

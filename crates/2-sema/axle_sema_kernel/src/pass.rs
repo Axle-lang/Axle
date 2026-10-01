@@ -31,7 +31,7 @@ pub mod pipeline;
 
 pub use contract::{Changed, FnPass, RewritePass, ScheduledPass, StampPass, VerifyPass};
 pub use order::{check_order, OrderError, OrderSpec, PassTier};
-pub use pipeline::{ApplyInvalidation, PassRun, Pipeline, PipelineEntry, PipelineReport};
+pub use pipeline::{ApplyInvalidation, Pipeline, PipelineEntry};
 
 /// A `gate` that always runs the pass.
 pub fn always<C, S>(_ctx: &C, _sink: &S) -> bool {
@@ -177,9 +177,8 @@ mod tests {
         )
         .expect("a two-row table with no edges is well ordered");
         let mut unit = Unit::default();
-        let report = pipe.run(&mut unit, &mut (), &true, None);
+        pipe.run(&mut unit, &mut (), &true, None);
         assert_eq!(unit.ran, vec!["a", "b"]);
-        assert_eq!(report.passes.iter().map(|p| p.runs).sum::<u32>(), 2);
     }
 
     #[test]
@@ -223,16 +222,17 @@ mod tests {
 
         let mut u1 = Unit::default();
         let obs1 = Recorder::default();
-        let r1 = sharp.run_observed(&mut u1, &mut (), &true, None, Some(&obs1));
+        sharp.run_observed(&mut u1, &mut (), &true, None, Some(&obs1));
 
         let mut u2 = Unit::default();
         let obs2 = Recorder {
             coarse: true,
             ..Default::default()
         };
-        let r2 = blunt.run_observed(&mut u2, &mut (), &true, None, Some(&obs2));
+        blunt.run_observed(&mut u2, &mut (), &true, None, Some(&obs2));
 
-        assert_eq!(r1, r2, "the drive does not depend on the observer");
+        // The drive does not depend on the observer: what the pipeline recorded
+        // about the two units is identical whatever the fingerprints said.
         assert_eq!(u1.ran, u2.ran);
         assert_eq!(u1.version, u2.version);
         assert!(
