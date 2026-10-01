@@ -229,8 +229,8 @@ fn diamond_both_dead_caps_merge_with_unreachable() {
 /// A value whose block is gone describes no arm at all, so the constructor
 /// refuses it and `Diamond::seal` cannot be handed one. An arm that rejoined
 /// with no value is only wrong for a close that answers something, so that one
-/// is the seal's. The four tests this replaces each drove one arm of the seal's
-/// match to the same guard; there is one path to each now.
+/// is the seal's. One test drives each arm of the seal's match to the same
+/// guard; there is one path to each.
 #[test]
 fn branch_outcome_refuses_a_value_whose_block_is_gone() {
     let ctx = Context::new();

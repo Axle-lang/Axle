@@ -117,114 +117,72 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     }
 
     /// Integer `lhs + rhs` (two's-complement wrapping), scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_add<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_add)
     }
 
     /// Integer `lhs - rhs` (two's-complement wrapping), scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_sub<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_sub)
     }
 
     /// Integer `lhs * rhs` (two's-complement wrapping), scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_mul<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_mul)
     }
 
     /// Signed integer `lhs / rhs` (`sdiv`) — the caller guards the UB shapes
     /// (`r == 0`, `INT_MIN / -1`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_signed_div<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_signed_div)
     }
 
     /// Unsigned integer `lhs / rhs` (`udiv`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_unsigned_div<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_unsigned_div)
     }
 
     /// Signed integer `lhs % rhs` (`srem`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_signed_rem<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_signed_rem)
     }
 
     /// Unsigned integer `lhs % rhs` (`urem`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_unsigned_rem<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_int_unsigned_rem)
     }
 
     /// Integer `-value` (`0 - value`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_neg<T: IntOperand<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         self.int_unary(value, name, Builder::build_int_neg)
     }
 
     /// Float `lhs + rhs`. Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_add<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.float_binary(lhs, rhs, name, Builder::build_float_add)
     }
 
     /// Float `lhs - rhs`. Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_sub<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.float_binary(lhs, rhs, name, Builder::build_float_sub)
     }
 
     /// Float `lhs * rhs`. Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_mul<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.float_binary(lhs, rhs, name, Builder::build_float_mul)
     }
 
     /// Float `lhs / rhs`. Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_div<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.float_binary(lhs, rhs, name, Builder::build_float_div)
     }
 
     /// Float `lhs % rhs` (`frem`). Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_rem<T: FloatOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.float_binary(lhs, rhs, name, Builder::build_float_rem)
     }
 
     /// Float `-value`. Scalar or vector.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_neg<T: FloatOperand<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         self.float_unary(value, name, Builder::build_float_neg)
     }
@@ -236,10 +194,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// path and the loop-invariant runtime-divisor path), so the one shape
     /// LLVM recognises as a single `imul`-and-take-high lives in exactly one
     /// place. Both operands must be `i64`.
-    ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) if either operand is not `i64`; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) if either operand is not `i64`.
     pub fn mulhi_signed(&self, l: Int<'ctx>, m: Int<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         if l.bits() != 64 || m.bits() != 64 {
             return Err(IrError::shape("mulhi_signed requires i64 operands"));
@@ -256,9 +212,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// `cond ? then : els` as an SSA `select` (no branch, both arms already
     /// evaluated). `cond` is an `i1`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn select<V: FromValue<'ctx> + Into<Value<'ctx>>>(
         &self,
         cond: Cond<'ctx>,
@@ -278,9 +231,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// The smaller of `a` and `b` read with `signedness` — one compare and a
     /// `select`, the shape LLVM canonicalises to its `smin` / `umin`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_min(
         &self,
         signedness: Signedness,
@@ -303,9 +253,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// place the type could be laundered without writing anything that reads
     /// wrong. Both operands are evaluated: this is the branchless combination,
     /// not the source language's short-circuiting `||`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_or(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.cond_binary(a, b, name, Builder::build_or)
     }
@@ -315,18 +262,12 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Instruction as `xor a, true` — LLVM's spelling for a one-bit negation, and
     /// the reason this is not the integer `not`, which would flip every bit of
     /// a wider value and hand back something no longer a truth.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_not(&self, a: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.emit(|b| b.build_not(a.as_int().llvm(), name))
     }
 
     /// `a && b`, as a predicate. See [`Self::cond_or`] — same reading, and the
     /// same "both operands are evaluated".
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_and(&self, a: Cond<'ctx>, b: Cond<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.cond_binary(a, b, name, Builder::build_and)
     }
@@ -338,9 +279,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// its own here: a vector mask answers per lane, with no arm taken or
     /// skipped, so it is not a [`Cond`]. Letting one operation accept both
     /// would put back the conflation `Cond` exists to remove.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn blend<V: FromValue<'ctx> + Into<Value<'ctx>>>(
         &self,
         mask: Vector<'ctx>,

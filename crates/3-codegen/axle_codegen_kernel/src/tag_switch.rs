@@ -112,8 +112,7 @@ impl<'ctx> TagSwitch<'ctx> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block the region
     /// opened from was terminated before the switch could be emitted into it —
     /// the caller ended its entry block after [`Self::open`], and the cases
-    /// have no reachable predecessor. Otherwise propagates an inkwell builder
-    /// error from the branch or the switch.
+    /// have no reachable predecessor.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>, default: Block<'ctx>) -> IrResult<()> {
         self.seal_open_case(fb)?;
         fb.position(self.entry);

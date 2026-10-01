@@ -90,9 +90,6 @@ impl<'ctx> CondGuard<'ctx> {
     }
 
     /// Close a region that produces nothing, leaving the builder at the join.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         fb.branch_to(self.join)?;
         fb.position(self.join);

@@ -4,10 +4,10 @@
 //! Depends on: axle_common (L1).
 //!
 //! LLVM IR construction kernel — the HIR-agnostic **mechanism** `axle_codegen`
-//! builds its lowerers on. It owns the LLVM plumbing a back end would
-//! otherwise repeat, and it names no Axle type: deciding *what* to emit stays
-//! with the caller that reads the HIR, and this crate assembles what it is
-//! told to (R-09).
+//! builds its lowerers on. It owns the LLVM plumbing a back end would otherwise
+//! repeat, and it names no Axle type: deciding *what* to emit stays with the
+//! caller that reads the HIR, and this crate assembles what it is told to
+//! (R-09).
 //!
 //! # The surface
 //!
@@ -15,39 +15,19 @@
 //! through exactly one of them — the implementation modules are private, so a
 //! namespace is the only way in, and `deny(unreachable_pub)` makes an item no
 //! namespace publishes a compile error rather than a door somebody meant to
-//! open.
+//! open. Each namespace below documents what it answers.
 //!
 //! The namespaces exist so a call site can answer *where does this come from*.
 //! A free function keeps its namespace the way `mem::take` does —
 //! `downcast::expect_int(v)`, `types::array_type_of(elem, n)`,
 //! `module::get_or_declare_fn(m, name, ty)` — while a type carries its own
-//! domain and is written bare (G-7). One per job a name does:
-//!
-//! | Namespace | What it answers |
-//! |---|---|
-//! | [`ir`] | the carrier, and the values it hands back |
-//! | [`regions`] | control flow as regions rather than blocks |
-//! | [`bounds`] | the guard skeleton, and the proof it mints |
-//! | [`calls`] | a call's operands, and the signature they imply |
-//! | [`downcast`] | reading a value or an instruction back, fallibly |
-//! | [`types`] | the LLVM types a back end names |
-//! | [`compare`] | the relation, and how the operands are read |
-//! | [`widths`] | reconciling two widths that have to meet |
-//! | [`atomics`] | how far an operation synchronises |
-//! | [`fp`] | the fast-math bundle, and its stamping |
-//! | [`prefetch`] | the prefetch hint, as three independent axes |
-//! | [`heap`] | allocation as one unit: call, attributes, refusal |
-//! | [`annotate`] | attributes and metadata on what was emitted |
-//! | [`module`] | defining and folding at module level |
-//! | [`machine`] | target, its measures, optimisation, emission |
-//! | [`caches`] | remembering a value, and the keys that find it again |
-//! | [`dispatch`] | routing a builtin id to its lowering |
-//!
-//! A namespace groups by **job**, not by source file. A file is one
-//! responsibility under a line cap, which makes `builder/` two dozen of them —
-//! a distinction no caller has a use for. A caller asks *how do I name a type*,
-//! not *which file holds the type family*, so [`types`] is one namespace over
-//! several modules and [`ir`] one over several more.
+//! domain and is written bare (G-7). A namespace groups by **job**, not by
+//! source file: a file is one responsibility under a line cap, which makes
+//! `builder/` two dozen of them — a distinction no caller has a use for. A
+//! caller asks *how do I name a type*, not *which file holds the type family*,
+//! so [`types`] is one namespace over several modules and [`ir`] one over
+//! several more. The surface and the reasoning behind it are in the kernel
+//! overview page.
 
 mod alloc;
 mod attr_plan;
@@ -143,11 +123,13 @@ pub mod bounds {
 /// [`CallArgs`](calls::CallArgs) holds a call's operands and derives the
 /// parameter types from them, so the two cannot be stated apart;
 /// [`FnParams`](calls::FnParams) is the same builder where there are no values
-/// yet.
+/// yet. [`Callee`](calls::Callee) is the resolved function value a call goes
+/// through — a variant per shape, the fat one carrying its environment, so the
+/// call and the signature derived from it cannot disagree.
 pub mod calls {
     pub use crate::builder::{
         abi_fn_type, code_fn_type, nth_param, AbiParam, AbiReturn, ArgMismatch, CallArgs,
-        CallShape, FnParams, ShapedReturn,
+        CallShape, Callee, FnParams, ShapedReturn,
     };
 }
 
@@ -239,8 +221,9 @@ pub mod heap {
 /// re-derive. [`FnAttrPlan`](annotate::FnAttrPlan) is one function's attribute
 /// set as comparable data, so a derivation is testable by equality with no LLVM
 /// context in reach; [`apply_fn_plan`](annotate::apply_fn_plan) is the single
-/// site that attaches one, and the one that refuses an operand LLVM would
-/// reject. A metadata stamp needs no builder — it annotates an instruction that
+/// site that attaches one, and the one that screens a whole plan before touching
+/// LLVM — an operand LLVM would reject, or two parameter entries claiming one
+/// slot. A metadata stamp needs no builder — it annotates an instruction that
 /// already exists — so [`MdBuilder`](annotate::MdBuilder) holds the context
 /// alone.
 pub mod annotate {

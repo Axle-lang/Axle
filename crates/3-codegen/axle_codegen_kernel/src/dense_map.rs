@@ -40,11 +40,9 @@ impl<T: Copy> DenseMap<T> {
     pub fn insert(&mut self, id: u32, value: T) -> Option<T> {
         let idx = id as usize;
         if idx >= self.entries.len() {
-            // `saturating_add` over `idx + 1`: on a 32-bit host an
-            // `id == u32::MAX` sentinel would overflow `usize`. Real ids
-            // are bounded far below, so the saturation never changes a
-            // legal grow — it only removes the one unreachable
-            // arithmetic-panic path.
+            // `saturating_add` over `idx + 1`: on a 32-bit host the `u32::MAX`
+            // sentinel would overflow `usize`. Real ids stay far below, so the
+            // saturation only removes the unreachable panic path.
             self.entries.resize(idx.saturating_add(1), None);
         }
         self.entries[idx].replace(value)

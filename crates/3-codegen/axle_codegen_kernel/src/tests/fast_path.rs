@@ -309,9 +309,6 @@ fn test_fast_path_hands_back_each_branch_it_emitted() {
 
 /// A region whose two paths disagree about producing a value is refused, not
 /// built.
-///
-/// The φ would have one incoming against two predecessors — valid to construct,
-/// rejected by `verify()` far from the path that skipped its value.
 #[test]
 fn test_fast_path_seal_refuses_paths_that_disagree_about_a_value() {
     let ctx = Context::new();

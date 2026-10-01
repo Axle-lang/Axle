@@ -23,14 +23,15 @@
 //! storing, loading and freeing the box stays the back-end's, since it owns
 //! the allocator symbols.
 
-use std::num::NonZeroU32;
-
 use inkwell::types::IntType;
 use inkwell::values::IntValue;
 
+use axle_common::IntBits;
+
 use super::sealed::Wraps;
 use super::{
-    expect_float, expect_int, expect_ptr, Float, FnBuilder, Int, IrError, IrResult, Pointer, Value,
+    expect_float, expect_int, expect_ptr, Float, FloatBits, FnBuilder, Int, IrError, IrResult,
+    Pointer, Value,
 };
 
 /// Names for the intermediate values of a multi-step conversion. The caller
@@ -147,8 +148,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the encoding declares a width the slot
     /// cannot carry, or when `value`'s LLVM shape contradicts the encoding
     /// (a float value under an integer encoding, an `i32` under an `i16`
-    /// encoding); otherwise propagates an inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// encoding).
     pub fn widen_to_abi64(
         &self,
         value: Value<'ctx>,
@@ -156,7 +156,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
         name: &str,
     ) -> IrResult<Int<'ctx>> {
         encoding.check()?;
-        let i64_ty = self.ctx.i64_type();
+        let i64_ty = self.types().int(IntBits::B64).llvm();
         match encoding {
             Abi64Encoding::Unit => Ok(self.const_i64(0)),
             Abi64Encoding::SignedInt { bits } => {
@@ -175,11 +175,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             }
             Abi64Encoding::FloatBits { bits } => {
                 let v = expect_float(value, WIDEN_FLOAT_KIND)?.llvm();
+                let widened = self.types().float(FloatBits::B64).llvm();
                 let as_f64 = if bits == 32 {
-                    self.emit::<Float<'ctx>>(|b| {
-                        b.build_float_ext(v, self.ctx.f64_type(), F32_TO_F64)
-                    })?
-                    .llvm()
+                    self.emit::<Float<'ctx>>(|b| b.build_float_ext(v, widened, F32_TO_F64))?
+                        .llvm()
                 } else {
                     v
                 };
@@ -203,8 +202,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the encoding declares a width the slot
-    /// cannot carry, or when `raw` is not `i64`; otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// cannot carry, or when `raw` is not `i64`.
     pub fn narrow_from_abi64(
         &self,
         value: Int<'ctx>,
@@ -231,16 +229,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                 Ok(narrowed.into())
             }
             Abi64Encoding::FloatBits { bits } => {
+                let slot_ty = self.types().float(FloatBits::B64).llvm();
                 let as_f64 = expect_float(
-                    self.emit(|b| b.build_bit_cast(raw, self.ctx.f64_type(), F64_FROM_BITS))?,
+                    self.emit(|b| b.build_bit_cast(raw, slot_ty, F64_FROM_BITS))?,
                     SLOT_BITS_NOT_FLOAT,
                 )?
                 .llvm();
                 if bits == 64 {
                     return Ok(Float::wrap(as_f64).into());
                 }
+                let narrowed_ty = self.types().float(FloatBits::B32).llvm();
                 let narrowed: Float<'ctx> =
-                    self.emit(|b| b.build_float_trunc(as_f64, self.ctx.f32_type(), name))?;
+                    self.emit(|b| b.build_float_trunc(as_f64, narrowed_ty, name))?;
                 Ok(narrowed.into())
             }
             Abi64Encoding::Pointer | Abi64Encoding::Boxed => {
@@ -252,13 +252,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// The interned LLVM integer type of `bits` bits. `Abi64Encoding::check`
-    /// has already bounded the width; this maps LLVM's own refusal onto the
+    /// has already bounded the width; this maps the family's refusal onto the
     /// same message rather than assuming the bound a second time.
     fn int_type_of_width(&self, bits: u32) -> IrResult<IntType<'ctx>> {
-        let width = NonZeroU32::new(bits).ok_or_else(|| IrError::shape(BAD_INT_WIDTH))?;
-        self.ctx
-            .custom_width_int_type(width)
-            .map_err(|_| IrError::shape(BAD_INT_WIDTH))
+        self.types()
+            .int_of_width(bits)
+            .map(|repr| repr.llvm())
+            .ok_or_else(|| IrError::shape(BAD_INT_WIDTH))
     }
 
     /// The integer operand an integer encoding describes, checked against

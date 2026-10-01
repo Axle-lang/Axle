@@ -46,6 +46,40 @@ impl CallShape {
     }
 }
 
+/// A function value an indirect call goes through: its code pointer, and the
+/// environment it carries when it is fat.
+///
+/// The shape and the pointers are one fact — a fat value *has* an environment.
+/// Split into a shape beside an optional environment, `Fat` with nothing to
+/// append is a call one operand short of its signature, and no type names it.
+/// Here the `Fat` variant carries its environment, so that call is unspellable
+/// and [`shape`](Self::shape) answers for the signature from the same variant.
+#[derive(Debug, Clone, Copy)]
+pub enum Callee<'ctx> {
+    /// A bare code address. Called with exactly the declared parameters.
+    Thin(Pointer<'ctx>),
+    /// A `{ code, env }` pair, code first. The code pointer takes the
+    /// environment as its trailing parameter.
+    Fat {
+        /// The code half.
+        code: Pointer<'ctx>,
+        /// The environment half.
+        env: Pointer<'ctx>,
+    },
+}
+
+impl<'ctx> Callee<'ctx> {
+    /// The shape this value carries, read off the variant so a call and the
+    /// signature derived from it cannot disagree about the environment.
+    #[must_use]
+    pub fn shape(self) -> CallShape {
+        match self {
+            Self::Thin(_) => CallShape::Thin,
+            Self::Fat { .. } => CallShape::Fat,
+        }
+    }
+}
+
 /// The LLVM signature a code pointer of `shape` carries.
 ///
 /// `ret` is `None` for a function returning nothing. `params` are the
@@ -72,34 +106,29 @@ pub fn code_fn_type<'ctx>(
 }
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
-    /// Call through a function value of `shape`.
+    /// Call through a function value.
     ///
-    /// `callee` is the code pointer: for [`CallShape::Thin`] the value
-    /// itself, for [`CallShape::Fat`] the `code` half the caller has
-    /// already split out. `env` is appended for the fat shape and ignored
-    /// for the thin one — passing one for a thin call would put an
-    /// argument on the stack that the callee never reads, which is the
-    /// mismatch this signature makes unwritable.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`super::IrError`] from the underlying
-    /// indirect call.
+    /// The callee carries its own shape: [`Callee::Thin`] *is* the code
+    /// pointer, [`Callee::Fat`] the pair whose environment is appended. A fat
+    /// call cannot be built without that environment, which keeps the operand
+    /// count in step with the `fn_ty` the caller derived from
+    /// [`Callee::shape`].
     pub fn call_through(
         &self,
         fn_ty: FnRepr<'ctx>,
-        callee: Pointer<'ctx>,
+        callee: Callee<'ctx>,
         args: &CallArgs<'ctx>,
-        env: Option<Pointer<'ctx>>,
-        shape: CallShape,
         name: &str,
     ) -> IrResult<CallSite<'ctx>> {
         let mut all = args.clone();
-        if !shape.is_thin() {
-            if let Some(e) = env {
-                all.push(e);
+        let code = match callee {
+            Callee::Thin(code) => code,
+            Callee::Fat { code, env } => {
+                all.push(env);
+                code
             }
-        }
-        self.call_indirect(fn_ty, callee, &all, name)
+        };
+        self.call_indirect(fn_ty, code, &all, name)
     }
 }
 
@@ -160,5 +189,18 @@ mod tests {
     fn test_shape_is_thin_answers_for_both() {
         assert!(CallShape::Thin.is_thin());
         assert!(!CallShape::Fat.is_thin());
+    }
+
+    /// The shape is the variant, not a second field beside it: a `Fat` value
+    /// always has its environment, so the signature derived from `shape()`
+    /// and the operands `call_through` appends cannot come out of step.
+    #[test]
+    fn test_callee_shape_follows_the_variant() {
+        let ctx = Context::new();
+        let p = ctx.types().pointer().const_null();
+        let fat = Callee::Fat { code: p, env: p };
+
+        assert!(Callee::Thin(p).shape().is_thin());
+        assert!(!fat.shape().is_thin());
     }
 }

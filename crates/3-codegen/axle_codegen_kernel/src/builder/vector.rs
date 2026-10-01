@@ -17,9 +17,6 @@ use super::{FloatCmp, FnBuilder, Int, IntCmp, IrResult, Value, Vector};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Lane-wise integer compare — one `i1` per lane.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_int_compare(
         &self,
         cmp: IntCmp,
@@ -31,9 +28,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Lane-wise floating-point compare — one `i1` per lane.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn vector_float_compare(
         &self,
         cmp: FloatCmp,
@@ -45,9 +39,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// `vector` with `element` written into lane `index` (`insertelement`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn insert_element(
         &self,
         vector: Vector<'ctx>,
@@ -64,9 +55,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// Answers un-narrowed: what a lane holds is the bundle's element type,
     /// which the caller named when it built the bundle and this cannot restate.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn extract_element(
         &self,
         vector: Vector<'ctx>,
@@ -78,9 +66,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// `shufflevector left, right, mask` — one bundle whose lanes are picked
     /// out of two by the constant `mask`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn shuffle_vector(
         &self,
         left: Vector<'ctx>,

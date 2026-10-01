@@ -14,41 +14,26 @@ use super::{FnBuilder, IntOperand, IrResult, Signedness};
 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Bitwise `not value`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn not<T: IntOperand<'ctx>>(&self, value: T, name: &str) -> IrResult<T> {
         self.int_unary(value, name, Builder::build_not)
     }
 
     /// Bitwise `lhs ^ rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn xor<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_xor)
     }
 
     /// Bitwise `lhs | rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn or<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_or)
     }
 
     /// Bitwise `lhs & rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn and<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_and)
     }
 
     /// Logical `lhs << rhs`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn left_shift<T: IntOperand<'ctx>>(&self, lhs: T, rhs: T, name: &str) -> IrResult<T> {
         self.int_binary(lhs, rhs, name, Builder::build_left_shift)
     }
@@ -60,9 +45,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The two are one door because the operand decides between them and
     /// nothing else does — a caller holding a signedness would otherwise pick
     /// the instruction itself, which is the choice this makes for it.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn right_shift<T: IntOperand<'ctx>>(
         &self,
         lhs: T,

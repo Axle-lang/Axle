@@ -126,8 +126,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// exact.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not `op`;
-    /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not `op`.
     pub fn int_arith_flags(
         &self,
         op: FlaggedOp,
@@ -167,8 +166,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// reasons [`Self::int_arith_flags`] gives.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not a `trunc`;
-    /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted instruction is not a `trunc`.
     pub fn int_truncate_flags(
         &self,
         value: Int<'ctx>,
@@ -226,12 +224,10 @@ fn set_wrap_flags(
         return Err(IrError::shape(refusal));
     }
     // SAFETY: `value` is the instruction the caller just built and has not
-    // published, and the guard above proves it is `opcode` — an `add` or a
-    // `sub` (a `FlaggedOp`) or a `trunc`, each of which LLVM 21 gives the
-    // `nuw` / `nsw` bits `LLVMSetNSW` / `LLVMSetNUW` set through
-    // `Instruction::setHasNoSignedWrap`. Setting a flag is a pure annotation:
-    // it changes neither the result type, the operands nor the ABI, so no
-    // other holder of an `IntValue` for this instruction observes a torn write.
+    // published, and the guard above proves it is `opcode` — a `FlaggedOp` or a
+    // `trunc`, each carrying the `nuw` / `nsw` bits. Setting a flag is a pure
+    // annotation: result type, operands and ABI are unchanged, so no other holder
+    // observes a torn write.
     unsafe {
         use inkwell::llvm_sys::core::{LLVMSetNSW, LLVMSetNUW};
         let value_ref = value.as_value_ref();

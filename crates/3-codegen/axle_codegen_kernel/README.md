@@ -202,11 +202,13 @@ front end proved rather than the guard, carrying the reason it was allowed.
 `calls` keeps a call's operands and its signature from being stated twice:
 `CallArgs` holds the values and derives the parameter types from them, so the
 two cannot disagree, and `FnParams` is that builder where there are no values
-yet. `heap` is an allocation as one unit — the call, its attributes and the
-null refusal — because an allocator call that skips any of the three is the one
-that is wrong. `downcast` is how a value or an instruction is read back
-fallibly, including `instruction_of`, which recovers the instruction a
-metadata stamp attaches to.
+yet. `Callee` is the resolved function value a call goes through — a variant per
+shape, the fat one carrying its environment, so the signature derived from it and
+the operands it appends are one fact. `heap` is an allocation as one unit — the
+call, its attributes and the null refusal — because an allocator call that skips
+any of the three is the one that is wrong. `downcast` is how a value or an
+instruction is read back fallibly, including `instruction_of`, which recovers the
+instruction a metadata stamp attaches to.
 
 ### Types, attributes, metadata — `annotate`
 

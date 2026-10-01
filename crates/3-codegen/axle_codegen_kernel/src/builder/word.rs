@@ -75,7 +75,6 @@ impl WordShape {
     /// The swap this access needs on a target laying integers out in `native`
     /// order: `None` when the two orders agree, otherwise the `llvm.bswap` of
     /// the word's width that `declare` answers for it.
-    ///
     /// # Errors
     /// What `declare` reports.
     pub fn swap<'ctx, E>(
@@ -137,9 +136,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `index u>= len || len − index u< bytes` — true when the `bytes` starting
     /// at `index` do not all lie in `[0, len)`. `index` and `len` are the same
     /// width; a negative index read unsigned is past every length.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn word_out_of_range(
         &self,
         index: Int<'ctx>,
@@ -156,7 +152,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// Load the `width` word `span` covers in the buffer at `base`, swapping
     /// its bytes when the access's order needs it ([`WordShape::swap`]).
-    ///
     /// # Errors
     /// Propagates the address's, the load's and the swap call's.
     pub fn load_word(
@@ -181,7 +176,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// Store `value` — already the word's width — as the word `span` covers in
     /// the buffer at `base`, swapping it first when `swap` is present.
-    ///
     /// # Errors
     /// Propagates the swap call's, the address's and the store's.
     pub fn store_word(

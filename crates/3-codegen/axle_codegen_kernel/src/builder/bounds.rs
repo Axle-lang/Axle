@@ -185,10 +185,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The builder is left where execution continues. The returned branch is
     /// the caller's to annotate — a branch-weight profile is a decision about
     /// what is hot, which this module has no view on.
-    ///
-    /// # Errors
-    /// [`super::IrError::Shape`] when the block is already terminated, or the builder
-    /// is not inside a function.
     pub fn guard_index(
         &self,
         idx: Int<'ctx>,
@@ -211,10 +207,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// builds is the same: a cold block that calls and never returns, an ok
     /// block execution resumes in, and the evidence that on every path from
     /// here the condition was false.
-    ///
-    /// # Errors
-    /// [`super::IrError::Shape`] when the block is already terminated, or the builder
-    /// is not inside a function.
     pub fn guard_condition(
         &self,
         about: Int<'ctx>,
@@ -264,10 +256,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// receipt names the ok block, which is what stops a caller *guessing* it
     /// — it is not a proof that the caller resumed, since binding it and
     /// never resuming compiles.
-    ///
-    /// # Errors
-    /// [`super::IrError::Shape`] when the block is already terminated, or the builder
-    /// is not inside a function.
     pub fn guard_split(
         &self,
         bad: Cond<'ctx>,

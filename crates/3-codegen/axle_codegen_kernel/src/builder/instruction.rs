@@ -176,8 +176,6 @@ impl<'ctx> CallSite<'ctx> {
         }
     }
 
-    /// Mark this call as a tail call.
-    ///
     /// A hint LLVM may act on: the caller's frame is dead at the call, so the
     /// callee may reuse it. The claim is the emitter's — a call whose
     /// arguments point into the frame being released is undefined behaviour,
