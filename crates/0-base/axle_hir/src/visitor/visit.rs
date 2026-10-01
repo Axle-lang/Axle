@@ -335,9 +335,6 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         }
         HirExprKind::MallocArray(m) => {
             v.visit_expr(&m.count);
-            // The superseded buffer and the preserved count are ordinary
-            // expressions of this body: a walk that skipped them would leave
-            // an id-remap or a reference validation blind to a live subtree.
             if let Some(r) = m.supersedes.as_ref() {
                 v.visit_expr(&r.old);
                 v.visit_expr(&r.preserved);
