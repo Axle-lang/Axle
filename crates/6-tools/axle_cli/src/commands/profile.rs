@@ -338,11 +338,10 @@ fn print_call_tree(report: &axle_bench::ProfileReport, svg: &Path, top: usize) {
         println!();
     }
 
-    // Ordered by the high-water mark, not by what survived to the end: a
-    // site that allocates and frees in a loop ends at zero live and is still
-    // what sets the program's footprint. `still held` is printed beside it,
-    // because a site whose peak *is* what it still holds is a leak and the
-    // two numbers together say so.
+    // Ordered by the high-water mark, not by what survived: a site that
+    // allocates and frees in a loop ends at zero live yet still sets the
+    // footprint. `still held` is printed beside it — a site whose peak *is*
+    // what it holds is a leak, and the two numbers say so.
     let ram = profile_dump::top(&profile, &table, Measure::PeakLive, top);
     if !ram.is_empty() {
         println!(

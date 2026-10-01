@@ -226,11 +226,10 @@ pub fn run_supervised(cmd: &mut Command, deadline: Duration) -> io::Result<Super
         }
         if start.elapsed() >= deadline {
             ended = Ended::TimedOut;
-            // Windows has no `SIGINT` to send a process that is not sharing
-            // this console group, and `TerminateProcess` is what `kill` means
-            // here. A sampler that buffers in the child therefore loses what
-            // it had — the built-in sampler writes as it goes for that
-            // reason.
+            // Windows has no `SIGINT` for a process outside this console
+            // group; `TerminateProcess` is what `kill` means here. A sampler
+            // that buffers in the child therefore loses what it had — which
+            // is why the built-in one writes as it goes.
             let _ = child.kill();
             break child.wait().ok();
         }

@@ -22,8 +22,8 @@
 //! leaked `HirType::Error` on the real corpus breaks the build without
 //! waiting for a scheduled fuzz run.
 //!
-//! The corpus sweep is a tripwire (the corpus is green, so it passes
-//! today); its non-vacuity is proved by `oracle_flags_*`, which plant a
+//! The corpus sweep is a tripwire (the corpus is green, so it passes);
+//! its non-vacuity is proved by `oracle_flags_*`, which plant a
 //! violation into a genuinely analysed HIR and assert the checker fires.
 
 use std::collections::HashSet;
@@ -98,15 +98,14 @@ fn contains_error_type(ty: &HirType) -> bool {
 /// lets the non-vacuity tests assert detection without `catch_unwind`.
 /// **I-SEMA-6** — a function's receiver is the one its producer *declared*.
 ///
-/// Seven sema passes used to find `self` by comparing a parameter's name
-/// against the `self` spelling. `HirFunction::receiver_param` answers from the
-/// two declared facts instead (`kind.self_param()`, `self_abi`), which is what
-/// the passes read — but the two producers stamp different ones, so "the
-/// accessor is complete" is a claim about every function the front end builds,
-/// not a property of its three lines.
+/// `HirFunction::receiver_param` answers from the two declared facts
+/// (`kind.self_param()`, `self_abi`), not by comparing a parameter's name
+/// against the `self` spelling — but the two producers stamp different ones,
+/// so "the accessor is complete" is a claim about every function the front end
+/// builds, not a property of its three lines.
 ///
-/// Checked against the spelling precisely because the spelling is what the
-/// accessor replaced: if some producer ever gives a function a receiver and
+/// Checked against the spelling precisely because the accessor must stay
+/// independent of it: if some producer ever gives a function a receiver and
 /// declares neither fact, the parameter is still going to be called `self`, and
 /// this is where that shows up rather than as a `nocapture` on a receiver that
 /// is written through.

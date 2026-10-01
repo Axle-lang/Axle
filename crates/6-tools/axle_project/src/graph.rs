@@ -98,7 +98,7 @@ pub(crate) enum UseKind {
     /// stripped (resolution is by the shared intra-crate namespace).
     Local,
     /// Names a declared cross-crate dependency (`use <dep>::…`). Stripped
-    /// by the legacy flatten merge; **kept** by the per-crate workspace
+    /// by the flatten merge; **kept** by the per-crate workspace
     /// merge so sema's crate-aware resolution can see and resolve it.
     CrossCrate,
     /// Anything preserved verbatim into the unit (`std::…`, or a path
@@ -137,7 +137,7 @@ pub(crate) struct FileInfo {
 /// by the shared intra-crate namespace); a `Kept` import is suppressed
 /// only as a duplicate (`seen` records its signature); a cross-crate
 /// import is suppressed unless `keep_cross_crate` is set (the per-crate
-/// workspace merge keeps it for sema, the legacy flatten merge folds it
+/// workspace merge keeps it for sema, the flatten merge folds it
 /// in). Ranges are sorted by start. Shared by the CLI's delete-merge
 /// ([`merge`](crate::merge)) and the LSP's blank-in-place unit
 /// ([`unit`](crate::unit)).
@@ -222,14 +222,12 @@ fn parse_file_at_depth(
     // ranges; none of its spans reach a `SourceMap`, so the tokens carry
     // the anonymous (non-file) source id rather than a real file id.
     //
-    // It recovers from lex / parse errors instead of bailing: the `use`
-    // declarations sit at the head of the file and survive a typo deeper in
-    // the body, so a single bad token (a missing `;`, a stray character)
-    // must not hide the file's imports. Bailing here would drop every
-    // sibling module from the compilation unit, leaving the IDE to resolve
-    // the active file alone — which reddens every cross-file reference. The
-    // genuine syntax diagnostics are produced by the real compile / analysis
-    // pass over each file, not by this dependency-discovery scan.
+    // Recovers from lex / parse errors instead of bailing: the `use`
+    // declarations sit at the head and survive a typo deeper in the body, so
+    // one bad token must not hide the file's imports. Bailing would drop
+    // every sibling from the compilation unit, leaving the IDE to resolve the
+    // active file alone — reddening every cross-file reference. Real syntax
+    // diagnostics come from the compile / analysis pass, not this scan.
     let (tokens, _lex_errors) = tokenize_recovering(&source, SourceId::ANONYMOUS);
     let (program, _parse_errors) = axle_parser::parse_recovering(tokens);
 

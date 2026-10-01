@@ -39,7 +39,7 @@ const BYTE_AT_CHAR_COUNT_SAMPLE: &str =
 
 /// A `Weak<T>` downgrade/upgrade hot loop — `axle_shared_downgrade` and
 /// `axle_weak_upgrade` are co-located with `axle_shared_free` in
-/// `axle_runtime::mem::shared_obj` (the same `runtime_native_alloc.ll` leaf)
+/// `axle_runtime::shared_obj` (the same `runtime_native_alloc.ll` leaf)
 /// and must inline the same way; `axle_weak_decrement` deliberately stays
 /// out-of-line (see that module's doc comment) so its count is unaffected.
 const WEAK_SAMPLE: &str = "tests/samples/compile_pass/optimize/weak_leaves_inline.axle";
@@ -77,7 +77,7 @@ fn native_hot_leaves_inline_at_o3() {
         count_calls(&o1, "axle_shared_dealloc"),
         count_calls(&o1, "axle_string_free"),
     );
-    // The stronger statement, now that no Axle-side caller names it: the leaf
+    // The stronger statement, with no Axle-side caller naming it: the leaf
     // has no call site to fold, at any level.
     assert_eq!(
         count_calls(&o1, "axle_string_byte_len"),
@@ -193,7 +193,7 @@ fn string_byte_at_inlines_char_count_prefix_stays_out_of_line() {
     // auto-vectorises it, and the resulting IR carries attributes newer than
     // the inkwell-linked LLVM's textual parser accepts. It is deliberately
     // left OUT of the fold registry (like `axle_weak_decrement`), so its call
-    // stays out-of-line — exactly its cost before T4.1, no regression.
+    // stays out-of-line, at no extra cost over any unfolded leaf.
     assert!(
         char_count_prefix_o3 > 0,
         "axle_string_char_count_prefix is intentionally not folded (a \

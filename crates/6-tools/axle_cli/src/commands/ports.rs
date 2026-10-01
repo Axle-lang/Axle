@@ -34,11 +34,10 @@ pub(crate) fn ports_command(project_dir: &Path, opts: PipelineOptions) -> Result
         .map_err(|_| String::new())?;
     let facts = opts.target_facts();
 
-    // Resolution is what discovers the seams — a seam is a path a
-    // portable file reached through a port, which nothing but the walk
-    // knows. It resolves for the *active* target, so the ports listed as
-    // owing something are the other ones, which is exactly the question
-    // being asked while a port is written.
+    // Resolution discovers the seams — a seam is a path a portable file
+    // reached through a port, which nothing but the walk knows. It resolves
+    // for the *active* target, so the ports listed as owing something are
+    // the other ones, exactly the question while a port is written.
     let sources = project::resolve_workspace(&ws, &facts).map_err(|_| String::new())?;
 
     let mut any = false;

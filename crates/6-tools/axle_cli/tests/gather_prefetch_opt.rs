@@ -254,7 +254,7 @@ fn test_gather_prefetch_answers_the_same_on_both_sides_of_its_guard() {
 /// This is the miscompile tripwire, and it is asserted here because the corpus
 /// gate that would otherwise catch a bare GEP
 /// (`axle_codegen`'s `test_compile_pass_corpus_emits_only_inbounds_geps_…`)
-/// now *exempts* this one by label — an exemption that would silently swallow
+/// *exempts* this one by label — an exemption that would silently swallow
 /// the regression it was written around.
 ///
 /// The index reaching the hint came out of the program's own data. In a correct

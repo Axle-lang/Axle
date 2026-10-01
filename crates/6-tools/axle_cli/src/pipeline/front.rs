@@ -186,18 +186,17 @@ pub(crate) fn analyse_unit(
     let mut source_map = SourceMap::new();
     let (program, frames) = parse_unit(files, &mut source_map, prof)?;
 
-    // Sema consumes the deserialised stdlib metadata so user code sees
-    // real stdlib signatures; `stdlib_metadata()` panics if the embedded
-    // blob is unreadable rather than silently degrading to an inline
-    // shim. The profiler is threaded in so each sema pass reports its own
-    // time + RSS under the `sema` total. The level reaches sema here and
-    // nowhere else: `enables_hir_transforms` is what makes `-O0` one
-    // fewer HIR rewrite rather than only a smaller LLVM pipeline.
+    // Sema consumes the deserialised stdlib metadata so user code sees real
+    // stdlib signatures; `stdlib_metadata()` panics on an unreadable blob
+    // rather than degrading to an inline shim. The profiler is threaded in so
+    // each sema pass reports its own time under the `sema` total, and the
+    // level reaches sema here alone — `enables_hir_transforms` is what makes
+    // `-O0` one fewer HIR rewrite, not only a smaller LLVM pipeline.
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata())
         .with_profiler(prof)
         .with_optional_passes(opt.enables_hir_transforms());
-    // Detect host SIMD capabilities so sema can reject
-    // `@vectorize(width: N)` requests the target can't satisfy (E0292).
+    // The cap `@vectorize(width: N)` is validated against is the set
+    // of widths the compiling machine executes (E0292).
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     // The same facts that pick a port's files pick a declaration's
     // `@target`: one target, one program, whichever granularity the

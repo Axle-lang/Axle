@@ -102,7 +102,7 @@ fn owned_string_elems_walks_the_slots_of_an_abandoned_local_array() {
 /// the array must go back to releasing only its buffer — a second free would
 /// land on memory the object is still reading.
 ///
-/// This is the assertion that keeps the pass honest now that containers clone.
+/// This is the assertion that keeps the pass honest where containers clone.
 /// Without a negative half, a pass that walked *every* local `string[]` would
 /// pass the two positive tests below and double-free here.
 #[test]

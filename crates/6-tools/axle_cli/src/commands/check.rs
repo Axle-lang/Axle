@@ -59,11 +59,10 @@ fn check_project(project_dir: &Path, opts: PipelineOptions) -> Result<(), String
         .find(|c| c.id == ws.root)
         .ok_or_else(|| "the workspace has no root crate".to_string())?;
 
-    // The same two shapes `axle build` has, taken the same way round: a
-    // one-crate project goes through the local merge and the
-    // single-source front end, several go through the crate-aware one.
-    // A check that took the other path for a shape would be running a
-    // front end the build does not.
+    // The same two shapes `axle build` takes, the same way round: one crate
+    // through the local merge and the single-source front end, several through
+    // the crate-aware one. Taking the other path would run a front end the
+    // build does not.
     if ws.crates.len() == 1 {
         let root_facts = facts.with_features(root.features.clone());
         let ports = ActivePorts::select(root.ports.clone(), &root_facts)

@@ -1,6 +1,6 @@
 //! IR-text guard for the full-interval generalisation of `nonneg_values`.
 //!
-//! `hir_analyses::range` now records the full proven interval of a
+//! `hir_analyses::range` records the full proven interval of a
 //! non-negative call argument, not just its sign: a `for`-of induction
 //! variable seeded to `[0, N)` carries a genuinely finite upper bound.
 //! Codegen's `expr::args::assume_nonneg_if_stamped` reads it and emits a
@@ -12,11 +12,10 @@
 //! whose guard `idx < 0 || idx >= 1024` can only ever fire on the *lower*
 //! half from the sign fact alone. The finite upper bound is what proves the
 //! `idx >= 1024` half dead too — so the guard's `-1` sentinel return folds
-//! away entirely. This is the discriminating signal: with only the sign
-//! (the pre-generalisation behaviour) the `idx >= 1024` branch, and its
-//! `ret i32 -1`, would survive.
+//! away entirely. This is the discriminating signal: under the sign fact
+//! alone the `idx >= 1024` branch, and its `ret i32 -1`, would survive.
 //! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
-//! passes proved, and the `-O1` pipeline now runs `early-cse`, which proves some
+//! passes proved, and the `-O1` pipeline runs `early-cse`, which proves some
 //! of it by itself on samples this small — it elides the control's guards too,
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.

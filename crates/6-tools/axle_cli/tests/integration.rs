@@ -20,6 +20,11 @@
 //! - [`incremental_workspace`] — `axle build --incremental` on the multi-crate
 //!   path, driven through the real executable: one pair of builds per fact in
 //!   the cache key, each asserting a skip or a rebuild.
+//! - [`root_extern_lib`] — the library a single-crate project's own
+//!   `extern "C" from "…"` block names reaches the link line. The corpus
+//!   could only ever check the parser's half: a sample that linked a real
+//!   library would be testing the machine's linker, so the test asks for one
+//!   that does not exist and reads the name back out of the failure.
 //! - [`realias_matrix`] — the reassignment matrix, counted: `a = c` moves one
 //!   name, and every buffer it leaves behind is released at most once. The
 //!   `tests/samples` half of the matrix asserts the crash; this half asserts
@@ -308,6 +313,9 @@ mod codegen_unit_equivalence;
 
 #[path = "integration/incremental_workspace.rs"]
 mod incremental_workspace;
+
+#[path = "integration/root_extern_lib.rs"]
+mod root_extern_lib;
 
 #[path = "integration/rtti_descendant_set_ir.rs"]
 mod rtti_descendant_set_ir;

@@ -109,8 +109,8 @@ pub(crate) enum Commands {
         /// pipeline behind it; `2` and `3` add LLVM's own.
         ///
         /// `Option` rather than a default value: `--optimize` fills it in only
-        /// when the user named no level, so an explicit `-O 1` beside the legacy
-        /// flag still means 1.
+        /// when the user named no level, so an explicit `-O 1` beside
+        /// `--optimize` still means 1.
         #[arg(short = 'O', value_name = "LEVEL")]
         opt_level: Option<u8>,
 

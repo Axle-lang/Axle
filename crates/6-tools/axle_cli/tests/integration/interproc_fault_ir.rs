@@ -84,7 +84,7 @@ fn oob_throws(ir: &str) -> usize {
 
 /// The post-call exception polls a throwing callee obliges its caller to emit.
 ///
-/// This is the *caller's* half of a discharge, and it was guarded nowhere: a
+/// This is the *caller's* half of a discharge, guarded nowhere else: a
 /// retarget that removed the call while leaving the poll behind would satisfy
 /// every other assertion in this file. The poll is an opaque call plus a
 /// thread-local flag read, on whatever path the accessor sat on.

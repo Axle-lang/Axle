@@ -20,7 +20,7 @@
 //! the fail-without-fix property. Compared at O1 so LLVM's own optimiser cannot
 //! fold the guard behind the pass's back.
 //! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
-//! passes proved, and the `-O1` pipeline now runs `early-cse`, which proves some
+//! passes proved, and the `-O1` pipeline runs `early-cse`, which proves some
 //! of it by itself on samples this small — it elides the control's guards too,
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.
@@ -368,7 +368,7 @@ fn relational_an_immutable_let_bounds_exactly_like_the_const_beside_it() {
 
 #[test]
 fn relational_break_modelled_loop_elides_under_the_fallthrough_guard() {
-    // The CFG now models `break`: a `while (true) { if (i >= n) break; a[i]; }`
+    // The CFG models `break`: a `while (true) { if (i >= n) break; a[i]; }`
     // loop is analysed instead of bailed, and the break-guard's fall-through
     // (`i < n`) composes with a dominating `n <= a.length` to elide `a[i]`. The
     // control drops the `n <= a.length` link, so `i < a.length` is unprovable and
@@ -434,21 +434,12 @@ fn relational_place_rooted_field_elides_a_constructed_local() {
 
 #[test]
 fn relational_positivity_discharges_only_for_a_private_setter() {
-    // The positivity `cap >= 1` discharge enumerates a setter's call sites to
-    // prove every one passes `>= 1`. What makes that enumeration trustworthy is a
-    // property of the program's call graph — no override, no trait slot, no
-    // function value, a whole program in view — not the `__` spelling, so a
-    // public setter reached only from inside its own class discharges.
-    //
-    // What cannot be discharged is a listable call site passing a value nothing
-    // proves positive. The uncovered twin adds exactly that: a `resize(0)` in a
-    // method `main` never calls, so its runtime behaviour is identical and the
-    // pair differs only in what can be proven. `resize(0)` leaves `mask == -1`,
-    // and a masked `pos & self.mask` then indexes anywhere, so the
-    // `self.buf[slot]` read must keep its check.
-    //
-    // Fails without the enumeration oracle (covered would not elide) and without
-    // the per-argument discharge (uncovered would elide unsoundly).
+    // The positivity `cap >= 1` discharge enumerates a setter's call sites, and
+    // what makes that trustworthy is a property of the call graph — no
+    // override, no trait slot, no function value — not the `__` spelling. The
+    // uncovered twin adds a `resize(0)` in a method `main` never calls, leaving
+    // `mask == -1`, so `self.buf[slot]` must keep its check. Fails without the
+    // enumeration oracle and without the per-argument discharge.
     let covered = workspace_root().join(POSITIVITY_VIS_COVERED);
     let uncovered = workspace_root().join(POSITIVITY_VIS_UNCOVERED);
     let c = emit_ir_raw(&covered, OptLevel::O1).expect("O1 emit positivity private-setter covered");

@@ -37,11 +37,10 @@
 //! A machine that installed the compiler has no source tree, and reporting
 //! that as staleness would warn every such user on every run.
 
-// The digest is computed by `axle_stdlib`'s build tree and included here
-// rather than reimplemented: `build.rs` stamps a digest into the rlib and
-// this crate re-computes one to compare against it, so the two must hash the
-// tree the same way. One text, two includers is what makes that structural
-// instead of a convention.
+// The digest comes from `axle_stdlib`'s build tree and is included here
+// rather than reimplemented: `build.rs` stamps one into the rlib and this
+// crate recomputes one to compare, so the two must hash the tree the same
+// way — one text, two includers.
 #[path = "../../../5-stdlib/axle_stdlib/build_modules/fingerprint.rs"]
 pub mod fingerprint;
 
