@@ -48,24 +48,16 @@
 
 mod abi;
 mod arith;
-mod array;
-mod async_result;
-mod call;
 mod class;
 mod ctor;
 mod div;
 mod escape;
 mod range;
-mod vector;
 
 pub use abi::{PointerNullability, SelfAbiKind};
 pub use arith::ArithExactness;
-pub use array::{ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan};
-pub use async_result::AsyncResultDrop;
-pub use call::CallFaultDisposition;
-pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
+pub use class::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
 pub use ctor::CtorDisposition;
 pub use div::{DivFacts, DivGuard};
 pub use escape::AllocEscape;
-pub use range::{ProvenRange, RangeEnd};
-pub use vector::VectorDispatch;
+pub use range::ProvenRange;

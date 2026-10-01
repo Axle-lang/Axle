@@ -11,10 +11,9 @@ use crate::ty::HirType;
 
 /// Where a class comes from, and under which ABI contract its instances live.
 ///
-/// The provenance decides three unrelated-looking things at once — whether the
-/// instance is a pointer or a registry index, whether this build may re-lay out
-/// the fields, and whether a `throw` of it goes through the runtime's name
-/// registry — which is why they are one fact and not three membership sets.
+/// The provenance decides two things at once — whether the instance is a
+/// pointer or a registry index, and whether this build may re-lay out the
+/// fields — which is why they are one fact and not two membership sets.
 ///
 /// # Which way "conservative" runs
 ///
@@ -41,23 +40,15 @@ pub enum ClassOrigin {
     /// integer registry index, never a pointer, and the native side consumes the
     /// integer.
     ///
-    /// `teardown` is the class's native `close`, or `None` when it declares
-    /// none. Absence means nobody releases the handle — a leak, which is the
-    /// conservative direction, because releasing an aliased handle twice
-    /// reconstructs and drops the same registry entry twice.
-    StdlibHandle { teardown: Option<FunctionId> },
-    /// Synthesised from stdlib metadata as an **exception** class. Its
-    /// [`TypeId`] in this compilation differs from the one the stdlib build gave
-    /// the same class, so a `throw` must route through the runtime's name→id
-    /// registry for a `catch` to match across the boundary.
-    StdlibException,
+    /// Which native `__release` tears it down is **not** part of the
+    /// provenance: that is the program-level
+    /// [`crate::HirProgram::stdlib_handle_teardowns`] entry keyed by the same
+    /// [`TypeId`], borrowable independently of the class facts.
+    StdlibHandle,
     /// A coercion box wrapping a primitive so it can satisfy a trait
     /// (`trait_box_synth`). `trait_id` is the trait it stands for and `value_ty`
     /// the boxed primitive.
     TraitBox { trait_id: TypeId, value_ty: HirType },
-    /// A coroutine frame synthesised by the async lowering. `resume` is the
-    /// state-machine function the runtime re-enters.
-    AsyncFrame { resume: FunctionId },
 }
 
 impl ClassOrigin {
@@ -68,12 +59,8 @@ impl ClassOrigin {
     /// the two units disagree about where a field lives.
     pub fn layout_is_mutable_here(&self) -> bool {
         match self {
-            ClassOrigin::StdlibValue
-            | ClassOrigin::StdlibHandle { .. }
-            | ClassOrigin::StdlibException => false,
-            ClassOrigin::User | ClassOrigin::TraitBox { .. } | ClassOrigin::AsyncFrame { .. } => {
-                true
-            }
+            ClassOrigin::StdlibValue | ClassOrigin::StdlibHandle => false,
+            ClassOrigin::User | ClassOrigin::TraitBox { .. } => true,
         }
     }
 
@@ -85,33 +72,16 @@ impl ClassOrigin {
     /// class's *bodies* — trait conformance, most obviously — has nothing to
     /// read and must exempt it, or it reports every method missing.
     ///
-    /// The other synthesised origins are **not** in this set. A trait box and an
-    /// async frame are built here, with bodies, and are answerable for them.
+    /// The other synthesised origin is **not** in this set. A trait box is built
+    /// here, with a body, and is answerable for it.
     ///
     /// Distinct from [`Self::layout_is_mutable_here`] on purpose, though the two
     /// agree today: one asks where the class came from, the other what this
     /// build may do to it, and a future origin could answer them differently.
     pub fn is_stdlib_synthesized(&self) -> bool {
         match self {
-            ClassOrigin::StdlibValue
-            | ClassOrigin::StdlibHandle { .. }
-            | ClassOrigin::StdlibException => true,
-            ClassOrigin::User | ClassOrigin::TraitBox { .. } | ClassOrigin::AsyncFrame { .. } => {
-                false
-            }
-        }
-    }
-
-    /// The native `close` teardown of a handle class, when it declares one.
-    /// `None` for every other origin — they are not handles.
-    pub fn handle_teardown(&self) -> Option<FunctionId> {
-        match self {
-            ClassOrigin::StdlibHandle { teardown } => *teardown,
-            ClassOrigin::User
-            | ClassOrigin::StdlibValue
-            | ClassOrigin::StdlibException
-            | ClassOrigin::TraitBox { .. }
-            | ClassOrigin::AsyncFrame { .. } => None,
+            ClassOrigin::StdlibValue | ClassOrigin::StdlibHandle => true,
+            ClassOrigin::User | ClassOrigin::TraitBox { .. } => false,
         }
     }
 }
@@ -135,33 +105,6 @@ pub enum RttiLayout {
     /// the receiver of an `is` check or a trait dispatch — so nothing can read
     /// its tag. The header slot and its store are both dropped.
     Tagless,
-}
-
-/// Whether a fresh instance must be zeroed before its constructor runs.
-///
-/// # Which way "conservative" runs
-///
-/// [`ZeroInitPolicy::Required`] emits the `memset`. It protects against a field
-/// the constructor leaves unwritten being read — or, worse, torn down — as a
-/// garbage pointer, and it costs one `memset` per allocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub enum ZeroInitPolicy {
-    /// `memset(self, 0)` runs before the constructor. The default, and the
-    /// answer for a class with no registered constructor.
-    #[default]
-    Required,
-    /// The constructor writes every field on its straight-line path, so the
-    /// zeroing is dead.
-    CtorInitialisesEveryField,
-    /// The class declares no field, so there is nothing to zero.
-    NoFields,
-}
-
-impl ZeroInitPolicy {
-    /// Whether codegen emits the pre-constructor `memset`.
-    pub fn emits_memset(self) -> bool {
-        matches!(self, ZeroInitPolicy::Required)
-    }
 }
 
 /// Where a class's destructor comes from.
@@ -292,7 +235,6 @@ mod tests {
         let o = ClassOrigin::default();
         assert_eq!(o, ClassOrigin::User);
         assert!(o.layout_is_mutable_here());
-        assert_eq!(o.handle_teardown(), None);
     }
 
     #[test]
@@ -300,38 +242,12 @@ mod tests {
         // The failure this blocks: re-laying out a class whose offsets are baked
         // into the embedded stdlib bitcode, so both units disagree on a field.
         assert!(!ClassOrigin::StdlibValue.layout_is_mutable_here());
-        assert!(!ClassOrigin::StdlibException.layout_is_mutable_here());
-        assert!(!ClassOrigin::StdlibHandle { teardown: None }.layout_is_mutable_here());
-    }
-
-    #[test]
-    fn test_class_origin_handle_without_teardown_leaks_rather_than_double_frees() {
-        // Absence is the conservative direction: no release at all, never a
-        // second release of an aliased registry entry.
-        assert_eq!(
-            ClassOrigin::StdlibHandle { teardown: None }.handle_teardown(),
-            None
-        );
-        assert_eq!(
-            ClassOrigin::StdlibHandle {
-                teardown: Some(FunctionId::new(3))
-            }
-            .handle_teardown(),
-            Some(FunctionId::new(3))
-        );
+        assert!(!ClassOrigin::StdlibHandle.layout_is_mutable_here());
     }
 
     #[test]
     fn test_rtti_layout_default_keeps_the_header() {
         assert_eq!(RttiLayout::default(), RttiLayout::Tagged);
-    }
-
-    #[test]
-    fn test_zero_init_policy_default_emits_the_memset() {
-        assert_eq!(ZeroInitPolicy::default(), ZeroInitPolicy::Required);
-        assert!(ZeroInitPolicy::default().emits_memset());
-        assert!(!ZeroInitPolicy::NoFields.emits_memset());
-        assert!(!ZeroInitPolicy::CtorInitialisesEveryField.emits_memset());
     }
 
     #[test]
