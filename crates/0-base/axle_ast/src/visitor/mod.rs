@@ -17,10 +17,7 @@ pub use walk_declarations::{
     walk_struct, walk_trait, walk_type_pattern,
 };
 pub use walk_expressions::{walk_expression, walk_type};
-pub use walk_statements::{
-    walk_block, walk_pattern, walk_statement, walk_stmt_tree, walk_stmt_tree_with_recursion,
-    StatementVisitor,
-};
+pub use walk_statements::{walk_block, walk_pattern, walk_statement};
 
 /// Trait for traversing the AST without modifying it.
 /// Implemented by each compiler pass (type-checker, safety analysis, codegen).

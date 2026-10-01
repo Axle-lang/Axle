@@ -2,7 +2,7 @@
 
 The shape of what was written, before anything has been decided about it.
 
-Node definitions and the two visitor traits. No resolution, no types, no
+Node definitions and the visitor trait. No resolution, no types, no
 inference — a `Call` here knows the name that was typed, not which function it
 reaches. That question belongs to [`axle_sema`](../../2-sema/axle_sema/), and
 keeping it out is what lets the parser, the formatter and the LSP's syntactic
@@ -16,7 +16,7 @@ traits, enums, aliases, `use`, annotations), `expression/`, `statement.rs`,
 `pattern.rs` for match arms, and `types.rs` for surface type syntax as written
 rather than as resolved.
 
-`visitor/` holds `Visitor` and `VisitorMut` with their default walks. Both are
+`visitor/` holds `AstVisitor` and its exhaustive default walks with their default walks. Both are
 exhaustive on purpose: adding a node variant breaks every walker until it is
 handled, which is the only mechanism that keeps a new syntax from being silently
 skipped by a pass that predates it.

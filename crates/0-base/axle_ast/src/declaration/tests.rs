@@ -159,7 +159,7 @@ fn test_generic_param() {
     assert_eq!(param.constraints.len(), 1);
 }
 
-/// The two questions the ladder answers today: what leaves the crate,
+/// The two questions the ladder answers: what leaves the crate,
 /// and how each rung spells itself. The rest of the ordering is stated by
 /// the check that reads it, where it has a caller to be right for.
 mod visibility_ladder {

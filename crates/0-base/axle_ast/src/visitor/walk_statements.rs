@@ -1,7 +1,7 @@
 //! Full AST recursion for statements / blocks / patterns against
-//! [`super::super::AstVisitor`].
+//! [`super::AstVisitor`].
 
-use super::super::{walk_declaration, walk_expression, walk_type, AstVisitor};
+use super::{walk_declaration, walk_expression, walk_type, AstVisitor};
 use crate::pattern::Pattern;
 use crate::statement::{Block, Statement, StatementKind};
 
@@ -467,9 +467,8 @@ mod tests {
         );
         let mut v = AstRecorder::default();
         walk_statement(&mut v, &for_stmt);
-        // Unlike `StatementVisitor::visit_for_loop` (which only hands
-        // `init` over as a reference), the full `AstVisitor` walk recurses
-        // into it exactly like any other statement.
+        // `init` may declare a binding, so it is walked as a full statement
+        // rather than handed to `visit_statement` as an opaque reference.
         assert_eq!(
             v.events,
             vec![

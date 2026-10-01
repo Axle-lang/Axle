@@ -489,7 +489,7 @@ mod tests {
     /// a few tests below. Any pass collecting type references purely
     /// through `AstVisitor` misses a free function's declared exception
     /// set. Locks in the current gap; see the mirrored gap test in
-    /// `ast_walk.rs` for the constructor / catch-clause cases.
+    /// `walk_statements.rs` for the constructor / catch-clause cases.
     #[test]
     fn test_walk_function_throws_not_walked_documents_gap() {
         let mut func = empty_function("risky");
