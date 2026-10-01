@@ -6,8 +6,9 @@
 # does: that is the only thing keeping this file from becoming the list nobody
 # dares touch any more.
 #
-#   rule  = the check's key ("dead-link", "dead-anchor", "dead-line-ref",
-#           "dead-path", "unknown-symbol", "unknown-module-path")
+#   rule  = the check's key ("dead-link", "dead-anchor", "dead-section",
+#           "dead-line-ref", "dead-path", "unknown-symbol",
+#           "unknown-module-path")
 #   value = the reference text, verbatim
 #   file  = (optional) restricts the exception to one page
 #   why   = why this reference is allowed not to resolve
@@ -161,3 +162,11 @@ why = "An Axle module path, quoted as a reader writes it in a `use`."
 rule = "unknown-module-path"
 value = "config::WIDTH"
 why = "An Axle qualified name, the input the qualifier blanking rewrites."
+
+# ── A user project's layout, not this repository's ──
+
+[[allow]]
+rule = "dead-path"
+value = "src/a/b.axle"
+file = "docs/src/getting-started/projects.md"
+why = "Names a file inside the reader's own project to show how a nested module path maps to disk; it lives in their tree, never in this one."
