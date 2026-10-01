@@ -40,7 +40,7 @@ module's `#[cfg(test)]` block (beside
 
 ## B2. Peel `Nullable` in the for-of range-shape check
 
-**File:** `crates/2-sema/axle_sema/src/hir_checks/range_check.rs:59-73`
+**File:** `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs:59-73`
 (`check_for_of_iterable`).
 
 **Problem:** the match on `&iter.ty` tests `HirType::Range(_)` directly, so a
@@ -94,7 +94,7 @@ The comment states the invariant in timeless WHY form (CONV-029).
 | Change | File |
 |---|---|
 | B1 | `crates/2-sema/axle_sema/src/hir_checks/unsupported_features.rs` |
-| B2 | `crates/2-sema/axle_sema/src/hir_checks/range_check.rs` |
+| B2 | `crates/2-sema/axle_sema/src/hir_checks/flow/range_check.rs` |
 | B3 | `crates/3-codegen/axle_codegen/src/hir_codegen/array_storage.rs` |
 
 All edits are small and surgical; no new modules, no public-API or layer
