@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// The reader refills a 4096-byte block, so a terminator can straddle two
+// blocks. The first line puts its CR on the last byte of block one and its LF
+// on the first byte of block two: the pair is still one CRLF terminator. The
+// second line puts a lone CR on the last byte of block two with content behind
+// it in block three: that CR is still content.
+use std::io::BufferedReader;
+use std::io::BufferedWriter;
+use std::io::File;
+use std::io::FileInputStream;
+use std::io::FileOpenMode;
+use std::io::FileOutputStream;
+use std::text::StringBuilder;
+
+/** `n` bytes of digits, for a line whose length decides where its terminator lands. */
+fn digits(n : i64) : string {
+    let sb : StringBuilder = new StringBuilder();
+    let i : i64 = 0;
+    while (i < n) {
+        sb.appendChar((48 + i % 10) as i32);
+        i = i + 1;
+    }
+    return sb.toString();
+}
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    const BLOCK : i64 = 4096;
+
+    // Bytes [0, BLOCK - 1) of content, CR at BLOCK - 1, LF at BLOCK.
+    let first : string = digits(BLOCK - 1);
+    // Starts at BLOCK + 1; its lone CR lands on 2 * BLOCK - 1.
+    let second : string = digits(BLOCK - 2);
+
+    let path : string = "axle_sample_readline_boundary.tmp";
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    bw.write(first);
+    bw.write("\r\n");
+    bw.write(second);
+    bw.write("\ry\n");
+    bw.close();
+
+    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
+    if (!br.readLine().equals(first)) { return 1; }
+    let expected : string = second + "\ry";
+    if (!br.readLine().equals(expected)) { return 2; }
+    if (br.hasMoreLines()) { return 3; }
+    br.close();
+
+    let f : File = new File(path);
+    f.delete();
+    f.close();
+    return 0;
+}

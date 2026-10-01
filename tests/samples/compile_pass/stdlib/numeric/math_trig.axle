@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/math trigonometry, hyperbolic and sign/classification
-// helpers, via the Math static facade.
+// helpers, through the receiver methods and module free fns.
 use std::numeric::math;
 
 fn main() : i32 {
@@ -23,7 +23,7 @@ fn main() : i32 {
     if ((1.0).isInfinite()) { return 10; }
     if (!(1.0).isFinite()) { return 11; }
 
-    // Math facade equivalents.
+    // More receiver methods and module free fns.
     if ((0.0).sin() != 0.0) { return 12; }
     if ((0.0).cosh() != 1.0) { return 13; }
     if ((0.0).tanh() != 0.0) { return 14; }

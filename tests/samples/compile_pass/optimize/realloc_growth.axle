@@ -3,7 +3,7 @@
 // carry the live prefix across. The old buffer is auto-freed at scope
 // exit, after the copy has read every live slot out of it.
 //
-// Those statements are one `realloc`, and `hir_passes::realloc_idiom`
+// Those statements are one `realloc`, and `hir_passes::idioms::realloc_idiom`
 // folds them into a stamped allocation whose contents the allocator
 // carries over itself. The exit code is read back out of the *grown*
 // buffer, so a fold that deletes the copy without honouring the stamp is

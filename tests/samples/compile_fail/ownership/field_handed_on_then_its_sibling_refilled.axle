@@ -1,0 +1,36 @@
+// EXPECT_ERROR: E0502
+// `p.l.buf` goes to the wrapper and `p.r.buf` is refilled. The two are
+// distinct places: refilling the sibling does not put a block back where the
+// transferred one left, so `p.l` still releases the buffer the wrapper owns.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+class Pair {
+    pub(file) l : Holder;
+    pub(file) r : Holder;
+
+    constructor(n : i64) {
+        self.l = new Holder(n);
+        self.r = new Holder(n);
+    }
+}
+
+fn main() : i32 {
+    let p : Pair = new Pair(8);
+    let w : Wrapper = new Wrapper(p.l.buf);
+    p.r.buf = malloc<i8>(8);
+    return w.w[0] as i32;
+}

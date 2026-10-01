@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0502
+// Each turn of the loop builds its own `h` and releases it at the end of the
+// turn, after its buffer went to the wrapper: two owners, one block, per turn.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+    let i : i32 = 0;
+    while (i < 3) {
+        let h : Holder = new Holder(8);
+        let w : Wrapper = new Wrapper(h.buf);
+        total = total + (w.w[0] as i32);
+        i = i + 1;
+    }
+    return total;
+}

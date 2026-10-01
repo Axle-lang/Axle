@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Both sub-objects hand their buffer on and both are refilled. `p.l.buf` and
+// `p.r.buf` are two places, so the second transfer is not a second move of
+// the first value, and each refill answers its own transfer.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+class Pair {
+    pub(file) l : Holder;
+    pub(file) r : Holder;
+
+    constructor(n : i64) {
+        self.l = new Holder(n);
+        self.r = new Holder(n);
+    }
+}
+
+fn main() : i32 {
+    let p : Pair = new Pair(8);
+    p.l.buf[0] = 3;
+    p.r.buf[0] = 4;
+    let a : Wrapper = new Wrapper(p.l.buf);
+    let b : Wrapper = new Wrapper(p.r.buf);
+    p.l.buf = malloc<i8>(8);
+    p.r.buf = malloc<i8>(8);
+    if (a.w[0] != 3) {
+        return 1;
+    }
+    if (b.w[0] != 4) {
+        return 2;
+    }
+    return 0;
+}

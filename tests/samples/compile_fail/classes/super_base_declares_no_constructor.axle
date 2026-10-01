@@ -1,0 +1,18 @@
+// EXPECT_ERROR: E0041
+// Only a constructor *written* on a class is reachable through `super(...)` —
+// the compiler synthesises none — so a derived constructor calling one under a
+// base that declares none has nothing to call. Refused at the `super(...)`
+// span, where a codegen-side report could name neither the base nor the call.
+class Base {
+    n : i32,
+}
+
+class Derived : Base {
+    constructor() {
+        super();
+    }
+}
+
+fn main() : void {
+    let d : Derived = new Derived();
+}

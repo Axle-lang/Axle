@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0502
+// A buffer a field holds is handed to a constructor that keeps it, and the
+// object it was read out of still releases that field at teardown: two owners,
+// one block, released twice. Nothing re-reads the field, so the read-side E0501
+// never fires — the fault is the transfer, and E0502 names the place it left.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);
+    return w.w[0] as i32;
+}

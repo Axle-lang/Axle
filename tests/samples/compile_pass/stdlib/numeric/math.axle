@@ -1,9 +1,9 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/math — Math static facade.
+// Smoke-test std/math — primitive receiver methods + module free fns.
 use std::numeric::math;
 
 fn main() : i32 {
-    // Math static facade.
+    // Receiver methods and module free fns.
     if ((16.0).sqrt() != 4.0) { return 1; }
     if ((2.0).pow(10.0) != 1024.0) { return 2; }
     if (math::pi() < 3.14) { return 3; }

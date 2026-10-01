@@ -1,18 +1,18 @@
 // EXPECTED_EXIT: 0
-// std/math checked-abs — absCheckedI32 / absCheckedI64. The normal
+// std/math checked-abs — the `n.absChecked()` method. The normal
 // path returns the magnitude; the i32::MIN / i64::MIN inputs (where
 // `-x` would overflow) throw ArithmeticException, caught here.
 use std::numeric::math;
 
 fn main() : i32 ! ArithmeticException {
-    // Normal magnitudes — Math facade.
+    // Normal magnitudes — the absChecked() method.
     if ((-5).absChecked() != 5) { return 1; }
     if ((5).absChecked() != 5) { return 2; }
     if ((-5000000000).absChecked() != 5000000000) {
         return 3;
     }
 
-    // Math facade — same names.
+    // The same method spelling.
     if ((-9).absChecked() != 9) { return 4; }
     if ((-9).absChecked() != 9) { return 5; }
 

@@ -1,0 +1,28 @@
+// EXPECT_ERROR: E0502
+// The transfer of the rejected top-level twin, inside an `if` body: `h` is
+// declared in the block and released when the block ends, so the charge on
+// `h.buf` has to be answered there rather than at the end of the function.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    if (true) {
+        let h : Holder = new Holder(8);
+        let w : Wrapper = new Wrapper(h.buf);
+        return w.w[0] as i32;
+    }
+    return 0;
+}

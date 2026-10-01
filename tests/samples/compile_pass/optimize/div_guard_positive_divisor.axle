@@ -1,12 +1,14 @@
 // EXPECTED_EXIT: 0
 // E-4: variable-divisor div-by-zero guard elision driven by the value-range
 // analysis. `d` is a `1..n` loop induction, so `hir_analyses::range` proves
-// its interval is `[1, n)` (>= 1) and records it in `nonneg_values`. The new
-// `hir_analyses::positive_range` pass reads that proven interval, sees
-// `is_positive()`, and adds the `x / d` node to `div_guard_safe`. Codegen
-// (`ops::arith`) then drops the signed `idiv` guard — the `divisor == 0`
-// divide-by-zero branch AND the `divisor == -1 && dividend == INT_MIN`
-// overflow branch — for that division, unblocking LLVM loop scheduling.
+// its interval is `[1, n)` (>= 1) and drains it into `program.nonneg_values`.
+// `hir_analyses::positive_range` then asks `nonneg_facts` whether that interval
+// proves positivity — an empty interval is vacuously bounded, which reads as a
+// proof and is not one — and stamps `DivGuard::ProvenPositiveDivisor` on the
+// division node. Codegen (`ops::div_guard::plan`) drops the signed `idiv` guard
+// off that node — the `divisor == 0` divide-by-zero branch AND the
+// `divisor == -1 && dividend == INT_MIN` overflow branch — unblocking LLVM
+// loop scheduling.
 //
 // In `--emit=llvm` the `x / d` site is a bare `sdiv`/`srem` with no
 // preceding `icmp eq %d, 0` guard block. A literal divisor is normally

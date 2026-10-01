@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // The `Weak<T>` downgrade/upgrade native hot leaves — `axle_shared_downgrade`
 // and `axle_weak_upgrade`, co-located with `axle_shared_free` in
-// `axle_runtime::mem::shared_obj` — are folded into the user module as
+// `axle_runtime::shared_obj` — are folded into the user module as
 // `available_externally` and must inline away at -O>=1 (asserted by the
 // integration test `native_ir_inline.rs`). `axle_weak_decrement` deliberately
 // stays out-of-line (see that module's doc comment: folding it in too would

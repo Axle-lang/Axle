@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0292
+// The widest vector any machine Axle targets executes is 16 lanes
+// (AVX-512F), so a width of 999 is refused on every host — the sample
+// does not depend on which CPU compiled it. The cap is read from the
+// compiling machine, so a cross-compiling `--target` does not lift it.
+
+fn main() : i32 {
+    let sum : i32 = 0;
+
+    @vectorize(width: 999)
+    for (i of 0..4) {
+        sum = sum + i;
+    }
+
+    return sum;
+}

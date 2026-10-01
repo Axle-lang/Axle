@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Smoke-test std/sys free-function property store + System facade.
+// Smoke-test std/sys free-function property store.
 use std::sys::getProperty;
 use std::sys::hasProperty;
 use std::sys::setProperty;
@@ -21,7 +21,7 @@ fn main() : i32 {
         return 4;
     }
 
-    // System facade shares the same store.
+    // A later read sees the same store.
     if (!getProperty("axle.test.prop").equals("value2")) {
         return 5;
     }

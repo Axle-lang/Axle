@@ -12,10 +12,18 @@ fn main() : i32 {
     ai.incrementAndGet();
     if (ai.get() != 21) { return 3; }
     if (ai.addAndGet(5) != 26) { return 4; }
+    if (!ai.compareAndSet(26, 30)) { return 10; }
+    if (ai.compareAndSet(26, 40)) { return 11; }
+    if (ai.get() != 30) { return 12; }
+    if (ai.swap(50) != 30) { return 13; }
+    if (ai.get() != 50) { return 14; }
 
     let al : AtomicI64 = new AtomicI64(100);
     if (al.incrementAndGet() != 101) { return 5; }
     if (al.addAndGet(99) != 200) { return 6; }
+    if (!al.compareAndSet(200, 250)) { return 15; }
+    if (al.swap(300) != 250) { return 16; }
+    if (al.get() != 300) { return 17; }
 
     let ab : AtomicBoolean = new AtomicBoolean(false);
     if (!ab.compareAndSet(false, true)) { return 7; }

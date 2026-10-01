@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Smoke-test std/boxing — Float (f32) / Char static-utility facades,
-// the two boxing wrappers added alongside the shipped I32/I64/F64/Bool.
+// the two receivers the primitive-method gate does not admit.
 
 fn main() : i32 ! ParseException, IllegalArgumentException {
     // Float ----------------------------------------------------------

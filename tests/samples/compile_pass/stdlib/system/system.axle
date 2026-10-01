@@ -14,7 +14,7 @@ fn main() : i32 {
     if (nanoTime() <= 0) { return 2; }
     if (osName().length == 0) { return 3; }
 
-    // System facade routes through the same FFI.
+    // The same free functions, further members.
     if (now() <= 0) { return 4; }
     if (osArch().length == 0) { return 5; }
     if (lineSeparator().length == 0) {

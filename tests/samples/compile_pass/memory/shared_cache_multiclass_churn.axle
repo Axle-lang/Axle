@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // End-to-end stress for the thread-local Shared<T> block cache
-// (`axle_runtime/src/mem/shared_cache.rs`). Three classes of DISTINCT size
+// (`axle_runtime/src/mem/recycle/shared_cache.rs`). Three classes of DISTINCT size
 // (one / three / six `i64` fields → shared totals 24 / 40 / 64 bytes, size
 // classes 32 / 48 / 64) are churned together: every iteration frees the
 // previous object of each class and allocates a fresh one, so the allocator
