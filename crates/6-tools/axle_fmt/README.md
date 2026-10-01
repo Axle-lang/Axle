@@ -32,17 +32,25 @@ holds the line: each modifier the AST carries survives a round trip, and over
 the repository's own corpus the count of `static` / `dyn` / `extern` / `fn`
 must not drop while the output re-parses and formats to itself.
 
-## Comments, and the two gaps
+## Comments
 
 The lexer discards comments and the parser stores none on the AST, so
 `comments.rs` re-scans the raw source and the lowering re-attaches each comment
 ahead of the nearest following item or statement.
 
-Two kinds are **not** reattached, and a file carrying them is formatted with
-them displaced:
+A comment on the **same line** as code takes the other road: the sequence pass
+takes it from the trivia beside the item it follows, and aligns every trailing
+comment of a block into one column, so a run of them reads as a table rather
+than a ragged edge.
 
-- a trailing comment on the same line as code;
-- an `@vectorize` / `@unroll` loop decorator.
+Loop decorators are not comments and are recovered the same way —
+`hinted` re-emits `@vectorize` / `@unroll` in front of the loop it annotates. A
+class member is lowered straight to its own kind rather than through the
+declaration path, so `method_doc` puts its annotations and visibility back
+there; losing either is silent, and differently so. A formatter that drops `pub`
+rewrites a public surface into a private one, and one that drops `@upsert`
+removes a directive the compiler acts on, leaving source that compiles and says
+something else.
 
 ## Layout
 

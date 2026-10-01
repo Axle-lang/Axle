@@ -16,9 +16,8 @@
 
 use axle_ast::{Declaration, DeclarationKind, Span};
 
-use super::{decls, SeqLevel};
 use crate::doc::{concat, indent, text, Doc};
-use crate::lower::LowerCtx;
+use crate::lower::{lower_seq, LowerCtx, SeqLevel};
 
 /// One entry of the top-level sequence: a declaration, or a run of them
 /// that shared a library.
@@ -122,7 +121,7 @@ pub(crate) fn group<'a>(declarations: &'a [Declaration], src: &str) -> Vec<TopIt
 /// imports was written as.
 pub(crate) fn top_item_doc(cx: &mut LowerCtx, item: &TopItem<'_>) -> Doc {
     match item {
-        TopItem::One(decl) => decls::lower_decl(cx, decl),
+        TopItem::One(decl) => super::lower_decl(cx, decl),
         TopItem::ExternBlock {
             abi, lib, members, ..
         } => {
@@ -132,11 +131,11 @@ pub(crate) fn top_item_doc(cx: &mut LowerCtx, item: &TopItem<'_>) -> Doc {
             // dropped: inside a block the marker belongs to the block,
             // which is the repetition the sugar removes.
             let inner = cx.indented(|cx| {
-                super::lower_seq(
+                lower_seq(
                     cx,
                     members,
                     |d| d.span,
-                    |cx, decl| strip_extern_marker(abi, decls::lower_decl(cx, decl)),
+                    |cx, decl| strip_extern_marker(abi, super::lower_decl(cx, decl)),
                     members.last().map(|d| d.span.end()).unwrap_or(u32::MAX),
                     SeqLevel::Item,
                 )

@@ -11,13 +11,13 @@ use axle_ast::{
     AxleType, ClassDecl, ClassMember, EnumDecl, ExceptionDecl, Span, StructDecl, WhenBlock,
 };
 
-use crate::doc::{concat, indent, text, Doc};
-use crate::lower::decls::generic_params;
-use crate::lower::member_span::{enum_item_start, member_start, struct_item_start};
-use crate::lower::members::{
+use super::generic_params;
+use super::member_span::{enum_item_start, member_start, struct_item_start};
+use super::members::{
     enum_item_doc, member_doc, populate_field_align_class, populate_field_align_struct,
     struct_item_doc, EnumItem, StructItem,
 };
+use crate::doc::{concat, indent, text, Doc};
 use crate::lower::types::type_str;
 use crate::lower::{lower_seq, lower_seq_spaced, LowerCtx, SeqLevel};
 
@@ -27,11 +27,11 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     populate_field_align_class(cx, &c.members);
     // Keep the field block visually distinct from the methods: a blank line
     // is guaranteed at the field→non-field boundary even when the author
-    // glued them together.
+    // glued them.
+    //
     // A `when` group is not a member, so the member sequence must stop where
-    // the first one opens: it drains every comment before the offset it is
-    // given, and running it to the body's end would lift the comments written
-    // inside the groups out above them.
+    // the first one opens: it drains every comment before its offset, and
+    // running it to the body's end would lift the groups' comments above them.
     let members_end = c.when_blocks.first().map_or(body_end, |w| w.span.start());
     let inner = cx.indented(|cx| {
         let members = members_doc(cx, &c.members, members_end);

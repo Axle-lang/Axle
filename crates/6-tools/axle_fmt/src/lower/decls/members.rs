@@ -15,8 +15,8 @@ use std::mem;
 
 use axle_ast::{ClassMember, ConstructorDecl, EnumVariant, Mutability, StructField};
 
+use super::{annotation_doc, function_decl_doc, params_doc, throws_doc};
 use crate::doc::{concat, text, Doc};
-use crate::lower::decls::{annotation_doc, function_decl_doc, params_doc, throws_doc};
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
 use crate::lower::{blank_lines_before, lower_block, LowerCtx, ALIGN_MAX_SPREAD};

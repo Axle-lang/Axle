@@ -11,12 +11,8 @@
 //! freshly-scanned [`Trivia`]. Exit invariant: a [`Doc`] whose every
 //! comment has been drained from the cursor exactly once.
 
-pub mod aggregates;
 pub mod decls;
 pub mod exprs;
-mod extern_block;
-mod member_span;
-mod members;
 mod punct;
 mod sequence;
 pub mod stmts;
@@ -111,13 +107,13 @@ impl LowerCtx<'_> {
 pub fn lower_program(cx: &mut LowerCtx, program: &Program) -> Doc {
     // Grouped first: an `extern "<abi>" from "<lib>" { … }` block reaches
     // the AST desugared into one declaration per member, and the library
-    // it named has no other spelling. See [`extern_block`].
-    let items = extern_block::group(&program.declarations, cx.src);
+    // it named has no other spelling. See [`decls::extern_block`].
+    let items = decls::extern_block::group(&program.declarations, cx.src);
     lower_seq(
         cx,
         &items,
-        extern_block::TopItem::span,
-        extern_block::top_item_doc,
+        decls::extern_block::TopItem::span,
+        decls::extern_block::top_item_doc,
         u32::MAX,
         SeqLevel::Item,
     )
