@@ -90,8 +90,8 @@ fn use_it() : i64 {{
     );
 }
 
-/// An `extern "C"` parent cannot hold a class field at all, so the question
-/// "does it fold the child in" no longer has a program that asks it.
+/// An `extern "C"` parent cannot hold a class field at all, so no program
+/// reaches the question "does it fold the child in".
 ///
 /// The parent's offsets are what the other side walks, and a class field is a
 /// pointer into a refcounted allocation — an address C can read and a value it

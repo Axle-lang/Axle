@@ -136,7 +136,7 @@ fn main() : i32 {
 
 /// The transfer one indirection out: the buffer is read out of a **field**
 /// rather than held in a binding. It is the same move, and the object it left is
-/// the one the walk charges — its teardown releases a buffer the wrapper now
+/// the one the walk charges — its teardown releases a buffer the wrapper
 /// owns, so `h.buf` is read after a free.
 #[test]
 fn test_store_consume_reading_a_field_after_its_buffer_was_taken_emits_e0501() {
@@ -286,4 +286,42 @@ fn main() : i32 {
 ",
     );
     assert!(result.is_ok(), "a copied value takes nothing: {result:?}");
+}
+
+/// A field handed on before a branch that returns is one fault, reported once.
+/// The returning arm reports it at its `return`, and the join drops that arm,
+/// so the other path still holds the charge when it reaches the next exit.
+#[test]
+fn test_store_consume_a_field_handed_on_before_a_returning_branch_emits_one_e0502() {
+    let result = analyze_code(
+        "class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let w : Wrapper = new Wrapper(h.buf);
+    let n : i32 = 3;
+    if (n > 2) {
+        return 0;
+    }
+    return w.w[0] as i32;
+}
+",
+    );
+    let errs = result.expect_err("`h.buf` is handed on while `h` still releases it");
+    let e0502 = errs.iter().filter(|e| e.code == ErrorCode::E0502).count();
+    assert_eq!(e0502, 1, "one transfer, one diagnostic: {errs:?}");
 }

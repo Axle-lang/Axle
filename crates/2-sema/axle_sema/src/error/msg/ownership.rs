@@ -1,11 +1,10 @@
 //! Ownership / refcount diagnostics — E0281-E0282 + the
 //! flow-sensitive E0501-E0508 family.
 //!
-//! E0280 (`own` parameter consumed multiple times) is retired: its
-//! branch-blind counter-based semantics produced false positives on
-//! conditional consume. The flow-sensitive E0501
-//! (`use_after_consume`) supersedes it and is the diagnostic emitted
-//! today.
+//! E0280 (`own` parameter consumed multiple times) is not emitted: its
+//! branch-blind counter-based semantics give false positives on
+//! conditional consume, and the flow-sensitive E0501
+//! (`use_after_consume`) supersedes it.
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
@@ -32,6 +31,12 @@ impl SemanticError {
         use_after_consume(name: &str) = E0501,
         "Use of '{name}' after it was consumed by an `own` argument earlier on this path",
         hint = "Move the read above the consuming call, or clone the value before passing it."
+    );
+
+    def_error!(
+        field_transferred_while_owned(place: &str) = E0502,
+        "`{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown",
+        hint = "Two owners release one allocation. Move the whole object, or assign `{place}` a value of its own so only one owner releases the original."
     );
 
     def_error!(

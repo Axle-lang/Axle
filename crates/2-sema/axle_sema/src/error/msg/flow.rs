@@ -79,6 +79,24 @@ impl SemanticError {
     );
 
     def_error!(
+        super_in_class_without_base(class: &str) = E0040,
+        "`super(...)` in `{class}`, which declares no base class — there is no \
+         class above it for the call to reach",
+        hint = "Remove the `super(...)` call, or give the class a base: \
+                `class {class} : Base`."
+    );
+
+    def_error!(
+        super_base_has_no_constructor(base: &str) = E0041,
+        "`super(...)` calls a constructor of `{base}`, and no class from there \
+         up the base chain declares one — the only constructor reachable \
+         through `super(...)` is one written on the base",
+        hint = "Declare a `constructor(...)` on `{base}`, or drop the \
+                `super(...)` call: a derived constructor that inherits nothing \
+                needs none."
+    );
+
+    def_error!(
         match_guard_not_bool(found: &str) = E0001,
         "match-arm guard must evaluate to `bool`, got `{found}`",
         hint = "Wrap the guard in an explicit comparison (`x > 0` etc.) \

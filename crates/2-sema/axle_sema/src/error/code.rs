@@ -17,10 +17,10 @@
 //!   `passes::annotation_check`.
 //! - **E0020** — never minted (gap kept for symmetry with the
 //!   pre-0021 unreachable diagnostic).
-//! - **E0502, E0503, E0507** — reserved for flow-sensitive
-//!   ownership rules not yet landed (lattice expansion gated on
-//!   the loop-fixpoint refinement). The current set is
-//!   E0501/E0504/E0505/E0506/E0508 — see the variants below.
+//! - **E0503, E0507** — reserved. E0507 is the unreachable-`free`
+//!   rule, which needs a reachability analysis this walk does not
+//!   perform; E0503 carries no rule. The live set is
+//!   E0501/E0502/E0504/E0505/E0506/E0508 — see the variants below.
 //! - **E0702** — reserved (not yet assigned). The surrounding
 //!   E0700/E0701/E0703/E0705 codes cover language-feature
 //!   "not yet implemented" diagnostics; E0702 is left open for a
@@ -83,20 +83,20 @@ pub enum ErrorCode {
     E0032, // Inheritance cycle — a class's `extends` chain reaches itself
     E0033, // Multiple base classes in a `:` supertype list (single inheritance only)
     E0034, // Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot
-    // E0035 is unused: a dependency's `pub` global is an exportable item
-    // now — the export table carries its slot, so a `use dep::NAME`
-    // binds it and a non-`pub` one reads as private (E0028) like any
-    // other item. The slot is reserved rather than reused: a code that
-    // once meant something else in a released compiler is a code two
-    // versions disagree about.
+    // E0035 is unused: a dependency's `pub` global is exportable, so a
+    // `use dep::NAME` binds it and a non-`pub` one reads as private like any
+    // other item. Reserved, not reused — a code that once meant something else
+    // is a code two compiler versions disagree about.
     E0036, // Cross-crate item does not exist in the named dependency
     E0037, // Signed and unsigned integers mixed in one operation
     E0038, // Unary `-` applied to an unsigned integer
+    E0039, // `Shared::wrap` / `Shared::try_unwrap` on a payload that is not a class
+    E0040, // `super(...)` in a class that declares no base class
+    E0041, // `super(...)` where no class up the base chain declares a constructor
 
-    // E0280 (own<T> consumed twice, counter-based) is retired in
-    // favour of the branch-aware flow tracker E0501. The retired
-    // alias is preserved in `axle_diagnostics::ErrorCode::legacy_name`
-    // so old snapshot tests and external references keep resolving.
+    // E0280 (own<T> consumed twice, counter-based) is superseded by
+    // the branch-aware flow tracker E0501, the live spelling. The
+    // E0280 slot is not reused.
     E0281, // mut<T> parameter declared but never mutated
     E0282, // Refcount operation on non-refcounted type
     /// A read-only `self` receiver is mutated: a field write, or a call
@@ -104,10 +104,11 @@ pub enum ErrorCode {
     /// `self` (not `mut self`). Raised by
     /// `hir_checks::ownership::receiver_mut`.
     E0283,
-    /// `@vectorize(width: N)` requests a lane width the target CPU
-    /// cannot execute (`N` exceeds the host's / `--target`'s maximum
-    /// lane count). Raised by `vectorize_width_unsupported` in
-    /// `error::msg::simd`.
+    /// `@vectorize(width: N)` requests a lane width the machine
+    /// running the compiler cannot execute (`N` exceeds the host
+    /// CPU's maximum lane count, which is the cap sema validates
+    /// against whatever `--target` says). Raised by
+    /// `vectorize_width_unsupported` in `error::msg::simd`.
     E0292,
     // ── Bounds checking.
     /// Index proven out of bounds (literal or static range overflows).
@@ -201,6 +202,11 @@ pub enum ErrorCode {
     /// `own<T>` consumed multiple times along a control-flow path.
     /// Refines E0280 with branch-awareness.
     E0501,
+    /// A field's value handed to a new owner while the object it was read
+    /// out of still releases that field at teardown — two owners of one
+    /// allocation, released twice. Points at the transfer, which is where the
+    /// value left; a read of the vacated field afterwards is E0501.
+    E0502,
     /// `own<T>` argument transferred from a binding the caller only
     /// borrowed. The caller can't move what it doesn't own.
     E0504,
@@ -606,14 +612,15 @@ macro_rules! error_code_wire {
 error_code_wire!(
     E0001, E0002, E0003, E0004, E0005, E0006, E0008, E0009, E0010, E0011, E0012, E0013, E0014,
     E0015, E0016, E0017, E0018, E0019, E0021, E0022, E0023, E0024, E0025, E0026, E0027, E0028,
-    E0029, E0030, E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0281, E0282, E0283, E0292,
-    E0293, E0294, E0501, E0504, E0505, E0506, E0508, E0509, E0510, E0511, E0512, E0513, E0514,
-    E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608, E0609, E0610, E0700, E0701,
-    E0703, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713, E0714, E0715, E0716, E0717,
-    E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726, E0727, E0728, E0729, E0730,
-    E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739, E0740, E0741, E0742, E0743,
-    E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752, E0753, E0754, E0755, E0756,
-    E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765, E0766,
+    E0029, E0030, E0031, E0032, E0033, E0034, E0036, E0037, E0038, E0039, E0040, E0041, E0281,
+    E0282, E0283, E0292, E0293, E0294, E0501, E0502, E0504, E0505, E0506, E0508, E0509, E0510,
+    E0511, E0512, E0513, E0514, E0517, E0518, E0601, E0602, E0603, E0604, E0605, E0606, E0608,
+    E0609, E0610, E0700, E0701, E0703, E0705, E0707, E0708, E0709, E0710, E0711, E0712, E0713,
+    E0714, E0715, E0716, E0717, E0718, E0719, E0720, E0721, E0722, E0723, E0724, E0725, E0726,
+    E0727, E0728, E0729, E0730, E0731, E0732, E0733, E0734, E0735, E0736, E0737, E0738, E0739,
+    E0740, E0741, E0742, E0743, E0744, E0745, E0746, E0747, E0748, E0749, E0750, E0751, E0752,
+    E0753, E0754, E0755, E0756, E0757, E0758, E0759, E0760, E0761, E0762, E0763, E0764, E0765,
+    E0766,
 );
 
 impl fmt::Display for ErrorCode {

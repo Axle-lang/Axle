@@ -35,11 +35,10 @@ impl SemanticError {
                 it, or check the value before allocating."
     );
 
-    // An allocation whose constant count is non-negative but whose byte total
-    // — `header + count * sizeof(elem)` — leaves `u64`. The product wraps, so
-    // the buffer is sized for the wrapped total while its header records the
-    // full count, and every indexed write past the wrap runs outside the
-    // allocation.
+    // A non-negative constant count whose byte total `header + count *
+    // sizeof(elem)` leaves `u64` wraps: the buffer is sized for the wrapped
+    // total while the header records the full count, so writes past the wrap
+    // run outside the allocation.
     def_error!(
         allocation_count_overflows(count: i128, elem_pretty: &str, elem_size: u64) = E0762,
         "Allocation is too large: {count} elements of {elem_pretty} ({elem_size} bytes each) \

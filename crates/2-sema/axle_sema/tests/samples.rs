@@ -186,9 +186,9 @@ fn test_sema_all_samples() {
                 println!("✗ {} — expected failure but analyzed cleanly", name);
                 failed.push(name);
             }
-            // `compile_fail` with an `EXPECT_ERROR` header: the bare
-            // `is_err()` is no longer enough — the rejecting stage must
-            // carry one of the pinned codes, or it is the "right wall,
+            // `compile_fail` with an `EXPECT_ERROR` header: a bare
+            // `is_err()` would accept the wrong rejecting stage — the stage
+            // must carry one of the pinned codes, or it is the "right wall,
             // wrong door" diagnostic drift this harness exists to catch.
             (false, Err(stage)) if !expected_codes.is_empty() => {
                 if fail_stage_matches(&stage, &expected_codes) {

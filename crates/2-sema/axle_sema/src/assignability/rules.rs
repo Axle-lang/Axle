@@ -29,10 +29,9 @@ pub(super) fn is_assignable_dyn(
         return true;
     }
 
-    // Nullable absorption: `null` (typed `Nullable(Unit)` in HIR) only
-    // flows into a `Nullable<T>` slot, and a `Nullable<T>` value only
-    // flows back into another `Nullable<T>`. No more loose
-    // `null → non-nullable` coercion — that contradicted the
+    // Nullable absorption: `null` (typed `Nullable(Unit)` in HIR) flows only into
+    // a `Nullable<T>` slot, and a `Nullable<T>` value only into another
+    // `Nullable<T>`. A `null → non-nullable` coercion would contradict the
     // language's non-null-by-default invariant.
     if nullable_absorbs(from, to, ctx) {
         return true;
@@ -50,12 +49,10 @@ pub(super) fn is_assignable_dyn(
         return true;
     }
 
-    // User↔User: either the caller-supplied hierarchy walker says
-    // `from` is a subclass of `to`, or the caller is the bare
-    // `is_assignable` test helper (no hierarchy plumbing) — in that
-    // case the rule degrades to "accept any User↔User pair". All
-    // production call sites go through `ctx.is_assignable_in`, which
-    // does plug in the walker.
+    // User↔User: the caller-supplied hierarchy walker decides `from` is a subclass
+    // of `to`, or the bare `is_assignable` test helper (no plumbing) degrades to
+    // "accept any User↔User pair". Production sites all go through
+    // `ctx.is_assignable_in`, which plugs in the walker.
     if let (HirType::User(a), HirType::User(b)) = (from, to) {
         return class_base(*a, *b);
     }
@@ -97,15 +94,12 @@ fn pointer_wrapper_compatible(
     class_base: &dyn Fn(TypeId, TypeId) -> bool,
 ) -> Option<bool> {
     match (from, to) {
-        // `HeapOwned<Cls>` / `HeapShared<Cls>` flowing into a **bare**
-        // class- or trait-typed slot `User(_)`: defer to the
-        // hierarchy walker on the inner class ids, so a class pointer
-        // flows into a base- or trait-typed slot (`Mem*` → `Reader`,
-        // `Cat*` → `Animal`). The target is restricted to a bare `User`
-        // so a same-wrapper target (`HeapShared<Cls>`) falls through to
-        // the same-wrapper arms below, which unwrap both sides — matching
-        // the whole inner wrapper here would wrongly reject a class
-        // pointer flowing into a `HeapShared<Base>` slot.
+        // `HeapOwned<Cls>` / `HeapShared<Cls>` into a **bare** class- or
+        // trait-typed slot `User(_)`: defer to the hierarchy walker on the inner
+        // ids, so a class pointer flows into a base- or trait-typed slot. The
+        // target is restricted to a bare `User`, so a same-wrapper target falls
+        // through to the arms below — matching the whole wrapper here would
+        // wrongly reject a `Cls*` into a `HeapShared<Base>`.
         (HirType::HeapOwned(a), to @ HirType::User(_))
         | (HirType::HeapShared(a), to @ HirType::User(_))
             if a.peel_class_id().is_some() =>
@@ -123,13 +117,13 @@ fn pointer_wrapper_compatible(
             Some(is_assignable_dyn(a, b, ctx, class_base))
         }
         (HirType::Borrow(a), HirType::Borrow(b)) => Some(is_assignable_dyn(a, b, ctx, class_base)),
-        // No `HeapOwned<T>` → `T[]` bridge, for any `T` including `i8`. The
-        // byte-buffer exception used to carry `malloc<i8>(n)` into an `i8[]`
-        // parameter, which is now an identity: a `malloc<T>(n)` buffer *is* a
-        // `T[]`. What the exception would carry today is the population it was
-        // never meant for — a headerless `i8[N](v)` constructor result, or the
-        // `&x` address of one byte — into a slot whose `Checked` index and
-        // `.length` read a `[ capacity | length ]` header those do not have.
+        // No `HeapOwned<T>` → `T[]` bridge, for any `T` including `i8`. A
+        // `malloc<T>(n)` buffer *is* a `T[]`, so the byte case reaches an `i8[]`
+        // parameter by identity and needs no exception. What a bridge would
+        // carry is the population it is not meant for — a headerless
+        // `i8[N](v)` constructor result, or the `&x` address of one byte — into
+        // a slot whose `Checked` index and `.length` read a
+        // `[ capacity | length ]` header those do not have.
         _ => None,
     }
 }

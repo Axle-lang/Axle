@@ -509,11 +509,10 @@ fn simd_shuffle_index_out_of_range_is_e0716() {
     );
 }
 
-/// An index in `[lanes, 2*lanes)` — here `4` for an `i32x4` — used to be
-/// accepted (the range was mistakenly `2*lanes`), but `lower_shuffle` emits
-/// `shufflevector(v, undef, mask)`, so lane 4 selects the `undef` operand and
-/// yields a poison lane. Sema must reject it (E0716) so the accepted range
-/// matches what codegen can soundly emit.
+/// An index in `[lanes, 2*lanes)` — here `4` for an `i32x4` — must be
+/// rejected: `lower_shuffle` emits `shufflevector(v, undef, mask)`, so lane 4
+/// selects the `undef` operand and yields a poison lane. Sema rejects it
+/// (E0716) so the accepted range matches what codegen can soundly emit.
 #[test]
 fn simd_shuffle_index_in_undef_half_is_e0716() {
     let src = "fn main() : void { \

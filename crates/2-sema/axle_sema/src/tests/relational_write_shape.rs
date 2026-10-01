@@ -267,7 +267,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
 
 #[test]
 fn test_each_accessor_shape_is_stamped_on_its_function() {
-    // The stamp is what three consumers now read instead of walking every body,
+    // The stamp is what three consumers read instead of walking every body,
     // so a shape it misses is a shape the whole channel is blind to.
     use axle_hir::HirAccessor;
     let program = analyze_code(ALL_THREE_SHAPES).expect("fixture must analyse");

@@ -237,18 +237,18 @@ mod tests {
         );
     }
 
-    /// The same for a proof table keyed by node: a guard elision is a decision
-    /// about an expression that is not stored on it, so only the side-table
-    /// half of the walk can see it.
+    /// The same for a proof table keyed by node: the decision is a property of
+    /// the program, not of the expression that motivated it, so only the
+    /// side-table half of the walk can see it.
     #[test]
     fn test_fingerprint_moves_when_a_proof_table_is_dropped() {
         let mut hir = analysed("fn f(a : i64, b : i64) : i64 { return a / b; }");
         let before = fingerprint_program(&hir);
-        hir.div_guard_safe.insert(HirNodeId::new(1));
+        hir.tail_call_sites.insert(HirNodeId::new(1));
         assert_ne!(
             before,
             fingerprint_program(&hir),
-            "a guard proved away must move the fingerprint"
+            "a node-keyed proof table must move the fingerprint"
         );
     }
 

@@ -54,10 +54,10 @@ where
             .or_else(|| find_in_hir_block(&i.then_block, pred))
             .or_else(|| i.else_block().and_then(|b| find_in_hir_block(b, pred)))
             .or_else(|| i.else_if().and_then(|s| find_in_hir_stmt(s, pred))),
-        // Loops, try/catch, throw, defer, synchronized — the control-flow
-        // statements whose nested expressions were previously dropped by
-        // the `_` arm, so an invariant could never reach an expression
-        // buried inside a loop body / catch arm / `throw`.
+        // Loops, try/catch, throw, defer, synchronized — named one by one
+        // because a `_` arm would drop their nested expressions silently, and
+        // an invariant could then never reach an expression buried inside a
+        // loop body / catch arm / `throw`.
         HirStmtKind::While(w) => {
             find_in_hir_expr(&w.condition, pred).or_else(|| find_in_hir_block(&w.body, pred))
         }
@@ -273,9 +273,9 @@ fn test_no_type_collision_on_same_span_start() {
     }
 }
 
-/// E1 regression: the outer function's return-type must be restored
-/// after a nested function has been analysed. Before E1, the flat
-/// `current_function_return_type: Option<AxleType>` was overwritten
+/// The outer function's return-type must be restored
+/// after a nested function has been analysed: the flat
+/// `current_function_return_type: Option<AxleType>` is otherwise overwritten
 /// by the nested function and left `None` for the outer body.
 #[test]
 fn test_nested_function_preserves_outer_return_type() {
@@ -607,12 +607,10 @@ fn test_shared_self_assign_emits_inc_before_dec() {
 
 #[test]
 fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
-    // A throwing `Call` executed while an owned local is live must
-    // carry a per-call-site cleanup stamp in
-    // `HirProgram::call_site_unwind_cleanups`, keyed by the call's
-    // `HirNodeId` — the table `drop_insertion`'s `CallIdCollector`
-    // fills. Codegen's post-call unwind edge re-runs those cleanups
-    // when the call throws past a try-less frame; a missing stamp
+    // A throwing `Call` executed while an owned local is live must carry a
+    // cleanup stamp on its **own** `CallEffect` — the field `drop_insertion`
+    // fills as it walks the body. Codegen's post-call unwind edge re-runs those
+    // cleanups when the call throws past a try-less frame; a missing stamp
     // silently leaks the owned buffer on every propagated exception.
     let src = "
         fn boom() : i32 ! ArithmeticException {
@@ -635,21 +633,21 @@ fn test_throwing_call_with_live_owned_local_is_stamped_for_unwind() {
     // `MallocArray`, the index stores to plain assignments.
     let call = find_in_hir_block(&holder.body, &|e| matches!(e.kind, HirExprKind::Call(_)))
         .expect("holder must contain the boom() call");
-    let stamps = tp.call_site_unwind_cleanups.get(&call.id).expect(
-        "the throwing call must be stamped in call_site_unwind_cleanups \
-         while the owned `buf` is live across it — an unstamped call \
-         leaks the buffer on the unwind edge",
-    );
+    let HirExprKind::Call(c) = &call.kind else {
+        panic!("the finder matched a Call, so the node is one");
+    };
+    let stamps = c.effect.unwind_cleanups();
     assert!(
         !stamps.is_empty(),
-        "the unwind stamp must carry the live owned binding's cleanup"
+        "the throwing call must carry the live owned `buf`'s cleanup on its \
+         own unwind edge — an unstamped call leaks the buffer on the unwind edge"
     );
 }
 
 #[test]
 fn test_no_e0512_emitted_anywhere_in_sema() {
-    // E0512 is retired ; no sema factory mints it. The slot stays
-    // in `ErrorCode` so older diagnostic snapshots still resolve.
+    // No sema factory mints E0512. The slot stays in `ErrorCode` so older
+    // diagnostic snapshots still resolve.
     use std::collections::HashSet;
     let src = "
         class Cell { pub(file) value : i32 }

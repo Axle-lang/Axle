@@ -43,12 +43,11 @@ fn test_forward_reference_to_function() {
 
 #[test]
 fn test_forward_reference_return_type_resolves() {
-    // Regression: before `preregister_signatures` landed, a forward
-    // reference picked up `HirType::Unit` as the callee's return
-    // type, which the permissive `hir_assignable` masked for any
-    // target type. The check is that a type mismatch between the
-    // declared local type and the (forward-resolved) callee return
-    // type is *detected* — here `string` return vs `i32` local.
+    // A forward reference must resolve to the callee's declared return type,
+    // not the `HirType::Unit` a signature-less lookup would give — the permissive
+    // `hir_assignable` would mask that for any target. The mismatch between the
+    // declared local type and the forward-resolved callee return (`string` vs
+    // `i32`) must be detected.
     let result = analyze_code(
         "fn main() : void { let x : i32 = helper(); } \
              fn helper() : string { return \"hi\"; }",

@@ -268,8 +268,8 @@ fn test_a_fixed_size_parameter_keeps_the_inline_array() {
     assert!(matches!(arg.kind, HirExprKind::ArrayInit(_)));
 }
 
-/// The parameter types a lambda argument already rode on are the same ones an
-/// array literal now reads, so threading one must not have cost the other.
+/// The parameter types a lambda argument rides on are the same ones an
+/// array literal reads, so threading one must not cost the other.
 #[test]
 fn test_a_lambda_argument_still_infers_its_parameter_types() {
     let hir = analyze_code(

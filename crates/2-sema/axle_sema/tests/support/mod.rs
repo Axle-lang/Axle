@@ -90,7 +90,7 @@ pub fn expect_pass(relative: &str) -> Option<bool> {
 /// same merge the CLI performs.
 ///
 /// The runtime modules go first so the throwable root (`Exception`, declared in
-/// `runtime/lang.axle`) is resolvable at class-declaration time; a user-declared
+/// `axle_runtime/axle/lang.axle`) is resolvable at class-declaration time; a user-declared
 /// `MyError extends Exception` otherwise fails to resolve its base.
 pub fn stdlib_metadata() -> StdlibMetadata {
     let mut meta =

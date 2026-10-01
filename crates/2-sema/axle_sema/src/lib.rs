@@ -14,12 +14,12 @@
 // rather than reflowing the existing tables.
 #![allow(clippy::doc_overindented_list_items)]
 
-pub mod assignability;
-pub mod error;
-pub mod hir_analyses;
-pub mod hir_builder;
-pub mod hir_checks;
-pub mod hir_passes;
+pub(crate) mod assignability;
+pub(crate) mod error;
+pub(crate) mod hir_analyses;
+pub(crate) mod hir_builder;
+pub(crate) mod hir_checks;
+pub(crate) mod hir_passes;
 pub(crate) mod pass;
 pub mod pretty;
 
@@ -70,7 +70,7 @@ pub fn analyze_recovering(
 /// Workspace entry point — analyse N dependency-ordered crates into one
 /// [`HirProgram`] with crate-aware name resolution, `pub` visibility,
 /// and crate-mangled symbols. See
-/// [`hir_builder::build_workspace_with_opts`].
+/// `hir_builder::build_workspace_with_opts`.
 pub fn analyze_workspace(
     crates: &[CrateInput],
     opts: AnalyzeOptions<'_>,
