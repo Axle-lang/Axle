@@ -5,9 +5,8 @@
 
 use axle_diagnostics::Span;
 
-use super::binding::HirParameter;
-use super::class_facts::ClassFacts;
 use crate::ids::{FunctionId, GlobalId, StringId, TypeId};
+use crate::program::{ClassFacts, HirParameter};
 use crate::stdlib_metadata::Visibility;
 use crate::ty::HirType;
 
@@ -55,6 +54,12 @@ pub enum DeclaredKind {
 }
 
 /// Definition of a user-defined type, addressed by [`TypeId`].
+///
+/// Every nominal variant's `methods` holds the inherent method ids in
+/// declaration order: the bodies are top-level `HirFunction` entries after sema
+/// synthesis, one per declaration position, and `MethodId.0` indexes the vec.
+/// Dispatch is static, never through a vtable or an RTTI tag. Each variant's
+/// doc states only what its own receiver rule adds.
 #[derive(Debug, Clone)]
 pub enum HirTypeDef {
     Struct {
@@ -62,13 +67,8 @@ pub enum HirTypeDef {
         fields: Vec<HirField>,
         /// Traits this struct implements.
         implements: Vec<TypeId>,
-        /// Inherent method ids declared in the struct body (bodies live
-        /// as top-level `HirFunction` entries after sema synthesis, one
-        /// per declaration position). `MethodId.0` indexes this vec —
-        /// the same contract the `Class` variant carries. A struct is a
-        /// value type with static dispatch: the receiver is passed by
-        /// pointer to the caller's storage (so a `mut self` write is
-        /// visible), never through a vtable or RTTI tag.
+        /// A struct is a value type, so the receiver is passed by pointer to
+        /// the caller's storage — a `mut self` write is visible.
         methods: Vec<FunctionId>,
         /// Generic type parameter names declared on the struct — `["A", "B"]`
         /// for `struct Pair<A, B>`. Same contract as the `Class` variant's:
@@ -100,9 +100,6 @@ pub enum HirTypeDef {
         base: Option<TypeId>,
         traits: Vec<TypeId>,
         fields: Vec<HirField>,
-        /// Method ids on this class (bodies live as top-level
-        /// `HirFunction` entries after sema synthesis).
-        ///
         /// For an **instantiation** (`type_args` non-empty), this
         /// vec **reuses the template's method ids**. The bodies
         /// live once; codegen specialises per-call-site using the
@@ -159,8 +156,7 @@ pub enum HirTypeDef {
         /// Traits declared after the base in `exception E : Base, Trait`.
         traits: Vec<TypeId>,
         fields: Vec<HirField>,
-        /// Method ids (bodies live as top-level `HirFunction` entries after
-        /// sema synthesis), same contract as `Class::methods`.
+        /// Same contract as [`HirTypeDef::Class`]'s `methods`.
         methods: Vec<FunctionId>,
         /// Span of the exception identifier in the source declaration.
         span: Span,
@@ -190,13 +186,9 @@ pub enum HirTypeDef {
         /// class-box (`hir_builder::…::trait_box`) whose leading `__type_id`
         /// drives dispatch; the box's shims tail-call these inherent methods.
         implements: Vec<TypeId>,
-        /// Inherent method ids declared in the enum body (bodies live as
-        /// top-level `HirFunction` entries after sema synthesis, one per
-        /// declaration position). `MethodId.0` indexes this vec — the same
-        /// contract the `Struct` / `Class` variants carry. An enum is a value
-        /// type with static dispatch: the receiver is the enum value passed
-        /// by value (`self` reads it directly, so `match this` sees the
-        /// variant), never through a vtable or RTTI tag.
+        /// An enum is a value type, so the receiver is the enum value passed
+        /// by value — `self` reads it directly, and `match this` sees the
+        /// variant.
         methods: Vec<FunctionId>,
         /// Span of the enum identifier in the source declaration.
         span: Span,

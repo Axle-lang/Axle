@@ -13,7 +13,7 @@ use crate::ty::HirType;
 use crate::verdict::PointerNullability;
 
 /// Storage class for a parameter — picked by sema's
-/// `slot_class_annotate` pass and consumed by codegen's
+/// `slot_class` pass and consumed by codegen's
 /// `bind_parameters`. `Direct` keeps the LLVM SSA value on the
 /// register/argument; `Alloca` materialises an entry-block alloca
 /// so the binding survives mutation or has its address taken.
@@ -78,14 +78,12 @@ pub enum ContainerMove {
 /// place.
 ///
 /// [`Borrows`](ParamRcConvention::Borrows) is a *downgrade* stamped by
-/// `hir_passes::param_rc_convention` **only** when the callee provably never
-/// retains the argument (it escapes through no channel — no field / element
-/// store, return, throw, `spawn`, closure capture, `own ↔ Shared` transition,
-/// address-of, or pass to a retaining callee) **and** every call site passes a
-/// reference that dominates the call (a stable caller binding that outlives
-/// it). Under those two proofs the callee's would-be inc-on-retain /
-/// dec-on-owning-path is net-zero, so `refcount_balance` and the codegen
-/// refcount emitter skip it on both sides. A wrong `Borrows` is a
+/// `hir_passes::param_rc_convention` **only** on two proofs: the reference
+/// escapes through no channel, and every call site passes a reference that
+/// dominates the call (a stable caller binding that outlives it). Under them
+/// the callee's would-be inc-on-retain / dec-on-owning-path is net-zero, so
+/// `refcount_balance` and the codegen refcount emitter skip it on both sides.
+/// A wrong `Borrows` is a
 /// use-after-free — the skipped dec frees a still-referenced block — so the
 /// stamp is only ever applied on the proof, never on the absence of evidence.
 /// A two-variant enum, not a `bool` (CONV-015).
@@ -129,7 +127,7 @@ pub struct HirParameter {
     /// `MaybeNull` default withholds it until a compilation makes it.
     #[serde(skip)]
     pub nullability: PointerNullability,
-    /// Storage class decided by sema's `slot_class_annotate` pass.
+    /// Storage class decided by sema's `slot_class` pass.
     /// See [`SlotClass`].
     pub slot_class: SlotClass,
     /// LLVM-ABI parameter attribute summary. All three booleans are

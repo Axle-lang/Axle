@@ -1,0 +1,13 @@
+//! Read-side accessors over `HirProgram` — what a question about the
+//! container is answered by.
+//!
+//! Every module here borrows the program and returns an answer; none
+//! pushes, mutates or mints. The mutating doors live on `HirProgram`
+//! itself.
+
+pub mod accessor;
+pub mod binding_queries;
+pub mod call_resolve;
+pub mod class_queries;
+pub mod hierarchy;
+pub mod queries;

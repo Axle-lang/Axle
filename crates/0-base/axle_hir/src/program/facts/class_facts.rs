@@ -3,10 +3,10 @@
 //! # Pipeline role
 //!
 //! Everything here answers a question codegen asks while laying a class out or
-//! allocating one of its instances: does the instance carry an RTTI header, must
-//! a fresh one be zeroed, which destructor runs, which of `methods` is the
-//! handle constructor, and which classes inherit from it. Each is decided by an
-//! `axle_sema` pass and transcribed by codegen (CONV-001).
+//! allocating one of its instances: does the instance carry an RTTI header,
+//! which destructor runs, which of `methods` is the handle constructor, and
+//! which classes inherit from it. Each is decided by an `axle_sema` pass and
+//! transcribed by codegen (CONV-001).
 //!
 //! # Why one grouped field and not six on the variant
 //!
@@ -16,18 +16,25 @@
 //! future fact to be added to five of. One named group is one line per site,
 //! one `Default` to audit, and the natural home for the seventh fact.
 //!
-//! # Why fields and not program-level membership sets
+//! # Why fields, and when a program-level table is right instead
 //!
 //! A set keyed by [`crate::TypeId`] answers with silence, and silence is
 //! invisible: a dump shows nothing, and a reader cannot tell "the analysis
-//! decided this" from "the analysis never ran". Worse, two such sets can run in
-//! opposite directions — a *negative* set where absence means keep, beside a
-//! map whose *absent key* means `true` — so reading them requires remembering
-//! which. The enums below say the answer out loud, and their `Default` is that
-//! same silence made explicit.
+//! decided this" from "the analysis never ran". Worse, several can run in
+//! opposite directions — `thread_local_shared_classes` is a positive set where
+//! absence means *no*, [`crate::HirProgram::requires_zero_init`] a map whose
+//! *absent key* means `true` — so reading them requires remembering which. The
+//! enums below say the answer out loud, and their `Default` is that same
+//! silence made explicit.
+//!
+//! The line is the **domain**, not taste. A fact about *this* class — its
+//! header, its destructor, its descendants — has one answer per definition and
+//! belongs here. A fact about an aggregate the allocator is handed is asked of
+//! structs, exceptions and aliases too, which carry no [`ClassFacts`]; it stays
+//! a program-level table, and codegen reads it there.
 
 use crate::ids::{FunctionId, TypeId};
-use crate::verdict::{ClassOrigin, DtorOrigin, Finalization, RttiLayout, ZeroInitPolicy};
+use crate::verdict::{ClassOrigin, DtorOrigin, Finalization, RttiLayout};
 
 /// The sema-decided facts a class definition carries.
 ///
@@ -51,17 +58,6 @@ pub struct ClassFacts {
     /// every unanalysed class would lose the slot and every such check would
     /// read its first field as a type id.
     pub rtti: RttiLayout,
-
-    /// Whether a fresh instance is `memset` to zero before its constructor
-    /// runs.
-    ///
-    /// Replaces a lookup in the program-wide `requires_zero_init` map, whose
-    /// **absent key meant `true`** — emit the memset. [`ZeroInitPolicy::default`]
-    /// is [`ZeroInitPolicy::Required`], whose
-    /// [`ZeroInitPolicy::emits_memset`] is likewise `true`, so an unanalysed
-    /// class is still zeroed and no constructor can leave a field to be read,
-    /// or torn down, as garbage.
-    pub zero_init: ZeroInitPolicy,
 
     /// Where the class's destructor comes from, and therefore whether the
     /// owned-graph stack promotion may elide the call — see [`DtorOrigin`].
@@ -148,19 +144,5 @@ mod tests {
     #[test]
     fn test_default_rtti_keeps_the_header() {
         assert_eq!(ClassFacts::default().rtti, RttiLayout::Tagged);
-    }
-
-    #[test]
-    fn test_default_zero_init_says_what_an_absent_requires_zero_init_key_said() {
-        // `requires_zero_init` is a map whose ABSENT KEY meant `true` — emit the
-        // pre-constructor memset. The pinned equivalence is that the default of
-        // the enum replacing it emits the memset too; inverted, every class no
-        // analysis reached would allocate uninitialised and its teardown would
-        // walk garbage pointers.
-        let absent_key_meant_emit_the_memset = true;
-        assert_eq!(
-            ClassFacts::default().zero_init.emits_memset(),
-            absent_key_meant_emit_the_memset
-        );
     }
 }

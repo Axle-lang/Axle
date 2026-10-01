@@ -17,9 +17,9 @@
 
 use std::collections::HashMap;
 
-use super::HirProgram;
 use crate::expr::HirExpr;
 use crate::ids::HirNodeId;
+use crate::program::HirProgram;
 use crate::visitor::HirVisit;
 
 /// Every [`HirNodeId`] carried by more than one expression node of `program`,

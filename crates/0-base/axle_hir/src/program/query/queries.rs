@@ -1,15 +1,15 @@
 //! Read-side accessors on [`HirProgram`] — function / type / lambda
 //! / string lookup, exception query, class-base / method-lookup helpers.
-//! Node-id minting lives in the sibling [`super::node_id_alloc`].
+//! Node-id minting lives in the sibling [`crate::program::mint::node_id_alloc`].
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
 
 use axle_sema_kernel::dataflow::{walk_ordered, Order};
 
-use super::HirProgram;
 use crate::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
 use crate::naming;
+use crate::program::HirProgram;
 use crate::program::{HirFunction, HirLambda, HirTypeDef};
 
 impl HirProgram {
@@ -30,19 +30,17 @@ impl HirProgram {
     }
 
     /// `true` when the function `id` is in the analyzer's `may_throw`
-    /// set — i.e. its body can possibly propagate an exception to
-    /// the caller. Codegen consults this at every call site to
-    /// decide whether the post-call `axle_has_exception` polling
-    /// check is needed (skipped for statically-pure callees).
+    /// set — its body can propagate an exception to the caller. Codegen
+    /// consults this at every call site to decide whether the post-call
+    /// `axle_has_exception` polling check is needed (skipped for a
+    /// callee proven non-throwing).
     ///
-    /// Wraps the underlying `HashSet<FunctionId>` so the
-    /// representation can migrate to a per-function `bool` field on
-    /// [`HirFunction`] later without touching the dozen-plus call
-    /// sites that ask this question. Returns `false` when the
-    /// analyzer has not run yet (empty set means "no analysis");
-    /// see the field doc on [`HirProgram::may_throw`] for how that
-    /// conservativeness composes with codegen's always-instrument
-    /// fallback.
+    /// The set is the fact's one carrier, so this is the question every
+    /// id-keyed reader asks; a reader holding the node reads the mirror
+    /// on [`HirFunction`]. `false` when the analysis has not run — an
+    /// empty set therefore answers "nothing throws", which is why the
+    /// unresolvable-graph path taints every function instead of
+    /// returning; see [`HirProgram::may_throw`].
     pub fn may_throw_for(&self, id: FunctionId) -> bool {
         self.may_throw.contains(&id)
     }
@@ -119,7 +117,7 @@ impl HirProgram {
         // variant that carries a base must be recognised by *both* the
         // program-shaped and the slice-shaped reader, and two copies of one
         // exhaustive match are two chances to update only one.
-        super::class_base_of(&self.types, id)
+        super::hierarchy::class_base_of(&self.types, id)
     }
 
     /// Span of the source-declaration identifier for `id` (the
@@ -389,11 +387,10 @@ pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target
 /// full, where a depth-counter cap would abandon it mid-way and silently
 /// drop contract methods (a false-negative E0026, a missing dispatch row).
 pub fn collect_trait_closure(program: &HirProgram, start: TypeId, out: &mut Vec<TypeId>) {
-    // LIFO, which is the order this closure's readers resolve a name in: the
-    // last-named supertype wins. `walk_ordered` owns the visited set that ends
-    // a cycle; the `contains` below is the *other* dedup — `out` accumulates
-    // across calls, one per implemented trait, and a trait reached from two of
-    // them belongs in the list once.
+    // LIFO, the order the readers resolve a name in: the last-named supertype
+    // wins. `walk_ordered` owns the visited set that ends a cycle; the `contains`
+    // below is the *other* dedup — `out` accumulates one entry per implemented
+    // trait, and a trait reached from two of them belongs in the list once.
     let order = walk_ordered([start], Order::Depth, |i| match program.type_def(i) {
         HirTypeDef::Trait { extends, .. } => extends.clone(),
         // Only a trait carries `extends`; every other definition ends the walk.

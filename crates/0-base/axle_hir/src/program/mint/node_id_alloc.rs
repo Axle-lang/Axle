@@ -17,8 +17,8 @@
 
 use axle_common::id_alloc::IdAllocator;
 
-use super::HirProgram;
 use crate::ids::HirNodeId;
+use crate::program::HirProgram;
 
 /// Detachable minter of fresh [`HirNodeId`]s for Phase-2 passes that
 /// introduce nodes after AST→HIR lowering (inline, refcount-inc / drop
@@ -37,7 +37,7 @@ pub type NodeIdAllocator = IdAllocator<HirNodeId>;
 /// whose counter defaulted there would hand that id to a real node and alias
 /// it with every synthetic one.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct NodeIdWatermark(u32);
+pub(in crate::program) struct NodeIdWatermark(u32);
 
 impl Default for NodeIdWatermark {
     fn default() -> Self {
@@ -52,11 +52,10 @@ impl HirProgram {
     /// trivial-fn subtrees so the program-wide unique-node-id invariant holds
     /// across inlining.
     pub fn alloc_node_id(&mut self) -> HirNodeId {
-        // Mint through the shared allocator so its checked `fresh()` is the
-        // ONE place the watermark advances. An open-coded `+= 1` would be a
-        // second, *unchecked* mint path into the very id space `IdAllocator`
-        // owns — it would silently wrap at `u32::MAX` and alias two nodes,
-        // the exact failure `fresh`'s `checked_add` guards against.
+        // Mint through the shared allocator so its checked `fresh()` is the one
+        // place the watermark advances. An open-coded `+= 1` is a second,
+        // unchecked mint path into the same id space — it would wrap at `u32::MAX`
+        // and alias two nodes, the failure `fresh`'s `checked_add` guards against.
         let mut alloc = self.take_node_id_allocator();
         let id = alloc.fresh();
         self.restore_node_id_allocator(alloc);

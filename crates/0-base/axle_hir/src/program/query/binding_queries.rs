@@ -1,7 +1,7 @@
 //! The questions asked of a binding — a parameter or a local — and the one
 //! constructor each has.
 //!
-//! Separate from the struct definitions in [`super::binding`] for the reason
+//! Separate from the struct definitions in [`crate::program::model::binding`] for the reason
 //! the definitions are long: every analysis-phase field there carries the
 //! decision it records, and the answers built *from* those fields are a
 //! different responsibility. Entry: a binding. Exit: a fact about it, folded
@@ -11,9 +11,9 @@ use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use super::binding::{HirLocal, HirParameter};
 use crate::ids::{LocalId, ParamId, TypeId};
 use crate::naming;
+use crate::program::{HirLocal, HirParameter};
 use crate::ty::HirType;
 
 impl HirParameter {

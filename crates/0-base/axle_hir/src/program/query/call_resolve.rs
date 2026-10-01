@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
-use super::HirProgram;
 use crate::expr::HirCallTarget;
 use crate::ids::{FunctionId, TypeId};
+use crate::program::HirProgram;
 use crate::{naming, program, HirTypeDef};
 
 impl HirProgram {

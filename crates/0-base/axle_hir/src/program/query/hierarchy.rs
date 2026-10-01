@@ -9,8 +9,8 @@ use axle_common::limits;
 
 use axle_sema_kernel::graph::chain::{walk_chain, Chain};
 
-use super::HirProgram;
 use crate::ids::TypeId;
+use crate::program::HirProgram;
 use crate::HirTypeDef;
 
 /// One step up the `base` chain, over the type table alone.

@@ -19,8 +19,8 @@
 
 use std::collections::HashSet;
 
-use super::{HirProgram, HirTypeDef};
 use crate::ids::TypeId;
+use crate::program::{HirProgram, HirTypeDef};
 use crate::ty::HirType;
 
 impl HirProgram {
@@ -150,11 +150,10 @@ impl HirProgram {
         if !self.is_value_type(id) {
             return false;
         }
-        // A type reached twice on one path is a cycle. A struct cannot
-        // contain itself by value (the layout would be unbounded), so
-        // this is unreachable in a well-formed program — answering
-        // "owns something" rather than recursing keeps a malformed one
-        // from hanging the compiler.
+        // A type reached twice on one path is a cycle, unreachable in a
+        // well-formed program (a struct cannot contain itself by value). Answering
+        // "owns something" rather than recursing keeps a malformed one from hanging
+        // the compiler.
         if !visiting.insert(id.0) {
             return false;
         }
@@ -191,13 +190,10 @@ impl HirProgram {
     /// One field's verdict: a nested value type recurses, anything that
     /// owns a resource fails, and everything else is a scalar.
     fn field_type_is_inert(&self, ty: &HirType, visiting: &mut HashSet<u32>) -> bool {
-        // A nested value type recurses; a nullable field is inert exactly
-        // when its payload is, since the present flag owns nothing.
-        // Written as two guards rather than a `match` with a catch-all so
-        // the remaining question — does this field own a resource — stays
-        // the one enumerated predicate that answers it for every other
-        // shape, instead of a wildcard arm here that would silently
-        // absorb a future `HirType`.
+        // Written as two guards rather than a `match` with a catch-all, so the
+        // remaining question — does this field own a resource — is answered by
+        // the one enumerated predicate for every other shape, not absorbed by a
+        // wildcard that would swallow a future `HirType`.
         if let HirType::User(id) = ty {
             return self.value_type_is_inert(*id, visiting);
         }

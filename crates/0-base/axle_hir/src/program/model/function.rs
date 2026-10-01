@@ -9,13 +9,14 @@ use axle_common::abi::fn_name;
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 
-use super::accessor::HirAccessor;
 use super::async_drop::AsyncFrameDrop;
 use super::binding::{self, HirParameter, UpsertRole};
 use crate::expr::ClosureEnvLayout;
 use crate::ids::{CrateId, FunctionId, LambdaId, LocalId, ParamId, TypeId};
+use crate::program::HirAccessor;
 use crate::stdlib_metadata::Visibility;
 use crate::stmt::HirBlock;
+use crate::tables::intrinsics::IntrinsicLowering;
 use crate::ty::HirType;
 use crate::verdict::PointerNullability;
 use crate::verdict::SelfAbiKind;
@@ -44,58 +45,6 @@ pub enum FpMode {
     /// `arcp`/`contract`/`afn`/`reassoc`). Safe for code that
     /// doesn't care about NaNs / signed zeros / reassociation.
     Fast,
-}
-
-/// A direct-to-`@llvm` lowering for a faithful libm binding.
-///
-/// A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM
-/// intrinsic is a correctness-preserving identity (same result, same
-/// rounding, no errno contract that a real program observes). When a
-/// `extern "C" fn` names one of these as its `@link` symbol, sema stamps the
-/// matching variant here and codegen emits the `@llvm.<op>.f64`
-/// intrinsic on the single `f64` argument instead of a `call @<sym>`
-/// into libm — `clang` / `gcc` / `rustc` all do the same. The result
-/// is one native instruction (`sqrtsd`, `andpd` for `fabs`, …) in the
-/// hot loop instead of a call into the math library.
-///
-/// Scope is deliberately narrow: only the faithful, single-`f64`
-/// rounding / sign / root operations. The transcendental symbols
-/// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
-/// still lower to a libm call *and* carry different errno / precision
-/// contracts, so there is no speed win and a real risk of semantic
-/// drift.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum IntrinsicLowering {
-    /// `sqrt` → `@llvm.sqrt.f64`.
-    Sqrt,
-    /// `fabs` → `@llvm.fabs.f64`.
-    Fabs,
-    /// `floor` → `@llvm.floor.f64`.
-    Floor,
-    /// `ceil` → `@llvm.ceil.f64`.
-    Ceil,
-    /// `trunc` → `@llvm.trunc.f64`.
-    Trunc,
-}
-
-impl IntrinsicLowering {
-    /// Classify the symbol an `extern "C" fn`'s `@link` names into a faithful
-    /// `@llvm` intrinsic, or `None` when the symbol is not one of the
-    /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
-    /// libm path). The single source of truth for the
-    /// libm-symbol → intrinsic mapping — read by the sema stamp and
-    /// nowhere else, so the set lives in one place.
-    pub fn for_symbol(symbol: &str) -> Option<Self> {
-        use axle_common::abi::libm_symbol;
-        match symbol {
-            libm_symbol::SQRT => Some(Self::Sqrt),
-            libm_symbol::FABS => Some(Self::Fabs),
-            libm_symbol::FLOOR => Some(Self::Floor),
-            libm_symbol::CEIL => Some(Self::Ceil),
-            libm_symbol::TRUNC => Some(Self::Trunc),
-            _ => None,
-        }
-    }
 }
 
 /// What a `HirFunction` represents at the call/declaration site.
@@ -300,8 +249,9 @@ pub struct HirFunction {
     /// written afterwards. Stamped by
     /// `axle_sema::hir_analyses::index_signedness`, the pass that already
     /// computes the set, and read by every later consumer instead of walking the
-    /// body again — `bounds_redundancy`, `hir_passes::strength_reduce` and the
-    /// relational engine each used to recompute it in full.
+    /// body again — the alternative `bounds_redundancy`,
+    /// `hir_passes::strength_reduce` and the relational engine would each take
+    /// is a full recomputation.
     ///
     /// **A set, not a bit on [`binding::HirLocal`].** A `for-of` induction has no
     /// `HirLocal` entry at all (see [`Self::locals`] — the table has holes), so a
@@ -334,17 +284,21 @@ pub struct HirFunction {
     /// `true` when this function's body **may** propagate an
     /// exception to its caller — direct `throw`, a non-empty `! E`
     /// error set, or a transitive call to another may-throwing
-    /// function. Populated by
-    /// [`axle_sema::hir_analyses::may_throw::compute`]
-    /// alongside the program-wide [`super::HirProgram::may_throw`]
-    /// HashSet (the two are kept in lockstep so a reader can use
-    /// either representation without re-running the analysis).
+    /// function. `may_throw::compute` writes this node mirror and the
+    /// program-wide [`super::HirProgram::may_throw`] set in one loop, so
+    /// a reader holding either answers the same question.
     ///
-    /// Defaults to `false` — a fresh `HirFunction` constructed
-    /// before the analysis ran is conservatively non-throwing;
-    /// any reader that depends on the analysis having run must
-    /// gate on it via the `may_throw::compute` invocation in the
-    /// HIR-builder pipeline.
+    /// Defaults to `false`, the direction that does **not** protect: a
+    /// reader consults the flag to drop the per-call exception poll, so
+    /// a function read before the analysis ran is taken as unable to
+    /// throw. The analysis's line-0 position, and the taint every
+    /// function receives when the call graph fails to resolve, are what
+    /// keep that window closed.
+    ///
+    /// Written through [`HirFunction::set_may_throw`] alone (CONV-040). The
+    /// field stays `pub` for the `..Default::default()` construction CONV-026
+    /// mandates — Rust has no private-readonly — so the door, not visibility,
+    /// confines the write; a read stays bare.
     #[serde(default)]
     pub may_throw: bool,
     /// `true` when this `String`-returning function transfers ownership
@@ -375,7 +329,7 @@ pub struct HirFunction {
     /// never assumed unique when it might alias the caller's own storage.
     ///
     /// Populated by
-    /// [`axle_sema::hir_passes::drop_insertion`] from the same
+    /// `axle_sema`'s drop insertion from the same
     /// `returns_fresh` freshness proof it uses to decide `Call`-init
     /// ownership teardown — one proof, two readers. Codegen reads it in
     /// `optimization::attrs::return_attrs` to stamp return-position
@@ -387,11 +341,10 @@ pub struct HirFunction {
     /// ran is conservatively non-fresh, so no `noalias` is asserted.
     ///
     /// Carried as a [`crate::Stamped`] because a wrong `true` is a miscompile
-    /// with no diagnostic, and finding one means answering which pass concluded
-    /// it and under which rule. The provenance is what makes that answerable
-    /// from a dump, and what lets a transformation that restructures the return
-    /// paths drop the fact back to its default instead of leaving it standing
-    /// on a proof that no longer holds.
+    /// with no diagnostic: answering one means naming the pass that concluded
+    /// it and the rule it concluded from. Every reader takes the value alone;
+    /// the stamp is what the function-level fingerprint distinguishes and what
+    /// a dump renders.
     #[serde(default)]
     pub returns_fresh_alloc: crate::Stamped<bool>,
     /// `true` when this function's body contains a reachable
@@ -705,17 +658,49 @@ impl HirFunction {
         self.params.first().map(|p| p.id)
     }
 
-    /// `true` when this is a `__`-private member: its stamped
-    /// [`Self::visibility`] is [`Visibility::Private`]. The language's privacy
-    /// convention — a `__`-prefixed method is rejected at any call site outside
-    /// its own class, and a widening marker on such a name is refused — means the class's
-    /// own methods are the complete set of a private method's call sites, the
-    /// fact analyses reasoning about call-site enumeration (the relational
-    /// positivity / grow-precondition discharges) rely on. The `__`→`Private`
-    /// derivation happens once at build time ([`Visibility::of_member_name`]), so
-    /// this reads a stamped HIR field rather than re-parsing the name at each use.
+    /// `true` when the stamped [`Self::visibility`] is [`Visibility::Private`] —
+    /// see the field for why the privacy convention makes a private method's
+    /// call sites enumerable. The `__`→`Private` derivation itself happens once,
+    /// at build time ([`Visibility::of_member_name`]).
     pub fn is_private(&self) -> bool {
         matches!(self.visibility, Visibility::Private)
+    }
+
+    /// `true` when the body is still the synchronous one the author wrote — what
+    /// a whole-program pass that rewrites bodies or stamps facts about them may
+    /// touch.
+    ///
+    /// The three refusals share one failure shape: the pass would read control
+    /// flow that is no longer the source's, or re-decide a placement already
+    /// decided. A **native** fn has no body at all; an **async** body has been
+    /// rewritten into a state machine by `async_lowering`; a **carried** body
+    /// was rebuilt from a precompiled generic's template and already holds the
+    /// drop / refcount / escape decisions the stdlib build made, so re-deciding
+    /// them desyncs them (double free, unbalanced refcount, free of a stack
+    /// pointer).
+    ///
+    /// A pass whose own question *is* about one of the three — the frame
+    /// layout, the carried template — reads [`crate::HirProgram::functions`]
+    /// directly.
+    pub fn is_rewritable_body(&self) -> bool {
+        !self.is_native && !self.is_async && !self.carried_body
+    }
+
+    /// `true` when this function's `body` is the program's source-level control
+    /// flow — what a pass that reads statement order may analyse.
+    ///
+    /// Three shapes answer `false`: a **native** shim has no body at all; an
+    /// **async** body holds the `while(true)` dispatch machine `async_lowering`
+    /// built, so its order is the machine's, not the source's; a **template**
+    /// body ([`Self::is_template_body`]) is emitted by no one — its
+    /// monomorphised instances carry the work, so a fact stamped here reaches
+    /// no machine code.
+    ///
+    /// Neither door implies the other: [`Self::is_rewritable_body`] refuses a
+    /// carried body that a reader may still analyse, and admits a template body
+    /// this one refuses.
+    pub fn is_source_body(&self) -> bool {
+        !self.is_native && !self.is_async && !self.is_template_body
     }
 
     /// Iterator over parameters declared `mut<T>`. Used by the
@@ -725,6 +710,23 @@ impl HirFunction {
         self.params
             .iter()
             .filter(|p| p.ownership == OwnershipKind::Mutable)
+    }
+
+    /// Stamp [`Self::may_throw`] — the fact's one write door (CONV-040).
+    /// `hir_analyses::may_throw` is the single pass that concludes the flag.
+    pub fn set_may_throw(&mut self, may_throw: bool) {
+        self.may_throw = may_throw;
+    }
+
+    /// Stamp [`Self::returns_fresh_alloc`] — the fact's one write door.
+    ///
+    /// Three passes conclude it: `hir_passes::drop_insertion` from the return
+    /// paths, `hir_passes::async_lowering` when it replaces the declared return
+    /// with a resume code, and the stdlib synthesis that re-states an extern's
+    /// stamp. Several writers on one fact is the case CONV-040 names a door
+    /// for, so `git grep set_returns_fresh_alloc` states who concluded it.
+    pub fn set_returns_fresh_alloc(&mut self, returns_fresh_alloc: crate::Stamped<bool>) {
+        self.returns_fresh_alloc = returns_fresh_alloc;
     }
 
     /// Stamp `effective_return_type` from the source return type +

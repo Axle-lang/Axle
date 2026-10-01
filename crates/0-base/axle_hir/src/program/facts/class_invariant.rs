@@ -8,9 +8,9 @@
 //!
 //! **Why it is published on the program.** The derivation is an assume-guarantee
 //! fixpoint over every method of the class — the most expensive thing the engine
-//! does, and previously recomputed from scratch on each compile and thrown away.
-//! Stamping it makes it a fact about the class that any pass can read, and gives
-//! the value somewhere to live other than one analysis's local `HashMap`.
+//! does, and one no pass may repeat. Stamping it makes it a fact about the class
+//! that any pass can read, and gives the value somewhere to live other than one
+//! analysis's local `HashMap`.
 //!
 //! **It survives monomorphisation.** An edge names *field indices*, never node
 //! ids or types, and a generic class's instances share its field layout. So

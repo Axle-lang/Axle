@@ -11,8 +11,8 @@
 
 use std::collections::HashSet;
 
-use super::HirProgram;
 use crate::ids::TypeId;
+use crate::program::HirProgram;
 use crate::HirFunctionKind;
 
 impl HirProgram {
