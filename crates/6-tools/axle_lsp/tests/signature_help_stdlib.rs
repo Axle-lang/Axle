@@ -1,12 +1,11 @@
 //! Signature help for stdlib statics and codegen builtins.
 //!
-//! A `Console::println(` used to blank out: signature help only resolved
-//! USER-class statics. A complete `Console::println("x")` lowers to a
-//! `HirCallTarget::Builtin`, which the HIR callee resolver declines (no
-//! `HirFunction` body); an incomplete one mid-edit, with no usable
-//! analysis carrying a `Console` class, fell through the lexical
-//! user-class resolver. Both are now rendered from the stdlib metadata
-//! export, which carries the source parameter names + types.
+//! A `Console::println(` must show a popup. A complete
+//! `Console::println("x")` lowers to a `HirCallTarget::Builtin`, which the
+//! HIR callee resolver declines (no `HirFunction` body); an incomplete one
+//! mid-edit, with no usable analysis carrying a `Console` class, falls
+//! through the lexical user-class resolver. Both are rendered from the
+//! stdlib metadata export, which carries the source parameter names + types.
 //!
 //! `Console::println`'s real embedded export is
 //! `static fn println(s : string) : void` — a single parameter `s :
@@ -35,9 +34,9 @@ fn pos_after(source: &str, needle: &str) -> Position {
 #[test]
 fn test_signature_at_stdlib_static_incomplete_shows_params() {
     // `Console::println(` mid-edit with no analysis yet — the parser formed
-    // no `Call` node and no `Console` class is materialised, exactly the
-    // state in which the popup used to blank out. The lexical fallback must
-    // render the static's signature straight from the stdlib export.
+    // no `Call` node and no `Console` class is materialised, the state in
+    // which the popup must still render. The lexical fallback renders the
+    // static's signature straight from the stdlib export.
     let src = "fn main() : void {\n  Console::println(\n}\n";
     let doc = Document::new(src, 1);
 

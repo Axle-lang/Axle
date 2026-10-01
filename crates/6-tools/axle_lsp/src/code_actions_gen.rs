@@ -34,10 +34,10 @@ use crate::{conversions, goto, render, type_refs};
 
 /// Quick fixes derived from the cursor's HIR context (no diagnostic needed).
 pub fn context_actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
-    let Some(report) = doc.report.as_ref() else {
-        return Vec::new();
-    };
-    let Some(analysis) = report.analysis.as_ref().or(doc.last_good_analysis.as_ref()) else {
+    // These actions recognise a construct from the HIR under the cursor, so
+    // they read the current analysis only — a stale last-good HIR would
+    // resolve the cursor's offset against a rope it never measured.
+    let Some((report, analysis)) = doc.current_analysis() else {
         return Vec::new();
     };
     let Some(offset) = conversions::position_to_offset(&doc.rope, params.range.start) else {

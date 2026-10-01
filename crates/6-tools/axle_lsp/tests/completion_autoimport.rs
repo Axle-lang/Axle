@@ -75,7 +75,7 @@ fn test_completion_stdlib_class_skips_import_when_already_present() {
 #[test]
 fn test_completion_stdlib_class_type_position_carries_auto_import() {
     // In `: T` position the same symbol must still bring its `use`. (Even
-    // were the cursor classified as a bare identifier, the bare path now
+    // were the cursor classified as a bare identifier, the bare path
     // auto-imports too, so this asserts the behaviour either way.)
     let src = "fn main() : void { let v : X }\n";
     let doc = doc_with(src);

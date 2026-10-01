@@ -408,9 +408,9 @@ fn scoped_completion_shows_only_static_methods() {
 #[test]
 fn hover_and_goto_survive_a_mid_edit_error() {
     use tower_lsp::lsp_types::Url;
-    // `zz` is undefined → a semantic error. The whole-file analysis used to
-    // be discarded, blanking hover / goto on every keystroke. Recovering
-    // lowering keeps the HIR, so IDE queries on the valid parts still work.
+    // `zz` is undefined → a semantic error. Recovering lowering keeps the
+    // HIR rather than discarding the whole-file analysis, so hover / goto on
+    // the valid parts still work on every keystroke.
     let src = "fn helper() : i32 { return 1; }\n\
                fn main() : void {\n\
                \x20 let x : i32 = helper();\n\
@@ -503,8 +503,8 @@ fn completion_includes_keywords_and_stdlib_and_user_symbols() {
     assert!(labels.contains(&"let"), "missing keyword `let`");
     assert!(labels.contains(&"my_helper"), "missing user symbol");
     // Stdlib classes are surfaced as their bare names — `ArrayList`,
-    // `Console`, etc. The mangled `ArrayList.new` form is now reached
-    // only through member completion on a receiver of that type.
+    // `Console`, etc. The mangled `ArrayList.new` form is reached only
+    // through member completion on a receiver of that type.
     assert!(
         labels.iter().any(|l| *l == "Console" || *l == "ArrayList"),
         "expected a stdlib class label in {:?}",

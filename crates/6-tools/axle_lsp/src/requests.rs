@@ -235,12 +235,10 @@ impl AxleLanguageServer {
         params: SemanticTokensParams,
     ) -> LspResult<Option<SemanticTokensResult>> {
         let uri = params.text_document.uri.clone();
-        // Return `None` — not an empty token set — when the document has no
-        // current analysis. An empty set tells the client "this document has
-        // zero tokens", which wipes every colour and drops the editor back to
-        // the TextMate grammar the instant a mid-edit keystroke fails to
-        // parse. `None` means "no update", so the client keeps the last good
-        // tokens until analysis recovers.
+        // Return `None`, not an empty token set, when the document has no
+        // current analysis: an empty set tells the client "zero tokens", wiping
+        // every colour back to the TextMate grammar mid-edit. `None` keeps the
+        // last good tokens until analysis recovers.
         let toks = self.with_doc(&uri, None, |doc| {
             doc.report
                 .as_ref()

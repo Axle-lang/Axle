@@ -24,7 +24,10 @@ use crate::{goto, hover_keyword, memory, render};
 
 /// Compute the hover payload for `position` in `doc`.
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
-    let report = doc.report.as_ref()?;
+    // Hover maps the cursor's byte offset to a node, so it reads the current
+    // analysis only — resolving that offset against a stale last-good HIR
+    // would land on a node the edited rope no longer holds there.
+    let (report, analysis) = doc.current_analysis()?;
     let offset = position_to_offset(&doc.rope, position)?;
     let (source, comments) = doc.doc_comments();
     // Doc-resolution context: the active file's cached scan plus the
@@ -36,14 +39,6 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
         comments,
         source_map: &report.source_map,
     };
-    // While the file is mid-edit it often doesn't compile, so the current
-    // report carries no analysis — fall back to the last good one (the
-    // same best-effort the completion path uses) so hover keeps working
-    // on the unchanged regions instead of going blank on every keystroke.
-    let analysis = report
-        .analysis
-        .as_ref()
-        .or(doc.last_good_analysis.as_ref())?;
 
     // 0. An operator under the cursor (`??`, `as`, `..`, `>>>`, …). Its
     //    construct doc beats the enclosing expression — punctuation has no
@@ -137,11 +132,9 @@ fn hover_declaration(hir: &HirProgram, offset: u32, ctx: &DocCtx) -> Option<Hove
             }
         }
     }
-    // A type declaration head (`class Foo` / `trait T` / `struct S` /
-    // `enum E`) — show the type kind + its axle-doc. The stamped span
-    // covers the leading keyword, so accept the cursor anywhere from it
-    // through the trailing name token (located in the source) — the user
-    // most often hovers the name, not the keyword.
+    // A type-declaration head: show the kind and its axle-doc. The stamped span
+    // covers only the keyword, so accept the cursor anywhere through the name
+    // token — the user usually hovers the name, not the keyword.
     for (id, def) in &hir.types {
         let Some(span) = hir.type_def_span(*id) else {
             continue;

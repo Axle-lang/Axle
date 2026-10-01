@@ -1,9 +1,9 @@
-//! Regression guard for BUG-2: hovering a stdlib symbol must show the
-//! *source* spelling (`fn sin(x: f64) : f64`), never the FFI-mangled
-//! symbol (`__axle_stdlib_math_Math_sin`) nor the synthetic `argN`
-//! placeholder. The synthesised native `HirFunction` carries the source
-//! name in `name` (display) and the mangled symbol in `link_symbol`, and
-//! the metadata now carries the real parameter names.
+//! Hovering a stdlib symbol must show the *source* spelling
+//! (`fn sin(x: f64) : f64`), never the FFI-mangled symbol
+//! (`__axle_stdlib_math_Math_sin`) nor the synthetic `argN` placeholder. The
+//! synthesised native `HirFunction` carries the source name in `name`
+//! (display) and the mangled symbol in `link_symbol`, and the metadata
+//! carries the real parameter names.
 
 use tower_lsp::lsp_types::{HoverContents, Position};
 

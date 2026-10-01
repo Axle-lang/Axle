@@ -239,24 +239,21 @@ pub(super) fn dedup_by_label(items: Vec<CompletionItem>) -> Vec<CompletionItem> 
         .collect()
 }
 
-/// The analysis to read symbol *names* from: the current one, or the
-/// last successful one when the file is mid-edit and doesn't compile.
-/// Names stay valid across a broken edit even though byte offsets
-/// don't — enough for completion labels.
+/// The best single analysis to read symbol *names* from — the current one,
+/// else the last good — projected from [`Document::name_analyses`]. Names
+/// stay valid across a broken edit even though byte offsets don't.
 pub(super) fn names_analysis(doc: &Document) -> Option<&Analysis> {
-    doc.report
-        .as_ref()
-        .and_then(|r| r.analysis.as_ref())
-        .or(doc.last_good_analysis.as_ref())
+    let analyses = doc.name_analyses();
+    analyses.first().map(|&(analysis, _)| analysis)
 }
 
-/// The analysis whose byte offsets match the current rope, with its
-/// source id. Required for any offset-sensitive query (scope of
-/// locals, receiver resolution); `None` while the file doesn't compile.
+/// The analysis whose byte offsets match the current rope, with its source
+/// id — the offset-sensitive policy, projected from
+/// [`Document::current_analysis`]. Required for any query that maps a byte
+/// offset to a node (scope of locals, receiver resolution).
 pub(super) fn current_analysis(doc: &Document) -> Option<(&Analysis, axle_diagnostics::SourceId)> {
-    let report = doc.report.as_ref()?;
-    let analysis = report.analysis.as_ref()?;
-    Some((analysis, report.source_id))
+    doc.current_analysis()
+        .map(|(report, analysis)| (analysis, report.source_id))
 }
 
 #[cfg(test)]

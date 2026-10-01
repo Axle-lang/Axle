@@ -64,7 +64,7 @@ fn test_code_lens_counts_implementors() {
 fn test_code_lens_counts_instance_method_references() {
     // `at` is an instance method called once (`b.at(1)`). Instance-method
     // calls lower to `HirCallTarget::Method`, so a lens keyed on the bare
-    // function id used to match zero call sites and read "no references".
+    // function id matches zero call sites and reads "no references".
     let src = "class Board {\n    w : i32\n    fn at(self, x : i32) : i32 { return self.w + x; }\n}\nfn helper(b : Board) : i32 { return b.at(1); }\n";
     let doc = doc_with(src);
     let lenses = code_lens::code_lens(&doc, &uri());
@@ -81,9 +81,9 @@ fn test_code_lens_counts_instance_method_references() {
 
 #[test]
 fn test_code_lens_far_method_anchors_on_its_own_line() {
-    // A method whose declaration sits past the name-recovery window used to
-    // fall back to the class span (every method shares it) and stack on the
-    // class line. It must anchor on its own line instead. The padding pushes
+    // A method whose declaration sits past the name-recovery window falls
+    // back to the class span (every method shares it) and stacks on the
+    // class line; it must anchor on its own line instead. The padding pushes
     // `far` well past 256 bytes from the class header.
     let pad = format!(
         "fn pad() : i32 {{ return {}; }}",

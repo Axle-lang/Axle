@@ -92,8 +92,9 @@ fn prefix_action(diag: &Diagnostic, uri: &Url) -> CodeAction {
 /// is absent or the statement can't be located, so a removal is only ever
 /// surfaced with a well-formed edit.
 fn remove_action(doc: &Document, diag: &Diagnostic, uri: &Url, name: &str) -> Option<CodeAction> {
-    let report = doc.report.as_ref()?;
-    let analysis = report.analysis.as_ref()?;
+    // The statement span is read at an offset into the live rope, so this
+    // reads the current analysis only.
+    let (report, analysis) = doc.current_analysis()?;
     let offset = conversions::position_to_offset(&doc.rope, diag.range.start)?;
     let stmt_span = find_decl_span(&analysis.hir, report.source_id, offset, name)?;
     let range = conversions::to_tower_range(report.source_map.span_to_lsp_range(stmt_span)?);

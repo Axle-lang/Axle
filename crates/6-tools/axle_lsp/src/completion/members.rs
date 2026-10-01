@@ -33,10 +33,9 @@ pub(super) fn member_items(
         }
     }
     // Fallback (mid-edit): the file may not parse, so the current analysis is
-    // gone and offsets are stale — the finder resolves nothing. The
-    // receiver's *declared* type is still known from the last good analysis,
-    // so resolve a bare-identifier receiver by name and keep proposing its
-    // members while the user is still typing.
+    // gone and offsets are stale. The receiver's *declared* type is still
+    // known from the last good analysis, so resolve a bare identifier by name
+    // and keep proposing its members while the user types.
     member_items_by_name(doc, receiver_end, snippets)
 }
 
@@ -99,14 +98,10 @@ fn items_for_type(ty: &HirType, hir: &HirProgram, snippets: bool) -> Vec<Complet
             &mut out,
             snippets,
         ),
-        // A numeric receiver offers whatever the shared table holds for it,
-        // filtered by exact receiver equality — the same rows sema dispatches
-        // against, so completion never falls behind the surface the compiler
-        // resolves. The guard reads the very table the filter then walks:
-        // a predicate that admitted a receiver this table has no row for
-        // (`primitive_methods::admits_receiver` also admits `string`) would
-        // make the arm's position load-bearing, and an empty completion reads
-        // to the author as "this method does not exist".
+        // A numeric receiver offers the shared table's rows for it, filtered by
+        // exact receiver equality — the same rows sema dispatches against, so
+        // completion never falls behind. The guard reads the table the filter
+        // walks, so an empty completion cannot read as "no such method".
         ty if primitive_methods::NUMERIC_METHODS
             .iter()
             .any(|e| &e.receiver == ty) =>

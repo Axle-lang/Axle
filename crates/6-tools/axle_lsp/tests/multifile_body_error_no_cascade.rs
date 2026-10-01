@@ -1,13 +1,12 @@
 //! A parse error in one file of a MULTI-FILE project must not blank the
-//! symbols defined in the *other* files. Reproduces the real editor report:
-//! a missing `;` (or a stray character) in `main.axle`'s body used to make
-//! the dependency-graph builder fail to read `main`'s `use` edges, so every
-//! sibling module dropped out of the compilation unit and the analysis fell
-//! back to single-file — leaving every cross-file reference undefined and the
+//! symbols defined in the *other* files. A missing `;` (or a stray character)
+//! in `main.axle`'s body must not stop the dependency-graph builder from
+//! reading `main`'s `use` edges: a sibling module that dropped out of the
+//! compilation unit would leave every cross-file reference undefined and the
 //! whole file red.
 //!
-//! The fix keeps the `use` extraction resilient, so the sibling `Widget`
-//! still resolves while `main` carries its local parse error.
+//! The `use` extraction stays resilient, so the sibling `Widget` still
+//! resolves while `main` carries its local parse error.
 
 use std::path::PathBuf;
 use std::{env, fs, process};

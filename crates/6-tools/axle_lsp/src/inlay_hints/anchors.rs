@@ -26,20 +26,17 @@ pub(super) fn build_hint(
     source_map: &SourceMap,
     hir: &HirProgram,
 ) -> Option<InlayHint> {
-    // Anchor the hint just before the assignment `=`. Bound the search
-    // to the declaration's left-hand side — statement start up to the
-    // initializer's start — so the only `=` it can find is the
-    // assignment one. A `=` inside a string / char literal on the RHS
-    // (`let s = "a=b";`) lives past `lhs_end` and can't be mistaken for
-    // it. Without an initializer there's no `=`, hence no hint.
+    // Anchor the hint just before the assignment `=`, bounding the search to the
+    // declaration's left-hand side (statement start to initializer start), so a
+    // `=` inside an RHS string literal past `lhs_end` is never mistaken for it.
+    // Without an initializer there is no `=`, hence no hint.
     let lhs_end = decl.init.as_ref().map(|e| e.span.start())?;
     let head = rope_slice(rope, stmt_span.start(), lhs_end)?;
     let eq_off = head.find('=')?;
     // Skip a declaration that already carries an explicit type: in the
-    // `let`/`const` grammar the only `:` before the `=` is the
-    // type-annotation separator (`let x : i64 = …`). Inferred
-    // declarations (`let x = …`) have none, and only those get a hint —
-    // otherwise the label would just echo the type already on screen.
+    // `let`/`const` grammar the only `:` before `=` is the annotation
+    // separator, and inferred declarations have none — only those get a hint,
+    // else the label would echo the type already on screen.
     if head.get(..eq_off).is_some_and(|h| h.contains(':')) {
         return None;
     }
