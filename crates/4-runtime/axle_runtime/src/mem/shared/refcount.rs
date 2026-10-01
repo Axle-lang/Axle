@@ -2,8 +2,7 @@
 //!
 //! # Memory layout
 //!
-//! Every shared object is allocated with a 16-byte header **preceding**
-//! its user data:
+//! Every shared object carries a 16-byte header **preceding** its user data:
 //!
 //! ```text
 //! bytes  0.. 4  — strong count (AtomicU32)
@@ -13,43 +12,37 @@
 //! bytes 16..    — user data
 //! ```
 //!
-//! The counts are `u32`: 4 billion simultaneous references to one object
-//! would exhaust memory long before wrapping, and keeping the header at
-//! 16 bytes keeps the returned `user_ptr` 16-byte aligned (the payload's
-//! required alignment) **at zero ABI cost** — adding `Weak` did not grow
-//! the header.
-//!
-//! `axle_shared_alloc(size)` returns a pointer to the **user data**, not
-//! the header. The header pointer is computed by subtracting `HEADER_SIZE`.
+//! The counts are `u32` (4 billion references to one object would exhaust
+//! memory before wrapping), and 16 bytes keeps the returned `user_ptr`
+//! 16-byte aligned — the payload's required alignment — at zero ABI cost.
+//! `axle_shared_alloc(size)` returns the **user data**; the header pointer is
+//! `user_ptr - HEADER_SIZE`.
 //!
 //! # The weak model (mirrors `std::sync::Arc` / `Weak`)
 //!
 //! The strong refs collectively hold **one** implicit weak reference, so
 //! `weak` starts at `1`. The payload is dropped (by the compiler-emitted
-//! destructor) when the strong count hits zero; the backing **block** is
-//! freed only when the weak count hits zero. Concretely:
+//! destructor) when the strong count hits zero, and the backing **block** is
+//! freed only when the weak count hits zero:
 //!
 //! - `axle_refcount_decrement` returns `1` on the last strong drop — the
-//!   compiler then runs the destructor and calls `axle_shared_free`.
-//! - `axle_shared_free` releases the strongs' implicit weak (decrement +
-//!   dealloc-if-zero). With no `Weak` alive (`weak == 1`) this frees the
-//!   block immediately — identical to the pre-weak behaviour.
+//!   compiler then runs the destructor and calls `axle_shared_free`, which
+//!   releases the strongs' implicit weak (decrement + dealloc-if-zero; with no
+//!   `Weak` alive, `weak == 1`, the block is freed immediately).
 //! - `axle_shared_downgrade` bumps the weak count and returns the same
-//!   pointer (a `Weak<T>` aliases the block, never the payload).
-//! - `axle_weak_decrement` is the `Weak` drop: decrement + dealloc-if-zero.
-//! - `axle_weak_upgrade` CAS-bumps the strong count iff it is still
-//!   non-zero (payload alive), else returns null.
+//!   pointer (a `Weak<T>` aliases the block, never the payload);
+//!   `axle_weak_decrement` is the `Weak` drop, and `axle_weak_upgrade`
+//!   CAS-bumps the strong count iff it is still non-zero, else returns null.
 //!
-//! A reference cycle is broken by making one edge a `Weak<T>`: its block
-//! is reclaimed once the strong owners drop, even though the weak edge
-//! still names it (a later upgrade then returns null).
+//! A reference cycle is broken by making one edge a `Weak<T>`: its block is
+//! reclaimed once the strong owners drop, even though the weak edge still
+//! names it (a later upgrade then returns null).
 //!
 //! # Safety
 //!
-//! All unsafe blocks operate on memory returned by `std::alloc::alloc`
-//! whose layout is computed deterministically from `size`. The
-//! `user_ptr - HEADER_SIZE` arithmetic is sound as long as the pointer
-//! originated from `axle_shared_alloc`.
+//! All `unsafe` blocks operate on memory returned by `std::alloc::alloc` whose
+//! layout is computed deterministically from `size`; `user_ptr - HEADER_SIZE`
+//! is sound as long as the pointer originated from `axle_shared_alloc`.
 
 use std::mem;
 use std::sync::atomic::{fence, Ordering};
@@ -65,21 +58,15 @@ use crate::shared_obj::{release_weak, Header, ALIGN, HEADER_SIZE, REFCOUNT_INITI
 // other, across the crate boundary.
 const _: () = assert!(REFCOUNT_LAST_DROP == REFCOUNT_INITIAL_STRONG);
 
-// `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two of
-// the three `Weak<T>` lifecycle fns live in `shared_obj` so one body serves
-// both the staticlib symbol and the inlinable bitcode `axle_codegen` folds
-// into user code. `shared_obj` re-states `HEADER_SIZE` / `ALIGN` as literals
-// (it must build standalone); the asserts here tie them back to the
-// canonical limits so a divergence fails the build.
+// `Header` / `layout_for` / `release_weak` / `axle_shared_free` and two `Weak<T>`
+// fns live in `shared_obj`, re-stating `HEADER_SIZE` / `ALIGN` as literals (it
+// builds standalone); the asserts below tie them back to the canonical limits.
 const _: () = assert!(HEADER_SIZE == limits::SHARED_HEADER_SIZE);
 const _: () = assert!(ALIGN == limits::SHARED_ALLOC_ALIGN);
 
-// The `Header` field layout is the same convention codegen addresses through
-// `axle_common::limits::SHARED_{STRONG,WEAK,SIZE}_OFFSET` (user-pointer-relative,
-// so subtract the strong offset to get the header-relative one). Tie the Rust
-// struct's field offsets to those constants field-by-field: reordering a
-// `Header` field, or changing the codegen offset, fails the build here instead
-// of silently addressing the wrong counter.
+// Codegen addresses `Header`'s fields through
+// `axle_common::limits::SHARED_{STRONG,WEAK,SIZE}_OFFSET` (user-pointer-relative);
+// tying the struct's field offsets to them makes a reorder fail the build here.
 const _: () = {
     use axle_common::limits::{SHARED_SIZE_OFFSET, SHARED_STRONG_OFFSET, SHARED_WEAK_OFFSET};
     // `strong` is the first field, so its header-relative offset is 0 — the
@@ -90,16 +77,10 @@ const _: () = {
     assert!(mem::offset_of!(Header, size) as i64 == SHARED_SIZE_OFFSET - SHARED_STRONG_OFFSET);
 };
 
-// Re-exported so `axle_runtime::refcount::axle_shared_{alloc,free}` /
-// `axle_shared_downgrade` / `axle_weak_upgrade` keep resolving: every caller
-// still names them here, but each body is single-sourced next door in
-// `shared_obj` so it rides the same self-contained IR leaf `build.rs`
-// compiles to `runtime_native_alloc.ll` for `axle_codegen`'s
-// `available_externally` fold — so `new shared T()` inlines its allocation.
-// `axle_weak_decrement` is defined in this file instead — see `shared_obj`'s
-// module doc for why it deliberately stays out of that leaf (a
-// `mergefunc`/`available_externally` alias collision with `axle_shared_free`
-// at `-O ≥ 2`).
+// Re-exported so callers naming `axle_runtime::refcount::axle_shared_*` keep
+// resolving; each body is single-sourced in `shared_obj` so it rides the same
+// IR leaf `build.rs` compiles for `axle_codegen`'s `available_externally` fold.
+// `axle_weak_decrement` is defined here instead — see `shared_obj`'s module doc.
 pub use crate::shared_obj::{
     axle_shared_alloc, axle_shared_dealloc, axle_shared_downgrade, axle_shared_free,
     axle_weak_upgrade,
@@ -131,13 +112,10 @@ pub extern "C" fn axle_refcount_increment(user_ptr: *mut u8) {
     // HEADER_SIZE yields the header that was initialised there.
     unsafe {
         let header = user_ptr.sub(HEADER_SIZE) as *const Header;
-        // `Relaxed`, exactly like `std::sync::Arc::clone`: bumping the
-        // strong count needs no ordering of its own — the caller already
-        // holds a live strong reference (so the block is valid), and the
-        // cross-thread happens-before is carried by the final
-        // `strong.fetch_sub(Release)` + the `fence(Acquire)` on the last
-        // drop below. `AcqRel` here only emits a needless barrier
-        // (`ldaxr/stlxr` on AArch64) for no added guarantee.
+        // `Relaxed`, like `Arc::clone`: the caller already holds a live strong
+        // reference, and the cross-thread happens-before is carried by the last
+        // drop's `fetch_sub(Release)` + `fence(Acquire)`. `AcqRel` would only
+        // add a barrier for no added guarantee.
         let prev = (*header).strong.fetch_add(1, Ordering::Relaxed);
         // Abort-on-overflow, matching `std::sync::Arc::clone`'s policy:
         // a wrap to zero would cause the next decrement to free still-live

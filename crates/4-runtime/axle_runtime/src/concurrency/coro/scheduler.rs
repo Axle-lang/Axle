@@ -123,10 +123,9 @@ pub(crate) fn advance_io_round() -> bool {
 /// `try_complete` must not be serialised behind it).
 pub(crate) fn settle_io(mut io: Box<dyn IoPollable>) -> TaskEntry {
     // `try_complete` runs stdlib-native poll code across the `extern "C"` await
-    // boundary; it is expected to `raise`, never unwind. A stray panic is
-    // funnelled into the same settled exception an ordinary raise produces,
-    // rather than let across the boundary (UB) — so the awaiter gets a
-    // diagnosable throw either way.
+    // boundary and is expected to `raise`, never unwind. A stray panic is
+    // funnelled into the same settled exception an ordinary raise produces
+    // rather than let across the boundary (UB).
     match panic::catch_unwind(AssertUnwindSafe(|| io.try_complete())) {
         Ok(Some(result)) => capture_done(result),
         Ok(None) => TaskEntry::Io(io),
@@ -227,13 +226,9 @@ const MAX_PARK: Duration = Duration::from_millis(50);
 
 fn park_with_cap(cap: Option<Monotonic>) {
     let now = Monotonic::now();
-    // A pending offload's worker publishes into its slot and then notifies
-    // `offload::wait_for_completion`'s condvar (see `crate::coro::offload`),
-    // so when one is outstanding the no-timer fallback can stretch to
-    // `MAX_PARK` instead of the short `THREAD_POLL_TICK`: the wait wakes on
-    // the real completion well before the cap in the common case. An OS-
-    // thread join (`Task<T>`) has no such notify, so it keeps the short
-    // polling tick unchanged.
+    // A pending offload's worker notifies `offload::wait_for_completion`'s
+    // condvar, so an outstanding offload stretches the no-timer fallback to
+    // `MAX_PARK`. An OS-thread join has no such notify and keeps the short tick.
     let has_offload = offload::has_pending();
     let idle_tick = if has_offload {
         MAX_PARK

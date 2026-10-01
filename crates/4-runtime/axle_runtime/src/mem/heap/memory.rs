@@ -262,12 +262,9 @@ unsafe fn apply_huge_hints(ptr: *mut c_void, size: usize) {
         return;
     }
 
-    // Step 3: manual prefault. One volatile zero-write per 2 MiB
-    // chunk forces each huge-page slot to be faulted in before
-    // the program's timed hot path runs. Cheap (~20 writes for
-    // a 40 MiB allocation) and works on every Linux kernel
-    // including pre-5.14 / virtualised / containerised setups
-    // where `MADV_POPULATE_WRITE` is unavailable or no-ops.
+    // Manual prefault: one volatile zero-write per huge-page slot faults each
+    // in before the timed hot path runs, and works where `MADV_POPULATE_WRITE`
+    // is unavailable or a no-op (pre-5.14, virtualised, containerised).
     let mut offset = 0usize;
     while offset < size {
         // SAFETY: `[ptr, ptr + size)` is a valid writable mmap'd
@@ -386,14 +383,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn test_round_up_to_huge_saturates_instead_of_wrapping_near_usize_max() {
-        // A size near `usize::MAX` must saturate-then-mask, never wrap
-        // around `usize` back down to a *small* value — a genuine wrap
-        // (`+` overflowing to near-zero) would silently `mmap` a tiny
-        // region while the caller believes it received near-`usize::MAX`
-        // bytes, an under-allocation invisible until the first
-        // out-of-bounds write. `saturating_add` bounds the pre-mask value
-        // at `usize::MAX`, so the masked result stays within one
-        // `HUGE_THRESHOLD` of the input — nowhere near zero.
+        // A size near `usize::MAX` must saturate-then-mask, never wrap back
+        // down to a *small* value: a wrap would `mmap` a tiny region while the
+        // caller believes it got near-`usize::MAX` bytes.
         let huge = usize::MAX - 10;
         let rounded = round_up_to_huge(huge);
         assert!(
@@ -404,11 +396,9 @@ mod tests {
 
     #[test]
     fn test_huge_alloc_large_request_crosses_threshold_and_is_freeable() {
-        // A request at/above the 2 MiB threshold takes the huge-page path
-        // on Linux (mmap) and the plain libc path elsewhere; either way the
-        // returned block must be fully writable across its whole span and
-        // free cleanly through the paired deallocator — the property that
-        // matters for every caller regardless of platform.
+        // At/above the huge-page threshold the block comes from mmap on Linux
+        // and plain libc elsewhere; either way it must be fully writable and
+        // free cleanly through the paired deallocator.
         let size = limits::HUGE_PAGE_MIN_BYTES as usize;
         // SAFETY: `size` is non-zero; the block is written within its own
         // bounds (first and last byte) then freed exactly once with the

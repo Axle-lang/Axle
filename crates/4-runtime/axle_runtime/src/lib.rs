@@ -8,13 +8,22 @@
 //! directly for consumption by the generated LLVM IR and by
 //! `axle_stdlib`.
 //!
-//! Source files are grouped on disk by domain — `mem/` (arena, refcount,
-//! frame-pool), `concurrency/` (threads, coroutine scheduler, task table,
-//! mutex), `ffi/` (marshalling, libc/fs shims), plus `exception/` and
-//! `simd_dispatch/`. The module **paths** stay flat (`axle_runtime::refcount`,
-//! `axle_runtime::marshal`, …) via `#[path]`: those names are referenced from
-//! sibling crates and mirrored by FFI symbols, so the folder move is purely
-//! organisational and changes no call site.
+//! Source files are grouped on disk by subject — under `mem/`, one folder per
+//! tier it serves (`arena/`, `shared/`, `heap/`) beside the recyclers those
+//! tiers draw from (`recycle/`) and the `--alloc-stats` instrumentation
+//! (`stats/`) — then `concurrency/`, `ffi/`, `exception/` and `simd_dispatch/`.
+//! A folder holding a `mod.rs` is a module; one without is a basket grouping
+//! files declared here. The module **paths** stay flat
+//! (`axle_runtime::refcount`, `axle_runtime::marshal`, …) via `#[path]`: those
+//! names are referenced from sibling crates and mirrored by FFI symbols, so a
+//! file's folder is purely organisational and changes no call site.
+//!
+//! Hot native leaves are not merely linked: `build.rs` compiles a handful
+//! standalone to textual LLVM IR and `RUNTIME_NATIVE_IR` carries the blobs, so
+//! `axle_codegen` folds each as `available_externally` and LLVM inlines it at
+//! `-O ≥ 2` rather than crossing the opaque archive (host builds only). A leaf
+//! stays out when its body would be identical to another's — `mergefunc` cannot
+//! alias an `available_externally` definition (`axle_weak_decrement` is the one).
 
 /// The IO reactor, linked into this crate's **test binary** only.
 ///
@@ -28,27 +37,33 @@
 #[cfg(test)]
 extern crate axle_reactor as _;
 
-// `alloc` named explicitly, though `std` re-exports all of it today. The
-// distinction is the whole trajectory of this crate: `alloc` is the half a
-// compiled Axle program keeps — `Vec`, `Box`, `Arc`, on the libc allocator
-// installed below — and `std` is the half it must not carry. Spelling the
-// paths `alloc::` now means the eventual `#![no_std]` is a line in this file
-// and not a sweep over every module.
+// `alloc` named explicitly, though `std` re-exports all of it: `alloc` is the
+// half a compiled Axle program keeps (`Vec`, `Box`, `Arc`, on the libc
+// allocator installed below), `std` the half it must not carry. The boundary
+// is `axle_internal_lint`'s `std-in-runtime-leaf` rule: no module here reaches
+// `std::{env, fs, io, net, process, thread, time}`, each of which links the
+// panic machinery into every program. The rest of `std` (`cell`, `ptr`,
+// `sync`, `collections::HashMap`) stays reachable, which is why this is a lint
+// over seven modules and not a `#![no_std]` on the crate.
 extern crate alloc;
 
 // mem/ — allocation, reference counting, stack-frame pooling.
+//
+// The files are grouped on disk by the tier they serve; the `#[path]` below is
+// what keeps the module name flat, so a file's folder says where it lives and
+// nothing about how it is reached.
 /// Counting stand-ins for the libc allocator, reached only when a build was
 /// compiled with `--alloc-stats` (which redirects the module's allocator
 /// declarations onto them). Linked into every program, called by none of the
 /// ordinary ones.
 #[allow(unsafe_code)]
-#[path = "mem/alloc_stats.rs"]
+#[path = "mem/stats/alloc_stats.rs"]
 pub mod alloc_stats;
 
 /// The address tracker the counting shims sit on — double-free detection and
 /// the per-call-path memory charge. Private: its surface is the two calls
 /// `alloc_stats` makes.
-#[path = "mem/alloc_track.rs"]
+#[path = "mem/stats/alloc_track.rs"]
 mod alloc_track;
 #[allow(unsafe_code)]
 #[path = "mem/arena/mod.rs"]
@@ -56,15 +71,12 @@ pub mod arena;
 /// Thread-local size-classed block recycler — the mechanism behind
 /// `shared_cache` and the string-buffer pool, with no user of its own.
 #[allow(unsafe_code)]
-#[path = "mem/block_cache.rs"]
+#[path = "mem/recycle/block_cache.rs"]
 pub(crate) mod block_cache;
-#[allow(unsafe_code)]
-#[path = "mem/frame_pool.rs"]
-pub(crate) mod frame_pool;
 /// libc's heap, installed as Rust's — one allocator for the whole
 /// process, and the reason a binary's floor is what it is.
 #[allow(unsafe_code)]
-#[path = "mem/global_alloc.rs"]
+#[path = "mem/heap/global_alloc.rs"]
 pub mod global_alloc;
 
 /// Rust's `Box` / `Vec` / `String` go through libc like Axle's own heap.
@@ -75,49 +87,60 @@ pub mod global_alloc;
 static GLOBAL: global_alloc::LibcAlloc = global_alloc::LibcAlloc;
 
 /// A thread-local value released on demand instead of by a destructor —
-/// the carrier every per-thread cache in this crate rides.
-#[path = "mem/lazy_slot.rs"]
+/// the carrier every per-thread cache in this crate rides. At the crate root
+/// rather than under `mem/`: `concurrency/` reads it too.
+#[path = "lazy_slot.rs"]
 pub(crate) mod lazy_slot;
 #[allow(unsafe_code)]
-#[path = "mem/memory.rs"]
+#[path = "mem/heap/memory.rs"]
 pub mod memory;
 #[allow(unsafe_code)]
-#[path = "mem/refcount.rs"]
+#[path = "mem/shared/refcount.rs"]
 pub mod refcount;
 /// Thread-local size-classed free-list cache the `shared_obj` alloc/free
 /// leaves route through, recycling same-size blocks instead of paying
 /// `malloc`/`free` on every `Shared<T>` churn.
 #[allow(unsafe_code)]
-#[path = "mem/shared_cache.rs"]
+#[path = "mem/recycle/shared_cache.rs"]
 pub mod shared_cache;
 /// Shared-object header + free/weak leaves, single-sourced here and folded
 /// into user code as inlinable bitcode (see `RUNTIME_NATIVE_IR`).
 #[allow(unsafe_code)]
-#[path = "mem/shared_obj.rs"]
+#[path = "mem/shared/shared_obj.rs"]
 pub mod shared_obj;
 /// Thread-local recycler for the `[ i64 len | bytes | NUL ]` string buffer —
 /// the allocation volume of this language, per `tests/bench/alloc-baseline.md`.
 #[allow(unsafe_code)]
-#[path = "mem/string_cache.rs"]
+#[path = "mem/recycle/string_cache.rs"]
 pub mod string_cache;
 /// What a runtime-spawned thread hands back before it ends — the explicit
 /// replacement for the thread-local destructors the linker turns into
-/// roots.
-#[path = "mem/thread_teardown.rs"]
+/// roots. At the crate root: both execution worlds drain it.
+#[path = "thread_teardown.rs"]
 pub(crate) mod thread_teardown;
 
 // concurrency/ — threads, coroutines, task handles, mutex.
+//
+// Same shape: `coro/` and `thread/` group the two execution worlds on disk,
+// and the `#[path]` lines keep every module name flat.
 #[path = "concurrency/coro/mod.rs"]
 pub mod coro;
-#[path = "concurrency/coro_round.rs"]
+#[path = "concurrency/coro/round.rs"]
 pub(crate) mod coro_round;
-#[path = "concurrency/coro_scheduler.rs"]
+#[path = "concurrency/coro/scheduler.rs"]
 pub(crate) mod coro_scheduler;
+/// The thread-local pool for spawn arguments and coroutine frames — exact-size
+/// buckets, distinct from `mem::block_cache`'s size-classed ones.
 #[allow(unsafe_code)]
-#[path = "concurrency/io_poller.rs"]
+#[path = "concurrency/frame_pool.rs"]
+pub(crate) mod frame_pool;
+#[allow(unsafe_code)]
+#[path = "concurrency/coro/io_poller.rs"]
 pub(crate) mod io_poller;
+/// The registry behind the language's `synchronized` block — re-entrant, keyed
+/// by the lock object, distinct from the `sync::mutex` primitive it sits on.
 #[allow(unsafe_code)]
-#[path = "concurrency/mutex.rs"]
+#[path = "concurrency/synchronized.rs"]
 pub mod mutex;
 /// The single seam between this runtime and the platform's thread API —
 /// `std::thread::spawn` is deliberately not used (see the module header).
@@ -127,16 +150,16 @@ pub mod mutex;
 /// `std` from the object every compiled program links, and the seam only
 /// removes it if what is on the other side of the boundary can reach it.
 #[allow(unsafe_code)]
-#[path = "concurrency/os_thread.rs"]
+#[path = "concurrency/thread/os_thread.rs"]
 pub mod os_thread;
 /// The block a spawn's arguments and a coroutine's frame travel in — owned
 /// here rather than by `thread`, because a frame never involves a thread.
 #[allow(unsafe_code)]
-#[path = "concurrency/spawn_args.rs"]
+#[path = "concurrency/thread/spawn_args.rs"]
 pub mod spawn_args;
 /// The single-threaded latch every thread creator announces through — read
 /// by the fast paths that elide synchronisation while no second thread exists.
-#[path = "concurrency/spawn_latch.rs"]
+#[path = "concurrency/thread/spawn_latch.rs"]
 pub(crate) mod spawn_latch;
 /// The locks this runtime and the stdlib are built on — a futex on unix, an
 /// `SRWLOCK` on Windows, and const-constructible, so a registry can be a
@@ -153,7 +176,7 @@ pub mod sync;
 #[path = "concurrency/task_table.rs"]
 pub(crate) mod task_table;
 #[allow(unsafe_code)]
-#[path = "concurrency/thread.rs"]
+#[path = "concurrency/thread/mod.rs"]
 pub mod thread;
 
 // ffi/ — marshalling across the C-ABI boundary + libc/fs shims.
@@ -230,7 +253,7 @@ pub mod simd_dispatch;
 pub mod strength_reduce;
 
 /// `#[axle_native]` shims for the root types declared in
-/// `runtime/lang.axle` (`Object` / `Exception`).
+/// `axle_runtime/axle/lang.axle` (`Object` / `Exception`).
 #[path = "../native/lang.rs"]
 pub mod axle_native_lang;
 
@@ -249,37 +272,17 @@ pub static RUNTIME_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ru
 /// entries.
 pub static RUNTIME_METADATA: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime_meta.bin"));
 
-// `RUNTIME_NATIVE_IR` (the doc comment on the generated item below covers its
-// contract) pairs each native (Rust) hot leaf's name with its standalone
-// textual-LLVM-IR blob: `axle_shared_free` / `axle_shared_downgrade` /
-// `axle_weak_upgrade` (`mem/shared_obj.rs`), `axle_string_free`
-// (`ffi/marshal/string_free.rs`), `axle_string_byte_len`
-// (`ffi/marshal/string_len.rs`) and `axle_string_byte_at`
-// (`ffi/marshal/byte_at.rs`) — each compiled standalone by `build.rs`
-// (`rustc --emit=llvm-ir -O -C panic=abort` for the host target).
-// `axle_weak_decrement` (`mem/refcount.rs`) deliberately stays out: stripped
-// of debug assertions its body is byte-identical to `axle_shared_free`'s, and
-// folding both in would let `-O ≥ 2`'s `mergefunc` pass try to alias one to
-// the other — invalid IR, since `available_externally` is not an alias-able
-// definition (see `shared_obj`'s module doc).
+// `RUNTIME_NATIVE_IR` pairs each native (Rust) hot leaf's name with its
+// standalone textual-LLVM-IR blob, compiled standalone by `build.rs` for the
+// host target. Textual IR, not bitcode: inkwell's `parseIR` rejects rustc's
+// bitcode encoding ("Invalid bitcode signature") even at a matching LLVM
+// version, whereas `.ll` round-trips through `create_module_from_ir`.
+// `axle_weak_decrement` deliberately stays out — the crate docs state why.
 //
-// `axle_codegen` folds every entry into the user module as
-// `available_externally` (target-features stripped) in **one**
-// `Compiler::with_native_ir_leaves(axle_runtime::RUNTIME_NATIVE_IR)` call, so
-// LLVM **inlines** each leaf at `-O ≥ 1` instead of crossing the opaque
-// `libaxle_runtime.a` boundary. The staticlib still carries the real
-// definitions, so a non-inlined call resolves against it; the
-// `available_externally` import emits no competing symbol.
-//
-// Textual IR (not bitcode): inkwell's `parseIR` rejects rustc's bitcode
-// encoding ("Invalid bitcode signature") even at a matching LLVM version,
-// whereas `.ll` round-trips through `create_module_from_ir`. An entry's bytes
-// are empty when `build.rs` could not run `rustc` for it (that one leaf's
-// fold is then skipped — a perf difference, never a correctness one).
-//
-// Generated by `build.rs` (`generate_native_ir_registry`) from its
-// `NATIVE_IR_LEAVES` list — adding a leaf is a one-line edit there; this
-// array and its `include_bytes!`s follow without a second edit here.
+// `generate_native_ir_registry` builds the array from `NATIVE_IR_LEAVES`, so
+// adding a leaf is a one-line edit there; an entry's bytes are empty when
+// `build.rs` could not run `rustc` for it, and that leaf's fold is skipped (a
+// perf difference, never a correctness one).
 include!(concat!(env!("OUT_DIR"), "/native_ir_registry.rs"));
 
 pub mod profile;

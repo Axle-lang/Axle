@@ -8,14 +8,6 @@ authors.workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 
-[features]
-# Mirror every `raise()` into a thread-local slot so unit tests
-# (here and in `axle_stdlib`) can read the most recently raised
-# (class, message) pair back. Off by default: production callers
-# only ever observe exceptions via `axle_native_throw`, and the
-# mirror costs two `String` allocations per raise.
-test-mirror = []
-
 [dependencies]
 libc.workspace = true
 # `#[axle_native]` proc-macro for the runtime's lang shims

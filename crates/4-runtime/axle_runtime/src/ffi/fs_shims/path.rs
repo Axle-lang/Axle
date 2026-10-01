@@ -106,11 +106,9 @@ impl CPath {
         if name.is_empty() || name.iter().any(|b| *b == 0 || is_separator(*b)) {
             return false;
         }
-        // Whatever the seam *reads* as a separator, not only the one it
-        // writes: a path already ending in one must not get a second. The two
-        // predicates disagreeing is how `dir\` + `child` becomes `dir\/child`
-        // — harmless where the platform normalises, and not everywhere it
-        // does.
+        // Whatever the seam *reads* as a separator, not only the one it writes:
+        // a path already ending in one must not get a second. Two predicates
+        // disagreeing is how `dir\` + `child` becomes `dir\/child`.
         let needs_separator = self
             .as_bytes()
             .last()

@@ -3,7 +3,7 @@
 //! `axle_refcount_decrement` + `axle_shared_free`).
 //!
 //! Exercises the *public* ABI from outside the crate — the unit
-//! tests in `src/refcount.rs` cover the happy path through 1
+//! tests in `src/mem/shared/refcount.rs` cover the happy path through 1
 //! increment / 1 decrement; this one walks the count through 100
 //! increments and verifies that only the LAST decrement (count
 //! reaches zero) signals the drop.

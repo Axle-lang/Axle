@@ -39,7 +39,7 @@
 pub use crate::spawn_latch::{
     mark_threads_spawned, retract_threads_spawned, threads_spawned, LatchBefore,
 };
-/// Re-export so all existing import sites (`coro.rs`, `coro_scheduler.rs`)
+/// Re-export so all existing import sites (`crate::coro`, `crate::coro_scheduler`)
 /// continue to resolve `crate::thread::TaskEntry` without change.
 pub(crate) use crate::task_table::TaskEntry;
 
@@ -174,20 +174,13 @@ pub(crate) fn next_handle() -> i64 {
 /// platform seam ([`crate::os_thread::spawn`]) answers `None` instead.
 #[no_mangle]
 pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64 {
-    // The counter is `AtomicI64` because handle 0 doubles as a "never
-    // spawned" sentinel. After `i64::MAX` spawns the counter wraps to
-    // a negative value and the next pair of handles would alias the
-    // sentinel range — a silent ID collision that's harder to debug
-    // than an abort. Real workloads will never hit this branch, but
-    // the silent-corruption case is the dangerous one.
+    // `AtomicI64` so handle 0 can double as a "never spawned" sentinel: past
+    // `i64::MAX` the counter wraps negative and the next handles alias the
+    // sentinel range — a silent ID collision, harder to debug than an abort.
     let id = next_handle();
-    // Announce multi-threading BEFORE the thread is launched, with
-    // `Release` ordering. From here on every collection-handle
-    // access (in any thread) takes the locked path — the spawned
-    // thread can only observe `true` (the `thread::spawn` below is
-    // a happens-before edge), and this thread, having done the
-    // store itself, sees `true` on its own subsequent reads. What the
-    // latch held is kept for the refusal path below.
+    // Announce multi-threading before the thread is launched, with `Release`:
+    // from here every collection-handle access takes the locked path, and the
+    // spawned thread can only observe `true` (the spawn is a happens-before edge).
     let announced = mark_threads_spawned();
     // Pointers aren't `Send`; launder through `usize` and reconstitute
     // on the worker side. Safety of the target object is the thunk /
@@ -196,39 +189,26 @@ pub unsafe extern "C" fn axle_thread_spawn(f: extern "C" fn(*mut u8) -> i64, arg
     let spawned = os_thread::spawn(WORKER_THREAD_NAME, move || {
         let p = arg_addr as *mut u8;
         let result = f(p);
-        // A `throw` inside the spawned function arms THIS worker thread's
-        // exception slot and returns normally (the polling model). The slot
-        // dies with the worker, so capture the raise here — at the only point
-        // it is still readable — into a `Send` `StashedException` the joiner
-        // re-stashes. Without this channel the throw is lost (the awaiter's
-        // `catch` never fires).
+        // A `throw` in the spawned function arms THIS worker's exception slot
+        // and returns normally (polling model). The slot dies with the worker,
+        // so capture the raise here for the joiner to re-stash — else the
+        // awaiter's `catch` never fires.
         let exception = coro_scheduler::capture_pending();
-        // Everything this worker cached per-thread is returned here, at
-        // the last point the thread still exists. The alternative is a
-        // destructor on each thread-local, and a thread-local with drop
-        // glue emits a TLS teardown callback the PE's TLS directory makes
-        // a linker root — one that reaches std's panic printer, in every
-        // binary the compiler produces, because the edge is followed at
-        // link time. The runtime creates this
-        // thread, so it has a point of its own to free at; the main
-        // thread needs none, since process exit reclaims the same memory.
+        // Return every per-thread cache here, where the thread still exists: a
+        // thread-local destructor emits a TLS teardown callback the PE's TLS
+        // directory makes a root into std's panic printer. The main thread needs
+        // none — process exit reclaims the same memory.
         thread_teardown::run();
         (result, exception)
     });
     let Some(jh) = spawned else {
-        // The platform refused the thread. A handle whose work will never
-        // run must not be filed: `axle_thread_await` would block on a body
-        // that does not exist, so the caller is told at the spawn instead.
-        //
-        // The announcement is withdrawn first: a program that catches the
-        // raise and stays single-threaded would otherwise pay the locked
-        // path for the rest of the process, for a thread that never ran.
+        // The refused thread's handle is not filed (`axle_thread_await` would
+        // block on a body that never runs), and the announcement is withdrawn
+        // so a caller that catches the raise keeps the single-threaded path.
+        // `arg` is leaked rather than freed at the wrong length — its size
+        // lives in the thunk, and the leak is the safe direction on a path the
+        // process is already failing on.
         retract_threads_spawned(announced);
-        //
-        // `arg` is leaked rather than freed. Its size lives in the thunk, not
-        // here, and `axle_spawn_args_free` needs it — so the choice is a leak
-        // of one args block on a path the process is already failing on,
-        // against a free of the wrong length. The leak is the safe direction.
         marshal::raise(
             exception_name::ILLEGAL_STATE,
             "axle_thread_spawn: the operating system refused to create a thread",
@@ -321,11 +301,8 @@ pub unsafe extern "C" fn axle_thread_await(handle: i64) -> i64 {
             if let Some(exc) = exception {
                 // SAFETY: re-stash on the joiner thread — mirror of the
                 // coroutine `Done` path in `coro::consume`. A native throw is
-                // rebuilt from its owned capture (the per-thread placeholder
-                // and name stash it aliased on the worker are gone); a user
-                // heap exception is re-thrown by its independently-owned
-                // pointer. The await site's post-call poll then routes it to
-                // the enclosing `catch`.
+                // rebuilt from its owned capture (the worker's per-thread
+                // placeholder is gone); a heap exception by its own pointer.
                 unsafe {
                     match &exc.native_capture {
                         Some(capture) => exception::restash_native(capture, exc.class_id),

@@ -5,6 +5,13 @@
 //! into the OS, this is one rendering engine with two destinations. The
 //! stdout and stderr families share every step but the stream they end
 //! at, so neither can drift from the other.
+//!
+//! `stdout` / `stderr` / `stdin` are reached through three one-line
+//! `extern "C"` shims: POSIX exports the bare `FILE*` globals, the MSVC CRT
+//! hides them behind `__acrt_iob_func`, and Axle's `@link(symbol = …)` names
+//! one linkable symbol, so the cross-platform shape cannot come from `.axle`
+//! source. `axle_runtime/axle/console.axle` and `axle/ffi/libc/fs.axle` bind them as
+//! opaque `ptr` returns for `fputs` / `fprintf` / `fflush` / `fgets`.
 
 use core::str;
 use std::borrow::Cow;
@@ -224,18 +231,9 @@ fn write_stream(stream: Stream, output: &str) -> c_int {
     if bytes.is_empty() {
         return 0;
     }
-    // libc's stream, not `std::io::stdout()`. std's is reached through a
-    // thread-local that has a destructor, and a thread-local that must be
-    // dropped makes the compiler emit a TLS teardown callback the linker
-    // keeps as a root — one that reaches the panic printer, in every binary,
-    // because the edge is followed at link time whether or not the callback
-    // ever runs. Naming it in a `println` is
-    // enough, and every Axle program has one.
-    //
-    // Nothing is lost: the process leaves through libc's `exit`
-    // (`__axle_exit`), which flushes these same streams, and stdout is
-    // flushed here anyway so a write is on its way out before this
-    // returns.
+    // libc's stream, not `std::io::stdout()`: std's is reached through a
+    // thread-local whose TLS teardown callback roots the panic printer. Nothing
+    // lost — `__axle_exit` flushes these streams.
     // SAFETY: the handle is libc's own; `bytes` is a live slice for the
     // call and `fwrite` reads exactly `len` bytes from it.
     let wrote = unsafe {
@@ -313,9 +311,8 @@ pub extern "C" fn axle_printf_0(format: *const c_char) -> c_int {
 
 // ============ I/O (eprintf) — the stderr twin of the family above ========
 //
-// `eprint(...)` / `eprintln(...)` route here instead of `axle_printf_*`. The
-// only difference from the stdout family is the `Stream` each fixes; the
-// format-string handling is the same `emit_formatted` both share, so a fix to
+// `eprint`/`eprintln` route here; the only difference from the stdout family is
+// the `Stream` each fixes, on the `emit_formatted` body both share — so a fix to
 // one is a fix to both by construction.
 
 /// eprintf(format, string_arg) - format string with one string argument, to stderr
@@ -356,22 +353,6 @@ pub extern "C" fn axle_eprintf_0(format: *const c_char) -> c_int {
 }
 
 // ============ libc stdio handles (portable shims) ============
-//
-// The C `stderr` / `stdout` / `stdin` "handles" are exposed
-// differently per platform : POSIX ships them as `extern static
-// FILE*`; the MSVC CRT hides them behind the
-// `__acrt_iob_func(idx)` accessor since the structs aren't part
-// of the ABI. The `libc` crate normalises both forms (function
-// on Windows, static on POSIX), but Axle's `@link(symbol = …)` only
-// understands a single linkable symbol — so the cross-platform
-// shape can't be expressed directly from `.axle` source.
-//
-// Solve once at the runtime boundary : three one-line `extern
-// "C"` functions whose body picks the right access via `#[cfg]`.
-// `axle_runtime/axle/ffi/libc/stdio.axle` binds them as opaque
-// `ptr` returns so Axle code can pass the result into libc's
-// `fputs` / `fprintf` / `fflush` / `fgets` without any
-// per-platform glue of its own.
 
 // MSVC CRT exposes `stdout` / `stderr` / `stdin` via the
 // `__acrt_iob_func(idx)` accessor — `stdio.h` defines them as
@@ -381,12 +362,8 @@ extern "C" {
     fn __acrt_iob_func(idx: u32) -> *mut libc::FILE;
 }
 
-// POSIX exposes `stdout` / `stderr` / `stdin` as `extern FILE*`
-// symbols. The `libc` crate stopped re-declaring them in 0.2.186
-// (they are `<stdio.h>` macros in C and were never guaranteed to
-// link reliably on every libc flavour), so we declare them
-// ourselves at the runtime boundary. glibc / musl / macOS-libSystem
-// all export the bare names as resolvable globals.
+// POSIX exports the bare `FILE*` globals; the `libc` crate stopped
+// re-declaring them, so they are declared here at the runtime boundary.
 #[cfg(unix)]
 extern "C" {
     static stdout: *mut libc::FILE;
@@ -577,12 +554,8 @@ mod tests {
 
     // ── `axle_eprintf_*` — the stderr twins backing `eprint` / `eprintln` ──
     //
-    // Each mirrors its `axle_printf_*` counterpart above; the byte-length
-    // return value is the only thing a unit test can observe here (the
-    // destination stream itself isn't captured), so these pin the same
-    // format/argument contract on the stderr path. Both families now run one
-    // `emit_formatted` body and differ only in the `Stream` they fix, so a
-    // divergence has to be introduced deliberately — these hold that shape.
+    // Mirrors of the `axle_printf_*` tests above: only the byte-length return
+    // is observable here, and both families share one `emit_formatted` body.
 
     #[test]
     fn test_axle_eprintf_s_null_format_returns_negative_one() {

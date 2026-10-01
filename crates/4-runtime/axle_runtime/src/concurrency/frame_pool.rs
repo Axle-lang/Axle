@@ -1,6 +1,6 @@
 //! Thread-local recycling pool for spawn-args / coroutine-frame blocks.
 //!
-//! `axle_spawn_args_alloc` / `_free` (in [`crate::thread`]) box the
+//! `axle_spawn_args_alloc` / `_free` (in [`crate::spawn_args`]) box the
 //! argument struct of a `spawn` and the state-machine frame of every
 //! `async fn`. In a server loop those blocks are minted and released
 //! once per request, all the same size, all on the event-loop thread —
@@ -63,12 +63,10 @@ thread_local! {
     // (see the module header). The pool is minted on first use and freed
     // by `teardown`.
     //
-    // `Cell<*mut _>` and not `RefCell<_>`, on the same single-mutator-TLS
-    // precedent as the arena (`state::ARENA`): every access below takes a
-    // transient `&mut` inside a `with_pool` closure that makes no call able
-    // to re-enter the pool, so no two live borrows ever overlap, and no
-    // per-access borrow-flag check-and-branch lands on the
-    // `spawn`/coroutine alloc/free hot path.
+    // `Cell<*mut _>`, not `RefCell<_>`, on the single-mutator-TLS precedent the
+    // arena sets: each access takes a transient `&mut` inside a `with_pool`
+    // closure that cannot re-enter the pool, so no borrow-flag branch lands on
+    // the `spawn`/coroutine alloc/free hot path.
     static POOL: LazySlot<FramePool> = const { LazySlot::new() };
 }
 

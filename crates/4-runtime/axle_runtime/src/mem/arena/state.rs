@@ -130,13 +130,9 @@ pub(super) unsafe fn with_state<R>(f: impl FnOnce(&mut ArenaState) -> R) -> R {
 /// the destructor the thread-local deliberately does not have. A thread
 /// that never allocated in the arena has nothing to give back.
 pub(crate) fn teardown() {
-    // `slot.clear()` alone is not the thread's whole debt. Dropping
-    // `ArenaState` runs `ArenaChunk`'s destructor for the chunks, and nothing
-    // else: `big_allocs` and `finalizers` hold plain `(*mut u8, _)` pairs, so
-    // the `Vec`s give back their own buffers while the allocations they name
-    // are never freed and the destructors they name never run. Both duties
-    // belong to [`axle_arena_free_all`], which is what the exception path
-    // already calls — a thread that ends normally owes exactly the same.
+    // Dropping `ArenaState` frees only the chunks; `big_allocs` / `finalizers`
+    // are plain pointer pairs whose allocations and destructors it never runs,
+    // so a normally-ending thread owes the same `axle_arena_free_all`.
     super::axle_arena_free_all();
     ARENA.with(|slot| slot.clear());
 }

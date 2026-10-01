@@ -62,11 +62,13 @@ use std::cell::UnsafeCell;
 
 use crate::block_cache::BlockCache;
 
-/// Payload alignment, in lock-step with `shared_obj::ALIGN`. Every cached
-/// block is `class_bytes`-sized at this alignment; `class_bytes` is always a
-/// multiple of it, so the returned pointer and the intrusive next-word store
-/// are trivially aligned.
-const ALIGN: usize = 16;
+/// Payload alignment, read from `shared_obj::ALIGN` — the constant the
+/// allocation layout is built from — rather than restated, so the cache's
+/// reuse grain cannot drift from the alignment the block was allocated at.
+/// Every cached block is `class_bytes`-sized at this alignment; `class_bytes`
+/// is always a multiple of it, so the returned pointer and the intrusive
+/// next-word store are trivially aligned.
+const ALIGN: usize = crate::shared_obj::ALIGN;
 
 /// Size-class granularity in bytes. A total is rounded up to the next multiple
 /// of this before it keys a class, so a class holds physically identical

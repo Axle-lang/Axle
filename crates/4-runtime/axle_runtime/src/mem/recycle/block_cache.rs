@@ -312,21 +312,9 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         let class = Self::class_bytes(total);
         if let Some(idx) = Self::class_index(class) {
             if self.depth[idx] < DEPTH_CAP {
-                // Poison the block before it is chained, in debug builds only.
-                //
-                // This is the one thing recycling makes worse. A read through a
-                // pointer whose block was freed used to land on memory the
-                // allocator was holding - plausible bytes, and a bug that often
-                // still produced the right answer. Now the block is handed to
-                // the very next request of its class, so the same stale read
-                // lands on another live string, and a use-after-free becomes a
-                // wrong value instead of a wrong-looking one. Filling with a
-                // pattern that is not a length, not an index and not printable
-                // makes the stale read say so, at the read rather than three
-                // frames later.
-                //
-                // Debug only, and not a security measure: it costs a write per
-                // free, which is most of what this module exists to avoid.
+                // Poison the block so a use-after-free read lands on a
+                // non-length, non-index, non-printable pattern, not another live
+                // string of the class. Debug only — a write per free.
                 // SAFETY: `base` owns `class` bytes, which is what is written.
                 #[cfg(debug_assertions)]
                 unsafe {

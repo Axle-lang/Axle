@@ -53,7 +53,7 @@ const IO_READY_BATCH: usize = 256;
 // see the module header.
 extern "C" {
     /// Register a handle for one readiness notification, tagged `key`.
-    /// Answers `1` when the queue holds a registration, `0` when nothing
+    /// Answers non-zero when the queue holds a registration, `0` when nothing
     /// watches the handle.
     fn axle_reactor_arm(key: i64, socket: i64, writable: i32) -> i32;
     /// Re-point an existing registration. Same answers as `axle_reactor_arm`.
@@ -70,9 +70,6 @@ extern "C" {
     /// Close this thread's queue and release its event buffer.
     fn axle_reactor_teardown();
 }
-
-/// The reactor's "watching" answer, as it crosses the boundary.
-const REACTOR_WATCHING: i32 = 1;
 
 /// Whether a handle came out of [`arm`] / [`rearm`] actually being watched.
 ///
@@ -105,9 +102,13 @@ fn handle_bits(socket: RawSocketHandle) -> i64 {
     socket as i64
 }
 
-/// The reactor's answer, read back into this crate's vocabulary.
+/// The reactor's answer, read back into this crate's vocabulary. Every
+/// non-zero code is [`Armed::Watching`]: the one fact shared across the C
+/// boundary is the sentinel `0` — nothing watches the handle — and the
+/// reactor's exhaustive `code_of` is what forces a third answer to be given a
+/// code there, so a new one cannot quietly read as watching.
 fn armed_of(code: i32) -> Armed {
-    if code == REACTOR_WATCHING {
+    if code != 0 {
         Armed::Watching
     } else {
         Armed::Unwatched

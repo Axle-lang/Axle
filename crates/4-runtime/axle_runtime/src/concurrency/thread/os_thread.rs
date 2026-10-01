@@ -19,7 +19,8 @@
 //! and report a body that panicked as a failure rather than a value.
 //!
 //! **The platform lives in the `cfg` blocks at the bottom** and nowhere
-//! else — the shape `net/async_io_sys.rs` and the poller's raw-handle trio
+//! else — the shape the stdlib's socket seam
+//! (`native/net/sys/mod.rs`) and the poller's raw-handle trio
 //! already follow, so the cross-compile gates can hold the line. A target
 //! that is neither Windows nor unix has no thread API here and says so at
 //! compile time rather than losing its threads silently.
@@ -106,14 +107,10 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    // Every environment read this runtime performs is forced here, on the
-    // thread that is about to create another one and therefore while this is
-    // still the only one. `getenv` and the unix `environ` walk hand back a
-    // borrowed pointer into a table that a concurrent `setenv` is free to
-    // free and reallocate — a use-after-free no lock on this side can close,
-    // because the writer is `libc`'s and takes none. Reading before a second
-    // thread exists removes the concurrency instead of guarding it, and both
-    // readers cache, so nothing queries the environment afterwards.
+    // Force every environment read here, while this is still the only thread:
+    // `getenv` / the `environ` walk hand back a borrowed pointer into a table a
+    // concurrent `setenv` may free, and libc's writer takes no lock this side
+    // can close. Both readers cache, so nothing queries the environment after.
     verbose::prime();
     llc::prime();
     profile::prime();

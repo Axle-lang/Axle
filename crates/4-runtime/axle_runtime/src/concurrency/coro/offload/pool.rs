@@ -76,12 +76,10 @@ impl Pool {
             shutdown: AtomicBool::new(false),
             in_flight: AtomicUsize::new(0),
         });
-        // The workers below are real OS threads. Latch the multi-threading
-        // flag BEFORE any of them can run, so the single-threaded fast paths
-        // (`handles::with_mut`, the thread-local `frame_pool`) take the
-        // synchronised path from the first offloaded operation onwards. A
-        // refused worker aborts below, so the announcement is never
-        // withdrawn here and what the latch held is not kept.
+        // Latch the multi-threading flag before any worker can run, so the
+        // single-threaded fast paths take the synchronised path from the first
+        // offloaded operation. A refused worker aborts below, so it is never
+        // withdrawn.
         let _ = thread::mark_threads_spawned();
         let handles: Vec<JoinHandle<()>> = (0..size)
             .filter_map(|i| {
@@ -98,11 +96,10 @@ impl Pool {
             })
             .collect();
         if handles.is_empty() {
-            // No worker at all is a queue nothing will ever drain: every
-            // offloaded operation would park its awaiter forever, which is
-            // worse than saying so. The thread-limit case a program can
-            // recover from is `spawn`'s, which raises; this one is reached
-            // by an `await` on a file or a lookup, with no handle to refuse.
+            // No worker is a queue nothing will drain: every offloaded
+            // operation would park its awaiter forever. Unlike `spawn`'s
+            // recoverable thread-limit raise, this one is reached by an `await`
+            // with no handle to refuse.
             diag::abort_with_diag(format_args!(
                 "Axle runtime: the operating system refused to create any offload pool worker"
             ));
@@ -195,17 +192,10 @@ fn worker_loop(pool: Arc<Pool>) {
         // starting a new one — belt-and-braces alongside the post-job drain
         // below, so no job ever starts under another job's exception state.
         let _ = coro_scheduler::capture_pending();
-        // A job closure resolves its own errors into `OffloadOutcome::err`, so
-        // a panic escaping one is already a bug — but letting it unwind out of
-        // `worker_loop` turns that bug into two unrecoverable ones: this worker
-        // leaves the pool for good (nothing respawns it, so enough panics
-        // starve the pool to zero and every later offload waits forever), and
-        // this job's slot is never published, so `is_finished()` stays false
-        // and its awaiter drives the loop forever instead of failing. Funnel
-        // the panic into the ordinary error outcome the consume path already
-        // raises from: the worker survives and the awaiter gets a diagnosable
-        // exception, exactly as it did when each offload owned a joinable
-        // thread and `join()` surfaced the panic as `Err`.
+        // A job resolves its own errors, so a panic escaping it is already a
+        // bug; but unwinding out of `worker_loop` kills this worker for good and
+        // never publishes the slot, stranding the awaiter. Funnel it into the
+        // ordinary error outcome the consume path already raises from.
         let outcome = match panic::catch_unwind(AssertUnwindSafe(|| (envelope.job)())) {
             Ok(outcome) => outcome,
             Err(_) => OffloadOutcome::err(
@@ -213,23 +203,17 @@ fn worker_loop(pool: Arc<Pool>) {
                 "async offload worker panicked".to_string(),
             ),
         };
-        // A well-formed `work` closure always resolves its own errors into
-        // `OffloadOutcome::err` (every call site under `net/` does), so this
-        // capture is a defensive reset, not the primary error channel: it
-        // exists solely so a worker reused for the next job never starts it
+        // A well-formed `work` closure resolves its own errors into
+        // `OffloadOutcome::err` (every `net/` call site does), so this capture
+        // is a defensive reset: a worker reused for the next job never starts it
         // with this job's exception slot still armed.
         let _ = coro_scheduler::capture_pending();
         envelope.slot.publish(outcome);
         pool.in_flight.fetch_sub(1, Ordering::Relaxed);
-        // Publish-then-notify: the outcome is behind `slot.result`'s own
-        // lock (visible to whoever later takes it, independent of this
-        // notify) before this wakes a park blocked on `completed` — a
-        // waiter that wakes here always has a real completion to find on
-        // its next re-check. Even a notify a waiter narrowly misses (it
-        // hadn't started waiting yet) only costs bounded latency: the park
-        // side caps the wait at `coro_scheduler::MAX_PARK` and its caller
-        // always re-checks readiness after every park regardless of why it
-        // woke, so this can never strand an awaiter.
+        // Publish-then-notify: the outcome is behind `slot.result`'s lock before
+        // this wakes a park on `completed`, so a woken waiter always finds a
+        // real completion. A missed notify only costs bounded latency — the park
+        // is capped and every caller re-checks readiness after it wakes.
         let _guard = pool.completed_lock.lock();
         pool.completed.notify_all();
     }

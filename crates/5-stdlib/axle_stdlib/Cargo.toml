@@ -72,11 +72,7 @@ proc-macro2.workspace = true
 [dev-dependencies]
 syn.workspace = true
 axle_lexer.workspace = true
-# Re-enable the `raise()` test-mirror so this crate's unit tests can
-# read back the most recently raised (class, message). Disabled by
-# default in production builds — gated behind a feature so the
-# release-mode hot path skips two `String` allocations per raise.
-axle_runtime = { workspace = true, features = ["test-mirror"] }
+axle_runtime.workspace = true
 axle_parser.workspace = true
 axle_sema.workspace = true
 axle_codegen.workspace = true

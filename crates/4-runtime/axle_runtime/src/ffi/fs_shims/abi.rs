@@ -227,7 +227,7 @@ enum Removed {
 /// descriptor; anything else, including a symlink to a directory, is unlinked
 /// as the entry it is. The open is what classifies: a path that is a link
 /// fails it and falls to the entry arm, which is the reading a separate
-/// `lstat` used to give and now cannot disagree with.
+/// `lstat` would give, and the two cannot disagree.
 fn remove_named_path(path: &CPath) -> Removed {
     if let Some(dir) = sys::open_dir_nofollow(path) {
         // Emptied through the descriptor, then removed by the only name it
@@ -833,9 +833,9 @@ mod tests {
     /// with the bytes would otherwise read a path naming a different file.
     ///
     /// The refusal is `DoesNotFit` and a malformed request is `Unavailable`,
-    /// which is the widening this pair used to lose: both were `-1`, and a
-    /// caller could not tell "pass a bigger buffer" from "there is nothing to
-    /// pass it to".
+    /// which is the widening this pair needs: with both as `-1`, a caller
+    /// cannot tell "pass a bigger buffer" from "there is nothing to pass it
+    /// to".
     #[test]
     fn test_out_buffer_too_small_writes_nothing() {
         let mut buf = [0i8; 2];

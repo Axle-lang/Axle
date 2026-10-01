@@ -188,11 +188,9 @@ mod sys {
     pub(super) fn set(name: &str, value: &str) {
         let key = terminated(name);
         let val = terminated(value);
-        // A failed `setenv` — only ENOMEM or a malformed name reaches it, and
-        // the caller has already excluded the latter — leaves the variable as
-        // it was. There is no channel to report it on that the caller could
-        // act differently for, and the postcondition it fails is the same one
-        // a refusal states.
+        // A failed `setenv` (ENOMEM, or a malformed name the caller already
+        // excluded) leaves the variable as it was; there is no channel to
+        // report it on, and the postcondition is the one a refusal states.
         // SAFETY: both buffers are NUL-terminated and outlive the call, and
         // the module header establishes that no other thread exists to read
         // the table while this rewrites it.
@@ -287,10 +285,9 @@ mod sys {
     }
 
     pub(super) fn is_set(name: &str) -> bool {
-        // Cleared first, so what is read after the query is that query's own
-        // verdict: nothing obliges a Win32 call to set the last-error code on a
-        // path it considers successful, and a stale `ERROR_ENVVAR_NOT_FOUND`
-        // would make an empty value read as absent.
+        // Clear the last-error slot first so the query's own verdict is read: a
+        // Win32 call need not set it on success, and a stale
+        // `ERROR_ENVVAR_NOT_FOUND` would read an empty value as absent.
         // SAFETY: a scalar-argument call with no failure mode, touching only
         // this thread's last-error slot.
         unsafe { SetLastError(0) };

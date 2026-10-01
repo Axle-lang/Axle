@@ -25,7 +25,7 @@ pub(crate) const MAX_REMOVE_DEPTH: u32 = 64;
 
 /// Why a path query answered nothing.
 ///
-/// Three refusals used to reach the program as one `-1`, and they do not get
+/// Three refusals must not reach the program as one `-1`, because they are not
 /// fixed the same way: the OS declining is not the caller's problem, a name
 /// that is not UTF-8 is the *filesystem's* content (NTFS permits an unpaired
 /// surrogate, so this is reachable on a real disk), and a path longer than a

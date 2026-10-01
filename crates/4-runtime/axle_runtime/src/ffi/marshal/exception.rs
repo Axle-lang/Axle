@@ -85,22 +85,22 @@ impl AxleException {
 
     /// Most recent `(class, message)` pair raised on this thread, or
     /// `None` if no exception has been raised since the last
-    /// [`AxleException::reset_last_raised`]. Test-only readback — the
+    /// [`AxleException::reset_last_raised`]. Debug-build readback — the
     /// production path is `crate::exception::throw_native_str`
     /// (`axle_native_throw` for codegen-emitted throws).
-    #[cfg(any(test, feature = "test-mirror"))]
+    #[cfg(any(test, debug_assertions))]
     pub fn last_raised() -> Option<(String, String)> {
         last_raised::with(|s| s.clone())
     }
 
     /// Clear the thread-local raise slot.
-    #[cfg(any(test, feature = "test-mirror"))]
+    #[cfg(any(test, debug_assertions))]
     pub fn reset_last_raised() {
         last_raised::set(None);
     }
 }
 
-#[cfg(any(test, feature = "test-mirror"))]
+#[cfg(any(test, debug_assertions))]
 mod last_raised {
     //! Thread-local mirror of the most recently raised native
     //! exception — the test-readback channel for `raise`. Since
@@ -108,12 +108,19 @@ mod last_raised {
     //! only way a test inspects the raised kind/message is through
     //! this slot.
     //!
-    //! Compiled only for the tests that read it. The slot holds two
+    //! Compiled into builds with debug assertions — `dev`, which `test`
+    //! inherits — and never into the shipped archives. The slot holds two
     //! `String`s, so it has drop glue, and a thread-local with drop glue
     //! makes the compiler emit a TLS teardown callback the linker treats
     //! as a root — one that reaches std's panic printer, so the printer
-    //! stays linked into a binary that would otherwise drop it.
-    //! A test-only facility must not be that.
+    //! stays linked into a binary that would otherwise drop it. A release
+    //! archive must not carry that; a dev one already keeps its panic
+    //! messages.
+    //!
+    //! Keyed on the build rather than on a feature, so every build of this
+    //! crate in one profile is the same artefact: a feature turned on by a
+    //! downstream crate's tests, or by the IDE, would compile the runtime
+    //! and everything above it a second time.
     use std::cell::RefCell;
 
     thread_local! {
@@ -142,22 +149,14 @@ mod last_raised {
 /// since `throw_native_str` is a same-crate call, not the `extern "C"`
 /// boundary `axle_native_throw` serves.
 pub fn raise(class: &str, message: &str) {
-    // Test-only mirror — production callers only observe the throw via
-    // `throw_native_str` / `axle_native_throw`. Allocating two `String`s
-    // for every release-mode raise is gratuitous, gate it on `cfg(test)`
-    // (this crate's own tests) or the `test-mirror` feature (downstream
-    // crates' tests, e.g. axle_stdlib).
-    #[cfg(any(test, feature = "test-mirror"))]
+    // Debug-build mirror, read back by this crate's and `axle_stdlib`'s
+    // tests; production callers observe the throw via `throw_native_str` /
+    // `axle_native_throw`, and a release raise allocates nothing for it.
+    #[cfg(any(test, debug_assertions))]
     last_raised::set(Some((class.to_string(), message.to_string())));
-    // `throw_native_str` stores `message` verbatim (no NUL-terminator
-    // scan) into the recycled `MESSAGE_BUF`, but `snapshot_if_native`
-    // later reads that same buffer back through a `CStr` scan (see
-    // `exception::native_throw`) — an embedded NUL would silently
-    // truncate the message on that path. Truncate here, with a trailing
-    // ellipsis so a clipped message reads as clipped, matching what a
-    // NUL-terminated C string would have done anyway. The common
-    // (NUL-free) case — the overwhelming majority of raises — pays no
-    // allocation for this check.
+    // `throw_native_str` stores `message` verbatim but `snapshot_if_native`
+    // reads it back through a `CStr` scan, so an embedded NUL would silently
+    // truncate: clip at it, with a trailing ellipsis marking the cut.
     // SAFETY: touches only this thread's exception slot, placeholder and
     // message buffer — the same contract `axle_native_throw` upholds for
     // its C-ABI callers.

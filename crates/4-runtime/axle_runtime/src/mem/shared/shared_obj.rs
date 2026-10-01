@@ -38,12 +38,10 @@ use std::alloc::{handle_alloc_error, Layout};
 use std::ptr;
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
-// The thread-local block cache, referenced by stable `#[no_mangle]` name so
-// this standalone-compiled leaf can call it across the crate boundary exactly
-// the way it references `__rust_alloc` — the definitions live in
-// `axle_runtime::mem::shared_cache`, linked from the staticlib. Routing the
-// raw `alloc`/`dealloc` through them recycles same-size blocks (a per-thread
-// free-list pop/push) instead of paying the global allocator on every churn.
+// The thread-local block cache, referenced by stable `#[no_mangle]` name (like
+// `__rust_alloc`) so this standalone-compiled leaf can call across the crate
+// boundary where its definitions live. Routing `alloc`/`dealloc` through it
+// recycles same-size blocks instead of paying the global allocator per churn.
 extern "C" {
     /// Allocate a `total`-byte block base pointer from the thread-local cache
     /// (or the global allocator on a miss); aborts on OOM.
@@ -139,10 +137,8 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     // side must reconstruct the same `total` (see `release_weak`).
     let total = layout.size();
     // Serve from the thread-local block cache — a free-list pop on a hit, else
-    // the global allocator. It aborts on OOM (the same policy `alloc` +
-    // `handle_alloc_error` gave here), so the result is never null on the
-    // non-zero-size path and the inlined leaf still emits no post-alloc
-    // exception poll.
+    // the global allocator. It aborts on OOM, so the result is never null and
+    // the inlined leaf still emits no post-alloc exception poll.
     // SAFETY: `total > 0`; the cache returns an `ALIGN`-aligned block of at
     // least `total` bytes.
     let mem = unsafe { axle_shared_cache_alloc(total) };
@@ -354,22 +350,18 @@ mod tests {
 
     #[test]
     fn test_layout_for_overflow_returns_none() {
-        // `HEADER_SIZE + user_size` overflowing `usize` must surface as
-        // `None`, not a silently wrapped (tiny) `Layout` — a wrapped
-        // layout would under-allocate relative to what the caller
-        // believes it received, corrupting the heap on the first write
-        // past the tiny real allocation.
+        // An overflow in `HEADER_SIZE + user_size` must surface as `None`, not
+        // a wrapped tiny `Layout` that under-allocates and corrupts the heap on
+        // the first write past it.
         assert!(layout_for(usize::MAX).is_none());
         assert!(layout_for(usize::MAX - HEADER_SIZE + 1).is_none());
     }
 
     #[test]
     fn test_layout_for_large_valid_size_below_the_isize_bound() {
-        // `Layout::from_size_align` itself rejects a size that would round
-        // up past `isize::MAX` (its own documented contract, independent
-        // of the `usize` overflow `layout_for` checks) — a request well
-        // under that bound must still succeed, proving `layout_for`
-        // doesn't reject anything short of a genuine overflow.
+        // `Layout::from_size_align` rejects a size rounding past `isize::MAX` on
+        // its own; a request well under that bound must still succeed, proving
+        // `layout_for` rejects nothing short of a genuine overflow.
         let large = isize::MAX as usize - HEADER_SIZE - ALIGN;
         assert!(layout_for(large).is_some());
     }

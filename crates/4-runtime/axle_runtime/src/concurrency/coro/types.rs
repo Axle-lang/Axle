@@ -98,12 +98,9 @@ impl ResultDrop {
                 // `axle_refcount_decrement` null-checks internally and
                 // returns `1` only on the strong count's last drop.
                 if refcount::axle_refcount_decrement(ptr) == 1 {
-                    // `dtor` is the class's `__dtor(self)` codegen resolved
-                    // for this exact class at `axle_coro_create` time — a
-                    // safe `extern "C" fn(*mut u8)` value, calling it needs
-                    // no `unsafe` of its own. `ptr` is non-null (the
-                    // decrement just proved the block is still live) and
-                    // owns a live payload until this call.
+                    // `dtor` is the class's `__dtor(self)` codegen resolved at
+                    // create time — a safe `extern "C" fn(*mut u8)`, needing no
+                    // `unsafe`; `ptr` is non-null here, owning a live payload.
                     if let Some(dtor) = dtor {
                         dtor(ptr);
                     }
@@ -217,12 +214,8 @@ impl StashedException {
 }
 
 // SAFETY: a `StashedException` is moved (never copied) from the throwing
-// machine's completion to its single awaiter, so no two threads hold it at
-// once. `native_capture` is an owned `NativeCapture` — its `message: Vec<u8>`
-// and `class_name: Option<String>` are both copies, independent of any
-// thread-local;
-// `ptr` is only dereferenced on the heap-exception path, where the object is
-// independently owned and outlives the throw→catch window.
+// machine to its single awaiter, so no two threads hold it at once.
+// `native_capture` owns its copies; `ptr` is dereferenced only on the heap path.
 unsafe impl Send for StashedException {}
 
 thread_local! {

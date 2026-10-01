@@ -91,25 +91,18 @@ pub(crate) fn run_one_round() -> bool {
             // SAFETY: word 0 of a live frame is the `__state` i64 — the
             // layout contract every resume function upholds.
             let state_before = unsafe { *(frame as *const i64) };
-            // Mark which machine is resuming + clear the park slot, so a
-            // `false` re-entry guard inside `resume` records its dependency
-            // (see `axle_future_is_done`). SAVE the enclosing values first:
-            // an inline await (a ternary / match / `.timeout` arm that codegen
-            // drives in place) re-enters `run_one_round` from inside this very
-            // `resume`, so restoring — not zeroing — is what keeps the OUTER
-            // machine's `RESUMING`/`PARK_DEP` intact once the nested drive
-            // returns. Zeroing them stranded the outer coroutine as a plain
-            // runnable instead of a precise waiter → busy-poll.
+            // Mark which machine is resuming and clear the park slot for
+            // `resume`'s re-entry guard. Save the enclosing values first: an
+            // inline await re-enters `run_one_round` from this `resume`, so
+            // restoring — not zeroing — keeps the outer machine's state.
             let prev_resuming = coro::RESUMING.with(|r| r.get());
             let prev_park_dep = coro::PARK_DEP.with(|d| d.get());
             coro::RESUMING.with(|r| r.set(id));
             coro::PARK_DEP.with(|d| d.set(0));
             // A resume function is codegen'd to `raise`, never to unwind; a
             // panic escaping one would cross the `extern "C"` await boundary
-            // (UB). Arm the exception slot instead, so the `capture_pending`
-            // below turns it into the machine's terminal throw — the awaiter
-            // gets a diagnosable exception and the loop keeps running, exactly
-            // as the offload worker funnels a job panic.
+            // (UB). Arm the exception slot instead, so `capture_pending` below
+            // turns it into the machine's terminal throw.
             let r = panic::catch_unwind(AssertUnwindSafe(|| resume(frame))).unwrap_or_else(|_| {
                 marshal::raise(
                     exception_name::ILLEGAL_STATE,
@@ -126,11 +119,9 @@ pub(crate) fn run_one_round() -> bool {
             // thread cannot corrupt it.
             if let Some(exc) = capture_pending() {
                 // SAFETY: the frame came from `axle_spawn_args_alloc`; the
-                // table still marks `id` as running (`take_runnable_tasks`
-                // set it, the settle phase below clears it), and both
-                // `axle_future_cancel` and a fresh `take_runnable_tasks`
-                // pass skip a running entry — so nothing else can touch this
-                // frame before it is torn down here.
+                // table still marks `id` as running, and both `axle_future_cancel`
+                // and a fresh `take_runnable_tasks` skip a running entry — so
+                // nothing else can touch this frame before it is torn down here.
                 unsafe { teardown_coro_frame(frame, frame_size, frame_drops, frame_drop_count) };
                 // Exception path: no valued result, so nothing owned to free.
                 outcomes.push((
@@ -169,11 +160,9 @@ pub(crate) fn run_one_round() -> bool {
                 }
             }
         }
-        // Settle the whole batch in one lock acquisition. Order matches the
-        // resume order above, so a completion settled here is visible to any
-        // *later* pass's dependency check exactly as before — only a
-        // same-pass awaiter processed earlier sees the deferred completion,
-        // handled by the extra pass described in the fn doc.
+        // Settle the whole batch in one lock acquisition, in the resume order
+        // above, so a completion is visible to any *later* pass's dependency
+        // check; only a same-pass awaiter processed earlier sees it deferred.
         file_into_tasks(|table| {
             for (id, outcome) in outcomes {
                 match outcome {

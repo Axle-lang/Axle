@@ -77,8 +77,7 @@ pub(crate) fn diag_eprint(args: fmt::Arguments<'_>) {
 pub fn eprint_bytes(bytes: &[u8]) {
     // A short or refused write is not reported: this is the path a failure
     // already on its way to `abort` takes, and there is nowhere left to report
-    // to. The direction it runs is losing the message, never blocking or
-    // faulting on it.
+    // to — losing the message, never blocking or faulting on it.
     // SAFETY: `axle_libc_stderr` answers libc's own `stderr`, which that
     // module's own guard holds to be non-null, and `bytes` is live for the
     // call.

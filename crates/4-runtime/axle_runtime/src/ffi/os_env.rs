@@ -143,11 +143,9 @@ mod sys {
         for (slot, byte) in wide.iter_mut().zip(name.iter()) {
             *slot = u16::from(*byte);
         }
-        // Clamped **down**, not up: `size` is what the call is told it may
-        // write, so a fallback of `u32::MAX` would license a write past `out`
-        // — a buffer overflow standing in for a refusal. Zero makes the call a
-        // pure sizing query that writes nothing, which every caller here
-        // already reads as "does not fit".
+        // Clamped **down**, not up: `size` is what the call may write, so a
+        // `u32::MAX` fallback would license a write past `out`. Zero makes it a
+        // sizing query that writes nothing, read as "does not fit".
         let size = u32::try_from(out.len()).unwrap_or(0);
         // SAFETY: `wide` is NUL-terminated (the caller's slice carries the
         // terminator and the buffer is zeroed beyond it), and `out`/`size`
@@ -156,10 +154,9 @@ mod sys {
     }
 
     pub(super) fn is_set(name: &[u8]) -> bool {
-        // Cleared first, so what is read after the query is that query's own
-        // verdict: nothing obliges a Win32 call to set the last-error code on
-        // a path it considers successful, and a stale
-        // `ERROR_ENVVAR_NOT_FOUND` would make an empty value read as absent.
+        // Clear the last-error slot first so the query's own verdict is read: a
+        // Win32 call need not set it on success, and a stale
+        // `ERROR_ENVVAR_NOT_FOUND` would read an empty value as absent.
         // SAFETY: a scalar-argument call with no failure mode, touching only
         // this thread's last-error slot.
         unsafe { SetLastError(0) };
@@ -167,10 +164,9 @@ mod sys {
         if query(name, &mut probe) != 0 {
             return true;
         }
-        // Zero means either "empty value" or "no such variable"; the error
-        // code is the only thing that tells them apart, and it is read off
-        // the call that just ran rather than out of a per-platform errno
-        // slot.
+        // Zero means "empty value" or "no such variable"; only the error code
+        // tells them apart, and it is read off the call that just ran rather
+        // than a per-platform errno slot.
         // SAFETY: a scalar-returning call with no arguments and no failure
         // mode.
         unsafe { GetLastError() != ERROR_ENVVAR_NOT_FOUND }

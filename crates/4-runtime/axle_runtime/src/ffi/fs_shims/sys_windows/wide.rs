@@ -209,11 +209,9 @@ impl WidePath {
     /// The buffer a Win32 call fills, and its length in units — the
     /// out-parameter pair `GetCurrentDirectoryW` / `GetModuleFileNameW` take.
     pub(super) fn as_out(&mut self) -> (*mut u16, u32) {
-        // Clamped **down**, not up: `cap` is what the call is told it may
-        // write. A fallback of `u32::MAX` would license a write past `buf`,
-        // turning a bound this buffer cannot express into a stack smash;
-        // zero makes the call a sizing query that writes nothing, which
-        // `written` already rejects.
+        // Clamped **down**, not up: `cap` is what the call may write, so a
+        // `u32::MAX` fallback would license a write past `buf`; zero makes it a
+        // sizing query `written` rejects.
         let cap = u32::try_from(self.buf.len()).unwrap_or(0);
         (self.buf.as_mut_ptr(), cap)
     }

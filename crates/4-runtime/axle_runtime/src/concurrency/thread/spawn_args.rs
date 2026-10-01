@@ -38,10 +38,9 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     // available and falling through to `std::alloc` otherwise.
     let p = frame_pool::alloc(size as usize);
     if p.is_null() {
-        // Codegen writes through this block immediately (the `__state`
-        // store), so a null would be an unconditional segfault. An
-        // allocator failure here is unrecoverable — abort
-        // deterministically, the same contract as `next_handle`'s
+        // Codegen writes through this block immediately (the `__state` store),
+        // so a null would be an unconditional segfault. Allocator failure here
+        // is unrecoverable — abort deterministically, like `next_handle`'s
         // overflow guard, rather than hand back a null.
         diag::abort_with_diag(format_args!(
             "Axle runtime: out of memory allocating a {size}-byte coroutine/spawn frame"
@@ -97,14 +96,10 @@ pub(crate) unsafe fn teardown_coro_frame(
         for i in 0..count as u64 {
             let entry = drops.add((i * abi::ASYNC_FRAME_DROP_STRIDE) as usize);
             let off = read_word(entry, abi::ASYNC_FRAME_DROP_OFFSET);
-            // Bound each offset against the frame: a corrupt or drifted
-            // descriptor whose `off` lands outside the allocation would make
-            // `frame.add(off)` an out-of-bounds pointer and the release below a
-            // free of an arbitrary address. A slot holds one pointer (8 bytes),
-            // so it is in-bounds only when `off + 8 <= frame_size`.
-            // `checked_add` guards that sum: an `off` near `i64::MAX` — the
-            // very corruption this defends against — would otherwise wrap
-            // negative and slip past the `<= frame_size` test.
+            // Bound `off` against the frame: a drifted descriptor outside the
+            // allocation would make `frame.add(off)` out-of-bounds and the
+            // release a free of an arbitrary address. `checked_add` stops an
+            // `off` near `i64::MAX` wrapping past the test.
             if off < 0 || off.checked_add(8).is_none_or(|end| end > frame_size) {
                 continue;
             }
@@ -263,10 +258,9 @@ mod tests {
     #[test]
     fn test_teardown_ignores_offset_past_frame_end() {
         // A drifted descriptor whose offset lands at/after the frame end (or
-        // whose slot would straddle the boundary) must be skipped, not
-        // dereferenced — otherwise the release would act on an arbitrary
-        // address. Every offset here is out of range, so the teardown must
-        // touch none of them and simply release the shell.
+        // straddles it) must be skipped, not dereferenced — otherwise the
+        // release acts on an arbitrary address. Every offset here is out of
+        // range, so the teardown touches none and releases the shell.
         reset_dtor_calls();
         unsafe {
             let frame_size = 16i64;

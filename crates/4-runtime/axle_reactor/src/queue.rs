@@ -25,6 +25,11 @@
 //! is across a C boundary where a panic is undefined behaviour and where
 //! saying "nothing watches this" lets the operation raise something a program
 //! can catch.
+//!
+//! Every TLS access below is `try_with`, not `with`: `with` is
+//! `try_with().expect(…)`, and that panicking `std` entry point pulls the panic
+//! hook, the DWARF reader and the demangler into every binary an archive is
+//! linked into. Each site answers the same way when TLS is gone: no queue.
 
 use core::cell::Cell;
 use core::num::NonZeroUsize;
@@ -49,22 +54,6 @@ thread_local! {
     /// or block on an offload) without walking the task table.
     static ARMED: Cell<usize> = const { Cell::new(0) };
 }
-
-// ─── Every access below is `try_with`, and that is the whole point ──────
-//
-// `LocalKey::with` is `try_with().expect(…)`, and the panicking arm it adds
-// is a `std` entry point. Unreachable here — all three slots are
-// `const`-built and carry no drop glue, so TLS cannot be past its teardown
-// — but unreachable is not absent: the call survives in this object, the
-// linker follows it, and `std`'s unit comes with it. An archive's object is
-// taken all or nothing, so that one edge puts the panic hook, the DWARF
-// backtrace reader and the symbol demangler into every binary this compiler
-// produces, `fn main() { return 0; }` included.
-//
-// Each site therefore states what it answers when TLS does not, and every
-// one of them says the same thing in its own terms: **this thread has no
-// queue.** Nothing is armed, no event is written, and there is nothing to
-// release — which is exactly true of a thread whose storage is gone.
 
 /// Whether a handle came out of [`arm`] / [`rearm`] actually being watched.
 ///

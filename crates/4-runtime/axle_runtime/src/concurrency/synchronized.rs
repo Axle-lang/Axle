@@ -181,13 +181,10 @@ pub unsafe extern "C" fn axle_mutex_lock(lock_ptr: *const c_void) {
 
     let state = {
         let mut map = keys(key).lock();
-        // Dev-only cap: trips only on an unrealistically high number of
-        // locks held *concurrently* in this one shard — the registry
-        // self-evicts on the final unlock, so a fresh-address-minting
-        // loop never grows it. Per-shard (not global): with
-        // `MUTEX_SHARD_COUNT` shards the process-wide cap is
-        // proportionally higher, which is fine — this is a fan-out
-        // tripwire, not a hard resource limit.
+        // Dev-only cap: trips only on an unrealistically high number of locks
+        // held *concurrently* in one shard (the registry self-evicts on the
+        // final unlock, so a fresh-address loop never grows it) — a fan-out
+        // tripwire, not a resource limit.
         debug_assert!(
             map.len() < 65_536,
             "mutex registry shard exceeded 64Ki live entries — runaway concurrent lock fan-out?"
@@ -275,13 +272,10 @@ pub unsafe extern "C" fn axle_mutex_unlock(lock_ptr: *const c_void) {
         state.raw.unlock();
     }
 
-    // Drop this acquisition's liveness contribution and evict the slot
-    // when the key has no live locks left. Done in its own map-lock
-    // section *after* `raw.unlock()` so the registry lock is never held
-    // across `raw.unlock` — that ordering (raw inside map) would invert
-    // the lock the slow-path acquire takes (map then raw) and risk a
-    // deadlock. `state` (a cloned `Arc<PerKey>`) keeps the per-key
-    // block alive past the `remove`, so no in-flight op can see a UAF.
+    // Drop this acquisition's liveness and evict the slot when no live locks
+    // remain — in its own map-lock section *after* `raw.unlock()`, so the map
+    // lock is never held across it (map-then-raw would invert the acquire's
+    // order and risk a deadlock). `state` keeps the block alive past removal.
     {
         let mut map = keys(key).lock();
         let evict = match map.get_mut(&key) {

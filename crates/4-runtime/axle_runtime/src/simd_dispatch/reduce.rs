@@ -378,16 +378,10 @@ mod tests {
 
     #[test]
     fn install_before_use_is_not_required_baseline_still_correct() {
-        // The trampoline must fall back to the scalar baseline when the
-        // dispatch slot is still null (i.e. before `__axle_simd_init` ever
-        // runs on this kernel) — calling a reduction without an explicit
-        // install must not read an uninitialised function pointer.
-        // This test only asserts a value is produced correctly; it
-        // intentionally does not call `__axle_simd_init` first, relying on
-        // whichever state the process is already in (either untouched, in
-        // which case the null-slot fallback fires, or already installed by
-        // a sibling test, in which case the installed kernel must agree
-        // with the baseline anyway since both compute the same sum).
+        // The trampoline must fall back to the scalar baseline when the dispatch
+        // slot is still null (before `__axle_simd_init` runs): a reduction
+        // without an install must not read an uninitialised function pointer.
+        // This test calls no init first, and either state computes the same sum.
         let xs: [f32; 4] = [2.0, 2.0, 2.0, 2.0];
         let mut out = 0.0f32;
         unsafe {

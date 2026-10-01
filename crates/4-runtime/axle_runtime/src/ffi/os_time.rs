@@ -263,11 +263,10 @@ mod sys {
             return None;
         }
         let ticks = ticks as u64;
-        // Whole seconds first, then the remainder — rather than
-        // `ticks * NANOS_PER_SEC / freq`, whose numerator overflows `u64` at a
-        // tick count the counter reaches within an ordinary uptime. The
-        // remainder is what carries the sub-millisecond resolution the event
-        // loop's short parks are measured in, so it is scaled, not dropped.
+        // Whole seconds first, then the remainder — `ticks * NANOS_PER_SEC /
+        // freq` would overflow `u64` at an ordinary uptime. The remainder
+        // carries the sub-millisecond resolution the event loop's short parks
+        // need, so it is scaled, not dropped.
         let secs = ticks / freq;
         let rem = ticks % freq;
         let sub = rem
@@ -326,11 +325,9 @@ mod sys {
         if rc != 0 {
             return 0;
         }
-        // `time_t` and the nanosecond field are `i64` on the 64-bit targets
-        // this builds for and narrower on others, so the widening is written
-        // as a cast: `i64::from` does not compile where they are already
-        // `i64`, and the lint that flags the cast there is target-specific in
-        // the same way.
+        // `tv_sec`/`tv_nsec` are `i64` on the 64-bit targets here and narrower
+        // on others, so the widening is a cast: `i64::from` does not compile
+        // where they are already `i64`.
         #[allow(clippy::unnecessary_cast)]
         timespec_unix_millis(ts.tv_sec as i64, ts.tv_nsec as i64)
     }
@@ -366,17 +363,10 @@ mod sys {
             tv_sec: 0,
             tv_nsec: 0,
         };
-        // A signal cuts the wait short and reports what is left in `rem`.
-        // Resuming with the remainder is what makes this a sleep of the
-        // requested length rather than of "however long until the first
-        // signal" — the guarantee the caller reads from the name.
-        //
-        // The loop condition is the **remainder**, not `errno`: `EINTR` is the
-        // only failure that leaves one, and the spelling of the errno slot is
-        // per-platform (`__errno_location` on glibc, `__error` elsewhere) —
-        // a seam this module would have to widen for a fact it can read off
-        // the argument it already passed. Any other failure leaves `rem` as
-        // this call left it, which is zero, and ends the loop.
+        // Resume with the remainder after a signal, so this is a sleep of the
+        // requested length, not of "however long until the first signal". The
+        // loop tests the remainder, not errno — `EINTR` is the only failure
+        // that leaves one, and its slot's spelling is per-platform.
         loop {
             // SAFETY: both structs are live for the call, which writes only
             // `rem`.

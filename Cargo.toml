@@ -255,8 +255,17 @@ lto = false
 # a fortnight of rebuilds left 656k `.dwo` files (99% of everything under
 # `target/debug/deps`) in one directory: the file count, not the bytes,
 # is what turns every subsequent fingerprint scan into an I/O storm.
+#
+# `cargo test` builds with `[profile.test]`, which inherits this one and
+# overrides nothing, on purpose: cargo keys an artefact on the profile's
+# settings, not its name, so a `test` identical to `dev` reuses every crate a
+# `cargo build` already compiled. Any setting written for `test` alone would
+# compile the whole workspace a second time and keep both copies under
+# `target/debug/deps`. `opt-level = 1` is therefore the one level both serve:
+# the compiler a test run drives through the sample corpus runs at it, and a
+# build pays little over `0` for it.
 [profile.dev]
-opt-level = 0
+opt-level = 1
 debug = "line-tables-only"
 
 # The TLS stack is network-bound, never hot: its protocol code waits on a
@@ -273,41 +282,24 @@ opt-level = "z"
 opt-level = "z"
 
 # External dependencies are almost never stepped through — strip their
-# debug info entirely, and bump opt-level to 1 so the resulting code
-# is only marginally bigger than -O0 but compiles to less object code.
-# Massive impact on `axle_stdlib.lib` (the staticlib that pulls in
-# parking_lot / libc / regex / …).
+# debug info entirely. Massive impact on `axle_stdlib.lib` (the staticlib
+# that pulls in parking_lot / libc / regex / …). They take `dev`'s
+# `opt-level = 1` like everything else.
 [profile.dev.package."*"]
 debug = false
-opt-level = 1
-
-[profile.test]
-opt-level = 1
-debug = "line-tables-only"
-
-# Same trim for `cargo test` — external deps without debuginfo.
-[profile.test.package."*"]
-debug = false
-opt-level = 1
 
 # `axle_runtime` / `axle_stdlib` are workspace members, so the `*` glob
-# above does NOT trim them — they'd inherit `[profile.dev]` (opt-0 +
+# above does NOT trim them — they'd inherit `[profile.dev]` (opt-1 +
 # line-tables debug) and ship a ~50 MB staticlib. But their `staticlib`
 # output is linked into EVERY compiled Axle program, so it must always be
 # release-quality regardless of how the compiler itself is built: real
 # codegen for the hot runtime paths (arena / refcount / collections /
 # println) and no debuginfo (the DWARF here is Rust-internal — Axle emits
-# no source-level debug info). These overrides apply in dev and test too.
+# no source-level debug info). `test` inherits these with the rest of `dev`.
 [profile.dev.package.axle_runtime]
 opt-level = 3
 debug = false
 [profile.dev.package.axle_stdlib]
-opt-level = 3
-debug = false
-[profile.test.package.axle_runtime]
-opt-level = 3
-debug = false
-[profile.test.package.axle_stdlib]
 opt-level = 3
 debug = false
 

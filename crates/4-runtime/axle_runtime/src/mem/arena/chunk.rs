@@ -55,13 +55,9 @@ pub(super) struct ArenaChunk {
     pub(super) legacy_cursor: usize,
 }
 
-// Validated at compile time: CHUNK_SIZE and ALIGN are both non-zero
-// powers of two, so the chunk layout is statically valid — editing
-// either to an invalid value fails the build instead of panicking at
-// runtime. Both are local constants (the runtime takes only
-// `axle_common` as a build-dependency, not a runtime one); ALIGN is
-// kept in lock-step with `axle_common::abi::symbol::ARENA_ALIGN` by
-// `tests::abi_align_matches`.
+// A compile-time `Layout`: CHUNK_SIZE and ALIGN are non-zero powers of two, so
+// editing either to an invalid value fails the build. ALIGN stays in lock-step
+// with `axle_common::abi::symbol::ARENA_ALIGN` (`tests::abi_align_matches`).
 const CHUNK_LAYOUT: Layout = match Layout::from_size_align(CHUNK_SIZE, ALIGN) {
     Ok(l) => l,
     Err(_) => panic!("arena chunk layout is statically invalid"),
@@ -95,12 +91,8 @@ impl ArenaChunk {
     /// not have room.
     pub(super) fn legacy_try_alloc(&mut self, size: usize) -> Option<*mut u8> {
         let aligned = align_up(self.legacy_cursor, ALIGN);
-        // Use checked arithmetic so a wrap (theoretically possible on
-        // 32-bit targets if the caller smuggles a `size` close to
-        // `usize::MAX`) cannot silently return a pointer into an
-        // overflow-sized slot. `axle_arena_allocate` bypasses the chunk
-        // path when `size > CHUNK_SIZE` so the practical guard is
-        // belt-and-braces against future regressions.
+        // Checked so a smuggled `size` near `usize::MAX` cannot wrap into an
+        // overflow-sized slot; callers already cap `size` at `CHUNK_SIZE`.
         let end = aligned.checked_add(size)?;
         if end > CHUNK_SIZE {
             return None;
@@ -127,12 +119,8 @@ impl Drop for ArenaChunk {
 
 #[inline]
 pub(super) fn align_up(offset: usize, align: usize) -> usize {
-    // Plain `+`, not `saturating_add`: every call site keeps `offset`
-    // bounded by `CHUNK_SIZE` (65536) before it reaches here —
-    // `legacy_try_alloc` only stores a post-check `end <= CHUNK_SIZE`
-    // into `legacy_cursor`, and `axle_arena_reset_to_mark` rejects any
-    // mark whose cursor field exceeds `CHUNK_SIZE` before writing it
-    // back into `legacy_cursor`. `offset + (align - 1)` therefore stays
-    // orders of magnitude below `usize::MAX` on every target width.
+    // Plain `+`: every call site keeps `offset <= CHUNK_SIZE` before reaching
+    // here (`legacy_try_alloc` stores only a post-check `end`;
+    // `axle_arena_reset_to_mark` rejects an over-capacity cursor), so no wrap.
     (offset + (align - 1)) & !(align - 1)
 }
