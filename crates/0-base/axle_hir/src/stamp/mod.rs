@@ -23,38 +23,30 @@
 //!
 //! A `&'static str` would be cheaper to write and worthless to maintain: two
 //! passes would spell the same rule differently, a renamed rule would leave
-//! stale text behind, and nothing would notice. [`Reason`] is an enum for the
-//! same reason every classifier in [`crate::ty`] is a total match — adding a
-//! rule is a change to a type, so it surfaces at every site that enumerates
-//! reasons rather than silently joining a bucket.
-//!
-//! # Why the reason is what makes invalidation possible
-//!
-//! A fact can outlive its proof. Hoisting an indexed read out of a loop carries
-//! its elided bounds check along while the guard that justified the elision
-//! stays behind — a miscompile nothing reports. The defence is
-//! [`invalidate`]: every [`Reason`] belongs to exactly one
-//! [`Invalidates`] group, so a transformation declares what it destroys and the
-//! facts proved under a destroyed rule fall back to their conservative default.
-//!
-//! Without the reason, invalidation could only be "discard everything", which
-//! is the same as having none, because no pass would pay that price.
+//! stale text behind, and nothing would notice. A variant is also what a
+//! consumer can match on, where a string can only be printed — a rule that
+//! needs to be *acted on* rather than displayed has to exist as a name.
 //!
 //! # Cost
 //!
 //! Two bytes beside the value (both enums are `u8`-shaped), and `Default` so a
-//! `..Default::default()` literal is unchanged (CONV-026). A fact whose
-//! provenance is genuinely uninteresting — a value that is simply what the
-//! source said — is not obliged to wear this; the wrapper is for *derived*
-//! facts, the ones a pass concluded rather than read.
+//! `..Default::default()` literal is unchanged (CONV-026).
+//!
+//! # When a fact does *not* wear this
+//!
+//! The criterion is consumption, not derivation. The wrapper earns its two bytes
+//! when something reads the provenance back: a reader of `by` / `why`, or the
+//! fingerprint, which hashes the stamp whole so a pass re-proving one value under
+//! a different rule reports as a change. A derived fact nothing asks the origin
+//! of — [`crate::HirFunction::intrinsic`], whose single variant already names its
+//! rule — is a bare value; wrapping it buys a `Deref` and two bytes for a string
+//! no one prints.
 
-mod invalidation;
 mod pass;
 mod reason;
 
 use std::ops::Deref;
 
-pub use invalidation::{invalidate, Invalidates};
 pub use pass::PassId;
 pub use reason::Reason;
 use serde::{Deserialize, Serialize};
@@ -82,24 +74,14 @@ impl<T> Stamped<T> {
         Self { value, by, why }
     }
 
-    /// A value no analysis has revisited — lowering's own, under no rule. The
-    /// starting point every fact is refined *from*, and the honest stamp for a
-    /// conservative default.
+    /// A value no analysis has revisited — lowering's own, under no rule: the
+    /// honest stamp for a conservative default.
     pub fn conservative(value: T) -> Self {
         Self {
             value,
             by: PassId::Lowering,
             why: Reason::Conservative,
         }
-    }
-
-    /// Replace the fact, recording the pass and rule that refined it. Used by a
-    /// pass that overwrites an earlier, weaker answer — the provenance moves
-    /// with the value, so a dump never shows a new value under an old reason.
-    pub fn refine(&mut self, value: T, by: PassId, why: Reason) {
-        self.value = value;
-        self.by = by;
-        self.why = why;
     }
 
     /// The provenance as it renders in a `--emit=hir` dump: `[pass: reason]`.
@@ -110,27 +92,6 @@ impl<T> Stamped<T> {
             return None;
         }
         Some(format!("[{:?}: {:?}]", self.by, self.why))
-    }
-}
-
-impl<T: Default> Stamped<T> {
-    /// Fall back to the conservative default when `what` destroys the rule this
-    /// fact was proved under. Returns whether the fact was reset.
-    ///
-    /// Two independent ways a fact can be destroyed, and both are checked:
-    /// its [`Reason`] belongs to the group `what` names, or `what` renumbers
-    /// nodes and the [`PassId`] that stamped it reasons over node identity.
-    ///
-    /// A value lowering produced under no rule survives every group:
-    /// [`Reason::Conservative`] belongs to [`Invalidates::Nothing`] and
-    /// [`PassId::Lowering`] survives renumbering, so an unrevisited default is
-    /// never churned.
-    pub fn invalidated_by(&mut self, what: Invalidates) -> bool {
-        if !invalidation::destroys(what, self.by, self.why) {
-            return false;
-        }
-        *self = Stamped::conservative(T::default());
-        true
     }
 }
 
@@ -166,17 +127,6 @@ mod tests {
     }
 
     #[test]
-    fn test_refine_moves_the_provenance_with_the_value() {
-        // The failure this prevents: a new value shown under the reason that
-        // produced the old one, which is worse than no provenance at all.
-        let mut s = Stamped::conservative(0u32);
-        s.refine(8, PassId::LenSource, Reason::DeclaringInitConstCount);
-        assert_eq!(s.value, 8);
-        assert_eq!(s.by, PassId::LenSource);
-        assert_eq!(s.why, Reason::DeclaringInitConstCount);
-    }
-
-    #[test]
     fn test_two_stamps_of_one_value_under_different_rules_are_not_equal() {
         // Provenance is part of the fact, not a comment beside it: a pass that
         // re-proves the same value under a different rule is a real change.
@@ -189,36 +139,5 @@ mod tests {
     fn test_deref_reads_through_to_the_fact() {
         let s = Stamped::new(7u32, PassId::Range, Reason::StaticRangeBelowLength);
         assert_eq!(*s, 7);
-    }
-
-    #[test]
-    fn test_invalidated_by_resets_a_fact_whose_rule_the_group_destroys() {
-        let mut s = Stamped::new(true, PassId::BoundsDom, Reason::DominatingGuard);
-        assert!(s.invalidated_by(Invalidates::ControlFlow));
-        assert_eq!(s, Stamped::conservative(false));
-    }
-
-    #[test]
-    fn test_invalidated_by_leaves_an_unrelated_fact_alone() {
-        // The half that matters: an invalidation that resets more than its group
-        // is indistinguishable from discarding everything.
-        let s0 = Stamped::new(true, PassId::LenSource, Reason::ReceiverTypeStaticArray);
-        let mut s = s0;
-        assert!(!s.invalidated_by(Invalidates::ControlFlow));
-        assert_eq!(s, s0);
-    }
-
-    #[test]
-    fn test_invalidated_by_never_touches_an_unrevisited_default() {
-        let mut s: Stamped<bool> = Stamped::conservative(false);
-        for what in [
-            Invalidates::Nothing,
-            Invalidates::NodeNumbering,
-            Invalidates::ControlFlow,
-            Invalidates::BindingIdentity,
-            Invalidates::Layout,
-        ] {
-            assert!(!s.invalidated_by(what));
-        }
     }
 }

@@ -3,6 +3,19 @@
 //! Pure data — no logic. Every type round-trips through bincode via
 //! the derived serde impls. Methods on [`StdlibMetadata`] live in
 //! [`super`] (lookups + builders / defaults).
+//!
+//! Two properties hold of every type below, so neither is restated per item:
+//!
+//! - **A variant's position is its wire tag.** Bincode writes each enum's
+//!   discriminant, so appending or reordering a variant is a breaking schema
+//!   change and requires bumping [`CURRENT_SCHEMA_VERSION`] — `decode_checked`
+//!   reads the blob back positionally, so an older one would bind the wrong
+//!   variant with no error.
+//! - **A map carrying `serialize_with = "serialize_map_sorted"` is written
+//!   key-sorted**, which is what makes the blob bytes a function of the
+//!   container's *contents* rather than of a `HashMap`'s draw from
+//!   `RandomState`. [`serialize_map_sorted`] carries the roundtrip-stability
+//!   invariant that rests on it.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -69,10 +82,6 @@ pub struct StdlibMetadata {
     pub prelude: PreludeSpec,
     /// Compiler-lowered intrinsics by role (e.g.
     /// `InternalRole::StringConcat` → `"std/text::__string_concat"`).
-    ///
-    /// Serialized key-sorted (`serialize_map_sorted`) so the blob bytes are
-    /// deterministic regardless of the map's per-instance hash seed — a
-    /// prerequisite of the `stdlib_meta.bin` roundtrip-stability invariant.
     #[serde(serialize_with = "serialize_map_sorted")]
     pub internal_functions: HashMap<InternalRole, QualifiedName>,
     /// Lazy O(1) class lookup index, built on first call to
@@ -149,11 +158,6 @@ pub struct HirTypeExport {
 }
 
 /// Flavour of a declared type.
-///
-/// Variant order is part of the bincode wire format (tags are
-/// positional). Appending a variant or reordering is a breaking schema
-/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
-/// blobs built before the change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HirTypeExportKind {
     /// Struct with its declared fields, in layout order.
@@ -543,10 +547,13 @@ pub struct GenericBodyRefs {
     /// body references — including the owning generic class itself (uniform:
     /// the synthesiser maps that name to the class being synthesised).
     pub types: Vec<(u32, String)>,
-    /// `(stdlib FunctionId.0, fully-qualified fn name)` for every free
-    /// `HirCallTarget::Function` the body calls. Empty for the current
-    /// collections (they call only their own methods + compiler builtins),
-    /// carried for robustness.
+    /// `(stdlib FunctionId.0, fn name)` for every free
+    /// `HirCallTarget::Function` the body calls — the callee's own HIR name,
+    /// which is the bare source spelling rather than a qualified key, so
+    /// synthesis resolves it through the same `synthesize` path a bare
+    /// imported name takes. A helper only the generic class calls is
+    /// therefore named by no user code, and is synthesised against the
+    /// stdlib export the name matches.
     pub fns: Vec<(u32, String)>,
     /// `(stdlib StringId.0, literal bytes)` for every `StringLiteral` the
     /// body interns (e.g. a `throw IndexOutOfBoundsException("…")` message).
@@ -587,11 +594,6 @@ impl Visibility {
 /// alias target. Nested structure is preserved but the `User`
 /// variant is a plain name — resolution back to a
 /// `HirTypeExport` happens lazily via `StdlibMetadata::lookup_type`.
-///
-/// Variant order is part of the bincode wire format (tags are
-/// positional). Appending a variant or reordering is a breaking schema
-/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
-/// blobs built before the change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum HirTypeRef {
     Void,
@@ -662,15 +664,9 @@ pub enum HirTypeRef {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PreludeSpec {
     /// Free function name → where it comes from.
-    ///
-    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
-    /// bytes — see [`serialize_map_sorted`].
     #[serde(serialize_with = "serialize_map_sorted")]
     pub free_functions: HashMap<String, QualifiedName>,
     /// Type name → module that declares it.
-    ///
-    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
-    /// bytes — see [`serialize_map_sorted`].
     #[serde(serialize_with = "serialize_map_sorted")]
     pub types: HashMap<String, String>,
     /// Class name → module path of every "builtin class".
@@ -680,9 +676,6 @@ pub struct PreludeSpec {
     /// per-type FFI symbols. Side effect : those builtin names
     /// are hidden from bare-name resolution so the only path to
     /// e.g. `println(x)` is `Console.println(x)`.
-    ///
-    /// Serialized key-sorted (`serialize_map_sorted`) for deterministic blob
-    /// bytes — see [`serialize_map_sorted`].
     #[serde(default, serialize_with = "serialize_map_sorted")]
     pub builtin_classes: HashMap<String, String>,
 }
@@ -709,11 +702,6 @@ impl QualifiedName {
 /// `StdlibMetadata::internal_functions[role]` to find the
 /// fully-qualified stdlib symbol backing a language construct
 /// (`a + b` on strings → `__string_concat`, …).
-///
-/// Variant order is part of the bincode wire format (tags are
-/// positional). Appending a variant or reordering is a breaking schema
-/// change — bump [`CURRENT_SCHEMA_VERSION`] so `decode_checked` rejects
-/// blobs built before the change.
 ///
 /// `Ord` (by declaration order) makes the enum a stable sort key for
 /// [`serialize_map_sorted`], which canonicalises `internal_functions`'

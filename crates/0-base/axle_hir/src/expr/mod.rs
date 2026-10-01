@@ -502,6 +502,12 @@ pub enum HirExprKind {
     ///
     /// Minted only by [`hir_passes::gather_prefetch`], never written by a user:
     /// the premise is proven, not annotated.
+    ///
+    /// **It has no effect of its own**, and that is what an analysis reads
+    /// from the node: it reads no value, writes nothing, allocates nothing and
+    /// runs no user code. A visitor tracking effects, ownership, escapes or
+    /// frees therefore gives it an empty arm and lets the descent reach its
+    /// address expression like any other child.
     Prefetch(Box<HirExpr>),
 
     // === Error recovery ===

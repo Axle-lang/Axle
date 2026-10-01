@@ -115,10 +115,9 @@ impl HirType {
                 ArraySize::Static(_) => AliasClass::Unknown,
             },
             HirType::Vec { elem, .. } => elem.alias_class(),
-            // Unclassified on the value side. `Ptr`/`Function` are single
-            // pointer slots and *are* classified as fields (see
-            // `single_slot_alias_class`), but no load this compiler tags is
-            // reached through them, so asserting disjointness here would buy
+            // Unclassified on the value side. `Ptr`/`Function` are single pointer
+            // slots and *are* classified as fields, but no load this compiler tags
+            // is reached through them, so asserting disjointness here would buy
             // nothing and risk everything.
             HirType::Ptr(_)
             | HirType::Function(_)
@@ -171,13 +170,9 @@ impl HirType {
             | HirType::String
             | HirType::Ptr(_)
             | HirType::Function(_) => Some(AliasClass::Ptr),
-            // A nullable is one slot exactly when its payload is a pointer,
-            // so ask the payload rather than testing for a scalar: the
-            // tagged `{ i1, T }` form covers every non-pointer inner —
-            // the value primitives and, since a `struct` has no null to
-            // reserve either, the value types. Asking `is this a scalar`
-            // answered `Ptr` for a `Nullable<struct>`, describing an
-            // inline aggregate as a pointer field.
+            // A nullable is one slot exactly when its payload is a pointer, so
+            // ask the payload, not `is this a scalar` (which answered `Ptr` for a
+            // `Nullable<struct>`, describing an inline aggregate as a pointer).
             HirType::Nullable(inner) => {
                 matches!(inner.single_slot_alias_class(), Some(AliasClass::Ptr))
                     .then_some(AliasClass::Ptr)
@@ -336,11 +331,10 @@ mod tests {
 
     #[test]
     fn test_alias_class_unsigned_shares_the_signed_width_class() {
-        // The verdict that keeps TBAA sound: `u32` and `i32` name the same
-        // four bytes, so a store through one and a load through the other
-        // must be allowed to alias. Give the unsigned widths a class of their
-        // own and this goes red — and the miscompile it would let through
-        // (a hoisted load past a store to the same address) reports nothing.
+        // The verdict that keeps TBAA sound: `u32` and `i32` name the same four
+        // bytes, so a store through one and a load through the other must be
+        // allowed to alias. Give the unsigned widths a class of their own and a
+        // hoisted load past a same-address store miscompiles with nothing red.
         for (signed, unsigned) in [
             (HirType::I8, HirType::U8),
             (HirType::I16, HirType::U16),

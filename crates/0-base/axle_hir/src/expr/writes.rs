@@ -58,7 +58,7 @@ impl HirExprKind {
     /// where a per-caller `_ => None` would read as "writes nothing" and be
     /// believed.
     ///
-    /// # Direction of conservatism
+    /// # Which way it errs
     /// Over-reporting a write only declines an optimisation. **Under**-reporting
     /// one substitutes a value, or assumes a length, that the program does not
     /// hold — which downstream becomes an unguarded out-of-bounds access. A
@@ -80,18 +80,10 @@ impl HirExprKind {
             // separate expression with its own write.
             HirExprKind::Prefetch(_) => None,
 
-            // Everything else writes nothing *at this node*. Reads, literals and
-            // pure constructions are obvious; the rest are enumerated because
-            // exhaustiveness is the contract, and each is here because its own
-            // payload holds no `HirLValue`:
-            //
-            // - allocations and aggregate constructions produce a fresh value;
-            // - the refcount / ownership-transition nodes mutate a *header*, not
-            //   a binding, so no name changes what it denotes;
-            // - the concurrency nodes write only inside a body the walk reaches
-            //   as its own statements;
-            // - `Deref` is a read through a pointer (the write form is `Assign`
-            //   with a `HirLValue::Deref` target).
+            // Everything else writes nothing *at this node*, enumerated for
+            // exhaustiveness: allocations produce a fresh value, refcount nodes
+            // mutate a header not a binding, concurrency nodes write only inside a
+            // walked body, and `Deref` is a read (`Assign` is the write).
             HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::FloatLiteral(_)

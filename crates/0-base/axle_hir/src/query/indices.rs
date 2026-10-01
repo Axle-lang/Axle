@@ -70,13 +70,10 @@ impl<'hir> TypeIndices<'hir> {
 
         // Pass 2 — resolve each class' ctor + dtor.
         //
-        // Key off `HirFunctionKind::Constructor { class }` /
-        // `Destructor { class }` first so post-rewrite names (the
-        // stdlib build mangles cloned `Class<i64, f64>::__ctor`
-        // into the canonical FFI symbol, dropping the `::__ctor`
-        // suffix the name lookup relies on) still resolve. The
-        // name-based fallback below covers functions that don't
-        // carry a `Constructor` / `Destructor` kind.
+        // Key off `Constructor { class }` / `Destructor { class }` first, so a
+        // post-rewrite name (the stdlib build mangles a cloned ctor to the
+        // canonical FFI symbol, dropping `::__ctor`) still resolves; the
+        // name-based fallback below covers a plain `Free` registration.
         use crate::program::HirFunctionKind;
         for f in &program.functions {
             match f.kind {
@@ -105,12 +102,9 @@ impl<'hir> TypeIndices<'hir> {
                 | HirFunctionKind::StaticMethod { .. } => {}
             }
         }
-        // The by-kind pass above misses a ctor / dtor registered as a plain
-        // `Free` function, so each class's name is resolved as a fallback.
-        // Through the shared name index, not a scan per class: the same
-        // fallback written as `functions.iter().find(…)` inside this loop is
-        // O(T·F), and it is the one place in the build that would grow
-        // quadratically with the program.
+        // The by-kind pass misses a ctor / dtor registered as plain `Free`, so
+        // each class's name is resolved through the shared name index — a
+        // per-class `find` here would be O(T·F) and grow quadratically.
         let by_name = program.fn_id_by_name();
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {

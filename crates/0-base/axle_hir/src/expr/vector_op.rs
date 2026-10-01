@@ -10,14 +10,6 @@
 //! See [`crate::expr::call_target`] for how the variant fits into
 //! the call-target enum, and the sema `vector_builtins` dispatch
 //! module for the surface-syntax → variant rules.
-//!
-//! # The user-facing API this backs
-//!
-//! `f32x8.splat(0.0)`, `.load(arr, i)`, `.store(arr, i, v)`,
-//! `.fma(a, b, c)`, `v.sum()`, `v.max()`, `v.min()`,
-//! `f32x8.select(mask, a, b)`, `v.shuffle([…])`, and the literal-list
-//! constructor `f32x8(1.0, 2.0, …)`. Each maps to one variant of
-//! [`VectorOp`].
 
 use super::vector_shape::{VectorElem, VectorShape};
 

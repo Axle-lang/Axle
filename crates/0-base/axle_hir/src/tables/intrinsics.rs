@@ -1,0 +1,60 @@
+//! `IntrinsicLowering` — the faithful-libm-symbol → `@llvm` intrinsic table.
+//!
+//! A handful of libm symbols are 1:1 IEEE-754 operations whose LLVM intrinsic
+//! is a correctness-preserving identity (same result, same rounding, no errno
+//! contract a real program observes). When a `@link`-bound `extern "C" fn` names
+//! one, sema stamps the matching variant on the function and codegen emits the
+//! `@llvm.<op>.f64` intrinsic instead of a `call @<sym>` into libm.
+//!
+//! The table lives apart from the `HirFunction` it is stamped on: the symbols it
+//! keys on are `axle_common::abi::libm_symbol`'s, and this is the one place the
+//! symbol → intrinsic mapping is read, so the whole whitelist reads in one
+//! screen.
+
+use axle_common::abi::libm_symbol;
+
+/// A direct-to-`@llvm` lowering for a faithful libm binding.
+///
+/// One variant per entry of the table above, stamped on the `extern "C" fn` by
+/// sema — the criterion is the `//!`'s.
+///
+/// The payoff is one native instruction in the hot loop (`sqrtsd`, `andpd` for
+/// `fabs`, …) instead of a call into the math library; `clang` / `gcc` / `rustc`
+/// perform the same substitution.
+///
+/// Scope is deliberately narrow: only the faithful, single-`f64`
+/// rounding / sign / root operations. The transcendental symbols
+/// (`sin` / `exp` / `pow` / …) are excluded — their `@llvm.*` forms
+/// still lower to a libm call *and* carry different errno / precision
+/// contracts, so there is no speed win and a real risk of semantic
+/// drift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum IntrinsicLowering {
+    /// `sqrt` → `@llvm.sqrt.f64`.
+    Sqrt,
+    /// `fabs` → `@llvm.fabs.f64`.
+    Fabs,
+    /// `floor` → `@llvm.floor.f64`.
+    Floor,
+    /// `ceil` → `@llvm.ceil.f64`.
+    Ceil,
+    /// `trunc` → `@llvm.trunc.f64`.
+    Trunc,
+}
+
+impl IntrinsicLowering {
+    /// Classify the symbol an `extern "C" fn`'s `@link` names into a faithful
+    /// `@llvm` intrinsic, or `None` when the symbol is not one of the
+    /// whitelisted 1:1 operations (which keeps the normal `call @<sym>`
+    /// libm path).
+    pub fn for_symbol(symbol: &str) -> Option<Self> {
+        match symbol {
+            libm_symbol::SQRT => Some(Self::Sqrt),
+            libm_symbol::FABS => Some(Self::Fabs),
+            libm_symbol::FLOOR => Some(Self::Floor),
+            libm_symbol::CEIL => Some(Self::Ceil),
+            libm_symbol::TRUNC => Some(Self::Trunc),
+            _ => None,
+        }
+    }
+}

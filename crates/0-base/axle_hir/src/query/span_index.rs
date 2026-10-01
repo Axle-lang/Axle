@@ -71,11 +71,9 @@ impl SpanIndex {
                 // Hit a different source — no further entries match.
                 break;
             }
-            // Multiple nodes can share the same start (a binary and
-            // its left operand both begin at the same byte). Pick
-            // the tightest among the bucket — HIR spans always nest
-            // properly, so within one bucket "smallest end" is
-            // equivalent to "innermost".
+            // Nodes can share a start (a binary and its left operand begin at the
+            // same byte); pick the tightest of the bucket. HIR spans nest
+            // properly, so within one bucket "smallest end" is "innermost".
             if start > offset {
                 continue;
             }

@@ -288,6 +288,13 @@ pub fn fallback_param_label(id: u32) -> String {
     format!("param#{}", id)
 }
 
+/// Fallback display label for a class field whose declaring type
+/// declares no field at that index — the identity the HIR carries
+/// when the type table cannot name it. Format: `field#{index}`.
+pub fn fallback_field_label(index: u32) -> String {
+    format!("field#{}", index)
+}
+
 /// Synthetic name for the `i`-th positional parameter when the
 /// frontend has no source name to attach (stdlib native bindings,
 /// generated thunks, etc.). Format: `arg{i}`.
@@ -464,6 +471,7 @@ mod tests {
     fn fallback_labels_format_id() {
         assert_eq!(fallback_local_label(4), "local#4");
         assert_eq!(fallback_param_label(9), "param#9");
+        assert_eq!(fallback_field_label(2), "field#2");
     }
 
     #[test]

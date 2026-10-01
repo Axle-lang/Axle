@@ -15,7 +15,7 @@ use crate::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, Ty
 /// Variant support asymmetry: `Function` / `Method` / `Constructor`
 /// / `Builtin` / `VectorBuiltin` / `Indirect` are fully supported.
 /// `Import` is accepted by sema (so analysis on partial programs keeps
-/// walking) but rejected by `axle_codegen::hir_codegen::calls` with
+/// walking) but rejected by `axle_codegen::hir_codegen::expr::calls` with
 /// `Unsupported(call_target_not_implemented(...))`. The HIR is
 /// deliberately more expressive than the backend so link-time import
 /// resolution can land independently without retooling the IR shape.

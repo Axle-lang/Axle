@@ -1,14 +1,18 @@
-//! [`PassId`] — which analysis concluded a fact, and whether its reasoning
-//! survives a renumbering of the nodes.
+//! [`PassId`] — which analysis concluded a fact.
 
 use serde::{Deserialize, Serialize};
 
-/// The pass that stamped a fact.
+/// The pass that concluded a fact.
 ///
-/// One variant per *writer*, not per pass in the schedule: a pass that stamps
-/// nothing has no place here. Kept in the same vocabulary as
-/// `axle_sema::hir_analyses::schedule`'s pass names so a dump line and a
-/// schedule entry read as the same thing.
+/// One variant per *concluding pass*, not per row of the schedule. A variant
+/// reaches the HIR only through a `Stamped<…>` field — the field is what
+/// carries the id — so a pass whose fact rides a bare field today
+/// (`static_buf_count`, `idx_signedness`, a `CtorDisposition`) is named here
+/// with no `PassId::<V>` site to reach it yet: the variant is the vocabulary a
+/// dump reads, and it joins the wire the moment that field is promoted.
+///
+/// Kept in the same vocabulary as `axle_sema::hir_analyses::schedule`'s pass
+/// names so a dump line and a schedule entry read as the same thing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum PassId {
     /// Not stamped by an analysis — the value lowering produced, or a default
@@ -65,77 +69,4 @@ pub enum PassId {
     /// "proven safe" from "unchecked by contract", which are very different
     /// things to read on an elided check.
     IntrinsicContract,
-}
-
-impl PassId {
-    /// Whether this pass's conclusions still hold after the node numbering
-    /// changes.
-    ///
-    /// A pass whose reasoning is *about a node's identity* — it keyed a summary
-    /// by node, or it concluded something about one particular call site — has
-    /// nothing left to stand on once a subtree is cloned and renumbered: the
-    /// clone's nodes were never examined, and the ids it did examine may now
-    /// name other nodes. A pass whose reasoning is about a *value* or a *type*
-    /// is untouched, because the cloned subtree computes the same value.
-    ///
-    /// Consumed by [`super::Invalidates::NodeNumbering`]. Total by
-    /// construction: a new pass has to answer the question.
-    pub fn survives_renumbering(self) -> bool {
-        match self {
-            // Reason about the identity of a site: an interprocedural summary
-            // attached to one call, a guard attached to one access, a splice
-            // recorded against one allocation.
-            PassId::Relational
-            | PassId::BoundsDom
-            | PassId::BoundsRedundancy
-            | PassId::LoopBoundsHoist
-            | PassId::AssumeUtility
-            | PassId::LoopInvariantDivisor
-            | PassId::CtorInline
-            | PassId::DropInsertion => false,
-            // Reason about a value, a type or a whole class, all of which a
-            // clone reproduces exactly.
-            PassId::Lowering
-            | PassId::Range
-            | PassId::LenSource
-            | PassId::BufCount
-            | PassId::IndexSignedness
-            | PassId::LengthNarrowing
-            | PassId::LoopShape
-            | PassId::AllocRouting
-            | PassId::DivGuard
-            | PassId::ThreadLocality
-            | PassId::ParamRcConvention
-            | PassId::ParamRefAttrs
-            | PassId::IntrinsicContract => true,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_lowering_survives_renumbering() {
-        // Lowering's values are transcriptions of the source, which a clone
-        // reproduces; resetting them on every clone would erase the source.
-        assert!(PassId::Lowering.survives_renumbering());
-    }
-
-    #[test]
-    fn test_site_keyed_passes_do_not_survive_renumbering() {
-        // The failure this names: a spliced constructor recorded against an id
-        // the clone does not have, so the clone invokes the constructor a second
-        // time.
-        assert!(!PassId::CtorInline.survives_renumbering());
-        assert!(!PassId::Relational.survives_renumbering());
-        assert!(!PassId::DropInsertion.survives_renumbering());
-    }
-
-    #[test]
-    fn test_type_derived_passes_survive_renumbering() {
-        assert!(PassId::ThreadLocality.survives_renumbering());
-        assert!(PassId::LenSource.survives_renumbering());
-    }
 }

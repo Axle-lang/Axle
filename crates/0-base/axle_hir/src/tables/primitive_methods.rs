@@ -9,7 +9,7 @@
 //! dispatcher (which resolves a call) and the LSP (which enumerates the
 //! surface for completion) read these tables, so the two can never drift.
 //! The RHS symbols live in [`axle_common::abi::stdlib_text`], shared with
-//! the `extern "C" fn __stringX` declarations in `stdlib/axle/text/text.axle`.
+//! the `extern "C" fn __stringX` declarations in `axle_stdlib/axle/text/text.axle`.
 
 use axle_common::abi::{stdlib_math as math_sym, stdlib_text as sym};
 
@@ -59,10 +59,10 @@ pub const STRING_METHODS: &[PrimitiveMethod] = &[
     m("padEnd", sym::STRING_PAD_END, HirType::String),
     m("hashCode", sym::STRING_HASH_CODE, HirType::I32),
     // Text → value. The subject of a parse is the text, so it reads off the
-    // string rather than off the type being produced. Each throws
-    // `ParseException`, which the resolved stdlib function declares and the
-    // call inherits — the enclosing function needs `! ParseException` or a
-    // `try`, exactly as for a written-out `parseI32(s)`.
+    // string rather than the type produced. Each throws `ParseException`, which
+    // the resolved stdlib function declares and the call inherits — the enclosing
+    // function needs `! ParseException` or a `try`, as for a written-out
+    // `parseI32(s)`.
     m("toI32", math_sym::STRING_TO_I32, HirType::I32),
     m("toI64", math_sym::STRING_TO_I64, HirType::I64),
     m("toF64", math_sym::STRING_TO_F64, HirType::F64),

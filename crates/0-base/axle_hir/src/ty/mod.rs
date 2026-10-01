@@ -21,7 +21,7 @@
 //!   `is_pointer_like`, `is_freeable`, …).
 //! - [`dimension`]: ABI mono-dimension, storage size and layout
 //!   classification (`mono_dimension`, `storage_size_bytes`,
-//!   `int_bit_width`, `array_element`, `peel_hash_key`).
+//!   `int_bit_width`, `array_element`, `peel_ownership`).
 //! - [`peel`]: wrapper-peeling helpers (`peel_pointer`, `peel_array`,
 //!   `peel_to_addressable_root`) — all *shape* questions.
 //! - [`indexable`]: `peel_indexable`, the element type `v[i]` reads — the one
@@ -29,6 +29,8 @@
 //! - [`ownership`]: what a type says about who may release what it names,
 //!   which is a different answer for the same type and is kept apart for
 //!   exactly that reason.
+//! - [`param_abi`]: whether a `User(id)` crosses a parameter boundary by
+//!   pointer — the one home for the reference-type / record ABI split.
 
 mod alias;
 mod classify;
@@ -37,6 +39,7 @@ mod indexable;
 mod layout_repr;
 pub mod nullable;
 mod ownership;
+mod param_abi;
 mod peel;
 mod reach;
 mod tier;
@@ -183,7 +186,7 @@ pub enum HirType {
     /// by the raw-deref check (E0707), not by this type alone (the type
     /// only records that the value *is* a raw pointer). Introduced for
     /// direct libc / libm bindings (`malloc`, `read`, …) — see
-    /// `axle/ffi/libc.axle`.
+    /// `axle/ffi/libc/mem.axle`.
     Ptr(Option<Box<HirType>>),
 
     // === Composites ===

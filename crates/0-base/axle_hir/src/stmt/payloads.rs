@@ -155,9 +155,10 @@ pub struct HirLoopMeta {
     /// `axle_arena_mark` and `axle_arena_reset_to_mark`.
     pub arena_per_iteration: bool,
 
-    /// `true` when that per-iteration scope also holds an arena allocation
-    /// whose teardown has to run — an `ArenaAlloc` carrying a stamped
-    /// [`finalizer`](crate::HirArenaAllocation::finalizer).
+    /// `true` when that per-iteration scope also registers an arena finalizer
+    /// ([`crate::HirArenaAllocation::finalizer`]) — the loop's twin of
+    /// [`HirFunction::uses_arena_finalizers`], kept separate from
+    /// [`Self::arena_per_iteration`] on the same argument.
     ///
     /// A per-iteration rewind recycles the body's chunks every time round, so a
     /// registration made inside it names storage the *next* iteration hands
@@ -165,10 +166,7 @@ pub struct HirLoopMeta {
     /// scope owes — capture at the mark, run before the rewind — and this flag
     /// is what makes it emit them.
     ///
-    /// Gated separately from [`Self::arena_per_iteration`] rather than folded
-    /// into it, because the two calls land in the **hot loop**: a body of plain
-    /// data is exactly what the per-iteration arena exists for, and it must
-    /// keep paying nothing. Implies `arena_per_iteration` — a body that is not
+    /// Implies `arena_per_iteration` — a body that is not
     /// per-iteration scoped rewinds with its function, which runs its own.
     ///
     /// Defaults to `false`, which emits neither call. Wrong that way a
@@ -220,7 +218,6 @@ pub struct HirWhileStmt {
     /// the nest a group spans. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
-    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
 
@@ -229,7 +226,6 @@ pub struct HirWhileStmt {
 pub struct HirDoWhileStmt {
     pub body: HirBlock,
     pub condition: HirExpr,
-    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
 
@@ -247,7 +243,6 @@ pub struct HirForLoopStmt {
     /// `loop_bounds_hoist`. Empty otherwise.
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
-    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
 
@@ -279,7 +274,6 @@ pub struct HirForOfStmt {
     /// `bounds_prechecks`.
     #[serde(default)]
     pub has_outer_continue: bool,
-    /// Shared loop-optimisation metadata. See [`HirLoopMeta`].
     pub meta: HirLoopMeta,
 }
 
