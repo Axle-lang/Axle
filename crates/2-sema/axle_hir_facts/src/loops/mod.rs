@@ -14,7 +14,7 @@
 //! the decisions — which loops to hoist, which widths to trust — are the
 //! consumer's.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! Each fact is reported only when the shape is exactly the one described:
 //! an extra write, an `&`, a branch around an increment or an operation with

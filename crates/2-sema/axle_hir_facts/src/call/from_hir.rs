@@ -199,12 +199,11 @@ impl HirVisit for EdgeScan<'_> {
         // descent visits only its arguments. The base ctor it runs is already
         // resolved on the node, so the edge is read off `base_ctor`.
         //
-        // A `None` is **not** "no body runs": sema's resolver climbs the base
-        // chain's `method_tables`, and codegen falls back to the immediate
-        // base's constructor index when it finds nothing
-        // (`hir_codegen::expr::super_call`), so where the two disagree a call
-        // is emitted for an edge sema could not name. Filed opaque, which is
-        // the reading `hir_analyses::termination` takes of the same `None`.
+        // A `None` reaches only a program sema already refused — a `super`
+        // with no base, or no constructor up the base chain (E0040 / E0041).
+        // It is still filed opaque rather than read as "no body runs": the
+        // direction that widens every consumer if it ever arrives, and the
+        // reading `hir_analyses::termination` takes of the same `None`.
         if let HirStmtKind::SuperCall(sc) = &s.kind {
             self.file(match sc.base_ctor {
                 Some(fid) => CallEdge::Ctor(fid),
@@ -325,26 +324,41 @@ class Derived : Base {
         );
     }
 
-    /// A `super` whose base constructor sema could not name is filed opaque,
-    /// never dropped. Codegen resolves that call through a different index
-    /// and can still emit it, so a caller that skipped its poll — or claimed
-    /// it frees nothing — would be reading a body nobody looked at.
+    /// A `super` whose base constructor is unnamed is filed opaque, never
+    /// dropped. Sema refuses such a program before the graph is built (E0040 /
+    /// E0041), so the node is unnamed here by hand: the edge scan must still
+    /// widen rather than read the call as running no body.
     #[test]
     fn test_build_files_an_opaque_edge_for_an_unresolved_super_call() {
         let src = "class Base {
     n : i64;
+
+    constructor(k : i64) {
+        self.n = k;
+    }
 }
 class Derived : Base {
     m : i64;
 
     constructor(k : i64) {
-        super();
+        super(k);
         self.m = k;
     }
 }
 ";
-        let (hir, sites) = build_opaque(src);
+        let mut hir = analyze_code(src).expect("the guard program must compile");
         let derived = node(&hir, "Derived::__ctor");
+        let unnamed = hir.functions[derived]
+            .body
+            .stmts
+            .iter_mut()
+            .find_map(|s| match &mut s.kind {
+                HirStmtKind::SuperCall(sc) => Some(sc),
+                _ => None,
+            })
+            .expect("the derived constructor holds its `super` call");
+        unnamed.base_ctor = None;
+        let sites = build(&hir, TraitPolicy::Opaque).expect("the graph must build");
         assert!(
             sites.graph.succ()[derived].is_empty(),
             "an unnamed base ctor is no resolved edge"

@@ -9,7 +9,7 @@
 //! and this module hands them the types they need to (the induction's, the
 //! limit's, the width the header compares in).
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! `None` is "not this shape", and a consumer keeps whatever it would do for an
 //! unrecognised loop. A shape is returned only when the induction is written by

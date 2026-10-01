@@ -22,7 +22,7 @@ property along call edges until it stops growing.
 Three things a fact is **not**, because the distinction is what keeps this crate
 coherent:
 
-- **Not a verdict.** A verdict — `DivGuard`, `ArrayFreePlan`, `SlotClass` — is
+- **Not a verdict.** A verdict — `DivGuard`, `PointerNullability`, `SlotClass` — is
   stamped as a *field on the node it is about* and lives in `axle_hir::verdict`.
   A consumer holding the node holds the answer, and the two cannot come apart. A
   fact here is computed on demand from a program and keyed by nothing.
@@ -106,7 +106,7 @@ shorter list than the others.
 
 ### `place/` — what an expression names, and what writes to one
 
-Five questions that look like syntax and are not.
+Four questions that look like syntax and are not.
 
 - `alias::peel_transparent` strips the wrappers that name the *same* place — a
   cast, a reference, a value-position block whose tail is the place — and
@@ -120,14 +120,16 @@ Five questions that look like syntax and are not.
   induction variable — fixed, affine, or unpredictable. The third is the access
   whose serial `index → load → store` dependence an unroll factor exists to
   overlap.
-- `writes::written_locals` is the set of locals a body writes by any means,
-  including through an address it handed out. The complement is the set a
-  binding may be treated as fixed over.
-- `counts::trusted_buf_counts` applies that complement to
-  `HirLocal::static_buf_count`, whose stale value names a buffer a local has
-  since been re-bound away from. The analysis that clears the field runs after
-  every transform, so a transform proving a range against a count reads this
-  map instead of the field.
+- `counts::trusted_buf_counts` projects `HirLocal::static_buf_count` over the
+  locals `axle_hir::collect_binding_writes` does not report — the bindings a
+  body never re-binds, whose count therefore still names the buffer they hold.
+  The analysis that clears the field runs after every transform, so a transform
+  proving a range against a count reads this map instead of the field.
+
+The "which locals does a body re-bind" walk itself derives no place and needs
+nothing above the HIR, so it lives below this crate, once, as
+`axle_hir::collect_binding_writes` — riding `HirVisit` and its exhaustive
+`write` enumeration.
 
 ### `ownership/` — who owns a value, who keeps it, who may release it
 
@@ -195,7 +197,7 @@ What the rule refuses is the useful half:
 | A scheduled pass that stamps a field (`may_throw`, `purity`, `alloc_routing`) | (2) | `axle_sema::hir_analyses` |
 | The schedule's invalidation domain, its diagnostic sink, its observer | (1) — they name what a rewrite *spoils* and what the driver did, never a property of a program | `axle_sema::pass` |
 | An evaluator carrying its own overflow policy (`int_eval`) | (2) — a policy is a decision | `axle_sema::hir_builder` |
-| A verdict a node **carries** (`DivGuard`, `ArrayFreePlan`, …) | (1) — carried, not derived | `axle_hir::verdict` |
+| A verdict a node **carries** (`DivGuard`, `PointerNullability`, …) | (1) — carried, not derived | `axle_hir::verdict` |
 | A classifier that names a fact but has one reader | (3) — one reader cannot disagree with itself | with its reader |
 
 A crate named for its *relationship* to others — shared, common, utils — admits

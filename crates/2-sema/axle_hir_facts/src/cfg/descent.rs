@@ -306,10 +306,9 @@ impl<D: Descend> Descent<'_, D> {
                 return tail;
             }
             // The update runs on every iteration that reaches the latch, so it
-            // belongs to the body and gets a node there — never the header's.
-            // A caller reading the header's payload would otherwise see a value
-            // the header never evaluates, and the header post-dominates where
-            // the latch does not.
+            // gets a node in the body, never the header's — the header
+            // post-dominates where the latch does not, so its payload would show
+            // a value it never evaluates.
             match &s.update {
                 Some(update) => {
                     let payload = run.d.node(Part::Expr(update));

@@ -115,24 +115,18 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         | HirExprKind::HeapArrayInit { .. }
         | HirExprKind::ArrayRepeat { .. }
         | HirExprKind::ArrayConcat { .. }
-        // A concatenation mints a new `AxleString` buffer, exactly as an
-        // array concat mints a new array one. Its absence read as "not
-        // fresh", so a struct literal holding one stated no origin and the
-        // value's whole teardown was refused — the field it was written into
-        // was not the only thing that leaked.
+        // A `StringConcat` mints a fresh `AxleString` buffer, exactly as an
+        // array concat mints a fresh array one.
         | HirExprKind::StringConcat { .. } => true,
         // A struct literal is fresh only when the storage its fields hold was
-        // allocated here too. The value itself is not an allocation — a struct
-        // has no header and no counter — so "fresh" can only mean that every
-        // pointer inside it was obtained at this expression.
-        //
-        // Judged here rather than at each reader, because the readers disagree
-        // about nothing else: `returns_fresh` asks it of a return path,
-        // `acquisition_of` of a `let`, `is_safe_move_in` of a store, and a
-        // literal built over a **borrowed** buffer is not fresh for any of
-        // them. Answered by the shape alone, it was fresh for all three — and
-        // a caller binding the result then released a buffer its real owner
-        // released again.
+        // allocated here too: the value itself has no header and no counter, so
+        // "fresh" can only mean every pointer inside it was obtained at this
+        // expression. Judged here rather than at each reader — `returns_fresh`
+        // asks it of a return path, `acquisition_of` of a `let`,
+        // `is_safe_move_in` of a store — because a literal built over a
+        // **borrowed** buffer is not fresh for any of them, and answering by the
+        // shape alone made it fresh for all three: the caller then released a
+        // buffer its real owner released again.
         HirExprKind::StructInit(literal) => literal
             .fields
             .iter()

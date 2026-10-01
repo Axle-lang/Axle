@@ -14,7 +14,7 @@
 //! — and nowhere else writes the local; whether the body has no early exit, and
 //! what a read before or after the increment is worth, are the consumer's.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! A local is reported only when its single write is found and counted over
 //! the whole region (body, nested scopes, and the extra expressions a `for`

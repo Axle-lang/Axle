@@ -1,13 +1,18 @@
-//! `OwnershipFacts` — the single source for "how does this callee treat
-//! its argument", built once from the program and read by every pass that
-//! reasons about argument ownership.
+//! `OwnershipFacts` — the single *definition* of "how does this callee treat
+//! its argument", built from the program by each pass that reads it.
 //!
 //! Every such pass needs the same two facts — (1) a call target →
 //! `FunctionId` resolution, (2) a per-parameter `own` ownership lookup.
-//! This type is that resolution, once, read by the escape / arena promoter
+//! This type is that resolution, read by the escape / arena promoter
 //! (`hir_passes::escape`, shared with `drop_insertion`) and the FFI-string
 //! owner (`hir_analyses::ffi_string_ownership`). Divergence between those
 //! mis-frees or leaks with no diagnostic.
+//!
+//! One definition, one build per reader: a pass rebuilds it from the program
+//! as that pass finds it, because the readers sit at different stages and the
+//! rewrites between those stages (`upsert_idiom`, `materialize_temps`,
+//! `drop_insertion`, `async_lowering`) leave a table built for an earlier
+//! reader describing call sites that no longer exist.
 //!
 //! It carries the raw tables (`param_ownership`, `param_declared`,
 //! `method_fids`, `ctor_declared`, `is_async`, `container_move`) plus the named

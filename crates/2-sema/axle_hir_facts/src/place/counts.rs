@@ -19,10 +19,11 @@
 //! omits — runs past the end.
 //!
 //! Entry: a function body and its locals, before the analysis that clears the
-//! field. Exit: the counts of the locals [`written_locals`] does not list, so
-//! every count returned names a buffer that binding still holds.
+//! field. Exit: the counts of the locals [`axle_hir::collect_binding_writes`]
+//! does not report, so every count returned names a buffer that binding still
+//! holds.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! Dropping a count that was in fact stable costs a compile-time length: the
 //! consumer falls back to the runtime header it would have used anyway, or
@@ -32,9 +33,7 @@
 
 use std::collections::HashMap;
 
-use axle_hir::{HirBlock, HirLocal, LocalId};
-
-use super::writes::written_locals;
+use axle_hir::{collect_binding_writes, HirBlock, HirLocal, LocalId};
 
 /// The `LocalId → element count` map a pre-analysis pass may prove ranges with.
 ///
@@ -45,10 +44,10 @@ pub fn trusted_buf_counts(body: &HirBlock, locals: &[HirLocal]) -> HashMap<Local
     if locals.iter().all(|l| l.static_buf_count.is_none()) {
         return HashMap::new();
     }
-    let written = written_locals(body);
+    let (written, _) = collect_binding_writes(body);
     locals
         .iter()
-        .filter(|l| !written.contains(&l.id.0))
+        .filter(|l| !written.contains(&l.id))
         .filter_map(|l| l.static_buf_count.map(|count| (l.id, count)))
         .collect()
 }
