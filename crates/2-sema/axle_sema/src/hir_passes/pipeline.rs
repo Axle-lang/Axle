@@ -87,14 +87,11 @@ pub struct TransformsToggle {
     // induction `Alloca` once the main loop reassigns it).
     pub auto_vectorize: bool,
 
-    // Monotonic-flag → break early-exit transform on for-of bodies.
-    // See `transforms::monotonic_break`. Targets escape-style fixed-
-    // trip loops (Mandelbrot kernel, Newton iteration with
-    // `converged` flag, …) whose body is wrapped in `if (!flag) {
-    // …; flag = true on cond; … }`. Rewrites to `if (flag) break;`
-    // form so LLVM sees the early-exit edge directly. Runs after
-    // peephole / DCE / inline_trivial so the predicate hasn't been
-    // constant-folded out.
+    // Monotonic-flag → break early-exit transform on for-of bodies
+    // (`transforms::monotonic_break`). Targets fixed-trip loops whose body is
+    // wrapped in `if (!flag) { …; flag = true; … }`, rewriting to
+    // `if (flag) break;`. Runs after peephole / DCE / inline_trivial so the
+    // predicate has not been constant-folded out.
     pub monotonic_break: bool,
 
     // `obj?.field` → `obj.field` narrowing on a proven-non-null receiver
@@ -104,14 +101,10 @@ pub struct TransformsToggle {
     // `run_post_check` after `inline_trivial` (sees inlined receivers).
     pub safe_field_narrow: bool,
 
-    // Anticipate the one load the hardware cannot: prepend a clamped
-    // lookahead prefetch to a loop body holding `table[index[i]]`
-    // (`transforms::gather_prefetch`). Runs last of the loop-shaping
-    // passes, so the shape it recognises is the final one — after
-    // `auto_vectorize` has split main from tail and `licm` has emptied
-    // the body of what it could hoist. Whether the hint fires is not
-    // decided here: codegen guards it against the host's last-level
-    // cache, read at run time.
+    // Prepend a clamped lookahead prefetch to a loop body holding
+    // `table[index[i]]` (`transforms::gather_prefetch`). Runs last of the
+    // loop-shaping passes, so it sees the final shape. Whether the hint fires
+    // is not decided here: codegen guards it against the last-level cache.
     pub gather_prefetch: bool,
 
     // Moves the heavy branch of a small function — a growth path's allocation
@@ -255,9 +248,10 @@ pub(crate) struct PipelineConfig {
     pub transforms: TransformsToggle,
     /// Diagnostic verbosity.
     pub diagnostics: DiagnosticToggle,
-    /// What the target CPU executes natively. `None` on the paths that
-    /// never asked (tests, LSP) — those fall back to the SIMD baseline,
-    /// so a wider host never silently changes their emitted shapes.
+    /// What the machine compiling the program executes natively. `None` on the
+    /// paths that never asked (tests, LSP) — those fall back to the SIMD
+    /// baseline, so a wider build machine never silently changes their emitted
+    /// shapes.
     pub simd_capabilities: Option<axle_common::SimdCapabilities>,
     /// How far `const_fold`'s local substitution reaches:
     /// [`LetPropagation::Substitute`] for codegen — the two spellings mean the

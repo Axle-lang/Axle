@@ -1,0 +1,285 @@
+//! The two recognisers — one per direction the place can be re-pointed — and
+//! the obligations each one discharges before a `Plan` is returned.
+//!
+//! Both answer the same question: *is one buffer copied into another and then
+//! released, on this straight line of statements?* They differ only in what the
+//! evidence has to be, because what can observe the old buffer differs. When
+//! the allocation writes the place, the old buffer survives only in a local the
+//! block can be scanned for. When the allocation is bound to a temp and the
+//! place is published afterwards, the old buffer lives in the place itself,
+//! which any callee reaching the receiver can read — so the span between the
+//! allocation and the store is required to be inert instead of merely
+//! unmentioned.
+
+use axle_common::IntKind;
+use axle_hir::{
+    CopyBounds, HirAllocStrategy, HirBlock, HirExpr, HirExprKind, HirMallocArray, HirStmt,
+    HirStmtKind, HirType, LocalId,
+};
+
+use crate::hir_passes::idioms::realloc_idiom::places::{
+    copy_between, expr_mentions_place, freed_local, freed_place, freed_ptr, lvalue_key,
+    mentions_place, place_key, CopiedPrefix, PlaceKey,
+};
+
+/// A recognised rewrite: which statements to delete, and what to stamp.
+pub(crate) struct Plan {
+    /// The expression naming the superseded buffer — the freed pointer itself,
+    /// reused rather than synthesised, so it keeps the node id and type the
+    /// front-end gave it.
+    pub(crate) old_expr: HirExpr,
+    /// Index of the statement whose allocation is stamped.
+    pub(crate) alloc: usize,
+    /// Index of the copy, deleted.
+    pub(crate) copy: usize,
+    /// Index of the `free_array(old)`, deleted.
+    pub(crate) free: usize,
+    /// The copy's element count — the witness kept on the stamp.
+    pub(crate) preserved: HirExpr,
+    /// Whether the copy's accesses were proven, or keep their guard.
+    pub(crate) copy_bounds: CopyBounds,
+}
+
+/// The plan for `block`, if its statement list holds one recognisable idiom.
+///
+/// The two shapes are mutually exclusive on their evidence — one keys on a
+/// binding of the *old* buffer, the other on a store publishing the *new* one —
+/// so the order they are tried in decides nothing.
+pub(crate) fn find(block: &HirBlock) -> Option<Plan> {
+    find_overwritten_place(block).or_else(|| find_published_temp(block))
+}
+
+/// `let old = place; place = malloc(n); copy place ← old; free(old)`.
+///
+/// The place is re-pointed by the allocation itself, so the old buffer survives
+/// only in `old`. Scanning the block for every other mention of that local is
+/// then a complete proof that nothing reads it after the rewrite: a local is
+/// not reachable from a callee, so a statement that does not name it cannot
+/// observe it.
+fn find_overwritten_place(block: &HirBlock) -> Option<Plan> {
+    let stmts = &block.stmts;
+    let free = stmts.iter().position(|s| freed_local(s).is_some())?;
+    let old = freed_local(&stmts[free])?;
+    let decl = stmts[..free]
+        .iter()
+        .position(|s| matches!(&s.kind, HirStmtKind::VariableDecl(d) if d.local == old))?;
+    let init = match &stmts[decl].kind {
+        HirStmtKind::VariableDecl(d) => d.init.as_ref()?,
+        _ => return None,
+    };
+    if !matches!(init.ty, HirType::Array { .. }) {
+        return None;
+    }
+    let place = place_key(init)?;
+    let alloc = (decl + 1..free).find(|&i| allocates_into(&stmts[i], &place))?;
+    let bound = PlaceKey::of_local(old);
+    let copy = (alloc + 1..free).find(|&i| copy_between(&stmts[i], &place, &bound).is_some())?;
+    let prefix = copy_between(&stmts[copy], &place, &bound)?;
+    if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
+        return None;
+    }
+    // Nowhere else may name the old buffer: after the rewrite it is memory the
+    // allocator may have moved, and the free that bounded its life is gone. The
+    // block's tail counts — scanning only `stmts` would let
+    // `{ …; free(old); old[0] }` fold into a read of a moved buffer.
+    let elsewhere = stmts
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != decl && i != copy && i != free)
+        .filter(|(_, s)| mentions_place(s, bound))
+        .count();
+    if block
+        .result
+        .as_deref()
+        .is_some_and(|tail| expr_mentions_place(tail, bound))
+    {
+        return None;
+    }
+    let old_expr = freed_ptr(&stmts[free])?.clone();
+    (elsewhere == 0).then_some(Plan {
+        old_expr,
+        alloc,
+        copy,
+        free,
+        preserved: prefix.count,
+        copy_bounds: prefix.bounds,
+    })
+}
+
+/// `let new = malloc(n); copy new ← place; free(place); place = new`.
+///
+/// The place still names the old buffer until the store, so the proof is
+/// positional rather than name-based: the copy, the free and the store are
+/// adjacent, and everything between the allocation and the copy is inert. No
+/// call can run while the place is stale, and no path can leave the block
+/// before the store republishes it.
+fn find_published_temp(block: &HirBlock) -> Option<Plan> {
+    let stmts = &block.stmts;
+    (0..stmts.len()).find_map(|store| published_at(stmts, store))
+}
+
+/// The plan whose publishing store is `stmts[store]`, if there is one.
+fn published_at(stmts: &[HirStmt], store: usize) -> Option<Plan> {
+    let (old, new) = publication(&stmts[store])?;
+    // A place re-pointed to the buffer it already holds is not two buffers.
+    if old == PlaceKey::of_local(new) {
+        return None;
+    }
+    let free = store.checked_sub(1)?;
+    if freed_place(&stmts[free])? != old {
+        return None;
+    }
+    let copy = free.checked_sub(1)?;
+    let prefix = copy_between(&stmts[copy], &PlaceKey::of_local(new), &old)?;
+    let alloc = allocation_before(stmts, copy, new, old)?;
+    if !guard_can_move(&prefix, &stmts[alloc + 1..copy]) {
+        return None;
+    }
+    let old_expr = freed_ptr(&stmts[free])?.clone();
+    Some(Plan {
+        old_expr,
+        alloc,
+        copy,
+        free,
+        preserved: prefix.count,
+        copy_bounds: prefix.bounds,
+    })
+}
+
+/// The index of the allocation binding `new`, searching back from the copy
+/// through statements that cannot observe the buffer at `old`.
+fn allocation_before(stmts: &[HirStmt], copy: usize, new: LocalId, old: PlaceKey) -> Option<usize> {
+    let mut i = copy;
+    loop {
+        i = i.checked_sub(1)?;
+        if binds_allocation(&stmts[i], new) {
+            return Some(i);
+        }
+        if !inert_between(&stmts[i], old) {
+            return None;
+        }
+    }
+}
+
+/// A statement that can neither observe the buffer at `place`, reach it through
+/// a callee, nor leave the block — the only thing tolerated between the
+/// allocation and the copy that carries the buffer across.
+///
+/// A binding is the only statement kind that cannot transfer control, and a
+/// pure arithmetic leaf is the only initialiser that can neither call nor read
+/// through a receiver; the mention test then rules out the one remaining case,
+/// a leaf that is itself a read of the place.
+fn inert_between(st: &HirStmt, place: PlaceKey) -> bool {
+    let HirStmtKind::VariableDecl(d) = &st.kind else {
+        return false;
+    };
+    match d.init.as_ref() {
+        None => true,
+        Some(init) => init.is_pure_arith_leaf() && !expr_mentions_place(init, place),
+    }
+}
+
+/// Whether a checked copy's guard can move from the copy to the allocation.
+///
+/// The guard compares the count to both lengths at the allocation, so the
+/// count must read there what it reads at the copy: a literal, or a pure read
+/// of a place no statement of `window` — the span between the two — can
+/// write. A window statement qualifies when it is a binding, or a store into
+/// another place, and computes nothing that could call: then no callee runs
+/// in the window to reach the place either. The count is signed, as the
+/// loop's `i < n` compared it. A proven copy has no guard to move.
+fn guard_can_move(prefix: &CopiedPrefix, window: &[HirStmt]) -> bool {
+    match prefix.bounds {
+        CopyBounds::Proven => true,
+        CopyBounds::Checked => count_is_stable(&prefix.count, window),
+    }
+}
+
+fn count_is_stable(count: &HirExpr, window: &[HirStmt]) -> bool {
+    if !count.ty.int_kind().is_some_and(IntKind::is_signed) {
+        return false;
+    }
+    if matches!(count.kind, HirExprKind::IntLiteral(_)) {
+        return true;
+    }
+    let Some(place) = place_key(count) else {
+        return false;
+    };
+    window.iter().all(|st| leaves_place(st, place))
+}
+
+/// A window statement that cannot change `place`: a binding of another local
+/// with a call-free initialiser, or a call-free store into another place. The
+/// count's own binding is refused with the rest — the guard reads the count at
+/// the allocation, where a local declared later is not bound yet. Every other
+/// statement
+/// is refused — control flow may call, and a release runs a destructor — which
+/// leaves the loop in place rather than read a count that moved.
+fn leaves_place(st: &HirStmt, place: PlaceKey) -> bool {
+    if let HirStmtKind::VariableDecl(d) = &st.kind {
+        return PlaceKey::of_local(d.local) != place
+            && d.init.as_ref().is_none_or(HirExpr::is_pure_arith_leaf);
+    }
+    let HirStmtKind::Expression(e) = &st.kind else {
+        return false;
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        return false;
+    };
+    lvalue_key(&a.target).is_some_and(|written| written != place) && a.value.is_pure_arith_leaf()
+}
+
+/// `place = local` — the store that republishes the place with the new buffer.
+fn publication(st: &HirStmt) -> Option<(PlaceKey, LocalId)> {
+    let HirStmtKind::Expression(e) = &st.kind else {
+        return None;
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        return None;
+    };
+    let HirExprKind::Local(new) = &a.value.kind else {
+        return None;
+    };
+    Some((lvalue_key(&a.target)?, *new))
+}
+
+/// `place = malloc<T>(count)` in the one tier `realloc` can take over.
+fn allocates_into(st: &HirStmt, place: &PlaceKey) -> bool {
+    let HirStmtKind::Expression(e) = &st.kind else {
+        return false;
+    };
+    let HirExprKind::Assign(a) = &e.kind else {
+        return false;
+    };
+    if lvalue_key(&a.target) != Some(*place) {
+        return false;
+    }
+    let HirExprKind::MallocArray(m) = &a.value.kind else {
+        return false;
+    };
+    reallocatable(m)
+}
+
+/// `let new = malloc<T>(count)` in that same tier.
+fn binds_allocation(st: &HirStmt, new: LocalId) -> bool {
+    let HirStmtKind::VariableDecl(d) = &st.kind else {
+        return false;
+    };
+    if d.local != new {
+        return false;
+    }
+    let Some(init) = d.init.as_ref() else {
+        return false;
+    };
+    let HirExprKind::MallocArray(m) = &init.kind else {
+        return false;
+    };
+    reallocatable(m)
+}
+
+/// The tier and fill contract `realloc` can honour, and an allocation not
+/// already stamped — re-stamping one would name a buffer a previous rewrite
+/// already consumed.
+fn reallocatable(m: &HirMallocArray) -> bool {
+    matches!(m.strategy, HirAllocStrategy::LibcMalloc) && !m.zero_data && m.supersedes.is_none()
+}

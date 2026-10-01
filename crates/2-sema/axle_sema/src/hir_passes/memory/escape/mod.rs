@@ -1,0 +1,147 @@
+//! Escape analysis + stack promotion.
+//!
+//! Two passes over the shared `OwnershipFacts`, plus the arena and owned-child
+//! sub-passes. [`collector::collect_escaped_block`] is a read-only `HirVisit` walk
+//! that stamps `AllocEscape` on every `HeapAlloc` in a position forcing it to
+//! outlive its scope; [`promoter::StackPromoter`] is the `HirVisitMut` rewrite
+//! that turns each `Confined` one into `StackAlloc`, keeping its `ty` — codegen
+//! dispatches on kind, not type, so the type is untouched.
+//!
+//! # The two tiers below the stack
+//!
+//! [`arena`] promotes the frame-confined remainder inside an arena-using function;
+//! [`owned_stack`] follows an inlined container's tier so an owned child never
+//! outlives or underlives it. Both run after the stack pass and read the same
+//! alias graph through [`OriginMap`].
+//!
+//! Entry: pre-check, after `ctor_inline`, before the safety walkers. Exit: every
+//! `HeapAlloc` is `Confined` or `Escaped`, and only the `Confined` ones have been
+//! rewritten.
+//!
+//! Codegen dispatches on the allocation kind, never the type, so keeping `ty`
+//! through the rewrite is what lets a `StackAlloc` still be typed as the heap
+//! value it stands in for — downstream reads (`nonnull` metadata, field GEPs) are
+//! unchanged.
+
+mod arena;
+mod collector;
+mod origin;
+mod owned_stack;
+mod owned_util;
+mod promoter;
+mod seal;
+mod stamp;
+#[cfg(test)]
+mod tests;
+
+use axle_hir::{HirExprKind, HirProgram, HirVisitMut};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+
+use arena::promote_arena_allocations;
+use collector::collect_escaped_block;
+use promoter::StackPromoter;
+use stamp::EscapeStamper;
+
+/// The `let`-init origin map both escape walkers key their reassignment
+/// reconciliation on, re-exported for the passes downstream of this one.
+pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
+
+/// Peel a field / element read to the container it projects out of, when the
+/// read's value could dangle if the container were freed: `obj.field` /
+/// `arr[i]` (and the null-safe `obj?.field`) yield the `receiver`; anything
+/// else — or a value that cannot dangle — yields `None`. Both escape walkers
+/// (the stack-promotion `collector::mark_if_heap` and the arena `FrameWalker`)
+/// recurse into this receiver so a field value that escapes — returned,
+/// thrown, or captured by `spawn` — keeps its *container* heap-resident: the
+/// container owns the field's allocation, and a stack/arena promotion would
+/// fire its destructor at scope exit and free that allocation while the
+/// escapee still points at it (a use-after-free, e.g. a worker thread reading
+/// `job.dayState` after `job` was dropped).
+///
+/// The guard is the field value's type: a **by-value scalar** read
+/// (`i32`/`f64`/`bool`/`char`/…) copies a self-contained value that cannot
+/// alias the container's storage, so the container stays promotable — the
+/// `escape_runs_before_slot_class` invariant locks this (`return b.value` over
+/// a scalar field must still stack-promote `new Box(42)`). Only a
+/// pointer-/buffer-bearing value (a class pointer, `string`, array, …) can
+/// outlive the container as a dangling reference, so only those peel.
+pub(in crate::hir_passes) fn peel_escape_receiver(
+    expr: &axle_hir::HirExpr,
+) -> Option<&axle_hir::HirExpr> {
+    if expr.ty.is_by_value_scalar() {
+        return None;
+    }
+    match &expr.kind {
+        HirExprKind::Field(f) | HirExprKind::SafeField(f) => Some(&f.receiver),
+        HirExprKind::Index(i) => Some(&i.receiver),
+        _ => None,
+    }
+}
+
+/// Rewrite all non-escaped `HeapAlloc` nodes in `program` to
+/// `StackAlloc`, then promote remaining scope-only-escaping allocs
+/// to `ArenaAlloc`.
+///
+/// Called from `build_with_ctx` after the full HIR is built.
+/// Splits `program` so `stdlib_handle_classes` can be borrowed
+/// while function / lambda bodies are iterated mutably.
+/// **Mandatory.** Stamp every allocation and closure with whether it outlives
+/// the scope that made it ([`axle_hir::AllocEscape`]).
+///
+/// Runs over every body, including the ones [`promote_stack_allocations`]
+/// declines to rewrite: the fact is what `drop_insertion` reads to decide who
+/// owes a release, and an unanswered site leaves it choosing between a leak and
+/// a double free with nothing to choose on. See [`stamp`].
+pub(crate) fn stamp_escapes(program: &mut HirProgram) {
+    let facts = OwnershipFacts::build(program);
+    let HirProgram {
+        functions, lambdas, ..
+    } = &mut *program;
+    for function in functions.iter_mut() {
+        let escaped = collect_escaped_block(&function.body, &facts);
+        EscapeStamper::new(escaped).visit_block(&mut function.body);
+    }
+    for lambda in lambdas.iter_mut() {
+        let escaped = collect_escaped_block(&lambda.body, &facts);
+        EscapeStamper::new(escaped).visit_block(&mut lambda.body);
+    }
+}
+
+pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
+    let facts = OwnershipFacts::build(program);
+
+    {
+        let HirProgram {
+            functions,
+            lambdas,
+            stdlib_handle_classes,
+            ..
+        } = &mut *program;
+        // Promoting a `HeapAlloc` to `StackAlloc` in a body the pass does not
+        // own desyncs a decision already taken: the async body's lifetime is
+        // per-suspend, the carried template's drop statements were placed
+        // against the un-promoted shape. `is_rewritable_body` names the three
+        // refusals.
+        for function in functions.iter_mut().filter(|f| f.is_rewritable_body()) {
+            StackPromoter::new(stdlib_handle_classes).visit_block(&mut function.body);
+        }
+        for lambda in lambdas.iter_mut() {
+            StackPromoter::new(stdlib_handle_classes).visit_block(&mut lambda.body);
+        }
+    }
+
+    // Between the two passes: an inlined container the stack pass just made
+    // `StackAlloc` is frame-confined, so its single-write owned-heap leaf
+    // children belong on the stack with it (SROA dissolves them) rather than in
+    // the arena (opaque to LLVM). Rewritten to `StackAlloc`, with the container
+    // recorded so `drop_insertion` elides its destructor — before the arena
+    // pass, so the promoted children are invisible to the `HeapAlloc`-only
+    // rewriter.
+    owned_stack::promote_owned_children_to_stack(program);
+
+    // Second pass: surviving HeapAllocs whose only escape is
+    // scope-local → ArenaAlloc. Reuses the same facts, including the
+    // per-class constructor ownership a `new Class(..)` allocation needs
+    // (it carries no static call target to resolve through the method table).
+    promote_arena_allocations(program, &facts);
+}

@@ -1,0 +1,277 @@
+//! CSE structural fingerprints and their memoised construction.
+//!
+//! [`Key`] is the id/position-independent fingerprint of a CSE-eligible
+//! pure-arithmetic subtree. [`build_key`] pairs the structural key with a
+//! *position-sensitive* write gate ([`key_reads_written`]): the structure
+//! is memoised by **node identity** — the widened carrier descent would
+//! otherwise rebuild each key — while availability is re-checked per
+//! statement position against the [`BlockWrites`] visible there.
+//!
+//! The memo keys on the node's heap **address**, never its `HirNodeId`.
+//! `HirNodeId::new(0)` is the placeholder every synthesised / default node
+//! carries, so a great many *structurally different* live nodes share it —
+//! keying the memo on the id would serve one node's key for another and
+//! silently miscompile (a false CSE merge). A node's address, by contrast,
+//! is unique among the live nodes the cache spans, so a cache hit is always
+//! the exact same node. Two *structurally identical* nodes at different
+//! addresses are keyed independently and merge only through `Key` equality
+//! — operand order and all — so no correctness guard is weakened.
+
+use std::collections::HashMap;
+use std::ptr;
+
+use axle_hir::{ArithOp, BitOp, CmpOp, HirExpr, HirExprKind, HirType, LocalId, ParamId, UnaryOp};
+
+use super::writes::BlockWrites;
+
+/// Structural fingerprint of a CSE-eligible subexpression. Excludes node
+/// id and span (two source occurrences differ there but must compare
+/// equal); floats are keyed by bit pattern so `+0.0` / `-0.0` / `NaN`
+/// never wrongly merge.
+///
+/// A numeric literal leaf additionally carries a width tag ([`width_tag`]).
+/// A `Local` / `Param` leaf pins its own type (a given binding has one),
+/// and an arithmetic tree is width-homogeneous, so the only way two
+/// structurally-identical trees can differ in result width is a literal
+/// evaluated at a different width — `100000 * 100000` as `i64` vs `i32`.
+/// Without the tag both fingerprint alike and merge into a single
+/// wrong-width temporary the narrower site then reads.
+///
+/// `Ord` exists only to give commutative operands a canonical order —
+/// `a + b` and `b + a` must fingerprint alike. The order itself carries no
+/// meaning.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum Key {
+    Local(u32),
+    Param(u32),
+    SelfExpr,
+    Int(i128, u8),
+    Bool(bool),
+    Char(char),
+    FloatBits(u64, u8),
+    Arith(ArithOp, Box<Key>, Box<Key>),
+    Bit(BitOp, Box<Key>, Box<Key>),
+    /// The `bool` is the signedness witness (`true` = signed). An ordered
+    /// comparison lowers to `S*` vs `U*` predicates from
+    /// [`axle_hir::HirCmpBinary::signedness`], a fact codegen reads; two
+    /// structurally-identical comparisons of different signedness compute
+    /// different results, so — like [`width_tag`] for a literal's width —
+    /// the witness is part of the fingerprint and they never wrongly merge.
+    Cmp(CmpOp, bool, Box<Key>, Box<Key>),
+    Unary(UnaryOp, Box<Key>),
+}
+
+/// A compact scalar discriminant for a numeric literal leaf's type, so two
+/// structurally-identical all-literal trees never share a fingerprint unless
+/// they are the same value.
+///
+/// **Derived from [`axle_common::IntKind`], not enumerated**, and that is the
+/// point: a hand-written table over the type variants answers this question a
+/// second time, and the day it falls behind the enum the new kind silently
+/// joins whatever bucket the wildcard arm names. Two literal trees sharing a
+/// fingerprint are merged by CSE, so the fallout is a value of one type
+/// standing in for a value of another — a miscompile with nothing to report it.
+///
+/// Width and signedness both discriminate: `100 : i32` and `100 : u32` hold the
+/// same bits and are not the same value under `/`, `>>` or `<`, so they must
+/// not merge. Non-scalar / unresolved types map to `0`; they never reach a
+/// keyed literal leaf.
+fn width_tag(ty: &HirType) -> u8 {
+    if let Some(kind) = ty.int_kind() {
+        // Width in the low bits, signedness in the top one — so a new width or
+        // a new signedness is a new tag without anyone editing this.
+        let width = (kind.bits() / 8) as u8;
+        return if kind.is_signed() {
+            width
+        } else {
+            width | 0x80
+        };
+    }
+    match ty {
+        HirType::F32 => 5,
+        HirType::F64 => 6,
+        _ => 0,
+    }
+}
+
+/// Per-run memo of the structural key of each node, keyed by the node's
+/// heap **address** (`*const HirExpr as usize`). Sound only while the
+/// cached nodes stay live at fixed addresses; the caller therefore clears
+/// it whenever a statement is moved (see [`super`]'s rewrite loop). A hit
+/// is always the identical node, so the served key is always right.
+pub(super) type KeyCache = HashMap<usize, Option<Key>>;
+
+/// The stable identity of `e` within the cache's lifetime — its address.
+fn node_addr(e: &HirExpr) -> usize {
+    ptr::from_ref(e) as usize
+}
+
+/// Structural key of `e` gated by the writes visible at the current
+/// position: `None` when `e` is not a pure-arith tree, contains
+/// `Div` / `Mod`, or reads a binding written at-or-before this position.
+///
+/// The `writes` guard keeps the whole-block contract intact — a key never
+/// survives when one of its operands is unstable at the query position —
+/// only the *set* passed is position-sensitive.
+pub(super) fn build_key(e: &HirExpr, writes: &BlockWrites, cache: &mut KeyCache) -> Option<Key> {
+    let key = struct_key(e, cache)?;
+    (!key_reads_written(&key, writes)).then_some(key)
+}
+
+/// Memoised structural key (position-independent): builds the fingerprint
+/// once per node identity and reuses it while that node stays live.
+fn struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
+    let addr = node_addr(e);
+    if let Some(cached) = cache.get(&addr) {
+        return cached.clone();
+    }
+    let key = compute_struct_key(e, cache);
+    cache.insert(addr, key.clone());
+    key
+}
+
+/// The uncached recursion behind [`struct_key`] — pure structure, no
+/// writes gate. `Div` / `Mod` are excluded so materialising the key once,
+/// before the first use, can never move a divide-by-zero trap.
+fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
+    match &e.kind {
+        HirExprKind::Local(l) => Some(Key::Local(l.0)),
+        HirExprKind::Param(p) => Some(Key::Param(p.0)),
+        HirExprKind::SelfExpr => Some(Key::SelfExpr),
+        HirExprKind::IntLiteral(v) => Some(Key::Int(*v, width_tag(&e.ty))),
+        HirExprKind::BoolLiteral(b) => Some(Key::Bool(*b)),
+        HirExprKind::CharLiteral(c) => Some(Key::Char(*c)),
+        HirExprKind::FloatLiteral(f) => Some(Key::FloatBits(f.to_bits(), width_tag(&e.ty))),
+        HirExprKind::Unary(u) => {
+            let operand = struct_key(&u.operand, cache)?;
+            Some(Key::Unary(u.op, Box::new(operand)))
+        }
+        HirExprKind::ArithBinary(ab) if !matches!(ab.op, ArithOp::Div | ArithOp::Mod) => {
+            let commutes =
+                matches!(ab.op, ArithOp::Add | ArithOp::Mul) && !ab.unified_ty.is_float();
+            let lhs = struct_key(&ab.lhs, cache)?;
+            let rhs = struct_key(&ab.rhs, cache)?;
+            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            Some(Key::Arith(ab.op, l, r))
+        }
+        HirExprKind::BitBinary(bb) => {
+            let commutes = matches!(bb.op, BitOp::And | BitOp::Or | BitOp::Xor);
+            let lhs = struct_key(&bb.lhs, cache)?;
+            let rhs = struct_key(&bb.rhs, cache)?;
+            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            Some(Key::Bit(bb.op, l, r))
+        }
+        HirExprKind::CmpBinary(cb) => {
+            // `x == y` and `y == x` agree on every input, NaN included
+            // (both answer `false`). The ordered predicates do not commute.
+            let commutes = matches!(cb.op, CmpOp::Eq | CmpOp::NotEq);
+            let lhs = struct_key(&cb.lhs, cache)?;
+            let rhs = struct_key(&cb.rhs, cache)?;
+            let (l, r) = canonical_operands(commutes, Box::new(lhs), Box::new(rhs));
+            Some(Key::Cmp(cb.op, cb.signedness.is_signed(), l, r))
+        }
+        // Div / Mod, memory reads, calls, allocations, control flow,
+        // string concat, casts — not a fingerprint root here: the pass
+        // descends *through* the read-only carriers to reach the arith
+        // inside them, but the carrier node itself is never keyed.
+        _ => None,
+    }
+}
+
+/// Put the operands of a commutative operator in a fixed order, so `a + b`
+/// and `b + a` fingerprint alike and the second reuses the first's
+/// temporary. The ordering relation is arbitrary; only its totality and
+/// stability matter.
+///
+/// Float `Add` / `Mul` opt out. They *are* commutative in IEEE-754, but
+/// which NaN payload a hardware unit propagates for `a + b` versus `b + a`
+/// is implementation-defined, and this pass never trades a bit pattern for
+/// a saved instruction. Associativity is never normalised for any type —
+/// that one genuinely changes float results.
+fn canonical_operands(commutes: bool, l: Box<Key>, r: Box<Key>) -> (Box<Key>, Box<Key>) {
+    if commutes && r < l {
+        (r, l)
+    } else {
+        (l, r)
+    }
+}
+
+/// `true` when the fingerprint reads any binding in `writes` — the
+/// position-sensitive availability gate. Walks the key's leaves.
+fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
+    match key {
+        Key::Local(l) => writes.locals.contains(&LocalId::new(*l)),
+        Key::Param(p) => writes.params.contains(&ParamId::new(*p)),
+        Key::Arith(_, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, _, a, b) => {
+            key_reads_written(a, writes) || key_reads_written(b, writes)
+        }
+        Key::Unary(_, a) => key_reads_written(a, writes),
+        Key::SelfExpr | Key::Int(..) | Key::Bool(_) | Key::Char(_) | Key::FloatBits(..) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir::{HirCmpBinary, HirNodeId, ScalarSignedness};
+
+    use super::*;
+
+    fn local(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(id)),
+        )
+    }
+
+    fn cmp(op: CmpOp, signedness: ScalarSignedness) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::Bool,
+            HirExprKind::CmpBinary(HirCmpBinary {
+                op,
+                lhs: Box::new(local(0)),
+                rhs: Box::new(local(1)),
+                unified_ty: HirType::I32,
+                signedness,
+            }),
+        )
+    }
+
+    /// Two ordered comparisons that differ ONLY in signedness lower to
+    /// different predicates (`slt` vs `ult`), so their fingerprints must
+    /// differ — else CSE would merge them into one wrong-signedness temporary
+    /// the other site then reads. The sibling of the width-tag guard.
+    #[test]
+    fn test_cmp_key_differs_by_signedness() {
+        // Keep both expressions alive at distinct addresses so the
+        // identity-keyed cache never serves one's key for the other.
+        let signed_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let unsigned_e = cmp(CmpOp::Less, ScalarSignedness::Unsigned);
+        let writes = BlockWrites::default();
+        let mut cache = KeyCache::new();
+        let signed = build_key(&signed_e, &writes, &mut cache);
+        let unsigned = build_key(&unsigned_e, &writes, &mut cache);
+        assert!(signed.is_some(), "an ordered comparison forms a key");
+        assert_ne!(
+            signed, unsigned,
+            "signed and unsigned `<` must not share a fingerprint"
+        );
+    }
+
+    /// Control: same signedness → same key. The witness does not over-split
+    /// genuinely-identical comparisons.
+    #[test]
+    fn test_cmp_key_equal_for_same_signedness() {
+        let a_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let b_e = cmp(CmpOp::Less, ScalarSignedness::Signed);
+        let writes = BlockWrites::default();
+        let mut cache = KeyCache::new();
+        let a = build_key(&a_e, &writes, &mut cache);
+        let b = build_key(&b_e, &writes, &mut cache);
+        assert_eq!(a, b, "identical comparisons still share one key");
+    }
+}

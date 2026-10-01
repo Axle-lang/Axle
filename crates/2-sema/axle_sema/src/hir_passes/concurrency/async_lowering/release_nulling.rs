@@ -1,0 +1,379 @@
+//! Which frame fields a coroutine owns, and the null that pairs with each
+//! release.
+//!
+//! Runs after the local→frame rewrite and before the segmenter, over the body
+//! `drop_insertion` already wrote its cleanups into. Two outputs from one
+//! walk: the fields a teardown must release — a field is on the list *because*
+//! the body releases it, which is `drop_insertion`'s verdict that this scope
+//! is the last owner — and a null store spliced after each release.
+//!
+//! The walk reaches a release wherever it lives: in the statement stream, and in
+//! the unwind-cleanup list a raising node carries, which the body never lists
+//! because the throw path runs it instead. A release in either place frees the
+//! same frame field, so both need the null.
+//!
+//! Both, because the same descriptor is walked on every teardown path. On a
+//! cancel the body never ran its releases and the payloads are still there; on
+//! a completion it did, and the null is what stops the walk freeing them
+//! twice. Every runtime release primitive is null-safe, so neither path has to
+//! say which it is.
+//!
+//! A release is evidence for the paths that run it, not for every path: a
+//! field the body also hands on as a whole value (`return p`) leaves the frame
+//! on a path with no release and no null. [`handed_on_fields`] names those, and
+//! the caller keeps them off the descriptor.
+//!
+//! Entry: the body is frame-rewritten and unsegmented, so a release and its
+//! null are still adjacent. Exit: every recorded field is nulled at each of
+//! its releases, and every nulled field is recorded.
+
+use std::collections::HashSet;
+use std::mem;
+
+use axle_diagnostics::Span;
+use axle_hir::visitor::{self, HirVisit, HirVisitMut};
+use axle_hir::{
+    AccessBytes, AsyncDropKind, AsyncFrameDrop, HirAssignExpr, HirBlock, HirExpr, HirExprKind,
+    HirLValue, HirStmt, HirStmtKind, HirType, NodeBuilder, NodeIdAllocator, ParamId, TypeId,
+};
+
+use axle_hir_facts::cfg::unwind;
+
+/// Record every owned frame field and null it where the body releases it.
+///
+/// `frame_param` is the rewritten body's sole parameter — the frame pointer
+/// every field read is rooted at.
+pub(super) fn run(
+    body: &mut HirBlock,
+    frame_param: ParamId,
+    frame_ty: TypeId,
+    ids: &mut NodeIdAllocator,
+) -> Vec<AsyncFrameDrop> {
+    let mut walk = Nuller {
+        frame_param,
+        frame_ty,
+        ids,
+        drops: Vec::new(),
+    };
+    walk.visit_block(body);
+    walk.finish()
+}
+
+/// The frame fields `body` reads as a whole value outside their own releases —
+/// a `return p`, a `q = p`, an argument.
+///
+/// Any of them may hand the payload on along a path that runs no release, and
+/// that path leaves the pointer in the slot: an entry would have the teardown
+/// release a value its new owner still holds. Which way it errs: towards a leak
+/// on cancel. A projection (`p.a`, `p[i]`) reads through the payload and hands
+/// nothing on, so it does not count.
+pub(super) fn handed_on_fields(body: &HirBlock, frame_param: ParamId) -> HashSet<u32> {
+    let mut walk = HandedOn {
+        frame_param,
+        fields: HashSet::new(),
+    };
+    walk.visit_block(body);
+    walk.fields
+}
+
+impl Nuller<'_> {
+    /// The fields this walk found, each named once.
+    fn finish(mut self) -> Vec<AsyncFrameDrop> {
+        self.drops.sort_by_key(|d| d.field);
+        self.drops.dedup();
+        self.drops
+    }
+}
+
+struct Nuller<'a> {
+    frame_param: ParamId,
+    frame_ty: TypeId,
+    ids: &'a mut NodeIdAllocator,
+    drops: Vec<AsyncFrameDrop>,
+}
+
+impl NodeBuilder for Nuller<'_> {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
+        self.ids
+    }
+}
+
+impl HirVisitMut for Nuller<'_> {
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        visitor::walk_hir_block_mut(self, block);
+        // Splice after the descent, so a release nested in an inner block is
+        // already nulled by the time this level re-indexes around its own.
+        let mut out: Vec<HirStmt> = Vec::with_capacity(block.stmts.len());
+        for stmt in block.stmts.drain(..) {
+            let nulled = released_field(&stmt, self.frame_param);
+            let span = stmt.span;
+            out.push(stmt);
+            if let Some(drop) = nulled {
+                out.push(self.null_store(drop.field, span));
+                self.drops.push(drop);
+            }
+        }
+        block.stmts = out;
+    }
+
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        // A raising node's own unwind edge replays the same scope-exit cleanups
+        // the body runs. A release inside it frees the very frame field the
+        // fall-through frees, so it needs the same null — a null missing there
+        // lets the frame teardown free the payload a second time.
+        let span = expr.span;
+        if let Some(cleanups) = unwind::node_unwind_cleanups_mut(expr) {
+            let mut block = HirBlock::new(mem::take(cleanups), span);
+            self.visit_block(&mut block);
+            *cleanups = block.stmts;
+        }
+        visitor::walk_hir_expr_mut(self, expr);
+    }
+}
+
+impl Nuller<'_> {
+    /// `frame.field#idx = null` — the store that makes the teardown's walk a
+    /// no-op for a payload the body already released.
+    fn null_store(&mut self, idx: u32, span: Span) -> HirStmt {
+        let null = self.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
+        let frame_ty = HirType::HeapOwned(Box::new(HirType::User(self.frame_ty)));
+        let frame = self.build_expr(span, frame_ty, HirExprKind::Param(self.frame_param));
+        let origin = self.frame_ty;
+        let assign = self.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Field {
+                    receiver: Box::new(frame),
+                    index: idx,
+                    origin,
+                    bytes: AccessBytes::default(),
+                },
+                value: Box::new(null),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), span)
+    }
+}
+
+struct HandedOn {
+    frame_param: ParamId,
+    fields: HashSet<u32>,
+}
+
+impl HirVisit for HandedOn {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        // A release's operand is the release, not a hand-off.
+        if released_field(stmt, self.frame_param).is_none() {
+            visitor::walk_hir_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let Some(field) = frame_field_of(expr, self.frame_param) {
+            self.fields.insert(field);
+            return;
+        }
+        if let HirExprKind::Field(f) | HirExprKind::SafeField(f) = &expr.kind {
+            if frame_field_of(&f.receiver, self.frame_param).is_some() {
+                return;
+            }
+        }
+        if let HirExprKind::Index(i) = &expr.kind {
+            if frame_field_of(&i.receiver, self.frame_param).is_some() {
+                self.visit_expr(&i.idx);
+                return;
+            }
+        }
+        visitor::walk_hir_expr(self, expr);
+    }
+
+    fn visit_lvalue(&mut self, lvalue: &HirLValue) {
+        match lvalue {
+            HirLValue::Field { receiver, .. }
+                if frame_field_of(receiver, self.frame_param).is_some() => {}
+            HirLValue::Index { receiver, idx, .. }
+                if frame_field_of(receiver, self.frame_param).is_some() =>
+            {
+                self.visit_expr(idx);
+            }
+            HirLValue::Local(_)
+            | HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => visitor::walk_hir_lvalue(self, lvalue),
+        }
+    }
+}
+
+/// The frame field `stmt` releases, for the three releases the runtime can
+/// perform on its own.
+///
+/// The kind is read off the **statement** — the release `drop_insertion`
+/// chose — not re-derived from the field's type (CONV-001). A shape with no
+/// runtime counterpart (a `T[]`'s header-bearing buffer, an enum payload)
+/// gets no entry: a leak on cancel, never a double free.
+fn released_field(stmt: &HirStmt, frame_param: ParamId) -> Option<AsyncFrameDrop> {
+    let (operand, kind) = match &stmt.kind {
+        HirStmtKind::StringFree(e) => (e, AsyncDropKind::String),
+        HirStmtKind::DropOwnedObject {
+            class_id: Some(class),
+            ptr,
+            ..
+        } => (ptr, AsyncDropKind::Owned(*class)),
+        HirStmtKind::Expression(e) => match &e.kind {
+            HirExprKind::RefcountDec {
+                class_id: Some(class),
+                inner,
+                ..
+            } => (inner.as_ref(), AsyncDropKind::Shared(*class)),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(AsyncFrameDrop {
+        field: frame_field_of(operand, frame_param)?,
+        kind,
+    })
+}
+
+/// The frame-field index `expr` reads, when it is a direct read of one.
+///
+/// Deliberately not peeled through a projection: `frame.obj.inner` names a
+/// field of the *object*, which that object's own teardown releases, and
+/// nulling the frame slot for it would both mis-record the descriptor and
+/// leave the real owner's field dangling.
+fn frame_field_of(expr: &HirExpr, frame_param: ParamId) -> Option<u32> {
+    let HirExprKind::Field(f) = &expr.kind else {
+        return None;
+    };
+    match &f.receiver.kind {
+        HirExprKind::Param(p) if *p == frame_param => Some(f.index),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir::{AwaitRuntime, HirAwait, HirFieldExpr, HirNodeId, RefcountAtomicity, TypeId};
+
+    use super::*;
+    use crate::hir_passes::concurrency::async_lowering::FRAME_PARAM;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    /// `frame.<index>` — the operand a release names when it frees a frame
+    /// field, the shape `drop_insertion` writes into an unwind-cleanup list.
+    fn frame_field_read(index: u32, frame_ty: TypeId) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            HirType::HeapShared(Box::new(HirType::User(frame_ty))),
+            HirExprKind::Field(HirFieldExpr {
+                receiver: Box::new(HirExpr::new(
+                    HirNodeId::new(3),
+                    sp(),
+                    HirType::HeapOwned(Box::new(HirType::User(frame_ty))),
+                    HirExprKind::Param(FRAME_PARAM),
+                )),
+                index,
+                origin: frame_ty,
+                load_attrs: Default::default(),
+                bytes: AccessBytes::default(),
+            }),
+        )
+    }
+
+    /// The scope-exit release `drop_insertion` puts in a raising node's unwind
+    /// list: a `RefcountDec` on a frame field.
+    fn release_stmt(index: u32, frame_ty: TypeId) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::Expression(HirExpr::new(
+                HirNodeId::new(1),
+                sp(),
+                HirType::HeapShared(Box::new(HirType::User(frame_ty))),
+                HirExprKind::RefcountDec {
+                    class_id: Some(frame_ty),
+                    atomicity: RefcountAtomicity::default(),
+                    nullability: Default::default(),
+                    inner: Box::new(frame_field_read(index, frame_ty)),
+                },
+            )),
+            sp(),
+        )
+    }
+
+    /// A body holding one `await` whose unwind edge replays a release of frame
+    /// field `3`. The release is reachable from no statement of the body, so
+    /// only the node-carrying walk finds it.
+    fn body_with_an_await_unwind_release(frame_ty: TypeId) -> (HirBlock, ParamId) {
+        let mut awaited = HirExpr::new(
+            HirNodeId::new(4),
+            sp(),
+            HirType::I32,
+            HirExprKind::Await(HirAwait {
+                future: Box::new(HirExpr::new(
+                    HirNodeId::new(5),
+                    sp(),
+                    HirType::Future(Box::new(HirType::I32)),
+                    HirExprKind::NullLiteral,
+                )),
+                runtime: AwaitRuntime::Coro,
+                unwind: Default::default(),
+            }),
+        );
+        unwind::set_node_unwind_cleanups(&mut awaited, &[release_stmt(3, frame_ty)]);
+        let body = HirBlock::new(
+            vec![HirStmt::new(HirStmtKind::Expression(awaited), sp())],
+            sp(),
+        );
+        (body, FRAME_PARAM)
+    }
+
+    /// A release living in a raising node's unwind edge must be nulled exactly
+    /// like one in the statement stream: the throw path frees the frame field,
+    /// and without the null the frame teardown frees it again — a double free.
+    /// The release is in no body statement, so this reddens as soon as the walk
+    /// stops reaching the node-borne list.
+    #[test]
+    fn test_run_nulls_a_release_in_a_node_unwind_edge() {
+        let frame_ty = TypeId::new(9);
+        let (mut body, frame_param) = body_with_an_await_unwind_release(frame_ty);
+        let mut ids = NodeIdAllocator::new(0);
+
+        let drops = run(&mut body, frame_param, frame_ty, &mut ids);
+
+        assert!(
+            drops.iter().any(|d| d.field == 3),
+            "the frame field the unwind release frees must be recorded: {drops:?}"
+        );
+        let HirStmtKind::Expression(e) = &body.stmts[0].kind else {
+            panic!("the body holds one expression statement");
+        };
+        let cleanups =
+            unwind::node_unwind_cleanups(e).expect("the edge still carries its replay list");
+        assert_eq!(
+            cleanups.len(),
+            2,
+            "the release and the null store spliced after it: {cleanups:?}"
+        );
+        let HirStmtKind::Expression(after) = &cleanups[1].kind else {
+            panic!("the spliced statement is an expression");
+        };
+        let HirExprKind::Assign(assign) = &after.kind else {
+            panic!("the spliced statement is the null store");
+        };
+        assert!(
+            matches!(&assign.target, HirLValue::Field { index, .. } if *index == 3),
+            "the null store targets the released frame field: {:?}",
+            assign.target
+        );
+        assert!(
+            matches!(assign.value.kind, HirExprKind::NullLiteral),
+            "the store writes null into the slot"
+        );
+    }
+}

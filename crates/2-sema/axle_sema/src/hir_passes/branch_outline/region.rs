@@ -1,35 +1,19 @@
 //! Which part of a body leaves it, and whether it may.
 //!
-//! A region is a run of top-level statements of the body: the **tail** after a
-//! guard that returns (`if (c) { return; }` then the rest, in a function
-//! returning nothing), or the **block of an `if`** statement. Either one ends
-//! with its block's parked `result`, which is the last statement written and
-//! whose value nothing reads. It leaves only when it is
-//! worth a call and when nothing in it depends on being where it is:
+//! A region is a run of top-level statements — the **tail** after an early-return
+//! guard, or the **block of an `if`** (its `then`, or a terminal `else`) — ending
+//! with its block's parked `result`. It leaves only when it allocates and captures
+//! nothing that depends on staying where it is; every refusal leaves the body as
+//! written.
 //!
-//! - no statement leaves the region early or unwinds from it — `return`,
-//!   `throw`, `defer`, a `try`, a monitor, a `super` call, a nested item —
-//!   and no call in it may throw, so the caller needs no poll after the new
-//!   call;
-//! - no expression captures the frame — a lambda, a closure, an environment
-//!   read, an async construct — or binds a name the scan cannot see declared —
-//!   a `match` pattern;
-//! - every local it reads but does not declare is a value that owns nothing,
-//!   passed by value, and none is written or has its address taken; a
-//!   parameter it reads is a borrow (shared or mutable) or owns nothing, and
-//!   none is written; a `self` it reads is a pointer receiver;
-//! - a cleanup statement names only a local the region declares.
+//! [`find`] takes the first region of a function that may leave it and reports
+//! where it sat ([`RegionAt`]) and what it reads from outside ([`Capture`], in the
+//! order the outlined function takes it). A `Tail` is admitted only behind a
+//! `{ return; }` guard whose other side is the rest of the body
+//! ([`returns_at_once`]); the `if`'s two blocks are asked directly.
 //!
-//! Worth a call means it allocates. An allocation marks the path taken when
-//! the fast one did not fit — a growth, a first use — and costs more than the
-//! call on every run. A loop alone does not: it is as often the function's
-//! whole work, and a loop moved out of its function loses every fact the
-//! caller had established about its values, which is what its bounds checks
-//! were elided on.
-//!
-//! Every refusal runs one way: the body stays as written, which costs the fold
-//! and never a behaviour. The two classifiers below are exhaustive, so a new
-//! statement or expression kind is refused until someone decides otherwise.
+//! The two classifiers are exhaustive, so a new statement or expression kind is
+//! refused until someone decides otherwise.
 
 use std::collections::{BTreeSet, HashSet};
 

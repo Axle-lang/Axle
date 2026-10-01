@@ -1,36 +1,27 @@
-//! The transform tables — the pre-check and post-check HIR-rewrite tables as
-//! data.
+//! The transform tables — the pre-check and post-check HIR-rewrite tables as data.
 //!
 //! The *mechanism* (run in order, time each, gate each) is
-//! [`axle_sema_kernel::pass::Pipeline`]; the *policy* (which transforms, in
-//! which order, and which [`TransformsToggle`] field gates each) is these two
-//! tables. A transform lights up by adding its field to `TransformsToggle` (in
+//! [`axle_sema_kernel::pass::Pipeline`]; the *policy* (which transforms, in which
+//! order, which [`TransformsToggle`] field gates each) is these two tables. A
+//! transform lights up by adding its field to `TransformsToggle` (in
 //! [`super::pipeline`]) and one row here.
 //!
-//! The split is load-bearing: `run_pre_check` runs **before** the
-//! blocking sema checks (checks observe the post-fold / post-escape
-//! HIR), `run_post_check` runs **after** them (an inlined body could
-//! surface consume patterns the original `Call` never exposed). Order
-//! within each half is authored as the row order — the kernel never
-//! re-sorts.
-//!
-//! # The tier here answers a different question from `Transform::tier`
+//! The split is load-bearing: `run_pre_check` runs **before** the blocking sema
+//! checks (which then observe the post-fold / post-escape HIR), `run_post_check`
+//! **after** them (an inlined body could surface consume patterns the original
+//! `Call` never exposed). Order within each half is the row order — the kernel
+//! never re-sorts.
 //!
 //! A row's [`PassTier`] says what it may do **at this position**;
-//! `Transform::tier` says whether the pass is **removable**. Across the
-//! post-check half the two must agree, because nothing verifies after it: with
-//! no position to defend, a row's tier is exactly its removability, and the two
-//! declarations disagreeing there is a bug in one of them.
-//!
-//! Across the pre-check half they diverge by design: every row there is `Lower`
-//! whatever its toggle says, since `check_order`'s first tier rule refuses an
-//! optional row upstream of a verifier — a diagnostic that moved with the
-//! optimisation level would be one no report could explain.
-//!
-//! Position is the whole of that argument for `peephole` and `abs_idiom`, which
-//! carry no fact past themselves. It is not the whole of it for `const_fold` and
-//! `array_idioms`: those two rewrite the allocation shape `alloc_routing` and
-//! the drop passes read, so they also declare
+//! `Transform::tier` says whether the pass is **removable**. Post-check the two
+//! must agree, because nothing verifies after it: with no position to defend, a
+//! row's tier is exactly its removability. Pre-check they diverge by design:
+//! every row is `Lower` whatever its toggle says, since `check_order`'s first tier
+//! rule refuses an optional row upstream of a verifier — a diagnostic that moved
+//! with the optimisation level would be one no report could explain. Position is
+//! the whole argument for `peephole` / `abs_idiom`, which carry no fact past
+//! themselves; it is not for `const_fold` and `array_idioms`, which rewrite the
+//! allocation shape `alloc_routing` and the drop passes read, so they declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan) and the
 //! divergence is enforced rather than remembered.
 
@@ -64,8 +55,8 @@ use pre_check::pre_check_schedule;
 /// schedule's sink because the kernel hands `run` the unit and the sink
 /// but not the gating context; nothing here is ever written back.
 pub(crate) struct XformInputs {
-    /// What the target CPU executes natively — read by `auto_vectorize`
-    /// to pick a lane count.
+    /// What the machine compiling the program executes natively — read by
+    /// `auto_vectorize` to pick a lane count.
     pub(crate) simd: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches.
     pub(crate) lets: LetPropagation,
@@ -73,10 +64,10 @@ pub(crate) struct XformInputs {
 
 type XformEntry = PipelineEntry<HirProgram, XformInputs, TransformsToggle, FactSet>;
 
-/// The declaration of the three rows that move where a binding's storage lives.
+/// The declaration of the six rows that move where a binding's storage lives.
 ///
 /// Named once rather than spelled at each: they destroy the same fact for the
-/// same reason, and a reader comparing them should see one answer, not three
+/// same reason, and a reader comparing them should see one answer, not six
 /// that happen to match.
 fn drops_plan() -> FactSet {
     FactSet::of(&[SemaFact::DropPlan])

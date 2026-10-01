@@ -1,146 +1,52 @@
-//! HIR-mutating passes — phase 2 transforms that fold constants,
-//! promote stack allocations, inline trivial helpers, classify
-//! parameter / local slot kinds. Each pass mutates the `HirProgram`
-//! in place and runs after the lower / sema-check phase.
+//! HIR-mutating passes — phase 2 transforms that fold constants, promote stack
+//! allocations, inline trivial helpers, classify parameter / local slot kinds.
+//! Each pass mutates the `HirProgram` in place and runs after the lower /
+//! sema-check phase.
+//!
+//! # The folders
+//!
+//! A folder names **what its passes rewrite**, per CONV-018: [`dispatch`] which
+//! body a call reaches, [`idioms`] a multi-statement source shape fused into one
+//! operation, [`loops`] what a loop's shape permits, [`memory`] what happens to
+//! an object, its slot or a reference count, [`numeric`] an arithmetic or
+//! comparison shape, [`nullability`] a `Nullable<T>` narrowed to `T`,
+//! [`redundancy`] work that need not be redone, and [`concurrency`] an `async fn`
+//! rewritten into a coroutine.
+//!
+//! Every module is re-exported below, so its path through the phase is
+//! unchanged: `hir_passes::dce` reaches `redundancy/dce.rs` wherever the folder
+//! has put it.
 
-pub mod abs_idiom;
-pub mod array_idioms;
-pub mod async_lowering;
-pub mod auto_vectorize;
+pub mod concurrency;
+pub mod dispatch;
+pub mod idioms;
+pub mod loops;
+pub mod memory;
+pub mod nullability;
+pub mod numeric;
+pub mod redundancy;
+
 pub(crate) mod branch_outline;
-pub mod const_fold;
-pub mod container_acquire;
-pub mod cse;
-pub mod ctor_inline;
-pub mod dce;
-pub mod drop_insertion;
-pub mod escape;
-pub mod factory_inline;
-pub mod gather_prefetch;
-pub mod inline_trivial;
-pub mod licm;
-pub(crate) mod local_nullability;
-pub mod materialize_temps;
-pub mod monotonic_break;
-pub mod own_arg_temps;
-mod param_nullability;
-pub(crate) mod param_rc_convention;
-pub mod peephole;
 pub mod pipeline;
-pub mod prim_bound_dispatch;
-pub mod realloc_idiom;
-pub mod refcount_balance;
-pub mod return_widening;
-pub mod safe_field_narrow;
-pub mod self_tail_call;
-pub mod slot_class;
-pub mod strength_reduce;
+pub(crate) mod temp_local;
 pub(crate) mod transform;
 pub mod transforms_schedule;
-pub mod uninit_alloc;
-pub mod upsert_idiom;
 
-use axle_common::id_alloc::IdAllocator;
-use axle_diagnostics::Span;
-use axle_hir::{HirFunction, HirLocal, HirType, LocalId};
+pub use concurrency::async_lowering;
+pub use dispatch::{ctor_inline, factory_inline, inline_trivial, prim_bound_dispatch};
+pub use idioms::{array_idioms, upsert_idiom};
+pub use loops::{auto_vectorize, gather_prefetch, licm, monotonic_break, self_tail_call};
+pub use redundancy::{cse, dce};
 
-/// The next `LocalId.0` past the current maximum of `locals` (neither
-/// sorted nor gap-free), `0` for an empty table.
-///
-/// **This alone is not a collision-free seed.** `locals` has holes: a
-/// `for-of` induction is bound to a phi, so `hir_builder` mints its id
-/// without pushing a `HirLocal`. When the induction holds the highest id
-/// of the function, `max + 1` lands right on it. Only
-/// [`HirFunction::next_local_id`] knows about the holes; this is the
-/// fallback for a hand-built function whose counter was never stamped.
-///
-/// At the `u32` ceiling (4 billion locals in one function — unreachable
-/// for real programs) there is no free id left; rather than silently
-/// reuse the maximum (which would alias an existing `LocalId` and
-/// corrupt a GEP / alloca), the exhausted-space invariant is asserted.
-pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
-    locals.iter().map(|l| l.id.0).max().map_or(0, |m| {
-        m.checked_add(1)
-            .expect("LocalId u32 space exhausted while minting a pass temporary")
-    })
-}
+pub(crate) use memory::param_rc_convention;
+pub use memory::{
+    container_acquire, drop_insertion, escape, materialize_temps, own_arg_temps, refcount_balance,
+    slot_class, uninit_alloc,
+};
 
-/// The seed a minter must start from for `f`: past every id the function
-/// ever handed out, and past every local it still lists. The two agree in
-/// a lowered function; the `max` keeps a hand-built or already-rewritten
-/// one safe.
-pub(crate) fn mint_seed(f: &HirFunction) -> u32 {
-    f.next_local_id.max(next_local_id(&f.locals))
-}
+pub(crate) use nullability::local_nullability;
+pub use nullability::safe_field_narrow;
 
-/// A pass-temporary local minter: a monotone [`IdAllocator<LocalId>`] (the
-/// checked bump — no open-coded `+= 1` / `saturating_add` alias hazard)
-/// plus a detached buffer of the `HirLocal`s it mints. The caller appends
-/// the buffer onto the function's live `locals` with [`Self::commit_to`]
-/// after the walk, so the minter needs no borrow of `f.locals` during
-/// mutation.
-///
-/// Seed with [`Self::for_function`] — never with `locals.len()` (aliases a
-/// gap) nor with `max(locals) + 1` alone (aliases a `for-of` induction,
-/// which carries an id but no `HirLocal`).
-pub(crate) struct LocalMinter {
-    alloc: IdAllocator<LocalId>,
-    minted: Vec<HirLocal>,
-}
+pub use numeric::{abs_idiom, const_fold, peephole, return_widening, strength_reduce};
 
-impl LocalMinter {
-    /// Seed the id counter past every id `f` has ever handed out.
-    pub(crate) fn for_function(f: &HirFunction) -> Self {
-        Self {
-            alloc: IdAllocator::new(mint_seed(f)),
-            minted: Vec::new(),
-        }
-    }
-
-    /// Seed from an already-computed [`mint_seed`], for a caller that
-    /// cannot hold the `&HirFunction` across the walk.
-    pub(crate) fn from_seed(seed: u32) -> Self {
-        Self {
-            alloc: IdAllocator::new(seed),
-            minted: Vec::new(),
-        }
-    }
-
-    /// Mint a fresh `LocalId` and record a default `HirLocal` for it. `name`
-    /// receives the freshly-minted id so a caller whose naming convention is
-    /// id-derived (`__ret{n}`, an async temp) spells it once, at the mint.
-    pub(crate) fn fresh(
-        &mut self,
-        name: impl FnOnce(LocalId) -> String,
-        ty: HirType,
-        span: Span,
-    ) -> LocalId {
-        let id = self.alloc.fresh();
-        self.minted.push(HirLocal {
-            id,
-            name: name(id),
-            ty,
-            span,
-            ..HirLocal::default()
-        });
-        id
-    }
-
-    /// Append the minted locals onto `f` and raise its id counter, so the
-    /// next pass to mint into `f` starts past everything this one used.
-    pub(crate) fn commit_to(self, f: &mut HirFunction) {
-        f.next_local_id = f.next_local_id.max(self.alloc.high_water());
-        let mut minted = self.minted;
-        f.locals.append(&mut minted);
-    }
-
-    /// Append the minted locals onto a bare `locals` vector, leaving no
-    /// counter to raise. Test-only: a pass minting into a real
-    /// `HirFunction` uses [`Self::commit_to`], which also raises the id
-    /// counter so the next pass cannot reuse what this one took.
-    #[cfg(test)]
-    pub(crate) fn append_to(self, locals: &mut Vec<HirLocal>) {
-        let mut minted = self.minted;
-        locals.append(&mut minted);
-    }
-}
+pub(crate) use temp_local::{mint_seed, LocalMinter};
