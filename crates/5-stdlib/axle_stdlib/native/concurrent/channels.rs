@@ -99,12 +99,8 @@ impl<T: Send + 'static> Channel<T> {
         self.receiver.try_recv().ok()
     }
 
-    /// Clone sender for multiple producers; `None` once the channel is closed.
-    pub fn sender(&self) -> Option<Sender<T>> {
-        self.live_sender()
-    }
-
     /// Clone receiver for consumption
+    #[cfg(test)]
     pub fn receiver(&self) -> Receiver<T> {
         self.receiver.clone()
     }

@@ -178,11 +178,9 @@ fn __axle_stdlib_text___stringTrimEnd(s: AxleString) -> AxleString {
 #[axle_native]
 fn __axle_stdlib_text___stringToLowerCase(s: AxleString) -> AxleString {
     // Case folding can change the byte length (`'İ'` → `"i̇"`), so the
-    // intermediate `String` is unavoidable; construct the final
-    // `AxleString` from its bytes directly rather than handing the
-    // owned `String` to `from_rust` (same cost, but keeps every
-    // "already have a byte slice" site on the same `from_bytes` entry
-    // point instead of splitting between it and `from_rust`).
+    // intermediate `String` is unavoidable; build the final `AxleString`
+    // from its bytes so every "already have a byte slice" site stays on
+    // `from_bytes` rather than splitting between it and `from_rust`.
     AxleString::from_bytes(s.as_str().to_lowercase().as_bytes())
 }
 

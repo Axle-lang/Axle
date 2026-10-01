@@ -15,13 +15,10 @@ use crate::native::{diagnostics, handles};
 // ReentrantLock
 // ============================================================================
 //
-// Backed by the runtime's raw re-entrant mutex. The Axle ABI
-// exposes explicit `lock()` / `unlock()` pairs (no RAII), and
-// `RawReentrantMutex` is exactly that shape: lock / unlock are
-// independent operations with no guard to hold across the FFI
-// boundary. Reentrant — the owning thread may `lock()` repeatedly
-// and must `unlock()` a matching number of times, same contract as
-// a reentrant lock.
+// Backed by the runtime's raw re-entrant mutex: `lock` / `unlock` are
+// independent operations with no guard to hold across the FFI boundary,
+// and the owning thread may `lock()` repeatedly, matching each with an
+// `unlock()`.
 
 /// The concrete raw reentrant mutex stored behind a handle.
 type RawReentrant = ReentrantMutex;
@@ -44,11 +41,9 @@ fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i64) -> bool {
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_unlock(handle: i64) {
     handles::with::<RawReentrant, ()>(handle, |m| {
-        // The verdict is dropped: the Axle `ReentrantLock` contract pairs
-        // every `unlock()` with a prior `lock()` on the same thread, and a
-        // caller that breaks it is refused rather than obeyed — the lock
-        // answers `false` and stays held by whoever really owns it, so there
-        // is nothing here to report and nothing to repair.
+        // The verdict is dropped: a mismatched `unlock()` is refused — the
+        // lock answers `false` and stays held by its real owner — rather
+        // than obeyed, so there is nothing to report or repair.
         let _ = m.unlock();
     });
 }

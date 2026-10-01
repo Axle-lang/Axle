@@ -1,6 +1,6 @@
 //! Probe: which stdlib `.axle` modules successfully lower through
-//! the HIR codegen today? Same gate the `build.rs` emission phase
-//! will use once it's wired. Ignored by default — run with
+//! the HIR codegen? The same gate the `build.rs` emission phase
+//! uses. Ignored by default — run with
 //!
 //!     cargo test -p axle_stdlib --test codegen_probe -- --ignored --nocapture
 

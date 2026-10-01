@@ -3,8 +3,8 @@
 //!
 //!     cargo test -p axle_stdlib --test sema_probe -- --ignored --nocapture
 //!
-//! Used to decide whether S.RE.4 can wire sema into `build.rs`
-//! today or needs a dedicated stdlib-context entry point first.
+//! Used to decide whether sema can wire into `build.rs`
+//! or needs a dedicated stdlib-context entry point first.
 
 use std::fs;
 use std::path::PathBuf;

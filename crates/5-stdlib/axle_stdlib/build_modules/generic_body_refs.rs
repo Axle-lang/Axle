@@ -165,11 +165,8 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
         self.note_type(&expr.ty);
         match &expr.kind {
             // No embedded name of its own; the address expression is walked
-            // like any other child, and every type it mentions is noted there.
-            //
-            // The stdlib build *does* run the minting pass — `for_stdlib()`
-            // takes the default transform set — so this arm is not unreachable
-            // on the strength of a schedule. It is simply nothing to collect.
+            // like any other child. The stdlib build does run the minting
+            // pass, so this arm is deliberately nothing to collect.
             K::Prefetch(_) => {}
             K::Field(f) | K::SafeField(f) => self.note_tid(f.origin),
             K::HeapAlloc(a) | K::StackAlloc(a) | K::SharedAlloc(a) => self.note_tid(a.ty),
@@ -394,11 +391,9 @@ fn collect_user_ids(ty: &axle_hir::HirType, f: &mut impl FnMut(axle_hir::TypeId)
             collect_user_ids(&sig.return_type, f);
         }
         T::Ptr(Some(i)) => collect_user_ids(i, f),
-        // Enumerated, no `_`: a future `HirType` that wraps a `TypeId`
-        // must break the build here so it is added to the recursion —
-        // a silently-dropped id would leak a stdlib-build id unremapped
-        // into the user program (the exact corruption the mirror with
-        // `HirTypeIdRewrite` exists to prevent, CONV-001).
+        // Enumerated, no `_`: a future `HirType` wrapping a `TypeId` must break
+        // the build here so it joins the recursion — a silently-dropped id
+        // would leak a stdlib-build id unremapped into the user program.
         T::I8
         | T::I16
         | T::I32

@@ -411,8 +411,9 @@ class Path {
     }
 
     // ─── Predicates (silent-false; the I/O methods throw) ─────
+
+    /** Whether anything (file or directory) exists at this path. */
     pub fn exists(self) : bool {
-        /** Whether anything (file or directory) exists at this path. */
         return pathKind(self.repr) != PathKind::MISSING as i32;
     }
 

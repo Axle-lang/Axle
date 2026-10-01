@@ -220,12 +220,11 @@ fn __axle_stdlib_net_Socket_writeAsync(
         AxleException::io_exception("writeAsync: socket is not connected");
         return 0;
     };
-    // Flush eagerly straight from the borrowed payload — the common case
-    // (a loopback / unsaturated peer) accepts every byte in one go, so the
-    // future resolves synchronously and NOTHING is allocated. Only a genuine
-    // "would block" with bytes left parks, and then only the unsent tail is
-    // copied into the retained `WriteOp` (the borrowed `data` is freed by the
-    // caller once this shim returns, so the remainder must outlive it).
+    // Flush eagerly from the borrowed payload: the common case (a loopback /
+    // unsaturated peer) accepts every byte at once, so the future resolves
+    // synchronously with nothing allocated. Only a genuine "would block" with
+    // bytes left parks, copying just the unsent tail into the retained
+    // `WriteOp` — the borrowed `data` is freed once this shim returns.
     let bytes = data.as_bytes();
     let mut written = 0usize;
     loop {

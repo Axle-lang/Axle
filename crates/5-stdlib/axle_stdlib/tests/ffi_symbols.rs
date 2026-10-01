@@ -25,7 +25,7 @@ const MIN_EXPECTED: usize = 50;
 /// Walk `native/**/*.rs` recursively and return all function
 /// idents whose attribute list contains an `#[axle_native]` entry.
 /// The recursive walk lets `native/<group>/<stem>.rs` siblings
-/// surface alongside the legacy flat-layout files.
+/// surface alongside the flat files beside them.
 fn collect_axle_native_exports() -> Vec<(PathBuf, String)> {
     let native_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("native");
     let mut out = Vec::new();
@@ -202,13 +202,13 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         // destructor recovers the byte size from the `[capacity|length]`
         // header and routes through `__axle_runtime_huge_free(base, n)`
         // (munmap when huge, `libc::free` otherwise). Every stdlib class with
-        // an owned array field now references it. Defined in
+        // an owned array field references it. Defined in
         // `axle_runtime::memory`.
         "__axle_runtime_huge_free",
         // `spawn f(args)` in a stdlib body: codegen packs the arguments
         // into an untyped block, hands the pair to the runtime's thread
         // starter, and frees the block on the worker side. Defined in
-        // `axle_runtime::concurrency`; the names are
+        // `axle_runtime::{thread, spawn_args}`; the names are
         // `axle_common::abi::symbol::{SPAWN_ARGS_ALLOC, THREAD_SPAWN,
         // SPAWN_ARGS_FREE}`.
         "axle_spawn_args_alloc",
@@ -227,21 +227,10 @@ fn stdlib_bc_declares_only_mangled_ffi_names() {
         "fmod",
     ];
     // libc memory / C-string symbols introduced by `@link(symbol = "...")`
-    // bindings in pure-Axle stdlib classes (the `StringBuilder` byte
-    // buffer in `axle/text/text.axle`: realloc grows the storage,
-    // memcpy/memmove do the bulk copies, strlen reads a `string`
-    // argument's byte length). `malloc` / `free` already sit in
-    // `RUNTIME_EXTERNS`. Resolved against libc at user-program link
-    // time — same model as `LIBM_EXTERNS`.
-    //
-    // `calloc` is not a hand-written binding: `merge_bitcodes`'s `-Os`
-    // pass pipeline (`instcombine`) recognises a `malloc(n)` immediately
-    // followed by a full-object zero-init (a constructor whose
-    // `ctor_inits_all` is `false`, so codegen emits a pre-ctor
-    // `memset(self, 0)`) and folds the pair into one `calloc(1, n)` —
-    // libc guarantees `calloc` is exactly malloc-then-zero, so the fold
-    // is semantics-preserving. `malloc`/`free` already resolve against
-    // libc at link time, so no new library dependency is introduced.
+    // bindings in pure-Axle stdlib classes, resolved against libc at user
+    // link time like `LIBM_EXTERNS`. `calloc` is not hand-written: the `-Os`
+    // `instcombine` pass folds a `malloc(n)` plus the pre-ctor `memset(self, 0)`
+    // into one `calloc(1, n)`.
     const LIBC_EXTERNS: &[&str] = &["realloc", "memcpy", "memmove", "strlen", "calloc"];
     // The process primitives `std/sys/process` binds rather than shims:
     // `abort` has one spelling everywhere, and the id query is the one whose

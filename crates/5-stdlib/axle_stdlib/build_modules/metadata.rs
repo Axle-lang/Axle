@@ -49,12 +49,10 @@ pub(crate) fn build_stdlib_metadata(
         // `/** … */` docs recovered from this module's `.axle` source,
         // bound to exports by name below.
         let module_docs = docs_by_module.get(path);
-        // A function belongs to this module iff its (pre-mangling)
-        // HIR name appears in the AST. Class-method names mangle to
-        // `Class.method` in the HIR; free fn names stay bare. Names
-        // already mangled with the FFI prefix come from sema
-        // synthesising a sibling-module class — drop them, the real
-        // declaration owns the symbol elsewhere.
+        // A function belongs to this module iff its pre-mangling HIR name
+        // appears in the AST. An FFI-prefixed name comes from sema
+        // synthesising a sibling-module class, so drop it — the real
+        // declaration owns the symbol.
         let is_own_fn = |hir_name: &str| -> bool {
             if hir_name.starts_with(stdlib_symbol::PREFIX) {
                 return false;
@@ -63,11 +61,9 @@ pub(crate) fn build_stdlib_metadata(
         };
         let is_own_class = |name: &str| -> bool { own.classes.contains(name) };
         let is_own_trait = |name: &str| -> bool { own.traits.contains(name) };
-        // Names of every method (incl. ctor/dtor) of a **generic** class
-        // (`type_params` non-empty). Their full lowered `HirFunction` —
-        // body included — travels in the metadata so a user compilation can
-        // monomorphise the class locally for any type argument, with no
-        // hand-written per-(K, V) factory shim in `stdlib.bc`.
+        // Every method of a **generic** class: its full lowered body travels
+        // in the metadata so user compilation monomorphises the class
+        // locally, with no per-(K, V) factory shim in `stdlib.bc`.
         let generic_method_names: HashSet<String> = hir
             .types
             .iter()
@@ -106,16 +102,11 @@ pub(crate) fn build_stdlib_metadata(
                         .collect(),
                     param_names: f.params.iter().map(|p| p.name.clone()).collect(),
                     return_type: hir_type_to_ref_with_hir(hir, &f.return_type),
-                    // `throws` is a `Vec<String>` of exception class
-                    // names, sourced from the AST (`collect_throws_names`
-                    // in build.rs) rather than the HIR: each stdlib
-                    // module is compiled in isolation, so a cross-module
-                    // exception class degrades to `HirType::Error` in
-                    // `f.throws` and would be lost. The user-compilation
-                    // sema re-resolves each name to a `HirType` (see
-                    // `resolve_throws_names`) where the full stdlib
-                    // metadata IS available — keeping a native method's
-                    // declared `throws` contract alive for `may_throw`.
+                    // Sourced from the AST rather than the HIR: a module is
+                    // compiled in isolation, so a cross-module exception
+                    // class degrades to `HirType::Error` in `f.throws` and is
+                    // lost. User-compilation sema re-resolves each name where
+                    // the full metadata is available.
                     throws: throws_by_fn.get(&f.name).cloned().unwrap_or_default(),
                     is_native: f.is_native,
                     is_static: matches!(f.kind, HirFunctionKind::StaticMethod { .. }),
@@ -131,13 +122,9 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
-        // Export every `class` declaration so the user-compilation
-        // sema can synthesise the type on `import` and resolve
-        // `let x : Foo = ...` + method calls. Before this, classes
-        // like `AtomicI32` / `Thread` / `File` / `UnboundedChannel`
-        // were defined in the stdlib `.axle` sources but invisible
-        // to user code — every imported class name surfaced as
-        // `E0014 Undefined type`.
+        // Export every `class` declaration so user-compilation sema can
+        // synthesise the type on `import` and resolve `let x : Foo = ...`
+        // plus method calls.
         let classes: Vec<HirClassExport> = hir
             .types
             .iter()
@@ -190,15 +177,11 @@ pub(crate) fn build_stdlib_metadata(
                                     .map(|p| hir_type_to_ref_with_hir(hir, &p.ty))
                                     .collect(),
                                 return_type: hir_type_to_ref_with_hir(hir, &m.return_type),
-                                // From the AST, keyed `Trait.method`, for the
-                                // reason `HirFunctionExport::throws` is: a
-                                // module is compiled alone, so a cross-module
-                                // exception class is not a `HirType::User`
-                                // here and reading the HIR drops the name.
-                                // Dropping it on a *contract* is silent and
-                                // total — `impl_throws_within_contract` then
-                                // measures every implementer against a set
-                                // that permits nothing.
+                                // From the AST, for the reason
+                                // `HirFunctionExport::throws` is: a module is
+                                // compiled alone, so reading the HIR drops a
+                                // cross-module name. Losing it on a *contract*
+                                // measures every implementer against nothing.
                                 throws: throws_by_fn
                                     .get(&format!("{name}.{}", m.name))
                                     .cloned()
@@ -222,12 +205,10 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
-        // Export `enum` declarations so user code can `use` them and
-        // resolve `Enum::Variant` / enum-typed stdlib signatures (e.g.
-        // `FileOutputStream(path, FileOpenMode)`). A consuming module
-        // synthesises a cross-module enum into its own HIR on demand, so
-        // the export is filtered to enums this module actually declares —
-        // `is_own_enum` — otherwise a sibling re-exports an enum it borrows.
+        // Export `enum` declarations so user code can `use` them and resolve
+        // `Enum::Variant` / enum-typed signatures. A consuming module
+        // synthesises a cross-module enum on demand, so the export is filtered
+        // to enums this module declares — else a sibling re-exports borrowed.
         let is_own_enum = |name: &str| -> bool { own.enums.contains(name) };
         let mut types: Vec<HirTypeExport> = hir
             .types
@@ -245,13 +226,10 @@ pub(crate) fn build_stdlib_metadata(
                         variants: variants
                             .iter()
                             .map(|v| {
-                                // The export schema carries only (name,
-                                // discriminant) — no variant fields. A stdlib
-                                // enum with a payload variant would be
-                                // synthesised cross-module as all-nullary
-                                // (a silent miscompile), so reject it loudly
-                                // at build time. Latent: no stdlib enum has a
-                                // payload today.
+                                // The schema carries only (name, discriminant),
+                                // so a payload variant would synthesise
+                                // cross-module as all-nullary (a silent
+                                // miscompile) — reject it at build time.
                                 assert!(
                                     v.fields.is_empty(),
                                     "axle_stdlib build: enum `{}` variant `{}` \
@@ -271,13 +249,9 @@ pub(crate) fn build_stdlib_metadata(
             })
             .collect();
 
-        // A `struct` export is carried over from the AST prediscovery pass
-        // rather than rebuilt here. The lowered `HirTypeDef::Struct` keeps a
-        // field's name, type and rung but not its `= <literal>` default —
-        // that is source, evaluated at each literal — so a second producer on
-        // this side could only emit a record whose defaults were all absent,
-        // and a struct that silently lost them is worse than one that never
-        // crossed.
+        // Carried over from the AST prediscovery pass: the lowered
+        // `HirTypeDef::Struct` drops a field's `= <literal>` default, which is
+        // source, so rebuilding here could only emit a defaultless record.
         types.extend(own.structs.iter().cloned());
 
         // Carried over from prediscovery for the same reason a struct export
@@ -321,11 +295,9 @@ pub(crate) fn build_stdlib_metadata(
         prelude.builtin_classes.insert(name, module);
     }
 
-    // Seed every internal role from the canonical defaults, then overlay
-    // the prelude `[internal]` entries. The shipped blob is thus
-    // self-sufficient (all 14 roles) rather than the ≤3 the prelude names,
-    // so a consumer reading the shipped `internal_functions` directly
-    // (rather than `with_defaults()`) can't silently miss a role.
+    // Seed every role from the canonical defaults, then overlay the prelude
+    // `[internal]` entries: the shipped blob is self-sufficient, so a consumer
+    // reading `internal_functions` directly can't silently miss a role.
     let mut internal_functions = StdlibMetadata::with_defaults().internal_functions;
     for (name, module) in &prelude_toml.internals {
         let Some(role) = internal_role_for(name) else {
@@ -354,11 +326,9 @@ fn class_export(
     module_docs: Option<&doc_index::ModuleDocs>,
     throws_by_fn: &ModuleThrows,
 ) -> Option<HirClassExport> {
-    // Exceptions export through the same class-shaped metadata entry so
-    // user sema can `use` and catch them; which circuit the declaration
-    // belongs to travels as `is_exception`, because `HirTypeDef` itself is
-    // not serialized and the user side must rebuild the same variant.
-    // Exceptions carry no generics, so `type_params` is empty.
+    // Exceptions export through the same class-shaped entry so user sema can
+    // `use` and catch them; the circuit travels as `is_exception` because
+    // `HirTypeDef` is not serialized and the user side rebuilds the variant.
     let empty_type_params: Vec<String> = Vec::new();
     let (name, fields, base, traits, methods, type_params, is_exception) = match def {
         HirTypeDef::Class {
@@ -421,12 +391,10 @@ fn export_fields(hir: &axle_hir::HirProgram, fields: &[axle_hir::HirField]) -> V
         .map(|f| HirFieldExport {
             name: f.name.clone(),
             ty: hir_type_to_ref_with_hir(hir, &f.ty),
-            // The true source visibility, carried on the HIR field
-            // (`HirField.visibility`). Recording it — rather than
-            // hard-coding `Public` — is what lets user-compilation sema
-            // enforce an unmarked visibility on a container's
-            // implementation fields (`cap`/`mask`/…), so external code
-            // cannot store past an invariant the bounds engine trusts.
+            // The true source visibility (`HirField.visibility`). Recording it
+            // lets user-compilation sema enforce an unmarked visibility on a
+            // container's implementation fields, so external code cannot store
+            // past an invariant the bounds engine trusts.
             visibility: f.visibility,
         })
         .collect()
@@ -596,7 +564,7 @@ fn trait_default_body_export(
 }
 
 /// Whether `body` is within the shape the user-side metadata graft can
-/// relocate today: a self-referential primitive body (literals / locals /
+/// relocate: a self-referential primitive body (literals / locals /
 /// params / `self` / primitive operators, returned or evaluated) carrying
 /// no field access, call, allocation, cast or other construct whose
 /// embedded id the minimal user-side remap leaves untouched. A `false`
@@ -795,13 +763,9 @@ fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) 
             is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         },
-        // The remaining variants carry no `TypeId` / name, so the plain
-        // encoder is lossless for them — delegate per-arm. Enumerated with
-        // no `_` wildcard (matching the sibling `hir_type_to_ref` and
-        // `collect_user_ids`) so a future id-bearing `HirType` variant
-        // breaks the build here too, rather than silently routing through the
-        // plain encoder and dropping its name — the exact drift the
-        // `Function` arm above exists to prevent.
+        // These variants carry no `TypeId`, so the plain encoder is lossless —
+        // delegate per-arm, enumerated with no `_` so a future id-bearing
+        // variant breaks the build here rather than dropping its name.
         T::I8
         | T::I16
         | T::I32
@@ -826,7 +790,7 @@ fn hir_type_to_ref_with_hir(hir: &axle_hir::HirProgram, ty: &axle_hir::HirType) 
 /// `HirTypeRef` used by `StdlibMetadata`. `User(TypeId)` loses the
 /// numeric id (which is session-local) and falls back to an empty
 /// name — downstream consumers only care about primitive /
-/// pointer / array shapes today.
+/// pointer / array shapes.
 fn hir_type_to_ref(ty: &axle_hir::HirType) -> HirTypeRef {
     use axle_hir::stdlib_metadata::HirTypeRef as R;
     use axle_hir::HirType as T;

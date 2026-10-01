@@ -104,13 +104,9 @@ pub(crate) fn validate_coherence(
 
     let mut issues = Vec::new();
     for nref in &axle_natives {
-        // A `extern "C" fn` inside a generic class fans out into one symbol
-        // per mono-dim combination, which sema mangles through
-        // `mangle_generic_method`. The Rust side must export each of
-        // those per-T symbols (as plain `#[axle_native]` fns). Probe
-        // just one representative here — the all-`i32` mangling; the
-        // linker catches any missing per-T straggler at user-program
-        // link time anyway.
+        // A generic class's `extern "C" fn` fans out into one symbol per
+        // mono-dim combination. Probing the all-`i32` representative suffices:
+        // the linker catches any missing per-T straggler at user-program link.
         let expected_symbols: Vec<String> = match &nref.class {
             Some((cls, arity)) if *arity > 0 => {
                 let dims: Vec<&str> = iter::repeat_n("i32", *arity).collect();
@@ -129,11 +125,9 @@ pub(crate) fn validate_coherence(
                 vec![mangle_axle_to_ffi(module_path, cls, &nref.method)]
             }
         };
-        // Prelude free functions keep the flat
-        // `__axle_stdlib_{module}_{name}` shape even when they are
-        // syntactically wrapped in a class (e.g. `System.exit` in
-        // system.axle). Accept either class-qualified or free-function
-        // mangling for prelude names.
+        // A prelude free function keeps the flat `__axle_stdlib_{module}_{name}`
+        // shape even when syntactically wrapped in a class (`System.exit`), so
+        // either mangling satisfies it.
         let free_style = mangle_axle_to_ffi(module_path, None, &nref.method);
         let prelude_satisfied =
             prelude_names.contains(&nref.method) && rust_symbols.contains_key(&free_style);
@@ -313,11 +307,9 @@ fn collect_axle_native_names(text: &str) -> Result<Vec<NativeFnRef>, String> {
             DeclarationKind::Exception(e) => {
                 collect_class_methods(&mut out, &e.name, e.generic_params.len(), &e.members);
             }
-            // Named rather than `_`, for the reason the two arms above exist:
-            // a kind that grows a class body must break this match, not fall
-            // silently into a catch-all. `Function` is listed because the
-            // guarded arm above covers only the `extern "C"` import shape; a
-            // plain function declaration reaches here.
+            // Named rather than `_`: a kind that grows a class body must break
+            // this match. `Function` is listed because the guarded arm above
+            // covers only the `extern "C"` import shape.
             DeclarationKind::Function(_)
             | DeclarationKind::Variable(_)
             | DeclarationKind::Struct(_)
