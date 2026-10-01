@@ -3,7 +3,7 @@
 //!
 //! Entry: a module holding the program's own lowered bodies. Exit: the same
 //! module with every blob body it reaches, laid out as a whole fold lays them
-//! out (`.claude/docs/codegen/pipeline/bitcode-fold.md`), and — on a host
+//! out, and — on a host
 //! target at `-O ≥ 2` — the native leaves folded in behind them for the inliner.
 //!
 //! The two folds are one step because their order is part of the result: the

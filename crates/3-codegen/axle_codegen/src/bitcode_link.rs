@@ -60,12 +60,10 @@ impl Compiler {
         module::link_bitcode_module(&user_module, &context, stdlib_bitcode, STDLIB_BLOB_LABEL)
             .map_err(|e| codegen_err_vec(module_link_error(STDLIB_BLOB_LABEL, e)))?;
 
-        // Run the IR pass pipeline AFTER linking so cross-module
-        // inlining / inter-procedural opts can fire on the unified
-        // module. At -O0 `pass_target_machine` returns `None` and
-        // `run_passes` runs the neutral canonicalization spec against a
-        // generic machine; at -O ≥ 2 it runs the full `default<O…>`
-        // pipeline on the host-tuned machine.
+        // Run the IR pass pipeline AFTER linking so cross-module inlining /
+        // inter-procedural opts fire on the unified module. At -O0
+        // `pass_target_machine` returns `None` and the neutral canonicalization
+        // spec runs; at -O ≥ 2 the full `default<O…>` pipeline runs.
         self.run_passes(&user_module, self.pass_target_machine()?.as_ref())?;
         Ok(user_module.bitcode())
     }

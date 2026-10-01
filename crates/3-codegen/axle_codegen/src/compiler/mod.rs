@@ -137,11 +137,9 @@ impl Compiler {
             module_name: module_name.into(),
             target: None,
             stdlib_meta: None,
-            // The enum's own default rather than a second opinion here. The two
-            // levels below `-O2` are indistinguishable to codegen — same
-            // pipeline spec, same machine tier, no IR passes — so this names
-            // the ladder's default instead of pinning a level that only differs
-            // in what sema did upstream.
+            // The enum's own default rather than a second opinion. Below `-O2`
+            // the levels are indistinguishable to codegen — same pipeline spec,
+            // machine tier and IR passes — so name the ladder's default.
             opt_level: OptLevel::default(),
             internal_linkage_default: false,
             extra_bitcodes: Vec::new(),

@@ -91,16 +91,10 @@ impl Compiler {
         let stdlib_merged = !self.extra_bitcodes.is_empty();
         let visible = link_visible_symbols(hir, unit);
         self.fold_foreign_code(&module, context, &visible)?;
-        // After **every** body has been folded in — the merged bitcodes above
-        // and the native leaves just imported — so no later fold reintroduces a
-        // reference the rename never saw. Placed before this, it misses the
-        // leaves' own allocator calls: an inlined leaf such as
-        // `axle_string_free` then frees buffers no counter ever sees, and the
-        // tally reports a fraction of what the program did.
-        //
-        // Still before the pass pipeline, so the redirected declarations keep
-        // carrying the `allockind` / `alloc-family` attributes LLVM reasons
-        // about allocators through.
+        // After **every** body is folded in — merged bitcodes and native leaves
+        // — or a later fold reintroduces a reference the rename never saw. Still
+        // before the pass pipeline, so the redirected declarations keep their
+        // `allockind` / `alloc-family` attributes.
         if self.alloc_stats() {
             // Propagated, not counted: a table entry the module refuses leaves a
             // half-instrumented binary that looks exactly like a whole one and
@@ -109,34 +103,22 @@ impl Compiler {
             alloc_stats::redirect_allocators(&module).map_err(|e| vec![CodegenError::from(e)])?;
         }
         prune_dead_externals(&module);
-        // `internalize_post_link` exists to let `globaldce` drop
-        // pre-monomorphised stdlib bodies the user never references.
-        // It only earns its keep when stdlib bitcode was actually
-        // folded in; without that merge, demoting every user fn to
-        // `Internal` would silently change the linkage of helpers
-        // the caller may still want externally visible.
+        // `internalize_post_link` lets `globaldce` drop pre-monomorphised stdlib
+        // bodies the user never references, but only earns its keep when stdlib
+        // bitcode was folded in: without that merge, demoting every user fn to
+        // `Internal` would change the linkage of helpers the caller still wants.
         if stdlib_merged {
             internalize_post_link(&module, &visible);
-            // Drop the pre-monomorphised stdlib / runtime bodies the user
-            // never reaches now — before the (later) `default<O…>` pipeline —
-            // at every level. Where the LLVM pipeline runs (`-O ≥ 2`) this is
-            // a compile-time win: the expensive inlining / vectorisation / LICM
-            // passes never process the dead stdlib at all (the pipeline's
-            // own end-of-run `globaldce` would drop it only *after* paying to
-            // optimise it). Below that the pipeline is skipped entirely, so
-            // this is the sole `globaldce` keeping that stdlib out of object
-            // emit. Output is
-            // unchanged either way — only the wasted pass work is removed.
-            // `globaldce` is target-independent, so a generic machine suffices.
+            // Drop the pre-monomorphised stdlib / runtime bodies the user never
+            // reaches, before the `default<O…>` pipeline: at `-O ≥ 2` the costly
+            // passes then never process dead stdlib; below it the pipeline is
+            // skipped, so this is the sole `globaldce`. Output is unchanged.
             self.strip_dead_globals(&module)?;
         }
-        // ELF only: put each defined symbol in its own section so the
-        // linker's `--gc-sections` (passed only for ELF) can drop an
-        // unreferenced symbol's whole section — the manual equivalent of
-        // `-ffunction-sections` the kernel's `build_machine` does not expose.
-        // Runs after internalize/globaldce so it only tags the survivors,
-        // and never on the reproducible `stdlib.bc` / `runtime.bc` blobs
-        // (they bypass `prepare_user_module` via `compile_hir_to_bitcode`).
+        // ELF only: put each defined symbol in its own section so the linker's
+        // `--gc-sections` can drop an unreferenced one — the manual equivalent
+        // of `-ffunction-sections`. Runs after internalize/globaldce, and never
+        // on the reproducible `stdlib.bc` / `runtime.bc` blobs.
         if self.effective_target().is_linux() {
             post_link::apply_section_partitioning(&module);
         }

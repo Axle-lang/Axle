@@ -115,15 +115,6 @@ pub fn runtime_symbol_uncatalogued(symbol: impl Display) -> String {
     )
 }
 
-/// `super(...)` invoked in a class whose base class has no
-/// constructor.
-pub fn super_base_no_ctor(base_type_id: axle_hir::TypeId) -> String {
-    format!(
-        "super(...): base class TypeId({}) has no constructor",
-        base_type_id.0
-    )
-}
-
 /// The per-function cleanup stack lost the frame a lowering had just
 /// pushed — a structural invariant breach (the body emission popped a
 /// frame it does not own). `context` names the lowering whose frame

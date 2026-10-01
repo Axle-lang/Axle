@@ -11,7 +11,7 @@ use axle_codegen_kernel::machine::Reloc;
 use super::*;
 
 /// Builds a minimal `fn(name) -> i32 { return 0 }` HIR function.
-/// Shared by the E-4 / E-6 regression tests below — both only
+/// Shared by the declaration-shape tests below — both only
 /// care about the function's *declaration shape* (linkage,
 /// target attrs), not its body.
 fn mk_trivial_int_return_fn(name: &str, id: u32, is_native: bool) -> axle_hir::HirFunction {
@@ -283,7 +283,7 @@ fn with_opt_level_o2_strips_redundant_alloca() {
             ownership: OwnershipKind::Borrowed,
             span: sp,
             // `echo(x)` is read-only — sema's
-            // `slot_class_annotate` would set Direct here, and
+            // `slot_class` would set Direct here, and
             // codegen must honor it. Hand-rolled fixture sets
             // it explicitly because we bypass sema.
             slot_class: SlotClass::Direct,
@@ -321,9 +321,9 @@ fn with_opt_level_o2_strips_redundant_alloca() {
         .expect("O2 IR must emit");
 
     // Read-only params skip the entry-block alloca at every
-    // opt level (codegen pre-mem2reg, see `param_analysis`).
+    // opt level, decided by the `slot_class` stamp before mem2reg runs.
     // Both -O0 and -O2 produce the same alloca-free body for
-    // `echo(x)`. The test now locks that invariant.
+    // `echo(x)`. The test locks that invariant.
     assert!(
         !unopt.contains("alloca"),
         "O0 IR should skip alloca for read-only params; got:\n{}",

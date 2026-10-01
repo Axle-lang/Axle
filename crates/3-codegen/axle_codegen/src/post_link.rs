@@ -52,10 +52,8 @@ pub(crate) fn internalize_post_link(module: &Module<'_>, exported: &HashSet<Stri
             continue;
         }
         // An `extern "C"` export is defined here *for* something outside the
-        // module. Internalizing it would let `globaldce` delete a symbol
-        // whose only caller is, by construction, not in this module — and
-        // the failure surfaces as a missing symbol at the consumer's link,
-        // one build step away from the decision that caused it.
+        // module; internalizing it lets `globaldce` delete a symbol whose only
+        // caller is not in this module, surfacing as a consumer link failure.
         if exported.contains(f.name().as_str()) {
             continue;
         }

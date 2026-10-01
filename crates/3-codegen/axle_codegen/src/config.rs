@@ -127,70 +127,46 @@ impl OptLevel {
         }
     }
 
-    /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`).
-    /// Centralised here so the string survives only at the LLVM
-    /// boundary, not as a magic literal at the call site.
+    /// LLVM new-pass-manager pipeline spec (see `opt -passes=...`),
+    /// centralised so the string survives only at the LLVM boundary.
     ///
-    /// `O0` is NOT empty: it runs a minimal, semantically-neutral
-    /// canonicalization (`always-inline,mem2reg,sroa,simplifycfg`) so a
-    /// default build stops shipping the all-in-memory alloca/store profile
-    /// the binding lowering emits (each param/local is an `alloca`+`store`;
-    /// without `mem2reg`/`sroa` every read is a `load`). `always-inline`
-    /// runs first so the `alwaysinline`-tagged trivial wrappers sema stamps
-    /// (`inline_decision`: `Math::sqrt` and friends) are folded into their
-    /// call sites even at `-O0` — otherwise every stdlib helper call pays a
-    /// thunk hop; the inlined allocas then get promoted by the following
-    /// `mem2reg`/`sroa`. All four passes reorder nothing observable and add
-    /// no aggressive transforms — the reproducible-ish `O0` contract holds
-    /// while the backend no longer receives dead memory / call traffic.
-    /// (`instcombine` is intentionally omitted: run standalone it asserts a
-    /// 1-iteration fixpoint LLVM only guarantees inside `default<O…>`.)
+    /// `O0` is not empty: it runs a minimal, semantically-neutral
+    /// canonicalization, so a default build stops shipping the all-in-memory
+    /// alloca/store profile the binding lowering emits (every param and local
+    /// is an `alloca` + `store`; without `mem2reg`/`sroa` every read is a
+    /// `load`). `always-inline` runs first so the `alwaysinline`-tagged
+    /// trivial wrappers sema stamps (`inline_decision`: `Math::sqrt` and
+    /// friends) fold into their call sites even here — otherwise every stdlib
+    /// helper call pays a thunk hop — and the inlined allocas are then
+    /// promoted by `mem2reg`/`sroa`.
+    ///
+    /// # Why the `-O0` spec stops there
+    ///
+    /// The obvious next step is arithmetic: `simplifycfg` runs last and
+    /// exposes what nothing then folds, so a second `early-cse,simplifycfg`
+    /// round, or `sccp` + `instcombine<no-verify-fixpoint>` (which disarms the
+    /// fixpoint assert `instcombine` otherwise trips outside `default<O…>`),
+    /// would fold more of it for a small share of a pipeline. Rejected, and
+    /// not over compile time: `-O0` is the **measurement instrument** for
+    /// every guard a sema pass proved something. Those tests assert on the
+    /// shape of this module — a division that must be a bare `lshr`, a buffer
+    /// size that must carry no product, a bounds trap that must still be there
+    /// in the control sample — and can only tell "sema stamped it" from "LLVM
+    /// found it anyway" while the backend is too weak to find it. The stronger
+    /// passes red those guards, `relational_growfactor_ir`'s control among
+    /// them, where the pass deletes an `axle_panic_oob` sema deliberately did
+    /// not elide; a guard reddened this way does not fail loudly, it passes
+    /// blind against a floor nobody proved. Anything stronger therefore
+    /// belongs at `-O1`+, where no guard reads the shape.
+    ///
+    /// `O1` shares the spec: the two levels below `-O2` differ in the HIR
+    /// transforms sema runs, not in the IR pipeline behind them, and the
+    /// guards above read this module at both.
     pub(crate) fn pass_pipeline_spec(self) -> &'static str {
         match self {
-            // `early-cse` is the one redundancy fold `-O0` gets. Nothing else in
-            // this spec removes a value computed twice, and codegen emits such
-            // pairs by construction: the sign-correction sequence of a `/` and a
-            // `%` on the same operands, a `sext` for a read GEP and the same
-            // `sext` for the write GEP beside it.
-            //
-            // It pays for itself: a linear single-pass CSE is a fraction of what
-            // the backend then spends, and what it removes is exactly what the
-            // backend would otherwise have to select and write. `instcombine`
-            // stays out — run
-            // standalone it asserts a 1-iteration fixpoint LLVM only guarantees
-            // inside `default<O…>`.
-            //
-            // ## Why the spec stops here, and what the budget actually is
-            //
-            // The obvious next step is arithmetic: `simplifycfg` runs last and
-            // exposes what nothing then folds, so a second `early-cse,
-            // simplifycfg` round, or `sccp` + `instcombine<no-verify-fixpoint>`
-            // (the parameter that disarms the fixpoint assert above), would fold
-            // arithmetic this spec leaves standing, for a small share of a
-            // pipeline that is itself a small share of the build. Both are
-            // rejected, and the reason is not compile time.
-            //
-            // `-O0` is the **measurement instrument** for every guard that a
-            // sema pass proved something. Those tests assert on the shape of
-            // this module — a division that must be a bare `lshr`, a buffer
-            // size that must carry no product, a bounds trap that must still be
-            // there in the control sample. They can only tell "sema stamped it"
-            // from "LLVM found it anyway" while the backend is too weak to find
-            // it. Run against those guards rather than argued about: `sccp` +
-            // `instcombine` reds a batch of them, and a second `simplifycfg`
-            // alone reds several — including
-            // `relational_growfactor_ir`'s control, where the pass deletes an
-            // `axle_panic_oob` that sema deliberately did **not** elide. That
-            // guard does not fail loudly afterwards; it passes, blind, against
-            // a floor nobody proved.
-            //
-            // Anything stronger therefore belongs at `-O1`+, where no guard
-            // reads the shape. The budget for `-O0` is spent.
-            //
-            // `O1` shares the spec: the two levels below `-O2` differ in the HIR
-            // transforms sema runs, not in the IR pipeline behind them, and the
-            // guards above read this module at both. LLVM's own `default<O1>`
-            // is what the ladder gives up to buy the floor.
+            // `early-cse` is the one redundancy fold `-O0` gets: codegen emits
+            // value pairs by construction (the sign correction of `/`, the `sext`
+            // of a read GEP beside its write GEP), cheap in a linear pass.
             Self::O0 | Self::O1 => "always-inline,mem2reg,sroa,early-cse,simplifycfg",
             Self::O2 => "default<O2>",
             Self::O3 => "default<O3>",

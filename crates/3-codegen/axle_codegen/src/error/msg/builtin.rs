@@ -14,6 +14,20 @@ pub fn builtin_id_out_of_range(id: impl Display) -> String {
 pub const WORD_ACCESS_WITHOUT_ITS_OPERANDS: &str =
     "a word access carries its buffer, index and length, and a store its value";
 
+/// A codegen builtin registry row names a builtin no entry of the L1
+/// `BUILTINS` table carries: the reserved constant and the spec drifted
+/// apart, so the row has no id to dispatch on.
+pub fn builtin_registry_name_unknown(name: impl Display) -> String {
+    format!("codegen builtin registry names `{name}`, absent from the BUILTINS table")
+}
+
+/// A builtin id resolved from `BUILTINS::id_for` has no arity in the same
+/// table — an entry whose id and arity disagreed, which the table cannot
+/// produce without drifting from itself.
+pub fn builtin_spec_missing_arity(id: impl Display) -> String {
+    format!("BUILTINS entry for BuiltinId({}) carries no arity", id)
+}
+
 /// A builtin call reached codegen with an argument count its registered
 /// arity rejects. Sema's call sites enforce arity upstream, so a
 /// mismatch here is a builder bug rather than a user error.

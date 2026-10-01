@@ -102,12 +102,10 @@ pub(super) fn unix(
     push_inputs(&mut argv, inputs);
     argv.push("-o".into());
     argv.push(inputs.output.into());
-    // pthread / dl / m / rt / util are usually pulled in transitively by libc
-    // on glibc, but Rust std references them directly — keep them explicit so
-    // musl / static glibc setups also work, with the caveat that musl may not
-    // ship `-lrt` / `-lutil` as separate libraries (their symbols are folded
-    // into libc itself). Until we add per-target lib lists, musl users may need
-    // to wrap with `clang -static-libgcc` and skip this codepath.
+    // pthread / dl / m / rt / util are usually pulled in transitively by libc on
+    // glibc, but Rust std references them directly — keep them explicit so musl /
+    // static glibc setups also work, with the caveat that musl folds `-lrt` /
+    // `-lutil` into libc. Musl users may need `-static-libgcc`.
     for lib in ["-lpthread", "-ldl", "-lm", "-lrt", "-lutil"] {
         argv.push(lib.into());
     }
@@ -119,11 +117,9 @@ pub(super) fn unix(
 /// The ELF-only half of the Unix line, split out because the Mach-O branch
 /// shares none of it and the caller reads better as two named halves.
 fn elf_flags(argv: &mut Vec<OsString>, reloc: Reloc) {
-    // A static-reloc final executable is position-*dependent*: ask the driver
-    // for a non-PIE image so the absolute relocations that machine emitted
-    // match the link. Emitted for ELF only; a PIC build (the default, and every
-    // relocatable artefact) omits it and links a PIE. `--pie` forces `reloc`
-    // back to `PIC` upstream.
+    // A static-reloc final executable is position-*dependent*: ask the driver for
+    // a non-PIE image so the absolute relocations emitted match the link. ELF
+    // only — a PIC build links a PIE, and `--pie` forces `reloc` back to `PIC`.
     if matches!(reloc, Reloc::Static) {
         argv.push(LINKER_NO_PIE.into());
     }
