@@ -71,15 +71,10 @@ pub(crate) fn fold(lv: &HirLValue, lv_ty: &HirType, rhs: &mut HirExpr) -> Option
 /// assignment is not the read-modify-write idiom or folding it would be
 /// observable. See the module `//!` for the four conditions.
 fn folded_op(lv: &HirLValue, lv_ty: &HirType, rhs: &HirExpr) -> Option<CompoundOp> {
-    // Only an indexed place is worth rebuilding: its address is itself a
-    // program (the whole index expression, plus the bounds guard, plus the
-    // GEP), and that program is what the source spells twice. A `Local` /
-    // `Param` place *is* its slot and a `Field` place is a constant offset
-    // off a receiver — neither recomputes anything a second read would
-    // duplicate, so leaving them as a plain `Assign` costs no IR and keeps
-    // the passes that read `Assign` on a binding (range narrowing, the
-    // constructor-init ledger, the arithmetic peepholes) seeing the shape
-    // they were written against.
+    // Only an indexed place is worth rebuilding: its address is a program (the
+    // index expression, the bounds guard, the GEP) the source spells twice. A
+    // `Local` / `Param` place *is* its slot and a `Field` place a constant offset,
+    // so a plain `Assign` costs no IR and keeps the `Assign`-reading passes intact.
     let HirLValue::Index { receiver, idx, .. } = lv else {
         return None;
     };
@@ -92,12 +87,10 @@ fn folded_op(lv: &HirLValue, lv_ty: &HirType, rhs: &HirExpr) -> Option<CompoundO
     }
     match &rhs.kind {
         HirExprKind::ArithBinary(b) => {
-            // `Div` / `Mod` are excluded on purpose: the compound path
-            // hardcodes `ScalarSignedness::Signed` and `SignedDivGuard::Emit`,
-            // so folding an unsigned division would flip `udiv` to `sdiv`,
-            // and folding a division sema proved guard-free would resurrect
-            // the guard. `Add` / `Sub` / `Mul` read neither witness — the
-            // instruction is the same either way.
+            // `Div` / `Mod` are excluded on purpose: the compound path hardcodes
+            // `ScalarSignedness::Signed` and `SignedDivGuard::Emit`, so folding an unsigned
+            // division would flip `udiv` to `sdiv`, and folding a guard-free one would
+            // resurrect the guard. `Add` / `Sub` / `Mul` read neither witness.
             if !matches!(b.op, ArithOp::Add | ArithOp::Sub | ArithOp::Mul) {
                 return None;
             }
@@ -153,11 +146,9 @@ fn same_place(receiver: &HirExpr, idx: &HirExpr, expr: &HirExpr) -> bool {
 /// per-site policy, not value semantics, and the surviving node keeps the
 /// write site's own stamps.
 fn same_expr(a: &HirExpr, b: &HirExpr) -> bool {
-    // Same shape at a different width is a different computation (an `i8`
-    // add wraps where an `i32` one does not). Both spellings come from the
-    // same statement and the same typing rules, so this holds on every
-    // foldable shape — it is here so a future divergence declines the fold
-    // instead of silently folding two different computations into one.
+    // Same shape at a different width is a different computation (an `i8` add wraps where an
+    // `i32` one does not). Both spellings come from the same statement and typing rules, so
+    // this holds on every foldable shape; it is here so a future divergence declines the fold.
     if a.ty != b.ty {
         return false;
     }

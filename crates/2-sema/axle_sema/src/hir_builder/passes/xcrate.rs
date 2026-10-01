@@ -25,15 +25,10 @@ pub(super) fn register_xcrate_use(ctx: &mut LowerCtx, dep_alias: &str, tree: &Us
         match ctx.resolve_crate_item(dep_alias, &item) {
             Some(CrateItem::Function(fid)) => ctx.naming.ids.insert_function(local, fid),
             Some(CrateItem::Type(tid)) => {
-                // The class's `pub static` fields come with it. They are
-                // globals named `Class::FIELD`, and no `use` ever names one —
-                // a dependent imports the class and writes `Flags::RESIZABLE`.
-                // Keyed by the class's **declared** name, not by the local
-                // alias, because that is the key the reader computes: the
-                // resolver reaches the type first and spells the key from the
-                // type's own name. So `use dep::Flags as F;` then
-                // `F::RESIZABLE` resolves too — `F` names the type, the type
-                // names the key.
+                // The class's `pub static` fields come with it — globals named
+                // `Class::FIELD`, which no `use` ever names (a dependent writes
+                // `Flags::RESIZABLE`). Keyed by the **declared** name, what the
+                // resolver spells, so `F::RESIZABLE` through an alias resolves too.
                 for exported in ctx.crate_class_statics(dep_alias, &item) {
                     let key = naming::static_field_of(&item, &exported.field);
                     ctx.naming.ids.insert_global(key, exported.id, exported.ty);

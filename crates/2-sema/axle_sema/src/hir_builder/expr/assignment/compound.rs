@@ -104,11 +104,10 @@ pub(crate) fn lower(
     }
 
     if let Some(bit) = classify_bit(op) {
-        // Bitwise compound (`x |= v`, `x &= v`, …): emit a real
-        // `Compound` variant rather than desugaring to
-        // `Assign(BitBinary(read(target), rhs))`. The desugar form
-        // re-evaluated any side-effecting subexpression in the target
-        // (e.g. `arr[f()] |= 1` would call `f()` twice — once for the
+        // Bitwise compound (`x |= v`, `x &= v`, …): emit a real `Compound`
+        // variant rather than desugaring to `Assign(BitBinary(read(target),
+        // rhs))` — the desugar form re-evaluates any side-effecting target
+        // subexpression (`arr[f()] |= 1` would call `f()` twice, once for the
         // read, once for the write).
         let ty = lvalue_type(ctx, &lv);
         // `x <<= n` shifts by the same count `x = x << n` does, confined to
@@ -144,11 +143,10 @@ pub(crate) fn lower(
         return logical_compound(ctx, lv, logical, target, value, span);
     }
 
-    // An operator the three `classify_*` tables don't recognise is a
-    // parser↔sema drift: `compound_to_binary_op` only ever produces
-    // operators those tables cover. Diagnose the desync rather than
-    // returning a mute `HirExpr::Error` that would swallow the fault
-    // and surface as an unexplained downstream cascade.
+    // An operator the three `classify_*` tables don't recognise is a parser↔sema
+    // drift: `compound_to_binary_op` only ever produces operators those tables
+    // cover. Diagnose the desync rather than returning a mute `HirExpr::Error`
+    // that would swallow the fault and surface as an unexplained cascade.
     ctx.err(SemanticError::invalid_compound_operator(span));
     ctx.make_error(span, HirType::Unit)
 }
@@ -202,11 +200,10 @@ fn logical_compound(
         return ctx.make_error(span, HirType::Unit);
     }
 
-    // Pure target ⇒ re-converting the AST read is observationally a
-    // single evaluation. The canonical binary checkers own the typing
-    // rules (bool operands for `&&` / `||`, nullable peel for `??`)
-    // and produce the short-circuiting HIR shape codegen already
-    // lowers.
+    // Pure target ⇒ re-converting the AST read is observationally a single
+    // evaluation. The canonical binary checkers own the typing rules (bool
+    // operands for `&&` / `||`, nullable peel for `??`) and produce the
+    // short-circuiting HIR shape codegen already lowers.
     let read = convert_expression(ctx, target);
     let rhs = convert_expression(ctx, value);
     let combined = match op {

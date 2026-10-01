@@ -13,13 +13,16 @@ use axle_hir::NestedItemRef;
 use super::{ctx, function};
 
 pub mod block;
+pub mod defer;
 pub mod destructure;
 pub mod exceptions;
+pub mod free;
 pub mod if_stmt;
 pub mod loops;
-pub mod misc;
 pub mod release_slot;
 pub mod return_stmt;
+pub mod super_call;
+pub mod synchronized;
 pub mod var_decl;
 
 use axle_ast::{Statement as AstStatement, StatementKind};
@@ -50,10 +53,9 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
 
         // A destructuring binding becomes several HIR statements, so it is
         // intercepted by [`convert_statement_seq`] wherever a *list* of
-        // statements is lowered. The one single-statement position a
-        // statement can reach — the body of a `defer` — is refused by the
-        // parser, so this arm is the shape-is-forbidden-here route rather
-        // than a lowering.
+        // statements is lowered. The one single-statement position a statement
+        // can reach — the body of a `defer` — is refused by the parser, so this
+        // arm is the shape-is-forbidden-here route rather than a lowering.
         StatementKind::Destructure(_) => error_placeholder(ctx, stmt),
 
         StatementKind::Expression(e) => {
@@ -77,11 +79,10 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
         }
 
-        // `unsafe { … }` lowers to an ordinary block — the marker's
-        // only effect is sema-side: while its body is lowered the
-        // `unsafe` depth is raised so the raw-pointer gates accept
-        // `ptr<T>` deref / `i64 ↔ ptr` casts. Codegen never sees the
-        // distinction (CONV-001: sema decides, codegen reads).
+        // `unsafe { … }` lowers to an ordinary block — the marker's only effect
+        // is sema-side: while its body is lowered the `unsafe` depth is raised so
+        // the raw-pointer gates accept `ptr<T>` deref / `i64 ↔ ptr` casts. Codegen
+        // never sees the distinction: sema decides, codegen reads.
         StatementKind::Unsafe(b) => {
             let hb = ctx.with_unsafe(|ctx| block::convert(ctx, b));
             HirStmt::new(HirStmtKind::Block(hb), stmt.span)
@@ -144,21 +145,16 @@ pub(crate) fn convert_statement(ctx: &mut LowerCtx, stmt: &AstStatement) -> HirS
         }
 
         StatementKind::Synchronized { lock, body } => {
-            misc::synchronized(ctx, lock.as_deref(), body, stmt.span)
+            synchronized::synchronized(ctx, lock.as_deref(), body, stmt.span)
         }
-        StatementKind::Defer(inner) => misc::defer(ctx, inner, stmt.span),
-        StatementKind::Free(e) => misc::free(ctx, e, stmt.span),
-        StatementKind::SuperCall { args } => misc::super_call(ctx, args, stmt.span),
+        StatementKind::Defer(inner) => defer::defer(ctx, inner, stmt.span),
+        StatementKind::Free(e) => free::free(ctx, e, stmt.span),
+        StatementKind::SuperCall { args } => super_call::super_call(ctx, args, stmt.span),
 
-        // Nested declaration — `fn ...` inside a block is lowered
-        // into a fresh top-level `HirFunction`, registered in
-        // `functions_by_name` so subsequent calls resolve, and
-        // represented at the nest point by a `NestedItem(Function)`
-        // marker. Nested types (class / struct / enum / trait /
-        // alias) and nested `let` / `use` are not part of the
-        // language surface; reaching them here means the parser let
-        // through something the language forbids, so we emit an
-        // error placeholder.
+        // Nested `fn` lowers to a fresh top-level `HirFunction` registered in
+        // `functions_by_name`, with a `NestedItem(Function)` marker at the nest
+        // point. Nested types and nested `let` / `use` are not in the language
+        // surface, so reaching them means the parser let through what it forbids.
         StatementKind::Declaration(decl) => match &decl.kind {
             DeclarationKind::Function(f) => lower_nested_function(ctx, f, stmt.span),
             DeclarationKind::Class(_)
@@ -197,13 +193,12 @@ fn lower_nested_function(
     let hf = function::convert(&mut nested, fdecl, &[], span);
     let fid = nested.program.push_function(hf);
     // `insert_function` is last-wins: a nested `fn` sharing a name with a
-    // top-level `fn` overwrites the top-level entry in `functions_by_name`,
-    // so bare-name resolution of that name becomes declaration-order
-    // dependent within the crate. Accepted for an MVP without lexical
-    // function scoping — the collision is rare and the nested body is the
-    // more-local intent — rather than routed through `try_insert_function`
-    // + a diagnostic. Full lexical scoping of function symbols is a
-    // follow-up.
+    // top-level `fn` overwrites the top-level entry in `functions_by_name`, so
+    // bare-name resolution of that name becomes declaration-order dependent
+    // within the crate. The collision is rare and the nested body is the
+    // more-local intent, so it is accepted rather than routed through
+    // `try_insert_function` plus a diagnostic — function symbols are not
+    // lexically scoped.
     nested.naming.ids.insert_function(fdecl.name.clone(), fid);
     // Drop runs here → `restore_function_state` is invoked even if
     // a panic in `convert` unwinds past this point.

@@ -30,12 +30,12 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-/// Reject `@vectorize(width: N)` requests the compilation target
-/// can't satisfy. Falls back to `SimdCapabilities::baseline()` (SSE2
-/// / NEON 128-bit) when the CLI didn't supply a feature snapshot —
-/// matches the LLVM default codegen target. `Enable` / `Disable` /
-/// `Unroll` shapes have no width to validate; they pass through
-/// unchanged.
+/// Reject `@vectorize(width: N)` requests the machine compiling the
+/// program can't satisfy. Falls back to
+/// `SimdCapabilities::baseline()` (SSE2 / NEON 128-bit) when the CLI
+/// supplied no feature snapshot — the LLVM default codegen target.
+/// `Enable` / `Disable` / `Unroll` shapes have no width to validate;
+/// they pass through unchanged.
 fn validate_vectorize_hint(ctx: &mut LowerCtx, hint: &Option<VectorizeHint>, span: Span) {
     let Some(VectorizeHint::Width(width)) = hint else {
         return;
@@ -61,12 +61,11 @@ pub(crate) fn while_stmt(
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
     let cond = expr::convert_expression(ctx, condition);
-    // Propagate the loop guard into a fresh bounds + null frame so
-    // the body's index accesses can prove against the tightened
-    // range AND can dereference a `Nullable<T>` binding the guard
-    // proved non-null. Without this, while / for-loop silently drop
-    // the propagation, missing diagnostics + narrowings that sema
-    // otherwise emits on the same shape inside an `if`.
+    // Propagate the loop guard into a fresh bounds + null frame so the body's
+    // index accesses prove against the tightened range AND dereference a
+    // `Nullable<T>` binding the guard proved non-null. Without it a while / for
+    // loop silently drops the propagation, missing the narrowings an `if` on the
+    // same shape would give the body.
     let body_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, body));
     HirStmt::new(
         HirStmtKind::While(HirWhileStmt {
@@ -87,12 +86,11 @@ pub(crate) fn do_while(
     span: Span,
 ) -> HirStmt {
     validate_vectorize_hint(ctx, &vectorize_hint, span);
-    // do-while runs the body before evaluating the guard, so the
-    // condition is *not* propagated into the body: the bound only
-    // holds from the second iteration onwards, which the propagation
-    // engine doesn't model. The body's own bounds/null/type frames are
-    // opened by `block::convert` (via `with_scope`), so no extra frame
-    // is pushed here.
+    // do-while runs the body before evaluating the guard, so the condition is
+    // *not* propagated into the body: the bound holds only from the second
+    // iteration onwards, which the propagation engine doesn't model. The body's
+    // own bounds / null / type frames are opened by `block::convert` (via
+    // `with_scope`), so no extra frame is pushed here.
     let body_hir = block::convert(ctx, body);
     let cond = expr::convert_expression(ctx, condition);
     HirStmt::new(
@@ -120,18 +118,17 @@ pub(crate) fn for_loop(
     let (init_hir, cond_hir, update_hir, body_hir) = ctx.with_scope(|ctx| {
         let init_hir = init.map(|s| Box::new(convert_statement(ctx, s)));
         let cond_hir = condition.map(|c| expr::convert_expression(ctx, c));
-        // The init and update run outside the guarded region: the
-        // update mutates the induction variable *after* the body and
-        // is then re-tested against the guard, so it must be checked
-        // against its true range, not the range the guard narrows.
-        // Lower it before propagation so a legitimate bounds
+        // The init and update run outside the guarded region: the update mutates
+        // the induction variable *after* the body and is then re-tested against
+        // the guard, so it must be checked against its true range, not the range
+        // the guard narrows. Lower it before propagation so a legitimate bounds
         // diagnostic on the update sub-expression is not suppressed.
         let update_hir = update.map(|u| expr::convert_expression(ctx, u));
-        // Same as `while_stmt`: propagate the guard so the body's index
-        // accesses can prove against the tightened range. Only the body
-        // is lowered under this narrowing — the guard's fresh frames sit
-        // on top of the shared init/body `with_scope` frame, so the
-        // narrowing never leaks onto the init / update lowered above.
+        // Same as `while_stmt`: propagate the guard so the body's index accesses
+        // prove against the tightened range. Only the body is lowered under this
+        // narrowing — the guard's fresh frames sit on top of the shared
+        // init/body `with_scope` frame, so the narrowing never leaks onto the
+        // init / update lowered above.
         let body_hir = match &cond_hir {
             Some(c) => ctx.with_narrowed_guard(c, false, |ctx| lower_body_same_scope(ctx, body)),
             None => lower_body_same_scope(ctx, body),
@@ -210,10 +207,10 @@ fn bind_induction_range(
         return;
     };
     // `for i in L..arr.length` — a literal, non-negative lower bound and a
-    // dynamic `.length` upper bound. Pins `i >= L` numerically and records
-    // the symbolic `i < length(arr)`, together the proof that elides the
-    // per-iteration bounds guard on `arr[i]`. Only the **exclusive** range
-    // is sound: `L..=arr.length` would let `i == length`, one past the end.
+    // dynamic `.length` upper bound. Pins `i >= L` numerically and records the
+    // symbolic `i < length(arr)`, together the proof that elides the
+    // per-iteration bounds guard on `arr[i]`. Only the **exclusive** range is
+    // sound: `L..=arr.length` would let `i == length`, one past the end.
     if let HirExprKind::IntLiteral(lo) = &rb.lo.kind {
         if let HirExprKind::ArrayLen(recv) = &rb.hi.kind {
             if !rb.inclusive && *lo >= 0 {

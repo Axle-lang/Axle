@@ -41,8 +41,8 @@ pub(super) fn collect_named_refs(ty: &AxleType, out: &mut Vec<String>) {
             }
             collect_named_refs(return_type, out);
         }
-        // A SIMD lane is a primitive today, but descend anyway so a
-        // future named lane is synthesised rather than silently missed.
+        // A SIMD lane is a primitive, but descend anyway so a
+        // named lane is synthesised rather than silently missed.
         AxleType::Simd { lane, .. } => collect_named_refs(lane, out),
         // Leaves carry no named reference. Enumerated (no `_`) so a
         // new `AxleType` variant bearing a named sub-type breaks

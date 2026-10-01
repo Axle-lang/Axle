@@ -53,14 +53,10 @@ pub(in crate::hir_builder) fn lower_when_methods(
         return;
     }
 
-    // Temporarily expose each gated bound on the class's param-bound table
-    // so a gated method body that calls a bound trait method on the gated
-    // value (`x.method()` with `x : T`) type-checks against the trait
-    // contract via `try_bound_param_method`. The augmentation is scoped to
-    // the template-lowering window only: the class itself carries no such
-    // bound, so a later `Class<Arg>` whose `Arg` violates it must still
-    // instantiate (the gate suppresses the method, it does not reject the
-    // class). The original entry is restored below.
+    // Expose each gated bound on the class's param-bound table for the duration of
+    // template lowering, so a gated body calling a bound trait method on `x : T`
+    // type-checks. Scoped here only: the class carries no such bound, so a later
+    // violating `Class<Arg>` still instantiates — the gate suppresses the method, not the class.
     let saved = ctx.generics.param_bounds.get(&id).cloned();
     install_gated_bounds(ctx, id, c.generic_params.len(), &resolved, &saved);
 

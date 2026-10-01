@@ -136,13 +136,12 @@ fn declares_native_instance_method(
     class_name: &str,
     export: &HirClassExport,
 ) -> bool {
-    // The class's `methods` list names each overload once, in declaration
-    // order, and the module's function list carries one entry per overload
-    // under the same qualified key, so the k-th declared occurrence of a
-    // name is the k-th entry — the reading `register_methods` builds the
-    // method table from. A first-match lookup answers for every overload of
-    // a name from its first entry, and an `extern "C" fn` instance method
-    // declared behind an Axle body of the same name would go unseen.
+    // The class's `methods` list names each overload in declaration order, and
+    // the module's function list carries one entry per overload under the same
+    // qualified key, so the k-th declared occurrence of a name is the k-th
+    // entry. A first-match lookup would answer every overload from its first
+    // entry and let an `extern "C" fn` behind an Axle body of the same name go
+    // unseen.
     let mut seen: HashMap<String, usize> = HashMap::new();
     export.methods.iter().any(|m| {
         let key = qualified_method_key(class_name, m);

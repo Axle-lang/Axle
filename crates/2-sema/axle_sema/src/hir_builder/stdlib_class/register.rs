@@ -41,12 +41,10 @@ pub(super) fn register_synthetic_ctor(
 ) -> Option<FunctionId> {
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_METHOD_KEY);
     let ctor_params_meta = &class_export.ctor_params;
-    // The declaration's own error set, carried rather than defaulted to
-    // empty: `may_throw` reads it off this function through the ctor index,
-    // and an empty set is the claim that `new C(...)` cannot raise. The stdlib
-    // build refuses a handle class whose constructor declares one, so this is
-    // empty for every shipped class — but a fact that is read must be the
-    // declared one, not the one the convention predicts.
+    // The declaration's own error set, carried rather than defaulted to empty: `may_throw`
+    // reads it off this function through the ctor index, and an empty set is the claim that
+    // `new C(...)` cannot raise. This is empty for every stdlib class, but a fact that is
+    // read must be the declared one, not the one the convention predicts.
     let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
 
     // Ctor synthesis runs mid-lowering of a real function (`new
@@ -54,15 +52,10 @@ pub(super) fn register_synthetic_ctor(
     // caller's `next_local_id` / `next_param_id` so the next `let`
     // can't collide on `LocalId(0)` with an earlier local.
     let fid = with_saved_fn_counters(ctx, |ctx| {
-        // Mirrors the user-defined ctor shape: implicit `self` at index 0
-        // (required — `check_ctor_signature` does `params.iter().skip(1)`),
-        // then user args. Prefer the explicit `constructor(args)` declared
-        // on the class; fall back to the `<lowerFirst(name)>New` factory's
-        // signature for stdlib classes that still expose only the factory
-        // form in their metadata. The self ABI is the one keyed on
-        // handle-class-ness (see [`ctor_self_param`]) — bare `User` for the
-        // handle classes this synthesiser serves, never an unstripped
-        // by-value self on a non-handle struct.
+        // Mirrors the user ctor shape: implicit `self` at index 0 (required —
+        // `check_ctor_signature` skips it), then user args. Prefer the class's
+        // explicit `constructor(args)`; fall back to the `<lowerFirst>New`
+        // factory signature. The self ABI is keyed on handle-class-ness.
         let self_id = ctx.alloc_param_id();
         let mut params = vec![ctor_self_param(ctx, class_id, self_id, span)];
         let factory_params: Vec<HirTypeRef>;
@@ -248,14 +241,11 @@ pub(super) fn register_external_ctor(
 ) -> FunctionId {
     use axle_hir::{HirBlock, HirFunction, HirFunctionKind};
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_NAME);
-    // The declaration's own error set. Resolved from names, because that is
-    // the only form that survives the trip: a stdlib module is compiled alone,
-    // so a cross-module exception is `HirType::Error` in its HIR.
-    //
-    // It is read here rather than defaulted to empty, and that is the whole
-    // point — `may_throw::compute` reads `HirFunction.throws`, so a
-    // constructor reported as infallible has its call site compiled with no
-    // landing pad, and a `throw` in its body lands nowhere.
+    // The declaration's own error set, resolved from names: a stdlib module is
+    // compiled alone, so a cross-module exception is `HirType::Error` in its
+    // HIR. Read, not defaulted to empty — `may_throw::compute` reads
+    // `HirFunction.throws`, so a constructor reported infallible has its call
+    // site compiled with no landing pad and a `throw` in its body lands nowhere.
     let throws = resolve_throws_names(ctx, &class_export.ctor_throws, span);
     let fid = with_saved_fn_counters(ctx, |ctx| {
         let self_id = ctx.alloc_param_id();
@@ -267,11 +257,10 @@ pub(super) fn register_external_ctor(
         push_ctor_arg_params(ctx, &mut params, &class_export.ctor_params, span);
         let mut hf = HirFunction {
             id: FunctionId::new(0),
-            // Keep the canonical `Class::__ctor` name so
-            // `may_throw::compute`'s by-name ctor lookup resolves this ctor
-            // and reads the `throws` above — the declaration's own, so a
-            // constructor that cannot fail does not taint every `new C()`
-            // caller, and one that can is called through a landing pad.
+            // Keep the canonical `Class::__ctor` name so `may_throw::compute`'s by-name ctor
+            // lookup resolves this ctor and reads the `throws` above — the declaration's own,
+            // so a constructor that cannot fail does not taint every `new C()` caller, and one
+            // that can is called through a landing pad.
             name: ctor_of(class_name),
             kind: HirFunctionKind::Constructor {
                 class: class_id,

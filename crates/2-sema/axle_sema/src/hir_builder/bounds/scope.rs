@@ -79,9 +79,10 @@ impl IntRange {
     pub(crate) fn exact(v: i128) -> Self {
         Self {
             lo: Some(v),
-            // `None` upper is read as "unknown upper" by every
-            // consumer, so the singleton at `i64::MAX` degrades to a
-            // one-sided range rather than overflowing.
+            // The one upper the field cannot carry is the top of the domain,
+            // where `v + 1` is the `POS_INF` sentinel rather than a bound; every
+            // `i64` endpoint is carried exactly, which is what the wider field
+            // buys.
             hi: v.checked_add(1),
         }
     }
@@ -115,20 +116,16 @@ impl IntRange {
 
     /// The half-open range of a kernel interval — the inverse translation.
     ///
-    /// Two answers degrade to "unknown" rather than to a number: ⊥, because an
-    /// unreachable state is not a bound and this type has no way to say so, and
-    /// an endpoint outside `i64`, because clamping it would state a bound the
-    /// value does not respect. Both directions lose an elision and neither can
-    /// license one.
+    /// The one answer that degrades to "unknown" rather than to a number is ⊥:
+    /// an unreachable state is not a bound, and this type has no way to say so.
+    /// It loses an elision and cannot license one — the safe direction.
     pub(crate) fn from_interval(iv: Interval) -> Self {
         let Interval::Range { lo, hi } = iv else {
             return Self::unknown();
         };
-        // The sentinels are tested before any arithmetic touches them: `+∞` *is*
-        // `i128::MAX`, so turning the inclusive bound back into an exclusive one
-        // would overflow on the very value that means "no bound". The saturating
-        // endpoint arithmetic lives inside the kernel; a conversion at its edge
-        // has to name the sentinels itself.
+        // Sentinels are tested before any arithmetic: `+∞` *is* `i128::MAX`, so
+        // `hi + 1` would overflow on the value that means "no bound". The kernel
+        // saturates at its edge; a conversion there must name the sentinels.
         Self {
             lo: (lo != NEG_INF).then_some(lo),
             hi: (hi != POS_INF).then(|| hi.checked_add(1)).flatten(),
@@ -204,11 +201,9 @@ impl BoundsScope {
         let had_entry = existing.is_some();
         let current = existing.map_or_else(Interval::top, |r| r.to_interval());
         let next = IntRange::from_interval(narrowing(current));
-        // An entry that asserts nothing is not recorded: `range_of` returning
-        // `Some` must mean something is known, and `i != 7` against an unrecorded
-        // binding narrows ⊤ to ⊤. An *existing* entry is overwritten even by an
-        // unknown, because that is how a contradiction (`i >= 10 && i < 5`) erases
-        // the bound it contradicts instead of leaving half of it standing.
+        // An entry asserting nothing is not recorded: `range_of` returning `Some`
+        // must mean something is known. An existing entry is overwritten even by
+        // an unknown, so a contradiction erases the bound instead of half of it.
         if had_entry || next != IntRange::unknown() {
             self.scope.insert(key, next);
         }
@@ -280,9 +275,10 @@ mod tests {
 
     /// The singleton at `i64::MAX` is a real singleton.
     ///
-    /// `hi = v + 1` is one past the widest signed maximum, and the range
-    /// carries it exactly. An overflow there degrades to a one-sided range and
-    /// loses the upper half of a bound the program has proven.
+    /// `hi = v + 1` is one past `i64::MAX`, which the field carries because it
+    /// is `i128`. Only the top of that wider domain would degrade to a one-sided
+    /// range — and losing the upper half of a proven bound is the failure the
+    /// width prevents.
     #[test]
     fn test_exact_i64_max_is_a_closed_singleton() {
         let r = IntRange::exact(i128::from(i64::MAX));
@@ -317,10 +313,9 @@ mod tests {
     /// A parameter carries a range like a local, and a local and a parameter
     /// with the same numeric id are different bindings.
     ///
-    /// The second half is what the key exists for: before it, both halves of
-    /// the scope were keyed on a bare `u32` and a parameter had no entry at
-    /// all. Collapsing the two would answer a question about `Param(0)` with
-    /// a proof about `Local(0)`.
+    /// The second half is what the key exists for: keying the scope on a bare
+    /// `u32` would give a parameter and a local with the same id one entry,
+    /// so an answer about `Param(0)` would rest on a proof about `Local(0)`.
     #[test]
     fn test_a_parameter_carries_its_own_range() {
         let mut s = BoundsScope::new();

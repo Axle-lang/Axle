@@ -4,7 +4,7 @@
 //! the function is built, the one place both are read.
 //!
 //! Pipeline role: runs on the unfiltered AST before any name is registered
-//! (`hir_builder::vet_and_select`). The table and its rationale live in
+//! (`hir_builder::api::vet_and_select`). The table and its rationale live in
 //! `hir_builder::annotation`; this is the walk over every site an `@<name>` may
 //! sit on — each declaration as its own [`Site`], every method, every field,
 //! enumerated as `target_filter` enumerates them (`annotation::members`). What

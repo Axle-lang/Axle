@@ -36,14 +36,10 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         String => HirType::String,
         User(name) => resolve_user_type_ref(ctx, name, span),
         HeapOwned(inner) => {
-            // A class name already resolves to `HeapOwned(User(..))`
-            // (`resolve_user_type` wraps `class_type_ids`). An explicit
-            // `HeapOwned<Class>` — e.g. a method return type captured into
-            // metadata as `HeapOwned<StringBuilder>` and re-lowered here —
-            // must not stack a second wrapper, or the round-trip yields
-            // `StringBuilder**` and breaks chained calls. Collapse ONLY
-            // that artefact (inner is the class-wrapping `HeapOwned(User)`);
-            // any other nested ownership is left intact.
+            // A class name already resolves to `HeapOwned(User(..))`. An explicit
+            // `HeapOwned<Class>` (a metadata round-trip like `HeapOwned<StringBuilder>`)
+            // must not stack a second wrapper, or the round-trip yields `StringBuilder**`
+            // and breaks chained calls. Collapse only that artefact; other nesting stays.
             match lower_type_ref(ctx, inner, span) {
                 HirType::HeapOwned(boxed) if matches!(*boxed, HirType::User(_)) => {
                     HirType::HeapOwned(boxed)

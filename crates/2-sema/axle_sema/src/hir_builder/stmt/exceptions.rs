@@ -22,18 +22,14 @@ use crate::hir_builder::types::resolve_type;
 use crate::hir_builder::{expr, stdlib_class};
 
 pub(crate) fn throw(ctx: &mut LowerCtx, value: &AstExpression, span: Span) -> HirStmt {
-    // Flip the program-wide exception flag so codegen's
-    // `main_prologue::emit_class_registry` knows the throwable-class
-    // table is actually queried at runtime. Without this gate every
-    // binary pays the 4× `axle_register_exception_class` prologue
-    // even though pure compute programs never throw.
+    // Flip the program-wide exception flag so codegen's `main_prologue::emit_class_registry`
+    // knows the throwable-class table is queried at runtime; without it every binary pays the
+    // class-registration prologue though pure compute programs never throw.
     ctx.program.uses_exceptions = true;
     let v = lower_thrown(ctx, value);
-    // `throw` only makes sense for a throwable object — a pointer.
-    // Codegen requires a pointer for the `__axle_throw` runtime stub;
-    // reject non-pointer throws at sema so compilation stops cleanly on
-    // the source line. `Error`-typed operands skip the check since the
-    // inner expression already produced a diagnostic.
+    // `throw` only makes sense for a throwable object — a pointer, which the `__axle_throw`
+    // runtime stub requires. Reject non-pointer throws here so compilation stops on the source
+    // line; `Error`-typed operands skip the check, the inner expression already diagnosed.
     if !matches!(v.ty, HirType::Error) && !v.ty.is_pointer_like() {
         let found = ctx.pretty_type(&v.ty);
         ctx.err(SemanticError::throw_not_throwable(&found, v.span));
@@ -69,18 +65,15 @@ fn lower_thrown(ctx: &mut LowerCtx, value: &AstExpression) -> HirExpr {
         } => {
             if let ExpressionKind::Identifier(name) = &callee.kind {
                 if is_constructible_type(ctx, name) {
-                    // A stdlib class named nowhere else in the unit has not
-                    // been materialised yet: the `!` clauses are resolved
-                    // before any body, so a throwable declared on the
-                    // signature is already in. One caught locally — no `!`
-                    // anywhere — reaches this as the first mention of its
-                    // name, and `new_expr` needs the type registered before
-                    // it can build the construction.
-                    //
-                    // The name was resolved through the metadata a line
-                    // above, so this is completing that lookup rather than
-                    // guessing; a name the metadata does not know never
-                    // reaches here. Idempotent for one already synthesised.
+                    // A stdlib class named nowhere else in the unit is not
+                    // materialised yet: `!` clauses resolve before any body, so a
+                    // throwable on the signature is already in, while one caught
+                    // locally reaches this as the first mention of its name, and
+                    // `new_expr` needs the type registered first. The name
+                    // resolved through the metadata above, so this completes that
+                    // lookup rather than guessing — a name the metadata does not
+                    // know never reaches here, and it is idempotent for one
+                    // already synthesised.
                     if ctx.naming.ids.lookup_type(name).is_none() {
                         let _ = stdlib_class::synthesize(ctx, name, value.span);
                     }
@@ -184,12 +177,10 @@ fn lower_catch(ctx: &mut LowerCtx, c: &CatchClause) -> HirCatchClause {
         )
     };
     let local = ctx.alloc_local_id();
-    // Push onto `current_locals` so the function's HirFunction.locals
-    // list carries the catch binding — codegen reads that list to
-    // emit the alloca slot the catch handler stores the unwound
-    // exception pointer into. Without this, the bound name resolves
-    // in scope but has no backing storage at codegen time, so a read
-    // of the caught variable would address an undeclared slot.
+    // Push onto `current_locals` so the function's HirFunction.locals list carries the catch
+    // binding — codegen reads that list to emit the alloca slot the catch handler stores the
+    // unwound exception pointer into. Without it the bound name resolves in scope but has no
+    // backing storage at codegen time, so a read of the caught variable addresses an undeclared slot.
     ctx.push_local(local, &c.variable_name, exc_ty.clone(), c.span);
     let body = ctx.with_scope(|ctx| {
         ctx.fn_ctx.scope.declare(

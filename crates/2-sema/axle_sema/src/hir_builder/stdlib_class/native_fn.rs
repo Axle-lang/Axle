@@ -50,12 +50,9 @@ pub(super) fn make_native_params(
 ) -> Vec<HirParameter> {
     let mut params: Vec<HirParameter> = Vec::with_capacity(export.params.len());
     for (i, p_ty) in export.params.iter().enumerate() {
-        // For instance methods, param 0 is the implicit `self`
-        // receiver, typed as plain `User(class_id)` so handle-
-        // based classes lower to LLVM `i64`. For `static fn`
-        // declarations (`export.is_static`), every entry in
-        // `export.params` is a user-visible param — no `self`
-        // prefix, no receiver name.
+        // Param 0 of an instance method is the implicit `self`, typed plain
+        // `User(class_id)` so a handle class lowers to LLVM `i64`; a `static fn`
+        // has no `self` prefix — every entry is user-visible.
         let is_self_slot = i == 0 && !export.is_static;
         let (name, ownership, ty) = if is_self_slot {
             (
@@ -105,21 +102,15 @@ pub(super) fn synthesise_native_fn(
     export: &HirFunctionExport,
     span: Span,
 ) -> FunctionId {
-    // The stdlib's `HirFunctionExport.name` / `ffi_symbol` still
-    // carry the unmangled `"Class.method"` form — the mangled LLVM
-    // symbol is computed by the stdlib's build script right before
-    // emitting bitcode (see `rewrite_stdlib_names` in
-    // `axle_stdlib/build.rs`). Recompute it here so the extern
-    // decl's name matches the compiled bitcode's symbol.
+    // The export's name / `ffi_symbol` still carry the unmangled `"Class.method"`
+    // form; the mangled LLVM symbol is computed by the stdlib build script right
+    // before emitting bitcode, so recompute it here to match.
     let ffi_symbol = symbol_dispatch::mangle_method(module_path, class_name, method_name);
 
-    // `synthesise_native_fn` can run mid-lowering of a real function
-    // (e.g. `new HashMap()` / `m.put(...)` inside `main`), and
-    // `make_native_params` below calls `alloc_param_id`. The shared
-    // counter guard saves/restores the caller's `next_local_id` /
-    // `next_param_id` (and restarts params at 0) so the synthesised fn
-    // cannot zero the caller's counters and collide a later `let` on
-    // `LocalId(0)` — one invariant, one helper.
+    // Can run mid-lowering of a real function, so the counter guard
+    // (`with_saved_fn_counters`) saves/restores the caller's `next_local_id` /
+    // `next_param_id` — else the synthesised fn would zero them and collide a
+    // later `let` on `LocalId(0)`.
     free_function::with_saved_fn_counters(ctx, |ctx| {
         let params = make_native_params(ctx, class_id, export, span);
         let return_type = lower_type_ref(ctx, &export.return_type, span);
@@ -129,23 +120,17 @@ pub(super) fn synthesise_native_fn(
         let throws = resolve_throws_names(ctx, &export.throws, span);
 
         let body = HirBlock::empty(span);
-        // Static stdlib methods get the `StaticMethod` kind so the
-        // call-site dispatch knows to skip receiver synthesis. Instance
-        // methods stay `Free`: their `self` slot is already materialised
-        // as `params[0]` by `make_native_params`, so the kind here only
-        // carries class-grouping metadata and never drives call-site
-        // behaviour.
+        // A static stdlib method gets `StaticMethod` so call-site dispatch skips
+        // receiver synthesis; an instance method stays `Free` (its `self` is
+        // already `params[0]`), the kind carrying grouping metadata only.
         let kind = if export.is_static {
             HirFunctionKind::StaticMethod { class: class_id }
         } else {
             HirFunctionKind::Free
         };
-        // `name` carries the *source* spelling (`sin`, `put`) so every
-        // surface that renders it — LSP hover / signature help / outline,
-        // diagnostics — shows what the user wrote, never the FFI mangling.
-        // The mangled symbol moves to `link_symbol`, which codegen's
-        // `declare` reads as the LLVM symbol (`link_symbol ?? name`), so the
-        // extern decl still pairs with the Rust `#[axle_native]` impl.
+        // `name` carries the *source* spelling (`sin`, `put`) so hover /
+        // signature help / diagnostics show what the user wrote; the mangled
+        // symbol moves to `link_symbol`, codegen's `link_symbol ?? name`.
         let hf = HirFunction {
             kind,
             id: FunctionId::new(0),
@@ -163,15 +148,10 @@ pub(super) fn synthesise_native_fn(
         };
         let fid = ctx.program.push_function(hf);
         ctx.naming.ids.insert_function(ffi_symbol.clone(), fid);
-        // The stub is bodiless either way, so the "an `is_native` return is a
-        // fresh value" inference cannot be checked here. The build that *did*
-        // see the body says whether it hands back a receiver field; carry that
-        // answer, because the inference is a glibc abort on such a method
-        // (`Exception::getMessage` → the exception's own `message`, and the
-        // same for a `T[]` or a handle handed back off `self`). Keying on
-        // `!export.is_native` instead would be too wide: it also demotes
-        // genuine Axle-bodied producers like `I64::toString`, whose result the
-        // caller then leaks.
+        // The stub is bodiless, so the "an `is_native` return is a fresh value" inference cannot
+        // be checked here — carry the answer the build that saw the body gave, because the
+        // inference is a glibc abort on a method handing back a receiver field. Keying on
+        // `!export.is_native` would be too wide (it also demotes genuine Axle-bodied producers).
         if export.returns_borrowed_field {
             ctx.program.stdlib_opaque_returns.insert(fid);
         }

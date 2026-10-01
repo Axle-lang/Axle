@@ -1,50 +1,41 @@
 //! A struct field's `= <expr>` — and the one property it must have.
 //!
 //! Pipeline role: called by the struct lowerer at the point the declaration is
-//! read, before the layout entry is recorded. Entry: the field's declared
-//! default, as source. Exit: either nothing, or **E0760** naming the field.
+//! read, before the layout entry is recorded. Entry: the field's declared default,
+//! as source. Exit: either nothing, or **E0760** naming the field.
 //!
 //! # Why a default has to be constant
 //!
-//! A struct default is not evaluated at the declaration. It stands in for what
-//! the author would otherwise have written inside the literal, so it is
-//! lowered **at each literal's site**, in that scope. That is what makes
-//! `Point { x: 1 }` mean what `Point { x: 1, y: 0 }` means.
-//!
-//! It also means a default that reads a *name* reads whatever that name means
-//! **there**:
+//! A struct default is not evaluated at the declaration: it stands in for what the
+//! author would otherwise have written inside the literal, so it is lowered **at
+//! each literal's site**, in that scope. That is what makes `Point { x: 1 }` mean
+//! what `Point { x: 1, y: 0 }` means — and what makes a default that reads a *name*
+//! read whatever that name means **there**:
 //!
 //! ```text
 //! let g : i32 = 4;
 //! struct S { a : i32 = g; need : i32; }
-//!
-//! fn far() : i32 {
-//!     let g : i32 = 99;
-//!     return S { need: 1 }.a;   // 99, not 4
-//! }
+//! fn far() : i32 { let g : i32 = 99; return S { need: 1 }.a; }   // 99, not 4
 //! ```
 //!
-//! The declaration says one thing and the program does another, with nothing
-//! red. The same holds for a call: `= mk()` runs once per construction, in the
-//! caller's scope, and resolves to whichever `mk` that scope can see.
+//! The declaration says one thing and the program does another, with nothing red.
+//! The same holds for a call: `= mk()` runs once per construction, in the caller's
+//! scope, and resolves to whichever `mk` that scope can see.
 //!
-//! So a default is restricted to expressions whose value does not depend on
-//! where they are written: literals, operators over them, a `::` path (which
-//! no local can shadow), and a literal of another struct built from those.
-//! Everything else is refused where it is declared rather than misread at
-//! every site.
-//!
-//! An **array** literal is admitted on the same terms: it is settled by its
-//! writing, each construction allocates its own buffer, and the struct's
-//! synthesised destructor releases it when the value dies.
+//! So a default is restricted to expressions whose value does not depend on where
+//! they are written: literals, operators over them, a `::` path (which no local can
+//! shadow), and a literal of another struct built from those. An **array** literal
+//! is admitted on the same terms — settled by its writing, each construction
+//! allocates its own buffer, and the struct's synthesised destructor releases it
+//! when the value dies. Everything else is refused where it is declared rather than
+//! misread at every site.
 //!
 //! # A class field is a different question, and keeps its freedom
 //!
-//! A class is built by its constructor. Its field default is lowered **there**
-//! — one place, one scope, the class's own — so there is no site to disagree
-//! with and no name to shadow. `px : i32[] = malloc<i32>(8)` stays legal on a
-//! class and is refused on a struct, and that asymmetry is the mechanism, not
-//! an inconsistency.
+//! A class is built by its constructor; its field default is lowered **there** —
+//! one place, one scope, the class's own — so there is no site to disagree with and
+//! no name to shadow. `px : i32[] = malloc<i32>(8)` stays legal on a class and is
+//! refused on a struct, and that asymmetry is the mechanism, not an inconsistency.
 
 use axle_ast::declaration::StructField;
 use axle_ast::expression::{Expression, ExpressionKind};
@@ -123,12 +114,10 @@ fn is_constant(expr: &Expression) -> bool {
         // whole check exists for.
         ExpressionKind::Identifier(_) | ExpressionKind::SelfExpr => false,
 
-        // An array the construction site builds, and settled by its writing
-        // like any other literal. Each construction allocates its own buffer —
-        // a default is evaluated once per literal, so two values never share
-        // one — and the struct's synthesised destructor releases it when the
-        // value dies. `ArrayRepeat` is `T[N]` / `T[N](v)`, whose count sema
-        // already requires to be a literal.
+        // An array the construction site builds, settled by its writing like any other
+        // literal. Each construction allocates its own buffer — a default is evaluated
+        // once per literal — and the synthesised destructor releases it when the value
+        // dies. `ArrayRepeat` is `T[N]` / `T[N](v)`, whose count sema requires to be a literal.
         ExpressionKind::ArrayInit(elems) => elems.iter().all(is_constant),
         ExpressionKind::ArrayRepeat { value, count } => is_constant(value) && is_constant(count),
 

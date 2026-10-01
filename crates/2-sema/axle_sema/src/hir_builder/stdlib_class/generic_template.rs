@@ -63,7 +63,7 @@ pub(super) fn synthesise_generic_template_fn(
     // the node-id counter — so it runs *before* the allocator is seeded below.
     // A name it cannot place is drift it has already reported.
     let type_map = build_type_map(ctx, class_name, class_id, &refs, span)?;
-    let fn_map = build_fn_map(ctx, &refs);
+    let fn_map = build_fn_map(ctx, &refs, span);
     let string_map = build_string_map(ctx, &refs);
 
     // The HIR visitor reaches the body tree but not the signature
@@ -97,13 +97,10 @@ pub(super) fn synthesise_generic_template_fn(
         return None;
     }
 
-    // Rebind the method onto the user class. The body arrives non-native
-    // and still holding `TypeParam`, so `template_body::run` stamps it as a
-    // skipped template (CONV-001 — that pass owns the flag). The one new
-    // fact is `carried_body`: the body already holds the stdlib build's
-    // drop-insertion / refcount statements (the instance clone inherits the
-    // flag), so those transforms must skip it — else the cleanup is inserted
-    // twice (a double free). `push_function` assigns the real id.
+    // Rebind the method onto the user class. The body arrives non-native and still holding
+    // `TypeParam`, so `template_body::run` stamps it as a skipped template. The one new fact
+    // is `carried_body`: the body already holds the stdlib build's drop-insertion / refcount
+    // statements, so those transforms must skip it or the cleanup is inserted twice (a double free).
     f.id = FunctionId::new(0);
     f.kind = rebind_kind_class(f.kind, class_id);
     f.carried_body = true;
@@ -139,12 +136,10 @@ fn build_type_map(
 ) -> Option<HashMap<TypeId, TypeId>> {
     let mut map = HashMap::with_capacity(refs.types.len());
     for (stdlib_id, name) in &refs.types {
-        // Resolve the referenced type by name to its user `TypeId`,
-        // synthesising it on demand. A generic method's signature/body may
-        // name a sibling class, a trait, OR an enum (`sort(dir : Sort)`), so
-        // all three synthesisers are tried — resolving only classes left an
-        // enum param carrying its unremapped stdlib `TypeId`, which then
-        // failed to match the user-side `Enum::Variant` value's `TypeId`.
+        // Resolve the referenced type by name to its user `TypeId`, synthesising it on
+        // demand. A generic method's signature/body may name a sibling class, a trait, OR an
+        // enum (`sort(dir : Sort)`), so all three synthesisers are tried — resolving only
+        // classes left an enum param carrying its unremapped stdlib `TypeId`.
         let user_id = if name == class_name {
             Some(class_id)
         } else {
@@ -172,14 +167,27 @@ fn build_type_map(
 }
 
 /// Build the `stdlib FunctionId → user FunctionId` remap for the body's
-/// free-function call targets, resolving each by its fully-qualified
-/// name. Empty for the current collections (they call only their own
-/// methods + compiler builtins); kept general so a future generic class
-/// that calls a stdlib free function re-links correctly.
-fn build_fn_map(ctx: &LowerCtx, refs: &GenericBodyRefs) -> HashMap<FunctionId, FunctionId> {
+/// free-function call targets, resolving each by its name.
+///
+/// A carried body reaches a stdlib free function the user's own code may
+/// never name — a helper the generic class calls and nothing else does. The
+/// naming table holds no entry for it, so [`super::free_function::synthesize`]
+/// registers one on demand: the metadata export becomes a bodiless extern
+/// bound to the symbol the stdlib build emitted for it. Skipping it would
+/// leave the call target at its stdlib-relative id, which
+/// [`remap_stdlib_body`] refuses as drift rather than let it index the wrong
+/// user-function slot.
+fn build_fn_map(
+    ctx: &mut LowerCtx,
+    refs: &GenericBodyRefs,
+    span: Span,
+) -> HashMap<FunctionId, FunctionId> {
     let mut map = HashMap::with_capacity(refs.fns.len());
-    for (stdlib_fid, qname) in &refs.fns {
-        if let Some(uid) = ctx.naming.ids.lookup_function(qname) {
+    for (stdlib_fid, name) in &refs.fns {
+        if ctx.naming.ids.lookup_function(name).is_none() {
+            super::free_function::synthesize(ctx, name, span);
+        }
+        if let Some(uid) = ctx.naming.ids.lookup_function(name) {
             map.insert(FunctionId::new(*stdlib_fid), uid);
         }
     }
@@ -233,11 +241,10 @@ pub(super) fn remap_template_method_slots(
         Some((_, HirTypeDef::Class { methods, .. })) => methods.clone(),
         _ => return,
     };
-    // user short-name → ordered list of user slots. A generic stdlib class
-    // may declare several overloads of one name (`sort(self)`,
-    // `sort(self, dir)`, `sort(self, cmp)`), so a name maps to a *list* of
-    // slots in declaration order — the same order the stdlib build emitted
-    // into `method_slots`.
+    // user short-name → ordered list of user slots. A generic stdlib class may declare
+    // several overloads of one name (`sort(self)`, `sort(self, dir)`, `sort(self, cmp)`),
+    // so a name maps to a *list* of slots in declaration order — the same order the
+    // stdlib build emitted into `method_slots`.
     let mut slots_by_name: HashMap<String, Vec<MethodId>> = HashMap::new();
     for (slot, fid) in user_methods.iter().enumerate() {
         if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
@@ -289,12 +296,10 @@ pub(super) fn remap_template_method_slots(
             foreign = remap.foreign;
         }
     }
-    // Either shape leaves a slot this pass could not place, and a slot left at
-    // its stdlib value dispatches to whichever method inherited it on the user
-    // side. So both abandon dispatch — but they are different faults and say
-    // so: a self-class slot with no counterpart is metadata drift, while a
-    // call into another class's table is a body shape this pass is not
-    // equipped for, and the author of the `.axle` source is who acts on it.
+    // Either shape leaves a slot this pass could not place, and a slot left at its stdlib
+    // value dispatches to whichever method inherited it on the user side. Both abandon
+    // dispatch — but a self-class slot with no counterpart is metadata drift, while a call
+    // into another class's table is a body shape this pass is not equipped for.
     let unplaced = match (drift, foreign) {
         (Some(slot), _) => Some(SemanticError::stdlib_metadata_id_drift(
             "method-slot",

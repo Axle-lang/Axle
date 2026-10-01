@@ -38,11 +38,8 @@ pub(in crate::hir_builder::expr::dispatch::calls) enum ReceiverSource {
     SynthAlloc(TypeId),
 }
 
-/// Shared tail of both method-call shapes: given the resolved
-/// `(defining class, MethodId, FunctionId)` triple and the receiver source,
-/// prepend the receiver for an instance method, apply the receiver
-/// instantiation's generic substitution to the return type and signature
-/// check, and build the `HirCallTarget::Method` call.
+/// The tail the `//!` describes, over the resolved
+/// `(defining class, MethodId, FunctionId)` triple and the receiver source.
 ///
 /// `receiver_class_id` is the *concrete* receiver instantiation, never the
 /// defining class (an inherited generic method is declared on a base, but the

@@ -73,19 +73,12 @@ pub(crate) fn adopt_thin_fn_type(
     if !want.abi.is_thin() {
         return Adoption::NotApplicable;
     }
-    // A lambda that still *is* one at this point is a capturing one: sema
-    // hoists a non-capturing lambda to a top-level function during
-    // lowering, so a bare `(a, b) => a - b` arrives here as an ordinary
-    // `FnValue` and degrades like any named function. What survives as
-    // `Lambda` / `Closure` has an environment.
-    //
-    // Refused **before** the "already this type" shortcut below, and that
-    // ordering is the whole of the rule. A lambda argument is lowered
-    // against the parameter's declared signature (`calls::arg_slots`), so
-    // it arrives already *typed* thin — the type was handed to it, not
-    // earned. Shortcutting on the type would let it through, and codegen
-    // would put a two-word value in a one-word slot with nothing left to
-    // notice.
+    // A lambda still a lambda here is capturing: non-capturing ones are hoisted
+    // to a top-level function and arrive as `FnValue`. Refused **before** the
+    // "already this type" shortcut: a lambda argument is lowered against the
+    // parameter's signature, so it arrives already *typed* thin — handed the
+    // type, not earning it. Shortcutting would let a two-word value into a
+    // one-word slot with nothing left to notice.
     if matches!(expr.kind, HirExprKind::Lambda(_) | HirExprKind::Closure(_)) {
         ctx.err(SemanticError::not_a_c_function_pointer_captures(expr.span));
         return Adoption::Refused;
@@ -107,18 +100,9 @@ pub(crate) fn adopt_thin_fn_type(
     }
 
     match &expr.kind {
-        // A lambda literal, in either shape it can be in at this point: the
-        // hoist that separates a capturing one from a bare one runs later,
-        // so what reaches here is `Lambda` — and once it has run, a
-        // capturing one is `Closure`. Both are refused, and the message
-        // says the same thing to both, because the fix is the same edit:
-        // give it a name.
-        //
-        // A non-capturing lambda *could* become one word, and is refused
-        // anyway. Answering otherwise means running the capture analysis
-        // from inside a type coercion, and the cost of the refusal is one
-        // `fn` declaration where the reader was going to need a name for
-        // the callback regardless.
+        // A capturing lambda (`Lambda` before the hoist, `Closure` after) is refused — the fix
+        // is to give it a name. A non-capturing one *could* become one word and is refused too:
+        // answering otherwise means running the capture analysis inside a type coercion.
         HirExprKind::FnValue(fid) => {
             if let Some(why) = refusal(ctx, *fid, expr.span) {
                 ctx.err(why);

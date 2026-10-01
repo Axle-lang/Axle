@@ -52,11 +52,10 @@ pub(crate) fn check(
     is_async: bool,
     span: Span,
 ) -> HirExpr {
-    // A lambda has its own (inferred) return type, so the enclosing
-    // function's pinned return type must not leak into its body — otherwise a
-    // `return <primitive>;` inside the lambda would be boxed against the outer
-    // trait return slot (primitive→trait coercion). Cleared for the body walk
-    // and restored after.
+    // A lambda has its own (inferred) return type, so the enclosing function's
+    // pinned return type must not leak into its body — else a `return <primitive>;`
+    // inside would box against the outer trait return slot (primitive→trait
+    // coercion). Cleared for the body walk and restored after.
     let prev_return = ctx.fn_ctx.current_return_type.take();
     // The expected function signature (set by the call / `let` site that is
     // about to receive this lambda) types any untyped parameter.
@@ -131,16 +130,10 @@ pub(crate) fn check(
     };
 
     // Non-async, non-capturing lambda: hoist the body into a fresh top-level
-    // `HirFunction` and yield a first-class function value (`FnValue`). The
-    // hoisted function then flows through every function pass (drop/escape/
-    // slot-class/may_throw) exactly like a named one — a lambda body left on
-    // `HirProgram.lambdas` would be skipped by those passes (they iterate
-    // `program.functions`). Pushing a function during body lowering appends a
-    // fresh slot; the enclosing function updates its own reserved slot, so
-    // there is no collision (mirrors ordinary nested-fn pushes).
-    // A lambda touches its enclosing scope when it reads an outer binding,
-    // reads `self`, or writes an outer binding. Only a lambda with none of
-    // these is truly non-capturing and hoists to a bare `FnValue`.
+    // `HirFunction` so it flows through every function pass (drop / escape /
+    // slot-class / may_throw) like a named one — a body left on
+    // `HirProgram.lambdas` would be skipped. A lambda captures when it reads an
+    // outer binding, reads `self`, or writes an outer one.
     let is_capturing = !scan.captures.is_empty() || scan.captures_self || scan.writes_capture;
     if !is_capturing {
         let fid = hoist_to_function(
@@ -161,11 +154,10 @@ pub(crate) fn check(
         return err;
     }
 
-    // Build the capture set + environment layout, rewrite each captured read
-    // in the body into an `EnvCapture(i)`, hoist the rewritten body carrying
-    // the layout, and yield a `Closure`. The environment tier defaults to
-    // `Heap` (always safe); escape analysis downgrades a non-escaping one to
-    // `Stack`.
+    // Build the capture set + environment layout, rewrite each captured read in
+    // the body into an `EnvCapture(i)`, hoist the rewritten body carrying the
+    // layout, and yield a `Closure`. The environment tier defaults to `Heap`
+    // (always safe); escape analysis downgrades a non-escaping one to `Stack`.
     let captures: Vec<Capture> = scan
         .captures
         .iter()
@@ -271,14 +263,12 @@ fn hoist_to_function(
         locals: owned_locals,
         next_local_id: ctx.fn_ctx.next_local_id.high_water(),
         span,
-        // Every hoisted lambda is a function *value* target, so it takes
-        // the closure calling convention (the opaque `ptr env` is the
-        // trailing LLVM parameter). This is what lets a bare fn, a hoisted
-        // non-capturing lambda, and a capturing closure share one
-        // `(params) => ret` slot representation. The layout is empty for a
-        // non-capturing lambda (env is null and never read) and carries the
-        // captured field types for a capturing one — codegen reads field `i`
-        // for each `EnvCapture(i)`.
+        // A hoisted lambda is a function *value* target, so it takes the closure
+        // calling convention (the opaque `ptr env` is the trailing LLVM
+        // parameter) — which lets a bare fn, a hoisted non-capturing lambda and
+        // a capturing closure share one `(params) => ret` representation.
+        // `env_layout` is empty for a non-capturing lambda and carries the
+        // captured field types otherwise.
         closure_env: Some(env_layout),
         ..Default::default()
     };
@@ -297,13 +287,10 @@ fn lower_params(
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            // A typed parameter resolves its annotation; an untyped one
-            // (`(a, b) => …`) adopts the expected function type's `i`-th
-            // parameter when the context provides one (a call arg against a
-            // `(T, T) => …` slot, or a `let f : (…) => … = …`). With no
-            // expected type an untyped parameter poisons to `Error` — the
-            // lambda is then rejected (E0001 on its body) rather than
-            // silently typed `Unit`.
+            // A typed parameter resolves its annotation; an untyped one adopts
+            // the expected function type's `i`-th parameter. With no expected
+            // type it poisons to `Error` (the lambda is rejected, E0001) rather
+            // than being silently typed `Unit`.
             let ty = match &p.param_type {
                 Some(t) => resolve_type(ctx, t, span),
                 None => expected

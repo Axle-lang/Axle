@@ -61,17 +61,13 @@ pub(crate) fn lower_into_slot(
     };
     let declared_ty = Some(declared);
     let mut lowered = lower_by_shape(ctx, e, declared_ty);
-    // A value widening into a `T | null` slot carries the wrap that gives it
-    // the nullable representation, stamped here rather than left to whichever
-    // lowerer happens to emit the store.
-    //
-    // Over a pointer payload the two representations coincide and nothing
-    // downstream could tell; over a **value** payload `T | null` is the tagged
-    // `{ i1 present, T }` pair, and a bare `T` written into that slot lands on
-    // the present flag — the flag then reads as the low bit of the value and
-    // the value reads as 0. Three paths share this function — an annotated
-    // `let`, a struct literal's field, an assignment's right-hand side — and
-    // stamping it once here is what keeps them from answering differently.
+    // A value widening into a `T | null` slot carries the nullable-representation
+    // wrap, stamped here rather than left to whichever lowerer emits the store.
+    // Over a pointer payload the two representations coincide; over a **value**
+    // payload the tagged `{ i1 present, T }` pair makes a bare `T` land on the
+    // present flag — the flag reads the value's low bit and the value reads 0.
+    // Three paths share this function (an annotated `let`, a struct literal's
+    // field, an assignment RHS) and stamping once keeps them in step.
     if matches!(declared, HirType::Nullable(_)) && !matches!(lowered.ty, HirType::Nullable(_)) {
         wrap_nullable_param(ctx.node_ids(), &mut lowered, declared);
     }
@@ -89,11 +85,10 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
         AstExprKind::FloatLiteral(v) => {
             expr::literals::float_literal_with_target(ctx, *v, declared_ty, e.span)
         }
-        // `let x : i8 = -85;` — the sign is a prefix operator in the AST,
-        // so without this the declared type reaches `85` and not `-85`,
-        // and the literal takes its own default width. The negation is
-        // folded into the literal by `unary::negated_literal`, which is
-        // where the two forms are reconciled.
+        // `let x : i8 = -85;` — the sign is a prefix operator in the AST, so
+        // without this the declared type reaches `85` and not `-85` and the
+        // literal takes its own width. `unary::negated_literal` folds the
+        // negation in, reconciling the two forms.
         AstExprKind::Unary { op, operand } => {
             match expr::coerce::unary::negated_literal(op, operand) {
                 Some(v) => expr::literals::int_literal_with_target(ctx, v, declared_ty, e.span),
@@ -110,12 +105,11 @@ fn lower_by_shape(ctx: &mut LowerCtx, e: &AstExpression, declared_ty: Option<&Hi
         // by reaching every literal in it (`const_int`). An expression with a
         // typed value in it is not one, and keeps the promotion rule.
         AstExprKind::Binary { .. } => const_int_or_value(ctx, e, declared_ty),
-        // The two array literals answer the same question and must answer it
-        // the same way: a value written into a **dynamic** `T[]` slot has to
-        // carry the `[capacity|length]` header that slot's free and bounds
-        // check read, so neither form may stay the headerless inline one.
-        // `i32[4](7)` into a struct field was the half that did not, and the
-        // store of a `[4 x i32]` into a `ptr` was an internal codegen error.
+        // Both array literals must answer the same: a value written into a
+        // **dynamic** `T[]` slot has to carry the `[capacity|length]` header
+        // that slot's free and bounds check read, so neither may stay the
+        // headerless inline one — `i32[4](7)` into a struct field was the half
+        // that did not, and a `[4 x i32]` into a `ptr` an internal codegen error.
         AstExprKind::ArrayRepeat { value, count } => {
             let target_elem = declared_ty.and_then(declared_array_elem);
             let headered = slot_is_dynamic_array(declared_ty);

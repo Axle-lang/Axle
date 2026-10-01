@@ -20,7 +20,7 @@ pub(in super::super) struct Declared {
     /// else) when none is written. Read by codegen's fast-math flag stampers.
     pub(in super::super) fp_mode: FpMode,
     /// The part this method declared it plays in its container's
-    /// lookup-then-update, from `@upsert("…")`. `hir_passes::upsert_idiom`
+    /// lookup-then-update, from `@upsert("…")`. `hir_passes::idioms::upsert_idiom`
     /// reads the role off the function; it has no other way to know.
     pub(in super::super) upsert_role: Option<UpsertRole>,
     /// From `@heat(…)`, `Unmarked` when none is written. `hir_analyses::cold_fn`

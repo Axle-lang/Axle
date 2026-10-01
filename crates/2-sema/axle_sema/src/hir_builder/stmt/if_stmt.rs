@@ -1,8 +1,6 @@
-//! `if cond { then } else { else_branch }`  /  chained `else if`.
-//!
-//! Straight structural conversion: walk the condition, the
-//! then-block, the optional else-block, and (if present) recurse
-//! into the chained `else if` statement.
+//! `if cond { then } else { else_branch }` / chained `else if` — structural
+//! conversion; the condition's proof is propagated into both branch frames by
+//! the `with_narrowed_guard` calls below.
 
 use axle_ast::statement::Block as AstBlock;
 use axle_ast::{Expression as AstExpression, Statement as AstStatement};
@@ -22,13 +20,9 @@ pub(crate) fn check(
     span: Span,
 ) -> HirStmt {
     let cond = expr::convert_expression(ctx, condition);
-    // Propagate the condition into fresh bounds + null-narrowing
-    // frames so the then-block can prove `arr[i]` accesses against
-    // the tightened range AND can dereference `x` proven non-null.
-    // The else side gets its own frames with the *negated* condition
-    // propagated, so a tail like `else if (i < 20) { … }` sees `i
-    // >= 10` from the outer `if (i < 10)`, and an else after `if
-    // (x == null)` sees `x` non-null.
+    // Propagate the condition into fresh bounds + null-narrowing frames so the
+    // then-block proves `arr[i]` (tightened range) and dereferences `x` proven
+    // non-null; the else side gets the *negated* condition.
     let then_hir = ctx.with_narrowed_guard(&cond, false, |ctx| block::convert(ctx, then_block));
     // Else / else-if branch — opens sibling frames with the
     // negation in scope, then lowers the block / chained statement
@@ -43,17 +37,9 @@ pub(crate) fn check(
     } else {
         (None, None)
     };
-    // Guard-clause narrowing. `if (bad) { return/throw/break/continue }`
-    // with no else means the statements that FOLLOW this `if`, in the
-    // enclosing block, are reached only when `bad` is false — so narrow the
-    // current scope with the **negated** condition. An `arr[i]` after
-    // `if (i < 0 || i >= arr.length) return;` is then provably in bounds and
-    // elided, without an `unsafe`/`getUnchecked`. Restricted to the no-else
-    // shape: with an else branch the post-`if` code can also be reached
-    // through a mutating else, where the clean `!bad` fact need not hold.
-    // The narrowing lands in the current (block) frame — not a pushed one —
-    // so it lives to the block's end and is dropped with it; a later
-    // reassignment of a narrowed local invalidates it as usual.
+    // Guard-clause narrowing: `if (bad) { return/throw/break/continue }` with no else narrows
+    // the following statements with the **negated** condition, so `arr[i]` after an early
+    // return is in bounds. Restricted to the no-else shape; invalidated by any reassignment.
     if else_block.is_none() && else_if.is_none() && control_flow::arm_leaves_join(&then_hir) {
         use crate::hir_builder::bounds::propagate;
         use crate::hir_builder::{null_propagate, type_propagate};

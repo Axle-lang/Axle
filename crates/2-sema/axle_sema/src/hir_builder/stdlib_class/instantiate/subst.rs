@@ -102,14 +102,10 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
     match ty {
         HirType::TypeParam(idx) => {
             let i = *idx as usize;
-            // Invariant: on the instantiation path `try_instantiate_inner`
-            // checks arity before any `substitute`, so the index is in
-            // range. At a method call-site the caller passes the
-            // receiver's `type_args`; if those drift from the method's
-            // declared `TypeParam` indices (stale metadata, mis-built
-            // template) we fall back to `Error` rather than panic — the
-            // `debug_assert` makes that drift loud in debug builds while
-            // production stays defensive (no `_value()` on a bad index).
+            // Arity is checked before any `substitute`, so the index is in range
+            // on the instantiation path. At a method call-site the receiver's
+            // `type_args` could drift from the declared `TypeParam` indices, so
+            // fall back to `Error` (the `debug_assert` makes that drift loud).
             debug_assert!(
                 i < args.len(),
                 "TypeParam({i}) out of range for {} substitution args — \

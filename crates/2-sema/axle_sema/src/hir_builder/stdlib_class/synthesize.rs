@@ -45,11 +45,9 @@ pub(in crate::hir_builder) fn synthesize(
     if let Some(id) = ctx.naming.ids.lookup_type(class_name) {
         return Some(id);
     }
-    // Free-function imports (factories like `atomicI32New`,
-    // top-level helpers like `println`) are handled separately —
-    // register a native HirFunction so `functions_by_name` can
-    // resolve calls to them. Returns `None` for classes so the
-    // caller can still try the class path.
+    // Free-function imports (factories, top-level helpers) are handled separately:
+    // they register a native `HirFunction` so `functions_by_name` resolves calls.
+    // Returns `None` for classes so the caller can still try the class path.
     if free_function::synthesize(ctx, class_name, span) {
         return None;
     }
@@ -58,22 +56,16 @@ pub(in crate::hir_builder) fn synthesize(
         .find_class_any_module(class_name)
         .map(|(m, c)| (m.to_string(), c.clone()))?;
 
-    // Reserve the id and register the name first. The definition pushed here
-    // is a placeholder — the real one, with its parent, its flattened layout
-    // and its circuit, replaces it in `materialise` once those are known —
-    // but its id is final, so every reference the parent or a field makes to
-    // this class resolves to it.
+    // Reserve the id and register the name first: the definition pushed here is a
+    // placeholder, replaced in `materialise`, but its id is final, so every
+    // reference the parent or a field makes resolves to it.
     let type_id = ctx
         .program
         .push_type(placeholder(class_name, &class_export, span));
     ctx.naming.ids.insert_type(class_name.to_string(), type_id);
-    // The circuit, before anything can resolve a reference to this class.
-    // `resolve_user_type` reads `class_type_ids` to decide whether a name
-    // means `HeapOwned<User(id)>` (a class reference) or a by-value
-    // `User(id)`, and a field typed as its own class resolves during
-    // `lower_fields` below — inside the window this insert closes. The
-    // verdict reads only the export and the metadata, never the lowered
-    // fields, so it is available this early.
+    // The circuit, inserted before anything resolves a reference to this class:
+    // `resolve_user_type` reads `class_type_ids` to tell a class reference from a
+    // by-value `User(id)`. The verdict reads only the export and the metadata.
     let shape = StdlibClassShape::of(ctx, &module_path, class_name, &class_export);
     if shape.is_handle() {
         ctx.program.add_stdlib_handle_class(type_id);
@@ -108,38 +100,10 @@ fn materialise(
 ) {
     let (own_fields, own_layout) = lower_fields(ctx, &class_export, span);
 
-    // Prepend the immediate base class's field layout regardless of
-    // whether the child declares its own fields — otherwise
-    // `class HttpException extends IOException { code: i32; }` would
-    // build a layout missing `message` / `cause` and every
-    // `e.message` read from a catch handler would hit the wrong slot.
-    // We synthesise the parent first (idempotent — `synthesize`
-    // short-circuits on `lookup_type`), copy its layout entries,
-    // then append the child's own.
-    //
-    // Inherited fields have no source form in the child class
-    // declaration — attribute them to the call-site span (the user
-    // reference that triggered synthesis) rather than a `(0, 0)`
-    // sentinel. The parent's `extends` chain has already been
-    // flattened into its own layout, so a single immediate-parent
-    // lookup gathers every ancestor field transitively.
-    //
-    // The parent must be laid out before this class can prepend its layout,
-    // and a parent whose own `materialise` is still running is not: its
-    // `field_layouts` entry is written on the way out, so the lookup below
-    // would answer with no fields and nothing would go red. Both ways that
-    // happens are reported, and they are different faults:
-    //
-    //   * the parent is on the `extends` path being walked right now — a
-    //     cyclic hierarchy, and the blob is malformed;
-    //   * the parent is in progress for another reason — it named this class
-    //     from one of its own fields (`class A { next : B }` with
-    //     `B extends A`), so `A` is mid-synthesis when `B` asks for its
-    //     layout. Not a cycle, and the stdlib source is what has to change.
-    //
-    // Either way the class is laid out as a root, which is wrong; saying so
-    // is the point, because the silent version is a wrong field offset at
-    // every access.
+    // The parent's layout is prepended even when the child declares no fields
+    // (its chain is already flattened, so one lookup gathers every ancestor),
+    // and it must be laid out first: laying this class out as a root would
+    // silently give a wrong field offset at every access.
     let parent_id = class_export.extends.first().and_then(|parent_name| {
         if let Some(block) = ctx.parent_layout_block(parent_name) {
             let err = match block {
@@ -162,23 +126,15 @@ fn materialise(
     let parent_layout = parent_id
         .and_then(|pid| ctx.naming.sigs.field_layouts.get(&pid).cloned())
         .unwrap_or_default();
-    // Compose the inherited layout via the shared flattener: a name the
-    // child re-declares shadows the inherited slot, so each name occupies
-    // a single slot. Without the dedup an exception subclass would carry
-    // one `message` per ancestor (`RuntimeException` → `[message,
-    // message]`, …): the metadata infers a `message` field from every
-    // `self.message = …` ctor in the chain. Keeps `message` at the single
-    // stable offset the native `ExceptionPayload` ABI depends on.
+    // The shared flattener dedups by name: a child re-declaring `message` must
+    // shadow the inherited slot, or an exception subclass carries one `message`
+    // per ancestor and the native `ExceptionPayload` ABI reads the wrong offset.
     let (fields, layout) =
         layout::flatten_inherited_layout(&parent_layout, own_fields, own_layout, span);
 
-    // Re-link the traits the metadata records this class as
-    // implementing, resolving each name to its `TypeId` (synthesising
-    // the trait first if a user reference hasn't already). Without
-    // this the synthesised class would carry an empty `traits`
-    // list, so assignability (`class_implements`) and the
-    // trait-vtable pass would deny that e.g. a `FileInputStream` is
-    // an `InputStream` — the subtype relation the source declares.
+    // Re-link the implemented traits to their `TypeId`s (synthesising first if
+    // needed): without it the class carries an empty `traits` list, so
+    // `class_implements` and the vtable pass deny the subtype the source declares.
     let traits: Vec<TypeId> = class_export
         .implements
         .iter()
@@ -190,25 +146,18 @@ fn materialise(
         })
         .collect();
 
-    // Which circuit the declaration belongs to is decided *before* the push,
-    // so the type is stamped as the distinct `HirTypeDef::Exception` variant
-    // rather than a `Class`. The fact is read, never re-derived: the stdlib /
-    // runtime build wrote the keyword's verdict into `is_exception`. The
-    // parent's verdict is honoured too — parents are synthesised base-first,
-    // so `class_is_throwable` (the authoritative variant test) answers for a
-    // parent already pushed, which keeps a subclass on its parent's circuit
-    // even if a blob ever carried the flag only on the root.
+    // The circuit is decided before the push, so the type is stamped as the
+    // distinct `HirTypeDef::Exception` rather than a `Class` — read, never
+    // re-derived. A parent's verdict is honoured too, base-first.
     let parent_is_exception = parent_id
         .map(|pid| ctx.program.class_is_throwable(pid))
         .unwrap_or(false);
     let is_exception_heap = class_export.is_exception || parent_is_exception;
 
-    // `base` carries the immediate parent's `TypeId` so the synthesised
-    // hierarchy shares one coherent `base` chain: `base_chain` reaches the
-    // root, `subclass_closure` links each exception subclass to its
-    // ancestors (polymorphic catch — `catch e : Exception` captures an
-    // `IOException`). The flattened `fields` already hold every inherited
-    // field, so `base` drives dispatch only, never layout.
+    // `base` is the immediate parent's `TypeId`, so `base_chain` reaches the root
+    // and `subclass_closure` links each exception subclass to its ancestors for
+    // polymorphic catch. `fields` are already flattened, so `base` drives dispatch
+    // only, never layout.
     let type_def = if is_exception_heap {
         HirTypeDef::Exception {
             name: class_name.to_string(),
@@ -244,30 +193,22 @@ fn materialise(
     // `stdlib.bc`, so a per-program layout optimisation must leave it
     // untouched (see `HirProgram::stdlib_classes`).
     ctx.program.stdlib_classes.insert(type_id);
-    // A heap-lowered throwable stores the exception ref into the
-    // catch-variable alloca (vs. a native `i64` handle class). `is_exception_heap`
-    // is computed above, before the push, so the type is already stamped
-    // `HirTypeDef::Exception`.
-    //
-    // Whether the ctor is compiled asks the **native** half of the shape, not
-    // the handle half: a native class with no handle slot (`Async`) keeps its
-    // native `_new`, and reading the handle verdict here would send it to a
-    // `__ctor` no `stdlib.bc` defines — an undefined symbol at link time.
+    // A heap-lowered throwable stores the exception ref into the catch-variable
+    // alloca (vs. a native `i64` handle class); `is_exception_heap` is computed
+    // above, so the type is already stamped `HirTypeDef::Exception`. Whether the
+    // ctor is compiled asks the **native** half of the shape, not the handle
+    // half: a native class with no handle slot (`Async`) keeps its native `_new`,
+    // so the handle verdict would send it to a `__ctor` no `stdlib.bc` defines.
     let is_regular_heap = !is_exception_heap && !shape.is_native();
     if is_exception_heap {
         ctx.program.add_stdlib_exception_class(type_id);
     }
-    // State the provenance on the definition, at the moment this pass decides
-    // it. Every class here is synthesised from frozen stdlib metadata, so none
-    // of them may be re-laid-out by this build; the handle variant additionally
-    // says the instance is a registry index and never a pointer. A throwable
-    // lowers to `HirTypeDef::Exception`, which carries no facts slot, so its
-    // provenance stays in `stdlib_exception_classes` alone.
+    // State the provenance here, where the pass decides it: every class is
+    // synthesised from frozen stdlib metadata, so none may be re-laid-out — the
+    // handle variant also says the instance is a registry index, never a pointer.
+    // A throwable lowers to `HirTypeDef::Exception`, which carries no facts slot.
     let origin = if ctx.program.stdlib_handle_classes.contains(&type_id) {
-        // The teardown is resolved once the method table is final; until then
-        // absence means nobody releases the handle, which leaks rather than
-        // releasing an aliased registry entry twice.
-        ClassOrigin::StdlibHandle { teardown: None }
+        ClassOrigin::StdlibHandle
     } else {
         ClassOrigin::StdlibValue
     };
@@ -288,19 +229,12 @@ fn materialise(
     // `__axle_stdlib_<module>_<Class>_new(args)`. MethodId placed after
     // regular methods so it can't collide with their method_tables entries.
     let ctor_method_idx = method_ids.len() as u32;
-    // An exception class carries a real `(message)` ctor with a body
-    // (`self.message = message`) so `super(message)` / `new X(msg)` link
-    // and store the message; a handle class keeps the native `_new` stub
-    // that maps to its Rust FFI symbol.
-    // The message sits at the index the ABI pins it to, which the runtime's
-    // `ExceptionPayload` and codegen's native-throw load both static-assert
-    // against. Read that index rather than searching the layout for the name:
-    // the offset already has one source of truth, and the name was a fourth
-    // derivation of it that nothing tied to the other three.
-    //
-    // The slot must exist and hold a `string`: a field-less throwable — the
-    // root `Object`, or a user class `extends Object` — has no message and
-    // keeps its zero-argument constructor.
+    // An exception class carries a real `(message)` ctor with a body so
+    // `super(message)` / `new X(msg)` stores it; a handle class keeps the native
+    // `_new` stub. The message sits at the ABI-pinned index — static-asserted by
+    // `ExceptionPayload` and codegen's throw load — so read it rather than search
+    // by name. A field-less throwable (`Object`, or `extends Object`) has no
+    // message and keeps its zero-argument constructor.
     let message_field_index = fields
         .get(abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
         .filter(|f| matches!(f.ty, HirType::String))
@@ -315,12 +249,9 @@ fn materialise(
                 idx as u32,
                 span,
             )),
-            // A heap-lowered throwable with no `message` field (the
-            // field-less root `Object`, or a user class `extends Object`)
-            // has nothing to store and no native `_new` symbol — the
-            // native stub `register_synthetic_ctor` emits would be an
-            // undefined symbol at link time. Synthesise a defined, empty
-            // real ctor with the heap-pointer self ABI instead.
+            // A heap-lowered throwable with no `message` field has nothing to
+            // store and no native `_new`, so synthesise a defined, empty real ctor
+            // with the heap-pointer self ABI instead of an undefined link symbol.
             None => Some(register_empty_ctor(
                 ctx,
                 type_id,
@@ -331,13 +262,9 @@ fn materialise(
             )),
         }
     } else if is_regular_heap {
-        // Body-bearing stdlib class. A *generic* one (`HashMap<K, V>`)
-        // carries its ctor body in the metadata: reconstruct it as a local
-        // template (id-remapped, then monomorphised per instance) so the
-        // user binary defines the ctor instead of linking a per-(K, V)
-        // factory out of `stdlib.bc`. A non-generic one (`StringBuilder`),
-        // or any class whose ctor isn't carried, still binds the extern
-        // `__ctor` compiled into `stdlib.bc`.
+        // Body-bearing stdlib class: a *generic* one (`HashMap<K,V>`) carries its
+        // ctor body in the metadata, reconstructed as a local template and
+        // monomorphised per instance; a non-generic one binds the extern `__ctor`.
         let ctor_export = ctx
             .stdlib_meta
             .lookup_function(&module_path, &naming::ctor_of(class_name))
@@ -400,19 +327,10 @@ fn materialise(
         remap_template_method_slots(ctx, type_id, &class_export.method_slots, span);
     }
 
-    // A handle class that declares the registry-release method registers its
-    // FunctionId, so `hir_passes::drop_insertion` can stamp a single
-    // scope-exit `CloseStdlibHandle` on the sole owner of a handle local.
-    // Handle classes with no such method are left un-torn-down (a leak, never
-    // a double-free — a handle is a shared `i64`, so a naive per-local free
-    // double-frees).
-    //
-    // The method is [`HANDLE_RELEASE_METHOD`], not the `Closeable` `close()`:
-    // `close()` releases the resource and the contract promises a program may
-    // call it twice, while releasing the registration twice reconstructs the
-    // same `Box` twice. Only the compiler names this one, and only once.
-    // Keyed by name off `method_tables` so a metadata-skipped overload never
-    // shifts the wrong FunctionId in.
+    // A handle class declaring the registry-release method registers its FunctionId in
+    // `stdlib_handle_teardowns`, so `drop_insertion` stamps a single scope-exit
+    // `CloseStdlibHandle` on the handle local's sole owner; a class without one leaks, never
+    // double-frees (a handle is a shared `i64`). The method is `HANDLE_RELEASE_METHOD`, not `close()`.
     if ctx.program.stdlib_handle_classes.contains(&type_id) {
         if let Some(release_fid) = ctx
             .naming
@@ -424,13 +342,6 @@ fn materialise(
             .map(|entry| entry.function)
         {
             ctx.program.add_stdlib_handle_teardown(type_id, release_fid);
-            stamp_origin(
-                ctx,
-                type_id,
-                ClassOrigin::StdlibHandle {
-                    teardown: Some(release_fid),
-                },
-            );
         }
     }
 }
@@ -816,7 +727,7 @@ mod tests {
             .class_facts()
             .expect("a handle class is a Class definition");
         assert!(ctx.program.stdlib_handle_classes.contains(&handle));
-        assert!(matches!(facts.origin, ClassOrigin::StdlibHandle { .. }));
+        assert_eq!(facts.origin, ClassOrigin::StdlibHandle);
         assert!(!facts.origin.layout_is_mutable_here());
 
         let (ctx, value) = synthesised(meta(
@@ -834,10 +745,9 @@ mod tests {
         assert!(!facts.origin.layout_is_mutable_here());
     }
 
-    /// A handle class with no `__release` records no teardown — in the set and
-    /// on the definition alike. Absence is the conservative direction: the
-    /// handle leaks rather than having an aliased registry entry released
-    /// twice.
+    /// A handle class registers a teardown only from its `__release` method.
+    /// Absence is the conservative direction: the handle leaks rather than
+    /// having an aliased registry entry released twice.
     ///
     /// A `close` does **not** stand in for it. The two release different
     /// things: `close()` gives the resource back and a program may call it
@@ -845,11 +755,9 @@ mod tests {
     /// reconstructs the same box. Reading the teardown off `close` is what
     /// made a double `close()` heap corruption.
     #[test]
-    fn test_synthesize_handle_teardown_stamp_equals_the_teardown_table() {
+    fn test_synthesize_handle_teardown_registered_only_from_the_release_method() {
         let (ctx, id) = synthesised(meta(&handle_field(), vec![native_instance("lock")]));
-        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
         assert_eq!(ctx.program.stdlib_handle_teardown(id), None);
-        assert_eq!(facts.origin.handle_teardown(), None);
 
         let (ctx, id) = synthesised(meta(
             &handle_field(),
@@ -865,13 +773,7 @@ mod tests {
             &handle_field(),
             vec![native_instance("lock"), native_instance("__release")],
         ));
-        let facts = ctx.program.type_def(id).class_facts().expect("a Class");
         assert!(ctx.program.stdlib_handle_teardown(id).is_some());
-        assert_eq!(
-            facts.origin.handle_teardown(),
-            ctx.program.stdlib_handle_teardown(id),
-            "the definition and the teardown table must name the same release"
-        );
     }
 
     /// A handle class records which of its `methods` is the constructor, and

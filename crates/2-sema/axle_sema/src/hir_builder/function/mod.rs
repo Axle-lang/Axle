@@ -1,21 +1,10 @@
 //! AST `FunctionDecl` → `HirFunction`.
 //!
-//! Per-function conversion procedure:
-//!
-//! 1. Reset the scope env and the `current_locals` buffer — each
-//!    function starts with a fresh namespace and empty locals list.
-//! 2. Lower each parameter: resolve its type, mint a `ParamId`,
-//!    register the binding in the top scope frame, collect the
-//!    resulting `HirParameter`.
-//! 3. Resolve the return type and `throws` list.
-//! 4. Lower the body block (this populates `ctx.fn_ctx.current_locals` via
-//!    `var_decl::check`).
-//! 5. Drain `current_locals` onto the emitted `HirFunction`.
-//!
 //! Module layout:
 //!
-//! - [`builder`] — `HirFunctionBuilder` shared chain that the four
-//!   `convert_*` entry points construct then run.
+//! - [`builder`] — `HirFunctionBuilder`, the shared chain every `convert_*`
+//!   entry point constructs then runs; its module doc carries the per-function
+//!   conversion procedure.
 //! - [`lower_param`] — single-`Parameter` lowering helper.
 //!
 //! The `FunctionId` is assigned by `HirProgram::push_function`; the
@@ -87,20 +76,29 @@ pub(crate) fn convert(
     })
 }
 
-/// Build a `HirFunction` for one `ClassMember::Method`. The resulting
-/// function is named `{ClassName}.{methodName}` so cross-module class
+/// Build a `HirFunction` for one inherent method of a class **or** a struct.
+/// The resulting function is named `{TypeName}.{methodName}` so cross-module
 /// methods don't collide at LLVM-link time.
 ///
 /// A method is an **instance method** iff it declares a leading `self` /
 /// `mut self` / `own self` receiver (encoded by the parser as a
 /// `self`-named, `AxleType::Inferred` param carrying the declared
 /// `OwnershipKind`). The receiver is stripped from the user params and
-/// re-injected as an implicit `self : HeapOwned<ClassType>` bound to
+/// re-injected as an implicit `self : HeapOwned<User(type)>` bound to
 /// `ParamId(0)` — carrying the declared ownership so the receiver
 /// const-correctness check (`self` read-only, `mut self` writable) can
-/// read it. A method with **no** `self` receiver (or an explicit
-/// `static fn`) is an **associated function**: no receiver, dispatched
-/// through the class (`Class::assoc(...)`).
+/// read it.
+///
+/// A struct shares this entry point with a class because nothing downstream
+/// distinguishes them: the class/struct question is read from the receiver's
+/// own type definition, never from the function. For a struct the pointer
+/// addresses the **caller's** storage — the call site prepends `&receiver` —
+/// which is what makes a `mut self` write visible on the binding that was
+/// passed.
+///
+/// An **associated** function (no `self` receiver, or an explicit `static fn`)
+/// is a `StaticMethod`: no receiver, dispatched through the type
+/// (`TypeName::assoc(...)`).
 ///
 /// For `extern "C" fn` methods the body is parsed but never emitted:
 /// codegen treats it as an extern declaration whose LLVM name matches
@@ -112,6 +110,9 @@ pub(crate) fn convert_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
+    // An explicit `static fn` is an associated function even when the source
+    // spells a `self` receiver: `is_instance_method` folds in `is_static`, so
+    // the classification is taken once, for every receiver-bearing type.
     let is_instance = decl.is_instance_method();
     // Strip the receiver from the user-visible params: an instance
     // method's real arguments start after `self`.
@@ -148,71 +149,6 @@ pub(crate) fn convert_method(
     builder.build(&decl.body)
 }
 
-/// Lower one inherent struct method into a `HirFunction`.
-///
-/// A struct is a value type dispatched statically. An **instance** method
-/// (whose first source parameter is the `self` / `mut self` / `own self`
-/// receiver, encoded by the parser as a leading `self`-named,
-/// `AxleType::Inferred`-typed parameter) receives an implicit pointer
-/// `self : HeapOwned<User(struct)>` bound to `Param(0)` — like a class
-/// method, so `self` and `self.field` resolve — but the pointer addresses
-/// the caller's stack storage (the call site prepends `&receiver`), which
-/// is what makes a `mut self` write visible to the caller. An **associated**
-/// function (no `self` receiver) is a `StaticMethod`: no implicit receiver,
-/// dispatched via `StructName::assoc(...)`.
-///
-/// The receiver crosses the ABI as a `Borrowed` pointer regardless of the
-/// declared `self` / `mut self` / `own self` form: the pointer addresses
-/// the caller's storage, so a `mut self` write is already visible through
-/// it (the call site passes `&receiver`), and `Borrowed` keeps the callee
-/// from dropping a receiver it does not own — matching the class-method
-/// receiver exactly.
-pub(crate) fn convert_struct_method(
-    ctx: &mut LowerCtx,
-    mc: &MethodCtx<'_>,
-    decl: &AstFunctionDecl,
-    span: Span,
-) -> HirFunction {
-    // An explicit `static fn` is an associated function even when the source
-    // spells a `self` receiver: the `!decl.is_static` gate matches the class
-    // lowering exactly, so a `static fn foo(self)` never lowers differently
-    // across class / struct / enum (no divergent bogus receiver injection).
-    let is_instance = decl.is_instance_method();
-    // The receiver is stripped from the user-visible parameter list: an
-    // instance method's real arguments start after `self`.
-    let user_params: &[Parameter] = if is_instance {
-        &decl.params[1..]
-    } else {
-        &decl.params
-    };
-    let return_type = resolve_type(ctx, &decl.return_type, span);
-    let throws = resolve_throws(ctx, &decl.throws, span);
-    let declared = declared::resolve(ctx, &decl.annotations, Site::Method);
-    let builder = HirFunctionBuilder::new(ctx, naming::llvm_name(mc.class_name, &decl.name), span)
-        .with_params(user_params)
-        .with_return_type(return_type)
-        .with_throws(throws)
-        .async_flag(decl.is_async)
-        .native_flag(matches!(decl.extern_link, Some(ExternLink::Import(_))))
-        .c_export_flag(decl.extern_link.is_some_and(ExternLink::is_export))
-        .inline_flag(decl.is_inline)
-        .declared(declared)
-        .pin_class(mc.class_type_id);
-    let self_ownership = if is_instance {
-        decl.params[0].ownership
-    } else {
-        OwnershipKind::Borrowed
-    };
-    let builder = if is_instance {
-        builder
-            .with_self(mc.class_type_id, true, self_ownership)
-            .with_kind(KindTemplate::Method(mc.class_type_id))
-    } else {
-        builder.with_kind(KindTemplate::StaticMethod(mc.class_type_id))
-    };
-    builder.build(&decl.body)
-}
-
 /// Lower one inherent enum method into a `HirFunction`.
 ///
 /// An enum is a value type (an inline tagged union) dispatched statically.
@@ -231,10 +167,6 @@ pub(crate) fn convert_enum_method(
     decl: &AstFunctionDecl,
     span: Span,
 ) -> HirFunction {
-    // An explicit `static fn` is an associated function even when the source
-    // spells a `self` receiver: the `!decl.is_static` gate matches the class
-    // lowering exactly, so a `static fn foo(self)` never lowers differently
-    // across class / struct / enum (no divergent bogus receiver injection).
     let is_instance = decl.is_instance_method();
     // The receiver is stripped from the user-visible parameter list: an
     // instance method's real arguments start after `self`.
@@ -276,7 +208,7 @@ pub(crate) fn convert_enum_method(
 /// `self.field` and bare-name self-field references work inside the body.
 ///
 /// Super-call arguments are lowered as `HirStmtKind::SuperCall` statements
-/// inside the body (see `stmt::misc::super_call`); they do not appear in the
+/// inside the body (see `stmt::super_call::super_call`); they do not appear in the
 /// function signature.
 pub(crate) fn convert_constructor(
     ctx: &mut LowerCtx,
@@ -284,13 +216,12 @@ pub(crate) fn convert_constructor(
     decl: &ConstructorDecl,
     span: Span,
 ) -> HirFunction {
-    // `preregister_ids` guarantees `class_name` is registered — every
-    // `ClassDecl` that produces a constructor also calls `reg_type`
-    // for the enclosing class. On a miss we emit the diagnostic and
-    // synthesise a receiver-less `HirType::Unit` function with no
-    // pinned class, so the `FunctionId` ordering from the pre-pass is
-    // preserved but nothing downstream can mistake the ctor for one
-    // that belongs to a real class.
+    // `preregister_ids` guarantees `class_name` is registered — every `ClassDecl`
+    // that produces a constructor also calls `reg_type` for the enclosing class.
+    // On a miss we emit the diagnostic and synthesise a receiver-less
+    // `HirType::Unit` function with no pinned class, so the `FunctionId` ordering
+    // from the pre-pass is preserved but nothing downstream can mistake the ctor
+    // for one that belongs to a real class.
     let Some(class_type_id) = ctx.lookup_type_or_err(class_name, span) else {
         return HirFunctionBuilder::new(ctx, naming::ctor_of(class_name), span)
             .with_return_type(HirType::Unit)
@@ -486,8 +417,7 @@ mod tests {
         assert!(ctx.fn_ctx.scope.lookup("p").is_some());
         let f2 = decl("b", vec![], AxleType::Void, Block::empty(sp()));
         convert(&mut ctx, &f2, &[], sp());
-        // After the second function, `p` from the first no longer
-        // leaks.
+        // After the second function, the first function's `p` is out of scope.
         assert!(ctx.fn_ctx.scope.lookup("p").is_none());
     }
 

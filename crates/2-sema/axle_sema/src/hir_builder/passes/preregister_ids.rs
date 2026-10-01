@@ -216,12 +216,10 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         span: Span,
     ) {
         self.register_type_name(ctx, DeclaredKind::Struct, &s.name, span);
-        // Reserve a `FunctionId` for every inherent struct method, mirroring
-        // `on_class`. The per-declaration-position fids are the dispatch
-        // source of truth (`class_method_decl_fids`), so an overload set does
-        // not collapse onto the last IdTable write. Struct methods are static
-        // free functions at the LLVM level (value receiver passed by pointer),
-        // so the reserved slot is filled by pass 3's `on_struct` body lowering.
+        // Reserve a `FunctionId` for every inherent struct method, mirroring `on_class`.
+        // The per-declaration-position fids (`class_method_decl_fids`) are the dispatch
+        // source of truth, so an overload set does not collapse onto the last IdTable
+        // write. A struct method is a static free function at the LLVM level.
         let Some(id) = ctx.naming.ids.lookup_type(&s.name) else {
             return;
         };
@@ -363,17 +361,15 @@ impl declaration_visitor::DeclarationVisitor for RegisterVisitor<'_> {
         // bind it for the call/type resolvers, instead of the stdlib
         // import path.
         if let Some(root) = u.path.first().map(|s| s.name.clone()) {
-            if ctx.dep_aliases.contains_key(&root) {
+            if ctx.crate_ctx.dep_aliases.contains_key(&root) {
                 xcrate::register_xcrate_use(ctx, &root, &u.tree, span);
                 return;
             }
         }
 
-        // Module-form `use` aliases (`use std::math;` / `use std;`)
-        // are already registered in `IdTable::module_aliases` by
-        // `synthesize_module_namespace`. Only symbol-form leaves
-        // (`use std::math::sqrt;`) flow through the regular
-        // import-binding path.
+        // Module-form `use` aliases are already registered in `IdTable::module_aliases`
+        // by `synthesize_module_namespace`; only symbol-form leaves (`use std::math::sqrt;`)
+        // flow through the regular import-binding path.
         let (symbols, _modules) = classify_use_bindings(&u.path, &u.tree, &ctx.stdlib_meta);
         for import in symbols {
             let SymbolImport {

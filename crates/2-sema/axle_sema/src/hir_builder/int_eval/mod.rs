@@ -1,7 +1,7 @@
 //! Compile-time integer evaluation for pure literal expressions.
 //!
 //! Used by `var_decl` to detect overflow at assignment sites:
-//! `let x : i8 = 100 + 100;` is silently truncating today even
+//! `let x : i8 = 100 + 100;` is silently truncating even
 //! though sema can prove the right-hand value (200) doesn't fit
 //! `i8`'s `[-128, 127]` range. This module supplies the two pieces
 //! that gap needs:
@@ -57,11 +57,11 @@ pub(crate) fn try_eval(expr: &HirExpr) -> Option<i128> {
             let rhs = eval_operand(&bb.rhs)?;
             apply_bit(bb.op, lhs, rhs, &expr.ty)
         }
-        // Every variant not listed is non-const-evaluable by
-        // construction (it reads a binding, calls a function, builds an
-        // aggregate, …) and must fold to `None`. A new const-foldable
-        // variant (e.g. a future `ConstRef` to a known global) is added
-        // by giving it an explicit arm here, not by widening this one.
+        // Every variant not listed is non-const-evaluable by construction (it
+        // reads a binding, calls a function, builds an aggregate, …) and must
+        // fold to `None`. A new const-foldable variant (e.g. a `ConstRef` to a
+        // known global) is added by giving it an explicit arm here, not by
+        // widening this one.
         _ => None,
     }
 }
@@ -110,11 +110,10 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
         ArithOp::Add => lhs.checked_add(rhs),
         ArithOp::Sub => lhs.checked_sub(rhs),
         ArithOp::Mul => lhs.checked_mul(rhs),
-        // `rhs == 0` → None (sema's E0019 path diagnoses literal-zero
-        // divisors at the right span); `checked_*` also guards the
-        // `i128::MIN / -1` poison pair. Exhaustive (no `_`) so a new
-        // `ArithOp` breaks compilation rather than silently folding to
-        // `None`.
+        // `rhs == 0` → None (sema's E0019 path diagnoses literal-zero divisors
+        // at the right span); `checked_*` also guards the `i128::MIN / -1`
+        // poison pair. Exhaustive (no `_`) so a new `ArithOp` breaks
+        // compilation rather than silently folding to `None`.
         ArithOp::Div => (rhs != 0).then(|| lhs.checked_div(rhs)).flatten(),
         ArithOp::Mod => (rhs != 0).then(|| lhs.checked_rem(rhs)).flatten(),
     }
@@ -125,12 +124,12 @@ fn apply_arith(op: ArithOp, lhs: i128, rhs: i128) -> Option<i128> {
 /// platform-dependent), keeping the same checked discipline as
 /// [`apply_arith`].
 fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
-    // Every shift below needs the **operand type's** width, not the width of
-    // the value that carries it: a literal is held in `i128` and the program
-    // shifts an `i8`/`i32`/… A logical `>>>` filling the vacated bits with zero
-    // is only meaningful against the type's own bit pattern, and a count at or
-    // past that width is poison in LLVM. Without a type there is nothing to
-    // fold against, so the honest answer is "not a constant".
+    // Every shift below needs the **operand type's** width, not the carrying
+    // value's: a literal is held in `i128` and the program shifts an
+    // `i8`/`i32`/… A `>>>` filling vacated bits with zero is meaningful only
+    // against the type's own bit pattern, and a count at or past that width is
+    // poison in LLVM. Without a type there is nothing to fold against —
+    // "not a constant".
     let kind = ty.int_kind()?;
     let bits = kind.bits();
     match op {
@@ -145,15 +144,9 @@ fn apply_bit(op: BitOp, lhs: i128, rhs: i128, ty: &HirType) -> Option<i128> {
             .ok()
             .filter(|&s| s < bits)
             .and_then(|s| lhs.checked_shr(s)),
-        // `>>>` is logical: take the operand's own bit pattern, shift zeros in
-        // from the top, and read the result back as a value of the type.
-        //
-        // The masking is what makes this correct at every width. The previous
-        // form reinterpreted through `u64` regardless of the operand's type, so
-        // `(-1 : i32) >>> 1` folded to `i64::MAX` — wrong, and reaching the
-        // program only because the range check downstream happened to reject a
-        // value that large for an `i32`. A fold that is correct because someone
-        // else refuses it is not correct.
+        // `>>>` is logical: mask to the operand's own width first, shift zeros
+        // in from the top, read the result back at that type. Without the mask a
+        // narrower operand would fold at `i64` width and the result would lie.
         BitOp::Ushr => u32::try_from(rhs)
             .ok()
             .filter(|&s| s < bits)

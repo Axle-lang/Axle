@@ -71,14 +71,10 @@ fn ensure_string(ctx: &mut LowerCtx, expr: HirExpr) -> HirExpr {
     // is idempotent on a hit.
     stdlib_class::synthesize(ctx, fn_name, expr.span);
     let Some(fid) = ctx.naming.ids.lookup_function(fn_name) else {
-        // Stdlib metadata didn't ship the helper — the running
-        // compilation unit is either the stdlib itself
-        // (bootstrap, empty metadata) or a test driver that opted
-        // out of the prelude. Pass the operand through untouched so
-        // the coercion is lenient here; downstream codegen still
-        // produces broken output for these sites, but stdlib
-        // bootstrap code that touches this path is unreachable
-        // (a dead-stub throw precedes the concat).
+        // The metadata carries no helper here: this unit is the stdlib itself (bootstrap,
+        // empty metadata) or a prelude-less test driver. Pass the operand through
+        // so the coercion stays lenient; a stdlib-bootstrap site reaching here is
+        // unreachable behind a dead-stub throw.
         return expr;
     };
     let span = expr.span;

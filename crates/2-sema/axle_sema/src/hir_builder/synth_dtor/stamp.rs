@@ -11,7 +11,7 @@
 //! # Entry / exit invariants
 //!
 //! Entry: every destructor this build will have is on `program.functions`, and
-//! `synth_dtor_classes` names the ones this pass appended. Exit: every
+//! the caller passes the classes [`super::run`] synthesised one for. Exit: every
 //! facts-carrying class has both fields written, and they agree — a class whose
 //! `dtor` is [`DtorOrigin::None`] and whose chain reaches no destructor is
 //! [`Finalization::Trivial`].
@@ -19,24 +19,22 @@
 //! Split from [`super`] because it answers a different question from body
 //! synthesis: that builds functions, this classifies them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
 use axle_hir::{DtorOrigin, Finalization, HirFunctionKind, HirProgram, HirTypeDef, TypeId};
 
 /// Record on each class definition where its destructor comes from.
 ///
-/// Read off the two things this pass has just settled: which functions are
-/// destructors, and which classes it synthesised one for
-/// ([`HirProgram::synth_dtor_classes`]). A class with a destructor outside that
-/// set wrote its own — an arbitrary body the owned-graph promotion must never
-/// elide, which is the whole point of telling the two apart.
+/// `synthesised` names the classes [`super::run`] appended a destructor for
+/// this build; a class with a destructor outside it wrote its own — an
+/// arbitrary body the owned-graph promotion must never elide, which is the
+/// whole point of telling the two apart.
 ///
 /// A no-op for a type that carries no [`axle_hir::ClassFacts`]: an `exception`
 /// is a distinct circuit whose definition has no facts slot, so its destructor
 /// stays known through the registry alone.
-pub(super) fn stamp_dtor_origins(program: &mut HirProgram) {
-    let synthesised = program.synth_dtor_classes.clone();
+pub(super) fn stamp_dtor_origins(program: &mut HirProgram, synthesised: &HashSet<TypeId>) {
     let origins: Vec<(TypeId, DtorOrigin)> = program
         .functions
         .iter()
@@ -146,9 +144,8 @@ fn stamp_finalization(program: &mut HirProgram) {
             // Written only when it moves. The schedule observer reports a pass
             // as having changed the program by comparing it before and after,
             // so re-stamping a class with the verdict it already carried makes
-            // a pass that decided nothing report that it did — and the answer
-            // to "what did this pass buy" stops being readable for every pass
-            // at once.
+            // a pass that decided nothing report that it did — and "what did
+            // this pass buy" stops being readable for every pass at once.
             if facts.finalization != verdict {
                 facts.finalization = verdict;
             }

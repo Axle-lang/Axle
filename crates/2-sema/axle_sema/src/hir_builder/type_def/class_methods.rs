@@ -74,16 +74,12 @@ pub(in crate::hir_builder) fn class_methods(
     }
 
     // Method overload disambiguation: the IdTable maps `<class>::<method>` to one
-    // fid (last write wins), so two overloads of `hash` both look up to the
-    // same id. `preregister_ids::on_class` records the per-declaration-position
-    // fid and `naming.class_method_fids` joins the class's `TypeId` to that
-    // list — the single source of truth for the positional `(method, fid)`
-    // match. Ctor / dtor stay on the IdTable path: unique per class, so the
-    // IdTable holds the right id by construction.
-    //
-    // Collected up front, releasing the shared borrow of `ctx.naming`, then
-    // consumed in source-member order through a method counter — so the
-    // interleaved ordering (ctor / dtor positions included) is preserved.
+    // fid (last write wins), so two overloads of `hash` look up to the same id.
+    // `naming.class_method_fids` joins the class's `TypeId` to the
+    // per-declaration-position fids — the SSOT for the `(method, fid)` match;
+    // ctor / dtor stay IdTable-unique. Collected up front, releasing the shared
+    // borrow of `ctx.naming`, then consumed in source-member order through a
+    // method counter, so the interleaved ordering (ctor / dtor included) holds.
     let method_fids = ctx.naming.class_method_fids(decl);
     let mut method_pos: usize = 0;
 

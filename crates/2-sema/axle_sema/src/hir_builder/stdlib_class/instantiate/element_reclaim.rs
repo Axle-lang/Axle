@@ -288,12 +288,10 @@ impl ReclaimWalker<'_> {
             // `insert_element_incs` already inc'd the source, so nothing is owed
             // here beyond releasing what the store displaces.
             SlotOwnership::CoOwned(cleanup) => (Some(cleanup), Acquire::CoOwned),
-            // The container takes the payload it was handed. Sole ownership is
-            // the caller's guarantee — `hir_passes::container_acquire` clones the
-            // argument whenever its source survives the call — not an assumption
-            // made here. The consume stamp is also read by the escape pass
-            // (`OwnershipFacts::moves_into_container`) to keep a moved-in
-            // `new Class()` heap-resident.
+            // The container takes the payload it was handed. Sole ownership is the caller's
+            // guarantee — `hir_passes::container_acquire` clones the argument whenever its source
+            // survives the call — not an assumption made here. The consume stamp is also read by
+            // the escape pass to keep a moved-in `new Class()` heap-resident.
             SlotOwnership::Moved(cleanup) => (cleanup, Acquire::Move),
         };
         Some(StoreDisposition {

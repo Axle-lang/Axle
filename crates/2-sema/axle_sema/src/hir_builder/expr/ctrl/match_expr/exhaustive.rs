@@ -93,9 +93,8 @@ pub(super) fn pattern_is_irrefutable(pat: &HirPattern, scrutinee_ty: &HirType) -
 ///    function local (`const_bools`) or a module global (`globals`).
 ///
 /// Anything else returns `false` and the caller emits a
-/// `match_not_exhaustive` diagnostic. We deliberately don't try to
-/// prove integer / class exhaustiveness — those would need
-/// range-coverage / closed-set analysis well beyond the MVP.
+/// `match_not_exhaustive` diagnostic. Integer / class exhaustiveness is
+/// deliberately not proven — that needs range-coverage / closed-set analysis.
 pub(super) fn is_match_exhaustive(
     arms: &[HirMatchArm],
     scrutinee_ty: &HirType,
@@ -154,11 +153,9 @@ pub(super) fn missing_enum_variants(
         .filter(|(i, _)| !covered.contains(&(*i as u32)))
         .map(|(_, name)| name)
         .collect();
-    // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra
-    // inhabitant no enum variant covers. Without an arm matching it the
-    // match falls through to codegen's `unreachable` block on a null
-    // scrutinee — a runtime trap. Count `null` as an obligation so an
-    // all-variants-but-no-null match is reported non-exhaustive.
+    // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra inhabitant no enum
+    // variant covers; without an arm matching it the match falls through to codegen's
+    // `unreachable` on a null scrutinee — a trap. Count `null` as an obligation.
     if matches!(scrutinee_ty, HirType::Nullable(_)) && !null_covered {
         missing.push("null".to_string());
     }

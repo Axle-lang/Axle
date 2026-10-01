@@ -42,13 +42,12 @@ pub(crate) fn check(
         })
         .collect();
 
-    // A concrete scrutinee is decided now: fold to the chosen arm so no
-    // node reaches codegen. An abstract one (template body) is deferred,
-    // and the node stands in for its value with the type of the first arm
-    // that has one: an `unsupported` arm's body is an `Error` placeholder,
-    // and a placeholder read as the node's type would absorb every check
-    // the template body runs on the value (a `let s : string = match type
-    // …` whose first arm is `unsupported` would pass with `i32` arms).
+    // A concrete scrutinee is decided now: fold to the chosen arm so no node
+    // reaches codegen. An abstract one (template body) is deferred, and the node
+    // stands in with the type of the first arm that has one — an `unsupported`
+    // arm's body is an `Error` placeholder, and a placeholder read as the node's
+    // type would absorb every check the template body runs (`let s : string =
+    // match type …` with an `unsupported` first arm would pass with `i32` arms).
     if contains_type_param(&scrut_ty) {
         let ty = hir_arms
             .iter()

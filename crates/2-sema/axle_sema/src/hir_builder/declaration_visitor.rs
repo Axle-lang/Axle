@@ -99,7 +99,7 @@ pub(super) fn walk_declarations<V: DeclarationVisitor>(
 ) {
     for decl in non_synthetic_declarations(ast) {
         ctx.current_module = ModuleKey::User {
-            krate: ctx.current_crate,
+            krate: ctx.crate_ctx.current_crate,
             file: decl.span.source(),
         };
         match &decl.kind {

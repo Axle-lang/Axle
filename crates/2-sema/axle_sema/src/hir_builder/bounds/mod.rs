@@ -27,6 +27,8 @@ pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
 use axle_diagnostics::Span;
 use axle_hir::{ArraySize, HirExpr, HirLenSource, HirType};
 
+use axle_sema_kernel::bounds::{window_standing, WindowStanding};
+
 use crate::error::SemanticError;
 
 /// Run the index-access bounds check against a statically-sized
@@ -139,11 +141,11 @@ pub(crate) fn check_index_access(
     // static array from a dynamic one — or from an owned object.
     let len_source = len_source_of(&receiver.ty);
     let facts = |check| IndexAccessFacts { check, len_source };
-    // Receiver-shape gating: only `Array<T, ?>` participates. Static
-    // sizes get the full upper-bound check; dynamic sizes still get
-    // the negative-index check (`arr[-1]` is wrong regardless of the
-    // runtime length). Non-array receivers fall through to the
-    // codegen index lowering with no compile-time guarantee.
+    // Only `Array<T, ?>` participates. A static size carries the length to
+    // compare against; a dynamic one has none, so it keeps the runtime guard
+    // unless its symbolic `i < length(arr)` bound is proven, and judges its
+    // negative-index half with no length. Non-array receivers never get the
+    // typed `[N x T]` guard from codegen, so `Checked` is harmless.
     let static_len = match &receiver.ty {
         HirType::Array {
             size: ArraySize::Static(n),
@@ -152,62 +154,30 @@ pub(crate) fn check_index_access(
         HirType::Array {
             size: ArraySize::Dynamic,
             elem: _,
-        } => None,
-        // Non-array receiver: codegen never emits the typed `[N x T]`
-        // guard for it, so the policy is moot — `Checked` is harmless.
+        } => {
+            if proves_len_bound(receiver, idx, scope) {
+                return facts(BoundsCheckPolicy::Elided);
+            }
+            None
+        }
         _ => return facts(BoundsCheckPolicy::Checked),
     };
-    // Dynamic array: no static length to compare against, but a symbolic
-    // `i < length(arr)` proof (from `0..arr.length` or an `i < arr.length`
-    // guard) plus a proven non-negative `i` elides the runtime guard.
-    if static_len.is_none() && proves_len_bound(receiver, idx, scope) {
-        return facts(BoundsCheckPolicy::Elided);
-    }
-    // `IntRange` is `[lo, hi)` (exclusive on `hi`), so the in-bounds
-    // proof is `lo >= 0 && hi <= n`.
+    // The `[lo, hi[` window the index can take, and the kernel's single
+    // `0 <= index < len` judgment of it. This module owns only the translation
+    // and the diagnostic; the arithmetic — an `i128` comparison that a window top
+    // past `u64::MAX` cannot wrap back inside the array — is the kernel's.
     let r = infer::infer_range(idx, scope);
-    // An empty range (`lo >= hi`) comes from dead code: an inverted
-    // `for i in 5..2`, or contradictory narrowing (`i >= 10 && i < 5`).
-    // The body never runs, so prove nothing and disprove nothing —
-    // collapse to "unknown" so neither a spurious E0293 fires nor an
-    // elision is decided on a range that violates its own `[lo, hi[`
-    // invariant. This single guard covers every empty-range provenance.
-    let r = match (r.lo, r.hi) {
-        (Some(lo), Some(hi)) if lo >= hi => IntRange::unknown(),
-        _ => r,
-    };
-    match (r.lo, r.hi, static_len) {
-        // Rejected only when **every** value is negative: `[lo, hi)` is entirely
-        // below zero exactly when `hi <= 0`. A range that merely *reaches* below
-        // zero (a signed `i % 32` is `[-31, 31]`, a mixed-sign product spans both
-        // ways) describes an index that may well be valid, and refusing it would
-        // reject a running program; that is what the runtime guard is for.
-        //
-        // Reading `lo < 0` instead — "may be negative" — was safe only while the
-        // domain rarely produced a spanning range, which is a property of how
-        // weak the inference was rather than of what the diagnostic means.
-        (_, Some(hi), _) if hi <= 0 => {
+    match window_standing(r.lo, r.hi, static_len) {
+        WindowStanding::InBounds => facts(BoundsCheckPolicy::Elided),
+        WindowStanding::Negative => {
             errors.push(SemanticError::index_negative(span));
             facts(BoundsCheckPolicy::Checked)
         }
-        // Out of bounds when the (exclusive) top `hi` exceeds the length.
-        // Tested in the unsigned domain — `hi > 0` here, because the arm above
-        // catches every `hi <= 0` — so `hi as u64` is exact and a length past
-        // `i64::MAX` cannot wrap `n as i64` negative into a false positive. A
-        // separate `lo >= n` term is redundant: `lo < hi <= n` already implies
-        // `lo < n`.
-        (Some(lo), Some(hi), Some(n)) if (hi as u64) > n => {
-            errors.push(SemanticError::index_out_of_bounds(lo, hi, n, span));
+        WindowStanding::PastBound { lo, hi, len } => {
+            errors.push(SemanticError::index_out_of_bounds(lo, hi, len, span));
             facts(BoundsCheckPolicy::Checked)
         }
-        // The mirror: `lo >= 0` (guaranteed above) and `hi <= n` in the
-        // same unsigned domain proves every access in range — elide.
-        (Some(lo), Some(hi), Some(n)) if lo >= 0 && (hi as u64) <= n => {
-            facts(BoundsCheckPolicy::Elided)
-        }
-        // Static array with an unprovable index → codegen guards it.
-        // Dynamic array → codegen emits the bare GEP today.
-        _ => facts(BoundsCheckPolicy::Checked),
+        WindowStanding::Unknown => facts(BoundsCheckPolicy::Checked),
     }
 }
 
@@ -374,6 +344,16 @@ mod tests {
         assert_eq!(n, 0);
     }
 
+    #[test]
+    fn dynamic_array_negative_literal_is_checked_and_errors() {
+        // A dynamic receiver has no length to compare against, but `arr[-1]` is
+        // wrong regardless of it: the negative half needs no length, so E0294
+        // fires on the same judgment a static receiver gets.
+        let (p, n) = run(&dyn_arr(), &lit(-1), &BoundsScope::new());
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 1);
+    }
+
     /// Bind `i` (`Local(1)`) below `length(arr)` where `arr` is the
     /// receiver's place (`Local(0)`), with `i >= 0`. Mirrors
     /// `for i in 0..arr.length { arr[i] }`.
@@ -516,5 +496,18 @@ mod tests {
         let (p, n) = run(&static_arr(8), &local(0), &s);
         assert_eq!(p, BoundsCheckPolicy::Checked);
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn test_check_index_access_window_top_past_u64_max_is_out_of_bounds() {
+        // A `u64` index window is `[0, u64::MAX + 1)`, top `2^64`. Read back
+        // as a `u64` that top is `0`, which against a length-4 array would read
+        // as inside the bound and elide a guard on an access past the end.
+        // Judged in `i128` the top stays past the bound and is reported (E0293).
+        let mut s = BoundsScope::new();
+        s.bind_place(PlaceKey::Local(0), IntRange::from_range(0, 1i128 << 64));
+        let (p, n) = run(&static_arr(4), &local(0), &s);
+        assert_eq!(p, BoundsCheckPolicy::Checked);
+        assert_eq!(n, 1);
     }
 }

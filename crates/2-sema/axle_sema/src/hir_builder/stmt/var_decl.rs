@@ -1,14 +1,7 @@
-//! `let x : T = init;`  /  `const x : T = init;`
-//!
-//! Allocates a fresh [`LocalId`], resolves the declared (or
-//! inferred) type via [`resolve_type`](crate::hir_builder::types::resolve_type),
-//! converts the initializer (if any), and registers the binding in
-//! the current scope frame so subsequent identifier lookups see it.
-//!
-//! When no explicit type is given, the type is taken from the
-//! initializer's HIR type — that's the MVP rule; richer inference
-//! (propagation, default int widening, unification) is a later pass
-//! on the HIR itself.
+//! `let x : T = init;` / `const x : T = init;` — resolves the declared type (or
+//! infers it from the initializer's HIR type when none is written), converts the
+//! initializer, and registers the binding in the current scope frame so later
+//! identifier lookups see it.
 
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
@@ -48,13 +41,10 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         Rebind::Never
     };
 
-    // A binding this body re-binds keeps its declared `T[]` — a pointer slot
-    // (see `promote_array_size`) — so an inline array initialiser has to
-    // become a buffer with the `[capacity|length]` header that slot's free and
-    // bounds check read. That is the same reconciliation a store into a field
-    // of that type performs, and it is the same function: the slot's storage
-    // contract does not depend on whether the write is a declaration or an
-    // assignment. Everything else falls through to the ordinary path inside.
+    // A re-bound body keeps its declared `T[]` pointer slot (see
+    // `promote_array_size`), so an inline array initialiser must become a
+    // headered buffer — the same reconciliation a store into a field of that
+    // type performs, through the same function.
     let mut init = decl
         .initializer
         .as_ref()
@@ -70,17 +60,10 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // Explicit `let x : T = init` requires `init.ty` to be assignable to T.
     if declared.is_some() {
         if let Some(init_expr) = init.as_mut() {
-            // Primitive→trait coercion: a primitive initialiser
-            // flowing into a trait-typed slot (`let x : D = 42;`) is boxed so
-            // it carries the `__type_id` RTTI header trait dispatch needs. The
-            // box wrap replaces `init_expr` and stands in for the
-            // assignability check — a boxed primitive is no longer a numeric
-            // literal, so the overflow check is moot too.
-            // A named function initialising a thin `extern "C"` slot takes
-            // that shape, for the reason the argument path takes it: the two
-            // types differ by exactly the ABI, so the ordinary rule would
-            // report a mismatch instead of the reason a degradation was
-            // refused. Like the box wrap above, it stands in for the checks.
+            // Primitive→trait coercion (`let x : D = 42;`): box the initialiser so
+            // it carries the `__type_id` RTTI header trait dispatch needs — the
+            // box stands in for the assignability and overflow checks. A named
+            // function initialising a thin `extern "C"` slot takes the same shape.
             let thin = !matches!(
                 expr::thin_fn::adopt_thin_fn_type(ctx, init_expr, &ty),
                 expr::thin_fn::Adoption::NotApplicable
@@ -107,38 +90,20 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
             mutability: decl.mutability.clone(),
         },
     );
-    // Peek the constant element count of an array-init expression
-    // (`T[N]` / `T[N](v)` / `malloc<T>(N)` with literal N). Stamped on
-    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]`
-    // GEPs that preserve SCEV info, reading it via
-    // `cg.current_local(id)`.
+    // Peek the constant element count of an array-init expression (`T[N]` /
+    // `T[N](v)` / `malloc<T>(N)` with literal N). Stamped on
+    // `HirLocal::static_buf_count` so codegen emits typed `[N x T]` GEPs that
+    // preserve SCEV info, reading it via `cg.current_local(id)`.
     let static_buf_count = init.as_ref().and_then(static_array_count);
     ctx.fn_ctx.current_locals.push(HirLocal {
         static_buf_count,
         ..HirLocal::new(local, decl.name.clone(), ty.clone(), span)
     });
 
-    // Bind the local's static range when the initialiser has one.
-    //
-    // A range stated at the declaration is read at every later use, so it may
-    // only be bound for a binding whose value cannot change between the two.
-    // Two shapes qualify, for the same reason and by different evidence:
-    //
-    //   * a `const` — sema rejects every reassignment through
-    //     `Mutability::Const`, so the bound holds by the type of the binding;
-    //   * a `let` **no write in this body can reach** ([`Rebind::Never`]) —
-    //     no assignment, no compound, no `++`, no `&x`. Nothing invalidates
-    //     it because nothing changes it.
-    //
-    // The second is not the general case, and the difference is the walk.
-    // Lowering runs once, forwards, and a write invalidates the range where
-    // the walk meets it — which is *after* every read it has already lowered.
-    // Straight-line code is fine; a loop is not, because its back edge puts a
-    // read before a write that has already run. `while (c) { y = x as i8;
-    // x = 5; }` would judge the read against `x`'s declaration value on every
-    // iteration. Asking the AST up front for "is this binding ever written"
-    // is the version of the question one forward pass can answer, and a
-    // binding nothing writes has no second value for a back edge to carry.
+    // A range stated here is read at every later use, so only a binding whose
+    // value cannot change may carry it: a `const`, or a `let` no write in this
+    // body reaches ([`Rebind::Never`]) — a loop's back edge would otherwise
+    // carry a range the second iteration no longer honours.
     let carries_range = matches!(decl.mutability, Mutability::Const) || rebind == Rebind::Never;
     if carries_range {
         if let Some(init_expr) = &init {
@@ -209,11 +174,10 @@ fn check_assignability(
     slot_ty: &HirType,
     decl_span: Span,
 ) {
-    // A plain `let s : Shared<T> = new T(...)` promotes a non-shared
-    // allocation (no refcount header) into a refcounted slot — the same
-    // unsound tier jump the return path rejects. Give it the dedicated
-    // `new shared` hint rather than the generic type-mismatch, and skip
-    // the generic path so a single diagnostic fires.
+    // A plain `let s : Shared<T> = new T(...)` promotes a non-shared allocation
+    // (no refcount header) into a refcounted slot — the unsound tier jump the
+    // return path rejects. Give it the dedicated `new shared` hint, not the
+    // generic type-mismatch, and skip the generic path so one diagnostic fires.
     if let Some(class_id) = assignability::plain_new_into_shared(init, slot_ty) {
         let name = ctx.pretty_type(&HirType::User(class_id));
         ctx.err(SemanticError::plain_new_into_shared(&name, init.span));
@@ -278,31 +242,20 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::HirExpr, slot_ty: &
 ///   have its teardown free `ptr - 16` and read a length at `ptr - 8` on a
 ///   buffer that has neither. The same reasoning covers a `&x` initialiser,
 ///   which is a `HeapOwned<T>` pointing at a frame slot.
+///
+/// The narrowing (`T[]` → inline `T[N]`) and the heap-owned adoption are refused
+/// for a re-bound name: a later `a = <heap buffer>` would store a pointer over
+/// the first elements while every `a[i]` addressed the inline array — no
+/// diagnostic, the buffer leaked, the reads answering from the wrong memory. A
+/// re-bound binding keeps exactly the type its declaration wrote, the type every
+/// later store was checked against. The widening arm (`T[N]` → dynamic `T[]`) is
+/// deliberately not gated, or an inline slot would be left holding a heap
+/// pointer.
 fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebind) -> HirType {
     use axle_hir::ArraySize;
 
     match (&declared, init_ty) {
-        // Narrowing a declared `T[]` to the initialiser's `T[N]` turns the
-        // slot into inline storage, which is only what the binding means for
-        // as long as the binding is not rewritten. A later `a = <heap buffer>`
-        // would store a pointer over the first elements and leave every
-        // subsequent `a[i]` addressing the inline array — no diagnostic, no
-        // crash, the buffer leaked and the reads answering from the wrong
-        // memory. So the narrowing is refused for a re-bound name, and the
-        // declared `T[]` (a pointer slot) stands.
-        //
-        // `HeapOwned<T>` and `T[]` are two spellings of the same pointer slot,
-        // so adopting the initialiser's is free — until the binding is
-        // re-bound, at which point the two spellings stop agreeing: a
-        // `malloc<T>(n)` is a `T[]`, and assignability refuses it into a
-        // `T*` slot. A re-bound binding therefore keeps exactly the type its
-        // declaration wrote, which is the type every later store was checked
-        // against.
-        //
-        // The middle arm is the opposite case and is *not* gated: it widens a
-        // declared `T[N]` to the initialiser's dynamic `T[]`, and refusing it
-        // would leave an inline slot holding a heap pointer — this bug, with
-        // the two sides swapped.
+        // Narrowing to inline storage: refused for a re-bound name (see the doc).
         (
             HirType::Array {
                 elem,
@@ -316,6 +269,8 @@ fn promote_array_size(declared: HirType, init_ty: Option<&HirType>, rebind: Rebi
             elem: elem.clone(),
             size: *init_size,
         },
+        // Widening inline `T[N]` to dynamic `T[]`: ungated, so an inline slot
+        // never holds a heap pointer.
         (
             HirType::Array {
                 elem,
@@ -378,12 +333,11 @@ mod tests {
         };
         assert_eq!(v.name, "x");
         assert_eq!(v.ty, HirType::I32);
-        // This test built the decl with `Some(init)` above, so the
-        // `expect` is a test assertion, not a sema invariant.
-        // `decl_with_init`'s `init: Option<Expression>` round-trips
-        // through to the HIR's `v.init: Option<HirExpr>` 1:1, so
-        // there is no place the parser-side `Some(...)` would become
-        // `None` between the call site and this point.
+        // The test built the decl with `Some(init)` above, so the `expect` is a
+        // test assertion, not a sema invariant: `decl_with_init`'s
+        // `init: Option<Expression>` round-trips to the HIR's
+        // `v.init: Option<HirExpr>` 1:1, so nothing between the call site and
+        // here turns the parser-side `Some(...)` into `None`.
         let init = v.init.expect("initializer present");
         assert!(matches!(init.kind, HirExprKind::IntLiteral(42)));
         // scope must see the new binding under its LocalId.

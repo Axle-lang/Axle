@@ -51,10 +51,10 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 }
             }
             // A function type carries named references in its parameter and
-            // return positions (`fn(MyStdlibClass) : Other`); a `Simd` lane
-            // is a nested type too. Walking them keeps the eager-synth window
-            // over a class reached only through a callback / vector type, so a
-            // later lazy synth can't shift `program.types` indices.
+            // return positions (`fn(MyStdlibClass) : Other`), a `Simd` lane a
+            // nested type. Walking them keeps the eager-synth window over a
+            // class reached only through a callback / vector type, so a later
+            // lazy synth cannot shift `program.types` indices.
             AxleType::Function {
                 params,
                 return_type,
@@ -67,10 +67,10 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
             }
             AxleType::Simd { lane, .. } => collect_named(lane, out),
             // Ground / sentinel types carry no nested named reference.
-            // Enumerated (no bare `_`) so a future type-bearing `AxleType`
-            // variant breaks compilation here instead of silently escaping
-            // the eager-synth window — the same discipline the sibling
-            // `collect_referenced_types` DeclarationKind match keeps.
+            // Enumerated (no bare `_`) so a new type-bearing `AxleType` variant
+            // breaks compilation here instead of silently escaping the
+            // eager-synth window — the discipline the sibling
+            // `collect_referenced_types` match keeps.
             AxleType::Pointer(None)
             | AxleType::I8
             | AxleType::I16
@@ -100,14 +100,10 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
         }
     };
 
-    // Exhaustive over `DeclarationKind`: every variant that can carry a
-    // named type reference routes it to `push_type` so the eager-synth
-    // window (cf. `synthesize_user_class_bases`) covers it. Variants that
-    // carry no type to materialise are explicit empty arms — adding a
-    // future type-bearing variant breaks this match instead of silently
-    // reopening the index-shift hole. The synthetic-decl filter is the
-    // same one `walk_declarations` applies, so the eager-synth window and
-    // the pre-registration pass see an identical set of declarations.
+    // Exhaustive over `DeclarationKind`: every variant carrying a named type
+    // reference routes it to `push_type` for the eager-synth window; the rest
+    // are explicit empty arms, so a new type-bearing variant breaks this match
+    // rather than silently reopening the index-shift hole.
     for decl in declaration_visitor::non_synthetic_declarations(ast) {
         match &decl.kind {
             DeclarationKind::Class(c) => {
@@ -122,10 +118,10 @@ pub(super) fn collect_referenced_types(ast: &Program) -> Vec<TypeRef> {
                 }
             }
             // The base carries the whole hierarchy here: `exception E : Base`
-            // names a stdlib exception this window must materialise before
-            // any user id is reserved, exactly as a class base does. The
-            // trait entries are pushed too — they are refused later, and the
-            // refusal reads a resolved type.
+            // names a stdlib exception this window must materialise before any
+            // user id is reserved, exactly as a class base does. The trait
+            // entries are pushed too — they are refused later, and the refusal
+            // reads a resolved type.
             DeclarationKind::Exception(e) => {
                 if let Some(base) = &e.base {
                     push_type(base, decl.span, &mut to_resolve);

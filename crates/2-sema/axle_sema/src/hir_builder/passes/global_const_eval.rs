@@ -41,14 +41,10 @@ pub(super) fn eval_global_const(
     v: &VariableDecl,
     span: Span,
 ) -> (axle_hir::HirType, axle_hir::HirConstValue) {
-    // Pass 1 only reserves ids; resolve the declared type SILENTLY (no
-    // lazy stdlib synthesis, no E0014 push) so this pass stays free of
-    // order-dependent diagnostics — a global typed by a not-yet-reserved
-    // user class would otherwise fail here purely on source order. Globals
-    // are primitive-only (`eval_const_expr` only accepts literal
-    // initialisers), so the silent resolver returns the right type; a
-    // genuine type/initialiser disagreement surfaces as
-    // `global_type_mismatch` in `eval_const_expr`.
+    // Pass 1 only reserves ids, so resolve the declared type SILENTLY (no lazy
+    // synthesis, no E0014) — a global typed by a not-yet-reserved user class must
+    // not fail on source order. Globals are primitive-only, so the silent
+    // resolver returns the right type; a real mismatch surfaces in `eval_const_expr`.
     let declared = match &v.var_type {
         Some(AxleType::Inferred) | None => None,
         Some(t) => Some(types::resolve_type_silent(ctx, t, span)),
@@ -130,13 +126,10 @@ fn eval_const_expr(
             op: UnaryOp::Negate,
             operand,
         } => {
-            // `-<int literal>` folds to the negated value *before* the
-            // width check: the AST shape of `-128` is `Neg(IntLiteral(128))`
-            // (the lexer emits a bare non-negative literal), so checking the
-            // operand `128` would spuriously reject `i8 g = -128;` — 128 does
-            // not fit i8, yet the final -128 does. Range-check the signed
-            // result instead. `i` is non-negative here, so `-i` never
-            // overflows i64.
+            // `-<int literal>` folds to the negated value *before* the width check: the
+            // AST shape of `-128` is `Neg(IntLiteral(128))`, so checking the operand `128`
+            // would spuriously reject `i8 g = -128;` — 128 does not fit i8, the final -128
+            // does. Range-check the signed result; `i` is non-negative, so `-i` never overflows i64.
             if let ExpressionKind::IntLiteral(i) = &operand.kind {
                 return eval_int_literal(ctx, name, declared, -*i, span);
             }

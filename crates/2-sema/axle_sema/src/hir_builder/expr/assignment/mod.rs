@@ -51,22 +51,16 @@ pub(crate) fn assign(
     // not the RHS: `int_field = 42` where `int_field: i64` must
     // surface as `i64`, not the `i32` of the literal.
     let lv_ty = lvalue_type(ctx, &lv);
-    // A store of an inline `T[N]` into a dynamic `T[]` slot (a class
-    // field, or any place whose free / bounds-check assume the
-    // `[capacity|length]` header) must carry that header — otherwise the
-    // field's `FreeArray` frees `ptr - 16` on a headerless (often
-    // stack-promoted, thus also dangling) buffer, corrupting the heap.
-    // Route the constructor through the headered heap path so its layout
-    // matches `malloc<T>(n)`.
+    // A store of an inline `T[N]` into a dynamic `T[]` slot must carry the
+    // `[capacity|length]` header its free / bounds-check assume — otherwise
+    // `FreeArray` frees `ptr - 16` on a headerless (often stack-promoted, thus
+    // dangling) buffer, corrupting the heap. Route the constructor through the
+    // headered heap path so its layout matches `malloc<T>(n)`.
     let mut rhs = lower_rhs_for_slot(ctx, value, &lv_ty);
-    // A named function stored into a thin `extern "C"` slot takes that
-    // shape, for the reason the declaration path and the argument path take
-    // it: the two types differ by exactly the ABI, so the ordinary rule
-    // would report a mismatch instead of the reason a degradation was
-    // refused. This is the store half — `wc.lpfnWndProc = windowProc` — and
-    // it stands in for the check either way, `Adopted` because the types now
-    // agree and `Refused` because a diagnostic naming the real cause has
-    // already been pushed.
+    // A named function stored into a thin `extern "C"` slot takes that shape, for
+    // the reason the declaration and argument paths do: the two types differ only
+    // by the ABI, so the ordinary rule would report a mismatch. This store half
+    // (`wc.lpfnWndProc = windowProc`) stands in for that check either way.
     let thin = !matches!(
         thin_fn::adopt_thin_fn_type(ctx, &mut rhs, &lv_ty),
         thin_fn::Adoption::NotApplicable
@@ -75,13 +69,10 @@ pub(crate) fn assign(
         check_assignable(ctx, &rhs.ty, &lv_ty, span);
     }
     invalidate_narrowing(ctx, &lv, Some(&rhs));
-    // `a[e] = a[e] OP v` is a read-modify-write the source spells with the
-    // place written out twice. Rebuilding it as the `Compound` variant —
-    // the same node `a[e] OP= v` produces — is what makes codegen evaluate
-    // `e` once, guard once and address once. Every gate above has already
-    // run on the unfolded shape, so the rebuild changes no diagnostic; the
-    // conditions under which it is observationally identical are the
-    // subject of `rmw`.
+    // `a[e] = a[e] OP v` spells the place twice; rebuilding it as the `Compound`
+    // node `a[e] OP= v` produces makes codegen evaluate, guard and address `e`
+    // once. Every gate above already ran on the unfolded shape, so the rebuild
+    // changes no diagnostic — when that equivalence holds is `rmw`'s subject.
     if let Some(op) = rmw::fold(&lv, &lv_ty, &mut rhs) {
         return ctx.make_expr(
             span,
@@ -212,20 +203,11 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
             );
             looked.unwrap_or(HirType::Unit)
         }
-        // Index / Deref both peel the receiver, and the two peelers agree
-        // on a typed `ptr<T>` — `p[i] = v` resolves its slot exactly as
-        // `*p = v` does. That agreement is load-bearing rather than tidy:
-        // when only `peel_pointer` handled `Ptr`, an index write resolved
-        // its slot to `Unit` and the assignment was rejected as "cannot
-        // assign T to a slot of type void", while the matching *read*
-        // typed as `Unit` and was absorbed silently all the way into
-        // codegen.
-        //
-        // What survives the `unwrap_or` is a genuine post-error residue:
-        // an unpeelable receiver (an opaque `ptr`, a non-indexable type)
-        // has already been diagnosed upstream by `require_integer_index`
-        // / `deref_non_pointer`, so the inert `Unit` adds no second
-        // diagnostic.
+        // Index / Deref both peel the receiver and agree on a typed `ptr<T>`:
+        // `p[i] = v` resolves its slot as `*p = v` does — load-bearing, since a
+        // peeler that missed `Ptr` resolved an index write to `Unit`, absorbed
+        // silently into codegen. The `unwrap_or` residue is a post-error only:
+        // an unpeelable receiver was already diagnosed upstream.
         HirLValue::Index { receiver, .. } => receiver
             .ty
             .peel_indexable()
@@ -298,12 +280,10 @@ mod tests {
 
     #[test]
     fn bit_compound_emits_compound_variant_no_double_eval() {
-        // `x |= 1` must lower to a single `Compound { op: Bit(Or) }`
-        // node — not to `Assign(target = BitBinary(read(target),
-        // rhs))` which would re-walk the target and (for shapes like
-        // `arr[f()] |= 1`) invoke side-effecting subexpressions
-        // twice. Codegen's `compound` path resolves the lvalue
-        // pointer once and emits load+op+store.
+        // `x |= 1` must lower to one `Compound { op: Bit(Or) }` node, not
+        // `Assign(target = BitBinary(read(target), rhs))` — that would re-walk
+        // the target and (for `arr[f()] |= 1`) call side-effecting
+        // subexpressions twice. Codegen's `compound` resolves the lvalue once.
         let mut ctx = LowerCtx::new();
         declare(&mut ctx, "x", 1, HirType::I32);
         let e = compound(&mut ctx, &ident("x"), &AstBinaryOp::BitOr, &int(1), sp());
@@ -356,11 +336,10 @@ mod tests {
 
     #[test]
     fn assign_to_undefined_variable_emits_single_diagnostic() {
-        // Assigning to an undefined target yields `HirLValue::Error`,
-        // whose lvalue-type maps to `Unit`. Without the short-circuit
-        // the `Unit` would also fail the assignability gate and stack
-        // a spurious `assignment_type_mismatch` on top of the real
-        // `undefined_variable`. Exactly one diagnostic must surface.
+        // An undefined target yields `HirLValue::Error`, whose lvalue-type maps
+        // to `Unit`: without the short-circuit the `Unit` would also fail the
+        // assignability gate and stack a spurious `assignment_type_mismatch` on
+        // the real `undefined_variable`. Exactly one diagnostic must surface.
         let mut ctx = LowerCtx::new();
         let e = assign(&mut ctx, &ident("missing"), &int(42), sp());
         assert!(matches!(e.kind, HirExprKind::Error));

@@ -246,10 +246,10 @@ mod tests {
     /// `i <= i64::MAX` records the exclusive `hi = MAX + 1` exactly.
     ///
     /// The half-open upper bound of the widest signed type is one past its
-    /// maximum, and the range now carries values at the width a literal is
-    /// carried at, which holds it. This used to degrade to "no constraint" —
-    /// sound, but it forfeited every elision on a loop bounded by `i64::MAX`
-    /// because the bound could not be written down.
+    /// maximum, and the range carries values at the width a literal is carried
+    /// at, which holds it. Degrading to "no constraint" is sound, but it forfeits
+    /// every elision on a loop bounded by `i64::MAX`: the bound could not be
+    /// written down.
     #[test]
     fn test_apply_cmp_le_at_i64_max_records_the_exclusive_bound() {
         let mut s = BoundsScope::new();
@@ -364,11 +364,10 @@ mod tests {
     #[test]
     fn test_propagate_contradictory_constraints_yields_empty_range() {
         // `i >= 10 && i < 5` is a contradiction: the second narrowing meets
-        // `[10, +∞)` with `(-∞, 4]` and lands on ⊥. The body it guards is dead
-        // code, and ⊥ is a claim about reachability rather than a bound, so it
-        // arrives as "unknown" — the answer that keeps the check. Previously the
-        // two constraints left the inverted `[10, 5)` for `check_index_access` to
-        // collapse downstream; the domain refuses it at the source now.
+        // `[10, +∞)` with `(-∞, 4]` and lands on ⊥. ⊥ is a claim about
+        // reachability, not a bound, so it arrives as "unknown" — the answer
+        // that keeps the check, not the inverted `[10, 5)` a downstream
+        // collapse would have to reject.
         let mut s = BoundsScope::new();
         let cond = HirExpr::new(
             HirNodeId::new(0),

@@ -1,10 +1,7 @@
-//! `return;` / `return expr;`
-//!
-//! Trivial: the AST already carries an `Option<Expression>`. If
-//! present, convert it; otherwise emit a bare `HirStmtKind::Return(None)`.
-//! Return-type compatibility against the enclosing function
-//! signature is checked in a later pass (the caller does not yet
-//! track enclosing-function state).
+//! `return;` / `return expr;` — converts the optional expression, else emits a
+//! bare `HirStmtKind::Return(None)`. Return-type compatibility against the
+//! enclosing signature is checked in a later pass, since this caller does not
+//! track enclosing-function state.
 
 use axle_ast::expression::ExpressionKind as AstExprKind;
 use axle_ast::Expression as AstExpression;
@@ -25,15 +22,12 @@ pub(crate) fn check(ctx: &mut LowerCtx, value: Option<&AstExpression>, span: Spa
     // `HirFunctionBuilder::build`; the late return-type check is box-aware.
     if let (Some(ret_expr), Some(ret_ty)) = (hir.as_mut(), ret_ty) {
         // A named function returned into a thin `extern "C"` slot takes that
-        // shape, as it does at the other three boundaries — a declaration, a
-        // call argument, a store. The two types differ by exactly the ABI, so
-        // without this the late return check reports a mismatch rather than
-        // the reason a degradation was refused.
-        //
-        // A refusal has already pushed the reason, and the node keeps its fat
-        // type; marking it `Error` is what stops the late check from stacking
-        // a second, vaguer diagnostic on the same span. Nothing reads the
-        // marker but that check — the program is not emitted.
+        // shape, as at the other three boundaries — a declaration, a call
+        // argument, a store. The two types differ by exactly the ABI, so without
+        // this the late return check reports a mismatch rather than the reason a
+        // degradation was refused. A refusal has already pushed the reason and
+        // the node keeps its fat type: marking it `Error` stops the late check
+        // from stacking a second, vaguer diagnostic on the same span.
         match thin_fn::adopt_thin_fn_type(ctx, ret_expr, &ret_ty) {
             Adoption::Adopted => {}
             Adoption::Refused => {

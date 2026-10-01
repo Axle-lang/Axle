@@ -7,43 +7,29 @@
 //!
 //! # What this file does and does not decide
 //!
-//! It decides **which node maps to which operand** — a literal, a local's
-//! scope entry, the negation a negative literal parses as, the two operands of a
-//! binary. It decides nothing numeric: every bound comes from
+//! It decides **which node maps to which operand** — a literal, a local's scope
+//! entry, the negation a negative literal parses as, the two operands of a binary.
+//! It decides nothing numeric: every bound comes from
 //! [`axle_hir_facts::int::transfers`], the same table the two post-lowering
-//! evaluators read, over the kernel's saturating `i128` interval domain.
+//! evaluators read, over the kernel's saturating `i128` interval domain. Deriving
+//! a second arithmetic here would put that second table behind the decision that
+//! elides a bounds check, so two properties are structural instead:
 //!
-//! That is not only a tidying. This file carried its own arithmetic — 26 arms
-//! over half-open `i64` endpoints with `checked_*` guards — and it was the
-//! weakest of the three tables *and* the one driving bounds-check elision. Two
-//! properties it did not have, now structural:
+//! - **Every wrap is refit through the expression's own type.** The shared table
+//!   confines a wrapping operator to [`int_type_range`] of the result type, so with
+//!   `x : i8` in `[0, 127]` the range of `x + 100` contains `-29`, the value the
+//!   register holds. A bound that excluded it would license eliding a guard the
+//!   value needs — which is why the `Cast` arm, an obvious precision win, is safe
+//!   by construction.
+//! - **A bound never comes out of ⊥.** An empty count range (contradictory
+//!   narrowing, `i >= 64 && i < 10`) names a program point that does not execute;
+//!   the kernel refuses ⊥ at the source rather than letting an operator read it as
+//!   a zero. [`super::check_index_access`] collapses an empty range downstream,
+//!   and `nonneg_facts` refuses one on the analysis side for the same reason.
 //!
-//! - **No wrap frontier.** The endpoints were checked against `i64`, never
-//!   against the expression's own type, so with `x : i8` in `[0, 127]` the range
-//!   of `x + 100` reads `[100, 227]` while the register holds `-29`. Against a
-//!   256-slot buffer that range fits `[0, 256)` — the shape of an elision on a
-//!   negative index. **Measured, it does not fire**: a narrow-typed index reaches
-//!   the elision decision behind the widening cast it wears, and this file's `_`
-//!   arm does not descend into a `Cast`, so the range reads unknown and the
-//!   guard stays. Coverage, not soundness, is what holds it — which is the
-//!   argument. The shared table confines every wrapping operator to
-//!   [`int_type_range`] of the result type, so a `Cast` arm — an obvious
-//!   precision win — is safe by construction rather than by anyone recalling
-//!   why its absence was.
-//! - **A bound could come out of ⊥.** An empty count range (contradictory
-//!   narrowing, `i >= 64 && i < 10`) lets a hand-written shift arm read a
-//!   `checked_shr` failure as a zero and answer `[0, 1)` — "this shift is
-//!   exactly zero" — from a //!   program point that does not execute. [`super::check_index_access`] collapses
-//!   an empty range downstream, so again nothing fired; the kernel refuses ⊥ at
-//!   the source instead, which is what `nonneg_facts` does on the analysis side
-//!   for the same reason.
-//!
-//! Neither is a live miscompile in the hand-written form; both are one edit
-//! away from becoming one, which is the whole argument for the shared table.
-//!
-//! Precision moved with it: `Or` / `Xor` are bounded by the kernel's all-ones
-//! cover rather than a doubled maximum, and `&` is bounded by whichever operand
-//! is provably non-negative, literal or not.
+//! Precision: `Or` / `Xor` are bounded by the kernel's all-ones cover rather than a
+//! doubled maximum, and `&` by whichever operand is provably non-negative, literal
+//! or not.
 
 use axle_hir::{HirExpr, HirExprKind, UnaryOp};
 
@@ -242,11 +228,10 @@ mod tests {
 
     #[test]
     fn test_add_at_i64_max_yields_unknown() {
-        // `[i64::MAX, ?) + [1, ?)` overflows the upper-bound addition;
-        // the arm must bail to `unknown` instead of wrapping. The
-        // `exact(i64::MAX)` lhs already has `hi == None`, so the range
-        // is one-sided and `both_bounded` short-circuits — assert the
-        // safe degradation either way.
+        // `[i64::MAX, ?) + [1, ?)` overflows the upper-bound addition, so the
+        // arm must bail to `unknown` rather than wrap. The `exact(i64::MAX)`
+        // lhs has `hi == None`, so `both_bounded` short-circuits — the test
+        // asserts the safe degradation either way.
         let s = BoundsScope::new();
         let add = HirExpr::new(
             HirNodeId::new(0),
@@ -404,10 +389,9 @@ mod tests {
     }
 
     /// `[0, 3] | [0, 7]` sets no bit above the top bit of `3 | 7`, so the bound
-    /// is `[0, 7]` — `[0, 8)` half-open. The hand-written arm answered
-    /// `[0, 16)`: it bounded the result by twice the larger maximum, which is
-    /// sound and twice as wide, and the comment said so ("we don't need
-    /// bit-width precision here"). The kernel's all-ones cover does.
+    /// is `[0, 7]` — `[0, 8)` half-open. Bounding the result by twice the larger
+    /// maximum is sound but twice as wide (`[0, 16)`); the kernel's all-ones
+    /// cover is tighter.
     #[test]
     fn test_or_is_bounded_by_the_all_ones_cover() {
         use axle_hir::BitOp;

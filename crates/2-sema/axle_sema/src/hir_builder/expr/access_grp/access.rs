@@ -43,12 +43,11 @@ pub(crate) fn field_access(
     if matches!(receiver.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
-    // Strict null discipline: a `Nullable<T>` receiver can only be
-    // dereferenced when sema has proven the binding non-null in the
-    // current narrowing frame (`if (x != null) { x.field }`). Anywhere
-    // else, surface E0001 and steer the user toward `?.` or an
-    // explicit `if (x != null)` narrowing — codegen would otherwise
-    // emit a load that null-derefs at runtime.
+    // Strict null discipline: a `Nullable<T>` receiver is dereferenced only
+    // when sema has proven the binding non-null in the current narrowing frame
+    // (`if (x != null) { x.field }`). Elsewhere, surface E0001 and steer the
+    // user toward `?.` or an explicit narrowing — codegen would otherwise emit
+    // a load that null-derefs at runtime.
     if matches!(receiver.ty, HirType::Nullable(_))
         && !null_scope::receiver_is_proven_non_null(&receiver, ctx)
     {
@@ -66,11 +65,10 @@ pub(crate) fn field_access(
     if let Some(lowering) = builtin_property(field, &receiver.ty) {
         return lower_builtin_property(ctx, receiver, lowering, span);
     }
-    // `size.w` on a tuple whose type named that position. Resolved here
-    // rather than in the class-field path because a tuple has no fields to
-    // look up: the name is turned into the index it stands for, and what is
-    // built is the same `TupleAccess` that `size.0` builds. Nothing
-    // downstream can tell the two spellings apart, which is the point.
+    // `size.w` on a tuple whose type named that position. Resolved here rather
+    // than in the class-field path because a tuple has no fields to look up:
+    // the name becomes the index it stands for, built as the same `TupleAccess`
+    // that `size.0` builds, so nothing downstream can tell the two apart.
     if matches!(receiver.ty, HirType::Tuple(_)) {
         return tuple_label_access(ctx, receiver, field, span);
     }
@@ -178,19 +176,19 @@ pub(crate) fn safe_field_access(
     if matches!(receiver.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
-    // Built-in property under `?.` (`s?.length`) — null-guarded exactly like
-    // `?.method()`: `null` when the receiver is null, otherwise the property.
-    // Resolved against the *peeled* (non-null) type, since the else-branch of
-    // the guard has proven the receiver non-null. Reuses the shared
-    // safe-navigation ternary so the two paths cannot drift.
+    // Built-in property under `?.` (`s?.length`) — null-guarded like
+    // `?.method()`: `null` when the receiver is null, otherwise the property,
+    // resolved against the *peeled* type since the guard's else-branch proves
+    // non-null. Reuses the shared safe-navigation ternary so the two paths
+    // cannot drift.
     if let Some(lowering) = builtin_property(field, receiver.ty.peel_nullable()) {
         let object_span = object.span;
         return safe_nav::guard_null(ctx, receiver, span, |ctx, binding| {
-            // Read the temp by name, exactly as the method path does: inside
-            // the guard it is proven non-null, so the identifier lowering
-            // hands back the unwrapped payload. Assembling a `Local` from an
-            // id and a peeled type here would be a second reading of the same
-            // binding, and the one that misses the unwrap.
+            // Read the temp by name, exactly as the method path does: inside the
+            // guard it is proven non-null, so the identifier lowering hands back
+            // the unwrapped payload. Assembling a `Local` from an id and a peeled
+            // type here would be a second reading of the same binding, and the
+            // one that misses the unwrap.
             let recv_ast = AstExpression::new(
                 ExpressionKind::Identifier(binding.name.clone()),
                 object_span,
@@ -359,11 +357,10 @@ pub(in crate::hir_builder::expr) fn require_integer_index(
     idx: &HirExpr,
     span: Span,
 ) {
-    // Delegate integer classification to the single source of truth
-    // (`HirType::is_integer`) so a future integer width added there is
-    // accepted on the write path too — a hard-coded list would silently
-    // reject it, creating a read/write asymmetry. `Unit`/`Error` are
-    // post-error sentinels absorbed here so the diagnostic isn't doubled.
+    // Delegate integer classification to `HirType::is_integer` so a new integer
+    // width added there is accepted on the write path too — a hard-coded list
+    // would reject it silently, a read/write asymmetry. `Unit`/`Error` are
+    // post-error sentinels absorbed so the diagnostic isn't doubled.
     if !(idx.ty.is_integer() || matches!(idx.ty, HirType::Unit | HirType::Error)) {
         let idx_p = ctx.pretty_type(&idx.ty);
         ctx.err(SemanticError::array_index_not_integer(&idx_p, span));

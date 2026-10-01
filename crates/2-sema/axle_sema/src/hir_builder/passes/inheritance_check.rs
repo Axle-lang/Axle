@@ -67,27 +67,20 @@ pub(in crate::hir_builder) fn check_inheritance(ctx: &mut LowerCtx, ast: &Progra
     let mut diagnostics: Vec<SemanticError> = Vec::new();
     for (&id, entry) in &classes {
         match chain_ending(ctx, id, &classes) {
-            // Report only when *this* class is the node its own chain
-            // closes back onto — i.e. it is genuinely part of the cycle,
-            // not merely a tail that descends into one. Every member of
-            // the cycle satisfies this and is reported (each is an
-            // illegal self-extending class); a class hanging off the
-            // cycle is skipped, so the error count is the cycle size,
-            // never multiplied by the tails feeding it.
+            // Report only when *this* class is the node its own chain closes back
+            // onto — genuinely in the cycle, not a tail descending into one. Each
+            // cycle member satisfies this, so the error count is the cycle size,
+            // not multiplied by the tails feeding it.
             ChainVerdict::Cycle(node) if node == id => {
                 diagnostics.push(SemanticError::inheritance_cycle(
                     entry.decl.name,
                     entry.span,
                 ));
             }
-            // A chain that ran out of budget is a *different* fact, and
-            // saying "reaches itself again" about it would be a claim the
-            // walk never made — it stopped before asking the last class
-            // whether it had a parent. The class is still rejected, because
-            // every base-chain walk downstream is bounded by the same limit
-            // and would answer about a prefix of a hierarchy it cannot see
-            // the end of; what changes is that the reader is told which of
-            // the two happened.
+            // Running out of budget is a *different* fact from a cycle, and
+            // claiming "reaches itself again" would assert what the walk never
+            // saw. The class is still rejected — every downstream base-chain walk
+            // is bounded by the same limit — but the reader is told which.
             ChainVerdict::TooDeep => {
                 diagnostics.push(SemanticError::inheritance_too_deep(
                     entry.decl.name,

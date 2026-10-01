@@ -127,15 +127,12 @@ fn push_native_fn(
         // LSP and diagnostics render what the user wrote rather than the
         // FFI mangling.
         hf.name = export.name.clone();
-        // `ffi_symbol` is already the callee's FINAL symbol (its owner's
-        // `@link(symbol = …)`, or the owner-module mangling). Pin it as
-        // `link_symbol` so codegen emits it verbatim (`link_symbol ?? name`),
-        // and so that when this synthesised extern is itself compiled
-        // inside a *consuming* stdlib module, `build.rs`'s
-        // `rewrite_stdlib_names` emits it verbatim instead of re-mangling
-        // the name under the consuming module's stem.
+        // `ffi_symbol` is already the callee's FINAL symbol (its owner's `@link(symbol = …)`,
+        // or the owner-module mangling). Pin it as `link_symbol` so codegen emits it verbatim
+        // (`link_symbol ?? name`), and so that when this synthesised extern is compiled inside a
+        // *consuming* stdlib module, `build.rs`'s `rewrite_stdlib_names` does not re-mangle it.
         hf.link_symbol = Some(ffi_symbol);
-        hf.returns_fresh_alloc = export.returns_fresh_alloc_stamp();
+        hf.set_returns_fresh_alloc(export.returns_fresh_alloc_stamp());
         ctx.program.push_function(hf)
     })
 }

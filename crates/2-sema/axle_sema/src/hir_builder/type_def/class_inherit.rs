@@ -72,12 +72,9 @@ pub(super) fn lower_class_inheritance(
     decl: ClassBody<'_>,
     span: Span,
 ) -> (Option<TypeId>, Vec<TypeId>) {
-    // An `exception` states its base — the parser injects the implicit
-    // `Exception` where the source wrote none — while a `class`'s `: …` clause
-    // leaves the base unset and lists every supertype in `traits`. In the
-    // latter case we classify each: an id flagged a class in `class_type_ids`
-    // (stamped at preregister, so reliable here even for a forward reference)
-    // is the base, everything else is a trait.
+    // An `exception` states its base; a `class`'s `: …` clause leaves the base
+    // unset and lists every supertype in `traits`, each classified by the
+    // `class_type_ids` flag stamped at preregister (reliable for a forward ref).
     if let Some(base_ty) = decl.base {
         let base = resolve_inherited_type(ctx, base_ty, span);
         let traits = decl
@@ -128,25 +125,16 @@ fn resolve_inherited_type(
     if let Some(id) = ctx.naming.ids.lookup_type(name) {
         return Some(id);
     }
-    // Stdlib `.axle` sources can extend classes that live in sibling
-    // modules — `class IOException extends Exception`, where `Exception` is
-    // declared in `runtime/lang` — and each stdlib file is analysed in
-    // isolation, so such a base does not resolve here. That is the case the
-    // silence exists for, and it is bounded by `may_drop_unresolved_name`:
-    // only where the metadata names no module at all is there provably no
-    // table to ask. The stdlib's own build is handed the pre-discovery view
-    // of every sibling, so a base that still fails there is a base that does
-    // not exist — and absorbing it is not "a base with no fields": it moves
-    // every own field of this class down by the number of inherited ones, and
-    // codegen transcribes those positions into GEP offsets with nothing red.
+    // A stdlib `.axle` source may extend a class declared in a sibling module
+    // (`IOException extends Exception`), each file analysed in isolation — the case the
+    // silence exists for, bounded by `may_drop_unresolved_name`. Absorbing a real failure
+    // would move every own field down by the inherited count, shifting every GEP.
     if ctx.may_drop_unresolved_name() {
         return None;
     }
-    // User code path: lazy-synthesise the stdlib class so a user
-    // declaration like `exception MyError { … }` (which derives
-    // `Exception`) resolves without an explicit `use std::lang::Exception;`.
-    // `find_class_any_module` is the gate — traits / enums
-    // fall through silently and the E0014 below fires.
+    // User code path: lazy-synthesise the stdlib class so `exception MyError { … }`
+    // (which derives `Exception`) resolves without an explicit `use`. `find_class_any_module`
+    // is the gate — traits / enums fall through silently and the E0014 below fires.
     if ctx.stdlib_meta.find_class_any_module(name).is_some() {
         stdlib_class::synthesize(ctx, name, span);
         if let Some(id) = ctx.naming.ids.lookup_type(name) {
@@ -214,11 +202,10 @@ mod tests {
         );
     }
 
-    /// With the pre-discovery view of every sibling in hand — which is what
-    /// the stdlib's own build is handed — a base that still fails is a base
-    /// that does not exist. This is the probe that used to build green:
-    /// absorbing it is not "a base with no fields", it moves every own field
-    /// of the class down by the number of inherited ones, and codegen
+    /// With the pre-discovery view of every sibling in hand — which is what the
+    /// stdlib's own build is handed — a base that still fails is a base that does
+    /// not exist. Absorbing it is not "a base with no fields": it moves every own
+    /// field of the class down by the number of inherited ones, and codegen
     /// transcribes those positions into GEP offsets with nothing red.
     #[test]
     fn test_resolve_inherited_type_stdlib_with_sibling_view_reports_the_missing_base() {

@@ -62,18 +62,15 @@ pub(super) fn plan_for_class(
     own_from: usize,
     chain_base: Option<TypeId>,
 ) -> Option<DtorPlan> {
-    // An `exception` shares the class dtor path — it is a heap aggregate
-    // that can own heap fields (`exception E { items: i32[] }`), so it needs
-    // the same field-cleanup + base-chain teardown. It is non-generic, so it
-    // never hits the template skip below.
+    // An `exception` shares the class dtor path — a heap aggregate that can
+    // own heap fields (`exception E { items: i32[] }`), so it needs the same
+    // field-cleanup + base-chain teardown. Non-generic, so it never hits the
+    // template skip below.
     //
-    // **Exhaustive, deliberately.** A `_ =>` here answers "no teardown" for
-    // every variant nobody thought about, and that answer is indistinguishable
-    // from "this one owns nothing" at the only place it is read. A struct sat
-    // on the wrong side of exactly such an arm: its fields' allocations were
-    // never released and nothing was red. A new `HirTypeDef` must break this
-    // match and be classified, which is what makes the omission impossible
-    // rather than merely absent.
+    // **Exhaustive, deliberately.** A `_ =>` would answer "no teardown" for a
+    // variant nobody considered, indistinguishable at the read site from "owns
+    // nothing" — a struct on the wrong side leaks silently. A new `HirTypeDef`
+    // must break this match and be classified.
     let (name, fields, span, is_generic_template) = match def {
         HirTypeDef::Class {
             name,
@@ -95,33 +92,26 @@ pub(super) fn plan_for_class(
             type_params,
             ..
         } => (name, fields, span, !type_params.is_empty()),
-        // An enum's payload is released by `DropEnumPayload`, keyed on the
-        // variant a value actually holds — a per-type destructor could not
-        // know which. A trait names no storage: a value is always some
-        // implementor, and that type's own teardown runs. An alias is a second
-        // name for a type that answers this question itself.
+        // An enum's payload is released by `DropEnumPayload` keyed on the variant
+        // a value holds. A trait names no storage (an implementor's own teardown
+        // runs); an alias is a second name for a type that answers itself.
         HirTypeDef::Enum { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
-            return None
+            return None;
         }
     };
     if explicit.contains(&tid) {
         return None;
     }
-    // A generic *template* (`class ArrayList<T>`, `type_params` non-empty)
-    // is never instantiated as a value: only its monomorphised copies
-    // (empty `type_params`, concrete `type_args`) are constructed and
-    // dropped. Synthesising a dtor for the raw template would classify a
-    // `T[]` field on a `TypeParam` element — a cleanup that can never run
-    // — and pollute the destructor registry `drop_insertion`/escape read.
-    // Skip it: the concrete instantiations still get their own dtors.
+    // A generic *template* (`type_params` non-empty) is never instantiated as a
+    // value — only its monomorphised copies are. Synthesising a dtor for the raw
+    // template would classify a `T[]` field on a `TypeParam` element, a cleanup
+    // that can never run, and pollute the destructor registry. Skip it.
     if is_generic_template {
         return None;
     }
-    // `fields` is the base-first FLATTENED layout (`prepend_base_fields`);
-    // the inherited prefix (`..own_from`, the base's own flattened length)
-    // is skipped — those fields belong to the chained ancestor destructor,
-    // which releases them exactly once. The layout index (`i`) stays the
-    // flattened one: the field GEP addresses the full object layout.
+    // `fields` is the base-first FLATTENED layout; the inherited prefix
+    // (`..own_from`) belongs to the chained ancestor destructor, which releases
+    // those fields once. The index `i` stays the flattened one for the GEP.
     let owned: Vec<OwnedField> = fields
         .iter()
         .enumerate()

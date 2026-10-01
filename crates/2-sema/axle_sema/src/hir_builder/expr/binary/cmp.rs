@@ -54,13 +54,12 @@ fn build(
         && !ctx.is_assignable_in(&rhs.ty, &lhs.ty, AssignContext::MatchArm)
         && !nullable_inner_compatible(ctx, &lhs.ty, &rhs.ty)
     {
-        // Equality is symmetric — accept the pair if either flow
-        // direction would. Lets `q == null` (where `q : Box | null`
-        // and `null : Nullable<Unit>`) typecheck via the null-
-        // literal-into-nullable rule, regardless of whether the user
-        // wrote `q == null` or `null == q`. `nullable_inner_compatible`
-        // additionally lets `map.get(k) != 10` through — comparing a
-        // `T | null` to a concrete value of (or widening to) `T`.
+        // Equality is symmetric — accept the pair if either flow direction
+        // would. Lets `q == null` (`q : Box | null`, `null : Nullable<Unit>`)
+        // typecheck via the null-literal-into-nullable rule, whichever order the
+        // user wrote. `nullable_inner_compatible` additionally lets
+        // `map.get(k) != 10` through — comparing a `T | null` to a concrete
+        // value of (or widening to) `T`.
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::equality_incompatible(&l, &r, span));
@@ -75,15 +74,10 @@ fn build(
     ) {
         super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
     }
-    // Common operand type — `promote_numeric` for the numeric case
-    // (the wider type, so `i32 == f64` unifies to `F64` and both
-    // sides compare as `f64`). For a non-numeric pair the
-    // `lhs.ty` fallback is deliberately arbitrary and INERT: codegen
-    // reads `unified_ty` only for the `String` and `User(enum)`
-    // branches; every other non-numeric pair routes through
-    // `cmp_pointers`, which ignores this field. A future reader must
-    // not treat the fallback as a symmetric truth over the whole
-    // non-numeric domain.
+    // Common operand type: `promote_numeric` takes the wider of a numeric pair
+    // (`i32 == f64` unifies to `F64`). For a non-numeric pair the `lhs.ty`
+    // fallback is deliberately INERT — only the `String` / `User(enum)` branches
+    // read `unified_ty`; every other pair goes through `cmp_pointers`.
     let unified_ty =
         assignability::promote_numeric(&lhs.ty, &rhs.ty).unwrap_or_else(|| lhs.ty.clone());
     ctx.make_expr(

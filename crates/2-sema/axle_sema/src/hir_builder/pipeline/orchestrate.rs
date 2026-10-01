@@ -41,8 +41,8 @@ pub(crate) struct SemaPipeline<'a> {
     pub(super) crates: Vec<CrateFront<'a>>,
     /// `true` for a workspace build (≥1 declared crate boundary): enables
     /// the base/local view split, per-crate export recording, and
-    /// crate-symbol mangling. `false` keeps the legacy single-crate
-    /// behaviour byte-for-byte.
+    /// crate-symbol mangling. `false` keeps the single-crate behaviour
+    /// byte-for-byte.
     pub(super) multi: bool,
     /// `CrateId` → package name, for crate-symbol mangling. Empty on the
     /// single-crate path.
@@ -99,15 +99,12 @@ impl<'a> SemaPipeline<'a> {
         ctx: LowerCtx,
         prof: Option<&'a Profiler>,
     ) -> Self {
-        // LSP / hover paths flip `inline_trivial` off so `Call` shapes
-        // survive for signature-help; `for_lsp()` also disables
-        // DCE / peephole / strength-reduce, which rewrite or remove
-        // expressions the LSP span index relies on.
-        //
-        // `run_optional_passes` is the level (`-O0` clears it), and it is
-        // read here rather than folded into `for_lsp` because the editor's
-        // exclusions are about keeping source shapes, not about optimisation
-        // budget: an LSP run at the floor wants both.
+        // The LSP / hover paths flip `inline_trivial` off so `Call` shapes
+        // survive for signature-help; `for_lsp()` also disables the rewrites
+        // its span index relies on. `run_optional_passes` is read here, not
+        // folded into `for_lsp`: the editor's exclusions keep source shapes,
+        // they are not an optimisation budget, so an LSP run at the floor
+        // wants both.
         let mut cfg = if ctx.opts.inline_trivial {
             PipelineConfig::for_optional(ctx.opts.run_optional_passes)
         } else {
@@ -166,18 +163,15 @@ impl<'a> SemaPipeline<'a> {
     /// lower to LLVM.
     pub(crate) fn run_recovering(mut self) -> (HirProgram, Vec<SemanticError>) {
         let prof = self.prof;
-        // Before any table runs: is the order they will run in well-formed when
-        // read as one sequence? Each table validates itself at construction, and
-        // that says nothing about the two tier rules, which are global — "no
-        // optional pass before a verifier" is vacuous inside a table holding no
-        // verifier. Computed once per process (`whole_order::verdict`).
+        // Before any table runs: is the order they will run in well-formed as one sequence?
+        // Each table validates itself at construction, which says nothing about the two global
+        // tier rules — "no optional pass before a verifier" is vacuous inside a table holding
+        // no verifier. Computed once per process (`whole_order::verdict`).
         whole_order::report_if_invalid(&mut self.errors);
         timed(prof, "register-names", 1, || self.lower_all_crates());
         timed(prof, "freeze", 1, || self.freeze());
-        // Extend rather than assign: `report_if_invalid` above reports into this
-        // same vector before any table runs, and an assignment here discarded it —
-        // leaving the whole-order guard detected, reported and thrown away. Every
-        // other site in this driver appends; this was the one that did not.
+        // Append rather than assign: an assignment discards the whole-order
+        // findings `report_if_invalid` pushed into this same vector above.
         self.errors.extend(self.ctx.take_errors());
 
         if self.errors.is_empty() {
@@ -198,16 +192,13 @@ impl<'a> SemaPipeline<'a> {
     fn run_on_clean_program(&mut self) {
         let prof = self.prof;
         // Synthesise a field-freeing destructor for every class that owns heap
-        // fields (`T[]` / `Shared<U>`) but declares none. Runs after `freeze`
-        // — the appended functions take fresh `FunctionId`s, so no existing id
-        // shifts — and before `run_pre_check`, whose escape promotion and the
-        // later drop passes read the destructor registry.
-        //
-        // It must also precede `stamp_crate_symbols`: mangling only rewrites
-        // functions present when it runs, so stamping first leaves synthesised
-        // dtors unmangled (`Foo::__dtor`) — two dependency crates with a
-        // homonymous heap-field class then collide at link (or silently fuse
-        // onto one dtor that frees the wrong layout).
+        // fields (`T[]` / `Shared<U>`) but declares none. After `freeze` —
+        // appended functions take fresh `FunctionId`s, so no id shifts — and
+        // before `run_pre_check`, whose escape promotion and drop passes read
+        // the registry. It must also precede `stamp_crate_symbols`, which
+        // rewrites only functions present when it runs, else synthesised dtors
+        // stay unmangled (`Foo::__dtor`) and two crates' homonymous heap-field
+        // classes fuse onto one dtor freeing the wrong layout.
         run_step(
             &mut self.ctx.program,
             "synth-destructors",
@@ -228,10 +219,9 @@ impl<'a> SemaPipeline<'a> {
             timed(prof, "crate-symbols", 1, || self.stamp_crate_symbols());
         }
         self.run_pre_check();
-        // Mark which user functions transfer ownership of a built string
-        // to their caller. Must precede both `materialize-temps` (which
-        // hoists such a call out of a concat) and `ffi_string_ownership`
-        // (which frees a local bound to one). Computed on the original
+        // Mark which user functions transfer ownership of a built string to their caller. Must
+        // precede both `materialize-temps` (which hoists such a call out of a concat) and
+        // `ffi_string_ownership` (which frees a local bound to one). Computed on the original
         // HIR — materialising temps never changes a return-path's shape.
         run_step(
             &mut self.ctx.program,
@@ -239,35 +229,30 @@ impl<'a> SemaPipeline<'a> {
             prof,
             analysis::returns_owned_string::compute,
         );
-        // Fuse `let v = m.getOrDefault(k, d); m.put(k, f(v));` into one probe.
-        // Must precede `container-acquire`: that pass is what inserts the key
-        // copy at the `put` site, and running first means the `put` it sees is
-        // already the one inside the miss arm — so the copy lands on the insert
-        // path without this pass having to move anything.
+        // Fuse `let v = m.getOrDefault(k, d); m.put(k, f(v));` into one probe. Must precede
+        // `container-acquire`: that pass inserts the key copy at the `put` site, so running
+        // first means the `put` it sees is already the one inside the miss arm — the copy lands
+        // on the insert path without this pass moving anything.
         run_step(
             &mut self.ctx.program,
             "upsert-idiom",
             prof,
             transforms::upsert_idiom::run,
         );
-        // Decide, at each container-mutator call site, whether the `string`
-        // argument's buffer can be handed over or must be copied. Must precede
-        // `materialize-temps`: that pass binds nested temporaries to names, and
-        // after it a fresh producer and a surviving name are both a `Local` —
-        // the distinction this decision rests on is gone. Runs on the stamped
-        // HIR, so instantiation (which marks the consuming parameters) is
-        // already behind us.
+        // Decide, at each container-mutator call site, whether the `string` argument's buffer
+        // can be handed over or must be copied. Must precede `materialize-temps`: after it a
+        // fresh producer and a surviving name are both a `Local`, and the distinction this
+        // decision rests on is gone. Runs on the stamped HIR, instantiation already behind us.
         run_step(
             &mut self.ctx.program,
             "container-acquire",
             prof,
             transforms::container_acquire::run,
         );
-        // Hoist nested owned-string temporaries into named bindings
-        // before the cleanup passes run, so the FFI-string ownership
-        // analysis frees them instead of leaking the temporary. Pure
-        // structural rewrite — must precede `run_blocking_checks`
-        // (drop-insertion) and `run_analyses` (ffi_string_ownership).
+        // Hoist nested owned-string temporaries into named bindings before the cleanup passes
+        // run, so the FFI-string ownership analysis frees them instead of leaking. A pure
+        // structural rewrite — must precede `run_blocking_checks` (drop-insertion) and
+        // `run_analyses` (ffi_string_ownership).
         run_step(
             &mut self.ctx.program,
             "materialize-temps",
@@ -276,12 +261,10 @@ impl<'a> SemaPipeline<'a> {
         );
         self.ctx.program.is_stdlib_build = self.ctx.opts.is_stdlib_module;
         self.run_blocking_checks();
-        // FFI-string ownership MUST run before async lowering: it matches
-        // `let x : String = <native call>`, but lowering rewrites that into a
-        // frame-field store the matcher can't see. Flagging the locals here
-        // lets `async_lowering` free them at completion / cancel (else every
-        // owned string in an `async fn` leaks). Read-only, so safe before the
-        // post-check gate even on a HIR a blocking check has rejected.
+        // FFI-string ownership MUST run before async lowering: it matches `let x : String =
+        // <native call>`, but lowering rewrites that into a frame-field store the matcher can't
+        // see. Flagging the locals here lets `async_lowering` free them at completion / cancel
+        // (else every owned string in an `async fn` leaks). Read-only, so safe before the gate.
         self.run_ffi_string_ownership();
 
         // Once a blocking check reports an error the HIR is known invalid:

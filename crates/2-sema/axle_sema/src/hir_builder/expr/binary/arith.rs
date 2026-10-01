@@ -48,27 +48,21 @@ pub(crate) fn check(
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
-    // SIMD shape compatibility is owned by `promote_numeric`: it returns
-    // `Some` exactly when both sides are the same vector shape (lanes +
-    // element + signedness all equal) and `None` for a mismatch or a
-    // scalar↔vector mix. Derive the diagnostic from that single rule
-    // rather than re-testing the shape here, so the message and the
-    // result-type stamp can never disagree (the shape rule lives in
-    // exactly one place — CONV-005 spirit, intra-sema).
+    // SIMD shape compatibility is owned by `promote_numeric`: it returns `Some`
+    // exactly when both sides are the same vector shape (lanes + element +
+    // signedness all equal), `None` for a mismatch or a scalar↔vector mix. The
+    // diagnostic derives from that one rule so the message and the result-type
+    // stamp can never disagree.
     let any_vec = matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. });
     if any_vec && promote_numeric(&lhs.ty, &rhs.ty).is_none() {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
     }
-    // Promote to the wider of the two operand types. Falls back to
-    // the LHS type when either side is non-numeric (already
-    // diagnosed) so an `Error`-tainted subtree doesn't spawn follow-on
-    // cascades.
-    //
-    // A signed/unsigned pair is neither of those: both operands are fine and
-    // the join is what has no answer, so it is reported here rather than
-    // resolved by taking the left side's reading.
+    // Promote to the wider of the two operand types; a non-numeric side (already
+    // diagnosed) keeps the LHS type so an `Error`-tainted subtree spawns no
+    // cascade. A signed/unsigned pair is different: both operands are fine and
+    // the join has no answer, so it is reported rather than resolved left.
     let ty = match join_numeric(&lhs.ty, &rhs.ty) {
         NumericJoin::Ok(t) => t,
         NumericJoin::SignednessMismatch => {
@@ -77,30 +71,24 @@ pub(crate) fn check(
         }
         NumericJoin::NotNumeric => lhs.ty.clone(),
     };
-    // Reject `_ / 0` and `_ % 0` for a literal-zero divisor — integer
-    // *and* float. Integer `/ 0` traps (SIGFPE); float `/ 0.0` is trapped
-    // at runtime too by the codegen `FLOAT_DIV` guard, so a provably-zero
-    // float divisor is rejected here for consistency with that trap rather
-    // than admitted on an IEEE-754 premise the runtime does not honour.
-    // Non-literal zero divisors are not analysed (would need flow-sensitive
-    // value tracking).
+    // Reject `_ / 0` and `_ % 0` for a literal-zero divisor, integer *and*
+    // float: integer `/ 0` traps (SIGFPE) and float `/ 0.0` is trapped by
+    // codegen's `FLOAT_DIV` guard, so a provably-zero float divisor is rejected
+    // here for consistency rather than on an IEEE-754 premise the runtime does
+    // not honour. Non-literal zero divisors are not analysed.
     if matches!(op, ArithOp::Div | ArithOp::Mod) && is_literal_zero(&rhs) {
         ctx.err(SemanticError::division_by_zero(span));
     }
-    // Constant-fold reachability check: when both operands are
-    // integer literals, evaluate the result with checked arithmetic
-    // and emit `int_literal_out_of_range` if it overflows the
-    // promoted target type. Catches `let x : i8 = 100 + 100;` which
-    // would otherwise wrap silently at codegen time. Non-literal
-    // operands are not analysed (would need flow-sensitive value
-    // tracking).
+    // Constant-fold when both operands are integer literals: evaluate with
+    // checked arithmetic and emit `int_literal_out_of_range` if the result
+    // overflows the promoted target. Catches `let x : i8 = 100 + 100;`, which
+    // would otherwise wrap silently at codegen. Non-literal operands are not
+    // analysed.
     if let (HirExprKind::IntLiteral(l), HirExprKind::IntLiteral(r)) = (&lhs.kind, &rhs.kind) {
-        // Reject literal `INT_MIN / -1` and `INT_MIN % -1` for the
-        // promoted target type. LLVM `sdiv` / `srem` produce a
-        // poison value on this pair (mathematical quotient is
-        // INT_MAX + 1, doesn't fit). `checked_div` / `checked_rem`
-        // already return None on the i64 case; check the narrower
-        // promoted-type range too so `i8 INT_MIN / -1` is caught.
+        // `INT_MIN / -1` and `INT_MIN % -1` (mathematical quotient INT_MAX + 1)
+        // are poison in LLVM `sdiv` / `srem`. `checked_div` / `checked_rem`
+        // cover the i64 case; check the narrower promoted range too so
+        // `i8 INT_MIN / -1` is caught.
         if matches!(op, ArithOp::Div | ArithOp::Mod) && *r == -1 {
             if let Some((min, _)) = limits::signed_range_of(&ty) {
                 if *l == min {
@@ -108,15 +96,11 @@ pub(crate) fn check(
                 }
             }
         }
-        // Fold the operation and report a value the target cannot hold. The
-        // message names a **constant expression**, not a literal: the value is
-        // one this fold computed, and `2147483647 + 1` reported as "integer
-        // literal 2147483648" named a literal the source does not write.
-        //
-        // Only the innermost fold speaks. An operand whose own value already
-        // escapes `ty` has been reported where it is — by the literal path, or
-        // by this same check one level down — and a second message about what
-        // it then produced names a consequence, not the mistake:
+        // The message names a **constant expression**, not a literal: the value
+        // is one this fold computed, and `2147483647 + 1` is not a literal the
+        // source writes. Only the innermost fold speaks — an operand whose value
+        // already escapes `ty` was reported where it is, and a second message
+        // about what it then produced names a consequence, not the mistake:
         // `let x : i8 = 100 * 2 - 1;` is one error about the 200.
         if let Some(range) = limits::signed_range_of(&ty) {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);

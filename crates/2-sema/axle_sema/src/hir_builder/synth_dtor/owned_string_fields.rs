@@ -3,47 +3,43 @@
 //! Pipeline role: run once over the whole program, immediately before the
 //! destructors are synthesised, and read by
 //! [`super::field_cleanup::owned_field_cleanup`] to decide the `string` arm.
-//! Entry: a complete [`HirProgram`]. Exit: the `(type, field index)` pairs
-//! whose teardown owes a `StringFree`.
+//! Entry: a complete [`HirProgram`]. Exit: the `(type, field index)` pairs whose
+//! teardown owes a `StringFree`.
 //!
 //! # Why the type cannot answer
 //!
-//! Every other owning field shape is settled by its type: a dynamic `T[]` is a
-//! buffer, a `Shared<T>` is a refcount, an owned object is an allocation. A
-//! `string` is not. The same type holds a literal — static storage, where a
-//! release is not a leak avoided but an immediate crash — and a fresh
-//! allocation, where the absence of one is a buffer per object. Nothing in the
-//! type distinguishes them, so the answer has to come from what the program
-//! *stores* into the field.
+//! Every other owning field shape is settled by its type — a dynamic `T[]` is a
+//! buffer, a `Shared<T>` a refcount, an owned object an allocation — but a
+//! `string` is not: the same type holds a literal (static storage, where a release
+//! is not a leak avoided but an immediate crash) and a fresh allocation (where the
+//! absence of one is a buffer per object). Nothing in the type distinguishes them,
+//! so the answer comes from what the program *stores* into the field.
 //!
 //! # Two ways a field is written, and the temp between them
 //!
-//! A class reaches its fields through its constructor, which **assigns**:
-//! `self.t = a + b`. A struct is written by a literal, which does not — the
-//! value never passes through an lvalue. Both are stores and both are read
-//! here, because one declaration must not get two answers depending on which
-//! keyword it was written under.
+//! A class reaches its fields through its constructor, which **assigns**
+//! (`self.t = a + b`); a struct is written by a literal, which does not — the value
+//! never passes through an lvalue. Both are stores, both are read here, because one
+//! declaration must not get two answers depending on which keyword it was written
+//! under.
 //!
-//! Neither, in practice, hands the producer straight to the field: lowering
-//! parks a string-producing expression in a temp first (`let t = concat(a, b);
-//! S { t: t }`), so the store's value is a **local read** and nothing about it
-//! says the buffer was fresh. Such a local is followed to its initialiser —
-//! but only when this store is its *sole* reader, because a second name on the
-//! same buffer is what turns a release into a use-after-free.
+//! Neither hands the producer straight to the field: lowering parks a
+//! string-producing expression in a temp first (`let t = concat(a, b); S { t: t }`),
+//! so the store's value is a **local read** and nothing about it says the buffer was
+//! fresh. Such a local is followed to its initialiser — but only when this store is
+//! its *sole* reader, because a second name on the same buffer is what turns a
+//! release into a use-after-free.
 //!
 //! # The rule, and which way it errs
 //!
-//! A field is owned when **every** store into it, anywhere in the program,
-//! writes an owned producer or a sole-use temp holding one — and there is at
-//! least one such store. One store that does not, one field whose value is
-//! handed somewhere outliving the object, or a field nothing writes at all,
-//! and the field is borrowed.
-//!
-//! Every refusal is the same direction, and it is the deliberate one: a
-//! borrowed field that was really owned leaks one buffer per object, and an
-//! owned field that was really borrowed frees static storage, or frees twice
-//! what another name still reads. A leak is measurable and memory-safe; the
-//! others are neither.
+//! A field is owned when **every** store into it, anywhere in the program, writes an
+//! owned producer or a sole-use temp holding one — and there is at least one such
+//! store. One store that does not, one field whose value is handed somewhere
+//! outliving the object, or a field nothing writes at all, and the field is
+//! borrowed. Every refusal runs that way deliberately: a borrowed field that was
+//! really owned leaks one buffer per object, while an owned field that was really
+//! borrowed frees static storage or frees twice what another name still reads. A
+//! leak is measurable and memory-safe; the others are neither.
 
 use std::collections::{HashMap, HashSet};
 
@@ -125,7 +121,7 @@ fn string_typed_fields(program: &HirProgram) -> HashSet<FieldKey> {
             | HirTypeDef::Class { fields, .. }
             | HirTypeDef::Exception { fields, .. } => fields,
             HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
-                continue
+                continue;
             }
         };
         for (i, f) in fields.iter().enumerate() {

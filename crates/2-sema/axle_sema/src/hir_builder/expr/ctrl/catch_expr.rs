@@ -191,19 +191,13 @@ fn finalize_handler(
     span: Span,
 ) -> HirBlock {
     if let Some(result) = hb.result.take() {
-        // A `void` tail yields no value at all — `exit(101)`, a `void` call.
-        // What makes such a handler well-formed is that it does not return:
-        // `__catch_tmp` is never read on that path. What makes it ill-formed
-        // is the same tail without that property, and the two are the same
-        // shape to a type checker.
-        //
-        // So the divergence is asked, not assumed. `never_returns_call` reads
-        // the one `axle_common::abi` list that also stamps LLVM's `noreturn`,
-        // so `exit` is known here without a termination analysis and without a
-        // second list to keep true. A `void` tail that is anything else leaves
-        // the binding unwritten, and a read of it traps — which is why the
-        // question is settled here rather than left as an obligation on the
-        // author.
+        // A `void` tail yields no value — `exit(101)`, a `void` call — and such
+        // a handler is well-formed only because it does not return (`__catch_tmp`
+        // is never read on that path); the same tail without that property is
+        // ill-formed, and the two look identical to a checker. So
+        // `never_returns_call` asks it, reading the one `axle_common::abi` list
+        // that also stamps LLVM's `noreturn` — `exit` is known without a second
+        // list. Any other `void` tail leaves the binding unwritten.
         let yields_nothing = matches!(result.ty, HirType::Unit);
         if yields_nothing && !never_returns_call(ctx, &result) {
             ctx.err(SemanticError::catch_expr_no_value(span));
@@ -220,11 +214,9 @@ fn finalize_handler(
                 result.span,
             ));
         }
-        // The store stays, even for a diverging tail. It writes a `Unit` into
-        // a `T` slot on a path that never runs — harmless, and it is what tells
-        // `definite_assignment` the binding is written on this arm. Dropping it
-        // trades one wrong diagnostic for another: the handler that exits is
-        // then reported as leaving `__catch_tmp` unassigned.
+        // The store stays, even for a diverging tail: it writes a `Unit` into a `T` slot on a
+        // path that never runs — harmless, and it is what tells `definite_assignment` the
+        // binding is written here, sparing the exiting handler an "unassigned" report.
         let mut stmts = hb.stmts;
         let assign = assign_tmp(ctx, tmp, *result, span);
         stmts.push(assign);

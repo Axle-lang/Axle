@@ -1,8 +1,8 @@
 //! `AxleType` → `HirType` resolution.
 //!
 //! Pure structural mapping: every AST type variant becomes its HIR
-//! counterpart. A few variants need context-sensitive decisions
-//! that the MVP hard-codes and will revisit later:
+//! counterpart. A few variants need context-sensitive decisions, hard-coded
+//! here:
 //!
 //! - `AxleType::Pointer(T)` → `HirType::HeapOwned(T)`. The split
 //!   between `HeapOwned` / `HeapShared` / `Borrow` is a Pass-6
@@ -69,16 +69,11 @@ pub(super) fn type_param_index(params: &[String], name: &str) -> Option<u32> {
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
-    // Lazy stdlib-class synthesis: walk the `AxleType` tree
-    // collecting every `Named { name }` reference and synthesise
-    // each from stdlib metadata before the read-only resolver
-    // runs. Lets user code write `throws IOException` /
-    // `catch e : ParseException` / `class MyErr extends Exception`
-    // without an explicit `use std::lang::Exception;` —
-    // resolution stays driven by the metadata rather than a
-    // hardcoded list. Cheap: `synthesize` early-returns when the
-    // class is already registered, and the visitor never touches
-    // primitives.
+    // Lazy stdlib-class synthesis: collect every `Named` reference and
+    // synthesise each from stdlib metadata before the read-only resolver runs,
+    // so user code can write `throws IOException` / `class MyErr extends
+    // Exception` without the `use`. Driven by the metadata, never a hardcoded
+    // list; `synthesize` early-returns when the class is already registered.
     let mut pending: Vec<String> = Vec::new();
     collect_named_refs(ty, &mut pending);
     for name in pending {
@@ -104,12 +99,9 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             }
             let _ = stdlib_class::synthesize(ctx, &name, span);
         } else if let Some((module_path, _)) = ctx.stdlib_meta.find_trait_any_module(&name) {
-            // Lazy synthesis for a trait-typed annotation
-            // (`fn drain(s : InputStream)`), inside the stdlib too so a
-            // module can name a sibling module's trait as a field /
-            // param type. A locally-declared trait is already
-            // registered by `preregister_ids`, so the `lookup_type` guard
-            // above short-circuits it here — no second copy shadows it.
+            // Lazy synthesis for a trait-typed annotation (`fn drain(s :
+            // InputStream)`), inside the stdlib too so a module can name a
+            // sibling's trait; a locally-declared trait is caught by `lookup_type`.
             if !ctx.stdlib_meta.is_prelude_auto_visible(&name) && !ctx.opts.is_stdlib_module {
                 // Non-prelude library type — require explicit `use`.
                 let module_path = module_path.to_owned();
@@ -128,15 +120,10 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             let _ = stdlib_class::synthesize_value_type(ctx, &name, span);
         }
     }
-    // Type parameters are resolved by the canonical `resolve_type_in` below,
-    // which is threaded `ctx.type_param_scope` and rewrites a `Named` matching
-    // an in-scope parameter to `TypeParam` wherever it nests (`T`, `T[]`,
-    // `(T, T) => i32`).
-    // Generic-class instantiation: if the AST type is `Name<args>`
-    // where `Name` is a generic class, resolve the args, build
-    // (or retrieve cached) the instantiation, and return a
-    // `User(instantiation_id)` reference. Falls through to the
-    // standard resolver for non-generic uses.
+    // Type parameters resolve in `resolve_type_in` below, threaded
+    // `ctx.type_param_scope` (a `Named` matching an in-scope parameter becomes
+    // `TypeParam` however it nests). A generic-class instantiation
+    // (`Name<args>`) resolves its args and returns the cached instance id.
     if let AxleType::Named {
         name, generic_args, ..
     } = ty
@@ -147,12 +134,10 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
             }
         }
     }
-    // A generic application that is *nested* rather than the root — `Pair<i64,
-    // i64>[]`, `Pair<i64, i64>?` — never reaches the branch above, because the
-    // root is an `Array` / `Nullable`. Materialise every such occurrence first
-    // and rewrite it to the instance's own name, which the canonical resolver
-    // then looks up like any other named type. Without this the element keeps
-    // the *template*, so its fields stay `TypeParam` and every use of them is a
+    // A *nested* generic application (`Pair<i64,i64>[]`, `Pair<i64,i64>?`)
+    // never reaches the branch above (the root is `Array` / `Nullable`), so
+    // materialise each such occurrence first and rewrite it to the instance's
+    // name; otherwise the element keeps the template and every field use is a
     // type error rather than a layout.
     let ty = &instantiate_nested_generics(ctx, ty, span);
     // Read before the `&mut ctx.errors` borrow starts, not inside the call.
