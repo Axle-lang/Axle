@@ -23,10 +23,6 @@ pub fn fat_pointer_type(types: Types<'_>) -> StructRepr<'_> {
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Assemble a `{ code, data }` fat pointer from its two pointer halves.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`super::IrError`] from the underlying
-    /// `insertvalue` sequence.
     pub fn build_fat_pointer(
         &self,
         code: Pointer<'ctx>,
@@ -41,7 +37,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Split a `{ code, data }` fat pointer into its two pointer halves.
     ///
     /// # Errors
-    /// Propagates an inkwell [`super::IrError`], or an
     /// [`super::IrError::Shape`] if a half is not a pointer.
     pub fn split_fat_pointer(
         &self,

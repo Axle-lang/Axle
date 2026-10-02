@@ -5,8 +5,8 @@
 //! All of these recurse on a single operand and emit the matching
 //! HIR variant. Their HIR types are derived structurally:
 //!
-//! - `&x` → `HeapOwned(inner)` (MVP; later refined to HeapShared /
-//!   ArenaRef / Borrow by escape analysis).
+//! - `&x` → `HeapOwned(inner)` — refined to `HeapShared` / `ArenaRef` /
+//!   `Borrow` by escape analysis.
 //! - `*p` → the pointee type peeled one level.
 //! - refcount ops preserve the operand type.
 //!
@@ -31,29 +31,8 @@ use crate::hir_builder::expr::convert_expression;
 
 pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> HirExpr {
     let inner = convert_expression(ctx, operand);
-    // `&x` hands out an opaque mutation channel: a later write through the
-    // pointer can change `x` past any range/length proof this pass made.
-    // Drop those facts so a subsequent `arr[x]` (or `x[i]`) keeps its
-    // runtime guard — the lowering-time mirror of `range`'s address-of
-    // poisoning.
-    //
-    // `place_key_of` names a **binding** (`Local` / `Param`) and nothing else,
-    // so `&arr[i]` and `&obj.f` invalidate nothing. That is deliberate, and
-    // it needs saying because those two now hand out the element's and the
-    // field's real address rather than a copy's: what becomes writable is one
-    // *element* or one *field*, and no fact reachable from here is stated
-    // about either. The scope keys lengths on bindings; `range::eval` answers
-    // `Interval::top()` for every `Index` read, so it holds no interval an
-    // element write could falsify; and `bounds_dom`'s signature has no
-    // element leaf (`Base` and `Idx` bottom out at `Local` / `Param` /
-    // literal), which is the same reason its `target_invalidates` lets an
-    // element store through.
-    //
-    // So the silence is sound on today's facts, not on principle. A fact
-    // keyed on an element or a field value — an interval for `arr[i]`, a
-    // length read out of a field — makes this a hole the moment it lands,
-    // and closing it means giving `place_key_of` a key for that shape rather
-    // than adding a case here.
+    // `&x` is a write channel: a later store through the pointer can move `x`
+    // past a proof made earlier, so the facts keyed on that binding go.
     if let Some(key) = place_key_of(&inner) {
         ctx.fn_ctx.bounds_scope.invalidate_place(key);
     }

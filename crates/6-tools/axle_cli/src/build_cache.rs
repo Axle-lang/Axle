@@ -1,16 +1,11 @@
 //! Layer: L4 — driver-side incremental-build groundwork.
 //!
-//! Phase-1 slice of the incremental build: a coarse, content-addressed build
-//! cache that lets `axle build
+//! A coarse, content-addressed build cache that lets `axle build
 //! --incremental` skip codegen + link when *nothing that determines the
-//! output* changed since the last successful build.
-//!
-//! This is deliberately whole-artefact, not the per-`FunctionId` query
-//! system the audit targets: it either rebuilds everything or nothing. The
-//! win is real (a no-op re-`build` of an unchanged program skips the
-//! expensive codegen + `lld` link) and the correctness contract is small
-//! enough to state in full — the key folds in every input that can change
-//! the emitted bytes:
+//! output* changed since the last successful build. It is deliberately
+//! whole-artefact, not per-`FunctionId`: it either rebuilds everything or
+//! nothing, and the key folds in every input that can change the emitted
+//! bytes:
 //!
 //! - the fully-resolved source (sibling modules already merged in) — on the
 //!   multi-crate path, every member crate's source **and its position in the
@@ -202,22 +197,17 @@ fn fold_request(mut hash: u64, output: &str, emit: EmitKind, opts: &PipelineOpti
     hash = field(hash, emit_tag(emit).as_bytes());
     hash = field(hash, &[opts.opt_level as u8]);
     hash = field(hash, &[u8::from(opts.pie)]);
-    // `--alloc-stats` rewrites the program: the allocator entries and the exit
-    // are redirected to counting stand-ins, so an instrumented binary and a
-    // plain one are different artefacts that print different things. Left out
-    // of the key, the two share a stamp and whichever ran first is served to
-    // the other — a build that reports nothing it was asked to report, or one
-    // that reports a tally nobody asked for.
+    // `--alloc-stats` rewrites the program — the allocator entries and the
+    // exit are redirected to counting stand-ins — so an instrumented binary
+    // and a plain one are different artefacts. Left out of the key, whichever
+    // ran first is served to the other.
     hash = field(hash, &[u8::from(opts.alloc_stats)]);
     // `--codegen-units N` decides how many object files the program is built
-    // from. The behaviour is the same by construction, but the bytes are not,
-    // and a caller who pinned `1` for a reproducible artefact must not be
-    // handed the split build's. A count the caller did not pin follows the
-    // machine's parallelism, so that is what is folded for it: without it a
-    // stamp written under one CPU quota answers under another, for a
-    // partition the other machine would not have chosen. The two are told
-    // apart by the flag beside them, so a pinned `8` and a derived `8` are
-    // still different keys.
+    // from: same behaviour, different bytes, so a pinned count must not share
+    // a stamp with the split build's. An unpinned count follows the machine's
+    // parallelism, which is what gets folded for it — else a stamp written
+    // under one CPU quota answers under another. The flag beside the count
+    // tells a pinned `8` from a derived `8`.
     hash = field(hash, &[u8::from(opts.codegen_units.is_some())]);
     hash = field(hash, &effective_codegen_units(opts).to_le_bytes());
     // The strip decision and the Windows `/DEBUG` sidecar are read from the

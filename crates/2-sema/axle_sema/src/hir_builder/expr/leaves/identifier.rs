@@ -50,21 +50,18 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
             if let Some(unwrapped) = nullable_smart_cast(ctx, &kind, &sym.ty, span) {
                 return unwrapped;
             }
-            // Smart-cast: a read of a binding the flow proved to be a
-            // subclass (`if (b is Dirt) { b … }`) carries the narrowed
-            // type, so member resolution and a proven `b as Dirt` see
-            // `Dirt`. Reads only — the lvalue path keeps the declared
-            // type, and a reassignment clears the proof.
+            // Smart-cast: a read of a binding the flow proved to be a subclass
+            // (`if (b is Dirt) { b … }`) carries the narrowed type, so member
+            // resolution and a proven `b as Dirt` see `Dirt`. Reads only — the
+            // lvalue path keeps the declared type, and a reassignment clears it.
             let ty = narrowed_read_type(ctx, &kind, sym.ty);
             ctx.make_expr(span, ty, kind)
         }
         None => {
-            // Inside a class method, bare names that aren't locals /
-            // params resolve to implicit `self.field`. Class-method
-            // convert pins `ctx.fn_ctx.current_class` to the enclosing
-            // TypeId; we look up `name` in that class's field layout
-            // and, on hit, rewrite the expression to a `Field
-            // { receiver: self, index, origin }` read.
+            // Inside a class method, a bare name that is not a local / param
+            // resolves to implicit `self.field`: look `name` up in
+            // `ctx.fn_ctx.current_class`'s field layout and, on hit, rewrite to a
+            // `Field { receiver: self, index, origin }` read.
             if let Some(hir) = try_resolve_as_self_field(ctx, name, span) {
                 return hir;
             }
@@ -76,10 +73,9 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
                 return ctx.make_expr(span, ty, HirExprKind::Global(gid));
             }
             // A bare top-level function name in value position becomes a
-            // first-class function value (`apply(dbl, …)`, `let f = dbl;`) —
-            // the same `FnValue` a non-capturing lambda yields, typed by the
-            // callee's signature so it flows into a `(params) => ret` slot and
-            // is called indirectly.
+            // first-class function value (`apply(dbl, …)`, `let f = dbl;`) — the
+            // `FnValue` a non-capturing lambda yields, typed by the callee's
+            // signature so it flows into a `(params) => ret` slot.
             if let Some(hir) = try_resolve_as_fn_value(ctx, name, span) {
                 return hir;
             }
@@ -164,14 +160,10 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
     if ctx.is_subclass_or_same(n, d) {
         return narrowed;
     }
-    // Trait capability refinement: `if (m is Flies) { m … }` where
-    // `m : dyn Mob` reads `m` as `dyn Flies`, so `m.flee()` resolves
-    // against the Flies contract and `m as Flies` collapses to an
-    // identity reinterpret. Sound at the point the `is` proved true (the
-    // runtime object implements Flies). Skipped when the declared type
-    // already statically satisfies the proven trait (`d` is-a `n`) — that
-    // would widen away the more specific declared view, mirroring the
-    // class-side downward-only guard.
+    // Trait capability refinement: with `m : dyn Mob`, `if (m is Flies)` reads
+    // `m` as `dyn Flies`, so `m.flee()` resolves against the Flies contract and
+    // `m as Flies` collapses to an identity reinterpret — sound where the `is`
+    // proved true. Skipped when `d` already satisfies `n` (downward-only).
     if is_trait_type(ctx, n) && !ctx.is_subclass_or_same(d, n) {
         return narrowed;
     }

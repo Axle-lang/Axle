@@ -56,13 +56,10 @@ pub(in crate::hir_builder) fn enum_def(
             .iter()
             .map(|t| resolve_type(ctx, t, v.span))
             .collect();
-        // Which payload shapes the tag-keyed `DropEnumPayload` can release
-        // is settled by `hir_checks::enum_payload`, on the finished
-        // program: the verdict depends on *another* type's definition (is
-        // this `User(id)` a payload-free enum?), and here that definition
-        // is still a placeholder whenever it was declared further down the
-        // file. Asking now would make the answer depend on declaration
-        // order.
+        // Which payload shapes the tag-keyed `DropEnumPayload` can release is settled by
+        // `hir_checks::enum_payload` on the finished program: the verdict depends on
+        // *another* type's definition (is this `User(id)` a payload-free enum?), and here
+        // that definition may still be a placeholder. Asking now would make it declaration-order dependent.
         let discriminant = resolve_discriminant(ctx, decl, v, next);
         if !limits::fits(discriminant, &backing) {
             let backing_name = ctx.pretty_type(&backing);
@@ -89,11 +86,10 @@ pub(in crate::hir_builder) fn enum_def(
         variants.push(HirEnumVariant {
             name: v.name.clone(),
             fields,
-            // Narrowed, not widened: the field is stamped at the backing type's
-            // width, and `limits::fits` above proved the value fits a backing
-            // type no wider than `i64`. A value that still does not convert has
-            // already been reported, so `0` stands in for a variant the program
-            // will not compile with.
+            // Narrowed, not widened: the field is stamped at the backing type's width,
+            // and `limits::fits` above proved the value fits a backing type no wider than
+            // `i64`. A value that still does not convert has already been reported, so `0`
+            // stands in for a variant the program will not compile with.
             discriminant: i64::try_from(discriminant).unwrap_or(0),
             span: v.span,
         });

@@ -23,7 +23,7 @@ exactly where you want them.
 
 ```axle
 class Cell {
-    pub n : i32,
+    pub n : i32;
     constructor(v : i32) {
         self.n = v;
     }
@@ -170,7 +170,7 @@ object is used through the handle exactly as it is used directly:
 
 ```axle
 class Cache {
-    hits : i32,
+    hits : i32;
     constructor() { self.hits = 0; }
 
     pub fn record(mut self) : void { self.hits = self.hits + 1; }
@@ -225,14 +225,14 @@ use case is one object with several long-lived owners:
 
 ```axle
 class Cache {
-    pub hits : i32,
+    pub hits : i32;
     constructor() {
         self.hits = 0;
     }
 }
 
 class Service {
-    pub cache : Shared<Cache>,
+    pub cache : Shared<Cache>;
 
     constructor(own c : Shared<Cache>) {
         self.cache = c;
@@ -291,12 +291,12 @@ lock, never injected automatically:
 
 ```axle
 class Cache {
-    pub hits : i32,
+    pub hits : i32;
     constructor() { self.hits = 0; }
 }
 
 class Guard {
-    pub tag : i32,
+    pub tag : i32;
     constructor() { self.tag = 0; }
 }
 
@@ -309,7 +309,7 @@ fn record_hit_locked(c : Shared<Cache>, lock : Shared<Guard>) : void {
 
 ```axle
 class Cache {
-    pub hits : i32,
+    pub hits : i32;
     constructor() { self.hits = 0; }
 }
 
@@ -350,7 +350,7 @@ inherits the existing count.
 
 ```axle
 class Cache {
-    pub hits : i32,
+    pub hits : i32;
     constructor() { self.hits = 0; }
 }
 
@@ -425,7 +425,7 @@ ownership back.
 
 ```axle
 class Cache {
-    pub hits : i32,
+    pub hits : i32;
     constructor() {
         self.hits = 0;
     }
@@ -478,7 +478,7 @@ scope-exit decrements free the object exactly once.
 
 ```axle
 class Cell {
-    pub n : i32,
+    pub n : i32;
     constructor(v : i32) {
         self.n = v;
     }
@@ -504,7 +504,7 @@ pipeline fires correctly.
 
 ```axle
 class Cell {
-    pub n : i32,
+    pub n : i32;
     constructor(v : i32) {
         self.n = v;
     }
@@ -524,7 +524,7 @@ fn main() : i32 {
 
 ```axle
 class Cell {
-    pub n : i32,
+    pub n : i32;
     constructor(v : i32) {
         self.n = v;
     }
@@ -586,7 +586,7 @@ payload is still alive:
 
 ```axle
 class Cell {
-    pub n : i32,
+    pub n : i32;
     constructor(v : i32) {
         self.n = v;
     }
@@ -621,13 +621,13 @@ weak slot does not keep the payload alive:
 
 ```axle
 class Cell {
-    pub n : i64,
+    pub n : i64;
     constructor(v : i64) { self.n = v; }
 }
 
 // A back-reference that does NOT keep the Cell alive.
 class Observer {
-    pub watch : Weak<Cell>,
+    pub watch : Weak<Cell>;
     constructor(c : Shared<Cell>) {
         self.watch = Shared::downgrade(c);   // store a weak edge in a field
     }
@@ -650,8 +650,8 @@ The forward strong link is a nullable `Shared<T>` field, which accepts a
 
 ```axle
 class Node {
-    pub v : i64,
-    pub next : Shared<Node> | null,
+    pub v : i64;
+    pub next : Shared<Node> | null;
     constructor(val : i64) { self.v = val; self.next = null; }
 }
 
@@ -677,8 +677,8 @@ counts can still reach zero and free the graph.
   thread.** When the compiler proves a `Shared<T>` class is
   thread-local, inc/dec are a plain `load`/`add`/`store`. When an
   instance can reach another thread — through `spawn` or an FFI
-  boundary — every inc/dec becomes a `lock`-prefixed atomic
-  (~5–20 ns + a cache-line invalidation on x86). This is decided
+  boundary — every inc/dec becomes a `lock`-prefixed atomic, and the
+  cache line holding the count is invalidated across cores. This is decided
   per class, automatically; see [Refcount and
   transitions](./refcount-and-transitions.md). Even the plain form
   is a read-modify-write per touch, so for a single-owner value

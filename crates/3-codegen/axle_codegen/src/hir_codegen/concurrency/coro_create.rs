@@ -30,14 +30,10 @@ pub(in crate::hir_codegen) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cc: &HirCoroCreate,
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Evaluate every argument BEFORE allocating the frame. An argument
-    // expression can itself throw — any `may_throw` call plants an unwind
-    // branch — and a throw between the allocation and `axle_coro_create`
-    // (which is where the runtime takes ownership) would leak the frame,
-    // since it is never registered in the task table to be freed. Evaluating
-    // first means such a throw unwinds with no frame yet allocated. This
-    // mirrors `spawn.rs::lower_spawn_args`, which packs its args before
-    // allocating for the same reason.
+    // Evaluate every argument BEFORE allocating the frame: an argument can throw,
+    // and a throw between the allocation and `axle_coro_create` (where the runtime
+    // takes ownership) would leak the unregistered frame. Mirrors
+    // `spawn.rs::lower_spawn_args`, which packs its args before allocating.
     let arg_values = cc
         .args
         .iter()
@@ -85,19 +81,14 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
 
     // Null every owned frame field so the teardown's release is a no-op until
     // the body assigns one — `frame_pool` recycles frames, so a stale pointer
-    // here would be double-freed, and a cancel before the assignment would
-    // release garbage. Which fields those are is sema's answer
-    // (`async_lowering::release_nulling`), which also nulls each at the release
-    // the body performs; this is the same discipline at the other end of the
-    // frame's life.
+    // would be double-freed. Which fields those are is sema's answer.
     let hir_fn = read::function::definition(cg, resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
-    let frame_drops = hir_fn.async_frame_drops.clone();
-    // Cloned (not borrowed) so `hir_fn`'s borrow of `cg.hir` ends here —
-    // `result_drop_descriptor` below needs `cg` mutably (to resolve a class
-    // destructor), which a still-live `&hir_fn.return_type` would conflict
-    // with.
-    let return_ty = hir_fn.return_type.clone();
+    let frame_drops = read::function::async_frame_drops(hir_fn);
+    // Both borrows are `'hir`, straight off the program — they do not hold `cg`,
+    // which `result_drop_descriptor` below needs mutably to resolve a class
+    // destructor.
+    let return_ty = read::function::return_type(hir_fn);
     // The coroutine's *result* is invisible to `drop_insertion`, which only
     // ever sees the frame. Its two release paths are the `await` that hands it
     // to the caller and the `axle_future_cancel` that discards it, so the
@@ -107,9 +98,9 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     // from the `i64` resume ABI by `effective_return_type` — with the nullable
     // layer peeled, so a resolved value under a `Future<T | null>` signature is
     // still released. The runtime's release primitives are null-safe.
-    let (result_kind, result_dtor_ptr) = result_drop_descriptor(cg, &return_ty, ptr_ty)?;
+    let (result_kind, result_dtor_ptr) = result_drop_descriptor(cg, return_ty, ptr_ty)?;
     let null_ptr = ptr_ty.const_null();
-    for drop in &frame_drops {
+    for drop in frame_drops {
         let gep = cg.ir().struct_gep(
             frame_st,
             frame_ptr,
@@ -133,16 +124,14 @@ pub(in crate::hir_codegen) fn build_coro_frame_and_register<'ctx, 'hir>(
     // frame field, walked by the runtime on every teardown path (completion /
     // exception / cancel) — see `axle_coro_create`. One global per frame type
     // (deduped by content).
-    let (drops_ptr, drops_len) = frame_drops_global(cg, frame_st, resume, &frame_drops)?;
+    let (drops_ptr, drops_len) = frame_drops_global(cg, frame_st, resume, frame_drops)?;
 
     // Register the machine:
     // axle_coro_create(resume, frame, size, frame_drops, n,
     //                   result_kind, result_dtor).
     let resume_fn = cg
         .mcg
-        .functions
-        .get(resume.0 as usize)
-        .copied()
+        .function(resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let resume_ptr = resume_fn.address();

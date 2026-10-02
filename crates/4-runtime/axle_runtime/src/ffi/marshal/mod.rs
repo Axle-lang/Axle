@@ -1,54 +1,47 @@
 //! FFI marshalling primitives for `#[axle_native]` shims.
 //!
-//! Lives in `axle_runtime` because the ABI between codegen and
-//! native code is the runtime's responsibility. Every
-//! `#[axle_native]` callee in `axle_stdlib` (and `axle_runtime`
-//! itself) imports `AxleString` / `AxleException` directly from
-//! this module so the wire format is single-sourced.
+//! Lives in `axle_runtime` because the ABI between codegen and native code is
+//! the runtime's responsibility; every `#[axle_native]` callee imports
+//! `AxleString` / `AxleException` from here so the wire format is
+//! single-sourced.
 //!
 //! # ABI contract — single-pointer strings, ZST exception slot
 //!
-//! Codegen lowers `HirType::String` to a plain opaque `i8*` (see
-//! `axle_codegen::hir_codegen::types::HirTypeMapper::map`). Returning
-//! or accepting a multi-word aggregate (`{ ptr, len }`) by value
-//! through `extern "C"` triggers Windows x64's hidden `sret` /
-//! by-pointer ABI for ≥ 16-byte aggregates, which LLVM does **not**
-//! match — it emits direct register passes. The two conventions
-//! disagree silently and every call site crashes. [`AxleString`] is
-//! therefore the single-ptr form codegen emits for user-visible
-//! `extern "C" fn` signatures.
+//! Codegen lowers `HirType::String` to an opaque `i8*`. Passing a multi-word
+//! aggregate (`{ ptr, len }`) by value through `extern "C"` would trigger
+//! Windows x64's hidden `sret` / by-pointer ABI for ≥ 16-byte aggregates, which
+//! LLVM does **not** match (it emits direct register passes) — the two
+//! conventions disagree silently and every call site crashes. [`AxleString`] is
+//! therefore the single-pointer form codegen emits.
 //!
-//! Both types are therefore one pointer wide:
+//! Both types are one pointer wide:
 //! - [`AxleString`] is `#[repr(transparent)]` over `*const c_char`
 //!   (null-terminated UTF-8, exactly 8 bytes — one register).
-//! - [`AxleException`] is zero-sized. The pre-ABI marshalling design
-//!   carried `err: *mut AxleException` out-parameters on every
-//!   throwing extern "C" fn, but codegen does **not** push that
-//!   argument at the call site. Reading the register at the
-//!   corresponding slot would yield garbage, so the param is
-//!   left unused (`_err`) on the Rust side and the type is sized
-//!   to zero so any leftover `*err = ...` write degenerates to a
-//!   no-op. Catchable throws flow through [`raise`] →
-//!   `axle_native_throw` (see [`crate::exception`]) instead.
+//! - [`AxleException`] is zero-sized: codegen does **not** push the
+//!   `err: *mut AxleException` out-parameter a throwing `extern "C" fn` would
+//!   carry, so the param stays unused (`_err`) and the type is sized to zero so
+//!   any leftover `*err = …` write is a no-op. Catchable throws flow through
+//!   [`raise`] → `axle_native_throw` (see [`crate::exception`]).
 //!
 //! # Length header
 //!
-//! The single pointer points at the **first payload byte**, but every
-//! string is allocated with an `i64` byte-length header in the 8 bytes
-//! **before** it (`ptr - 8`) and a trailing NUL after it:
-//! `[ i64 len | bytes… | NUL ]`. This makes `length` / `byteAt` O(1)
-//! (a plain `i64` load, not a `strlen` scan) while keeping the FFI shape
-//! a single pointer — so the Windows by-value-aggregate ABI above is
-//! never triggered. The NUL keeps the payload a valid C string. All
-//! string buffers go through [`alloc_string`]; [`axle_string_free`]
-//! recovers the libc base by subtracting the header.
+//! The pointer addresses the **first payload byte**; every string carries an
+//! `i64` byte-length header in the 8 bytes before it (`ptr - 8`) and a trailing
+//! NUL: `[ i64 len | bytes… | NUL ]`. That makes `length` / `byteAt` O(1) (an
+//! `i64` load, not a `strlen` scan) while keeping the FFI shape a single
+//! pointer, so the Windows aggregate ABI is never triggered. All buffers go
+//! through [`alloc_string`]; [`axle_string_free`] recovers the libc base by
+//! subtracting the header.
 //!
-//! Ownership contract for strings:
-//! - A param `AxleString` is **borrowed** — the runtime retains
-//!   the byte buffer and is responsible for freeing it.
-//! - A returned `AxleString` is **transferred** — built by
-//!   [`alloc_string`] (header + bytes + NUL); the runtime frees via
-//!   [`axle_string_free`] once it drops the value.
+//! Ownership:
+//! - A param `AxleString` is **borrowed** — the runtime retains and frees it.
+//! - A returned `AxleString` is **transferred** — built by [`alloc_string`]; the
+//!   runtime frees it via [`axle_string_free`] once it drops the value.
+//! - Neither side gives `AxleString` a `Drop`: one `#[repr(transparent)]`
+//!   pointer serves both directions, so `drop` cannot tell which side it is on
+//!   and an unconditional `libc::free` would double-free every borrowed param.
+//!   Codegen frees the owned side with [`axle_string_free`] at scope-exit of a
+//!   `from_rust`-shaped binding.
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
@@ -64,19 +57,17 @@ mod exception;
 pub use exception::raise;
 
 // `axle_string_free` lives in `string_free` so one body serves both the
-// staticlib symbol and the inlinable bitcode `axle_codegen` folds into user
-// code (the owned-string drop fast path). `string_free` re-states its header
-// constants as literals (it must build standalone); the asserts tie them back
-// to the canonical limits so a divergence fails the build.
+// staticlib symbol and the bitcode `axle_codegen` folds in (the owned-string
+// drop fast path). That leaf re-states its header constants as literals to
+// build standalone; the asserts tie them to the canonical limits.
 mod string_free;
 pub use string_free::axle_string_free;
 const _: () = assert!(string_free::HEADER == limits::STRING_HEADER_SIZE as usize);
 const _: () = assert!(string_free::STATIC_LEN_TAG == limits::STRING_STATIC_LEN_TAG);
-// The total a release keys its size class on. It is the one constant here that
-// is not merely read back but *computed* on both ends — the allocation adds it,
-// this leaf adds it again from the length header — so a divergence would not
-// show as a wrong value but as a block returned to a class that promises more
-// room than it has, on the lengths that straddle a class boundary.
+// The total a release keys its size class on — computed on both ends (the
+// allocation adds it, this leaf adds it again from the length header), so a
+// divergence returns a block to a class promising more room than it has, on
+// lengths that straddle a class boundary.
 const _: () = assert!(string_free::ALLOC_OVERHEAD == limits::STRING_ALLOC_OVERHEAD_BYTES as usize);
 
 // `axle_string_byte_len` — the O(1) header read — is likewise single-sourced in
@@ -168,13 +159,9 @@ pub(crate) unsafe fn alloc_string_raw(bytes: &[u8]) -> *const c_char {
 /// Same contract as [`alloc_string`]: the result is freed exactly once via
 /// [`axle_string_free`]; the `len` payload bytes are written before any read.
 pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
-    // Reject a `len` whose header + NUL would overflow `usize` (and exceed
-    // the `isize::MAX` allocation ceiling) before it wraps to a tiny malloc
-    // that the NUL write would then overrun. Unreachable for any real
-    // string; the guard makes a corrupt/attacker-influenced `len` a null
-    // return, not a heap overrun. The bound is shared with codegen's inlined
-    // clone fast path, which routes anything above it here — so it lives in
-    // `axle_common::limits`, not at either site.
+    // Reject a `len` whose header + NUL would overflow `usize` before it wraps
+    // to a tiny malloc the NUL write then overruns. The bound lives in
+    // `axle_common::limits` because codegen's inlined clone fast path shares it.
     if len as u64 > limits::STRING_MAX_PAYLOAD_BYTES {
         return ptr::null_mut();
     }
@@ -182,12 +169,9 @@ pub(crate) unsafe fn alloc_string_uninit(len: usize) -> *mut u8 {
     // the recycler's size class, and a site that computes it a byte differently
     // keys a different class for exactly the lengths that straddle a boundary.
     let total = len + limits::STRING_ALLOC_OVERHEAD_BYTES as usize;
-    // The thread-local recycler, not `libc::malloc`: this is the single
-    // allocation site of the string layout, and `axle_string_free` is its
-    // single release, so both ends of every buffer go through the same size
-    // classes — the invariant that makes a recycled block physically as large
-    // as its class claims. It returns null on failure exactly as `malloc` did,
-    // which is what keeps an OOM a raised `IllegalStateException`.
+    // The thread-local recycler, not `libc::malloc`: this is the string
+    // layout's only allocation site and `axle_string_free` its only release,
+    // so both ends key the same size class. Null on failure keeps OOM raised.
     let base = string_cache::axle_string_pool_alloc(total);
     if base.is_null() {
         return ptr::null_mut();
@@ -330,14 +314,10 @@ impl AxleString {
         let bytes = unsafe { slice::from_raw_parts(self.ptr as *const u8, len) };
         match str::from_utf8(bytes) {
             Ok(s) => s,
-            // On invalid UTF-8, return the valid prefix rather than
-            // collapsing the entire payload to a single replacement char:
-            // the bytes up to `valid_up_to()` are guaranteed well-formed
-            // UTF-8, so this borrow is sound and preserves as much of the
-            // string as the corruption allows. An empty prefix (corruption
-            // at byte 0) yields `""`, still distinguishable from a genuine
-            // empty string only by callers that check `len()` — but no
-            // longer silently discards a long valid prefix.
+            // On invalid UTF-8, return the valid prefix rather than one
+            // replacement char: `valid_up_to()` bytes are guaranteed
+            // well-formed, so the borrow is sound and preserves as much of
+            // the string as the corruption allows.
             Err(e) => {
                 let valid = e.valid_up_to();
                 // SAFETY: `bytes[..valid]` is valid UTF-8 by the contract
@@ -374,19 +354,6 @@ impl AxleString {
         self.len() == 0
     }
 }
-
-// NOTE: `AxleString` deliberately does *not* implement `Drop`.
-//
-// The ABI overloads a single `#[repr(transparent)] *const c_char`
-// shape for both owned-return values (`from_rust` → malloc'd buffer
-// transferred to the caller across FFI) and borrowed-param values
-// (foreign pointer the codegen still owns). Without a way for
-// `drop` to know which side it's on at runtime, an unconditional
-// `libc::free` would double-free on every parameter handed across
-// FFI. The owned side is freed via the dedicated
-// [`axle_string_free`] FFI symbol; codegen emits the call at
-// scope-exit of every binding that received a `from_rust`-shaped
-// value.
 
 /// Zero-sized exception payload stub. See module-level doc for the
 /// ABI rationale.

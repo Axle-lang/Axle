@@ -10,7 +10,7 @@
 
 use super::HirType;
 
-/// The four mono-dimension tags used to mangle a generic instantiation's
+/// The four mono-dimension tags that mangle a generic instantiation's
 /// element ABI (`ArrayList$i64`, `HashMap$string$i64`, …). The SSOT both
 /// [`HirType::mono_dimension`] (primitive → tag) and the sema helper
 /// `instantiate::args::mono_dimension_in` (class → `i64`) emit,
@@ -78,19 +78,26 @@ impl HirType {
         }
     }
 
-    /// Peel `HeapOwned` / `HeapShared` / `Borrow` ownership wrappers
-    /// to reach the value at the bottom — the canonical "hash key"
-    /// shape (`hash(HeapOwned<User(_)>) == hash(User(_))`). Stops
-    /// at `Nullable` / `ArenaRef` / primitives ; both have distinct
-    /// hash semantics from the bare class (Nullable's `None` arm,
-    /// arena-scoped identity for ArenaRef). Single source of truth
-    /// for the `hash(key)` builtin's type dispatcher in codegen.
-    pub fn peel_hash_key(&self) -> &HirType {
+    /// Peel the ownership wrappers — `own T`, `shared T`, `weak T`, `T&` — to
+    /// reach the value type underneath. The wrappers carry the same ABI
+    /// representation as what they wrap, so the peeled type is what an ABI
+    /// dispatcher must route on.
+    ///
+    /// Stops at `Nullable` and `ArenaRef` (and at every non-wrapper shape):
+    /// each has a representation and an identity of its own — the null arm,
+    /// arena-scoped identity — so peeling it would lose a distinction the
+    /// value still carries.
+    ///
+    /// The single source of truth for the value-dispatching builtins in codegen
+    /// — `hash_key`, `compare` and `sortKey` all route on the peeled type — so
+    /// an answer that changed for one of them would send it to the wrong
+    /// backend.
+    pub fn peel_ownership(&self) -> &HirType {
         match self {
             HirType::HeapOwned(inner)
             | HirType::HeapShared(inner)
             | HirType::HeapWeak(inner)
-            | HirType::Borrow(inner) => inner.peel_hash_key(),
+            | HirType::Borrow(inner) => inner.peel_ownership(),
             HirType::I8
             | HirType::I16
             | HirType::I32
@@ -152,13 +159,10 @@ impl HirType {
             HirType::I64 => Some(MONO_DIM_I64),
             HirType::F32 | HirType::F64 => Some(MONO_DIM_F64),
             HirType::String => Some(MONO_DIM_STRING),
-            // Class types collapse to `"i64"` — both `i64`-handle
-            // stdlib classes and heap-allocated user classes are
-            // 64-bit values at the ABI level. This primitive-only
-            // method has no program context to confirm a name *is* a
-            // class, so it returns `None` and defers the collapse to
-            // the sema helper `mono_dimension_in`, which is the sole
-            // decider of the class → `"i64"` rule.
+            // Class types collapse to `"i64"` — an `i64`-handle stdlib class and
+            // a heap user class are both 64-bit at the ABI level. This
+            // primitive-only method has no program context to confirm a name *is*
+            // a class, so it defers that to `mono_dimension_in`, the sole decider.
             HirType::HeapOwned(_)
             | HirType::HeapShared(_)
             | HirType::HeapWeak(_)
@@ -181,12 +185,9 @@ impl HirType {
             // dimension set today — collections / hashmaps do not
             // instantiate over `ptr<T>`.
             HirType::Ptr(_) => None,
-            // The unsigned widths get their **own** dimensions rather than
-            // sharing the signed slot of the same width. The dimension keys
-            // the mangled symbol, so sharing would give `ArrayList<u32>` the
-            // body compiled to read its elements as signed — and every method
-            // that compares, divides or prints them would answer for the wrong
-            // type. See [`MONO_DIM_U32`].
+            // Unsigned widths get their own dimensions, not the signed slot of
+            // the same width: the dimension keys the mangled symbol, so sharing
+            // would compile `ArrayList<u32>` to read its elements as signed.
             HirType::U8 | HirType::U16 | HirType::U32 => Some(MONO_DIM_U32),
             HirType::U64 => Some(MONO_DIM_U64),
             HirType::TypeParam(_) => None,

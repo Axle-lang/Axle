@@ -172,6 +172,46 @@ fn test_apply_fn_plan_with_a_slot_past_arity_is_a_shape_error() {
     );
 }
 
+/// Degenerate plan: two entries claiming one slot. `FnAttrPlan::param` is the
+/// merge door, but the fields are `pub` and the plan derives `Default`, so a
+/// literal aggregate reaches the duplicate without it — and applying both
+/// would land the second attribute set on top of the first, with nothing
+/// naming the row that did it.
+#[test]
+fn test_apply_fn_plan_with_two_entries_for_one_slot_is_a_shape_error() {
+    let ctx = Context::new();
+    let (_module, f) = size_and_ptr_params_fn(&ctx);
+
+    // Slot 1 is within arity, so only the duplicate can be what refuses this.
+    let plan = FnAttrPlan {
+        params: vec![
+            ParamAttrPlan {
+                slot: 1,
+                attrs: vec![AttrKind::Nonnull],
+                ..Default::default()
+            },
+            ParamAttrPlan {
+                slot: 1,
+                attrs: vec![AttrKind::Noalias],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    match apply_fn_plan(ctx.types(), f, &plan) {
+        Err(IrError::Shape { invariant: msg, .. }) => assert!(
+            msg.contains("slot"),
+            "the refusal must name the duplicated slot; got: {msg}"
+        ),
+        other => panic!("two entries for slot 1 must be refused, got {other:?}"),
+    }
+    assert_eq!(
+        attr_count(f, AttributeLoc::Param(1)),
+        0,
+        "the duplicate check must run before any attachment"
+    );
+}
+
 /// `allocsize` names *arguments*, not a size, so an index past the arity is
 /// as malformed as a parameter slot past it — and it is the one operand a
 /// caller derives from a table rather than from the signature in front of

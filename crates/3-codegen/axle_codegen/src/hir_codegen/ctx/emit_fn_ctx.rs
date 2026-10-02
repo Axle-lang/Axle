@@ -3,7 +3,7 @@
 //! `emit_body` constructs an `EmitFnCtx` wrapping the program-wide
 //! [`super::program_codegen::ProgramCodegen`]. Per-function state
 //! on the wrapped `cg.state` (locals, params, cleanup_stack,
-//! loop_stack, current_class, current_self) is reset implicitly by
+//! loop_stack, current_self) is reset implicitly by
 //! [`EmitFnCtx::drop`] when the guard goes out of scope at
 //! function-body exit — no more explicit
 //! `cg.reset_per_function_state()` book-keeping at every emit_body
@@ -23,11 +23,9 @@ pub(crate) struct EmitFnCtx<'cg, 'ctx, 'hir> {
 
 impl<'cg, 'ctx, 'hir> EmitFnCtx<'cg, 'ctx, 'hir> {
     pub(in crate::hir_codegen) fn new(cg: &'cg mut ProgramCodegen<'ctx, 'hir>) -> Self {
-        // Pre-check: the previous body must have left every per-fn
-        // stack drained. We're not unwinding here, so a panic from
-        // a leaked stack is the right failure mode — surfaces the
-        // bug at the function boundary instead of producing IR
-        // against the wrong scope.
+        // Pre-check: the previous body must have left every per-fn stack drained.
+        // Not unwinding here, so a panic from a leaked stack is the right failure
+        // mode — it surfaces the bug at the function boundary.
         cg.assert_per_function_state_clean();
         // Reset BEFORE the body runs so a previous function's
         // leftover state can never leak into the new lowering.
@@ -51,14 +49,10 @@ impl<'cg, 'ctx, 'hir> DerefMut for EmitFnCtx<'cg, 'ctx, 'hir> {
 
 impl<'cg, 'ctx, 'hir> Drop for EmitFnCtx<'cg, 'ctx, 'hir> {
     fn drop(&mut self) {
-        // **Drop must never panic.** If `emit_body` was unwinding
-        // because of a panic deeper in the lowering, panicking here
-        // (panic-in-panic) aborts the whole process and masks the
-        // original error. The per-function leak asserts therefore
-        // live in `assert_per_function_state_clean`, called only by
-        // the success path (`emit_body`) and by the next
-        // `EmitFnCtx::new` — both of which run with no unwind in
-        // flight.
+        // **Drop must never panic.** Panicking while `emit_body` unwinds
+        // (panic-in-panic) aborts the process and masks the original error, so
+        // the per-function leak asserts live in `assert_per_function_state_clean`,
+        // called only on the success path and by the next `EmitFnCtx::new`.
         //
         // The reset itself is just an assignment to `EmitState::default()`,
         // which can't panic (no allocator failure paths reachable from

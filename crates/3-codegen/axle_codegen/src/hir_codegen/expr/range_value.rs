@@ -46,13 +46,10 @@ pub(in crate::hir_codegen) fn range_binary<'ctx, 'hir>(
     let hi_v = numeric::coerce_numeric(cg, hi_v, elem_ty)?;
     let inc_v = cg.const_bool(inclusive);
 
-    // Const-fold path: when both bounds are LLVM constants (which is
-    // the case for `0..10`, `K..M` with `let K : i32 = …` already
-    // promoted to SSA, etc.), build the result as a `const_named_struct`
-    // directly. Skips the alloca + 3 stores + load round-trip — at -O0
-    // that's IR we don't have to emit, at -O1 mem2reg would dissolve
-    // it anyway. Falls through to the runtime path when either bound
-    // depends on a runtime value (function arg, loop var, …).
+    // Const-fold path: both bounds are LLVM constants for `0..10` or `K..M` with
+    // `let K` already in SSA. Build a `const_named_struct` directly, skipping the
+    // alloca + 3 stores + load (IR not emitted at -O0, dissolved by mem2reg at
+    // -O1); falls through when either bound is a runtime value.
     if let Some(folded) = try_const_range(struct_ty, lo_v, hi_v, inc_v.as_int()) {
         return Ok(folded);
     }

@@ -99,18 +99,10 @@ pub(crate) fn build_array_concat(
     };
 
     // A fresh-rvalue operand with no binding leaks the co-owning `+1` codegen
-    // emits for it, because `drop_insertion` never gives it a balancing `-1`:
-    //  - a fresh **spread** source (`makeArray()`, a nested concat) leaks both
-    //    its buffer and each slot's copy `+1`;
-    //  - a fresh **plain** `Shared<U>` element (`new shared Node()`, a call
-    //    returning a new owner) leaks its own copy `+1` — codegen co-owns every
-    //    plain slot with a `RefcountInc` (`copy_inc`), but the temporary has no
-    //    scope-exit `RefcountDec` to match it.
-    // Materialise each such operand into a `let` temp so the ordinary scope
-    // teardown releases it (source/element `+1`, copy `+1`, temp free `-1` ⇒
-    // the result owns `+1`, balanced by its own teardown). Only provably fresh
-    // rvalues are lifted — an existing `let`-local / param / field operand
-    // keeps its own single owner and is left as a genuine copy.
+    // emits for it (`drop_insertion` gives no balancing `-1`), so materialise it
+    // into a `let` temp for the ordinary scope teardown to release — see
+    // `materialise_fresh_owned_operands` for why only provably fresh rvalues
+    // are lifted.
     let temp_decls = materialise_fresh_owned_operands(ctx, &mut segments, copy_inc.is_some(), span);
 
     let concat = ctx.make_expr(
@@ -307,19 +299,19 @@ fn segment_elem_ty(ctx: &mut LowerCtx, seg: &HirArraySegment, span: Span) -> Opt
 /// `HeapOwned<T>`, indexed and length-read exactly like a `T[]`) — the same
 /// permissiveness `arr[i]` / `arr.length` already grant via
 /// [`HirType::peel_indexable`]. A raw `ptr<T>` is excluded (no length
-/// header), as are scalars / strings / non-array values.
+/// header), as are scalars / strings / non-array values. A bare scalar `string`
+/// — or one behind a pointer wrapper (`Borrow<String>` / `HeapOwned<String>`) —
+/// is excluded too: its addressable root is `String`, never `Array`, so
+/// `peel_indexable` would hand back `Some(String)` and mis-route `+` /
+/// `.concat` into array-concat, reading the string's bytes as a headered
+/// `String[]` (`ptr - ARRAY_HEADER_SIZE` on a bufferless value = heap
+/// corruption). A genuine `String[]` peels to `Array` and is unaffected.
 pub(crate) fn array_source_elem(ty: &HirType) -> Option<&HirType> {
     if matches!(ty, HirType::Ptr(_)) {
         return None;
     }
-    // A scalar `string` value — bare or behind a pointer wrapper
-    // (`Borrow<String>` / `HeapOwned<String>` / …) — is not a `String[]`
-    // array: its addressable root is `String`, never `Array`. Without this
-    // guard `peel_indexable` hands `Some(String)` back for a `Borrow<String>`
-    // (its pointer-indexing model), mis-routing `+` / `.concat` on a string
-    // into array-concat — which would read the string's bytes as a headered
-    // `String[]` (`ptr - ARRAY_HEADER_SIZE` on a bufferless value = heap
-    // corruption). A genuine `String[]` peels to `Array`, so it is unaffected.
+    // A scalar `string` behind a pointer wrapper peels to `String`, not
+    // `Array` — excluded so `+` / `.concat` does not mis-route (see the doc).
     if matches!(ty.peel_to_addressable_root(), HirType::String) {
         return None;
     }

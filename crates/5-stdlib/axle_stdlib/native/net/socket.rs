@@ -47,6 +47,7 @@ pub(crate) type LockedSocket = Mutex<Socket>;
 pub(crate) type LockedServerSocket = Mutex<ServerSocket>;
 
 /// How much a blocking `getInputStream()` reads in one call.
+#[cfg(test)]
 const READ_CHUNK_BYTES: usize = 4096;
 
 /// The inner socket mutex shared between a `Socket` and the
@@ -193,6 +194,7 @@ impl Socket {
     }
 
     /// Read the next chunk of inbound bytes.
+    #[cfg(test)]
     pub fn get_input_stream(&self) -> AxleResult<Vec<u8>> {
         if !self.connected {
             return Err(AxleError::Network("Socket not connected".into()));
@@ -210,6 +212,7 @@ impl Socket {
     }
 
     /// Write every byte of `data` to the peer.
+    #[cfg(test)]
     pub fn write_bytes(&self, data: &[u8]) -> AxleResult<()> {
         if !self.connected {
             return Err(AxleError::Network("Socket not connected".into()));

@@ -1,7 +1,7 @@
 //! `@upsert("…")` → [`axle_hir::UpsertRole`].
 //!
 //! A keyed container declares which of its methods probes, which reads a slot,
-//! which writes one. `hir_passes::upsert_idiom` then fuses a lookup-then-update
+//! which writes one. `hir_passes::idioms::upsert_idiom` then fuses a lookup-then-update
 //! pair into a single probe using nothing but those declarations — it never
 //! learns a method's name, so any container that makes the claims earns the
 //! optimisation and renaming a method costs nothing.

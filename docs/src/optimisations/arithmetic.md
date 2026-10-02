@@ -7,18 +7,18 @@ tags: ["optimisation", "arithmetic", "division", "strength-reduction"]
 # Arithmetic strength reduction
 
 Some machine instructions are far more expensive than others. A
-hardware signed integer division (`idiv`) takes roughly 40–90 cycles
-on x86-64; a multiply is a handful, and a shift is one. **Strength
+hardware signed integer division (`idiv`) costs tens of cycles on
+x86-64; a multiply is a handful, and a shift is one. **Strength
 reduction** is the family of rewrites that swaps an expensive
 operation for a cheaper one that computes the exact same result.
 
-Axle does this at two different times. At `-O1` and above, LLVM's own
-pipeline reduces constant-divisor divisions — so Axle's job there is
-to hand LLVM the facts it needs to go *further* than it could on its
-own. At `-O0`, LLVM runs no optimisation passes at all, so the
-compiler performs the most important reductions itself **during
-lowering** — which means a debug build stays fast on div-heavy code
-instead of dropping to a hardware `idiv` per iteration.
+Axle performs the reductions itself **during lowering**, not in a
+pass that runs later. That is what makes them present at `-O0`,
+where LLVM runs no optimisation passes at all — a debug build stays
+fast on div-heavy code instead of dropping to a hardware `idiv` per
+iteration. At `-O1` and above the same lowering runs, and Axle's job
+is also to hand LLVM the facts it needs to go *further* than it could
+on its own.
 
 Everything here is **exact**: a strength-reduced operation returns
 bit-for-bit the same value as the operation it replaced, for every
@@ -26,9 +26,9 @@ input.
 
 ## Constant divide and modulo → multiply-shift
 
-Dividing by a compile-time constant never needs a hardware divide.
-For a power of two it's a shift; for any other constant it's a
-"magic" multiply-and-shift — the standard *Hacker's Delight*
+Dividing a *signed* value by a compile-time constant never needs a
+hardware divide. For a power of two it's a shift; for any other constant
+it's a "magic" multiply-and-shift — the standard *Hacker's Delight*
 reciprocal trick — plus a small correction to round toward zero:
 
 ```axle
@@ -49,7 +49,7 @@ shift, and a sign fix-up:
 
 That this holds *at `-O0`* is the point: the reduction rides in
 during lowering, so you get it in a debug build too, where LLVM's own
-reducer isn't running. At `-O1`+ the emitted shape is exactly what
+reducer isn't running. At `-O2` and above the emitted shape is exactly what
 LLVM would have produced anyway, so there's no double work and no
 pessimisation.
 
@@ -96,7 +96,7 @@ Axle closes part of that gap. When a compiler analysis proves the
 divisor is **loop-invariant** (it doesn't change across the loop's
 iterations), the compiler emits the magic-multiply *prep* as a pure,
 side-effect-free computation that LLVM's loop-invariant-code-motion
-pass then lifts **out of the loop**. The ~40–90-cycle `idiv` per
+pass then lifts **out of the loop**. The `idiv` that ran once per
 iteration becomes a one-time setup plus a few-cycle multiply each
 turn.
 
@@ -152,25 +152,30 @@ branch only when the safety it protected is provably unreachable.
 
 ## The small stuff — peepholes
 
-Alongside the division work, a bottom-up pass swaps small fixed
-arithmetic patterns for cheaper equivalents: `x * 8` becomes a shift
-`x << 3`, `x + 0` and `x * 1` are dropped, `x - x` folds to `0`, a
-constant-only expression is folded to its value, and a repeated pure
-subexpression within a block is computed once and reused. A
-`?? constant` fallback whose branches are both side-effect-free
-compiles to a branchless `select` rather than a jump. These are
-documented with their exact soundness gates — including the
-`abs`-after-modulo idiom and dead-code elimination — in [Loop and
-idiom rewrites](../internals/loop-and-idiom-rewrites.md#arithmetic-peepholes).
+Alongside the division work, a bottom-up pass swaps small fixed arithmetic
+patterns for cheaper equivalents:
+
+| Pattern | Becomes |
+|---|---|
+| `x * 8` | a shift, `x << 3` |
+| `x + 0`, `x * 1` | dropped |
+| `x - x` | `0` |
+| a constant-only expression | its value |
+| a repeated pure subexpression in one block | computed once, reused |
+| `?? constant` whose two branches are side-effect-free | a branchless `select` rather than a jump |
+
+These are documented with their exact soundness gates — including the
+`abs`-after-modulo idiom and dead-code elimination — in [Loop and idiom
+rewrites](../internals/loop-and-idiom-rewrites.md#arithmetic-peepholes).
 
 ## Where it stops — honestly
 
 - **A runtime divisor that isn't loop-invariant** keeps its hardware
   `idiv`. There's no magic constant without a fixed value to compute
   it from.
-- **Narrow-width constant modulo at `-O0`** can keep a hardware
-  remainder in the unoptimised build; LLVM reduces it at `-O1`+. The
-  64-bit path is the one guaranteed reduced during lowering.
+- **An unsigned constant divisor that is not a power of two** keeps its
+  hardware `udiv` / `urem`: the reciprocal trick above is the *signed*
+  form, and an unsigned divisor reduces only to a shift or a mask.
 - **Floating-point division** is not turned into a reciprocal
   multiply by default — that changes the last bit of the result, so
   it's gated behind fast-math relaxation rather than done silently

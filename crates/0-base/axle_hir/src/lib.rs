@@ -18,7 +18,7 @@
 //!   (`TypeId`, `FunctionId`, `LocalId`, `ParamId`, `HirNodeId`,
 //!   `ArenaId`, `StringId`, `MethodId`, `BuiltinId`, `ImportId`,
 //!   `LambdaId`). `NodeId`/`SourceId` live in `axle_common`.
-//! - [`ops`] — operator enums partitioned by family (`ArithOp`,
+//! - `ops` — operator enums partitioned by family (`ArithOp`,
 //!   `CmpOp`, `LogicOp`, `BitOp`, `UnaryOp`, `CastKind`).
 //! - [`ty`] — `HirType` and its helpers (`ArraySize`,
 //!   `FunctionSig`).
@@ -36,13 +36,12 @@
 //!   (`PurityInfo`, `TerminationInfo`, `MemoryEffect`)
 //!   that `HirProgram` carries on typed fields.
 //! - [`verdict`] — the total enums a node **carries** for a decision sema makes
-//!   and codegen transcribes (`DivGuard`, `CallFaultDisposition`, `ClassOrigin`,
-//!   `ArrayFreePlan`, …), each with a documented conservative `Default`. A
+//!   and codegen transcribes (`DivGuard`, `CtorDisposition`, `ClassOrigin`,
+//!   `PointerNullability`, …), each with a documented conservative `Default`. A
 //!   verdict rides on the node it is about, which is what distinguishes it from
 //!   a fact `axle_hir_facts` *derives* by walking the program.
-//! - [`stamp`] — `Stamped<T>`: a fact plus the pass and rule that proved it,
-//!   and `invalidate` / `Invalidates`, the declarative reset a transformation
-//!   calls to drop the facts whose proof it destroyed.
+//! - `stamp` — `Stamped<T>`: a fact plus the pass and rule that proved it, so
+//!   a wrong decision is traceable to the pass that made it.
 //! - [`naming`] — HIR-internal name conventions (ctor/dtor keys,
 //!   async-frame and temp labels) shared across the sema/codegen
 //!   boundary.
@@ -60,7 +59,8 @@
 //!   `control_flow` (predicates over `HirStmt`), `array_fill` (memset-shape
 //!   predicate), `indices` (`TypeIndices`), `span_index` (LSP span lookup).
 //! - [`tables`] — static lookup tables: `builtins` (`BuiltinId` → name),
-//!   `primitive_methods` (primitive-type method table).
+//!   `primitive_methods` (primitive-type method table), `intrinsics`
+//!   (faithful libm symbol → `@llvm` intrinsic).
 //!
 // === HIR modules ===
 pub mod analysis;
@@ -69,11 +69,11 @@ pub mod decision;
 pub mod expr;
 pub mod ids;
 pub mod naming;
-pub mod ops;
+mod ops;
 pub mod pattern;
 pub mod program;
 pub mod query;
-pub mod stamp;
+mod stamp;
 pub mod stdlib_metadata;
 pub mod stmt;
 pub mod tables;
@@ -84,7 +84,7 @@ pub mod visitor;
 // Module re-exports keep the `axle_hir::<module>::…` paths stable after
 // the `query/` + `tables/` grouping, so external consumers are untouched.
 pub use query::{array_fill, control_flow, span_index};
-pub use tables::{builtin_properties, builtins, primitive_methods};
+pub use tables::{builtin_properties, builtins, intrinsics, primitive_methods};
 
 // === Re-exports: new HIR ===
 pub use build::{
@@ -128,7 +128,7 @@ pub use query::{
     collect_binding_writes, collect_local_reads, collect_local_writes, record_binding_write,
     value_escapes_block,
 };
-pub use stamp::{invalidate, Invalidates, PassId, Reason, Stamped};
+pub use stamp::{PassId, Reason, Stamped};
 pub use stdlib_metadata::Visibility;
 pub use stmt::{
     ArrayBulkMode, ArrayElementCleanup, BulkBounds, ColdArm, ElementOwnership, FillByte,
@@ -145,18 +145,14 @@ pub use ty::{
     TupleLabels, TupleShape,
 };
 pub use verdict::{
-    AllocEscape, ArithExactness, ArrayFill, ArrayFreePlan, ArrayHeader, ArrayInitPlan,
-    AsyncResultDrop, CallFaultDisposition, ClassOrigin, CtorDisposition, DivFacts, DivGuard,
-    DtorOrigin, Finalization, PointerNullability, ProvenRange, RangeEnd, RttiLayout, SelfAbiKind,
-    VectorDispatch, ZeroInitPolicy,
+    AllocEscape, ArithExactness, ClassOrigin, CtorDisposition, DivFacts, DivGuard, DtorOrigin,
+    Finalization, PointerNullability, ProvenRange, RttiLayout, SelfAbiKind,
 };
 
 pub use axle_common::VectorizeHint;
-// Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`)
-// never takes a direct `axle_sema_kernel` dependency — the field type and
-// its consumer share the identical `Interval` through this one path
-// (CONV-005-style SSOT, applied to a shared L0 domain type instead of a
-// string constant).
+// Re-exported so `axle_codegen` (which reads `HirProgram::nonneg_values`) never
+// takes a direct `axle_sema_kernel` dependency: the field type and its consumer
+// share one `Interval` through this single path.
 pub use axle_sema_kernel::interval::{Interval, POS_INF};
 // The layout solver, re-exported so `axle_sema`'s driver reaches it through
 // the same path every other shared L0 type takes. The *result* type comes with

@@ -66,8 +66,9 @@ pub fn references_at(
     position: Position,
     include_declaration: bool,
 ) -> Option<Vec<Location>> {
-    let report = doc.report.as_ref()?;
-    let analysis = report.analysis.as_ref()?;
+    // References maps the cursor's byte offset to a node, so it reads the
+    // current analysis only.
+    let (report, analysis) = doc.current_analysis()?;
     let offset = position_to_offset(&doc.rope, position)?;
     let node = analysis
         .span_index

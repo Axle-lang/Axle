@@ -149,7 +149,7 @@ because it needs no new spelling.
   `.../bounds.rs` (`element_needs_cleanup` / E0604),
   `.../method_clone.rs` (the per-method invocation point),
   `.../mod.rs` (where the instance stamps are published),
-  `hir_passes/container_acquire.rs` (call-site clone, already in place).
+  `hir_passes/memory/container_acquire.rs` (call-site clone, already in place).
 - HIR: `HirProgram` (the owned-class backing stamp, beside
   `owned_string_array_fields`), `ArrayElementCleanup::classify`,
   `HirStmtKind::ReclaimSlot`, `ContainerMove`.

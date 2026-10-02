@@ -64,10 +64,9 @@ pub(crate) fn lower_seq_spaced<T>(
     let avail = cx.cfg.max_line_width.saturating_sub(cx.indent_cols);
 
     // Phase 1 — lower every item in order, capturing its leading comments,
-    // the node document, the node's flat width (for trailing-comment
-    // alignment), and any trailing comment on the node's own line. Done in a
-    // first pass so phase 2 can align a whole run of trailing comments to a
-    // shared column before any of them is committed to the output.
+    // the node document, its flat width (for trailing-comment alignment), and
+    // any trailing comment on its own line, so phase 2 can align a whole run
+    // of trailing comments to a shared column before committing any.
     let mut entries: Vec<SeqEntry> = Vec::new();
     for (k, item) in items.iter().enumerate() {
         let node_start = span_of(item).start();
@@ -116,11 +115,10 @@ pub(crate) fn lower_seq_spaced<T>(
     let mut parts: Vec<Doc> = Vec::new();
     let mut first = true;
     for (i, e) in entries.iter().enumerate() {
-        // A forced separation — a field/method boundary, or an item opened
-        // by documentation — applies to whichever separator comes first in
-        // the entry: the first leading comment if any, else the node itself.
-        // The blank therefore lands above the comment block, never between a
-        // comment and the node it belongs to.
+        // A forced separation — a field/method boundary, or an item opened by
+        // documentation — applies to whichever separator comes first: the
+        // first leading comment if any, else the node. The blank lands above
+        // the comment block, never between a comment and its node.
         let mut forced = e.force_blank_before || e.documented;
         let bump = |blanks: usize, forced: &mut bool| -> usize {
             if *forced {
@@ -217,11 +215,10 @@ fn align_columns(entries: &[SeqEntry], avail: usize) -> Vec<usize> {
             .max()
             .unwrap_or(0);
         // A column that pushes a comment past the page is not an alignment:
-        // the padding is measured before the node is rendered, so a line that
-        // overflows with it breaks the node the padding was measured against,
-        // and the comment lands at a column no run agrees on. The next run of
-        // the formatter then reads a multi-line node and puts the comment back
-        // one space away — the output was never a fixed point.
+        // the padding is measured before the node is rendered, so an
+        // overflowing line breaks the node it was measured against and the
+        // comment lands at a column no run agrees on — the output was never a
+        // fixed point.
         let column_fits = max + 1 + widest_comment <= avail;
         if j - i >= 2 && max - min <= ALIGN_MAX_SPREAD && column_fits {
             for col in out.iter_mut().take(j).skip(i) {

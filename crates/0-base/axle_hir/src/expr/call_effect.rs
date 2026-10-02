@@ -15,9 +15,8 @@
 //! genuinely belong on the node, not the callee.
 
 use super::AccessBytes;
-use crate::stamp::Stamped;
 use crate::stmt::HirStmt;
-use crate::verdict::{CallFaultDisposition, ProvenRange};
+use crate::verdict::ProvenRange;
 
 /// Whether sema proved this call is the syntactic tail of its function.
 ///
@@ -87,18 +86,18 @@ pub struct CallEffect {
 
     /// What this call site accumulated beyond its always-present fields.
     ///
-    /// Boxed and absent by default: a fault disposition, an unwind cleanup
-    /// list and a per-argument range are stamped on a minority of calls, while
-    /// `CallEffect` sits inline in every call node — carried inline, the three
-    /// would widen every `HirExpr` in the program for facts most of them never
-    /// hold. `None` and "nothing proved anywhere" are the same statement, so
-    /// the absent case needs no allocation.
+    /// Boxed and absent by default: an unwind cleanup list and a per-argument
+    /// range are stamped on a minority of calls, while `CallEffect` sits inline
+    /// in every call node — carried inline, the two would widen every `HirExpr`
+    /// in the program for facts most of them never hold. `None` and "nothing
+    /// proved anywhere" are the same statement, so the absent case needs no
+    /// allocation.
     ///
-    /// Not persisted: each of the three is proved against the callers, frame
-    /// and argument list of one build, and a serialised body is re-lowered into
-    /// a compilation that never examined them. A fresh build starts at the
-    /// conservative default of each — the full fault path, no cleanups replayed
-    /// on the unwind edge, nothing proved about any argument.
+    /// Not persisted: each of the two is proved against the callers and frame
+    /// of one build, and a serialised body is re-lowered into a compilation that
+    /// never examined them. A fresh build starts at the conservative default of
+    /// each — no cleanups replayed on the unwind edge, nothing proved about any
+    /// argument.
     #[serde(skip)]
     pub site: Option<Box<CallSiteFacts>>,
 }
@@ -112,12 +111,9 @@ pub struct CallEffect {
 /// cleanup leaks every owned local in the frame. A field is copied with the
 /// node it describes.
 // Not serialised: the whole group is `#[serde(skip)]` on `CallEffect`,
-// because none of the three facts means anything in another compilation.
+// because neither fact means anything in another compilation.
 #[derive(Debug, Clone, Default)]
 pub struct CallSiteFacts {
-    /// What this call site knows about the callee's conditional fault — see
-    /// [`crate::CallFaultDisposition`].
-    pub fault: Stamped<CallFaultDisposition>,
     /// The owned-local scope-exit cleanups live at this call, in the order they
     /// must run when the callee throws and the exception leaves the frame with
     /// no enclosing try-scope.
@@ -129,7 +125,11 @@ pub struct CallSiteFacts {
     /// What the interval analysis proved about each argument, positionally —
     /// entry `i` describes `args[i]`. Either empty or exactly as long as the
     /// argument list; read through [`CallEffect::arg_range`].
-    pub arg_ranges: Vec<Stamped<ProvenRange>>,
+    ///
+    /// The value alone, with no provenance: [`ProvenRange::ProvenButInert`]
+    /// already carries the withheld-announcement verdict, so nothing asks which
+    /// pass concluded the bound.
+    pub arg_ranges: Vec<ProvenRange>,
 }
 
 impl CallEffect {
@@ -145,14 +145,8 @@ impl CallEffect {
         self.site
             .as_ref()
             .and_then(|f| f.arg_ranges.get(index))
-            .map(|s| s.value)
+            .copied()
             .unwrap_or_default()
-    }
-
-    /// What this site knows about the callee's conditional fault, or the
-    /// fail-closed default when nothing was stamped here.
-    pub fn fault(&self) -> CallFaultDisposition {
-        self.site.as_ref().map(|f| *f.fault).unwrap_or_default()
     }
 
     /// The cleanups the unwind edge must replay; empty when none were stamped.
@@ -180,7 +174,6 @@ mod tests {
         assert_eq!(e.tail_position, TailPosition::No);
         assert!(!e.preserves_caller_locals);
         assert!(e.site.is_none(), "an unstamped call allocates nothing");
-        assert_eq!(e.fault(), CallFaultDisposition::MayFault);
         assert!(e.unwind_cleanups().is_empty());
     }
 
@@ -190,9 +183,7 @@ mod tests {
         // ranges reading a neighbour's bound, or panicking on the index.
         assert_eq!(CallEffect::default().arg_range(0), ProvenRange::Unknown);
         let mut e = CallEffect::default();
-        e.site_mut().arg_ranges = vec![Stamped::conservative(ProvenRange::Proven(
-            Interval::range(0, 4),
-        ))];
+        e.site_mut().arg_ranges = vec![ProvenRange::Proven(Interval::range(0, 4))];
         assert_eq!(e.arg_range(0), ProvenRange::Proven(Interval::range(0, 4)));
         assert_eq!(e.arg_range(1), ProvenRange::Unknown);
     }

@@ -33,12 +33,10 @@ pub(in crate::hir_builder) fn synthesize_struct(
     if let Some(id) = ctx.naming.ids.lookup_type(struct_name) {
         return Some(id);
     }
-    // Global dedup by name, for the reason `synthesize_enum` carries it: the
-    // same struct can be reached from two scopes that do not share a name
-    // table — a parameter typed `Opts` on a synthesised stdlib method, and a
-    // user-written literal of it — and two `TypeId`s for one struct are two
-    // layouts the field paths then fail to match on. `program.types` is the
-    // one table both sides read.
+    // Global dedup by name, for the same reason `synthesize_enum` does it: one
+    // struct can be reached from two scopes that share no name table (a param
+    // typed `Opts` on a synthesised method, a user literal), and two `TypeId`s
+    // would be two layouts the field paths fail to match on.
     if let Some((id, _)) = ctx
         .program
         .types
@@ -101,15 +99,10 @@ pub(in crate::hir_builder) fn synthesize_struct(
     // named it from different places would otherwise hold two labels for one
     // record.
     ctx.program.set_type_module(type_id, module_path);
-    // The freeze. A stdlib struct crosses the boundary **by value**, and the
-    // bodies that read it are already compiled into `stdlib.bc` against the
-    // arrangement its own unit chose. `field_layout` permutes a record whose
-    // fields it believes are the compiler's to arrange, so a user unit that
-    // packed this one would hand a callee its fields in an order that callee
-    // never agreed to — the argument arrives with a string where an `i32` is
-    // read, and nothing goes red until the load. `is_stdlib_build` holds the
-    // producing side of that contract; this set holds the consuming one, and
-    // both are required.
+    // The freeze. A stdlib struct crosses the boundary **by value**, and the bodies reading
+    // it are already compiled against its own unit's arrangement. `field_layout` permutes a
+    // record it believes is the compiler's, so packing this one would hand the callee its
+    // fields in an order it never agreed to. `is_stdlib_build` holds the producing side, this the consuming one.
     ctx.program.stdlib_classes.insert(type_id);
     ctx.naming.ids.insert_type(struct_name.to_string(), type_id);
     Some(type_id)

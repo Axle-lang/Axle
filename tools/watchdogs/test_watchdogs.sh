@@ -156,13 +156,10 @@ expect_gate pass check_pass_is_scheduled.sh     "${FIXTURES}/pass_is_scheduled/g
 expect_gate fail check_facade_delegates.sh     "${FIXTURES}/facade_delegates/bad"     'a facade re-declaring its module free fn crossing is rejected'
 expect_gate pass check_facade_delegates.sh     "${FIXTURES}/facade_delegates/good"     'a delegating facade, and a stateful class own crossing, are accepted'
 
-# check_sema_tree_is_current — the module inventory against the tree it
-# inventories. The good fixture's `order.rs` is six lines of which five are a
-# `#[cfg(test)]` module, so its row reads 1: a fixture whose files carried no
-# tests would pass under a gate that counted raw lines, which is the metric the
-# page spent years drifting under.
-expect_gate fail check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/bad"  'an inventory row that disagrees with the tree is rejected'
-expect_gate pass check_sema_tree_is_current.sh  "${FIXTURES}/sema_tree_is_current/good" 'an inventory generated from the tree is accepted'
+# The module inventories are gated in Rust now: `axle_doccheck`'s
+# `stale-inventory` check, whose reject/accept pair is a unit test beside it
+# (`crates/7-dev/axle_doccheck/src/checks/inventory.rs`). A generated page has
+# no shell gate of its own.
 
 # check_no_native_keyword — the retired spelling of the C boundary. The good
 # fixture also plants the word in prose (the Rust shims still live in
@@ -209,7 +206,7 @@ expect_gate pass check_no_hir_stmt_walk_wildcard.sh \
 # layering edge, so a whole-manifest grep fails it.
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_bare_key"     "an upward dependency named as a bare key is rejected"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_path_dep"     "the same edge spelled as a path under a renamed key is rejected"
-expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_key"     "the dotted `axle_sema.workspace = true` form is rejected — the spelling every dependency here uses"
+expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_dotted_workspace_key"     "the dotted \`axle_sema.workspace = true\` form is rejected — the spelling every dependency here uses"
 expect_gate fail check_layers.sh     "${FIXTURES}/layers/bad_unlisted_crate_climbs"     "a crate the rule table does not name is still checked, and its upward edge rejected"
 expect_gate pass check_layers.sh     "${FIXTURES}/layers/good"     "dev- and build-dependencies on a higher layer are accepted"
 
@@ -307,13 +304,6 @@ expect_gate fail check_program_tables_pushed_through_one_door.sh \
 expect_gate pass check_program_tables_pushed_through_one_door.sh \
     "${FIXTURES}/program_tables_pushed_through_one_door/good" \
     "the door in axle_hir, a caller through push_*, a test module's direct push, and a program reached through an unnamed binding (the stated limit) are accepted"
-
-expect_gate fail check_no_dead_ssot_entry.sh \
-    "${FIXTURES}/no_dead_ssot_entry/bad" \
-    "a label entry only its own self-test names is rejected — a pub item in a pub module that dead_code never sees"
-expect_gate pass check_no_dead_ssot_entry.sh \
-    "${FIXTURES}/no_dead_ssot_entry/good" \
-    "a const and a factory both named by a lowering are accepted"
 
 expect_gate fail check_agent_names_are_unique.sh \
     "${FIXTURES}/agent_names_are_unique/bad_duplicate" \

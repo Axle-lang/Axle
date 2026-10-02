@@ -1,6 +1,6 @@
 # Target features — `SimdCapabilities` + `host_simd_capabilities`
 
-`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths a target CPU can actually execute, derived from the LLVM feature string the kernel's `machine::host_cpu()` returns.
+`axle_common::SimdCapabilities` — coarse-grained snapshot of which SIMD lane widths the CPU the **compiler itself runs on** can actually execute, derived from the LLVM feature string the kernel's `machine::host_cpu()` returns. It describes the build machine, never the `--target` triple (see [§"Cross-compile"](#cross-compile)).
 
 The feature string is a comma-separated list of `+feature` / `-feature` flags (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); `axle_common` parses it syntactically, so no consumer of the snapshot needs to reach LLVM for it — the kernel's `machine::host_cpu()` produces the string and everything downstream reads a `SimdCapabilities`.
 
@@ -9,15 +9,16 @@ The feature string is a comma-separated list of `+feature` / `-feature` flags (e
 ```rust
 pub struct SimdCapabilities {
     /// SSE2 baseline (x86-64) / NEON (AArch64) — 128-bit lane shapes
-    /// (`f32x4`, `i32x4`, …). True on every modern target.
+    /// (`f32x4`, `i32x4`, …). True on every supported triple.
     pub has_sse2_or_neon: bool,
     /// AVX2 — unlocks 256-bit lane shapes (`f32x8`, `i32x8`, …).
     pub has_avx2: bool,
     /// AVX-512F — unlocks 512-bit lane shapes (`f32x16`, `i32x16`, …).
     /// Server / workstation x86_64 only.
     pub has_avx512f: bool,
-    /// FMA — fused multiply-add (`vfmadd*` family). Required for the
-    /// `f32xN.fma` / `f64xN.fma` intrinsics.
+    /// FMA — fused multiply-add (`vfmadd*` family). `auto_vectorize`
+    /// reads it to decide whether `a * b + c` may be contracted into a
+    /// fused form; the `a.fma(b, c)` builtin lowerers do not consult it.
     pub has_fma: bool,
 }
 ```
@@ -38,8 +39,8 @@ The CLI always populates `simd_capabilities` from `host_simd_capabilities()` (`a
 
 ## Compile-time vs runtime
 
-`SimdCapabilities` is the **compile-time** view (what the codegen
-target supports, used by sema to gate annotations). The
+`SimdCapabilities` is the **compile-time** view (what the build
+machine supports, used by sema to gate annotations). The
 **runtime** view — what the host CPU actually executes — lives in
 `axle_runtime::simd_dispatch::cpu_features::CpuLevel` and is
 discovered at process startup via `cpuid`. The two views are

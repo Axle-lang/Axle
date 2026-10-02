@@ -10,10 +10,13 @@
 //!   2. `builtins::print` / panic sites when they need a raw C-string
 //!      (`"%d\n"`, a panic message) that is handed straight to a runtime
 //!      function and never used as an Axle `string`. They call
-//!      [`intern_cstring`] which emits a plain header-less global and
+//!      [`intern_cstring`], which emits a plain header-less global and
 //!      dedups against `cstring_cache`. Keeping the two paths separate is
 //!      load-bearing: a header-less global must never be returned where a
-//!      `string` value is expected (its `value - 8` would read garbage).
+//!      `string` value is expected (its `value - 8` would read garbage), so
+//!      the two are distinct Rust types — [`CStringPtr`] against the `Value`
+//!      [`lower`] answers — and only [`CStringPtr::as_c_arg`] spends the
+//!      header-less one.
 //!
 //! Literals are not content-deduped through a cache here; `unnamed_addr`
 //! lets LLVM / lld fold equal-content globals, and `string_globals`
@@ -60,12 +63,10 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
         .iter()
         .map(|b| i8_ty.const_bits(u64::from(*b), SignFill::Zeroed).into())
         .collect();
-    // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte struct
-    // alignment, so the data starts at offset 8 (= the header size) and
-    // `value - 8` is an aligned `i64` load of the length. The high bit
-    // (`STRING_STATIC_LEN_TAG`) marks this buffer static so a later
-    // `axle_string_free` on it no-ops instead of `libc::free`-ing
-    // read-only data — the readers mask the tag back off.
+    // `{ i64 byte_len, [N+1 x i8] data }` — the i64 forces 8-byte alignment, so
+    // data starts at offset 8 and `value - 8` is an aligned `i64` load of the
+    // length. The high bit (`STRING_STATIC_LEN_TAG`) marks the buffer static so a
+    // later `axle_string_free` no-ops instead of freeing read-only data.
     let tagged_len = byte_len | limits::STRING_STATIC_LEN_TAG;
     let bytes = cg
         .types()
@@ -101,6 +102,35 @@ fn byte_ptr_of<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::STRING_LITERAL_NOT_CONSTANT))
 }
 
+/// A module-scope, `\0`-terminated C string with **no length header** — a
+/// `printf` format, a panic message, a registered class name. It is handed to
+/// a C function and never used as an Axle `string`.
+///
+/// A `string` value carries an `i64` length at `value - 8`; a `CStringPtr`
+/// does not. The two are the same LLVM `ptr` at the ABI, so nothing in the IR
+/// tells them apart, and reading the header off a C-string yields whatever
+/// bytes precede it. This type is therefore where the distinction lives: a
+/// `CStringPtr` does not widen into a [`Value`], so it cannot be stored or
+/// passed where a `string` is expected — the only way to spend it is
+/// [`Self::as_c_arg`], named for the one boundary that takes it.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hir_codegen) struct CStringPtr<'ctx>(Pointer<'ctx>);
+
+impl<'ctx> CStringPtr<'ctx> {
+    /// Wrap a raw address the caller knows is a header-less C string — a
+    /// `global_string_ptr` global with no length field in front of it.
+    pub(in crate::hir_codegen) fn new(ptr: Pointer<'ctx>) -> Self {
+        Self(ptr)
+    }
+
+    /// The raw pointer as the argument of a C call — `printf`, `panic`,
+    /// `throw`, class registration. The one door out of this type, so every
+    /// site that hands a header-less string to C names itself.
+    pub(in crate::hir_codegen) fn as_c_arg(self) -> Value<'ctx> {
+        self.0.into()
+    }
+}
+
 /// Intern a borrowed string as a module-scope C-string global,
 /// reusing any prior definition with the same content. Used by
 /// the print path for auto-generated format strings; HIR-bound
@@ -110,12 +140,12 @@ pub(in crate::hir_codegen) fn intern_cstring<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     text: &str,
     label: &str,
-) -> Result<Pointer<'ctx>, CodegenError> {
+) -> Result<CStringPtr<'ctx>, CodegenError> {
     if let Some(cached) = cg.mcg.cstring_cache.get(text).copied() {
         return Ok(cached);
     }
     let global = cg.ir().global_string_ptr(text, label)?;
-    let ptr = global.address();
+    let ptr = CStringPtr::new(global.address());
     cg.mcg.cstring_cache.insert(text.to_string(), ptr);
     Ok(ptr)
 }

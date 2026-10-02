@@ -45,9 +45,56 @@ fn resolve(scan: &Scan, page: &Page, path: &str) -> PathBuf {
     if scan.exists(&repo_relative) {
         return repo_relative;
     }
-    match crate_dir_of(&page.rel) {
-        Some(dir) => scan.repo.join(dir).join(path),
-        None => repo_relative,
+    if let Some(dir) = crate_dir_of(&page.rel) {
+        let from_crate = scan.repo.join(dir).join(path);
+        if scan.exists(&from_crate) {
+            return from_crate;
+        }
+    }
+    // A rootless source path is written from inside *some* tree — a crate's
+    // `src/`, a program's, an example's. The question it asks is whether it
+    // names anything at all, so every root the repository keeps sources under
+    // is tried before it is reported.
+    for base in source_roots(scan) {
+        let from_root = scan.repo.join(base).join(path);
+        if scan.exists(&from_root) {
+            return from_root;
+        }
+    }
+    repo_relative
+}
+
+/// Every directory the repository keeps sources under.
+///
+/// A rootless path carries no base — `mem/index/gep.rs` is written from a page
+/// describing `hir_codegen/`, so it is relative to the folder the surrounding
+/// prose is about, not to the crate. The only decidable question left is
+/// whether it names a file *somewhere* here, so every directory is tried.
+/// A path that names nothing anywhere is the one worth reporting: it is either
+/// stale, or it was never in this repository.
+fn source_roots(scan: &Scan) -> Vec<String> {
+    let mut roots = Vec::new();
+    for group in ["crates", "tests", "docs", ".claude"] {
+        collect_dirs(&scan.repo.join(group), &mut roots);
+    }
+    roots
+}
+
+fn collect_dirs(dir: &std::path::Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "target" || name.starts_with('.') && name != ".claude" {
+            continue;
+        }
+        out.push(path.to_string_lossy().into_owned());
+        collect_dirs(&path, out);
     }
 }
 
@@ -64,8 +111,16 @@ fn crate_dir_of(rel: &str) -> Option<String> {
     Some(format!("{crates}/{layer}/{krate}"))
 }
 
+/// Extensions that make a rootless span a source path rather than prose.
+const SOURCE_EXTENSIONS: [&str; 2] = [".rs", ".axle"];
+
 /// Characters that mark a span as a shape rather than a path.
-const PLACEHOLDERS: [char; 7] = ['*', '<', '>', '{', '}', '…', '?'];
+const PLACEHOLDERS: [char; 8] = ['*', '<', '>', '{', '}', '…', '?', '$'];
+
+/// Heads that name *a* module rather than *this* one — the names Rust's own
+/// documentation uses when it writes a path shape, and a build variable that
+/// only exists during a build.
+const DEMONSTRATIVE_HEADS: [&str; 5] = ["foo", "bar", "baz", "qux", "x"];
 
 pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
     let mut findings = Vec::new();
@@ -118,7 +173,21 @@ pub fn check(scan: &Scan) -> (Vec<Finding>, usize) {
 /// The path a span claims, if it claims one.
 fn as_path_claim(span: &str) -> Option<&str> {
     let s = span.trim();
-    if !ROOTS.iter().any(|r| s.starts_with(r)) {
+    let rooted = ROOTS.iter().any(|r| s.starts_with(r));
+    // A source path written from inside a crate carries no root, because its
+    // author was addressing their own tree — `concurrency/frame_pool.rs`. A
+    // rootless path would otherwise read as prose, and a folder move could
+    // then leave it dead with nothing to say so.
+    let head = s.split('/').next().unwrap_or(s);
+    let relative = !rooted
+        && s.contains('/')
+        && SOURCE_EXTENSIONS.iter().any(|e| s.ends_with(e))
+        // A head Rust's own documentation uses to name *a* module rather than
+        // this one, and a path carrying `..`, are shapes of a layout rather
+        // than citations to a file.
+        && !DEMONSTRATIVE_HEADS.contains(&head)
+        && !s.contains("..");
+    if !rooted && !relative {
         return None;
     }
     if s.contains(PLACEHOLDERS) {

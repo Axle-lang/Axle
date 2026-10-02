@@ -64,9 +64,9 @@ impl SelfAbiKind {
 /// codegen (CONV-001). It is a node field rather than a type read at emit time
 /// because **the type does not know**: a `Shared<T>` field is typed non-nullable
 /// and is still zero — hence null — whenever its constructor leaves it unwritten
-/// and [`super::ZeroInitPolicy::Required`] zeroed the instance. Deriving the
-/// answer from `HirType` at the emit site drops the guard on exactly that field
-/// and faults at teardown.
+/// and the pre-constructor `memset` zeroed the instance. Deriving the answer
+/// from `HirType` at the emit site drops the guard on exactly that field and
+/// faults at teardown.
 ///
 /// # Which way "conservative" runs
 ///
@@ -134,10 +134,10 @@ impl PointerNullability {
     ///   already guards on exactly this reading; this is the same rule, asked
     ///   once, for every refcount site.
     ///
-    /// Tightening the second half to "only when the declaring class is
-    /// [`super::ZeroInitPolicy::Required`]" is sound but not available here:
-    /// that policy is stamped by an analysis that runs *after* the passes which
-    /// build these nodes.
+    /// Tightening the second half to "only when the declaring class was proved
+    /// not to need the pre-constructor `memset`" is sound but not available
+    /// here: that proof is stamped by an analysis that runs *after* the passes
+    /// which build these nodes.
     pub fn of_operand(operand: &crate::HirExpr) -> Self {
         if reads_out_of_a_container(operand) {
             PointerNullability::MaybeNull

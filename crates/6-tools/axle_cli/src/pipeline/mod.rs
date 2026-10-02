@@ -35,6 +35,7 @@ pub use emit::{
 };
 pub(crate) use profiling::{make_profiler, render};
 
+use axle_ast::Program;
 use axle_common::target::TargetFacts;
 use axle_common::Profiler;
 use axle_diagnostics::SourceMap;
@@ -141,6 +142,28 @@ impl PipelineOptions {
             None => TargetFacts::host(),
         }
     }
+
+    /// Spend the program's own answer to the link line: a crate that writes
+    /// `extern "C" from "user32" { … }` has named the libraries its symbols
+    /// come from, and here that answer joins whatever the manifest and
+    /// `--link-lib` already asked for. A name already on the list keeps its
+    /// first position, so a manifest `[link]` entry and a block naming the same
+    /// library link it once, and the DLL beside the binary is copied once.
+    ///
+    /// One door, because the driver reaches it from two: the single-source
+    /// `compile_to_binary_with_opts` and the single-crate
+    /// `compile_emit_unit` both analyse a program and then have to spend the
+    /// libraries it declared. A second `extend` written out at either site
+    /// is a second place to fix and a second place to forget — the workspace
+    /// path, which spends its own `Front::link_libs` aggregate, is the third
+    /// shape of the same step.
+    pub fn spend_program_link_libs(&mut self, program: &Program) {
+        for lib in &program.link_libs {
+            if !self.link_libs.contains(lib) {
+                self.link_libs.push(lib.clone());
+            }
+        }
+    }
 }
 
 /// Deserialize the embedded `stdlib_meta.bin` once per process,
@@ -165,12 +188,10 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
             "stdlib_meta.bin embedded in this binary failed to deserialize or carries \
                  a stale schema. The axle binary is corrupted — please reinstall.",
         );
-        // Empty `RUNTIME_METADATA` = "no runtime classes today" (the
-        // documented pre-population state). But a *non-empty* blob
-        // that fails to deserialize means the embedded bytes are
-        // corrupt — same "binary is corrupted" case as the stdlib
-        // blob above, so fail loudly rather than silently dropping
-        // every runtime class.
+        // Empty `RUNTIME_METADATA` is the documented "no runtime classes"
+        // state, but a *non-empty* blob that fails to deserialize means the
+        // embedded bytes are corrupt — the same case as the stdlib blob
+        // above, so fail loudly rather than dropping every runtime class.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
             let runtime = StdlibMetadata::decode_checked(axle_runtime::RUNTIME_METADATA).expect(
                 "runtime_meta.bin embedded in this binary failed to deserialize or carries \
@@ -342,11 +363,10 @@ pub fn analyze_capturing(source: &str, path: &str) -> AnalysisOutcome {
         Err(es) => return AnalysisOutcome::Parser(es),
     };
     let mut analyze_opts = AnalyzeOptions::with_stdlib(stdlib_metadata());
-    // Detect host SIMD capabilities so sema can reject
-    // `@vectorize(width: N)` requests the target can't satisfy
-    // (E0292). Cross-compilation via `--target` already routes
-    // through codegen's TargetMachine; the per-triple feature
-    // detection lands when the explicit-target path needs it.
+    // The cap `@vectorize(width: N)` is validated against is the
+    // compiling machine's feature set (E0292), not the `--target`
+    // triple's: the snapshot is scraped from the host CPU, and a
+    // cross-compile therefore measures the wrong machine.
     analyze_opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_with_opts(&program, analyze_opts) {
         Ok(_) => AnalysisOutcome::Passed,
@@ -367,6 +387,28 @@ mod tests {
         let source = "// empty";
         let result = run_pipeline(source, "test.axle");
         assert!(result.is_err());
+    }
+
+    /// A library the manifest lists and an `extern "C" from` block names too
+    /// reaches the link line once, at the manifest's position; a new one joins
+    /// after it.
+    #[test]
+    fn test_spend_program_link_libs_keeps_each_name_once_in_first_seen_order() {
+        let mut opts = PipelineOptions {
+            link_libs: vec!["SDL2".to_string()],
+            ..PipelineOptions::default()
+        };
+        let program = Program::with_link_libs(
+            Vec::new(),
+            axle_ast::Span::new(0, 0),
+            vec!["winmm".to_string(), "SDL2".to_string()],
+        );
+        opts.spend_program_link_libs(&program);
+        opts.spend_program_link_libs(&program);
+        assert_eq!(
+            opts.link_libs,
+            vec!["SDL2".to_string(), "winmm".to_string()]
+        );
     }
 
     #[test]

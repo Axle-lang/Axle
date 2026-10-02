@@ -33,11 +33,9 @@ fn lower_contract_method(
     has_default: bool,
     span: Span,
 ) -> HirTraitMethod {
-    // Strip a leading `self` / `mut self` receiver from the contract: the
-    // contract compares against an impl's *user* params (the impl's receiver
-    // is likewise stripped by `convert_method`). A trait instance-method
-    // contract is spelled `fn f(self) : T;`; the receiver is the parser's
-    // `self`-named, `Inferred`-typed sentinel.
+    // Strip a leading `self` / `mut self` receiver from the contract: the contract
+    // compares against an impl's *user* params (the impl's receiver is likewise stripped
+    // by `convert_method`). A trait instance-method contract is spelled `fn f(self) : T;`.
     let has_receiver = params.first().is_some_and(|p| {
         p.name == naming::SELF_PARAM_NAME && matches!(p.param_type, AxleType::Inferred)
     });
@@ -183,11 +181,9 @@ pub(in crate::hir_builder) fn lower_impl_self_bodies(
                 )],
                 branch.span,
             ),
-            // `Type -> g` delegation desugars to `{ return g(this, <method
-            // params>); }`: forward the value-self and the trait method's
-            // parameters to the named free function. Lowered through the same
-            // value-self path as an inline body, so a wrong arity / return on
-            // `g` surfaces as the normal call diagnostic at `branch.span`.
+            // `Type -> g` delegation desugars to `{ return g(this, <method params>); }`:
+            // forward the value-self and the method's parameters to the named free function.
+            // Lowered through the same value-self path, so a wrong arity / return surfaces normally.
             ImplSelfBody::Delegate(g) => delegate_body(method, g, branch.span),
             // An `unsupported` branch satisfies a bound but produces no
             // dispatchable method.
@@ -200,18 +196,14 @@ pub(in crate::hir_builder) fn lower_impl_self_bodies(
         let Some(fid) = ctx.naming.ids.lookup_function(&key) else {
             continue;
         };
-        // The receiver's own diagnostic is already raised. The reserved
-        // slot is still written, once, with an explicit error body: a slot
-        // the writer skips keeps the placeholder pass 1 put there, and a
-        // write-once table cannot tell a placeholder from a body. The
-        // branch produces no dispatchable method either way.
+        // The receiver's own diagnostic is already raised, but the reserved slot is
+        // still written once with an explicit error body: a skipped write keeps pass 1's
+        // placeholder, which a write-once table cannot tell from a body.
         if matches!(receiver, HirType::Error) {
             let mut hir_fn = HirFunction::placeholder(key, branch.span);
-            // The body's result carries the `Error`, and the signature does
-            // not: `placeholder` returns `Unit`, which every walk over
-            // `iter_user_functions` has always been handed, and a return type
-            // no analysis has ever seen is a second fault introduced on an
-            // error path. The marked body is what says the branch declined.
+            // The body's result carries the `Error`, the signature does not: `placeholder`
+            // returns `Unit`, the shape every walk over `iter_user_functions` expects, and a
+            // return type no analysis has seen is a second fault on an error path.
             hir_fn.body.result = Some(Box::new(ctx.make_error(branch.span, HirType::Error)));
             ctx.program.set_function(fid, hir_fn);
             continue;
@@ -301,12 +293,9 @@ fn resolve_trait_supertype(
         // A `User` id that is not a trait (class / enum / struct / alias),
         // or any scalar / composite shape, is not a legal supertype.
         _ => {
-            // Silent only where there is provably no table to resolve
-            // against — a sibling-module supertype during single-module sema.
-            // With the pre-discovery view in hand, a supertype that resolves
-            // to something other than a trait is a supertype that is wrong,
-            // and dropping it leaves the trait with one fewer contract to
-            // satisfy.
+            // Silent only where there is provably no table to resolve against — a
+            // sibling-module supertype during single-module sema. Otherwise a supertype that
+            // resolves to a non-trait is wrong, and dropping it loses a contract to satisfy.
             if !ctx.may_drop_unresolved_name() {
                 let name = as_named(ty).unwrap_or("<non-trait>");
                 ctx.err(SemanticError::trait_extends_non_trait(name, span));

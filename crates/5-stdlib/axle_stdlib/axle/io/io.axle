@@ -21,7 +21,6 @@
 
 use std::ffi::libc::fs; // fs::fread / fs::fseek / fs::fclose / ... + fs::SEEK_* / fs::EOF
 use std::ffi::runtime::{fileOpen, pathKind, OPEN_APPEND, OPEN_READ, OPEN_WRITE, PATH_IS_ABSENT, PATH_IS_DIRECTORY};
-use std::ffi::libc::cstr::strByteLen;
 use std::text::{bytesToString, bufferAddr, spanFits, parseI32, parseI64, parseF64};
 use std::lang::{IOException, FileNotFoundException, ParseException};
 
@@ -58,6 +57,23 @@ fn streamHandle(s : ptr) : i64 {
     unsafe {
         return s as i64;
     }
+}
+
+/**
+ * A byte count bounded to `[0, capacity]` — the range a stream may treat
+ * as valid. A negative count reads as empty, and one past the buffer end
+ * reads short rather than out of bounds. `ByteArrayInputStream` clamps its
+ * length with it, so every later read, skip and `available` inherits the
+ * bound once rather than each re-testing it.
+ */
+fn clampedTo(len : i64, capacity : i64) : i64 {
+    if (len < 0) {
+        return 0;
+    }
+    if (len > capacity) {
+        return capacity;
+    }
+    return len;
 }
 
 /**
@@ -257,17 +273,17 @@ class File : Closeable {
 class FileInputStream : InputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
+    /**
+     * Open `path` for binary reading.
+     * @param path  filesystem path to open
+     * @throws FileNotFoundException if the path names no readable file.
+     *         A **directory** is reported by that same exception with its
+     *         own message: the open fails for either, and "file not found"
+     *         about a path that is right there sends the caller looking
+     *         for the wrong thing. The kind is asked only when the open
+     *         failed.
+     */
     constructor(path : string) ! FileNotFoundException {
-        /**
-         * Open `path` for binary reading.
-         * @param path  filesystem path to open
-         * @throws FileNotFoundException if the path names no readable file.
-         *         A **directory** is reported by that same exception with its
-         *         own message: the open fails for either, and "file not found"
-         *         about a path that is right there sends the caller looking
-         *         for the wrong thing. The kind is asked only when the open
-         *         failed.
-         */
         let stream : ptr = fileOpen(path, OPEN_READ);
         self.handle = streamHandle(stream);
         if (self.handle == 0) {
@@ -289,7 +305,11 @@ class FileInputStream : InputStream {
 
     /**
      * Next byte 0..255, or -1 at EOF / once closed.
-     * @throws IOException if the underlying read fails.
+     * @throws IOException never — the body raises nothing. `fgetc` answers
+     *         the EOF sentinel for a read error just as for end of file, so
+     *         a failure at this granularity is reported as -1 rather than
+     *         thrown; `readBytes` is where the two are told apart (`feof`).
+     *         The declared set mirrors the `InputStream` row.
      */
     pub fn read(self) : i32 ! IOException {
         if (self.handle == 0) { return fs::EOF(); }
@@ -377,14 +397,14 @@ class FileInputStream : InputStream {
 class FileOutputStream : OutputStream {
     handle : i64; // FILE* held as i64; 0 once closed
 
+    /**
+     * Open `path` for binary writing.
+     * @param path  filesystem path to open
+     * @param mode  `FileOpenMode::APPEND` writes past the end;
+     *              any other mode truncates
+     * @throws IOException if the path cannot be opened.
+     */
     constructor(path : string, mode : FileOpenMode) ! IOException {
-        /**
-         * Open `path` for binary writing.
-         * @param path  filesystem path to open
-         * @param mode  `FileOpenMode::APPEND` writes past the end;
-         *              any other mode truncates
-         * @throws IOException if the path cannot be opened.
-         */
         let openMode : i32 = match mode {
             FileOpenMode::READ => OPEN_READ,
             FileOpenMode::WRITE => OPEN_WRITE,
@@ -475,12 +495,14 @@ class ByteArrayInputStream : InputStream {
     /**
      * Wrap `data` treating the first `len` bytes as the stream content.
      * @param data  backing buffer; not copied — caller must not mutate it
-     * @param len   number of valid bytes in `data`
+     * @param len   number of valid bytes in `data`; a count past the
+     *              buffer end is clamped to it, so a miscount reads short
+     *              rather than out of bounds
      */
     constructor(data : i8[], len : i64) {
         self.data = data;
         self.cursor = 0;
-        self.len = len;
+        self.len = clampedTo(len, data.length);
     }
 
     /**
@@ -517,10 +539,15 @@ class ByteArrayInputStream : InputStream {
      * @param offset  first destination index
      * @param len     maximum bytes to copy
      * @return bytes copied, or -1 at EOF (0 when `len` is 0)
-     * @throws IOException never — present to satisfy the trait.
+     * @throws IOException if the window reaches past `buf`, which is a
+     *         caller miscount rather than a stream condition and so is
+     *         refused as the file streams refuse it.
      */
     pub fn readBytes(mut self, buf : i8[], offset : i64, len : i64) : i64 ! IOException {
         if (len <= 0) { return 0; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("ByteArrayInputStream.readBytes: window is outside the buffer");
+        }
         if (self.cursor >= self.len) {
             return fs::EOF() as i64;
         }
@@ -634,10 +661,15 @@ class ByteArrayOutputStream : OutputStream {
      * @param buf     source buffer
      * @param offset  first source index
      * @param len     number of bytes to copy in
-     * @throws IOException never — present to satisfy the trait.
+     * @throws IOException if the window reaches past `buf`, which is a
+     *         caller miscount rather than a stream condition and so is
+     *         refused as the file streams refuse it.
      */
     pub fn writeBytes(mut self, buf : i8[], offset : i64, len : i64) : void ! IOException {
         if (len <= 0) { return; }
+        if (!spanFits(buf, offset, len)) {
+            throw IOException("ByteArrayOutputStream.writeBytes: window is outside the buffer");
+        }
         self.__grow(len);
         let i : i64 = 0;
         while (i < len) {
@@ -669,16 +701,14 @@ class ByteArrayOutputStream : OutputStream {
 
     /**
      * Materialise the written bytes as an owned UTF-8 `string`.
+     *
+     * The backing store is handed to the seam directly: `bytesToString`
+     * copies into a fresh allocation of its own, so an intermediate array
+     * would only add a second allocation and a second pass over the bytes.
      * @return a new string containing bytes `0 .. len-1`
      */
     pub fn toString(self) : string {
-        let out : i8[] = malloc<i8>(self.len);
-        let i : i64 = 0;
-        while (i < self.len) {
-            out[i] = self.buf[i];
-            i = i + 1;
-        }
-        return bytesToString(out, self.len);
+        return bytesToString(self.buf, self.len);
     }
 
     /**
@@ -701,17 +731,34 @@ class ByteArrayOutputStream : OutputStream {
 // text-oriented access on top of a file stream. Each takes ownership of
 // the source stream's open handle at construction (the source is left
 // inert) and holds it as an `i64` — the same `handle : i64` seam the
-// file streams use. Wrapping an arbitrary `InputStream` / `OutputStream`
+// file streams use, which `BufferedReader` pairs with its own block
+// buffer so its scan does not read through the handle per byte.
+//
+// Wrapping an arbitrary `InputStream` / `OutputStream`
 // polymorphically requires owned-trait field support in codegen,
 // which the compiler does not provide.
+
+/**
+ * Bytes pulled from the stream by one `fread`. The line scanner then runs
+ * over that block in memory, so the cost of a cross-boundary read is paid
+ * once per block instead of once per byte.
+ */
+const READ_BLOCK_BYTES : i64 = 4096;
 
 /**
  * Line-oriented text reader over a `FileInputStream`. The usual pattern
  * is `new BufferedReader(new FileInputStream(path))`; the reader steals
  * the source stream's handle, leaving the source inert.
+ *
+ * The bytes arrive a block at a time into `buf`; `pos` indexes the next
+ * byte still unread in it and `filled` counts the bytes the last refill
+ * actually produced, so the block's valid window is `buf[pos .. filled)`.
  */
 class BufferedReader : Closeable {
     handle : i64;
+    buf : i8[];
+    pos : i64;
+    filled : i64;
 
     /**
      * Take ownership of `input`'s open handle. `input` is left inert and
@@ -721,6 +768,9 @@ class BufferedReader : Closeable {
     constructor(input : FileInputStream) {
         self.handle = input.handle;
         input.handle = 0;
+        self.buf = malloc<i8>(READ_BLOCK_BYTES);
+        self.pos = 0;
+        self.filled = 0;
     }
 
     /**
@@ -734,50 +784,87 @@ class BufferedReader : Closeable {
     }
 
     /**
-     * Whether another byte is available before EOF. Peeks one byte and
-     * pushes it back with `ungetc` so the next `readLine` still sees it.
-     * @return true while the stream has at least one more byte
+     * Refill `buf` from the stream and answer how many bytes it now holds —
+     * 0 once the stream is done, which is also what a short read answers. The
+     * count is the answer rather than `self.filled` so the scanner places the
+     * cursor in one step, and one refill serves every block a long line spans.
      */
-    pub fn hasMoreLines(self) : bool {
-        if (self.handle == 0) { return false; }
-        let stream : ptr = asStream(self.handle);
-        let b : i32 = fs::fgetc(stream);
-        if (b < 0) { return false; }
-        fs::ungetc(b, stream);
-        return true;
+    fn __refill(mut self) : i64 {
+        if (self.handle == 0) {
+            self.pos = 0;
+            self.filled = 0;
+            return 0;
+        }
+        // `asStream` is this file's one `i64 → ptr` crossing, used for a
+        // buffer address exactly as `FileInputStream.readBytes` uses it.
+        let got : i64 = fs::fread(
+            asStream(bufferAddr(self.buf)), 1, READ_BLOCK_BYTES, asStream(self.handle));
+        self.pos = 0;
+        self.filled = got;
+        return got;
     }
 
     /**
-     * Read one line (up to but excluding '\n'); "" at EOF. A trailing
-     * '\r' before the '\n' is dropped so a CRLF terminator chomps
-     * cleanly. The libc FILE* is already buffered, so the per-byte
-     * `fgetc` loop is cheap.
-     * @return the line content without its terminator, or "" at EOF
-     * @throws IOException if the underlying read fails.
+     * Whether `buf[pos]` is a readable byte, refilling once when the block is
+     * drained. The scanner's only question, so the refill happens in exactly
+     * one place and a line spanning several blocks costs one read per block.
      */
-    pub fn readLine(self) : string ! IOException {
+    fn __hasByte(mut self) : bool {
+        if (self.pos < self.filled) { return true; }
+        return self.__refill() > 0;
+    }
+
+    /**
+     * Whether another byte is available before EOF, without consuming it.
+     * @return true while the stream has at least one more byte
+     */
+    pub fn hasMoreLines(mut self) : bool {
+        if (self.handle == 0) { return false; }
+        return self.__hasByte();
+    }
+
+    /**
+     * Read one line (up to but excluding '\n'); "" at EOF. A '\r'
+     * immediately followed by '\n' is a CRLF terminator and is dropped;
+     * a lone '\r' is line content, as is a '\r' that ends the file.
+     * @return the line content without its terminator, or "" at EOF
+     * @throws IOException never — carried because `hasMoreLines` and this
+     *         share a refill that cannot distinguish a read error from EOF,
+     *         so a failed read answers "" rather than throwing.
+     */
+    pub fn readLine(mut self) : string ! IOException {
         const NEWLINE_CHAR : i32 = 10; // '\n'
         const CR_CHAR : i32 = 13;      // '\r'
 
         if (self.handle == 0) { return ""; }
-        let stream : ptr = asStream(self.handle);
-        let byte : i32 = fs::fgetc(stream);
-        if (byte < 0) { return ""; }
         let line : ByteArrayOutputStream = new ByteArrayOutputStream();
-        while (byte >= 0 && byte != NEWLINE_CHAR) {
-            if (byte == CR_CHAR) {
-                let nxt : i32 = fs::fgetc(stream);
-                if (nxt == NEWLINE_CHAR) {
-                    byte = nxt;
-                } else {
-                    line.write(CR_CHAR);
-                    byte = nxt;
-                }
-            } else {
-                line.write(byte);
-                byte = fs::fgetc(stream);
+        let started : bool = false;
+        while (self.__hasByte()) {
+            let byte : i32 = self.buf[self.pos] as i32;
+            self.pos = self.pos + 1;
+            started = true;
+            if (byte == NEWLINE_CHAR) {
+                break;
             }
+            if (byte == CR_CHAR) {
+                // The CR ends the line only when a LF follows it; otherwise
+                // it is content, and the byte after it stays unread.
+                if (!self.__hasByte()) {
+                    line.write(CR_CHAR);
+                    break;
+                }
+                if (self.buf[self.pos] as i32 == NEWLINE_CHAR) {
+                    self.pos = self.pos + 1;
+                    break;
+                }
+                line.write(CR_CHAR);
+                continue;
+            }
+            line.write(byte);
         }
+        // `started` is what tells "\n" (a blank line) from an empty stream:
+        // both produce no bytes, only the second must read as EOF.
+        if (!started) { return ""; }
         return line.toString();
     }
 
@@ -792,8 +879,8 @@ class BufferedReader : Closeable {
 
 /**
  * Text writer over a `FileOutputStream`. The usual pattern is
- * `new BufferedWriter(new FileOutputStream(path, false))`; the writer
- * steals the source stream's handle, leaving the source inert.
+ * `new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE))`;
+ * the writer steals the source stream's handle, leaving the source inert.
  */
 class BufferedWriter : Closeable {
     handle : i64;
@@ -1048,6 +1135,18 @@ class Scanner : Closeable {
         self.peeked = -1;
     }
 }
+
+// ─── Stream utilities ────────────────────────────────────────
+
+/**
+ * Stream every remaining byte from `src` to `dst` through one fixed-size
+ * buffer, so no more than that buffer is ever resident and a large source
+ * is copied in constant memory. Takes any pair of concrete streams.
+ * @param src  stream drained from its current position to EOF
+ * @param dst  stream the bytes are written to
+ * @return total bytes copied
+ * @throws IOException if either stream raises one.
+ */
 fn copy(src : InputStream, dst : OutputStream) : i64 ! IOException {
     const CHUNK_SIZE : i64 = 8192;
 

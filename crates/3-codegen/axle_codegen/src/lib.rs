@@ -23,26 +23,23 @@
 //! every flavour; the IR / bitcode paths skip the final
 //! `binary::module_to_binary` step.
 
-// Module-level docstrings in this crate use a hanging-indent style
-// for list items where continuation lines align with the
-// description column past the bullet — visually clearer for
-// table-style modules listings (e.g. `functions/mod.rs`,
-// `concurrency/mod.rs`). clippy's `doc_overindented_list_items`
-// lint flags the alignment as excessive; suppress at crate level
-// rather than reflowing the docs.
+// The crate's module docs use a hanging-indent list style (continuation lines
+// align past the bullet) for table-style module listings; clippy's
+// `doc_overindented_list_items` flags that alignment as excessive, so suppress
+// it at crate level rather than reflowing every listing.
 #![allow(clippy::doc_overindented_list_items)]
 
-pub mod abi_resolver;
+mod abi_resolver;
 pub mod attribution;
 pub mod binary;
 mod bitcode_link;
 mod compiler;
-pub mod config;
-pub mod error;
+mod config;
+mod error;
 pub mod hir_codegen;
 pub mod labels;
 mod post_link;
-pub mod target;
+mod target;
 mod timings;
 pub(crate) mod units;
 
@@ -68,7 +65,7 @@ use axle_common::SimdCapabilities;
 use axle_codegen_kernel::machine;
 
 /// Snapshot the host CPU's SIMD capability flags so `axle_sema` can validate
-/// `@vectorize(width: N)` against the actual target.
+/// `@vectorize(width: N)` against the machine the compiler runs on.
 ///
 /// The scrape lives in this crate rather than in `axle_common` because the
 /// answer comes from the back end's target machinery, and a consumer that does

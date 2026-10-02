@@ -80,6 +80,12 @@ constructs that codegen lowers to a stdlib / runtime symbol directly:
 literals, `throw` / `free`, the arena + shared allocator tiers, and the
 refcount intrinsics.
 
+Some roles have **double membership** — `Throw` / `Free` / `ArenaAllocate` /
+`ArenaReset` exist both as an `InternalRole` and as an `fn_name` key. Both
+paths bottom out in the same `axle_common::abi` constant, so they cannot spell
+the symbol differently; a call site picks its path by *what it holds* — a role,
+a key or a compile-time symbol — rather than resolving the same fact twice.
+
 ## Why not hardcode names
 
 FFI names can change (stdlib module rename, restructuring). The

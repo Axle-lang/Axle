@@ -323,20 +323,19 @@ fn array_repeat_impl(
     if !headered {
         if let Some(c) = int_count {
             if let Some(elem_bytes) = elem_ty.storage_size_bytes() {
-                // Saturating mul: if the multiplication overflows u64
-                // (only possible for absurd `count` values that the
-                // `STACK_ARRAY_MAX_COUNT` check rejects anyway), the
-                // saturated `u64::MAX` exceeds the threshold and falls
-                // through to the heap path. Never UB.
+                // Saturating mul: if the multiplication overflows u64 (only
+                // possible for absurd `count` values the `STACK_ARRAY_MAX_COUNT`
+                // check rejects anyway), the saturated `u64::MAX` exceeds the
+                // threshold and falls through to the heap path. Never UB.
                 let total = elem_bytes.saturating_mul(c);
                 if c <= STACK_ARRAY_MAX_COUNT
                     && total <= STACK_ARRAY_BYTES_THRESHOLD
                     && is_side_effect_free(&hir_value)
                 {
                     // Each fill element is a fresh clone of the value with its
-                    // own node-id range. A bare `hir_value.clone()` repeated
-                    // `c` times aliases one `HirNodeId` across every element,
-                    // and program-wide node-id uniqueness underpins codegen's
+                    // own node-id range. A bare `hir_value.clone()` repeated `c`
+                    // times aliases one `HirNodeId` across every element, and
+                    // program-wide node-id uniqueness underpins codegen's
                     // per-node caches and the identity-keyed sema analyses —
                     // `refresh_subtree_ids` re-stamps every node of each clone.
                     let elements = (0..c)
@@ -359,14 +358,10 @@ fn array_repeat_impl(
         }
     }
 
-    // Heap-backed fallback. A `headered` buffer carries the
-    // `[capacity|length]` header a dynamic `T[]` is defined by, so that is the
-    // type it takes: the same one the literal `[a, b, c]` takes into the same
-    // slot, which is what lets `w.length` answer and a `T[]` parameter accept
-    // it. Headerless, the answer is the owning pointer `HeapOwned<elem>` —
-    // there is no length to read — and indexing flows through
-    // `peel_pointer_element`, the static count preserved on the binding by
-    // `promote_array_size` when the author spelled the shape out on the left.
+    // Heap-backed fallback. A `headered` buffer carries the `[capacity|length]`
+    // header a dynamic `T[]` is defined by, so it takes that type — the same one
+    // `[a, b, c]` takes, which is what lets `w.length` answer. Headerless, the
+    // answer is the owning pointer `HeapOwned<elem>`; there is no length to read.
     let ty = if headered {
         HirType::Array {
             elem: Box::new(elem_ty),
@@ -430,12 +425,11 @@ pub(crate) fn index_access(
 ) -> HirExpr {
     let receiver = convert_expression(ctx, object);
     let receiver = shared_array::array_view(ctx, receiver);
-    // Reading through a raw `ptr<T>` index is unchecked pointer
-    // arithmetic — the same operation `index_access_lvalue` gates on
-    // the write side, and legal only inside `unsafe`. Both directions
-    // must gate: `unsafe` is erased before codegen (an `unsafe` block
-    // lowers to a plain `HirStmtKind::Block`), so this is the only
-    // place the confinement can be enforced at all.
+    // Reading through a raw `ptr<T>` index is unchecked pointer arithmetic —
+    // the same operation `index_access_lvalue` gates on the write side, legal
+    // only inside `unsafe`. Both directions must gate: `unsafe` is erased
+    // before codegen (an `unsafe` block lowers to a plain `HirStmtKind::Block`),
+    // so this is the only place the confinement can be enforced at all.
     if matches!(receiver.ty, HirType::Ptr(_)) && !ctx.in_unsafe() {
         ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
             "indexing a `ptr<T>`",

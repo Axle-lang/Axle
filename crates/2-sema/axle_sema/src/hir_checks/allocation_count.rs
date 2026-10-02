@@ -18,7 +18,7 @@
 //! Codegen may then treat a total it cannot compute as the internal invariant
 //! breach it is.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! Only a **provable** count is refused, and the facts are read off the two
 //! things codegen itself reads — the fold over the count node, and the

@@ -42,12 +42,9 @@ impl HirProgram {
                 type_id.0, i
             );
         }
-        // Once sema emits any diagnostic it bails out before we get
-        // here, so a clean `HirProgram` reaching this assert must
-        // not carry any `HirType::Error` on a function signature,
-        // local, field, or trait method — those would crash
-        // codegen downstream. Catch the leak at sema time with a
-        // pointer to the site instead.
+        // Sema bails before reaching here on any diagnostic, so a clean
+        // `HirProgram` must carry no `HirType::Error` on a signature, local,
+        // field or trait method — those would crash codegen downstream.
         for f in &self.functions {
             assert_ty_no_error(&f.return_type, || {
                 format!("function `{}` return type", f.name)
@@ -89,78 +86,6 @@ impl HirProgram {
                 HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {}
             }
         }
-    }
-
-    /// Trip a `debug_assert!` if any sema analysis bit is unset by
-    /// the time `assert_well_formed` runs. Caller is responsible for
-    /// having called every analysis's `run` / `compute` entry point
-    /// at least once on this `HirProgram` ; missing bits mean codegen
-    /// would consume a default-but-conservative value (e.g. every
-    /// alloc routed to `LibcMalloc`) and silently regress.
-    pub fn assert_analyses_ran(&self) {
-        let r = &self.analyses_run;
-        assert!(r.may_throw, "analysis::may_throw did not run");
-        assert!(r.tail_call, "analysis::tail_call did not run");
-        assert!(r.call_effects, "analysis::call_effects did not run");
-        assert!(r.purity, "analysis::purity did not run");
-        assert!(r.termination, "analysis::termination did not run");
-        assert!(r.cold_fn, "analysis::cold_fn did not run");
-        assert!(r.arena_usage, "analysis::arena_usage did not run");
-        assert!(
-            r.returns_owned_string,
-            "analysis::returns_owned_string did not run"
-        );
-        assert!(
-            r.ffi_string_ownership,
-            "analysis::ffi_string_ownership did not run"
-        );
-        assert!(r.ctor_init, "analysis::ctor_init did not run");
-        assert!(r.zero_init, "analysis::zero_init did not run");
-        assert!(r.loop_shape, "analysis::loop_shape did not run");
-        assert!(r.alloc_routing, "analysis::alloc_routing did not run");
-        assert!(r.loop_arena_scope, "analysis::loop_arena_scope did not run");
-        assert!(r.loop_unroll, "analysis::loop_unroll did not run");
-        assert!(r.index_signedness, "analysis::index_signedness did not run");
-        assert!(r.main_signature, "analysis::main_signature did not run");
-        assert!(r.tail_expr, "analysis::tail_expr did not run");
-        assert!(r.param_abi_attrs, "analysis::param_abi_attrs did not run");
-        assert!(r.param_ref_attrs, "analysis::param_ref_attrs did not run");
-        assert!(r.load_abi_attrs, "analysis::load_abi_attrs did not run");
-        assert!(r.inline_decision, "analysis::inline_decision did not run");
-        assert!(r.subclass_closure, "analysis::subclass_closure did not run");
-        assert!(
-            r.trait_dispatch_rows,
-            "analysis::trait_dispatch_rows did not run"
-        );
-        assert!(
-            r.trait_impl_closure,
-            "analysis::trait_impl_closure did not run"
-        );
-        assert!(r.rtti_layout, "analysis::rtti_layout did not run");
-        assert!(r.template_body, "analysis::template_body did not run");
-        assert!(
-            r.intrinsic_lowering,
-            "analysis::intrinsic_lowering did not run"
-        );
-        assert!(r.hash_key_usage, "analysis::hash_key_usage did not run");
-        // `escape_analyse` is `PassTier::Lower`, so a false bit is never a
-        // lighter configuration: `drop_insertion` reads the stamp it writes to
-        // decide who owes a release, and without it neither answer is correct —
-        // a leak one way, a double-free the other. The *promotion* beside it is
-        // optional and leaves no bit to check.
-        assert!(
-            r.escape_analysis,
-            "escape analysis did not run, so drop_insertion had no stamp to read — the pass is PassTier::Lower and no configuration may leave it out"
-        );
-        // Not "did not run" like its neighbours: `drop_insertion` is
-        // unconditional, so a false bit here means a later pass *cleared* it by
-        // rewriting where a binding's storage lives, and nothing redrew the
-        // plan. The cleanups on this program were chosen for allocations that no
-        // longer exist — a `free` on a frame address, not a missed refinement.
-        assert!(
-            r.drop_plan,
-            "the drop plan was invalidated after drop_insertion drew it and nothing recomputed it — a pass that rewrites where a binding's storage lives must run before the plan is drawn, not after"
-        );
     }
 
     /// Verify that every `FunctionId` referenced inside type definitions

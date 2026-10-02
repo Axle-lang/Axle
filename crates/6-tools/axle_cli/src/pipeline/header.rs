@@ -108,11 +108,10 @@ fn visit(hir: &HirProgram, ty: &HirType, seen: &mut HashSet<TypeId>, order: &mut
             order.push(*id);
         }
         HirType::Array { elem, .. } => visit(hir, elem, seen, order),
-        // A pointer's pointee needs a declaration too: `Vec3*` is not a
-        // type C knows until `Vec3` is. The *ordering* rule is the one
-        // relaxed here — a pointer needs only a declaration, not a
-        // definition — and emitting the definition anyway costs nothing
-        // and saves the consumer a second include.
+        // A pointer's pointee needs a declaration too: `Vec3*` is not a type
+        // C knows until `Vec3` is. The rule relaxed here is *ordering* — a
+        // pointer needs only a declaration — and emitting the definition
+        // anyway costs nothing and saves the consumer an include.
         HirType::Ptr(Some(inner)) => visit(hir, inner, seen, order),
         // A callback's signature can name a record on either side.
         HirType::Function(sig) => {

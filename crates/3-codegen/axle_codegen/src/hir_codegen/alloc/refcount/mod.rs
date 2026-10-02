@@ -12,7 +12,7 @@
 //! (CONV-001):
 //!
 //! * [`RefcountAtomicity::Atomic`] — inline guarded `atomicrmw`, reproducing
-//!   the runtime orderings (`axle_runtime/src/refcount.rs`): increment
+//!   the runtime orderings (`axle_runtime/src/mem/shared/refcount.rs`): increment
 //!   `atomicrmw add … monotonic` (Relaxed); decrement `atomicrmw sub … release`
 //!   (Release), with a last-drop `fence(Acquire)` before the destructor.
 //! * [`RefcountAtomicity::Plain`] — a class proven never to cross a `spawn`:

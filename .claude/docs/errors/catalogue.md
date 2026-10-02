@@ -44,7 +44,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0002` | Undefined variable | live | `error/msg/name.rs`, `hir_builder/expr/leaves/identifier.rs` +1 |
 | `E0003` | Duplicate declaration; also a `fn` (top-level or nested) taking a prelude name, an intrinsic's (`getUnchecked` / `setUnchecked` / `narrowChecked`) or a SIMD constructor's (`f32x8`, …) | live | `error/msg/name.rs` |
 | `E0004` | Cannot assign to immutable / access violation | live | `error/msg/access.rs`, `error/msg/name.rs` |
-| `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exception_check.rs` |
+| `E0005` | Unhandled exception | live | `error/msg/exception.rs`, `hir_checks/exceptions/exception_check.rs` |
 | `E0006` | Wrong number of arguments | live | `error/msg/access.rs`, `error/msg/concurrency.rs` |
 | `E0008` | Break outside loop | live | `error/msg/flow.rs` |
 | `E0009` | Missing return value (bare `return;` in a non-void function) | live | `error/msg/flow.rs` |
@@ -72,21 +72,24 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0032` | Inheritance cycle — a class's `extends` chain reaches itself | live | `error/msg/oop.rs` |
 | `E0033` | Multiple base classes in a `:` supertype list (single inheritance only) | live | `error/msg/oop.rs` |
 | `E0034` | Plain `new T(...)` (owned, no refcount header) assigned/returned into a `Shared<T>` slot | live | `error/msg/oop.rs` |
-| `E0035` | retired — was: a `use dep::NAME` reaching a non-`pub` global. The export table now carries the global's slot, so binding it succeeds and a non-`pub` one reads as private (E0028) like any other item | retired | — |
 | `E0036` | Cross-crate item does not exist in the named dependency | live | `error/msg/name.rs` |
 | `E0037` | Signed and unsigned integers mixed in one operation — the join is refused rather than resolved, because picking a side would silently decide the answer | live | `error/msg/arith.rs` |
 | `E0038` | Unary `-` applied to an unsigned integer — the operation wraps and has an answer, which is why it is refused: the spelling says one thing and the value says another | live | `error/msg/arith.rs` |
+| `E0039` | `Shared::wrap` / `Shared::try_unwrap` on a payload that is not a class — the transition copies an object's fields behind a refcount header, and a primitive has none to copy | live | `error/msg/oop.rs` |
+| `E0040` | `super(...)` in a class that declares no base class — the call reaches the class above this one, and there is none | live | `error/msg/flow.rs` |
+| `E0041` | `super(...)` where no class up the base chain declares a constructor — only a constructor written on a class is reachable, the compiler synthesises none | live | `error/msg/flow.rs` |
 | `E0281` | mut<T> parameter declared but never mutated | live | `error/msg/ownership.rs` |
 | `E0282` | Refcount operation on non-refcounted type | reserved | — |
 | `E0283` | A read-only `self` receiver is mutated: a field write, or a call to a `mut self` / `own self` method, through a receiver declared `self` (not `mut self`). Raised by… | live | `error/msg/ownership.rs` |
-| `E0292` | `@vectorize(width: N)` requests a lane width the target CPU cannot execute (`N` exceeds the host's / `--target`'s maximum lane count). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
+| `E0292` | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute (`N` exceeds the host CPU's maximum lane count — the cap is read from the compiling machine whichever `--target` is given). Raised by `vectorize_width_unsupported`… | live | `error/msg/simd.rs` |
 | `E0293` | Index proven out of bounds (literal or static range overflows). | live | `error/msg/bounds.rs` |
 | `E0294` | Index proven negative. | live | `error/msg/bounds.rs` |
-| `E0501` | `own<T>` consumed multiple times along a control-flow path. Refines E0280 with branch-awareness. | live | `crates/0-base/axle_diagnostics/src/code.rs`, `error/msg/ownership.rs` |
-| `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `crates/0-base/axle_diagnostics/src/code.rs`, `error/msg/ownership.rs` |
-| `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `crates/0-base/axle_diagnostics/src/code.rs`, `error/msg/ownership.rs` |
-| `E0506` | Use after free — a binding read after `free(x)` has dropped it. | live | `crates/0-base/axle_diagnostics/src/code.rs`, `error/msg/ownership.rs` |
-| `E0508` | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` calls (or vice versa) on a binding. | live | `crates/0-base/axle_diagnostics/src/code.rs`, `error/msg/ownership.rs` |
+| `E0501` | `own<T>` consumed multiple times along a control-flow path. Refines E0280 with branch-awareness. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0502` | A field's value handed to a new owner while the object it was read out of still releases that field at teardown — two owners of one allocation, released twice. Points at the transfer, where the value left; a read of the vacated field afterwards is E0501. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0504` | `own<T>` argument transferred from a binding the caller only borrowed. The caller can't move what it doesn't own. The same code refuses an `own self` method called through a `Shared<T>` handle, which lends its object and cannot give it away. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0505` | Conditional consume: one branch consumed the binding, another reached past it without consuming, and a later read merges them into a `MaybeConsumed` state. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0506` | Use after free — a binding read after `free(x)` has dropped it. | live | `error/code.rs`, `error/msg/ownership.rs` |
+| `E0508` | Refcount imbalance — `__retain(x)` calls outnumber `__release(x)` calls (or vice versa) on a binding. | live | `error/code.rs`, `error/msg/ownership.rs` |
 | `E0509` | `spawn fn(&local, …)` — argument captures the address of a caller-local. The spawned thread can outlive the caller's stack frame, so the borrow would dangle. | live | `error/msg/concurrency.rs` |
 | `E0510` | Double-await on the same handle — a `Task<T>` / `Future<T>` handle is a one-shot consumable, drained on the first await. | live | `error/msg/concurrency.rs` |
 | `E0511` | A local of a `Closeable`-implementing class went out of scope without a visible `close()` call. The runtime resource (file descriptor, socket, mutex guard, …) would leak. | live | `error/msg/ownership.rs` |
@@ -104,7 +107,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0608` | A non-generic free function is called with explicit type arguments (`f<i32>()` where `f` declares no type parameters). The turbofish form is only meaningful for a generic… | live | `error/msg/oop.rs` |
 | `E0609` | An `exception` declaration names a trait after its base. A throwable is matched by `catch` through its `subclass_closure` and keeps its `__type_id` in a trailing slot, where trait dispatch reads a leading one… | live | `error/msg/oop.rs` |
 | `E0610` | A trait some call site dispatches through has a stdlib handle-class implementor. A handle class's instances are `i64` registry indices with no header for the dispatch switch to read,… | live | `error/msg/oop.rs` |
-| `E0700` | Lambda / closure not yet implemented — sema rejects with a span before codegen sees the expression. | live | `error/msg/unsupported.rs` |
+| `E0700` | A lambda the closure lowering does not cover — `async (params) => body`, one referencing `self`, or a nested capturing closure — is rejected at sema time with a span. Every other lambda lowers (non-capturing to `HirExprKind::FnValue`, capturing to `HirExprKind::Closure`). | live | `error/msg/unsupported.rs` |
 | `E0701` | Async block at expression position not yet implemented. `spawn fn(...)` and `future.await()` are supported; `async { … }` blocks are not. | live | `error/msg/unsupported.rs` |
 | `E0703` | `try (resource) { body }` (try-with-resources) not yet implemented — the RAII-style resource cleanup is queued. | live | `error/msg/unsupported.rs` |
 | `E0705` | Nested type declaration (`class` / `struct` / `trait` inside a function body) not yet implemented — only nested `fn` is lifted to a top-level item today. | live | `error/msg/unsupported.rs` |
@@ -125,7 +128,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0721` | `await` inside a loop in an `async fn` body — the flat loop+dispatch machine cannot re-enter a structured loop. | live | `error/msg/async_rules.rs` |
 | `E0722` | `await` inside `defer` / `try` / `synchronized` in an `async fn` body — the protected scope would fire at every suspension. | live | `error/msg/async_rules.rs` |
 | `E0723` | `async fn main` — the entry point cannot be a coroutine. | live | `error/msg/async_rules.rs` |
-| `E0724` | `spawn` of an `async fn` — thread + coroutine composition is not lowered. | reserved | — |
+| `E0724` | retired — was: `spawn` of an `async fn` — thread + coroutine composition was not lowered. `spawn` of an `async fn` now runs the coroutine on the worker thread's own loop, and an `async fn` may `spawn` a `Task<T>` and `.join()` it across a suspension | retired | — |
 | `E0725` | Arena allocation in an `async fn` body — the arena resets at every exit and a suspension is an exit. | live | `error/msg/async_rules.rs` |
 | `E0726` | `async fn` without a suspension point — a one-state machine is a plain function paying coroutine overhead for nothing. | live | `error/msg/async_rules.rs` |
 | `E0727` | retired — was: `movemask` over more than 32 lanes; the mask word widens to `i64` | retired | — |
@@ -162,7 +165,7 @@ ErrorCode variant ──▶ def_error! factory (error/msg/<topic>.rs) ──▶ 
 | `E0758` | A class declares a `static fn` and an instance method under one name, both taking the same number of written arguments — `C::m(…)` builds a receiver and calls the instance one, so the static body is unreachable. A different arity is an ordinary overload and is accepted | live | `error/msg/oop.rs` |
 | `E0759` | `Template::method(…)` on a generic class given no type arguments — only an instantiation carries bodies, so the call named a symbol nothing defines and LLVM refused the module with no span. `Template<Arg>::method(…)` is the form that writes | live | `error/msg/oop.rs` |
 | `E0760` | A `struct` field default that the expression alone does not settle — a name, a call. The default is lowered at each literal's site, so one reading `g` takes whatever `g` means there. An array literal is accepted: it is settled by its spelling, each construction allocates its own buffer, and the struct's synthesised destructor releases it. A class field is unaffected: its default runs in the constructor | live | `error/msg/oop.rs` |
-| `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T | null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. Sema accepted the pair and codegen's scalar core reported an internal error instead | live | `error/msg/types.rs` |
+| `E0761` | `a == b` where an operand is an aggregate — a `struct`, a tuple, a fixed-size `T[N]`, a SIMD vector, or a `T \| null` over one against anything but the bare `null`. Equality lowers to a comparison of two words (a numeric compare, a pointer identity, a string's contents, an enum's tag) and an aggregate is none of those. Sema accepted the pair and codegen's scalar core reported an internal error instead | live | `error/msg/types.rs` |
 | `E0762` | An allocation whose compile-time element count describes no buffer: negative, or a count whose `header + count * sizeof(elem)` total leaves `u64`. A constant count is folded while compiling, so no runtime guard can be in front of it — `count * sizeof(elem)` on a negative count reads the count's `i64` as an unsigned byte count and overflows into codegen's internal error. Two messages: the negative count names itself, the oversized one names the element and its byte size | live | `error/msg/bounds.rs` |
 | `E0763` | A word-access intrinsic (`getU32BE`, `setU16LE`, …) whose buffer is not a byte-array place: an element other than `u8` / `i8`, a type with no length, or an expression that is not a variable or field. The span guard reads the buffer's length and the access its address — two reads of one buffer that must not evaluate it twice, and binding a computed buffer to a temporary would hand the array to ownership as a second owner. Two messages: the type, and the non-place | live | `error/msg/memory.rs` |
 | `E0764` | A native binding to a symbol the runtime catalogue declares (`abi::runtime_fn`), or an `extern "C"` export defining one, whose arity, a parameter or its return contradicts that row. Codegen declares a catalogued symbol from its row and can only refuse the pair as an internal error with no span; the check judges only a type whose machine shape is certain, and stays silent elsewhere | live | `error/msg/layout.rs` |
@@ -179,9 +182,10 @@ protocol holds them.
 | Number | Why it appears |
 |---|---|
 | `E0007`, `E0020` | gaps in the E0001–E0021 range; no constructor-helper check claims them |
+| `E0035` | a reserved slot with no variant: a `use dep::NAME` reaching a non-`pub` global — the export table now carries the global's slot, so binding it succeeds and a non-`pub` one reads as private (E0028) like any other item |
 | `E0280` | a legacy alias for the ownership-flow family; superseded by `E0501` |
 | `E0295` | discussed as a possible "unprovable index" diagnostic; never allocated |
-| `E0502`, `E0503`, `E0507` | described as flow-sensitive ownership rules awaiting a lattice refinement |
+| `E0503`, `E0507` | described as flow-sensitive ownership rules awaiting a lattice refinement |
 | `E0520`, `E0521`, `E0522` | the `own` / `Shared<T>` transition family, specified with triggers but not allocated |
 | `E0526` | the dynamic-array alias case, handled conservatively instead |
 | `E0607` | left open inside the generics / traits range |

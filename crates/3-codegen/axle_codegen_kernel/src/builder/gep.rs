@@ -56,10 +56,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// as `ptr` (one-past-the-end is allowed, dereferencing it is not). The
     /// caller carries the bounds proof — typically a stamped bounds fact or a
     /// header length read back from the buffer itself.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) unsafe fn gep_in_bounds(
         &self,
         pointee_ty: impl Into<Repr<'ctx>>,
@@ -86,10 +82,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Safety
     /// The computed address must be one the caller is entitled to form.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) unsafe fn gep(
         &self,
         pointee_ty: impl Into<Repr<'ctx>>,
@@ -117,10 +109,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// means the buffer genuinely carries the header the offset assumes —
     /// a headerless buffer walked with a header offset reads whatever precedes
     /// the allocation.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub unsafe fn byte_gep(
         &self,
         ptr: Pointer<'ctx>,
@@ -172,10 +160,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `idx` must keep the computed address within `ptr`'s allocation (the
     /// caller carries a bounds proof — a runtime `Checked` trap or a stamped
     /// static bound), exactly as [`Self::gep_in_bounds`] requires.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) unsafe fn element_gep(
         &self,
         shape: ElemGep<'ctx>,
@@ -221,11 +205,9 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ) -> IrResult<Addr<'ctx>> {
         let p = match proof {
             IndexProof::Bounded(evidence) => {
-                // The evidence has to be about *this* index. A token minted for
-                // another one says a guard was emitted somewhere, which is not
-                // what `inbounds` means — and `guard_condition` mints one for
-                // any condition a caller guarded, so the mismatch is reachable
-                // rather than hypothetical.
+                // The evidence must be about *this* index: a token minted for
+                // another says a guard was emitted somewhere, which is not what
+                // `inbounds` means — and `guard_condition` mints one per condition.
                 if evidence.index() != idx {
                     return Err(IrError::illegal_argument(
                         PROOF_NAMES_ANOTHER_INDEX,
@@ -238,12 +220,10 @@ impl<'ctx> FnBuilder<'ctx, '_> {
                 // named at the site that claimed it.
                 unsafe { self.element_gep(shape, ptr, idx, name)? }
             }
-            // No proof, so no promise: the address is formed and the optimiser
-            // is told nothing about the range. The variant's `because` is not
-            // read here and is not meant to be — it exists so the site has to
-            // state why nothing bounds this index, the same way an `.expect`
-            // message states the invariant that makes its panic unreachable.
-            // The reader it is written for is the one holding the call site.
+            // No proof, so no promise: the address is formed and the optimiser told
+            // nothing about the range. `because` is not read here — it exists so
+            // the site states why nothing bounds this index, the way an `.expect`
+            // message states its invariant.
             IndexProof::Unbounded { .. } => self.element_gep_unchecked(shape, ptr, idx, name)?,
         };
         Ok(p)
@@ -370,9 +350,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// Not `unsafe`, and that is the point: with no in-bounds obligation there
     /// is nothing for a caller to get wrong.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the block is already terminated.
     pub fn element_gep_unchecked(
         &self,
         shape: ElemGep<'ctx>,

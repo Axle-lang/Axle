@@ -205,11 +205,9 @@ fn emit_fast_path<'ctx, 'hir>(
     let assume_fn = intr_assume(cg.context, &cg.mcg.module)?;
     let base_slot = chunk_slots(cg)?.base;
     let base = cg.ir().load_ptr_at(base_slot, labels::LL_ARENA_BASE_LOAD)?;
-    // `@axle_arena_chunk_base` is mutable so `!invariant.load` would
-    // be unsound; but the fits ULE check above implies the chunk was
-    // initialised, so `base` is non-null for the duration of the fast
-    // path. Telling LLVM via @llvm.assume lets downstream null-check
-    // elimination drop any redundant `base != null` guards later.
+    // `@axle_arena_chunk_base` is mutable, so `!invariant.load` would be unsound;
+    // but the fits check above implies the chunk is initialised, so `base` is
+    // non-null here. `@llvm.assume` lets null-check elimination drop later guards.
     let is_nonnull = cg.ir().is_not_null(base, labels::LL_ARENA_BASE_NONNULL)?;
     cg.ir().call(
         assume_fn,
@@ -249,22 +247,14 @@ fn emit_slow_path<'ctx, 'hir>(
     slot: Addr<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    // Cold scratch for `alloc_slow`'s cursor out-param. Passing the hot slot's
-    // address to the opaque call would make it address-taken and block
-    // mem2reg's promotion of the cursor; instead the runtime writes this cold
-    // alloca and we copy it into the slot with a plain store, so the slot's
-    // address never escapes and stays a register across the loop. base / end /
-    // counts still write their globals (read only on the cold slow path).
+    // Cold scratch for `alloc_slow`'s cursor out-param: passing the hot slot's
+    // address would make it address-taken and block mem2reg's promotion of the
+    // cursor, so the runtime writes this cold alloca and we copy it in — the slot
+    // stays a register across the loop.
     let scratch = cg.ir().slot_in_entry(i64_ty, labels::LL_ARENA_SLOW_CUR)?;
-    // Seeded with the live cursor, because `axle_arena_alloc_slow` has two
-    // early returns that hand back a pointer without writing the out-parameter
-    // at all — a request larger than a chunk, which is served beside the chunk
-    // pool, and a zero-byte request. The runtime documents both as "leave the
-    // cursor unchanged", and that is true of the thread-local it was written
-    // against; against a fresh `alloca` it means the load below reads
-    // uninitialised stack and commits it as the arena cursor. Seeding makes the
-    // round-trip a no-op and restores the invariant the bump's no-wrap flags
-    // rest on.
+    // Seeded with the live cursor: `axle_arena_alloc_slow` has two early returns
+    // that hand back a pointer without writing the out-param, so a fresh `alloca`
+    // would leave the load below reading uninitialised stack as the cursor.
     let live_cur = cg.ir().load_int_at(slot, labels::LL_ARENA_CUR_LOAD)?;
     cg.ir().store_at(scratch, live_cur)?;
     let ptr = cg.emit_refusable_alloc(

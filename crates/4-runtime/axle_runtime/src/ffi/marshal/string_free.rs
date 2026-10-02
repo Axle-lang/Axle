@@ -1,7 +1,7 @@
 //! The owned-string free leaf, single-sourced for inlining.
 //!
 //! `axle_string_free` runs at every owned-`string` drop the compiler emits, so
-//! like `axle_shared_free` (`mem/shared_obj.rs`) it lives in a self-contained
+//! like `axle_shared_free` (`mem/shared/shared_obj.rs`) it lives in a self-contained
 //! module compiled two ways from one body: as an ordinary submodule of
 //! `marshal` (the staticlib symbol lld resolves against) and standalone by
 //! `build.rs` to inlinable LLVM IR (one entry of `crate::RUNTIME_NATIVE_IR`).

@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// The same transfer as the rejected twin, followed by a write of its own value
+// into the field: the field no longer holds the block the wrapper kept, so the
+// two teardowns release two blocks. Tracking the field's own liveness is what
+// accepts this — charging the object is what refused it.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    h.buf[0] = 7;
+    let w : Wrapper = new Wrapper(h.buf);
+    h.buf = malloc<i8>(8);
+    h.buf[0] = 5;
+    if (w.w[0] != 7) {
+        return 1;
+    }
+    if (h.buf[0] != 5) {
+        return 2;
+    }
+    return 0;
+}

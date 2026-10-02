@@ -95,7 +95,7 @@ impl Diamond {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when an arm rejoined with
     /// no value: a `seal` answers something, so every arm reaching the merge
-    /// owes an incoming. Propagates an inkwell builder error from the φ.
+    /// owes an incoming.
     pub(crate) fn seal<'ctx>(
         fb: &FnBuilder<'ctx, '_>,
         ty: Repr<'ctx>,

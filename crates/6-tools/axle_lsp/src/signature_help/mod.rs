@@ -33,7 +33,7 @@ use axle_hir::{
 };
 
 use crate::conversions::position_to_offset;
-use crate::document::Document;
+use crate::document::{AnalysisOrigin, Document};
 use crate::render::param_labels;
 use lexical::LexCallee;
 
@@ -46,8 +46,7 @@ pub fn signature_at(doc: &Document, position: Position) -> Option<SignatureHelp>
 /// Requires offsets that match the current rope, so it only fires when
 /// lex + parse are clean (`report.analysis` present and accurate).
 fn hir_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
-    let report = doc.report.as_ref()?;
-    let analysis = report.analysis.as_ref()?;
+    let (report, analysis) = doc.current_analysis()?;
     let call = find_enclosing_call(&analysis.hir, report.source_id, offset)?;
     let active = active_param_index(&doc.rope, call.start, call.end, offset);
     if let Some(callee) = resolve_callee(&call.call, &analysis.hir) {
@@ -120,20 +119,17 @@ fn lexical_signature(doc: &Document, offset: u32) -> Option<SignatureHelp> {
     let paren = lexical::innermost_open_paren(&doc.rope, offset)?;
     let target = lexical::read_callee_before(&doc.rope, paren)?;
     let active = active_param_index(&doc.rope, paren, offset, offset);
-    for (hir, is_current) in name_hir_candidates(doc) {
+    for (hir, origin) in name_hir_candidates(doc) {
         let Some((callee, is_method)) = resolve_lex_target(&target, hir) else {
             continue;
         };
-        // A free callee resolves by name only; its byte offsets are stale
-        // mid-edit, so it carries no per-parameter doc. A method callee
-        // resolved from the *current* analysis still has valid declaration
-        // offsets, so its `@param` docs are recovered the way the HIR path
-        // does; resolved from a stale last-good snapshot, the offsets no
-        // longer address this rope, so the docs are left off.
-        let (doc_md, param_docs) = if is_method && is_current {
-            doc.report
-                .as_ref()
-                .map(|r| callee_docs(doc, r.source_id, callee))
+        // A free callee resolves by name only and its byte offsets are stale
+        // mid-edit, so it carries no per-parameter doc. A method callee from the
+        // *current* analysis has valid offsets and its `@param` docs are
+        // recovered; one from a stale last-good snapshot leaves them off.
+        let (doc_md, param_docs) = if is_method && origin == AnalysisOrigin::Current {
+            doc.current_analysis()
+                .map(|(report, _)| callee_docs(doc, report.source_id, callee))
                 .unwrap_or((None, Vec::new()))
         } else {
             (None, Vec::new())
@@ -184,18 +180,15 @@ fn resolve_lex_target<'a>(
 }
 
 /// The HIRs to resolve symbol *names* from, in priority order, each paired
-/// with whether it is the *current* analysis (its byte offsets address the
-/// live rope). The current analysis comes first; the last-good snapshot
-/// follows so a name dropped from a broken edit still resolves.
-fn name_hir_candidates(doc: &Document) -> Vec<(&HirProgram, bool)> {
-    let mut out = Vec::new();
-    if let Some(a) = doc.report.as_ref().and_then(|r| r.analysis.as_ref()) {
-        out.push((&a.hir, true));
-    }
-    if let Some(a) = doc.last_good_analysis.as_ref() {
-        out.push((&a.hir, false));
-    }
-    out
+/// with its origin — the name policy projected from
+/// [`Document::name_analyses`] onto the HIR. The current analysis comes
+/// first; the last-good snapshot follows so a name dropped from a broken
+/// edit still resolves.
+fn name_hir_candidates(doc: &Document) -> Vec<(&HirProgram, AnalysisOrigin)> {
+    doc.name_analyses()
+        .into_iter()
+        .map(|(analysis, origin)| (&analysis.hir, origin))
+        .collect()
 }
 
 /// The callee's documentation and `@param` bodies, recovered from this

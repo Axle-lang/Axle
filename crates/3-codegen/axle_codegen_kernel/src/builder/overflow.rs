@@ -45,8 +45,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the call yields no value, or when the result is
-    /// not the expected `{ iN, i1 }` pair; otherwise propagates the inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// not the expected `{ iN, i1 }` pair.
     pub fn call_overflow_intrinsic(
         &self,
         intrinsic: Function<'ctx>,

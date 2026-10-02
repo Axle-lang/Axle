@@ -88,18 +88,13 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
                 self.check_spawn_target(inner, expr.span);
                 walk_hir_expr(self, inner);
             }
-            // `HirExprKind::Global` is intentionally NOT rejected here: sema
-            // accepts top-level `let x = …` and reads from function bodies;
-            // codegen's lowering for them is queued but the sema-level shape is
-            // well-formed and used by other passes (escape, ownership) before
-            // codegen is even invoked. If codegen is invoked and finds one
-            // still in the HIR, it surfaces `GLOBAL_LEAKED_PAST_SEMA`.
+            // `Global` is intentionally not rejected: sema accepts top-level
+            // `let x = …` and function-body reads, and several passes run before
+            // codegen; if codegen ever sees one it surfaces `GLOBAL_LEAKED_PAST_SEMA`.
             //
-            // `HirCallTarget::Import` needs no arm because lowering no longer
-            // builds one: a `use` whose path holds nothing callable is E0002 at
-            // the call site (`calls::free_function`). The variant survives as
-            // the HIR's shape for an unresolved import, and codegen's arm for
-            // it as a backstop, but nothing in this pipeline produces it.
+            // `HirCallTarget::Import` needs no arm: lowering never builds one (a
+            // path with nothing callable is E0002 at the call site), and codegen's
+            // arm is a backstop nothing in this pipeline reaches.
             _ => walk_hir_expr(self, expr),
         }
     }

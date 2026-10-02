@@ -1,45 +1,26 @@
-//! `super(args)` dispatch inside a derived-class constructor.
-//! Resolves the base class via the codegen `class_bases` index, then
-//! calls `Base::__ctor(self, args…)`.
+//! `super(args)` dispatch inside a derived-class constructor: emits the call
+//! to `Base::__ctor(self, args…)`, with the base constructor already resolved
+//! by sema onto the HIR node.
 
-use axle_hir::{HirSuperCall, ParamId, TypeId};
+use axle_hir::{HirSuperCall, ParamId};
 
 use super::{args, ProgramCodegen};
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::ctx::resolve::ctx_hint;
-use crate::hir_codegen::read;
 use crate::labels;
 
 /// `super(args)` inside a derived-class constructor.
 ///
-/// Reads the pre-resolved `base_ctor` field off the HIR (sema
-/// populates it in `stmt::misc::super_call`).
-/// The fall-back lookup against `read::class::base` /
-/// `read::class::constructor` covers the diagnostic-only path
-/// where sema couldn't resolve (e.g. `super(...)` outside a
-/// derived class — already E0001'd).
+/// Reads the pre-resolved `base_ctor` field off the HIR (sema populates it in
+/// `stmt::super_call::super_call`). `None` is a site sema declined to resolve, which
+/// every route to it now reports with its own E0xxx — so a `None` here is the
+/// two phases disagreeing, not a shape codegen must name.
 pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     sc: &HirSuperCall,
 ) -> Result<(), CodegenError> {
-    let ctor_fid = match sc.base_ctor {
-        Some(fid) => fid,
-        None => {
-            // Sema didn't pre-resolve : either there's no enclosing
-            // class / no base / no base ctor. Surface the typed
-            // diagnostic for each missing piece.
-            let Some(class_id_raw) = cg.state.bindings.current_class else {
-                return Err(unsupported(msg::SUPER_OUTSIDE_CLASS));
-            };
-            let class_id = TypeId::new(class_id_raw);
-            let Some(base_id) = read::class::base(cg, class_id) else {
-                return Err(unsupported(msg::SUPER_BASE_MISSING));
-            };
-            let Some(fid) = read::class::constructor(cg, base_id) else {
-                return Err(unsupported(msg::super_base_no_ctor(base_id)));
-            };
-            fid
-        }
+    let Some(ctor_fid) = sc.base_ctor else {
+        return Err(internal_err(msg::SUPER_TARGET_UNRESOLVED_LEAKED_PAST_SEMA));
     };
     let base_ctor = cg.resolve_function(ctor_fid)?;
 
@@ -54,7 +35,7 @@ pub(in crate::hir_codegen) fn lower_super_call<'ctx, 'hir>(
 
     // Lower the caller-supplied args and prepend `self`. Width
     // matching against the base ctor's LLVM signature is handled
-    // upstream by `stmt::misc::super_arg_check` (`wrap_implicit_widening`
+    // upstream by `stmt::super_call::super_arg_check` (`wrap_implicit_widening`
     // wraps mismatched numerics with a `HirCast` before this point).
     let lowered = args::lower_args_prepended(cg, self_val, &sc.args, args::ArgProofs::None)?;
     cg.ir().call(base_ctor, &lowered, labels::LL_SUPER_CTOR)?;

@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0040
+// `super(...)` reaches the constructor of the class above this one, and a class
+// that declares no base has none — the call has nowhere to go, so it is refused
+// at the `super(...)` span rather than at codegen with no span at all.
+class Orphan {
+    constructor() {
+        super();
+    }
+}
+
+fn main() : void {
+    let o : Orphan = new Orphan();
+}

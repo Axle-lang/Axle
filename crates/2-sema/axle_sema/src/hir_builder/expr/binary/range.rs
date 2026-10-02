@@ -18,19 +18,16 @@ pub(crate) fn check(
     span: Span,
 ) -> HirExpr {
     // Widen an integer-literal bound to the other bound's integer type so
-    // the ubiquitous `0..arr.length` (an `i32` literal against an `i64`
-    // length) type-checks without an explicit cast. Only a bare literal
-    // retypes — its value is representation-independent — so no runtime
-    // conversion is introduced and a genuine `i8`-var vs `i64`-var mismatch
-    // still surfaces below.
+    // `0..arr.length` (an `i32` literal against an `i64` length) type-checks
+    // without a cast. Only a bare literal retypes — its value is
+    // representation-independent — so no runtime conversion is introduced and a
+    // genuine `i8`-var vs `i64`-var mismatch still surfaces below.
     widen_literal_bound(&mut lo, &mut hi);
-    // Both bounds must be numeric and share the same type. Without
-    // these checks codegen would later trip on `coerce_numeric` for
-    // non-numeric ops, with a span-less internal error. An
-    // already-errored bound (`Unit` / `Error`) is treated as
-    // "already diagnosed" so a single upstream fault doesn't spawn a
-    // parasitic `range_bound_not_numeric` — same discipline as
-    // `arith` / `bit` / `logic`.
+    // Both bounds must be numeric and share the same type, else codegen trips
+    // later on `coerce_numeric` with a span-less internal error. An
+    // already-errored bound (`Unit` / `Error`) is treated as "already diagnosed"
+    // so one upstream fault doesn't spawn a parasitic `range_bound_not_numeric` —
+    // the discipline `arith` / `bit` / `logic` keep.
     if !(lo.ty.is_numeric() || lo.ty.is_deferred()) {
         let found = ctx.pretty_type(&lo.ty);
         ctx.err(SemanticError::range_bound_not_numeric_lo(&found, lo.span));

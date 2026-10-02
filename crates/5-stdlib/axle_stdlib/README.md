@@ -7,7 +7,7 @@ Several dozen `.axle` modules under `crates/5-stdlib/axle_stdlib/axle/`, mirrore
 
 ```
 crates/5-stdlib/axle_stdlib/
-├── axle/<group>/<name>.axle    # user-facing API (classes, free fns, native fn decls)
+├── axle/<group>/<name>.axle    # user-facing API (classes, free fns, extern "C" fn decls)
 └── native/<group>/<name>.rs    # Rust impls bound via #[axle_native]
 ```
 
@@ -38,12 +38,15 @@ stdlib coherence**.
 - **Throwing ABI**: `(args..., err : *mut AxleException) -> T` with direct return. `err` is kept for binary compat but
   ignored — exceptions flow through `AxleException::raise` (TLS slot owned by `axle_runtime::marshal`; codegen's
   `eh_poll` shim reads it).
-- **Static-style dispatch**: `Math.sqrt(x)` desugars to `(new Math()).sqrt(x)` — handle allocated as 0, method ignores
-  it. Same for `System`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32`,
-  `I64`, `F64`, `Bool`.
+- **Surface convention** — one question, *who is the subject?*: an operation about one value is a method on it
+  (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `Async`, `ProcessBuilder`,
+  `Process`, `Console`); one that is neither is a free function of a module (`math::pi()`, `json::parse(s)`).
+  `Float` / `Char` are class-form only because the primitive-receiver gate admits neither `f32` nor `char`. A
+  fieldless namespace class is not written: there is no `Math`, `System`, `I32`, `I64`, `F64` or `Bool`. See
+  [`.claude/docs/stdlib/surface-convention.md`](../../../.claude/docs/stdlib/surface-convention.md).
 - **Naming**: `handle` (not `inner`/`placeholder`); `max` (not `maximum`); `removeAt(index)` on lists, `remove(arg)` on
-  sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absI32` / `absI64` / `absF64`)
-  since the FFI has no overload resolution.
+  sets/maps; `from(s)` for string factories (`of` is reserved); typed-suffix overloads (`absF32`) and type-prefixed
+  bounds (`i32Min` / `i64Max` / `f64NotANumber`), since the FFI has no overload resolution.
 
 ## Sema enforcement
 
@@ -60,10 +63,10 @@ stdlib coherence**.
 | Group                               | Surface                                                                                                                                                                       |
 |-------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `std/lang`                          | Exception subclass cascade (roots live in `runtime/lang`)                                                                                                                     |
-| `std/core/{ascii,bits,checks,util}` | ASCII predicates, integer bit ops, precondition helpers, `Pair` / `Optional`                                                                                                  |
+| `std/core/{ascii,bits,bytes,checks,util}` | ASCII predicates, integer bit ops, shared byte primitives, precondition helpers, `Pair` / `Optional`                                                                                                  |
 | `std/io` + `std/io/path`            | `File` / `BufferedReader` / `BufferedWriter` / `PrintWriter` / `Scanner` / `FileInputStream` / `FileOutputStream` / `ByteArrayInputStream` / `ByteArrayOutputStream` / `Path` |
-| `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`I32`/`I64`/`F64`/`Bool`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
-| `std/numeric/{math,random}`         | Free fns + `class Math` / `class Random` facades                                                                                                                              |
+| `std/text` + sub-modules            | strings + `StringBuilder`, boxing (`Float`/`Char`), `regex`, `csv`, `json`, `encoding`, `escape`, `uuid`, `url`, `version`, `hashing`, `checksum`        |
+| `std/numeric/{math,random}`         | Math free fns + `class Random` facade                                                                                                                                          |
 | `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
 | `std/sys` + sub-modules             | OS info and target facts, `process`, `cli`, `env`, `sysinfo`                                                                                                                  |
 | `std/system/log`                    | logging — the one module under `system/`, which is a different path from `sys/`                                                                                               |
@@ -77,17 +80,17 @@ site's reference pages by `crates/7-dev/axle_doc/` at site build time (its outpu
 ## Prelude — auto-imported names
 
 `axle/prelude.toml` is the single source of truth. The prelude is the *language vocabulary*, not the library — only the
-exception hierarchy, `String`, and the system/process/conversion facades stay auto-imported. Four sections:
+exception hierarchy, `String`, and the stateful / conversion facades stay auto-imported. Four sections:
 
 - `[free_functions]` — bare names callable without `use` (`exit`, `sleep`, `now`, `nanoTime`, `argc`, `hasEnv`, `pid`,
-  `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (would collide too easily; use the facade
-  `Math.sqrt(x)` or `use std::numeric::math`).
+  `parentPid`). Math / Random / Time / Text free fns are **not** auto-imported (would collide too easily; reach the
+  receiver form `x.sqrt()` or the module `use std::numeric::math` → `math::pi()`).
 - `[types]` — bare-name resolvable types: `Console`, `String`, and the exception hierarchy (`Object`,
   `Exception`, `RuntimeException`, `IOException`, …). Library types (`Pair`, `Optional`, `ArrayList`,
   `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Task` / `Future` are built-in wrappers minted by `spawn` /
   an `async fn` call (no `use`).
-- `[builtin_classes]` — auto-synthesised + static-style dispatch (`Console`, `Math`, `System`, `Random`, `Async`,
-  `ProcessBuilder`, `Process`, and the primitive-conversion facades `I32`, `I64`, `F64`, `Bool`).
+- `[builtin_classes]` — auto-synthesised, `Class.method(args)` routed to a `__`-prefixed dispatch id when one exists
+  (`Console`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the conversion facades `Float`, `Char`).
 - `[internal]` — compiler-lowered stdlib fns (`__string_concat`, `__array_index_get`, `__array_index_set`).
 
 ## ABI
@@ -126,7 +129,7 @@ cargo test --workspace          # full suite incl. Euler benches
 ```
 
 The FFI-symbol inventory test (`tests/ffi_symbols.rs`) counts the `#[axle_native]` exports, and `build.rs` fails the
-build if a `.axle` file declares a `native fn` without a matching Rust shim.
+build if a `.axle` file declares an `extern "C" fn` without a matching Rust shim.
 
 ## Known limitations
 

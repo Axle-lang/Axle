@@ -1,45 +1,42 @@
-//! Synthesise a destructor for every class that owns heap-backed
-//! fields but declares no explicit `drop()`.
+//! Synthesise a destructor for every class that owns heap-backed fields but
+//! declares no explicit `drop()`.
 //!
-//! Without it a class like the pure-Axle `HashMap` (three `malloc<T>`
-//! field buffers) leaks those buffers when an instance is destroyed:
-//! `hir_passes::drop_insertion` releases only *local* bindings, never
-//! a class's own fields, and the destructor registry
-//! ([`axle_hir::TypeIndices`]) is otherwise populated solely from
-//! explicit `destructor` blocks.
+//! Without it a class like the pure-Axle `HashMap` (three `malloc<T>` field
+//! buffers) leaks them on destruction: `hir_passes::memory::drop_insertion` releases only
+//! *local* bindings, never a class's own fields, and the destructor registry
+//! ([`axle_hir::TypeIndices`]) is otherwise populated solely from explicit
+//! `destructor` blocks.
 //!
-//! Pipeline role: AST→HIR is complete and the naming table is frozen.
-//! This fills the one gap lowering leaves — implicit field cleanup —
-//! by appending a `Destructor`-kind [`HirFunction`] whose body frees
-//! each owned field. Appending takes a fresh `FunctionId` (`= len`),
-//! so no existing id shifts. Must run **before** `run_pre_check`: the
-//! escape/arena promotion and the drop passes read the destructor
-//! registry, and codegen invokes the registered dtor on the
-//! refcount→0 / stack-drop paths.
+//! Pipeline role: AST→HIR is complete and the naming table is frozen. Appending a
+//! `Destructor`-kind [`HirFunction`] mints a fresh `FunctionId` (`= len`), so no
+//! existing id shifts. Must run **before** `run_pre_check`: escape/arena promotion
+//! and the drop passes read the registry, and codegen invokes the registered dtor
+//! on the refcount→0 / stack-drop paths.
 //!
-//! Scope: covers every owned-field shape that leaks otherwise —
-//! dynamic arrays (`T[]`, freed via `FreeArray`), `HeapShared<T>`
-//! (released via `RefcountDec`), single-object `HeapOwned<T>`
-//! (dtor-then-`free`), and `HeapWeak<T>` (released via
-//! `WeakDec` — without it the parent's weak slot never reaches zero and
-//! the cycle-break a `Weak` edge provides never reclaims the block).
+//! Scope: every owned-field shape that leaks otherwise — `T[]` (`FreeArray`),
+//! `HeapShared<T>` (`RefcountDec`), single-object `HeapOwned<T>` (dtor-then-`free`)
+//! and `HeapWeak<T>` (`WeakDec`, without which the parent's weak slot never reaches
+//! zero and the cycle-break a `Weak` edge provides never reclaims the block).
 //!
-//! Inheritance follows the derived-before-base chain: a destructor
-//! (synthesised or explicit) releases the class's **own** fields only,
-//! then invokes the nearest ancestor destructor on the same object
-//! pointer (`StackDtor` — dtor-only, no free). A subclass with no
-//! owned fields of its own still gets a chain-only destructor when an
-//! ancestor has one, so a base `drop()` body always runs for derived
-//! instances. An explicit destructor keeps its user body as written
-//! (it owns the cleanup of its class's fields — the registry forbids
-//! two dtors per class); the chain statement is appended after it.
+//! Inheritance follows the derived-before-base chain: a destructor (synthesised or
+//! explicit) releases the class's **own** fields only, then invokes the nearest
+//! ancestor destructor on the same pointer (`StackDtor` — dtor-only, no free). A
+//! subclass with no owned fields still gets a chain-only destructor when an ancestor
+//! has one, so a base `drop()` always runs for derived instances; an explicit
+//! destructor keeps its user body as written (the registry forbids two dtors per
+//! class) and the chain statement is appended after it.
 
 use std::collections::{HashMap, HashSet};
+
+use axle_common::limits;
 
 use axle_hir::{
     naming, CrateId, HirFunction, HirFunctionKind, HirParameter, HirProgram, HirStmtKind, HirType,
     HirTypeDef, ParamId, TypeId,
 };
+
+use axle_sema_kernel::dataflow;
+use axle_sema_kernel::graph::chain::walk_chain;
 
 pub(crate) mod field_cleanup;
 pub(crate) mod owned_string_fields;
@@ -82,11 +79,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
-    // Which `string` fields hold an allocation this object owes a release for
-    // — the one owning shape a field's *type* cannot answer. Computed before
-    // the own-heap-field flag below, which has to count them: a class whose
-    // only owning field is a string owes a teardown exactly as one holding a
-    // buffer does.
+    // Which `string` fields hold an allocation this object owes a release for —
+    // the one owning shape a field's *type* cannot answer. Computed before the
+    // own-heap-field flag, which has to count them.
     let owned_strings = owned_string_fields::owned_string_fields(program);
 
     // Per-class base edge, flattened-layout length, and own-heap-field
@@ -96,18 +91,16 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut fields_len: HashMap<TypeId, usize> = HashMap::new();
     let mut owns_heap: HashSet<TypeId> = HashSet::new();
     for (tid, def) in &program.types {
-        // A struct joins on the same terms and with no base: it is a value,
-        // but a field of it can still hold an allocation, and the value going
-        // out of scope is the only moment that allocation stops being
-        // reachable. Left out, its fields are storage no pass ever decides
-        // about — which is a leak with nothing to say so.
+        // A struct joins on the same terms and with no base: it is a value, but a
+        // field can hold an allocation, and going out of scope is the only moment
+        // that becomes unreachable. Left out, its fields are an undecided leak.
         let (base, fields) = match def {
             HirTypeDef::Class { base, fields, .. } | HirTypeDef::Exception { base, fields, .. } => {
                 (*base, fields)
             }
             HirTypeDef::Struct { fields, .. } => (None, fields),
             HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
-                continue
+                continue;
             }
         };
         bases.insert(*tid, base);
@@ -122,15 +115,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     }
 
     // A field holding a **value** whose own type owns heap storage makes this
-    // type own it too, one level up: the inner value has no binding of its
-    // own, so nothing but the outer teardown can reach it. Closed to a
-    // fixpoint because the chain has no bound — `A { b: B }`, `B { c: C }`,
-    // `C { buf: i32[] }` — and asking the question one level deep would leave
-    // `A` walking past `b`.
-    //
-    // Separate from `is_owned_heap_field`, which answers from the type alone:
-    // this answer depends on the set being built, so it is built here rather
-    // than asked circularly there.
+    // type own it too, one level up (the inner value has no binding of its
+    // own); closed to a fixpoint because the chain is unbounded. Separate from
+    // `is_owned_heap_field`, which answers from the type alone — this answer
+    // depends on the set being built, so it is built here rather than asked
+    // circularly there.
     let value_fields: HashMap<TypeId, Vec<TypeId>> = program
         .types
         .iter()
@@ -140,7 +129,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 | HirTypeDef::Class { fields, .. }
                 | HirTypeDef::Exception { fields, .. } => fields,
                 HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => {
-                    return None
+                    return None;
                 }
             };
             let held: Vec<TypeId> = fields
@@ -153,59 +142,61 @@ pub(crate) fn run(program: &mut HirProgram) {
             (!held.is_empty()).then_some((*tid, held))
         })
         .collect();
-    loop {
-        let grew: Vec<TypeId> = value_fields
-            .iter()
-            .filter(|(tid, held)| {
-                !owns_heap.contains(tid) && held.iter().any(|h| owns_heap.contains(h))
-            })
-            .map(|(tid, _)| *tid)
-            .collect();
-        if grew.is_empty() {
-            break;
+    // The kernel worklist over the inverted edge — held → container — so a
+    // nested owned field reaches its outer class, and each class is enqueued
+    // once whatever the field graph does.
+    let mut holders: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
+    for (tid, held) in &value_fields {
+        for h in held {
+            holders.entry(*h).or_default().push(*tid);
         }
-        owns_heap.extend(grew);
     }
+    owns_heap.extend(
+        dataflow::propagate(owns_heap.iter().map(|t| t.0), |n| {
+            holders
+                .get(&TypeId::new(n))
+                .into_iter()
+                .flatten()
+                .map(|t| t.0)
+        })
+        .into_iter()
+        .map(TypeId::new),
+    );
 
-    // Every class this run leaves with a destructor: the explicit set,
-    // every class that owns a heap field (`T[]` / `Shared<U>`), and —
-    // transitively — every subclass of such a class (it needs a
-    // chain-only dtor so the ancestor teardown runs for its
-    // instances). Element classification must see this FULL set — an
-    // `Inner[]` field of `Outer` needs `DtorThenFree(Inner)` when
-    // `Inner` itself gets a synthesised dtor this same run, even
-    // though that function isn't on the program yet. (`drop_insertion`
-    // sees it too: it rebuilds its registry from `program.functions`
-    // after this pass appends the dtors.)
-    let mut all_dtors: HashSet<TypeId> = explicit.union(&owns_heap).copied().collect();
-    loop {
-        let grew: Vec<TypeId> = bases
-            .iter()
-            .filter(|(tid, base)| {
-                !all_dtors.contains(tid) && base.is_some_and(|b| all_dtors.contains(&b))
-            })
-            .map(|(tid, _)| *tid)
-            .collect();
-        if grew.is_empty() {
-            break;
+    // Every class this run leaves with a destructor: the explicit set, every class
+    // owning a heap field, and transitively every subclass (which needs a chain-only
+    // dtor). Element classification must see the FULL set — `Inner[]` needs
+    // `DtorThenFree(Inner)` before `Inner`'s dtor is on the program.
+    let mut children: HashMap<TypeId, Vec<TypeId>> = HashMap::new();
+    for (tid, base) in &bases {
+        if let Some(b) = base {
+            children.entry(*b).or_default().push(*tid);
         }
-        all_dtors.extend(grew);
     }
+    let all_dtors: HashSet<TypeId> =
+        dataflow::propagate(explicit.union(&owns_heap).map(|t| t.0), |n| {
+            children
+                .get(&TypeId::new(n))
+                .into_iter()
+                .flatten()
+                .map(|t| t.0)
+        })
+        .into_iter()
+        .map(TypeId::new)
+        .collect();
 
-    // The chain target of a class's destructor: its nearest ancestor
-    // that has (or receives this run) a destructor. Depth-bounded like
-    // `assignability::is_subclass_of` — a cycle is rejected upstream
-    // (E0032), the bound is defence in depth.
+    // The chain target of a class's destructor: its nearest ancestor with (or
+    // receiving this run) a destructor. The kernel walk's two cuts lose no
+    // ancestor — a cycle closes only once its whole membership is visited, and
+    // a chain past the depth cap is read downstream as a too-deep prefix.
     let nearest_dtor_base = |tid: TypeId| -> Option<TypeId> {
-        let mut probe = bases.get(&tid).copied().flatten();
-        for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
-            let b = probe?;
-            if all_dtors.contains(&b) {
-                return Some(b);
-            }
-            probe = bases.get(&b).copied().flatten();
-        }
-        None
+        walk_chain(tid, limits::MAX_INHERITANCE_DEPTH as u32, |t| {
+            bases.get(&t).copied().flatten()
+        })
+        .beyond_start()
+        .iter()
+        .copied()
+        .find(|b| all_dtors.contains(b))
     };
 
     // `(class, field index)` of every collection backing `string[]` field
@@ -242,11 +233,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
-    // An explicit destructor participates in the same chain: its body
-    // gains the base-dtor invocation as its final statement, so a
-    // subclass `drop()` does not skip the ancestor teardown.
-    // Idempotent — a body whose tail already chains to that base (a
-    // carried stdlib dtor re-entering synthesis) is left untouched.
+    // An explicit destructor joins the same chain: its body gains the base-dtor
+    // call as its final statement, so a subclass `drop()` does not skip the
+    // ancestor teardown. Idempotent — an already-chained body is left untouched.
     let chained_explicit: Vec<(usize, TypeId)> = program
         .functions
         .iter()
@@ -263,14 +252,14 @@ pub(crate) fn run(program: &mut HirProgram) {
         })
         .collect();
 
-    // Publish the synthesised-dtor class set (exactly the classes we
-    // append a dtor for) so the arena owned-graph promotion can tell a
-    // synth-only dtor from a user one. Set before the early return so it
-    // is authoritative whenever any plan exists.
-    program.synth_dtor_classes = plans.iter().map(|p| p.class_id).collect();
+    // The classes this run appends a destructor for — the input the stamp
+    // reads to tell a synth-only dtor from a user one. Collected before the
+    // early return so it is authoritative whenever any plan exists, and before
+    // the loop below consumes `plans`.
+    let synthesised: HashSet<TypeId> = plans.iter().map(|p| p.class_id).collect();
 
     if plans.is_empty() && chained_explicit.is_empty() {
-        stamp_dtor_origins(program);
+        stamp_dtor_origins(program, &synthesised);
         return;
     }
 
@@ -311,7 +300,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         program.push_function(f);
     }
     program.restore_node_id_allocator(ids);
-    stamp_dtor_origins(program);
+    stamp_dtor_origins(program, &synthesised);
 }
 
 #[cfg(test)]
@@ -718,7 +707,7 @@ mod tests {
             "Owner",
             vec![("buf", dyn_arr(HirType::I32))],
         ));
-        // The base's destructor is the user's: outside `synth_dtor_classes`.
+        // The base's destructor is the user's: this run wrote none for it.
         p.push_function(HirFunction {
             name: naming::dtor_of("Base"),
             kind: HirFunctionKind::Destructor {
@@ -769,13 +758,12 @@ mod tests {
         );
     }
 
-    /// The stamped origin must agree with `synth_dtor_classes` for every class
-    /// that ends up with a destructor: in the set means synthesised (and
-    /// elidable by the owned-graph promotion), outside it means user-written
-    /// (whose body may do anything and is never elided). The equality is the
-    /// guard that makes reading the field instead of the set safe.
+    /// The stamp must tell a compiler-written destructor from a user-written
+    /// one: `Synthesised` is what the owned-graph promotion reads to know the
+    /// dtor is elidable, `UserWritten` that the body may do anything and is
+    /// never elided.
     #[test]
-    fn test_synth_dtor_stamped_origin_equals_the_synth_class_set() {
+    fn test_synth_dtor_stamp_separates_synthesised_from_user_written() {
         let mut p = HirProgram::new();
         let owner = p.push_type(class_with_fields(
             "Owner",
@@ -799,28 +787,32 @@ mod tests {
         });
         run(&mut p);
 
-        for (id, def) in &p.types {
-            let Some(facts) = def.class_facts() else {
-                continue;
-            };
-            let Some(fid) = facts.dtor.function() else {
-                continue;
-            };
-            assert_eq!(
-                matches!(facts.dtor, DtorOrigin::Synthesised(_)),
-                p.synth_dtor_classes.contains(id),
-                "class {id:?}: the field and the set must agree"
-            );
+        for id in [owner, hand] {
+            let facts = p
+                .type_def(id)
+                .class_facts()
+                .expect("the class carries facts");
+            let fid = facts.dtor.function().expect("the class has a destructor");
             assert!(
                 matches!(p.functions[fid.0 as usize].kind,
-                    HirFunctionKind::Destructor { class, .. } if class == *id),
+                    HirFunctionKind::Destructor { class, .. } if class == id),
                 "the stamped id must name this class's destructor"
             );
         }
+        let owner_dtor = p.type_def(owner).class_facts().map(|f| f.dtor);
+        assert!(
+            matches!(owner_dtor, Some(DtorOrigin::Synthesised(_))),
+            "the compiler wrote Owner's destructor"
+        );
         assert!(p
             .type_def(owner)
             .class_facts()
             .is_some_and(|f| f.dtor.is_elidable()));
+        let hand_dtor = p.type_def(hand).class_facts().map(|f| f.dtor);
+        assert!(
+            matches!(hand_dtor, Some(DtorOrigin::UserWritten(_))),
+            "Hand wrote its own destructor"
+        );
         assert!(p
             .type_def(hand)
             .class_facts()

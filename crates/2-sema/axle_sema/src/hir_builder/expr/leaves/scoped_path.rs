@@ -2,8 +2,8 @@
 //!
 //! The AST stores the namespace as a free-form `Expression`; HIR
 //! requires a `TypeId` so codegen can do a static table lookup.
-//! Only bare-identifier namespaces are resolvable today — richer
-//! paths emit a diagnostic.
+//! Only bare-identifier namespaces are resolvable — richer paths
+//! emit a diagnostic.
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_common::target::{Arch, Platform};
@@ -65,21 +65,19 @@ pub(crate) fn check(
             },
         );
     }
-    // `Class::FIELD` — a `static` class field. It is registered as a global
-    // keyed by the qualified name, so the read is the same `Global` node a
-    // top-level `const` produces and codegen needs nothing new. Asked before
-    // the enum-variant check, because the two namespaces are disjoint: a class
-    // has no variants, and the miss below would report one that never existed.
+    // `Class::FIELD` — a `static` class field, registered as a global keyed by
+    // the qualified name, so the read is the `Global` node a top-level `const`
+    // produces. Asked before the enum-variant check: the namespaces are disjoint,
+    // so the miss below would report a variant that never existed.
     let key = naming::static_field_of(&ctx.pretty_type(&HirType::User(ns_id)), name);
     if let Some((gid, ty)) = ctx.naming.ids.lookup_global(&key) {
         let ty = ty.clone();
         return ctx.make_expr(span, ty, HirExprKind::Global(gid));
     }
-    // A payload-free enum's variant lowers to a bare-tag `ScopedPath`.
-    // When `ns_id` is an enum, `name` must be a real variant; a typo
-    // like `Color::NotAVariant` would otherwise reach codegen as
-    // well-typed-but-wrong HIR. The bare `ScopedPath` is reserved for
-    // genuine non-enum namespaces (associated-constant access).
+    // A payload-free enum's variant lowers to a bare-tag `ScopedPath`: when
+    // `ns_id` is an enum, `name` must be a real variant, or a typo like
+    // `Color::NotAVariant` reaches codegen as well-typed-but-wrong HIR. The bare
+    // `ScopedPath` is reserved for genuine non-enum namespaces.
     if let Some(enum_name) = enum_name_if_missing_variant(ctx, ns_id, name) {
         ctx.err(SemanticError::unknown_enum_variant(&enum_name, name, span));
         return ctx.make_error(span, HirType::User(ns_id));
@@ -216,10 +214,9 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
     }
     if ctx.stdlib_meta.find_enum_any_module(ns_name).is_some() {
         // Two stdlib modules declaring an enum of the same name make a bare
-        // `Name::Variant` reference ambiguous — `find_enum_any_module`
-        // resolves it first-wins, which would silently graft one enum's
-        // discriminants. Reject rather than miscompile. (Latent: stdlib enum
-        // names are unique today, so this never fires.)
+        // `Name::Variant` ambiguous — `find_enum_any_module` resolves it
+        // first-wins, silently grafting one enum's discriminants. Reject rather
+        // than miscompile; stdlib enum names are unique, so this is latent.
         if ctx.stdlib_meta.enum_module_count(ns_name) > 1 {
             ctx.err(SemanticError::ambiguous_stdlib_enum(
                 ns_name,

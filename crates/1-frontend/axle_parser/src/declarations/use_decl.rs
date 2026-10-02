@@ -36,11 +36,9 @@ impl Parser {
         let tree;
         loop {
             if !self.match_token(&Token::ColonColon) {
-                // No more `::` — whichever identifier we just parsed
-                // is the leaf. Allow a trailing `as alias`.
-                // `path` is seeded with one segment before the loop and
-                // only grows — an empty pop is a structural bug surfaced
-                // as a diagnostic, not a panic.
+                // No more `::` — the identifier just parsed is the leaf; allow a
+                // trailing `as alias`. `path` only grows, so an empty pop is a
+                // structural bug surfaced as a diagnostic, not a panic.
                 let Some(last) = path.pop() else {
                     return Err(ParseError::new(
                         "use path lost its leading segment",

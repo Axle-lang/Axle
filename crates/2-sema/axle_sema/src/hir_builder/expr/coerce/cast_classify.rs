@@ -110,14 +110,11 @@ pub(super) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
     if from == to {
         return Some(CastKind::Reinterpret);
     }
-    // Integer → integer, derived from the two widths rather than enumerated.
-    // Eight integer types make fifty-six ordered pairs, and a table of that
-    // size is not read, it is trusted — a missing pair reads to the user as
-    // "cannot cast u32 to u64", which is not a rule anyone could have meant.
-    //
-    // Equal widths differing only in signedness are a `Reinterpret`: the bits
-    // do not move, only the reading of them does, which is precisely what the
-    // user wrote the cast to say.
+    // Integer → integer, derived from the two widths rather than enumerated: a
+    // table of fifty-six ordered pairs is not read, it is trusted, and a missing
+    // pair reads as "cannot cast u32 to u64", a rule nobody could have meant.
+    // Equal widths differing only in signedness are a `Reinterpret` — the bits
+    // do not move, only the reading, which is what the cast says.
     if let (Some(f), Some(t)) = (from.int_kind(), to.int_kind()) {
         return Some(match f.bits().cmp(&t.bits()) {
             Ordering::Less => CastKind::IntWidening,
@@ -126,27 +123,18 @@ pub(super) fn classify_cast(from: &HirType, to: &HirType) -> Option<CastKind> {
         });
     }
     let kind = match (from, to) {
-        // int→float is accepted for every pair, including the lossy ones
-        // (`i64 → f32` / `i64 → f64` / `i32 → f32` lose precision past the
-        // mantissa). This is tolerated by design — the conversion is total
-        // and never traps (unlike float→int, whose out-of-range / rounding
-        // is undefined and so must be named by the user). C accepts the
-        // same implicit widening; naming it would be noise.
-        // Every integer to every float, and back — the instruction each
-        // direction needs (`sitofp`/`uitofp`, `fptosi`/`fptoui`) is chosen
-        // from the `signedness` stamp, not from the pair named here.
+        // int→float for every pair, lossy ones included: the conversion is total
+        // and never traps, unlike float→int whose out-of-range is undefined and so
+        // must be named by the user. The instruction each direction needs comes
+        // from the `signedness` stamp, not the pair.
         _ if from.is_integer() && to.is_float() => CastKind::IntToFloat,
         _ if from.is_float() && to.is_integer() => CastKind::FloatToInt,
         (F32, F64) => CastKind::FloatWidening,
         (F64, F32) => CastKind::FloatTruncation,
-        // A dynamic array decays to the raw user-data pointer of its
-        // heap buffer — the FFI seam, handed to a C binding under
-        // `unsafe`. ONLY `array → ptr`: never `array → array` (which
-        // would reinterpret the element type and defeat the bounds
-        // check) nor `array → i64` (which would fabricate an address),
-        // because `is_reinterpretable_ptr` deliberately excludes arrays.
-        // The `to`-is-`ptr` shape means the `unsafe`-cast gate in
-        // `cast()` always fires on it.
+        // A dynamic array decays to its heap buffer's user-data pointer, the FFI
+        // seam under `unsafe`. ONLY `array → ptr`: `array → array` would reinterpret
+        // the element type and defeat the bounds check, `array → i64` would
+        // fabricate an address; `is_reinterpretable_ptr` excludes arrays.
         _ if from.is_dynamic_array() && matches!(to, HirType::Ptr(_)) => CastKind::Reinterpret,
         // Pointer ↔ pointer is still a Reinterpret — the user is
         // explicitly saying "treat this address as a different

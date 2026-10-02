@@ -47,13 +47,10 @@ pub(in crate::hir_codegen) fn arith<'ctx, 'hir>(
     let op = b.op;
     let l = cg.lower_expr(&b.lhs)?;
     let r = cg.lower_expr(&b.rhs)?;
-    // SIMD vector arithmetic: both operands must already be the same
-    // `<lanes x elem>` shape per sema's `promote_numeric` rule. The kernel
-    // routes vector add/sub/mul/div through the same doors a scalar takes,
-    // as long as both operands carry the matching vector type.
-    // The lane type carries the signedness, so it is read the same way a
-    // scalar's is — one producer for both, rather than a flag on the vector
-    // that a lane type could contradict.
+    // SIMD vector arithmetic: both operands are already the same `<lanes x elem>`
+    // shape per sema's `promote_numeric`, so the kernel routes vector
+    // add/sub/mul/div through the same doors a scalar takes. The lane type carries
+    // the signedness — one producer for both.
     if let HirType::Vec { elem, .. } = result_ty {
         return arith_vector(cg, op, l, r, elem.scalar_signedness());
     }
@@ -185,18 +182,16 @@ pub(in crate::hir_codegen) fn arith_vector<'ctx, 'hir>(
     let signed = signedness.is_signed();
     let lv = downcast::expect_vector(l, "Vec result type lowers the LHS to a SIMD vector")?;
     let rv = downcast::expect_vector(r, "Vec result type lowers the RHS to a SIMD vector")?;
-    // Same UB shapes as the scalar guards, lifted lane-wise: a zero
-    // divisor lane (poison for `sdiv`/`udiv`, `±Inf` for `fdiv`), plus —
-    // for signed integer lanes only — the `INT_MIN / -1` overflow lane,
-    // abort before the op so vector `/` `%` behaves like its scalar
-    // counterpart instead of silently producing poison.
+    // Same UB shapes as the scalar guards, lifted lane-wise: a zero divisor lane
+    // (poison for `sdiv`/`udiv`, `±Inf` for `fdiv`), plus — signed integer lanes
+    // only — the `INT_MIN / -1` lane. Abort before the op, as scalar `/` `%` do.
     if matches!(op, ArithOp::Div | ArithOp::Mod) {
         emit_vector_div_guard(cg, lv, rv, signedness)?;
     }
     if lv.repr().element().as_float().is_some() {
         let out = build_float_op(cg.ir(), op, lv, rv)?;
         if let Some(inst) = out.instruction() {
-            fast_math::apply_to_instruction(inst, cg.state.bindings.current_fp_mode);
+            fast_math::apply_to_instruction(inst, cg.current_fp_mode());
         }
         Ok(out.into())
     } else {
@@ -260,12 +255,9 @@ pub(in crate::hir_codegen) fn arith_int<'ctx, 'hir>(
     guard: SignedDivGuard,
 ) -> Result<Int<'ctx>, CodegenError> {
     let signed = signedness.is_signed();
-    // Constant `/` `%` → an exact multiply/shift sequence instead of the
-    // hardware `idiv` the `-O0` backend keeps (it runs no strength
-    // reduction). A power-of-two divisor lowers to shifts; any other
-    // constant lowers to a magic-multiply. A constant divisor `≠ 0, ±1` is
-    // nonzero and not the `INT_MIN / -1` overflow shape, so the path is
-    // UB-guard-free (same conclusion as `is_const_signed_div_safe`).
+    // Constant `/` `%` → an exact multiply/shift sequence, not the hardware
+    // `idiv` the `-O0` backend keeps: a power-of-two divisor becomes shifts, any
+    // other a magic-multiply. A divisor ≠ 0, ±1 needs no guard.
     if matches!(op, ArithOp::Div | ArithOp::Mod) {
         if let Some(out) = const_div::const_int_div_strength_reduce(cg, op, l, r, signed)? {
             return Ok(out);
@@ -296,6 +288,6 @@ pub(in crate::hir_codegen) fn arith_float<'ctx, 'hir>(
     let result = build_float_op(cg.ir(), op, l, r)?;
     // Stamp the function's FpMode flag bundle on the freshly-built
     // float instruction.
-    fast_math::apply_to_float(result, cg.state.bindings.current_fp_mode);
+    fast_math::apply_to_float(result, cg.current_fp_mode());
     Ok(result)
 }

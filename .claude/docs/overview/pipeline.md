@@ -42,7 +42,7 @@ Orchestrated by [`axle_cli::pipeline`](../../../crates/6-tools/axle_cli/README.m
 4. **Codegen** — 3 passes: declare types → declare functions → emit bodies. See [`../codegen/pipeline/overview.md`](../codegen/pipeline/overview.md).
    Before the optimisation pass runs, `axle_stdlib::STDLIB_BITCODE` + `axle_runtime::RUNTIME_BITCODE` are linked into the user module verbatim.
    A handful of hot native (Rust) runtime leaves (`axle_runtime::RUNTIME_NATIVE_IR` — the `Shared<T>` free/downgrade/upgrade trio and the string free/length-read leaves) are imported as `available_externally` so LLVM inlines them at the call site instead of crossing the opaque `libaxle_runtime.a` boundary.
-   See [`../runtime/README.md`](../runtime/README.md) §"Native-IR-leaf fold". This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
+   See [`../runtime/modules/native-ir-leaves.md`](../runtime/modules/native-ir-leaves.md). This is an IR merge, not link-time optimisation: there is no LTO plugin at the `lld` step.
 5. **Binary emission** — `axle_codegen_kernel::machine::verify_and_write` (the one door, and it verifies first), then lld. Windows links **in this process** through the kernel's `machine::lld_link`, so a user needs no `lld-link.exe` on their `PATH`; Unix spawns a cc driver over `ld.lld`. See [`../codegen/binary/`](../codegen/binary/).
    After a successful link, the CLI's `deploy_link_dlls` (`crates/6-tools/axle_cli/src/pipeline/emit.rs`) copies each `--link-lib` / manifest `[link]` library's `<lib>.dll` found in the `--lib-path` directories next to the produced executable (Windows sidecar deployment).
    A missing DLL is fine (static / system libs); a failed copy warns without failing the build.
@@ -90,7 +90,7 @@ The pipeline upholds the following invariants. They are enforced either by tooli
 - **Layering (R-01 … R-09).** No `use` of `axle_codegen::*` in sema or vice versa; L1 crates never import from L2/L3/L4; the L0 kernel crates reference no Axle domain type. `tools/watchdogs/check_layers.sh` rejects violations.
 - **Centralised string surfaces.** Runtime ABI symbol names live in `axle_common::abi::*`. LLVM label strings (`"entry"`, `"then"`, etc.) live in `axle_codegen::labels::*`. Codegen diagnostic strings live in `axle_codegen::error::msg::*`; sema diagnostic strings live in `SemanticError::*` factories.
 - **Single codegen path.** `axle_codegen` has zero `axle_ast` / `axle_sema` / `axle_parser` / `axle_lexer` dependency.
-- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
+- **Sema owns all checks.** Ownership / exception / type / escape walkers live as sibling top-level modules of `axle_sema` (`hir_checks/`, `hir_passes/memory/escape/`, `hir_analyses/`) and are scheduled by `analyze_with_opts` — there is no separate analyser crate.
 - **Exhaustive dispatchers.** `HirExprKind` and `HirStmtKind` are matched without a wildcard arm in `axle_codegen::hir_codegen::*`. Adding a HIR variant fails to compile until codegen handles it.
 
 ### CI watchdog scripts
@@ -108,8 +108,8 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `unsupported-ratchet` | `CodegenError::Unsupported` count stays at baseline |
 | `axle_internal_lint` `no-typeid-zero` | No `TypeId::new(0)` / `TypeId::default()` — the sentinel-id slot is reserved for `axle_hir`'s pre-seeded types |
 | `axle_internal_lint` `file-too-long` | Every production file ≤ 450 non-test lines |
-| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema |
-| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. Exempt: `hir_codegen/ctx/resolve.rs`, the addressing layer `read/` is built on |
+| `axle_internal_lint` `hir-walker-in-codegen` | Codegen has no `fn(&HirExpr/Block/Stmt) -> bool/Option/u64/u32/usize/String` — fact extraction belongs in sema. Exempt: `hir_codegen/read/`, the reading surface, where a fact-shaped signature is the reader being declared rather than a decision taken |
+| `axle_internal_lint` `hir-read-outside-reading-surface` | Every read of `cg.hir` in `axle_codegen` sits inside `hir_codegen/read/`, the reading surface carrying one function per stamped fact — a lowerer that cannot reach the HIR cannot re-derive a fact from it. Gates the *access*, not a helper signature, so the three shapes rustfmt gives `cg.hir` are all matched. The same invariant is asked a second way of a `&HirLocal` / `&HirParameter` / `&HirFunction`: a field read off one of those is the same finding, whether the node came from an accessor or arrived as a parameter — the anchor is the node's type, so the rule does not depend on how it was obtained. The node's own `id` is read anywhere: it addresses the node rather than saying anything about it, and it is what the surface's own readers take. Exempt: `hir_codegen/ctx/resolve.rs` and `hir_codegen/ctx/local_index.rs`, the addressing layer `read/` is built on, and `axle_codegen/src/units.rs`, the unit partitioner `read/` is `pub(in crate::hir_codegen)`-closed to |
 | `axle_internal_lint` `kind-match-outside-dispatcher` | A `match` / `matches!` naming a `HirExprKind` / `HirStmtKind` variant, only inside the declared dispatchers and variant-unpackers |
 | `check_no_hir_stmt_walk_wildcard.sh` | A hand-rolled HIR statement walk (covering ≥3 loop variants) outside an `impl HirVisit*` is exhaustive — every `HirStmtKind` is enumerated so a new variant breaks the build instead of being silently skipped. Both spellings of the hole are caught: a `match` closed by a wildcard arm, and a run of `if let HirStmtKind::…` arms, which has no wildcard because falling off the end of the chain *is* the wildcard |
 | `check_no_manual_full_hir_walk.sh` | Stricter than the wildcard gate: a statement-kind `match` covering ≥4 loop variants (the signature of a full statement walk) is rejected even when fully enumerated, unless it sits inside an `impl HirVisit* / HirStmtRewrite` or delegates descent to `walk_hir_stmt*` — re-rolling the descent skeleton by hand duplicates `axle_hir::visitor` |
@@ -130,7 +130,7 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `raw-builder-in-codegen` | Every codegen IR op goes through the kernel's guarded `FnBuilder` (`cg.ir()`); no raw `cg.mcg.builder` use except the `unsafe` GEP builders the kernel cannot wrap |
 | `axle_internal_lint` `panicking-downcast` | No panicking LLVM `into_*_value()` / `into_*_type()` downcast in codegen — the kernel's fallible `downcast::expect_*` / `expect_*_type` families surface a typed `IrError::Shape` instead |
 | `axle_internal_lint` `alloca-outside-entry` | Every stack allocation is emitted in the function entry block (`ProgramCodegen::entry_slot` → `FnBuilder::slot_in_entry`); a body-positioned alloca re-allocates per loop iteration |
-| `axle_internal_lint` `std-in-runtime-leaf` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/os_thread.rs`, `concurrency/sync/sys_*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
+| `axle_internal_lint` `std-in-runtime-leaf` | `axle_runtime`'s production code names none of `std::{env, fs, io, net, process, thread, time}` — each is an entry point whose body reaches `panic!`, and a staticlib fuses its codegen units into one object, so a single edge loads `std`'s unit (panic hook, backtrace reader, demangler) into every compiled program. Every one of them has a seam in the runtime already (`ffi/os_time.rs`, `ffi/os_env.rs`, `ffi/fs_shims/`, `concurrency/thread/os_thread.rs`, `concurrency/sync/sys_*.rs`, `diag.rs`), so the gate carries no allowlist. `Duration` is `core`'s and is spelled `core::time::Duration` for that reason |
 | `axle_internal_lint` `lld-reached-outside-door` + `linker-spawned-as-subprocess` | LLD is reached through `axle_codegen_kernel::machine::lld_link` and nowhere else. Two ways back: a second caller naming the shim's `axle_lld_link_*` symbol, which skips the poison flag that stops a link running on state LLD declared spent; and a `Command::new` naming a linker again, which silently puts `lld-link` back on the user's `PATH` as a requirement. The Unix `cc` driver is exempt — it is not a linker, it supplies `crt1.o` and the sysroot paths |
 
 The authoritative script → rule mapping is the §11 table of
@@ -143,10 +143,14 @@ treats a `#[cfg(test)]` as the inline-test boundary only when it is
 immediately followed by a `mod …` declaration, so a mid-file
 `#[cfg(test)] use …;` does not hide the production code below it.
 
-In addition, `assert_well_formed()` runs `assert_analyses_ran()` under
-`#[cfg(debug_assertions)]` so a `HirProgram` reaching codegen without
-every sema analysis having executed (one bit per pass on
-`HirProgram::analyses_run: AnalysesRun`) fails loudly in dev / CI.
+In addition, sema's debug-only post-conditions run under
+`#[cfg(debug_assertions)]` — `assert_well_formed()`, `assert_analyses_ran()` and
+`validate_references()` — so a `HirProgram` reaching codegen without every sema
+analysis having executed (one bit per pass on
+`HirProgram::analyses_run: AnalysesRun`) fails loudly in dev / CI. The bit list
+and the assertion are generated from one declaration, the macro over
+`crates/0-base/axle_hir/src/program/analyses_run.rs`, so a bit cannot be added
+without being checked.
 
 ## Memory-model guarantees emitted by the pipeline
 
@@ -189,7 +193,7 @@ The HIR-level passes that run by default:
 | Pass | Role |
 |---|---|
 | `const_fold` | Compile-time arithmetic + bool folding |
-| `peephole` | Local rewrites in `hir_passes/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
+| `peephole` | Local rewrites in `hir_passes/numeric/peephole.rs` (≈12 pattern families: `x+0`, `x*1`, `x/1`, `x%1`, `x^x`, `c?x:x`, `!!b`, …) |
 | `strength_reduce` | `Mul` by a power-of-two → shift (negative: shift + negate). `Div` / `Mod` stay put — signed rounding asymmetry |
 | `self_tail_call` | Self-tail-recursion → `while(true)` loop (TRE) |
 | `licm` | Hoists loop-invariant scalar `let`s into the pre-header |

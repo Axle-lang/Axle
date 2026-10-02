@@ -148,10 +148,9 @@ impl Parser {
             }
         };
         // Rewrite the fused token to its remainder; `pos` stays put so the
-        // enclosing generic level (or the following operator) reads it next.
-        // Record the original in the split-undo log FIRST so a turbofish
-        // speculation that later fails can restore the glued token (otherwise
-        // `a >> b` / `a >= b` re-parses as the wrong tree — a silent misparse).
+        // enclosing generic level (or following operator) reads it next. Record the
+        // original in the split-undo log first, so a turbofish speculation that
+        // later fails can restore the glued token — else `a >> b` re-parses wrong.
         if self.pos < self.tokens.len() {
             self.token_splits
                 .push((self.pos, self.tokens[self.pos].token.clone()));
@@ -178,11 +177,9 @@ impl Parser {
                 self.advance();
                 Ok(name)
             }
-            // Allow certain keywords to be used as identifiers —
-            // spellings sourced from `axle_lexer::token::kw` so the
-            // identifier-form string matches the lexer's
-            // `#[token(...)]` exactly (a future keyword rename
-            // updates one place).
+            // Certain keywords double as identifiers — spellings sourced from
+            // `axle_lexer::token::kw` so the identifier-form string matches the
+            // lexer's `#[token(...)]` exactly, one place to rename.
             Token::Shared => {
                 self.advance();
                 Ok(kw::SHARED.to_string())

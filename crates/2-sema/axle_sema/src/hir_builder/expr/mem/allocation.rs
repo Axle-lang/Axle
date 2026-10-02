@@ -56,11 +56,9 @@ fn lower_named_alloc(
     span: Span,
     shape: AllocShape,
 ) -> HirExpr {
-    // `new Foo<T>(args)` must resolve to the per-T instantiation
-    // TypeId, not the template's, so the ctor + method tables on
-    // the receiver are the cloned ones. Route through
-    // `try_instantiate` for the generic case; fall back to the
-    // standard type lookup otherwise.
+    // `new Foo<T>(args)` must resolve to the per-T instantiation TypeId, not
+    // the template's, so the receiver's ctor + method tables are the cloned
+    // ones: route through `try_instantiate`, fall back to the plain lookup.
     let resolved: Option<TypeId> = if generic_args.is_empty() {
         ctx.lookup_type_or_err(class_name, span)
     } else {
@@ -83,12 +81,10 @@ fn lower_named_alloc(
                 ctx.err(SemanticError::undefined_type(class_name, span));
                 None
             }
-            // Any other instantiated shape is an internal inconsistency
-            // (not a user-facing miss): `instantiated_type_id` cannot
-            // reduce it to a class `TypeId`. Surface a typed internal
-            // diagnostic here rather than falling silently into an
-            // `HirExpr::Error` that only trips codegen's
-            // `HIR_ERROR_REACHED_CODEGEN` with no sema message.
+            // Any other instantiated shape is an internal inconsistency, not a
+            // user-facing miss: `instantiated_type_id` cannot reduce it to a
+            // class `TypeId`. Surface a typed internal diagnostic rather than an
+            // `HirExpr::Error` that only trips codegen with no sema message.
             Some(_) => {
                 ctx.err(SemanticError::instantiation_shape_invalid(class_name, span));
                 None
@@ -114,12 +110,10 @@ fn lower_named_alloc(
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     match shape {
         AllocShape::Shared => {
-            // A stdlib handle class is an `i64` registry handle, not a
-            // heap struct: its native ctor returns the handle by value,
-            // so wrapping it in a refcounted `Shared<...>` header stores
-            // a copy the handle methods never read back — aborts
-            // cross-thread. Reject here (the runtime can't honour it);
-            // `Shared<UserClass>` stays valid.
+            // A stdlib handle class is an `i64` registry handle, not a heap
+            // struct: its native ctor returns the handle by value, so a
+            // refcounted `Shared<...>` header stores a copy never read back —
+            // aborting cross-thread. Reject it here; `Shared<UserClass>` stands.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
                 ctx.err(SemanticError::shared_handle_class_rejected(
                     class_name, span,
@@ -142,17 +136,15 @@ fn lower_named_alloc(
             )
         }
         AllocShape::Heap => {
-            // Stdlib handle classes are i32 registry handles at the
-            // LLVM level — `new AtomicI32(7)` lowers to a direct
-            // call to the native `_new(7)` and returns the i32
-            // handle verbatim. The resulting expression's type is
-            // `User(id)` (no `HeapOwned` wrap) so the declared type
-            // of a `let ai : AtomicI32` matches without a cast.
+            // Stdlib handle classes are i32 registry handles: `new AtomicI32(7)`
+            // lowers to a direct call to the native `_new(7)` returning the
+            // handle verbatim, typed `User(id)` with no `HeapOwned` wrap, so a
+            // declared `let ai : AtomicI32` matches without a cast.
             if ctx.program.stdlib_handle_classes.contains(&ty_id) {
                 // Validate the user-supplied arg count + types
-                // against the synthetic ctor — stdlib handle
-                // classes were silently accepting wrong-arity calls
-                // before this guard.
+                // against the synthetic ctor — without this guard a
+                // stdlib handle class silently accepts a wrong-arity
+                // call.
                 ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
                 return ctx.make_expr(
                     span,
@@ -190,11 +182,10 @@ fn lower_named_alloc(
                 arena: ArenaId::new(0),
                 strategy: HirAllocStrategy::ArenaBump,
                 unwind: Default::default(),
-                // Stamped later by `hir_passes::escape::arena`, which is where
-                // the class's `Finalization` is in hand. Lowering knows the
-                // tier the source asked for, not what tearing the class down
-                // costs, and `None` here registers nothing — the answer for a
-                // plain-data object and the safe start for any other.
+                // Stamped later by `hir_passes::memory::escape::arena`, where the
+                // class's `Finalization` is in hand: lowering knows the tier the
+                // source asked for, not what teardown costs. `None` registers
+                // nothing — the answer for plain data and the safe start.
                 finalizer: None,
             }),
         ),
@@ -256,33 +247,19 @@ pub(crate) fn malloc(
             count_hir.span,
         ));
     }
-    // `malloc<T>` needs an element with a storage representation. A
-    // `Unit` element (e.g. via a malformed alias) has no slot to size,
-    // so codegen would reject it with an internal error — surface a
-    // front-end diagnostic here instead, the way `malloc_count_not_integer`
-    // does for a bad count. `Error` is a post-error sentinel: skip it so
-    // we don't double-diagnose an already-failing element.
+    // `malloc<T>` needs an element with a storage representation: a `Unit`
+    // element (a malformed alias) has no slot to size, so codegen would reject
+    // it with an internal error — surface the front-end diagnostic here
+    // instead. `Error` is a post-error sentinel: skip it to avoid a duplicate.
     if matches!(elem, HirType::Unit) {
         ctx.err(SemanticError::malloc_unsized_element(span));
         return ctx.make_error(span, HirType::Unit);
     }
-    // Refcounted and destructor-bearing element types are safe :
-    // `transforms::drop_insertion` classifies the element shape
-    // and emits `HirStmtKind::FreeArray` with the matching
-    // per-slot cleanup walk (`RefcountDec` for `Shared<U>`,
-    // `DtorThenFree(class)` for user classes with `~class()`)
-    // before `libc::free(arr)`. No source-level guard is needed.
-    //
-    // The result type is the dynamic array the declaration claims —
-    // `malloc<T>(count : i64) : T[]` — and not `HeapOwned<T>`, because the
-    // buffer really is one: `strategy::decide_malloc_array` routes this
-    // site to the libc or the huge tier and to nothing else, and both allocate
-    // `payload + ARRAY_HEADER_SIZE`, so the `[capacity|length]` header a `T[]`
-    // index, `.length` and `FreeArray` read is always there. Typing it
-    // `HeapOwned<T>` gave a run of elements the same spelling as one heap
-    // object: the annotation was accepted and then replaced, `.length` on a
-    // single object answered a read of eight bytes below it, and the buffer
-    // could not be handed to any function asking for a `T[]`.
+    // An owning element type needs no guard here: `strategy::decide_malloc_array`
+    // picks the tier and `drop_insertion` walks the slots. The result type is
+    // the dynamic array the declaration claims, never `HeapOwned<T>` — every
+    // site here allocates `payload + ARRAY_HEADER_SIZE`, so the header its
+    // readers assume is always there.
     ctx.make_expr(
         span,
         HirType::Array {

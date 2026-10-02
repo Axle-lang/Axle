@@ -1,13 +1,11 @@
-//! Regression guard for BUG-1: in a real multi-file project, identifiers
-//! must be coloured — they used to render white.
-//!
-//! Two root causes, both fixed in `semantic_tokens::decls`:
-//!   * a local binding emitted a `VARIABLE` token covering its *entire*
-//!     `let` statement, overlapping (and, since overlapping semantic
-//!     tokens render as the outermost, whitening) every identifier on the
-//!     line — the call, its receiver, its arguments;
-//!   * a global binding's token sat on the `let` / `const` keyword instead
-//!     of the name.
+//! In a real multi-file project, identifiers must be coloured. Two root
+//! causes, both handled in `semantic_tokens::decls`:
+//!   * a local binding's `VARIABLE` token must cover the name identifier,
+//!     not its *entire* `let` statement — overlapping semantic tokens render
+//!     as the outermost, so a statement-wide token whitens every identifier
+//!     on the line (the call, its receiver, its arguments);
+//!   * a global binding's token must sit on the name, not on the
+//!     `let` / `const` keyword.
 //!
 //! Both are anchored on the binding's name identifier.
 

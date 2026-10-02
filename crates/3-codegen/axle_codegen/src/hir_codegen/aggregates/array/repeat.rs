@@ -169,10 +169,8 @@ pub(in crate::hir_codegen) fn array_repeat<'ctx, 'hir>(
             fill_heap_buffer_with(cg, buffer, elem, count_v, v, fill_byte_v)?;
             Ok(buffer.into())
         }
-        // ArrayRepeat does not produce SharedAlloc / ArenaBump /
-        // StdlibFfiHandle today — sema would never stamp those on a
-        // T[count] expression. Treat them as internal errors so a
-        // regression is caught loudly rather than silently producing
+        // Sema never stamps these on a `T[count]` expression, so treat them as
+        // internal errors: a regression is caught loudly rather than producing
         // the wrong tier.
         HirAllocStrategy::SharedAlloc
         | HirAllocStrategy::ArenaBump
@@ -204,11 +202,9 @@ fn array_repeat_headered<'ctx, 'hir>(
         layout: _,
     } = plan;
     let zero_fill = fill_byte == Some(0);
-    // `malloc_array` guards a negative count itself; the guard goes when sema
-    // proved the count non-negative. Read off the recorded interval, not off the
-    // count's shape: a literal is the narrowest way to be non-negative, and asking
-    // the expression re-derives a fact sema already holds (CONV-001). A count of
-    // `0` is a valid header-only allocation, so the floor is `>= 0`.
+    // `malloc_array` guards a negative count; the guard goes when sema proved
+    // non-negativity, read off the recorded interval rather than the count's
+    // shape. `0` is a valid header-only allocation, so the floor is `>= 0`.
     let runtime_check = if read::program::count_is_nonneg(cg, count.id) {
         MallocRuntimeCheck::None
     } else {
@@ -234,12 +230,10 @@ fn array_repeat_headered<'ctx, 'hir>(
         return Ok(buffer);
     }
     let buffer_ptr = buffer.expect_pointer("array_repeat_headered")?;
-    // Fill exactly the slots `malloc_array` allocated by reading the count
-    // back from the buffer's `[capacity|length]` header — never by lowering
-    // `count` a second time. `count` may carry a side effect (`[v; getN()]`):
-    // a second evaluation could observe a larger value than the allocation
-    // sized the buffer for and overrun it. The header length is the i64
-    // element count `malloc_array_core` stored at `ARRAY_LEN_OFFSET`.
+    // Fill exactly the slots `malloc_array` allocated by reading the count back
+    // from the `[capacity|length]` header, never by re-lowering `count` — which
+    // may carry a side effect (`[v; getN()]`) and could then observe a larger
+    // value than the allocation sized the buffer for.
     let len_slot = cg
         .ir()
         .array_len_field(buffer_ptr, labels::LL_ARR_HDR_LEN_GEP)?;

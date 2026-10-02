@@ -6,16 +6,9 @@
 //! fire only when a sema check was bypassed (a test fixture that builds
 //! HIR directly, or a sema regression) — users never see them in a
 //! normal compilation, where `checks::unsupported_features` rejects the
-//! same shapes with a pointed `E07xx` diagnostic. Split out of
-//! `invariants` to keep each message table under the file-length cap.
+//! same shapes with a pointed `E07xx` diagnostic.
 
-// ── "Unlowered HIR variant leaked past sema" markers.
-//
-// Sema's `checks::unsupported_features` rejects each of these with a
-// pointed E0700-E0705 diagnostic. The codegen sites below fire
-// `internal_err(*)` only in the event the check was bypassed (test
-// fixture that builds HIR directly, or a sema regression that forgets
-// to run the check) — users never see them in normal compilation.
+// ── "Unlowered HIR variant leaked past sema" markers (E0700-E0705).
 
 pub const LAMBDA_LEAKED_PAST_SEMA: &str =
     "HirExprKind::Lambda reached codegen — sema's `checks::unsupported_features` \
@@ -46,25 +39,32 @@ pub const TRAIT_DISPATCH_RECEIVER_NOT_PTR: &str =
     "trait dispatch receiver lowered to a non-pointer value — the trait-typed \
      receiver must be an object pointer; sema and codegen drifted";
 
-// ── `super(...)` lowering — see `hir_codegen::super_call`.
+// ── `super(...)` lowering — see `hir_codegen::expr::super_call`.
 
-pub const SUPER_OUTSIDE_CLASS: &str = "super(...) outside of a class method (no enclosing class)";
-pub const SUPER_BASE_MISSING: &str = "super(...) in a class with no base";
+pub const SUPER_TARGET_UNRESOLVED_LEAKED_PAST_SEMA: &str =
+    "internal: super(...) reached codegen with no base constructor resolved — \
+     sema's `hir_builder::stmt::super_call::super_call` reports every unresolved site \
+     (E0001, E0040, E0041), so the node and its `base_ctor` field drifted";
 
-// ── `spawn` lowering — see `hir_codegen::concurrency::spawn`.
+// ── `Shared` transitions — see `hir_codegen::alloc::transitions`.
 
-// The user-facing rejection for these shapes lives in sema
-// (`checks::unsupported_features`, codes E0710..E0713). Codegen only
-// reaches these constants if a HIR rejected by sema somehow leaks
-// past — surfaced as an internal error so the regression is loud.
+pub const SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA: &str =
+    "internal: Shared::wrap / Shared::try_unwrap reached codegen with a payload \
+     that is not a class — sema's \
+     `expr::dispatch::calls::shared_call::shared_transition_call` refuses it \
+     with E0039";
+
+// ── `spawn` lowering — see `hir_codegen::concurrency::spawn` (E0710-E0713).
+
 pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
     "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";
 pub const SPAWN_TARGET_NOT_DIRECT_LEAKED_PAST_SEMA: &str =
     "internal: spawn on a non-direct call target reached codegen — sema E0713 should have rejected it";
 pub const SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA: &str =
     "internal: spawn on stdlib handle-class constructor reached codegen — sema E0712 should have rejected it";
-pub const SPAWN_CLASS_NO_CTOR: &str = "spawn on a class with no constructor is not supported — \
-     default-init isn't defined for concurrent construction";
+pub const SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA: &str =
+    "internal: spawn's constructor lookup found no ctor on the class — sema \
+     synthesises one for every class, so the class and ctor tables drifted";
 pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
     "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
 pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =

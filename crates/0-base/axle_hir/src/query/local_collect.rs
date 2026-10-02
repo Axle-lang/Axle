@@ -9,7 +9,9 @@
 use std::collections::HashSet;
 
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
-use crate::{CaptureSource, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId};
+use crate::{
+    CaptureSource, ExprWrite, HirBlock, HirExpr, HirExprKind, HirLValue, LocalId, ParamId,
+};
 
 /// Tracks whether a specific local binding escapes the block being walked.
 struct Escape {
@@ -43,11 +45,10 @@ impl Escape {
     /// here rather than silently defaulting (CONV-003/028).
     fn classify<'a>(&self, expr: &'a HirExpr) -> BoundRead<'a> {
         match &expr.kind {
-            // The address is a place expression that may name the binding, so
-            // the walk descends into it. This asks about *escape*, and a
-            // prefetch is the one address-taking shape that does not escape:
-            // nothing keeps the pointer, so a contained read inside it is a
-            // contained read like any other.
+            // The address is a place expression that may name the binding, so the
+            // walk descends into it. This asks about *escape*, and a prefetch is
+            // the one address-taking shape that does not escape: nothing keeps the
+            // pointer, so a read inside it is contained like any other.
             HirExprKind::Prefetch(_) => BoundRead::Descend,
             HirExprKind::Local(id) if *id == self.binding => BoundRead::Whole,
             HirExprKind::Field(f) | HirExprKind::SafeField(f) if self.is_binding(&f.receiver) => {
@@ -228,6 +229,12 @@ pub fn collect_local_writes(block: &HirBlock) -> HashSet<LocalId> {
 /// binding's own value intact and is ignored; an address-taken local or
 /// parameter IS a write, since the pointer may store through it.
 ///
+/// *Which* expressions write is [`HirExprKind::write`]'s answer, never a list
+/// restated here: that match is exhaustive, so an expression kind that starts
+/// carrying a place breaks its build until it is classified. Spelled as a
+/// second hand-rolled `match` it would have an invisible "writes nothing" and a
+/// missed variant would read exactly like a binding nothing reassigns.
+///
 /// This is the "binding-write" set — DISTINCT from [`collect_local_writes`],
 /// which tracks only bare `Local` targets (no params, no `AddrOf`). Keep
 /// them apart: a caller wanting the invariance/stability write-set needs the
@@ -237,32 +244,43 @@ pub fn record_binding_write(
     locals: &mut HashSet<LocalId>,
     params: &mut HashSet<ParamId>,
 ) {
-    if let Some(target) = expr.lvalue_write_target() {
-        match target {
+    match expr.kind.write() {
+        Some(ExprWrite::Place(target)) => match target {
             HirLValue::Local(l) => {
                 locals.insert(*l);
             }
             HirLValue::Param(p) => {
                 params.insert(*p);
             }
+            // A store *through* a place changes the pointee, never the binding
+            // that names it; `Error` never reaches a consumer.
             HirLValue::Field { .. }
             | HirLValue::Index { .. }
             | HirLValue::Deref(_)
             | HirLValue::Error => {}
+        },
+        // `&x` hands the address out; anything may store through it, so the
+        // operand's root binding is written from here on. `&x.field` names the
+        // pointee, not the binding, so only a bare leaf counts.
+        Some(ExprWrite::AddrOf(inner)) => {
+            if let HirExprKind::Local(l) = &inner.kind {
+                locals.insert(*l);
+            } else if let HirExprKind::Param(p) = &inner.kind {
+                params.insert(*p);
+            }
         }
-    }
-    if let HirExprKind::AddrOf(inner) = &expr.kind {
-        if let HirExprKind::Local(l) = inner.kind {
-            locals.insert(l);
-        } else if let HirExprKind::Param(p) = inner.kind {
-            params.insert(p);
-        }
+        None => {}
     }
 }
 
 /// The `(locals, params)` binding-write set of a whole `block` — one walk
-/// applying [`record_binding_write`] at every node. Retires the per-pass
-/// bespoke write-collector visitors (cse / licm).
+/// applying [`record_binding_write`] at every node, so every consumer of "may
+/// this binding be treated as fixed?" reads one answer.
+///
+/// **Which way it errs.** Over-reporting a write only declines a fold;
+/// *under*-reporting one substitutes a value the running program does not hold,
+/// which downstream becomes a wrong bounds proof and then an out-of-bounds
+/// access. Every unclassified shape therefore counts as a write.
 pub fn collect_binding_writes(block: &HirBlock) -> (HashSet<LocalId>, HashSet<ParamId>) {
     struct Writes {
         locals: HashSet<LocalId>,

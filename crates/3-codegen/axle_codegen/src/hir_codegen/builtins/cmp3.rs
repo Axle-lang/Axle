@@ -63,14 +63,11 @@ pub(super) fn lower_compare<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     args: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
-    // Arity (two operands) is guaranteed by the builtin dispatcher's
-    // `Arity::Exact(2)` check before this lowering runs.
-    // Peel the ownership wrappers sema attaches to user bindings so the
-    // dispatcher sees the underlying value type. `peel_hash_key` is the
-    // single source of truth for the ownership-peel predicate (its ABI
-    // representation is identical to the bare value), shared with the
-    // sibling `hash_key` dispatcher.
-    let arg_ty = args[0].ty.peel_hash_key().clone();
+    // Arity (two operands) is guaranteed by the dispatcher's `Arity::Exact(2)`
+    // check. Peel the ownership wrappers sema attaches to user bindings so the
+    // dispatcher sees the underlying value type; the ABI representation is
+    // identical, so the peel is shared with `hash_key` / `sortKey`.
+    let arg_ty = args[0].ty.peel_ownership();
     let a = cg.lower_expr(&args[0])?;
     let b = cg.lower_expr(&args[1])?;
     match arg_ty {

@@ -156,8 +156,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// An integer constant of width `repr` holding the bits of `v`, with
     /// `fill` deciding what the width above `v` takes.
     ///
-    /// The pattern door — see the module doc. It is the primitive the two
-    /// below delegate to.
+    /// The pattern door — see the module doc. Every integer constant here is a
+    /// width plus a pattern, and they all arrive through this one.
     pub fn const_bits(&self, repr: IntRepr<'ctx>, v: u64, fill: SignFill) -> Int<'ctx> {
         repr.const_bits(v, fill)
     }
@@ -181,10 +181,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     // `const_of_kind` is the door for a width the language names. The three
-    // below stay because their width is not the language's: an `i64` byte
-    // offset, an `i64` unsigned count and an `i8` buffer byte are the
-    // machine's, and naming a machine width through `IntKind` at every offset
-    // site would read as a claim about a type that has none.
+    // below stay because their width is the machine's — an `i64` byte offset, an
+    // `i64` count, an `i8` buffer byte — not a type the language has.
 
     /// An `i64` constant equal to `v`.
     pub fn const_i64(&self, v: i64) -> Int<'ctx> {

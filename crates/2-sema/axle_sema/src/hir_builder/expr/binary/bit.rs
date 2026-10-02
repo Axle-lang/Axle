@@ -52,18 +52,11 @@ pub(crate) fn check(
         let rhs_p = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::bitwise_non_integer(&lhs_p, &rhs_p, span));
     }
-    // Result-type stamp must match what codegen produces. For
-    // `& | ^` codegen widens the narrow operand to the wider type
-    // (`reconcile_bitop_widths`), so the result type is the
-    // promoted (wider) of the two — `i8 & i64` is `i64`. Stamping
-    // `lhs.ty` here would make `expr.ty` lie about the runtime
-    // width (CONV-001 drift). Shifts (`<< >>`) do NOT promote on
-    // the count operand: `i32 << i64_count` stays `i32`, so the
-    // result keeps `lhs.ty`.
-    //
-    // The shift count is exempt from the signedness rule for the same reason:
-    // `x << n` does not join its operands, so `u32 << i32` invents no reading
-    // of anything — exactly as `i32 << i64` is legal today.
+    // The stamp must be what codegen emits: `& | ^` widen the narrow operand
+    // (`reconcile_bitop_widths`), so the result is the promoted type — `i8 & i64`
+    // is `i64`, and `lhs.ty` would lie about that width. Shifts keep `lhs.ty`, and
+    // the shift count is exempt from the signedness rule for the same reason:
+    // `x << n` does not join its operands, so `u32 << i32` invents no reading.
     let ty = match op {
         BitOp::And | BitOp::Or | BitOp::Xor => match join_numeric(&lhs.ty, &rhs.ty) {
             NumericJoin::Ok(t) => t,

@@ -24,12 +24,10 @@ use crate::fs_shims::Kind;
 use crate::os_time;
 
 /// The entry's own attributes, without resolving a reparse point.
-// The walk's stack budget is this attribute, not the source shape. Each of
-// these builds a `WidePath` and returns before `remove_tree` descends, so at
-// source level no walk frame holds one — but LLVM's inliner hoists a callee's
-// `alloca` into the *caller's entry block*, which would put the buffer on every
-// frame of the recursion instead of one at a time. `#[inline(never)]` is what
-// makes the module header's claim a mechanism rather than a hope.
+// `#[inline(never)]` is load-bearing: LLVM's inliner hoists a callee's
+// `alloca` into the caller's entry block, which would put each `WidePath`
+// buffer on every frame of the recursion `remove_tree` runs, not one at a
+// time — the stack budget the module header claims.
 #[inline(never)]
 pub(super) fn attributes(path: &CPath) -> Option<FileAttributeData> {
     let wide = WidePath::for_win32(path.as_bytes(), &[])?;

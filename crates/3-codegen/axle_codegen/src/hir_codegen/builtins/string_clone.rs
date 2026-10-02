@@ -204,25 +204,16 @@ fn alloc_buffer<'ctx, 'hir>(
 
     // The ceiling check above is what makes this add non-wrapping.
     //
-    // The overhead is read from the shared table, not added up here: this total
-    // *is* the recycler's size class, and `axle_string_free` computes the same
-    // one from the length header to key the release. Two sites disagreeing by a
-    // byte agree on the class for most lengths and disagree on exactly those
-    // that straddle a boundary — a block returned to a class that promises
-    // eight bytes more than it has, on a fraction of the inputs.
+    // The overhead comes from the shared table, not a local sum: this total
+    // *is* the recycler's size class, and `axle_string_free` derives the same
+    // from the length header — a one-byte disagreement misfiles boundary lengths.
     let overhead = i64_ty.const_bits(STRING_ALLOC_OVERHEAD_BYTES, SignFill::Zeroed);
     let total = cg.ir().int_add(len, overhead, labels::LL_STR_CLONE_TOTAL)?;
 
-    // The recycler and not `malloc`: this is one of the two ends of every
-    // string buffer in the language, and both must key the same size classes or
-    // a recycled block is handed out smaller than its class promises.
-    //
     // The allocator attributes are stamped rather than inherited from libc's
-    // `malloc` declaration: the result must stay *known not to alias anything
-    // live*, which is what the copy is optimised against and the whole reason
-    // this path does not call through the opaque shim. `RuntimeCall` is
-    // deliberately not used — it flushes the arena cursor before every call,
-    // and this callee cannot run a user callback that would allocate arena.
+    // `malloc`: the result must stay *known not to alias anything live*, which is
+    // what the copy is optimised against. `RuntimeCall` is deliberately avoided —
+    // it flushes the arena cursor before every call.
     let pool_alloc = cg.declare_runtime(symbol::STRING_POOL_ALLOC)?;
     annotate::apply_allocator_attrs(cg.types(), pool_alloc)?;
 
@@ -421,14 +412,9 @@ mod tests {
              cannot know the result aliases nothing live, and the copy below \
              loses the optimisation this whole path exists for — IR:\n{ir}"
         );
-        // The total handed to the pool, asserted against the shared constant
-        // rather than a literal. This number *is* the size class the release
-        // keys on, and `axle_string_free` reaches it by adding the same
-        // overhead to the length header. Nothing else in this test moves if
-        // the two stop agreeing: a wrong overhead still allocates, still
-        // copies, still writes its NUL, and only misfiles the block - for the
-        // lengths that straddle a class boundary, which no fixed sample here
-        // would happen to be.
+        // Asserted against the shared constant, not a literal: it *is* the size
+        // class the release keys on. A wrong overhead still allocates and copies
+        // — it only misfiles the lengths straddling a class boundary.
         let total = format!(
             "%{} = add i64 %{}, {}",
             labels::LL_STR_CLONE_TOTAL,

@@ -1,6 +1,6 @@
 //! The stamped `realloc` reaches emission.
 //!
-//! `hir_passes::realloc_idiom` folds an allocation / copy / free into one
+//! `hir_passes::idioms::realloc_idiom` folds an allocation / copy / free into one
 //! stamped [`axle_hir::HirMallocArray::supersedes`], **deleting** the copy and
 //! the free on the strength of the allocator carrying the contents across. The
 //! two halves fail invisibly through each other: a stamp codegen never reads

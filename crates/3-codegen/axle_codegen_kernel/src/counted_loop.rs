@@ -76,13 +76,8 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     /// The counter's width is `bound`'s, and `order` says how the header reads
     /// it: a bound from a signed value, or a count read from a length header
     /// that cannot be negative. It is the [`Signedness`] every other comparison
-    /// takes — one name for one question, where this door used to keep its own
+    /// takes — one name for one question, rather than this door's own
     /// two-variant enum for it.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the builder sits
-    /// in no function or the current block is already terminated;
-    /// propagates an inkwell builder error.
     pub fn open(
         fb: &FnBuilder<'ctx, '_>,
         slot: Addr<'ctx>,
@@ -141,10 +136,6 @@ impl<'ctx, 'a> CountedLoop<'ctx, 'a> {
     ///
     /// A body that terminated on its own gets no fall-through branch —
     /// there is no edge left to add.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branches or the
-    /// increment.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         fb.branch_to(self.latch)?;
         fb.position(self.latch);

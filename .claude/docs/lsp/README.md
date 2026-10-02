@@ -62,8 +62,7 @@ The pipeline **recovers** at every stage: `tokenize_recovering` /
 `parse_recovering` / `analyze_recovering` keep the valid tokens,
 declarations, and lowered HIR around a lex / parse / type error, so
 `analysis` carries a (partial) HIR even when the file does not
-compile. It is `None` only when the compilation unit cannot
-be assembled at all. Each stage's errors travel in their own vector
+compile. Each stage's errors travel in their own vector
 (`lex_errors` / `parse_errors` / `semantic_errors`) for diagnostics,
 independent of the HIR — so IDE features (hover, goto, completion,
 semantic tokens) keep working mid-edit instead of blanking the moment a
@@ -71,24 +70,43 @@ keystroke breaks the parse. `AnalysisReport` is stashed on the
 per-document `Document` so handlers query the cache instead of
 re-running sema per request.
 
-A second slot, `last_good_analysis`, retains the most recent
-**sema-clean** `Analysis`. Two consumer groups read it through the
-`current.or(last_good)` fallback: the `code_action` handler, and
-completion's **name-level** paths (`completion::names_analysis` —
-scope / import suggestions that only need names, not positions), so
-quick-fixes and identifier completion keep working even across a
-full-document replacement (which clears `report` until the next
-analysis lands). Position-sensitive handlers (hover, goto, signature
-help) read only the current `report`: thanks to recovering lowering its
-HIR spans match the live rope, so they resolve against the recovered
-HIR for the parts that survived and return empty only where recovery
-dropped the queried node — never against the stale `last_good` bytes.
+Both producers populate `analysis` unconditionally (`analyze_once` and
+`analyze_project` in `analysis.rs`), including on recovering lowering; a
+document with no analysis at all carries `Document::report == None`, not an
+`AnalysisReport` whose `analysis` is `None`. The `Option` survives for the
+brief window before the first analysis lands at `didOpen`, when every
+handler reports "no info".
+
+A second slot, `last_good_analysis`, retains the most recent analysis whose
+byte offsets were valid (lex and parse both clean). Which slot a query may read
+is named once by a two-method door on `Document`, so a handler reads the policy
+rather than folding `report` and `last_good_analysis` itself:
+
+- `Document::current_analysis()` returns the current report's `analysis`
+  together with the report carrying its source map and source id. Every query
+  that maps a byte offset to a node — hover, goto-definition, references,
+  rename, the scope of locals — reads this policy: the HIR's spans address the
+  live rope. It is `None` only before the first analysis lands, and the caller
+  then reports "no info" rather than resolving an offset against a stale HIR.
+- `Document::name_analyses()` returns the current analysis followed by the
+  last-good one, each labelled `Current` / `LastGood`. A query that resolves a
+  symbol by **name** — completion labels, code-action typo matches,
+  signature-help callee resolution — reads this policy, so a name the current
+  report dropped still resolves, *including* across a full-document
+  replacement (which clears `report` and leaves `last_good_analysis` in place
+  until the next analysis lands). The ordered list lets signature help try the
+  current HIR first and the snapshot second.
+
+No offset-derived query reads `last_good_analysis`: a stale HIR's spans do not
+address the edited rope. Recovering lowering is what keeps those queries alive
+mid-edit — the recovered HIR answers for the parts that survived, and only a
+node recovery dropped returns empty.
 
 ## Sema configuration
 
 The LSP uses `AnalyzeOptions::for_lsp(stdlib())` (`analysis.rs`), the
 single source of truth for the preset, defined in
-`hir_builder/mod.rs` as
+`hir_builder/api.rs` as
 `with_stdlib(meta).with_inline_trivial(false).with_require_main(false)`.
 The stdlib metadata is deserialised once (via
 `StdlibMetadata::decode_checked`, which verifies the blob's
@@ -146,8 +164,8 @@ L4. Depends on L1–L3 (`axle_diagnostics`, `axle_ast`, `axle_lexer`,
 `axle_parser`, `axle_hir`, `axle_sema`, `axle_project`, `axle_stdlib`).
 The `axle_ast` dep is the merged multi-file `Program` built in
 `analyze_project`; `axle_project` (L3) is the shared module resolver,
-also used by `axle_cli`. No direct dep on `axle_codegen` or
-`axle_runtime`.
+also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on
+`axle_runtime` for `RUNTIME_METADATA`.
 
 ## See also
 

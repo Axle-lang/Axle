@@ -143,7 +143,9 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
         arena_mark,
         arena_finalizer_mark,
     );
-    lower_block(cg, body)?;
+    let body_result = lower_block(cg, body);
+    cg.state.scopes.loop_stack.pop();
+    body_result?;
 
     // End-of-iteration cleanups before the back-edge, exactly as `break` and
     // `continue` run them in `stmt::break_continue`.
@@ -152,17 +154,8 @@ pub(super) fn emit_body_and_latch<'ctx, 'hir>(
         // next iteration without a free. Only non-escaping strings register
         // here, and the freed slot is nulled so the exit sweep never re-frees.
         cg.emit_owned_ffi_string_frees_above_depth(ffi_string_depth)?;
-        // This iteration's registered teardowns run **before** the rewind:
-        // their objects live in the chunks it is about to hand back, and the
-        // next iteration bumps into those same chunks.
-        if let Some(at) = arena_finalizer_mark {
-            arena_finalizer::emit_run_to(cg, at)?;
-        }
-        if let Some(mark) = arena_mark {
-            arena_inline::emit_arena_reset_to_mark(cg, mark)?;
-        }
+        cg.emit_arena_scope_exit(arena_finalizer_mark, arena_mark)?;
     }
-    cg.state.scopes.loop_stack.pop();
 
     if cg.current_block_is_terminated() {
         return Ok(None);

@@ -19,54 +19,29 @@ use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{numeric, ProgramCodegen};
 use crate::labels;
 
-/// Lower `for x of (lo..hi)` when the iterable
-/// is a `HirType::Range(_)` whose producing expression is a
-/// `HirExprKind::RangeBinary`. Emits the canonical
-///   i = lo; while i < hi { body; i += 1; }
+/// Lower `for x of (lo..hi)` — the `i = lo; while i < hi { body; i += 1; }`
 /// shape with `i` carried as a phi-driven SSA value (no alloca).
 ///
-/// Falls back to `Err(internal_err(...))` when the iterable isn't the
-/// expected RangeBinary shape — sema must only route here if it is.
+/// The phi sits in the header and the back-edge comes from the increment
+/// helpers; whether `i += 1` gets its own `update` block or folds into the
+/// body's tail is [`RangeLoopPlan::body_has_outer_continue`]'s call.
 ///
-/// Pipeline:
-///
-/// 1. [`unpack_range_pattern`] — destructure `pattern` + `iterable`
-///    into the induction `LocalId` and the `HirRangeBinary`.
-/// 2. [`RangeBlocks::open`] — always `header` / `body` / `exit`, plus an
-///    optional `update` block when the body can `continue`
-///    (see [`RangeLoopPlan::body_has_outer_continue`]).
-/// 3. Header phi for `i`, bounds compare against `hi` (see
-///    [`emit_range_compare`]), branch to body or exit.
-/// 4. [`emit_range_body`] — push loop ctx, mark the arena when the
-///    loop is per-iteration scoped, lower body, rewind. Does NOT
-///    emit the trailing branch — the increment helpers do.
-/// 5. Increment + back-edge:
-///    * [`emit_range_update`] when a dedicated `update_bb` exists.
-///    * [`emit_range_increment_in_body_tail`] otherwise — folds
-///      `i = i + 1` into the body's tail BB.
-///
-/// Memset / memcpy / memmove idiom recognition happens in sema, not
-/// here: `transforms::array_idioms` rewrites the matching `for-of`
-/// shapes into `HirStmtKind::ArrayFill` / `HirStmtKind::ArrayCopy` /
-/// `HirStmtKind::ArrayMove` before codegen runs, and the statement
-/// dispatcher routes those directly to `loops::idiom`'s
-/// `lower_array_fill` / `lower_array_copy`.
-///
+/// Memset / memcpy / memmove idiom recognition happens in sema, not here:
+/// `transforms::array_idioms` rewrites the matching `for-of` shapes into
+/// `HirStmtKind::ArrayFill` / `ArrayCopy` / `ArrayMove` before codegen runs, and
+/// the statement dispatcher routes those to `loops::idiom` instead.
 /// # Errors
-/// Propagates any IR-emission failure, and surfaces an `internal_err`
-/// when sema routed a non-integer range or an unbound induction local
-/// here.
+/// Surfaces an `internal_err` when sema routed a non-integer range or an unbound
+/// induction local here.
 pub(in crate::hir_codegen) fn for_of_range<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     plan: &RangeLoopPlan<'_>,
 ) -> Result<(), CodegenError> {
     let (local_id, range) = unpack_range_pattern(plan.pattern, plan.iterable)?;
 
-    // The induction φ steps by 1 and is compared and incremented as an
-    // integer. A floating-point range has no valid lowering here; sema's
-    // `hir_checks::range_check` rejects it with E0518, so reaching this point
-    // with a non-integer element is an invariant breach — surfaced as a typed
-    // error here rather than as a narrowing refusal several frames down.
+    // The induction φ steps by 1 and is compared and incremented as an integer.
+    // sema's `hir_checks::range_check` rejects a floating-point range (E0518),
+    // so reaching here with a non-integer element is a typed invariant breach.
     if !plan.elem_ty.is_integer() {
         return Err(internal_err(msg::FOR_OF_RANGE_ELEM_NOT_INTEGER));
     }

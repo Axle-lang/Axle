@@ -377,12 +377,10 @@ mod tests {
         assert_eq!(visitor.type_count, 1);
     }
 
-    // ── Content-recording visitor: proves not just "how many" but "which,
-    // in what order". Each event embeds the visited node's own payload
-    // (an int literal value, an identifier, a `Display`-rendered type, or
-    // a child count), so a walk that skips a child, visits the wrong one,
-    // or visits out of order changes the recorded sequence rather than
-    // just its length.
+    // ── Content-recording visitor: proves "which, in what order" and not
+    // only "how many". Each event embeds the visited node's own payload, so
+    // a walk that skips, reorders or misvisits a child changes the recorded
+    // sequence rather than only its length.
 
     #[derive(Default)]
     struct TaggingVisitor {

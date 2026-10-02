@@ -409,6 +409,23 @@ class AtomicI32 {
     pub extern "C" fn addAndGet(self, delta : i32) : i32;
 
     /**
+     * Atomically set the value to `update` only if it currently equals
+     * `expected` (compare-and-swap).
+     * @param expected  value the counter must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened, `false` if the witnessed value
+     *         differed from `expected`.
+     */
+    pub extern "C" fn compareAndSet(self, expected : i32, update : i32) : bool;
+
+    /**
+     * Atomically store `newValue` and return the value it replaced.
+     * @param newValue  the i32 value to publish to all threads.
+     * @return the value held before the store.
+     */
+    pub extern "C" fn swap(self, newValue : i32) : i32;
+
+    /**
      * Hands the registry slot back. Compiler-owned: `drop_insertion`
      * stamps exactly one call at the owning scope exit, so no source
      * calls it and a second release cannot be written.
@@ -417,9 +434,8 @@ class AtomicI32 {
 }
 
 /**
- * 64-bit atomic counter. Same shape as `AtomicI32`; different
- * width. `set` plus `incrementAndGet` cover the monotonic-counter
- * use case; compare-and-swap / exchange variants are not exposed.
+ * 64-bit atomic counter. Same shape as `AtomicI32`, including its
+ * compare-and-swap and exchange operations; different width.
  */
 class AtomicI64 {
     handle : i64;
@@ -456,6 +472,23 @@ class AtomicI64 {
      * @return the value after the addition.
      */
     pub extern "C" fn addAndGet(self, delta : i64) : i64;
+
+    /**
+     * Atomically set the value to `update` only if it currently equals
+     * `expected` (compare-and-swap).
+     * @param expected  value the counter must currently hold for the swap to occur.
+     * @param update    value to store when the witnessed value matches `expected`.
+     * @return `true` if the swap happened, `false` if the witnessed value
+     *         differed from `expected`.
+     */
+    pub extern "C" fn compareAndSet(self, expected : i64, update : i64) : bool;
+
+    /**
+     * Atomically store `newValue` and return the value it replaced.
+     * @param newValue  the i64 value to publish to all threads.
+     * @return the value held before the store.
+     */
+    pub extern "C" fn swap(self, newValue : i64) : i64;
 
     /**
      * Hands the registry slot back. Compiler-owned: `drop_insertion`

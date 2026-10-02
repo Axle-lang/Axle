@@ -21,7 +21,7 @@ HirExprKind::HeapAlloc(...) → AllocKind::Heap → emit_struct_malloc (libc::ma
 
 ## `uninit_alloc` — skip the zero-fill
 
-When sema's [`hir_passes::uninit_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop, it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — saves a 40 MB memset on an `i32[10_000_000]`.
+When sema's [`hir_passes::uninit_alloc`](../../sema/transforms/structural.md) proves that a `let arr = T[N];` is immediately overwritten in full by a fill loop, it flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero-init memset and emits plain `malloc` — removing a write of the whole buffer's bytes (element count × element size), which on a large array dwarfs the allocation bookkeeping.
 
 The matching is intentionally narrow: top-level `local[idx] = expr` inside the canonical `for (idx of 0..N)` head, no aliasing of `local`, no nested conditional store. One false positive would expose uninitialised memory.
 
@@ -75,9 +75,9 @@ single drop path codegen emits, calls `axle_string_pool_free`. Codegen's inlined
 clone fast path duplicates the *formula*, not the allocator, so it calls the same
 pool symbol.
 
-That is not a micro-optimisation on a rare path: measured on the bench corpus,
-string buffers are this language's allocation volume — `word_freq_topk` takes
-three million at a mean of 17 bytes. Detail and the reuse invariant that makes
+That is not a micro-optimisation on a rare path: string buffers are this
+language's allocation volume, and they are small and short-lived, so the pool
+is hit constantly. Detail and the reuse invariant that makes
 "both ends, or neither" load-bearing:
 [`../runtime/block-cache.md`](../runtime/block-cache.md).
 

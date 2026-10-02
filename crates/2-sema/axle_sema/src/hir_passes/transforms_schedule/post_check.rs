@@ -9,10 +9,6 @@
 //! that stops running, not an optimisation forgone — `TransformsToggle::floor`
 //! enables it at `-O0` for that reason, and the row states the same verdict
 //! here rather than leaving the two declarations to disagree.
-//!
-//! Split from its sibling half because the two run at different times for
-//! different reasons, and reading either should not mean scrolling past the
-//! other. The helpers, the drivers and the order specs stay in [`super`].
 
 use super::*;
 
@@ -49,22 +45,11 @@ pub(super) fn post_check_schedule(
             |t, _| t.self_tail_call,
             self_tail_call::run,
         ),
-        // The canonicalisation catalogue runs a second time here because
-        // `inline_trivial` creates work for it after its pre-check turn is
-        // over. Substituting an argument for its parameter is verbatim, so
-        // inlining `addk(x, 0)` whose body is `a + k` yields `x + 0`, and a
-        // callee body `2 + k` reached with a const-propagated `3` yields
-        // `2 + 3`. Neither the pre-check `const_fold` nor the pre-check
-        // `peephole` ever sees those shapes, so without a second turn they
-        // reach the analyses and the `--emit=hir` dump unfolded.
-        // Same pass, **not** the same declaration, and the difference is the
-        // position. Before the checks, freezing an allocation's count is free —
-        // no plan exists to invalidate. Here the plan is drawn, and a frozen
-        // count can move the buffer to the frame while a `FreeArray` already
-        // stands for it. So this run leaves every tier-deciding operand alone
-        // and destroys nothing; what it is here for — the `x + 0` and `2 + 3`
-        // that `inline_trivial` creates after the pre-check fold is over — is
-        // untouched by that refusal.
+        // The catalogue's second turn: `inline_trivial` substitutes an argument
+        // for its parameter verbatim, so it manufactures `x + 0` / `2 + 3` after
+        // the pre-check fold is over. Same pass, **not** the same declaration —
+        // this run must leave every tier-deciding operand alone, because the
+        // plan is already drawn.
         xform_input(
             "const_fold_cleanup",
             PassTier::Optimise,

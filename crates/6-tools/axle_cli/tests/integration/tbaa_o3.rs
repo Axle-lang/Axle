@@ -42,14 +42,13 @@ const FIELD_SAMPLES: &[&str] = &[
     "structs/edge_field_accumulator_loop.axle",
     "structs/edge_nested_whole_field_replace_then_read.axle",
     "structs/value_copy_independence.axle",
-    // The crime scene. The tag was keyed on a `TypeId`, which is minted
-    // per compilation, so after the stdlib's per-module blobs were merged
-    // one tag named two classes — and `HttpBody.len` came back as another
-    // object's bytes at `-O3` and only at `-O3`. This sample also drives
-    // the chunked reader, whose reassembly hands one buffer from a
-    // `LineRead` to the next across loop iterations: a lost dependence
-    // there is content, not a crash, which is what the body assertion
-    // reads.
+    // The tag is keyed on a `TypeId`, which is minted per compilation: after
+    // the stdlib's per-module blobs are merged, one tag can name two classes,
+    // so `HttpBody.len` comes back as another object's bytes — at `-O3` and
+    // only at `-O3`. This sample also drives the chunked reader, whose
+    // reassembly hands one buffer from a `LineRead` to the next across loop
+    // iterations: a lost dependence there is content, not a crash, which is
+    // what the body assertion reads.
     "net/http_loopback_chunked.axle",
 ];
 

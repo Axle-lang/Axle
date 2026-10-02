@@ -17,11 +17,9 @@ pub(in crate::hir_codegen) fn lower_return<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Option<&axle_hir::HirExpr>,
 ) -> Result<(), CodegenError> {
-    // Evaluate the return value (if any) BEFORE the canonical exit
-    // chain runs so any locals it reads are still live when defers
-    // execute. `value: None` against a non-Unit effective return
-    // type is normalised to the canonical zero inside
-    // `emit_function_exit::zero_for_promoted_return`.
+    // Evaluate the return value BEFORE the exit chain, so locals it reads are
+    // still live when defers run. A `None` against a non-Unit return is
+    // normalised to the canonical zero in `emit_function_exit`.
     let return_value = match value {
         Some(e) => Some(cg.lower_expr(e)?),
         None => None,

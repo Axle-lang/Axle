@@ -17,7 +17,7 @@ use crate::thread::{file_into_tasks, next_handle, TaskEntry};
 
 /// Platform-neutral raw socket handle: a Unix fd or a Windows `SOCKET`.
 /// The reactor is the only consumer — IO futures obtain theirs through the
-/// stdlib's single platform seam (`native/net/async_io_sys.rs`).
+/// stdlib's single platform seam (`native/net/sys/mod.rs`).
 #[cfg(unix)]
 pub type RawSocketHandle = std::os::fd::RawFd;
 /// See the unix variant above.

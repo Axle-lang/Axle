@@ -61,13 +61,10 @@ pub(super) fn remap_stdlib_body(
     string_map: &HashMap<StringId, StringId>,
     ids: &mut NodeIdAllocator,
 ) -> Result<(), IdDrift> {
-    // The three maps are complete by construction — `build_type_map` covers
-    // every name the collector wrote or gives up on the whole body — so an
-    // id none of them covers is a site the collector never visited. No
-    // downstream check reads a stdlib-relative `TypeId` as wrong: it names
-    // whichever user class inherited the slot, and that class's layout is
-    // what every field access through it would read. The first missing id
-    // of any kind is recorded and raised as drift by the caller.
+    // The three maps are complete by construction — `build_type_map` covers every name the
+    // collector wrote or gives up on the whole body — so an id none covers is a site it never
+    // visited, and no downstream check reads a stdlib-relative `TypeId` as wrong: it names
+    // whichever user class inherited the slot. The first missing id is recorded as drift by the caller.
     let drift: RefCell<Option<IdDrift>> = RefCell::new(None);
     let record = |d: IdDrift| {
         let mut slot = drift.borrow_mut();
@@ -244,10 +241,11 @@ mod tests {
     /// mis-dispatch the record exists to prevent, and the caller turns the
     /// record into a refusal.
     ///
-    /// The branch is unreachable from today's four generic collection
-    /// sources, whose only non-`self.` calls lower to `VectorBuiltin`. It is
-    /// asserted here rather than left to the first `.axle` edit that reaches
-    /// it, because a recorded-nothing branch and an absent branch read alike.
+    /// The branch is unreachable from the four generic collection
+    /// sources: their bodies address `self.…` methods and free functions,
+    /// never a `Method` target on another class. It is asserted here rather
+    /// than left to the first `.axle` edit that reaches it, because a
+    /// recorded-nothing branch and an absent branch read alike.
     #[test]
     fn test_method_slot_remapper_foreign_class_slot_is_recorded_not_retargeted() {
         let class = TypeId::new(3);

@@ -30,11 +30,10 @@ pub(in crate::fs_shims) fn current_dir(out: &mut CPath) -> Result<(), PathRefusa
     // SAFETY: `buf` is a live array of exactly the length passed.
     let got = unsafe { libc::getcwd(buf.as_mut_ptr() as *mut c_char, buf.len()) };
     if got.is_null() {
-        // `getcwd` fails with `ERANGE` for a directory longer than the buffer
-        // and with everything else for a directory it cannot read. Read off
-        // the return value alone (this module takes no errno), so the two
-        // collapse onto the bound — the reading that sends a caller to the
-        // limit, which is the one this runtime sets and can raise.
+        // `getcwd` fails with `ERANGE` for a too-long directory and everything
+        // else for one it cannot read. Read off the return value alone (no
+        // errno here), the two collapse onto the bound — the reading that sends
+        // a caller to the limit this runtime sets and can raise.
         return Err(PathRefusal::TooLong);
     }
     // No terminator is a refusal, not a zero-length path: `out.set(&[])`

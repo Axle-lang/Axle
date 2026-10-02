@@ -10,7 +10,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AwaitRuntime, HirExpr, HirType};
+use axle_hir::{AwaitRuntime, HirExpr, HirStmt, HirType};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
@@ -21,7 +21,7 @@ use axle_codegen_kernel::widths::Abi64Encoding;
 use super::abi64_map::abi64_encoding_of;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::exceptions::emit_post_call_unwind_check;
-use crate::hir_codegen::{read, ProgramCodegen};
+use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
 /// Extract an `Int` from a `Value`, returning
@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     fut: &HirExpr,
     runtime: AwaitRuntime,
     result_ty: &HirType,
-    node_id: axle_hir::HirNodeId,
+    unwind: &[HirStmt],
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
@@ -59,16 +59,11 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
         cg.call_basic_value(site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
     )?;
-    // The consume can surface an exception: a coroutine / offload
-    // that finished exceptionally is re-stashed into this thread's
-    // slot by the runtime, and the verb itself raises on a
-    // consumed / wrong-kind handle. Same post-call poll a may-throw
-    // Call gets — without it the throw is silently swallowed. The await
-    // node id carries the owned-local cleanup stamp (sema stamps it via
-    // `CallIdCollector`) so the unwind edge frees the locals live across
-    // the await instead of leaking them.
-    let cleanups = read::program::unwind_cleanups(cg, node_id);
-    emit_post_call_unwind_check(cg, cleanups)?;
+    // The consume can surface an exception: a coroutine / offload that finished
+    // exceptionally is re-stashed into this thread's slot, and the verb itself
+    // raises on a consumed / wrong-kind handle. Same post-call poll a may-throw
+    // Call gets, or the throw is silently swallowed.
+    emit_post_call_unwind_check(cg, unwind)?;
 
     narrow_i64_to_hir_type(cg, raw_i64, result_ty)
 }
@@ -126,7 +121,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     fut: &HirExpr,
     millis: &HirExpr,
     result_ty: &HirType,
-    node_id: axle_hir::HirNodeId,
+    unwind: &[HirStmt],
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
@@ -170,13 +165,10 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
         cg.call_basic_value(v_site, "the await runtime entry must return an i64")?,
         "await runtime entry returns an i64",
     )?;
-    // Poll BEFORE narrowing: a coroutine that finished exceptionally
-    // re-stashes its exception and the thunk hands back `i64 0`, so a
-    // composite `narrow` would `inttoptr(0)` and load from null. The poll
-    // diverts the throwing consume path to the unwind landing pad before
-    // any box is dereferenced (mirror of `await_expr`).
-    let cleanups = read::program::unwind_cleanups(cg, node_id);
-    emit_post_call_unwind_check(cg, cleanups)?;
+    // Poll BEFORE narrowing: a coroutine that finished exceptionally re-stashes
+    // its exception and the thunk hands back `i64 0`, so a composite `narrow`
+    // would `inttoptr(0)`. The poll diverts to the unwind landing pad first.
+    emit_post_call_unwind_check(cg, unwind)?;
     let resolved = narrow_i64_to_hir_type(cg, raw, result_ty)?;
     let region = region.otherwise(&cg.ir(), Some(resolved))?;
 
@@ -207,8 +199,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     // or propagates it. The consume edge was already polled before its narrow,
     // so it only reaches here exception-free. Emitted after the join so the φ
     // stays the merge block's first instruction.
-    let cleanups = read::program::unwind_cleanups(cg, node_id);
-    emit_post_call_unwind_check(cg, cleanups)?;
+    emit_post_call_unwind_check(cg, unwind)?;
     Ok(joined)
 }
 

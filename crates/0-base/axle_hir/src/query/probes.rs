@@ -34,13 +34,10 @@ pub fn block_contains_arena_alloc(block: &HirBlock) -> bool {
 /// Whether `block` allocates into the arena an object whose teardown the
 /// rewind has to run — an `ArenaAlloc` carrying a stamped `finalizer`.
 ///
-/// The gate for the watermark pair codegen brackets an arena scope with. It is
-/// a **separate** question from [`block_contains_arena_alloc`] and deliberately
-/// narrower: nearly every arena scope holds plain data, registers nothing, and
-/// must keep paying nothing — no call to capture a watermark, and no call to
-/// walk a list that is empty by construction. Answering this with
-/// "does it use the arena" would put both calls in every arena function in the
-/// program to serve the few that need them.
+/// The gate for the watermark pair codegen brackets an arena scope with, and a
+/// strictly narrower question than [`block_contains_arena_alloc`] —
+/// [`crate::HirFunction::uses_arena_finalizers`] carries the argument for
+/// keeping the two apart.
 pub fn block_registers_arena_finalizer(block: &HirBlock) -> bool {
     #[derive(Default)]
     struct Detector {

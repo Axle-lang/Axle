@@ -47,7 +47,7 @@ impl Compiler {
     /// *after* the pass pipeline, which below `-O2` is already
     /// `always-inline,mem2reg,sroa,early-cse,simplifycfg`
     /// ([`OptLevel::pass_pipeline_spec`](crate::config::OptLevel::pass_pipeline_spec)).
-    /// So the only IR previously observable had already had its allocas
+    /// So the only IR that entry point can observe has already had its allocas
     /// promoted, its trivial callees folded and its control flow simplified —
     /// which is exactly the work that hides how good the emitted module was to
     /// begin with.
@@ -90,11 +90,9 @@ impl Compiler {
         // Surface a typed `RuntimeLibNotFound` before burning a full
         // codegen pass that would only blow up at lld anyway.
         binary::verify_runtime_libs_available(&target).map_err(|e| vec![e])?;
-        // Create the output's parent directory up-front, like the
-        // object / asm / bitcode paths do. Without this, `axle build -o
-        // dist/app` with a missing `dist/` would surface a low-level lld
-        // "cannot open output file" error instead of the typed
-        // `failed_to_create_dir`, an inconsistency across emit modes.
+        // Create the output's parent directory up-front, like the object / asm /
+        // bitcode paths do: otherwise `axle build -o dist/app` with a missing
+        // `dist/` surfaces a low-level lld error instead of `failed_to_create_dir`.
         ensure_parent_dir(output)?;
 
         let link = self.link_config();
@@ -105,18 +103,13 @@ impl Compiler {
             reloc: self.reloc_mode(),
             prof,
         };
-        // The whole-program module is built first whatever the unit count, and
-        // it plays two parts. It is the single-module build, unchanged; and it
-        // is the reachability probe a split build needs, because only a module
-        // that has been through `internalize_post_link` + `globaldce` can say
-        // which bodies the program actually reaches. A split build cannot
-        // internalise a body another unit may call, so that question has to be
-        // answered before the partition rather than after each unit's lowering.
+        // The whole-program module is built first whatever the unit count: the
+        // single-module build, and the reachability probe a split needs, since
+        // only `internalize_post_link` + `globaldce` say which bodies are reached.
         //
-        // Which row it is filed under is decided *before* it is built, from
-        // the HIR alone (`may_split`), so the stage carries the same memory
-        // reading every other stage does — a duration filed after the fact
-        // cannot.
+        // Which row it is filed under is decided *before* it is built, from the
+        // HIR alone (`may_split`), so the stage carries the same memory reading
+        // every other stage does — a duration filed after the fact cannot.
         let context = Context::new();
         let row = if self.may_split(hir) {
             REACH_PROBE
@@ -242,11 +235,9 @@ impl Compiler {
         // verifies through the same shared helper directly.
         pipeline::verify_module(&module)?;
         blob.run_passes(&module, blob.pass_target_machine()?.as_ref())?;
-        // `Module::bitcode` includes the trailing nul terminator — the byte
-        // layout the kernel's bitcode reader expects back. Keep it: these bytes
-        // are fed straight into that reader (stdlib fold, `merge_bitcodes`).
-        // The strict-reader trim (for a `--emit=bitcode` file) happens at the
-        // CLI write boundary, through `bitcode_bytes_for_file`.
+        // `Module::bitcode` includes the trailing nul terminator the kernel's
+        // reader expects back, and these bytes feed that reader directly, so keep
+        // it; the strict-reader trim happens at the CLI write boundary.
         Ok(module.bitcode())
     }
 

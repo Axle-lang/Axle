@@ -1,6 +1,6 @@
 # Type mapping — `HirType` → `Repr`
 
-`hir_codegen/types.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
+`hir_codegen/types/table.rs::HirTypeMapper` — the only place that turns `HirType` into the kernel's `types::Repr<'ctx>`. The mapper is built over `ctx.types()`, the type family of the context the program is emitted into, so a width it names is the width every lowerer names.
 
 ## Mapping
 
@@ -87,8 +87,10 @@ fat-pointer string is not viable). Two production sites:
 - **Literals** — codegen emits an 8-byte-aligned `{ i64 len, [N+1 x i8] }`
   global and hands out a constant pointer to the byte field
   (`hir_codegen::expr::leaves::string_literal`). The header-less
-  `intern_cstring` path (printf format strings, panic messages) stays
-  separate.
+  `intern_cstring` path (printf format strings, panic messages) is a distinct
+  Rust type, `CStringPtr`: it does not widen into a `Value`, so it can be
+  handed only to a C call (through `CStringPtr::as_c_arg`) and never reaches a
+  slot that expects a `string`, whose `value - 8` would then read garbage.
 - **Runtime-produced** strings (concatenation, `int`/`float`/`bool`/`char`
   → string conversions, native returns, exception messages) are heap
   allocated through the single `axle_runtime::marshal::alloc_string`
@@ -154,9 +156,12 @@ that answers true for the wrong class.
 
 A polymorphic class carries a hidden `__type_id` header at slot 0; a throwable
 one carries it trailing, and a class sema proved monomorphic
-(`ClassFacts::rtti` is `Tagless`) carries none. `hir_codegen/rtti_tag.rs` owns the slot's
+(`ClassFacts::rtti` is `Tagless`) carries none. `hir_codegen/types/rtti_tag.rs` owns the slot's
 placement, its **width** and its value, so the allocation that stamps it and
-every reader (`x is T`, trait dispatch) cannot drift.
+every reader (`x is T`, trait dispatch) cannot drift. Its write sites are
+`alloc::heap::stamp_type_id` and `concurrency::thunk`; its read sites are
+`expr::rtti::type_check` and trait dispatch. Structs, enums and coroutine
+frames carry no tag at all.
 
 Three doors carry that ownership, and between them no lowering site names a
 width or an offset of its own:

@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0502
+// `h` is declared outside the `if`, and the arm that hands `h.buf` on returns:
+// `h`'s teardown runs at that `return` and releases the buffer the wrapper
+// kept. The arm never rejoins the code after the `if`, so the charge has to be
+// answered at the `return` itself.
+class Holder {
+    pub(file) buf : i8[];
+
+    constructor(n : i64) {
+        self.buf = malloc<i8>(n);
+    }
+}
+
+class Wrapper {
+    pub(file) w : i8[];
+
+    constructor(b : i8[]) {
+        self.w = b;
+    }
+}
+
+fn main() : i32 {
+    let h : Holder = new Holder(8);
+    let n : i32 = 3;
+    if (n > 2) {
+        let w : Wrapper = new Wrapper(h.buf);
+        return w.w[0] as i32;
+    }
+    return 0;
+}

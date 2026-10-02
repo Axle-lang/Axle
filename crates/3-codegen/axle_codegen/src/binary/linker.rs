@@ -145,12 +145,10 @@ pub(super) fn link_to_executable(
         link,
     ));
 
-    // `cmd.output()` blocks until the linker exits; there's no
-    // built-in timeout. lld hangs are vanishingly rare in practice
-    // (CI runs measured in seconds), and adding a watchdog needs
-    // either a new dep (`wait-timeout`) or a thread+pipe pattern
-    // that the std doesn't expose cleanly. Re-evaluate if a
-    // production deployment hits a hang loop.
+    // `cmd.output()` blocks until the linker exits, and the std exposes no
+    // timeout, so a hung lld would hang the compile. A watchdog costs either a
+    // dependency (`wait-timeout`) or a thread-and-pipe pattern the std does not
+    // expose cleanly — neither is paid for a hang as rare as this one.
     let result = cmd
         .output()
         .map_err(|e| emit_err(msg::linker_spawn_failed(e)))?;

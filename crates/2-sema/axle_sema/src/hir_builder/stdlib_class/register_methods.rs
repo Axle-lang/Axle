@@ -42,12 +42,10 @@ pub(super) fn register_methods(
 ) -> Option<Vec<FunctionId>> {
     let mut method_ids: Vec<FunctionId> = Vec::with_capacity(export.methods.len());
     let mut table: HashMap<String, Vec<MethodEntry>> = HashMap::new();
-    // Per-qualified-name occurrence counter. A generic class may export
-    // several overloads under one `Class.method` key (`ArrayList.sort` /
-    // `sort(dir)` / …); the metadata carries one body per overload in the
-    // same declaration order we iterate `export.methods` here. Matching the
-    // k-th occurrence of the name to the k-th metadata body gives each
-    // overload its own signature/body — a unique name resolves at k == 0.
+    // Per-qualified-name occurrence counter. A generic class may export several overloads
+    // under one `Class.method` key (`ArrayList.sort` / `sort(dir)` / …); the metadata carries
+    // one body per overload in the same declaration order we iterate `export.methods` here —
+    // matching the k-th occurrence to the k-th body gives each overload its own signature/body.
     let mut seen: HashMap<String, usize> = HashMap::new();
 
     for method_name in &export.methods {
@@ -78,12 +76,10 @@ pub(super) fn register_methods(
             return None;
         };
 
-        // A generic stdlib class (`HashMap` / `ArrayList` / …) carries its
-        // pure-Axle method body in the metadata: reconstruct the real
-        // (non-native) template method so user compilation monomorphises
-        // it locally. Native-FFI methods keep the empty extern stub.
-        // The template synthesiser has already reported the drift that
-        // made it return `None`.
+        // A generic stdlib class (`HashMap` / `ArrayList` / …) carries its pure-Axle method
+        // body in the metadata: reconstruct the real (non-native) template method so user
+        // compilation monomorphises it locally. Native-FFI methods keep the empty extern
+        // stub. The template synthesiser has already reported the drift that made it return `None`.
         let fn_id = if export_fn.generic_body.is_some() {
             synthesise_generic_template_fn(ctx, class_id, class_name, &export_fn, span)?
         } else {

@@ -34,13 +34,10 @@ impl LowerCtx {
         if let Some(bid) = builtins::id_for(name) {
             return CallableResolution::Builtin(bid);
         }
-        // A user's own function outranks a **bare prelude** builtin of the same
-        // name. `fn println(x : i32)` used to declare a body nothing called: the
-        // prelude answered first and the author's body was dead code, silently.
-        // Class methods, locals and imports were never shadowed this way — only
-        // a top-level function — so the surprise was not even consistent.
-        // Deciding it the other way (rejecting the declaration) would forbid a
-        // legitimate `println`; silence is the only option to rule out.
+        // A user's own top-level function outranks a **bare prelude** builtin of
+        // the same name: answering the prelude first would leave a user `println`
+        // declaring a body nothing calls. Rejecting the declaration instead would
+        // forbid a legitimate `println`, so silence is the only option to rule out.
         if let Some(fid) = self.naming.ids.lookup_function(name) {
             return CallableResolution::Function(fid);
         }
@@ -62,13 +59,9 @@ impl LowerCtx {
                 return CallableResolution::Builtin(bid);
             }
             // The alias resolves to nothing free-callable. A stdlib *method*
-            // (`Class::method`) imported as if it were a free function is a
-            // distinct mistake and gets its own words — the author found the
-            // right module, and the fix is `Class::method(...)` at the call
-            // site. Anything else is a name that resolves nowhere, and it is
-            // reported as one. Binding it as a deferred link-time import
-            // instead defers nothing: there is no later resolver, so `check`
-            // passes and the build fails on a target codegen cannot lower.
+            // imported as a free function is its own error — the author found the
+            // right module, and the fix is `Class::method(...)`. Anything else is
+            // an unresolved name; binding it as a link-time import defers nothing.
             if let Some(class) = self.stdlib_method_home(orig) {
                 return CallableResolution::MethodImport {
                     class,

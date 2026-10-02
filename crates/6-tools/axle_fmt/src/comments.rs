@@ -16,13 +16,11 @@
 
 use crate::doc::{text, Doc};
 
-/// One recovered comment with its byte range and cleaned lines.
+/// One recovered comment with its start offset and cleaned lines.
 #[derive(Debug, Clone)]
 pub struct Comment {
     /// Byte offset of the opening `/`.
     pub start: u32,
-    /// Byte offset just past the comment's last byte.
-    pub end: u32,
     /// Cleaned text lines, ready to re-emit. A line comment yields one
     /// line; a block comment yields its framed lines.
     pub lines: Vec<String>,
@@ -96,6 +94,7 @@ impl Trivia {
     }
 
     /// Whether any comment remains undrained.
+    #[cfg(test)]
     pub fn has_remaining(&self) -> bool {
         self.next < self.comments.len()
     }
@@ -154,7 +153,6 @@ fn scan_line(source: &str, bytes: &[u8], start: usize, out: &mut Vec<Comment>) -
     let raw = source[start..k].trim_end().to_string();
     out.push(Comment {
         start: start as u32,
-        end: k as u32,
         lines: vec![raw],
         block: false,
     });
@@ -178,7 +176,6 @@ fn scan_block(source: &str, bytes: &[u8], start: usize, out: &mut Vec<Comment>) 
         .collect();
     out.push(Comment {
         start: start as u32,
-        end: close as u32,
         lines,
         block: true,
     });
@@ -202,8 +199,10 @@ fn frame_block_line(index: usize, raw: &str) -> String {
 }
 
 /// Advance past a `"…"` / `'…'` literal opened at `open`, honouring
-/// backslash escapes.
-fn skip_quoted(bytes: &[u8], open: usize, quote: u8) -> usize {
+/// backslash escapes; the end of the slice when the literal never closes.
+/// Shared with the member walk, which must not read a literal's body as
+/// source either.
+pub(crate) fn skip_quoted(bytes: &[u8], open: usize, quote: u8) -> usize {
     let len = bytes.len();
     let mut i = open + 1;
     while i < len {

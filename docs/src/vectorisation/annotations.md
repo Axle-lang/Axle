@@ -19,6 +19,12 @@ flavours :
   when the misspelling is close enough to guess) and a known one where it
   does not apply (`E0012`).
 
+**What this page covers:** the four loop annotations · the declaration
+annotations one by one — `@link`, the `@float` / `@heat` / `@layout` axes,
+`@derive` · a table of where each declaration annotation is accepted · what
+happens to an unknown or misplaced one · the values each annotation will and
+will not take.
+
 ## Loop annotations
 
 ### `@vectorize`
@@ -58,10 +64,10 @@ fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
 }
 ```
 
-Pins the vector width. `N` must be a positive integer literal
-and `N ≤ max_lanes(target)`; an oversized request is rejected with
-`E0292`, which names the target's maximum lane count. See
-[SIMD](./simd.md#vectorizewidth-n).
+Pins the vector width. `N` must be a positive integer literal no
+larger than the widest lane count the machine running the compiler
+executes; an oversized request is rejected with `E0292`, which names
+that maximum. See [SIMD](./simd.md#vectorizewidth-n).
 
 ### `@unroll(N)`
 
@@ -188,8 +194,8 @@ outside the program to read the bytes, and it is refused (`E0751`). See
 ```axle
 @derive(Eq, Ord, Hashable, ToString, Clone)
 class Point {
-    x : i32,
-    y : i32,
+    x : i32;
+    y : i32;
     constructor(x : i32, y : i32) {
         self.x = x;
         self.y = y;
@@ -224,6 +230,23 @@ different mechanisms :
   only `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`,
   and `@unroll(N)`. Any other name in the loop slot is a parse
   error.
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| Every annotation value is a literal | `@unroll(N)` and `@vectorize(width: N)` take a positive integer literal and `@link(symbol = "…")` a non-empty string literal — a named constant is not read |
+| The loop slot accepts four spellings and nothing else | `@vectorize`, `@vectorize(disable)`, `@vectorize(width: N)`, `@unroll(N)` — any other name above a loop is a parse error |
+| An annotation applies to the declaration it sits above | it is read where it is written; nothing propagates it to callers or to the code a declaration is inlined into |
+| `@vectorize(width: N)`'s ceiling is the build machine's | the check reads the feature set of the CPU the compiler runs on, not the triple a `--target` names |
+| The loop annotations steer LLVM only | they set a loop metadata flag; a loop with a loop-carried dependence stays scalar whatever it is annotated with |
+| An unknown name is refused, not ignored | an annotation nothing reads would compile away with its intent unapplied (**E0011**) |
+
+The refused-placement rules and the value each word may take are under
+[Unknown and misplaced annotations](#unknown-and-misplaced-annotations) and
+[Declaration annotations](#declaration-annotations) above.
 
 ## See also
 

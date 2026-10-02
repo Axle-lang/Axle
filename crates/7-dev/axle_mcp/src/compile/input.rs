@@ -22,7 +22,7 @@ use axle_lexer::tokenize_with_source;
 use axle_project::{load_workspace, workspace_units};
 use axle_sema::{AnalyzeOptions, CrateInput};
 
-use super::{fail, CompileFail, Phase, Unit};
+use super::{fail, first_seen, CompileFail, Phase, Unit};
 
 /// Build a `TOOL`-class input failure (bad path / missing argument).
 fn input_fail(message: String) -> CompileFail {
@@ -105,6 +105,18 @@ fn compile_project(
     let sources = workspace_units(&ws, &TargetFacts::host())
         .map_err(|e| input_fail(format!("cannot resolve project `{dir}`: {e:?}")))?;
     let root = ws.root;
+    let manifest_libs: Vec<String> = ws
+        .crates
+        .iter()
+        .flat_map(|c| c.libs.iter().cloned())
+        .collect();
+    // A manifest path is relative to the crate that wrote it; the server's own
+    // working directory is nothing the project named.
+    let lib_paths = first_seen(ws.crates.iter().flat_map(|c| {
+        c.lib_paths
+            .iter()
+            .map(|p| c.manifest_dir.join(p).to_string_lossy().into_owned())
+    }));
 
     let mut crate_inputs = Vec::with_capacity(sources.len());
     let mut root_src = String::new();
@@ -161,7 +173,61 @@ fn compile_project(
         Ok(hir) => Ok(Unit {
             hir,
             source: root_src,
+            link_libs: first_seen(
+                manifest_libs.into_iter().chain(
+                    crate_inputs
+                        .iter()
+                        .flat_map(|input| input.program.link_libs.iter().cloned()),
+                ),
+            ),
+            lib_paths,
         }),
         Err(errors) => Err(fail(Phase::Sema(errors), &root_src)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::{env, fs, process};
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// A fresh project directory holding `manifest` and `src/main.axle`.
+    fn project(tag: &str, manifest: &str, main: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("axle_mcp_{tag}_{}", process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).expect("the temp dir is writable");
+        fs::write(dir.join("axle.toml"), manifest).expect("the manifest is writable");
+        fs::write(dir.join("src").join("main.axle"), main).expect("the entry is writable");
+        dir
+    }
+
+    /// A project's link line is the manifest's `[link]` and the program's own
+    /// `extern "C" from` blocks together, as the CLI builds it: a unit that
+    /// dropped either links a binary with undefined symbols.
+    #[test]
+    fn test_compile_input_project_carries_manifest_and_source_link_libs() {
+        let dir = project(
+            "link_libs",
+            "[package]\nname = \"linked\"\nversion = \"0.1.0\"\n\n\
+             [link]\nlibs = [\"winmm\", \"m\"]\npaths = [\"native/lib\"]\n",
+            "extern \"C\" from \"m\" {\n    fn fabs(v : f64) : f64;\n}\n\n\
+             fn main() : i32 {\n    return 0;\n}\n",
+        );
+        let unit = match compile_input(&json!({ "project": dir.to_string_lossy() })) {
+            Ok(unit) => unit,
+            Err(_) => panic!("the fixture project must compile"),
+        };
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(unit.link_libs, vec!["winmm".to_string(), "m".to_string()]);
+        assert_eq!(unit.lib_paths.len(), 1, "{:?}", unit.lib_paths);
+        let searched = Path::new(&unit.lib_paths[0]);
+        assert!(
+            searched.is_absolute() && searched.ends_with("native/lib"),
+            "a manifest path is resolved against its crate, not the server: {searched:?}"
+        );
     }
 }

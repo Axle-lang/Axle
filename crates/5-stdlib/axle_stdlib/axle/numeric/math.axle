@@ -1,5 +1,5 @@
 /**
- * std/math — numeric utilities.
+ * std/numeric/math — numeric utilities.
  *
  * Pure functions over scalar primitives. No state, no allocation,
  * no exceptions: every operation that would mathematically fail

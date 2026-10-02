@@ -38,11 +38,9 @@ pub(in crate::hir_codegen) fn string_concat<'ctx, 'hir>(
     parts: &[HirExpr],
 ) -> Result<Value<'ctx>, CodegenError> {
     if parts.is_empty() {
-        // Invariant: HIR's `StringConcat` is produced from `a + b` or
-        // interpolation, which always has ≥ 2 operands. Returning a
-        // null pointer silently would crash the runtime at the first
-        // dereference; fail loudly instead so the sema regression is
-        // pointed at directly.
+        // Invariant: HIR's `StringConcat` comes from `a + b` or interpolation,
+        // always ≥ 2 operands. A null pointer returned silently would crash the
+        // runtime; fail loudly so the sema regression shows.
         return Err(internal_err(msg::STRING_CONCAT_EMPTY));
     }
     if parts.len() >= STRING_CONCAT_VARIADIC_MIN_PARTS {

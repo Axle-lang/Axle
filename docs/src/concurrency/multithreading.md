@@ -620,15 +620,16 @@ handle, so it must be a **portable** value. Integer and float scalars,
 `bool` / `char`, strings, struct / tuple / fixed-array values, class
 instances and `Shared<T>` references, and stdlib handles all round-trip
 cleanly. A few shapes can't ride the handle — a raw `ptr<T>`, a SIMD
-vector, a `Range`, a nullable wrapper, or another `Task` / `Future`. If
+vector, a function value, an unresolved type parameter, a `Range`, a
+nullable wrapper, or another `Task` / `Future`. If
 a return type is one of those, the compiler reports **E0729** at the
 `spawn` / `await` site; wrap the value in a small class and return
 that (a `new`-allocated instance is portable) instead:
 
 ```axle
 class Report {
-    pub rows  : i32,
-    pub bytes : i64,
+    pub rows  : i32;
+    pub bytes : i64;
     constructor(r : i32, b : i64) {
         self.rows  = r;
         self.bytes = b;
@@ -666,10 +667,15 @@ fn main() : i32 {
 `spawn fn(args)` emits a private **thunk** — an
 `extern "C" fn(*mut u8) -> i64` that unpacks the argument block,
 calls the target, frees the block, and widens the result to `i64`.
-Argument blocks come from a per-thread recycling pool so a tight
-spawn/join loop avoids repeated allocator calls. The `i64` is
-narrowed back on `.join()` (truncated, bitcast, or pointer-cast as
-needed).
+Blocks come from a per-thread recycling pool only while the process
+has spawned no thread at all — the pool is keyed by the freeing
+thread, so it stays coherent only when the freeing thread is the
+allocating one, which is the single-threaded case (an event-loop
+thread minting and releasing coroutine frames of one shape). Once any
+thread has been spawned, `spawn` argument blocks are allocated and
+freed directly through the global allocator, so a tight spawn/join
+loop pays one allocator call per spawn. The `i64` is narrowed back on
+`.join()` (truncated, bitcast, or pointer-cast as needed).
 
 ### Async world
 

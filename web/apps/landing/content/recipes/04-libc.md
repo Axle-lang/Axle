@@ -6,32 +6,32 @@ note: >-
 ---
 
 ```axle
-use std::ffi::libc::mem::{libc_malloc, libc_free};
-
 extern "C" from "c" {
     fn qsort(base : ptr, n : i64, size : i64,
              cmp : extern "C" (ptr, ptr) => i32) : void;
 }
 
-/** The comparator C calls back into — one machine word, its own address. */
+/** The comparator C calls back into — one machine word. */
 fn ascending(a : ptr, b : ptr) : i32 {
-    unsafe { return *(a as ptr<i32>) - *(b as ptr<i32>); }
+    unsafe {
+        let pa : ptr<i32> = a as ptr<i32>;
+        let pb : ptr<i32> = b as ptr<i32>;
+        if (*pa < *pb) { return 0 - 1; }
+        if (*pa > *pb) { return 1; }
+        return 0;
+    }
 }
 
 fn main() : i32 {
-    let n : i64 = 5;
-    let raw : ptr = libc_malloc(n * sizeof<i32>());
-    defer libc_free(raw);
+    let xs : i32[5] = [42, 7, 19, 3, 25];
 
     unsafe {
-        let xs : ptr<i32> = raw as ptr<i32>;
-        let seed : i32[5] = [42, 7, 19, 3, 25];
-        for (i of 0..5) {
-            *((raw as i64 + (i as i64) * 4) as ptr<i32>) = seed[i];
-        }
-        qsort(raw, n, sizeof<i32>(), ascending);   // a named fn degrades here
-        Console::println(*xs);                     // 3
+        // A named fn captures nothing and throws nothing, so it
+        // degrades to the one-word pointer C's argument wants.
+        qsort((&xs[0]) as ptr, 5, sizeof<i32>(), ascending);
     }
+
+    Console::println(xs[0]);   // 3 — C sorted it in place
     return 0;
 }
 ```

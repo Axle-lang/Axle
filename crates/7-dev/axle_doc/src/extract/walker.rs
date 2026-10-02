@@ -11,11 +11,9 @@ use super::{clean_doc_line, Class, Function, Module, Trait, Walker};
 
 impl<'a> Walker<'a> {
     pub(super) fn walk(&mut self, module: &mut Module) {
-        // Convention across the stdlib: a file's first `/** … */` block
-        // is its module header. Claim it before member attachment so a
-        // header that sits whitespace-adjacent to the first declaration
-        // (no `use` line or `//` banner between) is not bound to that
-        // declaration.
+        // A file's first `/** … */` block is its module header (the stdlib
+        // convention). Claim it before member attachment so a header
+        // whitespace-adjacent to the first declaration is not bound to it.
         self.claim_module_header(module);
         while self.idx < self.tokens.len() {
             match &self.tokens[self.idx].token {

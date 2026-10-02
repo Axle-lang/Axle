@@ -11,12 +11,16 @@ LLVM exception-handling model (`invoke` / `landingpad` /
 `resume`). This page describes what the compiler emits and how
 catches dispatch.
 
+**What this page covers:** why polling instead of LLVM EH · how a `throw`
+lowers · the poll after every may-throw call · how a `catch` picks its
+handler · what `finally` runs on · every runtime symbol the model uses.
+
 ## Why polling
 
 Strict LLVM-EH requires `invoke` / `landingpad` / `resume` plus the
 MSVC SEH funclet primitives (`catchpad` / `catchswitch` /
-`cleanuppad`) on Windows. `inkwell` 0.9 does not expose those
-builders, and an Itanium-style personality function isn't available
+`cleanuppad`) on Windows. The codegen kernel opens no door onto the
+funclet primitives, and an Itanium-style personality function isn't available
 on an MSVC linker — so LLVM-native EH cannot be emitted. A
 `setjmp` / `longjmp` scheme is also ruled out (setjmp needs SEH
 unwind metadata LLVM doesn't emit, and the jump buffer must live in
@@ -47,8 +51,9 @@ context :
   exception up and the chain unwinds frame by frame.
 
 A throw of a **stdlib** exception class on the abort path routes
-through `axle_native_throw(class_name, "")` instead, so the
-runtime resolves the class id from its name registry — the stdlib
+through `axle_native_throw(class_name, message)` instead — the class
+name and the real message, loaded from the constructed instance — so
+the runtime resolves the class id from its name registry — the stdlib
 module and the user program assign different local `TypeId`s to the
 same class, and the name lookup canonicalises across that boundary.
 
@@ -74,11 +79,10 @@ LLVM's block layout pushes the propagation path off the hot path.
 `axle_has_exception` carries `nounwind`, which lets LLVM drop the
 unwind tables around the poll. The poll itself is one load + one
 branch on the hot path (predicted false forever when nothing
-throws). A typed `memory(read)` effect — which would let LLVM fold
-the load across consecutive call sites — is not stamped : LLVM 18
-retired the `readonly` fn-attr in favour of typed memory effects,
-and inkwell 0.9 doesn't expose the typed-effects builder, so the
-poll carries no memory-effect annotation.
+throws). It carries no `memory(read)` effect — which would let LLVM fold
+the load across consecutive call sites — because the runtime-function table
+names a signature and nothing else: `axle_has_exception` is declared with no
+memory-effect annotation.
 
 ## Catch dispatch
 
@@ -165,6 +169,18 @@ There is no `axle_is_subclass` runtime helper. Every class id is
 known at compile time and stamped into the IR directly ; the
 dispatch chain is a plain `i32 == expected_id` compare OR-chained
 over the subclass closure.
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| An exception carries its `message` and nothing else | there is no cause chain, so a wrapper cannot point at the failure it wrapped |
+| There is no stack trace and no unwinding | `throw` stashes a slot and returns normally; the model has no frames to walk |
+| An uncaught exception ends at `main` | it prints a diagnostic and exits with a non-zero code — no `catch` further out can exist |
+| The dispatch is a linear compare chain per catch arm | each arm OR-chains an `icmp eq` over its type's subclass closure rather than jumping through a table |
+| An Axle exception must not cross a C frame | the runtime that carries it is the Axle runtime's, not the C ABI's |
 
 ## See also
 

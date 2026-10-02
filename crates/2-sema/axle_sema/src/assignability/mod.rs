@@ -1,9 +1,9 @@
 //! Canonical HIR type assignability.
 //!
-//! [`is_assignable`] is the single rule set every HIR builder call
+//! [`is_assignable_checked`] is the single rule set every HIR builder call
 //! site goes through — parameterised on [`AssignContext`] so e.g.
 //! `return` semantics differ from `==` without duplicating the
-//! walk. [`numeric_rank`] is shared with `arith_binary::check` so
+//! walk. [`numeric_rank`] is shared with `binary::arith::check` so
 //! widening and assignability agree on the rank table.
 //!
 //! ## Fast path
@@ -51,10 +51,6 @@ pub(crate) fn plain_new_into_shared(value: &HirExpr, target: &HirType) -> Option
     }
 }
 
-/// Re-export of [`axle_common::limits::MAX_INHERITANCE_DEPTH`] so call
-/// sites that import `crate::assignability::MAX_INHERITANCE_DEPTH`
-/// resolve. New code should reach for the canonical home.
-pub use axle_common::limits::MAX_INHERITANCE_DEPTH;
 /// Re-export the canonical slice-based trait-implements walker from
 /// `axle_hir` so `assignability` and `HirProgram` share one
 /// implementation (and one depth cap) instead of two drifting copies.
@@ -90,11 +86,10 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
         types.get(sup.0 as usize).map(|(_, d)| d),
         Some(HirTypeDef::Trait { .. })
     ) {
-        // A *sub-trait* flows into a super-trait it transitively `extends`
+        // A sub-trait flows into a super-trait it transitively `extends`
         // (`Reader` into `Closeable` when `trait Reader : Closeable`): the
-        // `extends` graph, not the class-implements graph, decides it. Share
-        // `trait_chain_reaches` with conformance/vtable-build so the two never
-        // disagree on which traits a trait reaches.
+        // `extends` graph decides it, sharing `trait_chain_reaches` with
+        // conformance / vtable-build so the two never disagree.
         if matches!(
             types.get(sub.0 as usize).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
@@ -156,18 +151,19 @@ pub enum AssignContext {
 /// instead — it walks the class `base` chain via
 /// [`is_assignable_checked`] and accepts real
 /// subclass relationships. Test fixtures with no class hierarchy in
-/// scope can still call this directly.
+/// scope call this directly; nothing else does.
+#[cfg(test)]
 pub fn is_assignable(from: &HirType, to: &HirType, ctx: AssignContext) -> bool {
     is_assignable_checked(from, to, ctx, |sub, sup| sub == sup)
 }
 
-/// Same shape as [`is_assignable`] but lets the caller plug in a
+/// Same shape as `is_assignable` but lets the caller plug in a
 /// hierarchy walker. `class_base(sub, sup)` must return `true` iff
 /// `sub` is `sup` or a (transitive) subclass of `sup`. Non-class
 /// user types should yield `sub == sup` — there's no chain to walk.
 ///
 /// The `class_base` closure is only consulted on the `User ↔ User`
-/// arm; every other rule is identical to [`is_assignable`].
+/// arm; every other rule is identical to `is_assignable`.
 pub fn is_assignable_checked<F>(
     from: &HirType,
     to: &HirType,
@@ -177,12 +173,10 @@ pub fn is_assignable_checked<F>(
 where
     F: Fn(TypeId, TypeId) -> bool,
 {
-    // Funnel into the `&dyn Fn`-typed inner so recursive calls
-    // through pointer-wrapper / array helpers don't keep stacking
-    // `&` layers on the closure type and re-monomorphising
-    // `is_assignable_checked::<&&&…&F>` — the trait-object shim
-    // erases the closure shape after one hop, so every inner call
-    // re-enters through the same instantiation.
+    // Funnel into the `&dyn Fn`-typed inner so recursive calls through the
+    // pointer-wrapper / array helpers don't stack `&` layers and re-monomorphise
+    // `is_assignable_checked::<&&&…&F>`; the shim erases the closure shape after
+    // one hop, so every inner call re-enters through the same instantiation.
     rules::is_assignable_dyn(from, to, ctx, &class_base)
 }
 
@@ -191,11 +185,10 @@ where
 /// synchronised. `None` on non-numeric types so `rank_a <= rank_b`
 /// short-circuits to false when either side isn't numeric.
 pub fn numeric_rank(ty: &HirType) -> Option<u8> {
-    // Integers rank by width, off the one mapping that knows what an integer
-    // type is. A second table here is a second answer to that question, and the
-    // `_ => None` that closed it would quietly rank a new integer as
-    // non-numeric — which reads as "not assignable" and loses a widening rather
-    // than reporting anything.
+    // Integers rank by width, off the one mapping that knows what an integer type
+    // is. A second table would be a second answer, and its `_ => None` would
+    // quietly rank a new integer as non-numeric — read as "not assignable",
+    // losing a widening rather than reporting anything.
     if let Some(kind) = ty.int_kind() {
         return Some(match kind.width() {
             IntBits::B8 => 1,
@@ -377,7 +370,7 @@ mod tests {
 
     /// A `malloc<T>(n)` buffer reaches a `T[]` parameter by identity — it
     /// *is* a `T[]` — so no pointer-to-array bridge is needed for the byte
-    /// case that used to have one.
+    /// case.
     #[test]
     fn test_is_assignable_byte_buffer_into_byte_array_is_identity() {
         use axle_hir::ArraySize;
@@ -393,7 +386,7 @@ mod tests {
         assert!(is_assignable(&buf, &arr, AssignContext::Return));
     }
 
-    /// Memory-safety regression, now for every element type including
+    /// Memory-safety guard, for every element type including
     /// `i8`: a `HeapOwned<T>` is a pointer to **one** `T` — a single
     /// `new T()`, a headerless `T[N](v)` buffer, an `&x` — and a `T[]`
     /// slot reads a `[capacity|length]` header none of them has. Indexing

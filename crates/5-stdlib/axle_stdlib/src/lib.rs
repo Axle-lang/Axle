@@ -15,8 +15,8 @@
 //!   the `__axle_stdlib_*` naming convention.
 
 // Several group directories pair an `.axle` file with a same-named
-// `.rs` sibling (`axle_stdlib::concurrent::concurrent`, `…::net::net`,
-// …), which trips `module_inception`.
+// `.rs` sibling (`native/concurrent/`, `native/net/`, …), which trips
+// `module_inception`.
 #![allow(clippy::module_inception)]
 
 /// The reactor's archive, named here so every Rust executable in the workspace
@@ -36,21 +36,12 @@
 /// `_`, because nothing is imported from it.
 extern crate axle_reactor as _;
 
-// Mounting `native/` by path gives the shims their canonical
-// `axle_stdlib::native::…` name, which the `pub use native::…` lines below
-// shorten for the groups that are re-exported.
+// Mounting `native/` by path gives the shims their canonical `native::…`
+// module path. The symbols they export are `#[no_mangle]` and bind by
+// symbol, so neither the module nor its groups is re-exported at the crate
+// root.
 #[path = "../native/mod.rs"]
-pub mod native;
-
-pub use errors::{AxleError, AxleResult};
-pub use native::concurrent;
-pub use native::errors;
-pub use native::net;
-pub use native::sys;
-pub use native::system;
-
-/// Semantic version of the embedded standard library.
-pub const STDLIB_VERSION: &str = "0.1.0";
+pub(crate) mod native;
 
 /// LLVM bitcode of every non-native Axle function in the stdlib
 /// (factory fns, class method bodies) — produced by
@@ -84,19 +75,13 @@ pub const STDLIB_SOURCE_FINGERPRINT: &str = env!("AXLE_STDLIB_SOURCE_FINGERPRINT
 pub const STDLIB_SOURCE_DIR: &str = env!("AXLE_STDLIB_SOURCE_DIR");
 
 // Whether those artefacts still describe the tree on disk is
-// `axle_stdlib_drift`'s question, asked from there rather than here:
-// re-hashing the tree walks a directory, and a `std::fs` name in this crate's
-// object is linked into every compiled Axle program — the whole
-// panic-and-backtrace unit with it, since an archive is taken all or nothing.
+// `axle_stdlib_drift`'s question, asked from there: re-hashing walks a
+// directory, and a `std::fs` name in this crate's object would drag the whole
+// panic-and-backtrace unit into every compiled Axle program.
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_stdlib_available() {
-        assert_eq!(STDLIB_VERSION, "0.1.0");
-    }
 
     /// The two blobs are what every driver answers from, so an empty one is a
     /// build that produced nothing and embedded it anyway.

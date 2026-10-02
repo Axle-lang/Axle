@@ -7,8 +7,8 @@
 //! value: the lexer (does this literal fit?), sema's interval domain (what
 //! window does a result wrap into?), the alias classifier, the CSE
 //! fingerprinter, codegen (`sdiv` or `udiv`, `sext` or `zext`), and the
-//! diagnostics that print a range back to the user. Each of them used to answer
-//! it from its own `match` over the Axle type enum, which is six chances to
+//! diagnostics that print a range back to the user. Each of them answering
+//! it from its own `match` over the Axle type enum is six chances to
 //! disagree — and the two that disagree silently are a wrong fingerprint (CSE
 //! merges two trees that are not the same value) and a wrong alias class (TBAA
 //! reorders a store past a load of the same address).

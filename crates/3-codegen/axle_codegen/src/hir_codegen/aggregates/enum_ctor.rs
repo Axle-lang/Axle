@@ -63,23 +63,17 @@ fn build_enum_value<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::enum_backing_not_int(enum_ty)))?;
 
     let slot = cg.entry_slot(enum_st.into(), labels::LL_ENUM_CTOR_ALLOCA)?;
-    // A nullary variant of a payload-bearing enum writes only the tag, so the
-    // shared `storage` union is left indeterminate without this. Zero it before
-    // the tag write so the value's padding/inactive-variant bytes are
-    // deterministic (matches `struct_init`'s memset); elides for a zero-sized
-    // enum struct (a payload-free enum is a bare tag).
+    // A nullary variant writes only the tag, leaving the shared `storage` union
+    // indeterminate; zero it first so padding/inactive bytes are deterministic
+    // (matching `struct_init`'s memset) before the tag write.
     cg.emit_memset_zero(slot.ptr(), enum_st)?;
     let tag_ptr = cg
         .ir()
         .struct_gep(enum_st, slot.ptr(), 0, labels::LL_ENUM_TAG_GEP)?;
     // `const_exact` refuses a discriminant the backing width cannot hold rather
-    // than truncating it: this is the side that decides what the tag word
-    // *contains*, so a sema/layout disagreement about the width has to surface
-    // here or nowhere. The read path (`expr::match_enum`) builds its comparison
-    // constant through `const_bits(.., SignFill::Zeroed)` instead — a different
-    // door for a different question. It is not deciding the value, it is
-    // reproducing the bit pattern this store left, and `discriminant as u64` is
-    // already that pattern in full two's complement.
+    // than truncating it: this side decides what the tag word contains, so a
+    // sema/layout disagreement about the width surfaces here or nowhere. The read
+    // path uses `const_bits` instead — reproducing a bit pattern, not deciding it.
     cg.ir().store_at(
         tag_ptr,
         cg.ir()
@@ -90,13 +84,10 @@ fn build_enum_value<'ctx, 'hir>(
         let storage_ptr =
             cg.ir()
                 .struct_gep(enum_st, slot.ptr(), 1, labels::LL_ENUM_PAYLOAD_GEP)?;
-        // The union layout comes from `variant_payload_struct` — the single
-        // shared derivation the read path (`expr::match_enum`) also GEPs
-        // through — so a payload offset cannot drift between construction and
-        // destructuring. The lowered payload value already carries the
-        // declared field's LLVM type (sema type-checked the operand), so it
-        // stores into the slot the read path loads back from without a width
-        // coercion.
+        // The union layout comes from `variant_payload_struct` — the single shared
+        // derivation the read path also GEPs through — so a payload offset cannot
+        // drift between construction and destructuring. The lowered payload
+        // already carries the declared field's LLVM type, so no width coercion.
         let (variant_st, _field_tys) = super::variant_payload_struct(cg, enum_ty, variant.index)?;
         for (i, v) in payload.iter().enumerate() {
             let f_ptr = cg.ir().struct_gep(

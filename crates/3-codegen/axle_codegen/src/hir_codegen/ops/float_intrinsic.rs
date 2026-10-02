@@ -69,6 +69,6 @@ pub(in crate::hir_codegen) fn lower<'ctx, 'hir>(
     // `sqrt` under `@float(fast)` gains `afn`/`nnan`/`ninf` (domain-check-free
     // approximation); the exact libm intrinsics take no useful flag, and
     // `apply_to_value` no-ops when the flag bundle is empty (`Contract`).
-    fast_math::apply_to_value(basic, cg.state.bindings.current_fp_mode);
+    fast_math::apply_to_value(basic, cg.current_fp_mode());
     Ok(basic)
 }

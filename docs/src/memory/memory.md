@@ -183,8 +183,8 @@ the HIR prints the allocation with a tier keyword (`stack`,
 
 ```axle
 class Point {
-    x : i64,
-    y : i64,
+    x : i64;
+    y : i64;
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;
@@ -257,8 +257,8 @@ carry an optional **prefix keyword** that declares that contract:
 
 ```axle
 class Point {
-    x : i64,
-    y : i64,
+    x : i64;
+    y : i64;
     constructor(x : i64, y : i64) {
         self.x = x;
         self.y = y;
@@ -365,18 +365,19 @@ These properties hold for every program; no user opt-in.
 - **`Shared<T>` is thread-safe** — the refcount inc/dec are atomic
   ops whose ordering guarantees the destructor on the last drop
   sees every write any prior holder made.
-- **Refcount overflow aborts** the process — saturating the
-  32-bit count (about four billion live references to one object)
-  is the symptom of a bug, never a useful program state.
-- **Out-of-memory is catchable on the managed tiers, fatal on the
-  raw heap.** When the shared allocator, the arena (growing a fresh
-  chunk), or the runtime's string builder can't obtain memory, it
-  raises a catchable `IllegalStateException` instead of aborting — a
-  `catch e : IllegalStateException` can recover. A plain owned-heap
-  `new T()` is the exception: it goes straight through libc `malloc`,
-  which on exhaustion returns null and the process faults rather than
-  raising. Stack slots never fail (their storage is already part of
-  the frame).
+- **Refcount overflow aborts** the process — reaching the 32-bit cap
+  (about four billion live references to one object) is the symptom of
+  a bug, never a useful program state. The count never saturates; the
+  increment that would overflow stops the process instead.
+- **Out-of-memory aborts, except where the runtime marshals it into an
+  exception.** An owned-string allocation — `stringFromBytes`, string
+  concatenation, and everything built on them, `StringBuilder` among them —
+  raises a catchable `IllegalStateException` with a null sentinel, so
+  `catch e : IllegalStateException` can recover.
+  Every other tier stops the process: the shared allocator and the arena's
+  chunk growth go through `handle_alloc_error`, and the libc-malloc heap
+  aborts the same way. Stack slots never fail — their storage is already
+  part of the frame.
 - **Owned locals are released when an exception propagates.** When
   a call — or a constructor — throws out of a function with no
   enclosing `try`, everything the abandoned scope owned (shared
@@ -430,11 +431,13 @@ fn first_line(path : string) : string ! IOException {
 }
 ```
 
-Each `defer` runs on every exit path from the **enclosing function** —
-normal fall-through, early `return`, propagated `throw`. A `defer`
-written inside a nested block still fires at function exit, not at the
-inner block's end. Defers stack LIFO: `br.close()` was registered last,
-so it runs first, releasing the reader before the stream underneath it.
+Each `defer` runs on every exit path from its **enclosing block** —
+normal fall-through, early `return`, propagated `throw`, `break`, or
+`continue`. A `defer` written inside a nested block (`if`, `for`, a bare
+`{ … }`) runs at the end of *that* block, so one registered inside a loop
+body fires once per iteration. Defers stack LIFO: `br.close()` was
+registered last, so it runs first, releasing the reader before the stream
+underneath it.
 
 Both resources need their own `defer`. `BufferedReader` and
 `FileInputStream` each satisfy `Closeable` independently, and wrapping

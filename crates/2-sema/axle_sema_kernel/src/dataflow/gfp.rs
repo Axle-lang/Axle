@@ -194,11 +194,9 @@ mod tests {
 
     #[test]
     fn test_batch_round_sees_one_frozen_snapshot_and_costs_one_call_per_round() {
-        // The whole point of the batch form: a round is ONE call, so a caller
-        // with expensive shared setup pays it once per round, not once per
-        // candidate. Chain c0→c1→c2 with c2 failing collapses in 3 shrink rounds
-        // plus one confirming round = 4 calls, against 4 × 3 = 12 predicate
-        // evaluations for the per-candidate form.
+        // The whole point of the batch form: a round is ONE call, so a caller with
+        // expensive shared setup pays it once per round rather than once per
+        // candidate — the per-candidate form pays it again for every retest.
         let deps: [&[usize]; 3] = [&[1], &[2], &[]];
         let base_ok = [true, true, false];
         let mut rounds = 0;

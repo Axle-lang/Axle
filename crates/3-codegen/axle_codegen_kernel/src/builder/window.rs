@@ -135,10 +135,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// The builder is left where execution continues, on the path where every
     /// compare was false.
-    ///
-    /// # Errors
-    /// [`super::IrError::Shape`] when the block is already terminated, or the
-    /// builder is not inside a function.
     pub fn guard_int_window(
         &self,
         value: Int<'ctx>,

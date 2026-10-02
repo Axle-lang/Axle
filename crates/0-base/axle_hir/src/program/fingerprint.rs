@@ -3,9 +3,9 @@ use std::fmt::{Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::{fmt, mem};
 
-use super::function::{HirFunction, HirLambda};
 use super::HirProgram;
 use crate::decision::fields::for_each;
+use crate::program::{HirFunction, HirLambda};
 use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
 use crate::{visitor, HirExpr, HirStmt};
 
@@ -100,22 +100,15 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         may_throw,
         cold_functions,
         cold_if_arms,
-        synth_dtor_classes,
         purity,
         termination,
         tail_call_sites,
-        inlined_ctor_sites,
-        div_guard_safe,
-        loop_invariant_divisors,
         nonneg_values,
         fn_return_bounds,
         assume_suppressed,
         discharged_faults,
         class_invariants,
         call_interface_facts,
-        fn_entry_facts,
-        fn_exit_summaries,
-        call_site_unwind_cleanups,
         subclass_closure,
         trait_dispatch_rows,
         trait_impl_closure,
@@ -134,12 +127,9 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
         class_when_methods,
         trait_box_rows,
         address_taken,
-        // The per-analysis has-run bitmask. An analysis flips its own bit from
-        // the schedule's `on_ran` hook — inside the window this hash brackets —
-        // so hashing it would report every one of them as having changed
-        // something, whatever it concluded. It answers "did this pass run",
-        // which is the question the observer is already answering by
-        // construction.
+        // The per-analysis has-run bitmask: an analysis flips its own bit from
+        // the schedule's `on_ran` hook inside the window this hash brackets, so
+        // hashing it would report every analysis as having changed something.
         analyses_run: _,
         owned_string_array_fields,
         thread_local_shared_classes,
@@ -168,25 +158,18 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     unordered(purity, h);
     unordered(termination, h);
     unordered(discharged_faults, h);
-    unordered(call_site_unwind_cleanups, h);
 
     // Destruction and ownership.
-    unordered(synth_dtor_classes, h);
     unordered(owned_string_array_fields, h);
     unordered(thread_local_shared_classes, h);
 
     // The proof tables: what a guard was allowed to drop, and on what bound.
     unordered(tail_call_sites, h);
-    unordered(inlined_ctor_sites, h);
-    unordered(div_guard_safe, h);
-    unordered(loop_invariant_divisors, h);
     unordered(nonneg_values, h);
     unordered(fn_return_bounds, h);
     unordered(assume_suppressed, h);
     unordered(class_invariants, h);
     unordered(call_interface_facts, h);
-    unordered(fn_entry_facts, h);
-    unordered(fn_exit_summaries, h);
 
     // Dispatch.
     unordered(subclass_closure, h);
@@ -203,15 +186,11 @@ fn hash_side_tables<H: Hasher>(program: &HirProgram, h: &mut H) {
     // and both are what codegen emits.
     unordered(requires_zero_init, h);
 
-    // Where a field sits, and whether its child lives inside the parent. Both
-    // are the side-table shape this module's header describes: an absent entry
-    // means declaration order and a pointer field, so an un-run analysis reads
-    // as the layout the source was written with. Neither is stamped on
-    // `HirField`, so the body walk cannot see them — `field_layout` and
-    // `field_inline` would report as inert on every type they rearranged.
-    // `layout_repr` is the author's refusal of both, and it is what those
-    // passes read to decide they may not — and, at the codegen boundary, what
-    // decides the packed flag on the emitted struct body.
+    // Where a field sits, and whether its child lives inside the parent — the
+    // side-table shape this module's header describes (an absent entry means
+    // declaration order and a pointer field), so an un-run analysis reads as the
+    // authored layout. Neither is stamped on `HirField`; `layout_repr` is the
+    // author's refusal of both and what codegen reads to set the packed flag.
     unordered(layout_repr, h);
     unordered(field_slots, h);
     // Flattened to `(type, field)` pairs rather than hashed as entries: the
@@ -560,7 +539,7 @@ mod tests {
     #[test]
     fn test_fingerprint_moves_when_may_throw_is_stamped() {
         moves("a function's may_throw", |p| {
-            p.functions[0].may_throw = true;
+            p.functions[0].set_may_throw(true);
         });
     }
 
@@ -593,18 +572,8 @@ mod tests {
     }
 
     // ── the program level: the side tables a body walk cannot see ───────────
-    //
-    // Each of these is a decision whose *absence* means the conservative
-    // answer, so it is written where no walk over the functions would reach
-    // it. That is exactly the shape the module doc warns about.
-
-    /// `div_guard`'s proof table.
-    #[test]
-    fn test_fingerprint_moves_when_a_division_is_proven_safe() {
-        moves("the div-guard table", |p| {
-            p.div_guard_safe.insert(HirNodeId::new(0));
-        });
-    }
+    // Each is a decision whose *absence* means the conservative answer, so it
+    // lives where no walk over the functions reaches it.
 
     /// `zero_init`'s table — an allocation that needs no memset.
     #[test]
@@ -700,10 +669,10 @@ mod tests {
         let mut a = program();
         let mut b = program();
         for n in [3u32, 1, 2, 9, 4] {
-            a.div_guard_safe.insert(HirNodeId::new(n));
+            a.tail_call_sites.insert(HirNodeId::new(n));
         }
         for n in [9u32, 4, 2, 1, 3] {
-            b.div_guard_safe.insert(HirNodeId::new(n));
+            b.tail_call_sites.insert(HirNodeId::new(n));
         }
         assert_eq!(
             fingerprint(&a),
@@ -718,8 +687,8 @@ mod tests {
     fn test_fingerprint_still_sees_the_contents_of_a_set() {
         let mut a = program();
         let mut b = program();
-        a.div_guard_safe.insert(HirNodeId::new(1));
-        b.div_guard_safe.insert(HirNodeId::new(2));
+        a.tail_call_sites.insert(HirNodeId::new(1));
+        b.tail_call_sites.insert(HirNodeId::new(2));
         assert_ne!(fingerprint(&a), fingerprint(&b));
     }
 

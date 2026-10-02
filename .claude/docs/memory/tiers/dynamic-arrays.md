@@ -27,7 +27,7 @@ free(buf);                                // explicit, or auto at scope exit
 ```
 
 `free(arr)` is also inserted automatically by
-[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/drop_insertion)
+[`hir_passes::drop_insertion`](../../../../crates/2-sema/axle_sema/src/hir_passes/memory/drop_insertion)
 at scope exit for any local typed `HirType::Array { size: Dynamic, .. }`.
 Static-size arrays (`i32[5]`) skip the auto-free — they live on the
 stack and double-freeing a stack address corrupts the allocator.
@@ -88,10 +88,12 @@ n.toString() }` — that pointer is also the caller's, and the per-slot walk
 frees it out from under them. Only a store in *statement* position, whose value
 goes nowhere, clears the condition.
 
-It was worth 157.9 MB: a function filling a local `string[]` with
-`i.toString()` and abandoning it held 4.8 MB of RSS at 100 x 1 000 strings
-and 157.9 MB at 5 000 x 1 000 (at `-O0`; `-O3` deletes the dead allocation and
-the number vanishes). Both are ~1.8 MB, flat in the iteration count.
+The per-slot walk is what keeps a local `string[]` from leaking when the scope
+abandons it: freed bare, the buffer goes and every element's string survives.
+The leak is proportional to the element count, so it grows with both the number
+of strings produced and the number of visits — at `-O0`, where the abandoned
+allocation is still made; `-O3` deletes the dead allocation and the question
+does not arise.
 
 `axle_string_free` is safe on a literal (it no-ops on the static
 length-tag at `ptr - 8`, `axle_runtime::marshal`), so freeing a stored
@@ -307,8 +309,8 @@ The `own` half of the same question is the mirror. There the callee *is* the
 owner — the caller drops its release at the argument — but it owed that release
 only through a **local**, since the ledger is filed at declarations and the
 scope stack is keyed by `LocalId`. A parameter the body never binds was released
-by nobody: `fn take(own xs : i64[]) : i64 { return xs[0]; }` measured
-`allocs=1 frees=0`, and the same for an owned object.
+by nobody: `fn take(own xs : i64[]) : i64 { return xs[0]; }` allocated its
+backing buffer and freed it never, and the same held for an owned object.
 
 So a parameter this scope *solely* owns is given the binding its ownership
 already means, at function entry:

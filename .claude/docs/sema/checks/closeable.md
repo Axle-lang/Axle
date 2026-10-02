@@ -49,7 +49,7 @@ because the only binding holding it is the temp.
 ## `Closeable` and `close` are reserved names
 
 Both are reserved **by the language**, the way `AutoCloseable` is in Java: the
-trait ships with the runtime (`std/lang.axle`) and a type opts in by
+trait ships with the runtime (`axle_runtime/axle/lang.axle`) and a type opts in by
 implementing it. `closeable_check.rs` therefore holds the two names
 (`axle_hir::naming::CLOSEABLE_TRAIT_NAME` / `CLOSEABLE_RELEASE_METHOD`) rather
 than discovering which trait plays the part from an annotation on the
@@ -101,6 +101,6 @@ both resolution routes — a stdlib-synthesised `Closeable` and a user-declared 
 
 ## See also
 
-- `crates/2-sema/axle_sema/src/hir_checks/closeable_check.rs`
+- `crates/2-sema/axle_sema/src/hir_checks/ownership/closeable_check.rs`
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0511 detail
 - [`../../runtime/lang.md`](../../runtime/lang.md) — the `Closeable` declaration

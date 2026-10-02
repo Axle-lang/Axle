@@ -26,6 +26,7 @@
 use axle_common::abi::llvm_md;
 
 use axle_codegen_kernel::bounds::{GuardLabels, SplitLabels};
+use axle_codegen_kernel::module::vector_intrinsic_symbol;
 
 // ── Allocation ──────────────────────────────────────────────────────────────
 pub const LL_STACK_ALLOC: &str = "stack.alloc";
@@ -798,10 +799,9 @@ pub fn ll_tbaa_struct_node(name: &str) -> String {
 
 // ── Fixed-name LLVM intrinsics ───────────────────────────────────────────────
 // The non-parametric counterparts of the `ll_*_intrinsic(width)` factories
-// below. Centralised here (with the factories) so one file answers "what LLVM
-// intrinsics does codegen declare"; the optimisation-intrinsic emitters
-// (`optimization::intrinsics::{assume, lifetime, memcpy_inline}`) forward to
-// these rather than spelling the symbol locally.
+// below, centralised with them so one file answers "what LLVM intrinsics does
+// codegen declare"; the optimisation-intrinsic emitters forward here rather than
+// spelling the symbol locally.
 /// `@llvm.assume(i1)` — static-fact optimisation hint.
 pub const LL_INTR_ASSUME: &str = "llvm.assume";
 /// `@llvm.lifetime.start.p0` — stack-slot live-range start marker.
@@ -819,7 +819,7 @@ pub const LL_INTR_MEMSET_INLINE_I64: &str = "llvm.memset.inline.p0.i64";
 /// `lanes` × scalar — e.g. `llvm.fma.v8f32` for `lanes = 8` and
 /// `scalar = "f32"`.
 pub fn ll_fma_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.fma.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.fma", lanes, scalar)
 }
 
 // ── Integer-overloaded `llvm.*` intrinsic stems ──────────────────────────
@@ -919,57 +919,57 @@ pub fn ll_fptoui_sat_intrinsic(int_bits: u32, float_bits: u32) -> String {
 /// The vector div/mod guard folds its per-lane "bad divisor" mask to
 /// one `i1` through this.
 pub fn ll_reduce_or_i1_intrinsic(lanes: u32) -> String {
-    format!("llvm.vector.reduce.or.v{}i1", lanes)
+    vector_intrinsic_symbol("llvm.vector.reduce.or", lanes, "i1")
 }
 
 /// LLVM intrinsic name for the horizontal float-add reduction —
 /// e.g. `llvm.vector.reduce.fadd.v8f32`. Takes an initial accumulator
 /// argument; the lowering passes a `0.0` scalar.
 pub fn ll_reduce_fadd_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.fadd.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.fadd", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal float-max reduction —
 /// e.g. `llvm.vector.reduce.fmax.v8f32`.
 pub fn ll_reduce_fmax_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.fmax.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.fmax", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal float-min reduction —
 /// e.g. `llvm.vector.reduce.fmin.v8f32`.
 pub fn ll_reduce_fmin_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.fmin.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.fmin", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal signed-int-max reduction —
 /// e.g. `llvm.vector.reduce.smax.v4i32`. `scalar` is the integer
 /// width tag (`i8` / `i16` / `i32` / `i64`).
 pub fn ll_reduce_smax_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.smax.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.smax", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal signed-int-min reduction.
 pub fn ll_reduce_smin_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.smin.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.smin", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal unsigned-int-max
 /// reduction — `umax`/`umin` back `u8x16.max()` / `.min()` on the
 /// unsigned lanes.
 pub fn ll_reduce_umax_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.umax.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.umax", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal unsigned-int-min reduction.
 pub fn ll_reduce_umin_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.umin.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.umin", lanes, scalar)
 }
 
 /// LLVM intrinsic name for the horizontal int-add reduction —
 /// e.g. `llvm.vector.reduce.add.v4i32`. Same intrinsic for signed
 /// and unsigned (two's complement addition).
 pub fn ll_reduce_iadd_intrinsic(lanes: u32, scalar: &str) -> String {
-    format!("llvm.vector.reduce.add.v{}{}", lanes, scalar)
+    vector_intrinsic_symbol("llvm.vector.reduce.add", lanes, scalar)
 }
 
 // ── Arithmetic — integer ─────────────────────────────────────────────────────
@@ -1249,12 +1249,11 @@ pub fn ll_field_lvalue_gep(i: u32) -> String {
 
 // ── ELF per-function section names ───────────────────────────────────────────
 //
-// `post_link::apply_section_partitioning` puts every defined function in
-// its own section — the manual equivalent of `-ffunction-sections` — so
-// the ELF linker's `--gc-sections` can drop an unreferenced function's
-// whole section. The suffix is the function's own (already-deterministic)
-// mangled name. Globals are deliberately NOT sectioned (a thread-local in
-// a `.data.*` section is a link-time flag conflict — see that fn's doc).
+// `post_link::apply_section_partitioning` puts every defined function in its own
+// section — the manual equivalent of `-ffunction-sections` — so ELF's
+// `--gc-sections` can drop an unreferenced one. The suffix is the function's own
+// mangled name. Globals are deliberately NOT sectioned (a thread-local in a
+// `.data.*` section is a link-time flag conflict).
 
 /// `.text.<name>` — per-function code section.
 pub fn ll_text_section(name: &str) -> String {

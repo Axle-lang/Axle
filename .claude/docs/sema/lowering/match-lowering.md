@@ -185,7 +185,17 @@ The match collapses to one value slot, so all arm bodies must share a type.
 The match's type is **the first non-`Error` arm's body type** — an
 already-diagnosed first arm (`HirType::Error`) must not poison the whole
 match and cascade false mismatches onto every later arm. It falls back to
-the first arm's type (all-`Error`) and then to `Unit` (no arms). Every
+the first arm's type (all-`Error`) and then to `Unit` (no arms).
+
+A **diverging** arm contributes no type — the usual `never` rule. `1 => { return
+11; }` hands nothing back, and its body reads `Unit` only because a block that
+exits has no value to be typed by; measuring the match against it types
+`match m { 1 => { return 11; } _ => 22 }` as `Unit` while it plainly yields an
+`i32` on the second arm. What that costs is not a wrong diagnostic: the
+tail-expression router then declines to route the value, and the function runs
+off its own end.
+
+Every
 later arm is then checked assignable to that type
 (`AssignContext::MatchArm`); an incompatible arm fires `match_arm_mismatch`
 without changing the settled type. A full least-upper-bound across arm

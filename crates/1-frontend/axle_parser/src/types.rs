@@ -87,20 +87,16 @@ impl Parser {
 
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
-        // `dyn Trait` — the explicit trait-object marker. A trait-typed
-        // value dispatches dynamically off the RTTI header (a trait lowers
-        // to the shared trait contract), so `dyn` resolves to the named
-        // trait type; the dispatch and conformance machinery is reused
-        // unchanged. The marker rides on the resulting `Named`'s `is_dyn`
-        // flag so a later fat-pointer lowering can distinguish `dyn Trait`
-        // from a bare trait name.
+        // `dyn Trait` — the explicit trait-object marker. A trait lowers to
+        // the shared trait contract, so `dyn` resolves to the named trait type
+        // and the dispatch / conformance machinery is reused unchanged; the
+        // marker rides on the resulting `Named`'s `is_dyn` flag so a later
+        // fat-pointer lowering can tell `dyn Trait` from a bare trait name.
         //
         // `dyn` applies only to a trait, which always surfaces as a `Named`.
-        // A repeated `dyn dyn` is rejected up front; every other non-trait
-        // shape — a primitive, a SIMD-sugar identifier (`i32x4`), an array,
-        // a tuple — is caught by requiring the parsed base to be `Named`, so
-        // the marker can never be silently dropped onto a type that cannot
-        // carry it.
+        // Requiring the parsed base to be `Named` catches a repeated `dyn dyn`
+        // and every other non-trait shape (a primitive, `i32x4`, an array, a
+        // tuple), so the marker is never dropped onto a type that cannot carry it.
         if self.check(&Token::Dyn) {
             self.advance();
             if self.check(&Token::Dyn) {
@@ -170,11 +166,9 @@ impl Parser {
                 Ok(AxleType::Void)
             }
             Token::Ptr => {
-                // `ptr` (opaque) or `ptr<T>` (typed). The element
-                // type only constrains Axle-side type checking;
-                // both lower to LLVM opaque `ptr`. Reading or
-                // writing through a pointer requires an
-                // `unsafe { }` block.
+                // `ptr` (opaque) or `ptr<T>` (typed): the element type only
+                // constrains Axle-side checking, both lowering to LLVM opaque
+                // `ptr`. Reading or writing through a pointer needs `unsafe { }`.
                 self.advance();
                 if matches!(self.peek(), Token::Less) {
                     self.expect(Token::Less)?;
@@ -185,11 +179,10 @@ impl Parser {
                     Ok(AxleType::Pointer(None))
                 }
             }
-            // `extern "C" (T1, T2) => R` — a thin C function pointer. The
-            // marker is the same one a declaration carries, in front of the
-            // type form the language already has: one word, and the position
-            // says what it governs. Anything else after the marker in type
-            // position is a mistake worth naming rather than a tuple.
+            // `extern "C" (T1, T2) => R` — a thin C function pointer. The marker
+            // is the same one a declaration carries, in front of the type form the
+            // language already has: one word, its position saying what it governs.
+            // Anything else after it in type position is a mistake worth naming.
             Token::Extern => {
                 let abi = self.parse_extern_marker()?;
                 let ty = self.parse_base_type()?;
@@ -220,14 +213,10 @@ impl Parser {
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();
-                // SIMD vector sugar : `i8x16` / `i32x4` / `f64x2`
-                // and friends. The lexer's identifier regex eats
-                // the whole word (`i8x16` is longer than the `i8`
-                // token), so we re-parse the shape here. Only the
-                // numeric primitives + plausible lane counts are
-                // accepted ; anything else falls through to the
-                // normal `Named` path so the diagnostic lands on
-                // the user's actual misspelling.
+                // The lexer's identifier regex eats `i8x16` whole, so the SIMD
+                // shape is re-parsed here; a name that is not a numeric primitive
+                // with a plausible lane count falls through to `Named`, landing
+                // the diagnostic on the user's actual misspelling.
                 if let Some(simd) = parse_simd_sugar(&name) {
                     return Ok(simd);
                 }

@@ -49,15 +49,12 @@ pub(crate) fn owned_field_cleanup(
             },
         ))),
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
-        // A single-object `HeapOwned<T>` field owns one heap allocation:
-        // release it at the parent's destruction, running the class
-        // destructor first when there is one. Sound by single-ownership: the
-        // field is filled only by an `own` / `new` value (a borrow would be
-        // E0513), so the parent dtor is the sole releaser.
-        //
-        // The payload is the pointee's class, and `None` only when the pointee
-        // is not a class at all — never a way of saying "no destructor", which
-        // is a different question asked of the member registry.
+        // A single-object `HeapOwned<T>` field owns one heap allocation: release
+        // it at the parent's destruction, running the class dtor first when there
+        // is one. Sound by single-ownership — the field is filled only by
+        // `own`/`new`. The payload is the pointee's class, `None` only when the
+        // pointee is not a class — never a way of saying "no destructor", a
+        // different question asked of the member registry.
         HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(inner.peel_class_id())),
         // A `Weak<T>` field releases one weak reference at the parent's
         // destruction (`axle_weak_decrement`) — NOT a strong dec. Without
@@ -65,18 +62,10 @@ pub(crate) fn owned_field_cleanup(
         // defeating the cycle-break a `Weak` edge exists to provide.
         HirType::HeapWeak(_) => Some(FieldCleanup::WeakDec),
 
-        // Everything below owns nothing this teardown could release, and each
-        // is named rather than swept into a `_`. That arm answers "no
-        // release" for every variant nobody considered, and at the one place
-        // it is read that is indistinguishable from "this type owns nothing" —
-        // which is how a whole shape comes to leak with nothing red. A new
-        // `HirType` must break this match and be classified.
-        //
-        // A **static-size** array is stored inline in the object, so the
-        // parent's own storage is its storage and there is nothing separate to
-        // free. A `Borrow`, a raw `Ptr`, an `ArenaRef` and a `Vec` lane name
-        // storage somebody else releases — the arena frees its own, and a
-        // borrow is by definition not this object's to free.
+        // Everything below owns nothing this teardown could release, named rather than
+        // swept into a `_`: that arm answers "no release" for variants nobody considered,
+        // indistinguishable at the read site from "owns nothing". A static-size array lives
+        // inline; `Borrow` / `Ptr` / `ArenaRef` / `Vec` name storage somebody else releases.
         HirType::Array {
             size: ArraySize::Static(_),
             ..
@@ -87,29 +76,21 @@ pub(crate) fn owned_field_cleanup(
         | HirType::Vec { .. } => None,
 
         // A `string` field is the one shape the type cannot answer: it holds a
-        // literal — static storage, where a release is a crash — or a fresh
-        // allocation, where the absence of one is a buffer per object. The
-        // answer comes from what the program stores into the field, which is
-        // `owned_string_fields`, and it arrives here as `owns_string`.
+        // literal (a release is a crash) or a fresh allocation (no release is a
+        // leak). `owns_string` carries what the program stores into it.
         HirType::String if owns_string => Some(FieldCleanup::FreeString),
         HirType::String => None,
 
-        // A field holding a **value** of a type that has a teardown — a
-        // struct with owning fields of its own. It is laid out inside this
-        // object, so there is no allocation to free and no pointer to
-        // follow: the teardown runs over the field's address, and what it
-        // releases is one level down.
-        //
-        // Without this arm a nested owner is storage nothing decides about:
-        // the inner value has no binding of its own, so no scope exit reaches
-        // it, and the outer teardown walked past it.
+        // A field holding a **value** of a type with a teardown — a struct with
+        // owning fields. Laid out inside this object, so there is no allocation to
+        // free and no pointer to follow: the teardown runs over the field's address.
+        // Without this arm the inner value has no binding, so no scope exit reaches it.
         HirType::User(tid) if has_dtor.contains(tid) => Some(FieldCleanup::NestedValue(*tid)),
 
-        // Scalars, `Unit`, a tuple of them, a function value, a `Task` /
-        // `Future` handle, a `Range`, a `Nullable` payload, a `User` value
-        // whose type has no teardown, a `TypeParam` in an uninstantiated
-        // template, and the error type: none is a heap allocation this object
-        // owns.
+        // Scalars, `Unit`, a tuple of them, a function value, a `Task` / `Future`
+        // handle, a `Range`, a `Nullable` payload, a `User` value with no teardown,
+        // a `TypeParam` in an uninstantiated template, and the error type: none is
+        // heap this object owns.
         HirType::I8
         | HirType::I16
         | HirType::I32
@@ -254,13 +235,10 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
                 span,
                 HirType::Unit,
                 HirExprKind::RefcountDec {
-                    // Guarded, whatever the field type says. A `Shared<T>` field
-                    // the constructor leaves unwritten is zeroed — hence null —
-                    // by `zero_init`, and a non-nullable field type denies it.
-                    // This is the same reading `DropObject` below applies with
-                    // `nullable: true`, and the array walk with its per-slot
-                    // null skip; it was the one release of the four that did
-                    // not, so an unset `Shared` field faulted at every teardown.
+                    // Guarded whatever the field type says: `zero_init` zeroes a
+                    // `Shared<T>` the constructor leaves unwritten, so an unguarded
+                    // decrement would release through null. `DropObject` below and
+                    // the array walk read the same way.
                     nullability: PointerNullability::MaybeNull,
                     class_id: field.ty.peel_class_id(),
                     inner: Box::new(field_expr),
@@ -269,14 +247,9 @@ pub(crate) fn field_cleanup_stmt_with_receiver(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
-        // POD element → `Free`; element-with-dtor → `DropOwnedObject`
-        // (calls `<class>::__dtor` then frees). `nullable: true` guards the
-        // dtor+free behind `ptr != null`, matching the null-safe `Free` path
-        // (`libc::free(NULL)` is a no-op): a `HeapOwned<T>` field whose ctor
-        // left it unset is zero-initialised to null by `zero_init` when
-        // `ctor_inits_all` is false, so an unguarded `<T>::__dtor(null)`
-        // would dereference null. The guard is a no-op on a genuinely-set
-        // field.
+        // POD element → `Free`; element-with-dtor → `DropOwnedObject` (calls `<class>::__dtor`
+        // then frees). `nullable: true` guards the dtor+free, matching the null-safe `Free`
+        // path: an unset `HeapOwned<T>` field is zeroed by `zero_init`, so an unguarded dtor would deref null.
         FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
         FieldCleanup::DropObject(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {
@@ -304,16 +277,11 @@ mod tests {
 
     use super::*;
 
-    // Which field shapes a teardown releases, asked one variant at a time.
-    //
-    // The match this exercises carries no `_ => None`, and that arm is how a
-    // whole family of fields comes to leak: a variant nobody classified
-    // answers "owns nothing", which at the only place it is read is
-    // indistinguishable from a variant somebody decided owns nothing. These
-    // pin both sides — every shape that must be released, and every shape
-    // that must not be — so a future variant landing on the wrong side is a
-    // red test rather than a silent leak or a `libc::free` of a stack
-    // pointer.
+    // Which field shapes a teardown releases, asked one variant at a time. The
+    // match carries no `_ => None`: that arm is how a family of fields comes to
+    // leak, a variant nobody classified answering "owns nothing"
+    // indistinguishably from one somebody decided owns nothing. These pin both
+    // sides — must-release and must-not — so a misclassified variant goes red.
 
     fn no_dtors() -> HashSet<TypeId> {
         HashSet::new()
@@ -402,11 +370,9 @@ mod tests {
 
     #[test]
     fn test_a_string_field_is_not_released_today() {
-        // The open one. A `string` field may hold a literal (static storage,
-        // freeing it is a crash) or a fresh allocation (not freeing it is a
-        // leak), and the type does not say which. Pinned so the day a
-        // per-field fact exists, this test is what has to change -- rather
-        // than the behaviour changing under a match that never mentioned it.
+        // The open one. A `string` field may hold a literal (freeing crashes) or a fresh
+        // allocation (not freeing leaks), and the type does not say which. Pinned so the day a
+        // per-field fact exists, this test is what changes rather than the behaviour.
         assert!(cleanup(&HirType::String).is_none());
     }
 
@@ -486,17 +452,12 @@ mod tests {
 
     #[test]
     fn test_the_presence_of_a_cleanup_does_not_depend_on_the_registry() {
-        // `is_owned_heap_field` asks with an empty registry and a borrowed
-        // string ownership, and it must agree with the real classification
-        // about *whether* a field is released. The two arguments shape the
-        // payload, never its presence -- if that stops being true, a class
-        // whose element type gains a destructor changes which fields are
-        // released at all.
-        //
-        // A `User` field is the one documented exception: its answer *is* the
-        // registry, which is why `synthesize_destructors` closes that loop
-        // instead of asking here. It is exercised by
-        // `test_a_value_field_of_an_owning_type_runs_its_teardown`.
+        // `is_owned_heap_field` asks with an empty registry and a borrowed string
+        // ownership, and must agree with the real classification about *whether* a
+        // field is released — the arguments shape the payload, never its presence.
+        // A `User` field is the one exception: its answer *is* the registry, which
+        // is why `synthesize_destructors` closes that loop instead of asking here
+        // (`test_a_value_field_of_an_owning_type_runs_its_teardown`).
         let mut with_dtor = HashSet::new();
         with_dtor.insert(TypeId::new(1));
         for ty in [

@@ -99,13 +99,10 @@ impl Parser {
         let mut when_blocks = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Recover per body item: a malformed member / `when` block is
-            // recorded and the body resyncs to the next member start, so one
-            // stray token never discards the whole class (which would
-            // unregister its name and redden every reference to it). The
-            // error still lands in the accumulator, so the non-recovering
-            // `parse` rejects the file. Mirrors `parse_block`'s per-statement
-            // recovery.
+            // Recover per body item: a malformed member / `when` block is recorded
+            // and the body resyncs to the next member start, so one stray token never
+            // discards the whole class (unregistering its name and reddening every
+            // reference). The error still lands in the accumulator, so `parse` rejects.
             match self.parse_class_body_item() {
                 Ok(BodyItem::Member(member)) => members.push(member),
                 Ok(BodyItem::When(block)) => when_blocks.push(block),

@@ -18,13 +18,12 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 
 pub(crate) fn convert(ctx: &mut LowerCtx, block: &AstBlock) -> HirBlock {
-    // Split the AST statements into "leading stmts" + optional
-    // "trailing expression" if the last statement is an unpunctuated
-    // expression. Today the AST doesn't carry a "had semicolon" flag,
-    // so we conservatively lift any trailing expression — callers
-    // that want side-effect-only expression statements still get
-    // them via `HirStmtKind::Expression` inside the stmts list (the
-    // last one is just relocated to `result`).
+    // Split the AST statements into leading stmts plus an optional trailing
+    // expression when the last statement is an unpunctuated expression. The AST
+    // carries no "had semicolon" flag, so any trailing expression is lifted
+    // conservatively; a side-effect-only statement still reaches here as
+    // `HirStmtKind::Expression` inside the list (the last one merely relocated
+    // to `result`).
     let (stmts_in, tail_in) = split_trailing_expr(block);
 
     let (stmts, result) = ctx.with_scope(|ctx| {

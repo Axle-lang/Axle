@@ -24,7 +24,7 @@
 //! the IR-text guards read a single level's module. This is the pair, and it is
 //! the anti-double-free tripwire doubled: a leak, a double free or a
 //! use-after-free introduced at one level and not the other shows up here as a
-//! differing exit code, which is exactly how the corpus catches those today.
+//! differing exit code, which is exactly how the corpus catches those.
 //!
 //! # What is compared, and what is not
 //!

@@ -4,7 +4,7 @@ Three analyses computing function effects. Results are stamped on
 `HirProgram` (most as maps keyed by `FunctionId`) and consumed by
 codegen to attach LLVM attributes.
 
-## `hir_analyses/may_throw.rs`
+## `hir_analyses/effects/may_throw.rs`
 
 Computes for each `HirFunction` whether it **can** throw (directly or
 via a transitive callee) via a worklist fixpoint over the call graph —
@@ -76,12 +76,21 @@ declaring `throws` taints like any other throwing constructor. That second
 case is unreachable from the shipped library, and by a gate rather than by
 reading: `axle_stdlib/build.rs` refuses a handle class (any `extern "C" fn
 m(self, …)`, non-exception) whose `constructor` carries a `!` clause, naming
-this poll as the reason. `hir_analyses/nofree.rs` distrusts the
+this poll as the reason. `hir_analyses/effects/nofree.rs` distrusts the
 **same edge**: trusting a handle `_new` to be free-free would stamp its caller
 `nofree` on an unverified property of foreign code, and LLVM could then hoist a
 load across a free. One edge, two opposite answers, each named at its arm —
 which is exactly what a shared resolution that decided for both would have made
 impossible.
+
+**Shape.** One body walk per function collects both the seed predicate (`throws T`
+/ a direct throw / an unresolved method or ctor) and its statically known
+callees; the fixpoint then propagates over the *inverse* call graph through
+`axle_sema_kernel::dataflow::propagate`, so each function id enters the worklist
+at most once and no body is re-walked — `O(N + E)` in the function and call-edge
+counts, not quadratic in call-graph depth. Builtins, runtime calls, lambdas and
+imports are added conservatively: they go through call paths that never reach
+`lower_llvm_call`, so they gate no poll.
 
 Codegen uses it to skip the `axle_has_exception()` post-call poll when
 `may_throw == false` (zero hot-path cost). It does **not** decide `nounwind`:
@@ -89,7 +98,7 @@ Codegen uses it to skip the `axle_has_exception()` post-call poll when
 unwinds — a throw stashes a thread-local and returns — so every function carries
 `nounwind` ([`../../codegen/optimization/attrs-fn.md`](../../codegen/optimization/attrs-fn.md)).
 
-## `hir_analyses/purity.rs`
+## `hir_analyses/effects/purity.rs`
 
 Computes a per-function **memory effect** summary plus side-effect
 flags. Stored on `HirProgram::purity: HashMap<FunctionId, PurityInfo>`.
@@ -176,7 +185,7 @@ runtime-registrar shapes stamped codegen-side on runtime FFI declarations
 (`optimization/attrs/runtime_attrs/catalog.rs`), carried on the same `MemoryEffect`
 enum.
 
-## `hir_analyses/termination/`
+## `hir_analyses/effects/termination/`
 
 A **whole-program** analysis — a caller returns only if its callees do —
 split into the driver + call-graph fixpoint (`mod.rs`) and the
@@ -263,7 +272,7 @@ loop's redundant back-edge and to hoist loop-invariant work; a false
 `mustprogress` on a genuinely infinite side-effect-free loop would let it
 delete the loop entirely, which is why the counted proof is strict.
 
-## `hir_analyses/cold_fn.rs`
+## `hir_analyses/effects/cold_fn.rs`
 
 Computes two advisory layout facts.
 
@@ -295,7 +304,7 @@ affects correctness.
 ## Codegen projection
 
 `functions/declare.rs`'s `DeclaredAttrs::with_purity` hands the sema-stamped
-`MemoryEffect` to `attr::api::memory_effect_spec`, which maps it onto the
+`MemoryEffect` to `memory_effect::memory_effect_spec`, which maps it onto the
 L0 kernel's position-independent `MemoryEffectSpec` (or `None` for the
 variants equal to LLVM's implicit default) and files it as a field of the
 declaration's `FnAttrPlan`. `MemoryEffectSpec::pack` then encodes the
@@ -318,7 +327,7 @@ The `argmem`-scoped forms are the sharper claim — LLVM may assume the
 function touches no global / captured / heap-rooted state — so sema
 only emits them when every access is provably parameter-rooted.
 
-## `hir_analyses/returns_owned_string.rs`
+## `hir_analyses/memory/returns_owned_string.rs`
 
 Classifies which user functions transfer ownership of a freshly-built
 `String` buffer to their caller, stamped as
@@ -333,7 +342,7 @@ method are treated identically). `ffi_string_ownership` reads the same
 shared predicate, keeping "who owns this string" in lock-step between
 the two passes.
 
-## `hir_analyses/ffi_string_ownership/`
+## `hir_analyses/memory/ffi_string_ownership/`
 
 Marks every `AxleString` value returned by a `#[axle_native]` shim (or by a
 `returns_owned_string` user function) as owned-by-caller, stamped per binding
@@ -386,7 +395,7 @@ a shim and wrong for a stdlib method whose Axle body was compiled into
 freeing it frees the exception's own field. The build that *did* see the body
 stamps `HirFunctionExport::returns_borrowed_field`
 (`axle_hir::query::borrowed_return`), `stdlib_class::native_fn` records it in
-`HirProgram::stdlib_opaque_string_returns`, and `ownership::strings::native_string_fns`
+`HirProgram::stdlib_opaque_returns`, and `ownership::strings::native_string_fns`
 excludes those ids. A member of that set is treated as no producer at all, so an
 Axle-bodied method that really allocates its result leaks it rather than crashing.
 
@@ -401,7 +410,7 @@ Locked by `ownership::strings`' own unit pair and by
 `compile_pass/ownership/map_takes_its_own_copy_of_a_borrowed_getter_result.axle`,
 which aborts without the exclusion.
 
-### `hir_passes/materialize_temps` — the binding this pass needs
+### `hir_passes/memory/materialize_temps` — the binding this pass needs
 
 An owned buffer with no binding has nothing to flag. `materialize_temps` hoists
 each nested `string` producer into `let __strtmpN = …`, descending every

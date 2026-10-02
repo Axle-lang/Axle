@@ -312,11 +312,10 @@ mod tests {
 
     #[test]
     fn test_from_codegen_uses_display_message_fixed_code_and_zero_span() {
-        // `CodegenError::span()` / `.hint()` always return `None` today —
-        // every surviving variant is module-wide or shape-only (see
-        // `axle_codegen::error::CodegenError::span`'s doc comment) — so
-        // the zero-span fallback is the only shape `from_codegen` ever
-        // actually renders in production.
+        // `CodegenError::span()` / `.hint()` return `None` for every
+        // surviving variant — all module-wide or shape-only (see
+        // `CodegenError::span`'s doc) — so the zero-span fallback is the only
+        // shape `from_codegen` renders in production.
         let err = CodegenError::LlvmError {
             message: "bad module".to_string(),
         };

@@ -4,7 +4,7 @@ Three post-check passes eliminating code and substituting bodies.
 
 ## `dce` — dead code elimination
 
-`hir_passes/dce.rs` — removes:
+`hir_passes/redundancy/dce.rs` — removes:
 - `let x = expr;` where `x` is never used (and `expr` is pure)
 - Statements after a `return` / `throw`
 - Dead branches detected by const folding (`if (false) { ... }`)
@@ -13,7 +13,7 @@ No sophisticated intra-BB DCE (e.g. dead store in `x = a; x = b;`) — left to L
 
 ## `inline_trivial` — function substitution
 
-`hir_passes/inline_trivial/` replaces a call with its callee's return
+`hir_passes/dispatch/inline_trivial/` replaces a call with its callee's return
 expression, the parameters substituted by the arguments and every node
 re-numbered from the program's allocator, when:
 
@@ -45,7 +45,7 @@ loop's own, so one precheck covers them instead of a guard per call
 
 ## `uninit_alloc` — skip zero-fill
 
-`hir_passes/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by a following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`. The fill loop need not be the very next statement: a guarded forward scan (`fill_loop_follows`) walks the rest of the block and accepts the loop only if nothing between reads or diverts the buffer.
+`hir_passes/memory/uninit_alloc/` — when a `let arr = T[N];` is **provably overwritten** by a following fill loop, flips `uninit_ok` on `HirExprKind::ArrayRepeat`. Codegen drops the zero memset and emits plain `malloc`. The fill loop need not be the very next statement: a guarded forward scan (`fill_loop_follows`) walks the rest of the block and accepts the loop only if nothing between reads or diverts the buffer.
 
 ```axle
 let arr = i32[1_000_000];        // without uninit_ok: malloc + memset 4 MB

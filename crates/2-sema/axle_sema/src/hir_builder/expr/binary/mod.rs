@@ -33,7 +33,7 @@ pub mod shift_count;
 /// is deliberate rather than incidental. Against a signed operand the existing
 /// rule already accepts the literal by promoting both to the wider type, so
 /// there is nothing here to fix — and adopting would *change what a program
-/// computes*: `a + 100` on an `i8` promotes to `i32` today and yields 200,
+/// computes*: `a + 100` on an `i8` promotes to `i32` and yields 200,
 /// where typing the literal `i8` would wrap it to -56. A rule that makes
 /// unsigned usable must not silently re-answer signed arithmetic.
 ///

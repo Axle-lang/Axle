@@ -28,6 +28,13 @@ fail** is the error set `T ! E`. There is no `Result<T, E>` / `Option<T>`
 type to construct — `!` is a surface spelling over the exception
 machinery, not a separate value type.
 
+**What this page covers:** how a failure travels · why it lives in the return
+type · the exception hierarchy and how to declare your own · `throw`,
+propagation with `?`, `catch`, `try` and `finally` · `defer` · failing
+constructors · choosing between a nullable, an error set and an abort · when
+to reach for exceptions and when not to · the pitfalls, and what the model
+cannot do.
+
 ## Failure, from first principles
 
 Start from the problem every language has to solve: a function is asked to
@@ -111,7 +118,7 @@ for one reason: a signature already tells you what a call *produces*, so it
 should tell you how it can *fail* in the same place. `: Config ! IOException`
 reads as one thing — "a `Config`, or an `IOException`" — the way a nullable
 return reads as "a `Config`, or nothing". There is no separate `throws`
-keyword to learn (`throws` was removed precisely because `!` subsumes it).
+keyword to learn: `!` subsumes it.
 
 Two guarantees fall out of this, and they are the whole point of the model:
 
@@ -147,12 +154,6 @@ vocabulary but not the loophole** — in your code, both are attested.
 not listed there, the method does not raise it — not "does not usually", not
 "only on a programmer error". The library is compiled under the rule your own
 modules are, so there is no family that can reach you unlisted.
-
-That was not always so, and the direction of the old asymmetry is worth
-naming: the code you cannot see, and call the most, was the code checked
-least. What the leniency absorbed did not surface when the library was built;
-it surfaced at run time, in your program, as an exception no `catch` was
-written for.
 
 ## The exception hierarchy
 
@@ -221,8 +222,8 @@ built-in:
 
 ```axle
 exception NotFound {
-    code: i32,
-    path: string,
+    code: i32;
+    path: string;
     constructor(message: string, code: i32, path: string) {
         super(message);          // forward to Exception (carries `message`)
         self.code = code;
@@ -243,7 +244,7 @@ exception AppError {
 }
 
 exception ConfigError : AppError {
-    line: i32,
+    line: i32;
     constructor(line: i32, message: string) {
         super(message);          // forward to AppError's constructor
         self.line = line;        // then set our own field
@@ -547,7 +548,7 @@ locals exactly once before the failure escapes:
 
 ```axle
 exception ConfigParseException : ParseException {
-    line: i32,
+    line: i32;
     constructor(line: i32, message: string) {
         super(message);              // `message` lives on `Exception`, the root
         self.line = line;
@@ -696,8 +697,8 @@ fn loadConfig(path : string) : Config ! ConfigParseException {
 }
 ```
 
-The original `IOException` is lost (no chaining today) — preserve the
-message in the wrapper.
+Axle has no exception chaining, so the original `IOException` is not reachable
+from the wrapper — carry its message in the new one.
 
 ## Asserting invariants
 
@@ -706,7 +707,7 @@ state I expected":
 
 ```axle
 class Pipeline {
-    started : bool,
+    started : bool;
     constructor() {
         self.started = false;
     }
@@ -789,6 +790,20 @@ catch e : IOException {
 including ones future code may add to the inner call. Catch the
 **specific** type unless you're at a request boundary that turns any
 failure into a 500 / error log.
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| There is no exception chaining | an exception carries a `message`; the failure it wrapped is not reachable from it |
+| A division by zero and an out-of-bounds `a[i]` are not catchable | they abort the process with a diagnostic rather than entering the `!` contract |
+| `panicMsg` cannot stand in a value position | it is typed `: void`, and the language has no diverging / `Never` type |
+| A `catch e : A \| B` clause binds `e` to the nearest common base | only the members shared across the caught types are reachable on it |
+| A plain `class` may not extend `Exception` | a throwable type is declared with the `exception` keyword (**E0001**) |
+| `defer` is per-function, not per-block | a `defer` written in a loop body registers once per iteration and fires at function exit |
+| `?` binds as propagation only where it cannot be the ternary `?` | feed a propagated value into an operator by parenthesising it: `(read(p)?) + 1` |
 
 ## See also
 

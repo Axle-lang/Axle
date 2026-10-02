@@ -133,23 +133,10 @@ pub(super) fn instantiate(
         mem::take(&mut subst.failures)
     });
 
-    // A concrete instance carries no type params, so codegen emits it; an
-    // abstract one keeps them, so codegen skips it like the template — a
-    // body with a `TypeParam` in its signature has no LLVM type to take.
-    // "Concrete" is read off the result, not off the arguments alone: a
-    // `TypeParam` the substitution left standing (an index past `concrete`'s
-    // arity, from a caller space that does not match) keeps the copy skipped
-    // rather than handed to codegen with a hole in its signature. Either way
-    // a fresh unique symbol and no `@link(symbol = …)`.
-    //
-    // The **locals** are asked too, not only the signature. A local the
-    // substitution left abstract is the same hole in the body that a
-    // parameter is in the signature, and it is the one a deferred
-    // `match type` is reached through: `match_type_fold` leaves the node
-    // standing when its scrutinee is still a `TypeParam`, so a copy whose
-    // signature happens to be concrete would have its `type_params` cleared,
-    // be emitted, and hand codegen a `MatchType` — an internal error where
-    // sema had a diagnostic.
+    // An abstract instance keeps its type params and is skipped like the
+    // template (no LLVM type to take). The **locals** are asked too, not only
+    // the signature: a still-abstract local is the hole a deferred `match type`
+    // is reached through, and emitting it hands codegen a `MatchType`.
     let still_abstract = abstract_args
         || f.params.iter().any(|p| contains_type_param(&p.ty))
         || contains_type_param(&f.return_type)

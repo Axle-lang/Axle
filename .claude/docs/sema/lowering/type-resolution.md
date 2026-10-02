@@ -40,7 +40,7 @@ exit.
 
 ## Method-call dispatch & overload resolution
 
-`hir_builder/expr/dispatch/calls/{method,resolution}.rs` — lowers
+`hir_builder/expr/dispatch/calls/method.rs` and `calls/args/resolution.rs` — lowers
 `obj.method(args)` (instance) and `ClassName::method(args)` (static-style)
 into a `HirExprKind::Call` carrying the `HirCallTarget` codegen dispatches
 on.

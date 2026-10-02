@@ -1,58 +1,47 @@
-//! Per-instance element-ownership re-derivation for carried generic
-//! collection bodies (`ArrayList` / `HashMap` / `HashSet`).
+//! Per-instance element-ownership re-derivation for carried generic collection
+//! bodies (`ArrayList` / `HashMap` / `HashSet`).
 //!
-//! Pipeline role: runs inside `method_clone::substitute_body_types`, right
-//! after `BodySubstituter` has rewritten `TypeParam(i) → args[i]`, so the
-//! element type is concrete. Entry invariant: the body is a `carried_body`
-//! method that is *not* an [`internal_helper_fids`] member (the caller gates
-//! those out — see [`super::method_clone::substitute_body_types`]). Exit
-//! invariant: every user-facing store of a `Shared<U>` element into the
-//! backing array carries a balancing `RefcountInc`.
+//! Pipeline role: runs inside `method_clone::substitute_body_types`, right after
+//! `BodySubstituter` rewrote `TypeParam(i) → args[i]`, so the element type is
+//! concrete. Entry invariant: the body is a `carried_body` method that is not an
+//! [`internal_helper_fids`] member. Exit invariant: every user-facing store of a
+//! `Shared<U>` element into the backing array carries a balancing `RefcountInc`.
 //!
-//! Why this exists: the instantiated collection class's *destructor* is
-//! synthesised fresh per instance (`synth_dtor`), so it already classifies
-//! the backing `Shared<U>[]` field as `RefcountDec` and releases each live
-//! element. But the mutator *body* is carried from the stdlib build (element
-//! was an abstract `TypeParam`), so `refcount_balance` never saw a `Shared` to
-//! increment. Without the matching inc the element is under-counted: the
-//! destructor's dec frees it while a caller co-owner still holds it
-//! (use-after-free).
+//! Why: the instantiated class's *destructor* is synthesised fresh per instance
+//! (`synth_dtor`), so it classifies the backing `Shared<U>[]` field as
+//! `RefcountDec` and releases each live element — but the mutator *body* is carried
+//! from the stdlib build (its element was an abstract `TypeParam`), so
+//! `refcount_balance` never saw a `Shared` to increment. Without the matching inc
+//! the element is under-counted: the destructor's dec frees it while a caller
+//! co-owner still holds it (use-after-free).
 //!
 //! Targeting: two filters, both necessary.
 //! - **Per store**: only a store whose value is a **parameter** read
-//!   (`self.data[i] = value`, the element handed to the mutator) is a new
-//!   co-owner. An internal buffer copy (`self.data[i] = oldData[i]`, a *move*
-//!   during grow) must NOT be inc'd — the old buffer is freed without a
-//!   per-element dec, so the reference moves rather than co-owns.
-//! - **Per method**: the inc is applied only to a *public mutator*, never an
-//!   [`internal_helper_fids`] member. `HashMap.__insertRaw` stores a parameter
-//!   too, but it is reached from `__rehashInto` with a *moved* element — incing
-//!   there would double-count across every rehash. The public `put` / `add` is
-//!   the sole genuine co-ownership entry point.
+//!   (`self.data[i] = value`) is a new co-owner. An internal buffer copy
+//!   (`self.data[i] = oldData[i]`, a *move* during grow) must NOT be inc'd — the
+//!   old buffer is freed without a per-element dec, so the reference moves rather
+//!   than co-owns.
+//! - **Per method**: only a *public mutator*, never an [`internal_helper_fids`]
+//!   member. `HashMap.__insertRaw` stores a parameter too, but is reached from
+//!   `__rehashInto` with a *moved* element — incing there would double-count
+//!   across every rehash. Public `put` / `add` is the sole co-ownership entry.
 //!
-//! `ArrayList.set` stores a parameter too and IS inc'd here — soundly: it
-//! returns the displaced element, moving that prior co-ownership out to the
-//! caller, so the new inc and the returned-out reference balance. `removeAt`
-//! compacts into a fresh buffer (its copies are `Index = Index` moves, not
-//! param stores, so they are not inc'd) and the removed element leaves via the
-//! return value — no param store, nothing to inc.
+//! `ArrayList.set` is inc'd soundly — it returns the displaced element, moving that
+//! prior co-ownership out to the caller, so the new inc and the returned-out
+//! reference balance. `removeAt` compacts into a fresh buffer (its copies are
+//! `Index = Index` moves) and the removed element leaves via the return value.
 //!
 //! Reclaim paths that overwrite a still-live slot without moving it out
-//! (`HashMap.put` over an existing key, an insert into a `remove` tombstone)
-//! are closed by [`super::element_reclaim`]: a sibling rewrite that
-//! drops the displaced element (via a [`HirStmtKind::ReclaimSlot`]) before the
-//! store, and — for a move-in owned `string` element — stamps the source
-//! parameter `ContainerMove::Consumes` so a use-after-move fires E0501. A
-//! null (fresh / cleared) slot is a no-op drop, so a plain insert is
-//! unaffected; the internal-helper gate keeps the reclaim out of the rehash
-//! moves exactly as the store-inc gate does. An owned-class element
-//! (`HeapOwned<User(_)>`) is `ContainerMove::Consumes`-stamped too, but
-//! carries **no** reclaim: a plain class has no destructor, so nothing frees
-//! the element (the container's teardown does not either), and an unmatched
-//! per-slot free would corrupt. The consume stamp alone is what the escape
-//! pass reads (`OwnershipFacts::moves_into_container`) to keep the moved-in
-//! `new Class()` heap-resident — otherwise a loop-local instance is
-//! stack-promoted and every stored element aliases one reused frame slot.
+//! (`HashMap.put` over an existing key, an insert into a `remove` tombstone) are
+//! closed by [`super::element_reclaim`]: a sibling rewrite that drops the displaced
+//! element (via [`HirStmtKind::ReclaimSlot`]) before the store, and stamps the
+//! source parameter `ContainerMove::Consumes` for a move-in owned `string` element,
+//! so a use-after-move fires E0501. A null slot is a no-op drop. An owned-class
+//! element (`HeapOwned<User(_)>`) is `Consumes`-stamped too but carries **no**
+//! reclaim — a plain class has no destructor, so nothing frees it and an unmatched
+//! per-slot free would corrupt; the consume stamp alone keeps a moved-in
+//! `new Class()` heap-resident, else a loop-local instance is stack-promoted and
+//! every stored element aliases one reused frame slot.
 
 use std::collections::HashSet;
 
@@ -65,20 +54,12 @@ use axle_hir::{
 use crate::hir_builder::ctx::LowerCtx;
 
 /// Field indices of a collection instance whose backing array holds
-/// **owned** `string` elements: the template field is a dynamic array of a
-/// type parameter (`T[]`) whose concrete argument at this instantiation is
-/// `string`. The caller stamps `(instance_id, index)` into
-/// `HirProgram::owned_string_array_fields`, which `synth_dtor` reads to
-/// classify the field as `ArrayElementCleanup::FreeString` — so the
-/// instance's synthesised destructor frees each live `string` slot.
+/// **owned** `string` elements — what the caller stamps into
+/// [`axle_hir::HirProgram::owned_string_array_fields`], where the shape, the reader and
+/// the bound on which fields qualify are all stated.
 ///
 /// Keyed on the *template* field being `TypeParam(i)[]` (a monomorphised
-/// generic element), never a plain `string[]` field: a user class with a
-/// literal `string[]` field is not from a type parameter, so it is never
-/// stamped and its elements stay unfreed. This bounds the string-teardown
-/// blast radius to instantiated generic collections — the aliasing
-/// double-free a global `string[]` flip would risk is deferred to the
-/// ownership-move hardening step.
+/// generic element), never a plain `string[]` field.
 pub(super) fn owned_string_array_fields(
     template_fields: &[HirField],
     resolved_args: &[HirType],

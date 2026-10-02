@@ -91,20 +91,10 @@ impl<'a> ResolveCtx<'a> {
 
             AxleType::Simd { lane, lanes } => {
                 let lane_hir = self.resolve(lane);
-                // `VectorElem` answers both halves of the lane question at
-                // once — is it a numeric primitive, and which signedness is
-                // it — and `VectorShape::vec` then builds the `Vec` from that
-                // one answer: the **bit** type into `elem`, the signedness
-                // into `signed`.
-                //
-                // Going through it is what keeps this path and
-                // `parse_simd_vec_name` (which resolves the same `u8x16`
-                // written as a name) producing the *same* type. Building the
-                // `Vec` here by hand meant storing the lane type verbatim and
-                // a `signed` decided separately, so `u8x16` resolved to
-                // `elem: U8, signed: true` — a contradiction whose two halves
-                // disagree, and which compares unequal to the identical type
-                // from the other path while rendering identically to it.
+                // `VectorElem` answers the lane question once (numeric? which
+                // signedness?) and `VectorShape` builds the `Vec` from it, so
+                // this path and `parse_simd_vec_name` produce the same type —
+                // hand-building gave `u8x16` a `signed: true` contradiction.
                 let Some(elem) = VectorElem::from_hir_type(&lane_hir) else {
                     self.errors
                         .push(SemanticError::simd_lane_not_numeric(self.span));
@@ -152,7 +142,7 @@ impl<'a> ResolveCtx<'a> {
             return_type: Box::new(self.resolve(return_type)),
             is_async,
             is_variadic,
-            // One surface ABI today, and the match is exhaustive so a
+            // One surface ABI, and the match is exhaustive so a
             // second one has to answer here rather than inherit C's shape.
             abi: match abi {
                 None => FnAbi::Axle,
@@ -193,28 +183,25 @@ impl<'a> ResolveCtx<'a> {
         }
     }
 
+    /// Resolve a builtin wrapper `Task<T>` / `Future<T>` / `Shared<T>` /
+    /// `Weak<T>`. `Shared` / `Weak` take the bare `User(id)` element — the form
+    /// `new shared C` / `Shared::wrap` / `Shared::downgrade` stamp — peeling the
+    /// `HeapOwned` a class name resolves to, so an annotated `Shared<Node>`
+    /// unifies with the value's `HeapShared<Node>` instead of reading
+    /// `HeapShared<Node*>`.
     fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
         let resolved_inner = Box::new(self.resolve(inner));
         match name {
             TASK_TYPE_NAME => HirType::Task(resolved_inner),
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
-            // `Shared<T>` / `Weak<T>` are themselves the reference
-            // wrapper for a class payload, so their element type is the
-            // bare `User(id)` — the exact form `new shared C`
-            // (`allocation::AllocShape::Shared`), `Shared::wrap`, and
-            // `Shared::downgrade` stamp on the runtime value. A class
-            // name resolves to `HeapOwned(User(id))` (classes are
-            // reference types); left in place that owning layer would
-            // make an annotated `Shared<Node>` read `HeapShared<Node*>`
-            // and fail to unify with the `HeapShared<Node>` a value
-            // carries. Peel the redundant owning wrap so annotation and
-            // value share one canonical form.
+            // `Shared<T>` / `Weak<T>` take the bare `User(id)` element — peel
+            // the owning wrap a class name resolves to so annotation and value
+            // share one canonical form (see the doc).
             SHARED_TYPE_NAME => HirType::HeapShared(Box::new(peel_class_owner(*resolved_inner))),
             WEAK_TYPE_NAME => HirType::HeapWeak(Box::new(peel_class_owner(*resolved_inner))),
-            // `builtin_generic_wrapper` only returns `Some` for the four
-            // names above; a fifth here means the two lists drifted.
-            // Surface it as an internal diagnostic and yield `Error`
-            // instead of aborting the process.
+            // `builtin_generic_wrapper` returns `Some` only for the four names
+            // above; a fifth means the two lists drifted — surface an internal
+            // diagnostic rather than abort the process.
             _ => {
                 self.errors
                     .push(SemanticError::builtin_generic_wrapper_desync(
@@ -245,8 +232,8 @@ impl<'a> ResolveCtx<'a> {
 ///
 /// A name that degrades to `Unit` is a name nothing downstream can check: the
 /// `!` set it was written in holds a type with no class id, so
-/// `exception_check` skips it. That is the shape the stdlib's error contracts
-/// were weaker than user code's under, and there is exactly one compilation
+/// `exception_check` skips it. That is the shape under which the stdlib's error
+/// contracts are weaker than user code's, and there is exactly one compilation
 /// where it is unavoidable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum UnknownExceptionPolicy {

@@ -70,7 +70,7 @@ raised turns into a read or a write past the buffer, with no `unsafe`
 anywhere. So every buffer the loop indexes — the destination store **and
 every source load** `s[i]`, the latter reported by the same walk that
 rebuilds the vector value (`VecBuild::buffers`) — is asked what its scalar
-access was stamped (`hir_passes/auto_vectorize/bounds.rs`):
+access was stamped (`hir_passes/loops/auto_vectorize/bounds.rs`):
 
 - **Nothing is owed** when that access emitted no guard: its `check` is
   `Elided` (sema proved the index) or `Waived` (`unsafe`), or its
@@ -189,6 +189,11 @@ Two further boundaries are worth naming because they are not refusals:
   duplicate only because the body reassigns no local. Widening
   `single_index_assign` to admit multi-statement bodies invalidates that
   assumption and must revisit this gate.
+- **The clone is re-stamped.** The rewrite duplicates the bound and the body
+  into the main loop and the tail, so the finished statement is re-numbered once
+  at its single installation point (`refresh_stmt_ids`). A duplicate `HirNodeId`
+  would let each id-keyed table on `HirProgram` answer one node's question with
+  another's stamped fact, with no diagnostic anywhere.
 
 Outside the rewrite, path 2 (`@vectorize` / `@unroll`) stamps `!llvm.loop.*`
 metadata and delegates: whether LLVM's loop vectoriser then fires is outside

@@ -30,6 +30,24 @@ recomputing the transitive exception subclass closure per catch arm (O(N×K)
 for N exceptions and K catches) or holding its own `catch_id_set` in codegen
 state.
 
+**One scan, two filters.** The inverse-`base` index spans both variants —
+exceptions and classes — in a single worklist, and the *filter* at each stamp is
+what keeps a member of one circuit out of the other's answer. An exception is
+dispatched by `catch`, never by reading an object tag, and its hierarchy is
+rooted at `Exception`; a class is the reverse, so the two circuits stay separate
+by construction.
+
+**Order is part of the stamp.** Every descendant list is sorted by `TypeId`, and
+`subclass_closure[parent]` puts `parent` ahead of it: both consumers emit a
+`(tag == c1) || …` chain whose boolean is order-independent but whose IR is not,
+so a stable order keeps a build from differing from itself.
+
+**A class minted after this pass.** `trait_box_synth` runs later in the analyses
+table and pushes a coercion box class; it is declared `base: None` with nothing
+deriving from it, so the empty `descendants` default is its correct set. A pass
+that synthesised a class *into* an existing hierarchy would have to refresh this
+stamp after it — the schedule row order is what says when the answer is final.
+
 ## `rtti_layout`
 
 Which classes may **drop** their leading `__type_id` RTTI header. A
@@ -56,7 +74,9 @@ stdlib self-build**
 (`is_stdlib_build`) so `stdlib.bc` and every user unit agree on the shared
 layout. Codegen reads it only through `ProgramCodegen::class_has_rtti_header`
 / `class_carries_tag` (`rtti_tag`), which gate the slot, the field-index
-shift, and the tag stamp together.
+shift, and the tag stamp together. Throwable classes are never tagless: they keep
+the trailing-tag `ExceptionPayload` ABI regardless, and their catch dispatch
+matches by `subclass_closure` name, not by reading the object tag.
 
 ## `field_inline` + `field_layout` — where a field sits, and what sits in it
 
@@ -115,7 +135,7 @@ class read the same fact, so aliasing / reassignment can never inc
 atomically at one site and non-atomically at another — the same
 CONV-001 discipline as `idx_signedness`.
 
-**Algorithm** (`hir_analyses/thread_locality/`): compute an `escaping`
+**Algorithm** (`hir_analyses/memory/thread_locality/`): compute an `escaping`
 class set, then `thread_local = universe \ escaping`.
 
 1. **Seed from every `Spawn` site** (`seed::seed_spawn_sites`) — the
@@ -137,11 +157,16 @@ class set, then `thread_local = universe \ escaping`.
    variant payloads. A field that is (or is an array of) a class pushes
    that class onto the worklist; a field that is specifically
    `Shared<D>` / `Weak<D>` additionally marks `D` itself as escaping (the
-   shared block is reachable from an already-escaping object graph).
+   shared block is reachable from an already-escaping object graph). The
+   descent is **composite-aware**: it peels the pointer / array wrappers *and*
+   the `Tuple` / `Task` / `Future` carriers, so a `Shared<D>` hidden in a
+   `(Shared<D>, i32)` tuple field or a `Future<Shared<D>>` is not dropped by a
+   single-class peel. That is load-bearing — missing it would promote `D` to a
+   non-atomic count it shares across threads, a torn count and a double free.
 4. **Bound to the `universe`** (`stamp::collect_universe`) — every class
    named by a `RefcountInc` / `RefcountDec` / `SharedAlloc` node, an
-   `ArrayElementCleanup::RefcountDec` slot cleanup (including the cloned
-   statements in `HirProgram::call_site_unwind_cleanups`, the synthesized
+   `ArrayElementCleanup::RefcountDec` slot cleanup (including the cleanups
+   a raising node carries on its own unwind edge, the synthesized
    post-call unwind edge), or a `Shared<D>` / `Weak<D>` field type
    anywhere in the program. A class outside this set is never looked up
    by codegen, so including or excluding it is a no-op — bounding to it
@@ -149,9 +174,9 @@ class set, then `thread_local = universe \ escaping`.
 
 `thread_local = universe \ escaping` is then stamped in place
 (`stamp::stamp_atomicity`) onto every refcount node and slot cleanup —
-including the `call_site_unwind_cleanups` copies, so a class's normal-exit
-and unwind-edge decrements never disagree — and the raw set is stored on
-`HirProgram::thread_local_shared_classes`.
+including the unwind-edge cleanups a raising node carries, so a class's
+normal-exit and unwind-edge decrements never disagree — and the raw set is
+stored on `HirProgram::thread_local_shared_classes`.
 
 **Conservative by construction**: the seeds and the field-graph closure
 only ever *add* to `escaping`, never remove from it, so a class this pass
@@ -278,6 +303,29 @@ ownership annotation to capture it. Dropping the flag leaks
 
 The ownership flag lives on the HIR (`HirLocal::owns_ffi_string`),
 read off the field — codegen keeps no `EmitState` mirror set.
+
+The candidate rule follows the owned *value*, not one syntactic shape: a local
+is flagged when its type is `string`, its initialiser produces an owned buffer —
+a `+` concatenation, a `Call` to a native `string` shim, or a call to a user
+function proven `returns_owned_string` — it is never reassigned (no `Assign` /
+`Compound` / `IncDec` targeting it), and its value never leaves the scope. So
+`let s = (i64ToString(n) + "\n").repeat(k)` is flagged exactly as
+`let s = native()` is. Anything broader risks a double free (reassignment
+discards the old owned pointer) or a free of a value the caller now owns (a
+return transfers ownership).
+
+**Loop bodies and async frames** are where the flag must be read off the scope
+that owns it. A candidate declared in a loop body is freed at the loop back-edge
+— and on every `break` / `continue` — not only at function exit: the loop builder
+frees each owned-string slot registered inside the body before branching back,
+then nulls the slot so the exit sweep re-reads null. In an `async fn` the flagged
+locals become coroutine-frame fields, recorded on
+`HirFunction::async_frame_drops` and released by the runtime's
+`teardown_coro_frame` on the completion, exception and cancel paths — a flag
+missed there leaks one buffer per coroutine, not per scope. The frame is the sole
+releaser of such a string: nothing in the body frees it, so
+`async_lowering::release_nulling` (whose evidence is a release statement in the
+body) cannot find it, and the flag has to carry it.
 
 ## See also
 

@@ -59,21 +59,16 @@ pub(in crate::hir_codegen) fn refcount_inc<'ctx, 'hir>(
 /// mirrors the runtime no-op on a null `Nullable<Shared<T>>`; `NonNull`
 /// (an operand typed `HeapShared(T)`, never `Nullable`) skips the branch
 /// entirely instead of relying on LLVM to fold it away.
-///
-/// # Errors
-/// Propagates the GEP / atomicrmw / guard IR-assembly failures.
 pub(in crate::hir_codegen) fn emit_refcount_inc_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     atomicity: RefcountAtomicity,
     ptr: Pointer<'ctx>,
     nullability: PointerNullability,
 ) -> Result<(), CodegenError> {
-    // Incrementing a null handle is a no-op, so the null path is the branch
-    // itself and needs no block: the kernel's guard. Opening it here and
-    // closing it below is the shape it exists for — the overflow guard between
-    // the two splits the do-path, and a hand-written `br` to a `cont_bb`
-    // remembered across that split is where an unterminated block gets left
-    // behind.
+    // Incrementing a null handle is a no-op, so the null path is the branch itself
+    // and needs no block. Opening the guard here and closing it below is the shape
+    // it exists for: the overflow guard between the two splits the do-path, and a
+    // hand-rolled `br` to a remembered `cont_bb` leaves an unterminated block.
     let guard = match nullability {
         PointerNullability::MaybeNull => Some(NullGuard::open(
             &cg.ir(),

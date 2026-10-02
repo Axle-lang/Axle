@@ -1,12 +1,11 @@
 //! `@target(…)` — the port rule, at the granularity of a declaration.
 //!
-//! Pipeline role: the first thing that happens to a parsed program, before
-//! any name is registered. A declaration whose predicate does not hold for
-//! the build's [`TargetFacts`] is **removed**, so nothing downstream ever
-//! sees it — not the naming table, not type checking, not codegen. That
-//! ordering is the whole point: a declaration for another target is not
-//! required to typecheck against this one's world, which is what lets it
-//! call an API this target does not have.
+//! Pipeline role: the first thing that happens to a parsed program, before any
+//! name is registered. A declaration whose predicate does not hold for the build's
+//! [`TargetFacts`] is **removed**, so nothing downstream ever sees it — not the
+//! naming table, not type checking, not codegen. That ordering is the whole point:
+//! a declaration for another target is not required to typecheck against this
+//! one's world, which is what lets it call an API this target does not have.
 //!
 //! ```axle
 //! @target(os = windows)
@@ -18,32 +17,27 @@
 //!
 //! # Why this grammar and no other
 //!
-//! The predicate is [`TargetPredicate`] — the same one `[port.<name>]`'s
-//! `when` carries — and it is deliberately not a boolean algebra: a value
-//! set per axis, nothing else. No `not`, no `any` / `all`, no nesting.
-//! Every predicate is therefore a rectangle in the axis product space, and
-//! "does this project have a target it fails to serve" stays a question
-//! with an answer. A `cfg`-style expression language answers it only by
-//! compiling for every target and seeing.
-//!
-//! The axes are closed too. A key nothing recognises would make the
-//! declaration apply *nowhere* — the function silently missing, the
-//! program still compiling — which is the failure Rust lived with for a
-//! decade before `check-cfg`. Here it is E0757.
+//! The predicate is [`TargetPredicate`] — the same one `[port.<name>]`'s `when`
+//! carries — and it is deliberately not a boolean algebra: a value set per axis,
+//! nothing else. No `not`, no `any` / `all`, no nesting. Every predicate is
+//! therefore a rectangle in the axis product space, and "does this project have a
+//! target it fails to serve" stays a question with an answer; a `cfg`-style
+//! expression language answers it only by compiling for every target and seeing.
+//! The axes are closed too: a key nothing recognises would make the declaration
+//! apply *nowhere* — the function silently missing, the program still compiling —
+//! so it is E0757.
 //!
 //! # What this pass does not decide
 //!
-//! Whether *some* declaration of a name survives for a given target is
-//! not asked here, because it is already answered where it costs nothing:
-//! a call to a name no declaration provides is an ordinary undefined-name
-//! error, found by compiling for that target — which `axle check --target`
-//! does without a backend. Two survivors are an ordinary duplicate
-//! declaration. The rule reads the same as a port's (exactly one applies)
-//! and needs no new machinery to hold it.
+//! Whether *some* declaration of a name survives for a given target is not asked
+//! here, because it is already answered where it costs nothing: a call to a name no
+//! declaration provides is an ordinary undefined-name error, found by compiling for
+//! that target — which `axle check --target` does without a backend. Two survivors
+//! are an ordinary duplicate declaration.
 //!
-//! Entry/exit: pure over the AST — no filesystem, no ids minted. The
-//! program is cloned only when a `@target` is actually present, so the
-//! common case pays one scan.
+//! Entry/exit: pure over the AST — no filesystem, no ids minted. The program is
+//! cloned only when a `@target` is actually present, so the common case pays one
+//! scan.
 
 use std::borrow::Cow;
 

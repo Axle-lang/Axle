@@ -8,8 +8,8 @@
 //!
 //! One table, read twice. The borrowed half is the caller's buffer named inside
 //! the callee; the `own` half is the callee's, named or not. Every row is a
-//! shape that was wrong at some point: a re-bind that double-freed, a parameter
-//! nobody released, a hand-off that released twice.
+//! shape the pass must get right: a re-bind that would double-free, a parameter
+//! nobody releases, a hand-off that releases twice.
 
 use axle_hir::{HirProgram, HirStmtKind};
 

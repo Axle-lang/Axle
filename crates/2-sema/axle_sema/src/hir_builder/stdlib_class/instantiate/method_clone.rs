@@ -1,22 +1,13 @@
-//! Per-instantiation method cloning.
+//! Per-instantiation method cloning, reached through
+//! [`clone_method_for_instance`].
 //!
-//! Two flavours, both reached through [`clone_method_for_instance`]:
-//!
-//! - **Stdlib generic methods** carry the FFI-mangled symbol
-//!   `__axle_stdlib_<stem>_<Class>_<method>` and an empty `extern "C"`
-//!   body. We re-mangle the symbol through
-//!   `mangle_generic_method(stem, Class, mono_dims, method)` so
-//!   codegen reaches the right Rust mono shim, and the substituted
-//!   signature is enough — there's no body to walk.
-//!
-//! - **User-defined generic methods** (post-Phase-5) ship a real
-//!   HIR body. The symbol is the unmangled HIR name
-//!   (`Box::__ctor`, `Box.get`, …); we append the mono-dim suffix
-//!   so distinct instantiations don't collide in
-//!   `naming.ids.functions_by_name`, then walk the body through
-//!   [`super::body_subst::BodySubstituter`] to substitute
-//!   `TypeParam(i) → args[i]` and `User(template) → User(instance)`
-//!   throughout.
+//! Two flavours. **Stdlib generic methods** carry an FFI-mangled symbol and an
+//! empty `extern "C"` body, so only the symbol is re-mangled — the substituted
+//! signature is enough, there is no body to walk. **User-defined generic
+//! methods** ship a real HIR body: the symbol gets a mono-dim suffix so distinct
+//! instantiations do not collide in `naming.ids.functions_by_name`, then the body
+//! is walked through [`super::body_subst::BodySubstituter`], substituting
+//! `TypeParam(i) → args[i]` and `User(template) → User(instance)`.
 
 use std::collections::HashSet;
 use std::mem;
@@ -29,16 +20,13 @@ use super::subst::{rebind_kind_class, remap_user_id, substitute};
 use super::{element_ownership, element_reclaim, match_type_fold, respecialise};
 use crate::hir_builder::ctx::LowerCtx;
 
-/// Per-instantiation context shared by every method clone within
-/// the same `ClassName<T1, T2, ...>` site. Bundles the five
-/// fields that stay invariant across the iteration so
-/// [`clone_method_for_instance`] doesn't drag a seven-arg
-/// positional call through every map closure.
+/// Per-instantiation context shared by every method clone within the same
+/// `ClassName<T1, T2, ...>` site; bundles the fields invariant across the
+/// iteration so [`clone_method_for_instance`] avoids a long positional call.
 ///
-/// Borrowed lifetimes are kept distinct from `ctx`'s `&mut`
-/// borrow — the struct holds shared refs into the
-/// instantiation-site locals (`name`, `mono_dims`,
-/// `resolved_args`) while sema mutates `ctx.program` per clone.
+/// The shared refs reach into the instantiation-site locals while sema mutates
+/// `ctx.program` per clone, so their lifetimes stay distinct from `ctx`'s `&mut`
+/// borrow.
 pub(super) struct Instantiation<'a> {
     pub(super) template_class_name: &'a str,
     pub(super) mono_dims: &'a [&'a str],
@@ -60,10 +48,10 @@ pub(super) struct Instantiation<'a> {
     pub(super) owned_string_fields: &'a HashSet<u32>,
 }
 
-/// Clone a template method per-instantiation: signature substituted,
-/// FFI symbol regenerated (mangled for stdlib classes, suffix-mono'd
-/// for user-defined), `kind.class` rebound to the instantiation, and
-/// the body walked with `TypeParam → args[i]` substitution.
+/// Clone `template_fid` for `inst`: substituted signature, FFI symbol regenerated,
+/// `kind.class` rebound to the instantiation, body walked through
+/// [`substitute_body_types`]. `None` when `template_fid` is absent from the
+/// program.
 pub(super) fn clone_method_for_instance(
     ctx: &mut LowerCtx,
     template_fid: axle_hir::FunctionId,
@@ -80,13 +68,10 @@ pub(super) fn clone_method_for_instance(
     } = *inst;
     let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
 
-    // Pick a per-instantiation symbol. Stdlib FFI symbols re-mangle
-    // through `mangle_generic_method` so codegen lands on the right
-    // Rust shim; user-defined symbols (HIR names like `Box.get` /
-    // `Box::__ctor`) substitute the template class name with the
-    // instance's pretty name (`Box<i32>`) so `TypeIndices::compute`
-    // — which keys on `ctor_of(class.name) = "Box<i32>::__ctor"` —
-    // finds the cloned ctor.
+    // Pick a per-instantiation symbol: a stdlib FFI symbol re-mangles through
+    // `mangle_generic_method` so codegen lands on the right Rust shim, a
+    // user-defined one substitutes the template class name with the instance's
+    // pretty name so `TypeIndices::compute` finds the cloned ctor.
     let instance_pretty_name = match ctx.program.types.get(instance_id.0 as usize) {
         Some((_, HirTypeDef::Class { name, .. })) | Some((_, HirTypeDef::Struct { name, .. })) => {
             name.clone()
@@ -120,11 +105,10 @@ pub(super) fn clone_method_for_instance(
         }
     });
 
-    // Rewrite `User(template_id)` → `User(instance_id)` in the
-    // signature — the `self` param's type is `User(template_id)`
-    // on the template (synthesised stdlib methods are recorded
-    // with `kind: Free`, so we can't read it back from the kind;
-    // the caller hands us `template_id` explicitly).
+    // Rewrite `User(template_id)` → `User(instance_id)` in the signature — the `self` param's
+    // type is `User(template_id)` on the template (synthesised stdlib methods are recorded with
+    // `kind: Free`, so we can't read it back from the kind; the caller hands us `template_id`
+    // explicitly).
     let map_ty = |t: &HirType| -> HirType {
         remap_user_id(&substitute(t, resolved_args), template_id, instance_id)
     };
@@ -141,18 +125,10 @@ pub(super) fn clone_method_for_instance(
 
     let new_kind = rebind_kind_class(template_fn.kind, instance_id);
 
-    // Build the instantiated function as a single struct literal
-    // so every cloned-from-template field is visible at the call
-    // site. The five fields above (`name`, `kind`, `params`,
-    // `return_type`, `throws`) are the only signature-shape
-    // changes — everything else is intentionally inherited from
-    // the template via `..template_fn.clone()`. The
-    // body-substitution step below rewrites `body` + `locals` in
-    // place; the remaining annotations (`is_async`, `is_native`,
-    // `span`, `fp_mode`, `inline_hint`, `link_symbol`, plus the
-    // analysis flags `may_throw` / `uses_arena` / `ctor_inits_all`)
-    // do not depend on the type-argument substitution and stay
-    // valid for the clone.
+    // Only the signature shape changes; every other field is inherited from the template via
+    // `..template_fn.clone()`. The annotations that do not depend on the type-argument
+    // substitution (`span`, `fp_mode`, `inline_hint`, the analysis flags `may_throw` /
+    // `uses_arena` / `ctor_inits_all`, …) stay valid for the clone; `body` + `locals` are rewritten below.
     let mut new_fn = HirFunction {
         name: new_symbol.clone(),
         kind: new_kind,
@@ -166,12 +142,10 @@ pub(super) fn clone_method_for_instance(
     // Stdlib `extern "C" fn` bodies are empty, so substitution only runs
     // for user-declared generic class methods carrying a real body.
     if !template_fn.is_native {
-        // The per-element store-inc is sound only in a *public mutator*
-        // (`ArrayList.add`, `HashMap.put`) — a store fed a fresh
-        // user-supplied co-owner. An internal helper (`HashMap.__insertRaw`,
-        // reached from `__rehashInto` with a moved element) must not inc, or it
-        // double-counts across every rehash. The set is computed structurally
-        // from the call graph, never from a collection's name.
+        // The store-inc is sound only in a *public mutator* (`ArrayList.add`
+        // fed a fresh co-owner); an internal helper reached from `__rehashInto`
+        // with a moved element must not inc or it double-counts. Computed from
+        // the call graph, never a collection's name.
         let store_inc_allowed = !internal_helpers.contains(&template_fid);
         substitute_body_types(
             ctx,
@@ -195,11 +169,26 @@ pub(super) fn clone_method_for_instance(
 /// `User(template) → User(instance)` through every `HirExpr` it carries,
 /// then advance the node-id counter past the ids the walk consumed.
 ///
+/// The clone gets a fresh node-id range before anything reads it: the
+/// identity-keyed analyses (`nonneg_values`, codegen's per-node caches) rest on
+/// program-wide node-id uniqueness, and a body that kept the template's ids
+/// would collide with the template *and* every sibling instance
+/// (`HashMap<i64,i64>.put` sharing ids with `HashMap<string,i32>.put`).
+/// Nothing is carried over — a clone is a key in none of the id-keyed tables,
+/// and each is rebuilt per compile.
+///
+/// A *carried* collection body also balances its element store here: it
+/// skipped `refcount_balance` at the stdlib build (element was an abstract
+/// `TypeParam`), so with the element concrete the synthesised destructor's
+/// per-element `RefcountDec` needs a matching `RefcountInc` — gated on
+/// `store_inc_allowed`, a public mutator and never an internal rehash helper
+/// (`element_ownership::internal_helper_fids`).
+///
 /// `HirVisitMut` reaches the body's expr/stmt tree but not the `HirLocal`
-/// annotations on the function struct, so locals' `ty` are rewritten
-/// here too. No production reader consults `HirLocal.ty` today, but a
-/// stale `TypeParam` / `User(template_id)` there would silently
-/// miscompile any future type-driven pass keyed on the declared type.
+/// annotations on the function struct, so locals' `ty` are rewritten here too.
+/// No production reader consults `HirLocal.ty`, but a stale `TypeParam` /
+/// `User(template_id)` there would silently miscompile a type-driven pass keyed
+/// on the declared type.
 fn substitute_body_types(
     ctx: &mut LowerCtx,
     new_fn: &mut HirFunction,
@@ -210,19 +199,7 @@ fn substitute_body_types(
     owned_string_fields: &HashSet<u32>,
 ) {
     let failures = ctx.with_node_ids(|ids| {
-        // Give the clone its own node-id range before anything reads it.
-        //
-        // Program-wide node-id uniqueness is what the identity-keyed analyses
-        // rest on (`nonneg_values`, `div_guard_safe`, codegen's per-node caches).
-        // A cloned body that kept the template's ids collides with the template
-        // *and* with every sibling instance — `HashMap<i64, i64>.put` and
-        // `HashMap<string, i32>.put` would carry the same ids as each other.
-        // The refresh below is what makes that impossible; `range`'s own skip
-        // of a `carried_body` rests on the frozen-decision argument stated
-        // there, not on this.
-        //
-        // Nothing is carried over: a clone is a key in none of the id-keyed
-        // tables to begin with, and every one of them is rebuilt per compile.
+        // Fresh node-id range first; the doc above says why uniqueness matters.
         axle_hir::refresh_block_ids(&mut new_fn.body, ids);
         let mut subst = BodySubstituter {
             args: resolved_args,
@@ -242,21 +219,9 @@ fn substitute_body_types(
         // Draining here also releases `subst`'s `&mut ids` borrow before the
         // element-ownership passes below mint their own ids.
         let failures = mem::take(&mut subst.failures);
-        // A carried collection body skipped `refcount_balance` at the stdlib
-        // build (element was an abstract `TypeParam`); now that the element
-        // type is concrete, insert the `RefcountInc` on each `Shared<U>`
-        // element store so the synthesised destructor's per-element
-        // `RefcountDec` is balanced. Gated on `carried_body` (a non-carried
-        // user generic method runs the real `refcount_balance` and must not
-        // be inc'd twice) AND on `store_inc_allowed` (a public mutator, not
-        // an internal rehash/grow helper — see
-        // `element_ownership::internal_helper_fids`).
-        // A source-spelled `releaseSlot` is honoured wherever it is written,
-        // including an internal helper: unlike a store, it is the container
-        // asking. It runs first, which is what discriminates it from the
-        // reclaims inserted below — every `ReclaimSlot` present now came from
-        // the source with its disposition undecided, every later one is born
-        // resolved.
+        // A source-spelled `releaseSlot` runs first: it is the container
+        // asking, present with its disposition undecided, whereas the reclaim
+        // inserted below is born resolved by the compiler.
         if new_fn.carried_body {
             element_reclaim::resolve_slot_releases(new_fn, ids, owned_string_fields);
         }

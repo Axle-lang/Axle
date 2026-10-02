@@ -6,7 +6,7 @@
 // names it.
 //
 // Those statements are one `realloc` exactly as the bind-the-old spelling
-// is (`realloc_growth.axle`), and `hir_passes::realloc_idiom` folds them
+// is (`realloc_growth.axle`), and `hir_passes::idioms::realloc_idiom` folds them
 // into a stamped allocation. Two things can go wrong here and only a run
 // can tell them apart: the copy deleted without the stamp honoured loses
 // the prefix, and the reclaim left standing frees a block `realloc`

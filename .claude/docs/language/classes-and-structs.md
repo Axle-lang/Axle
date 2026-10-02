@@ -6,7 +6,7 @@
 
 ```axle
 class MyClass : Parent, Iface1, Iface2 {
-    field : i32,
+    field : i32;
 
     constructor(x : i32) {
         super(0);
@@ -98,8 +98,8 @@ call — no vtable, no RTTI tag).
 
 ```axle
 struct Point {
-    x: i32,
-    y: i32,
+    x: i32;
+    y: i32;
 
     fn new(x : i32, y : i32) : Point { return Point { x: x, y: y }; } // associated fn
     fn sum(self) : i32 { return self.x + self.y; }                    // read receiver

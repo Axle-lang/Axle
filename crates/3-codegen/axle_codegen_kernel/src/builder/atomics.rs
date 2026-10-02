@@ -93,11 +93,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `ptr` must be aligned to `value`'s width and the width a power-of-two
     /// ≥ 8; both are enforced by inkwell and surface as a
     /// [`BuilderError`](inkwell::builder::BuilderError).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) (an operand width that is not a
-    /// power-of-two ≥ 8, or an ordering invalid for a read-modify-write such
-    /// as `NotAtomic` / `Unordered`).
     pub fn atomicrmw(
         &self,
         op: RmwOp,
@@ -118,9 +113,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// naming a void instruction is invalid IR `module.verify()` rejects. A
     /// parameter whose only legal value is `""` is a trap the door removes
     /// rather than documents.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn fence(&self, ordering: Ordering, scope: SyncScope) -> IrResult<Instruction<'ctx>> {
         self.emit(|b| b.build_fence(ordering.llvm(), scope.is_single_thread(), ""))
     }

@@ -1,6 +1,6 @@
 # `__axle_runtime_huge_alloc` — Linux Transparent Huge Pages
 
-For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/mem/memory.rs`).
+For heap allocations whose static size is ≥ 2 MiB, codegen swaps `malloc` for `__axle_runtime_huge_alloc` (defined in `axle_runtime/src/mem/heap/memory.rs`).
 
 ## Why a custom allocator
 
@@ -66,7 +66,7 @@ failed under memory pressure fell back to `libc::malloc` inside the alloc path
 itself. `munmap`ping such a block hands the kernel a length it never mapped.
 
 So the release side reads the **pointer**, not the size. `is_mmap_block(addr,
-size)` (`axle_runtime::mem::memory`) is the single discriminator: a block is a
+size)` (`axle_runtime::memory`) is the single discriminator: a block is a
 mapping only when its size clears `HUGE_PAGE_MIN_BYTES` *and* its base is
 `HUGE_PAGE_MIN_BYTES`-aligned. Only `mmap_aligned` produces such a base — every
 libc pointer sits past the allocator's chunk header, a few bytes off a page

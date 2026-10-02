@@ -33,17 +33,10 @@ fn physical_field_descs(
     let user_fields = match def {
         // A value struct has no field inheritance — always path-eligible.
         HirTypeDef::Struct { fields, .. } => fields,
-        // A class / exception participating in inheritance carries its base's
-        // fields FLATTENED into its own field list, so a base and a subclass
-        // describe the SAME physical field (same offset) under two DIFFERENT
-        // struct nodes. LLVM's struct-path alias analysis climbs the base DAG
-        // for the other tag's node and, finding only a flat scalar leaf (the
-        // base is not nested as a subobject node), proves the two NoAlias —
-        // a base-vs-derived-view miscompile of the same byte, invisible to
-        // `module.verify()`. Path-aware TBAA is therefore sound only for an
-        // inheritance-free class; any class with a base, or that is itself a
-        // base of another, falls back to the flat scheme (which correctly
-        // may-aliases the shared field).
+        // A class carrying a base (or itself a base of another) has its base's
+        // fields FLATTENED into its own list, so one physical field lives under
+        // two struct nodes and LLVM proves the two views NoAlias — a miscompile
+        // `module.verify()` cannot see. Only an inheritance-free class is sound.
         HirTypeDef::Class { fields, base, .. } | HirTypeDef::Exception { fields, base, .. } => {
             if base.is_some() || is_base_of_another(cg, origin) {
                 return None;
@@ -114,12 +107,10 @@ pub(in crate::hir_codegen) fn field_tbaa_plan(
     origin: TypeId,
     logical_index: u32,
 ) -> Option<FieldTbaaPlan> {
-    // The node's identity is the type's declaring module plus its declared
-    // **name**, never its `TypeId`: ids are minted per compilation and this
-    // metadata outlives one — see `labels::ll_tbaa_struct_node`. A type with no
-    // name has no identity that survives the merge, so it keeps the flat
-    // scheme, and so does the second of two types that share one qualified name
-    // (`TbaaTree` refuses it rather than declaring them equal).
+    // The node's identity is the declaring module plus the declared **name**,
+    // never a `TypeId` — ids are per-compilation and this metadata outlives one
+    // (the stdlib blobs merge, and LLVM unifies TBAA nodes by name). A type
+    // with no name, or two sharing one qualified name, keeps the flat scheme.
     let type_name = read::class::qualified_name(cg, origin)?;
     let st = cg.resolve_struct_type(origin).ok()?;
     let fields = physical_field_descs(cg, origin, st)?;

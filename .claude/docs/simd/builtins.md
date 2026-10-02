@@ -172,7 +172,7 @@ and fail-loud during testing.
 - [`vec-types.md`](vec-types.md) — `HirType::Vec`, parser, shape helpers
 - [`vector-arith.md`](vector-arith.md) — `a + b`, `a & b`, `v >> n` etc.
 - [`cpu-dispatch.md`](cpu-dispatch.md) — the runtime trampoline implementation
-- [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch"
+- [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718)
 - `tests/samples/compile_pass/simd/{splat_fma_sum,load_store_reduce,dot_product,lane_extract,withlane_roundtrip,instance_reduce}.axle` — working end-to-end fixtures
 
 [`axle_hir::VectorOp`]: ../../../crates/0-base/axle_hir/src/expr/vector_op.rs

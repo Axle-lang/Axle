@@ -50,11 +50,11 @@ pub(crate) fn lower(ctx: &mut LowerCtx, decl: &AstDestructureDecl) -> Vec<HirStm
     let span = decl.span;
     let init = expr::convert_expression(ctx, &decl.initializer);
 
-    // `None` when there is no shape to bind against: either the receiver
-    // failed to type — a prior error already said so, and reporting its
-    // shape would name a consequence — or it is not a tuple at all. Either
-    // way the names below are still declared, so a later reference resolves
-    // instead of adding an "unknown identifier" per use.
+    // `None` when there is no shape to bind against: the receiver failed to type
+    // — a prior error already said so, and reporting its shape would name a
+    // consequence — or it is not a tuple. Either way the names below are still
+    // declared, so a later reference resolves instead of adding an "unknown
+    // identifier" per use.
     let elems: Option<TupleShape> = match &init.ty {
         HirType::Tuple(shape) => Some(shape.clone()),
         HirType::Error => None,

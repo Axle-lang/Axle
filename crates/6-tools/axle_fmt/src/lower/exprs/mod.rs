@@ -82,11 +82,9 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         }
         // `Box<i32>::kindName` — the arguments qualify the **namespace**, not
         // the leaf, so they print between it and the `::`. Dropping them is
-        // not a formatting difference: `Box` is the template and `Box<i32>`
-        // the instantiation, and only an instantiation has a body to call, so
-        // the shorter form is refused by E0759. A `..` here once let the field
-        // be added without breaking this arm, and the formatter quietly
-        // rewrote working programs into ones that do not compile.
+        // not formatting: `Box` is the template, `Box<i32>` the instantiation,
+        // and only the latter has a body to call, so the short form is refused
+        // by E0759.
         ExpressionKind::ScopedPath {
             namespace,
             name,

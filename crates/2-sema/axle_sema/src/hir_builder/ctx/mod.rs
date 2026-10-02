@@ -1,26 +1,18 @@
 //! The AST→HIR carrier and the doors onto it.
 //!
 //! [`LowerCtx`] holds the state; each sibling module here owns **one** of its
-//! concerns and carries the `impl LowerCtx` block that reaches it, so the
-//! rules a piece of state obeys sit beside the state itself rather than in one
-//! undifferentiated carrier file:
-//!
-//! * [`options`] — the caller's request, write-once.
-//! * [`function_ctx`] / [`snapshot`] — the per-function half and its save /
-//!   restore across a nested function.
-//! * [`narrowing`] — the balanced scope, guard and `unsafe` doors.
-//! * [`diagnostics`] — the error sink and the user-facing type rendering.
-//! * [`generics`] — the monomorphisation caches and their one key grammar.
-//! * [`synthesis_guards`] — stdlib-class re-entry, balanced by construction.
-//! * [`callable`] — callable-name resolution.
+//! concerns and carries the `impl LowerCtx` block that reaches it, so the rules
+//! a piece of state obeys sit beside the state itself rather than in one
+//! undifferentiated carrier file.
 
 pub mod callable;
+pub mod crate_ctx;
 pub mod diagnostics;
 pub mod function_ctx;
 pub mod generics;
 pub mod lower_ctx;
-pub mod narrowing;
 pub mod options;
+pub mod scope_doors;
 pub mod snapshot;
 pub mod synthesis_guards;
 

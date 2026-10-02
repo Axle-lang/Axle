@@ -77,8 +77,8 @@ Mangling is unaffected throughout — it keys on the stem. Locked by
 Raw foreign bindings live **once**, in dedicated binding modules under
 `axle/ffi/`; every consumer goes through `use std::ffi::…`:
 
-- `ffi/libc/{mem,fs,cstr}.axle` — libc bindings (`malloc` / `free` /
-  `memcpy`, file I/O, C-string helpers).
+- `ffi/libc/{mem,fs,cstr,proc}.axle` — libc bindings (`malloc` / `free` /
+  `memcpy`, file I/O, C-string helpers, process control).
 - `ffi/libm.axle` — libm transcendentals (`sqrt`, `cbrt`, `tanh`, …);
   a sibling of `libc` (separate library), bindings unprefixed (the
   `libm::` namespace qualifies).
@@ -129,9 +129,9 @@ The rule, its prelude gate, and the cases that argue (`Random` / `Async`,
 | [`text.md`](text.md) | `std/text` + `boxing` + `regex` + `csv` + `json` + `encoding` + `escape` + `uuid` + `url` + `version` + `hashing` + `checksum` |
 | [`numeric.md`](numeric.md) | `std/numeric/math` + `std/numeric/random` + `std/numeric/ieee` (the IEEE-754 encoding primitives both widths share) |
 | [`time.md`](time.md) | `std/time` + `std/time/datetime` (`LocalDateTime`) |
-| [`sys.md`](sys.md) | `std/sys` + `process` + `cli` + `env` + `sysinfo`, and `std/system/log` |
+| [`sys.md`](sys.md) | `std/sys` + `process` + `cli` + `env` + `sysinfo` + `target`, and `std/system/log` |
 | [`concurrent.md`](concurrent.md) | Threads / locks / channels / atomics / latches / semaphores |
-| [`net.md`](net.md) | `std/net` (TCP + HTTP + InetAddress) + `std/net/dns` |
+| [`net.md`](net.md) | `std/net` (TCP + HTTP + TLS + InetAddress) + `std/net/dns` |
 | [`collections.md`](collections.md) | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>` |
 
 ## Prelude — auto-imported names
@@ -174,7 +174,7 @@ Four sections, plus one vocabulary that is not in the file at all:
   `Future<T>`) needing no `use`.
 - `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
   a `__`-prefixed dispatch id when one exists and to the regular handle FFI
-  when it does not. Six entries, each earning its place under the surface
+  when it does not. Seven entries, each earning its place under the surface
   convention: `Random` and `Async` carry a stream; `ProcessBuilder` and
   `Process` carry a pid and live stdio handles; `Float` and `Char`
   (`std/text/boxing`) exist because the primitive-receiver gate admits neither

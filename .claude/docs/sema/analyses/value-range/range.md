@@ -1,6 +1,6 @@
 # The range analysis — forward abstract interpreter
 
-The **`range`** analysis (`hir_analyses/range/`) is a forward abstract interpreter
+The **`range`** analysis (`hir_analyses/bounds/range/`) is a forward abstract interpreter
 over the kernel integer-interval lattice that elides the **array bounds check**
 on every index proven within `[0, N)` of the constant length stamped on the access.
 
@@ -32,10 +32,9 @@ to converge) simply keeps every trap.
 Four analyses answer "is this value `>= 0`?", each from a different premise:
 `index_signedness` from a literal seed no write disturbs, this pass from a
 converged interval, `relational` from a definition fixpoint over the shared
-operator table, and the bare **integer literal** several passes test at their
-call sites. Left to their own arithmetics they do not agree on the edges, and a
-consumer that picks one gets a different answer from a consumer that picks
-another.
+operator table, and the bare **integer literal**. Left to their own arithmetics
+they do not agree on the edges, and a consumer that picks one gets a different
+answer from a consumer that picks another.
 
 `hir_analyses::nonneg_facts` makes that structural: every source **deposits**
 what it proved under its own `SourceTag`, and every consumer asks
@@ -44,17 +43,17 @@ so two sources cannot drift on the edges — and adding a fifth prover cannot
 change an existing consumer's answer by accident.
 
 The literal is deposited too, through `nonneg_facts::literal_proves_nonneg`,
-even though `n >= 0` looks like a question no one could get wrong. What differed
-between the three copies of it was not the comparison but its *surroundings*:
-one peeled a widening cast before asking and two did not. Routing the question
-to the reader leaves the peel where it belongs — a premise the caller owns and
-states — and leaves exactly one answer to the question itself.
+even though `n >= 0` looks like a question no one could get wrong. What a call
+site asking it inline gets wrong is not the comparison but its *surroundings*:
+whether a widening cast is peeled first. Routing the question to the reader
+leaves the peel where it belongs — a premise the caller owns and states — and
+leaves exactly one answer to the question itself.
 
 ### Second output: `nonneg_values` → `assume` + unsigned div/rem
 
 The same converged interval also feeds a program-level side table,
-`HirProgram::nonneg_values: HashMap<HirNodeId, Interval>` (a twin of
-`div_guard_safe`, rebuilt each compile, not serialised). Unlike a plain
+`HirProgram::nonneg_values: HashMap<HirNodeId, Interval>` (rebuilt each compile,
+not serialised). Unlike a plain
 sign flag, the map carries the **full proven interval** — a masked index
 (`i & 1023`) or a `for`-of induction variable proves a tight finite `hi`,
 not just `lo >= 0`. On the stamping pass, `eval` inserts a node-id at
@@ -101,6 +100,13 @@ reach ISel.
 of `nonneg_values`) and stamps `HirProgram::assume_suppressed`, the
 argument nodes whose fact is inert. Codegen's `assume_nonneg_if_stamped`
 skips those and reads nothing else.
+
+The same verdict is stamped on the argument's own range: each
+`CallSiteFacts::arg_ranges` entry the set names goes `Proven` →
+`ProvenButInert`. So a reader holding only the node tells "nothing was proved
+here" from "a bound was proved and deliberately not announced" — the reason
+the inert state is a variant of `axle_hir::ProvenRange` rather than a second
+table filtering the first.
 
 **The fact is about the callee's parameter, not the argument's shape.**
 Two existing recognisers look like they answer this and must not be used
@@ -177,7 +183,7 @@ Split across the `range/` submodules:
 | `eval.rs` | The expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | Read-only sub-expression evaluator for range bounds / loop-guard RHS (no embedded write) |
 
-`nonneg_params` (`hir_analyses/nonneg_params.rs`) is the interprocedural tier
+`nonneg_params` (`hir_analyses/arithmetic/nonneg_params.rs`) is the interprocedural tier
 built on this interpreter rather than a second one: for a free function whose
 every reference is a direct call it can enumerate, it seeds `param_ranges`
 with the join of the callers' proven argument intervals and re-runs the same

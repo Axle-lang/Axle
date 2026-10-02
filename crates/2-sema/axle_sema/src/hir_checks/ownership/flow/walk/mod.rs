@@ -49,7 +49,7 @@ pub(crate) fn walk_scoped_block(t: &mut Tracker<'_>, block: &HirBlock, state: &m
     walk_block(t, block, state);
     let mut locals: Vec<u32> = Vec::new();
     branches::collect_block_locals(block, &mut locals);
-    state.forget_local_keys(&locals);
+    t.leave_scope(state, &locals);
 }
 
 /// Walk a branch-arm expression into `state`, then forget any locals
@@ -64,7 +64,7 @@ pub(crate) fn walk_branch_body(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut 
     if let HirExprKind::Block(b) = &expr.kind {
         let mut locals: Vec<u32> = Vec::new();
         branches::collect_block_locals(b, &mut locals);
-        state.forget_local_keys(&locals);
+        t.leave_scope(state, &locals);
     }
 }
 

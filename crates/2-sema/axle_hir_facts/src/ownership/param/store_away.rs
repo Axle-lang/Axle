@@ -1,10 +1,10 @@
 //! Which parameters a callee **stores somewhere that outlives the call**.
 //!
-//! `OwnershipFacts::retains_arg` used to answer from the declared convention
-//! alone: `own` retains, `borrowed` does not. That is true of the *right to
-//! release* and false of what happens to the value — a callee writing a
-//! borrowed parameter into a field keeps it, says nothing, and the caller's
-//! teardown releases a buffer the object still points at:
+//! Answering `OwnershipFacts::retains_arg` from the declared convention alone
+//! is wrong: `own` retains, `borrowed` does not — which is true of the *right to
+//! release* and false of what happens to the value. A callee writing a borrowed
+//! parameter into a field keeps it, says nothing, and the caller's teardown
+//! releases a buffer the object still points at:
 //!
 //! ```axle
 //! class Box { pub(file) data : i64[]; constructor(data : i64[]) { self.data = data; } }
@@ -115,16 +115,13 @@ pub(crate) fn build(program: &HirProgram) -> StoreAwayTable {
         }
         // The edge runs from the callee's parameter to ours: our parameter
         // inherits the retention, not the other way round. `add_edge(from, to)`
-        // makes `to` inherit from `from`, so `succ` below is the inheritance
-        // direction.
-        //
-        // `add_edge(from, to)` makes `to` inherit from `from`, so `succ` is the
-        // inheritance direction. `ParamIndex` is addressed by position and
-        // `forwards` names its callee by id, so the conversion goes through
-        // `FunctionIndex` rather than resting on ids being dense. The refusals
-        // below are unreachable — the callee resolved against this program and
-        // both ends come from `ParamIndex::of` — and are written out because a
-        // dropped edge is a retention nobody learns, which double-frees.
+        // makes `to` inherit from `from`, so `succ` is the inheritance
+        // direction. `ParamIndex` is addressed by position and `forwards` names
+        // its callee by id, so the conversion goes through `FunctionIndex`
+        // rather than resting on ids being dense. The refusals below are
+        // unreachable — the callee resolved against this program and both ends
+        // come from `ParamIndex::of` — and are written out because a dropped
+        // edge is a retention nobody learns, which double-frees.
         for &Forward {
             callee,
             callee_param,
@@ -304,11 +301,11 @@ impl<'a> Scan<'a> {
                 self.extend_from_slot(Slot::Param(*id), out);
             }
             HirExprKind::Local(id) => self.extend_from_slot(Slot::Local(*id), out),
-            // Every other leaf either is not a parameter or computes a new
-            // value from one; the branch forms are reached just below. A
-            // default is safe only because the two carrier sets are closed:
-            // a new wrapper breaks `peel_transparent`'s match, a new
-            // control-flow variant breaks `ControlFlowRef`'s.
+            // Every other leaf is not a parameter or computes a new value from
+            // one; the branch forms are reached just below. A default is safe
+            // only because the two carrier sets are closed: a new wrapper breaks
+            // `peel_transparent`'s match, a new control-flow variant
+            // `ControlFlowRef`'s.
             _ => {}
         }
         if let Some(cf) = value.as_control_flow() {
@@ -384,9 +381,8 @@ impl HirVisit for Scan<'_> {
             }
             // `new Class(args)` enters the constructor, whose parameter 0 is
             // the implicit receiver. Reached through the default arm rather
-            // than a hand-kept list of allocation variants: `resolve_alloc`
-            // answers for every tier and returns `None` for anything that is
-            // not one, so a fifth tier arrives here instead of falling into a
+            // than a hand-kept list: `resolve_alloc` answers every tier and
+            // `None` for the rest, so a fifth tier arrives here instead of a
             // silent no-op — which is how a constructor edge would go missing.
             _ => {
                 let Some(edge) = resolve_alloc(self.program, self.ctors, e) else {

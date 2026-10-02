@@ -17,7 +17,7 @@
 //!
 //! This covers the decisions stamped on an **expression**. The three other
 //! levels a decision can be stamped at — a local, a function, and a
-//! program-level side table such as [`crate::HirProgram::div_guard_safe`] —
+//! program-level side table such as [`crate::HirProgram::tail_call_sites`] —
 //! are enumerated by [`crate::program::hash_program`], for the same reason and
 //! against the same failure.
 //!
@@ -26,8 +26,17 @@
 //! A callback rather than a returned collection: the fingerprint runs this over
 //! the whole program once per scheduled pass, and a `Vec` per node would be
 //! allocation the consumer never keeps.
+//!
+//! # Assignment targets
+//!
+//! A write site carries a stamped verdict of its own — the bounds policy, the
+//! element-count source, the index signedness, the bytes the store may claim —
+//! on [`HirLValue`](crate::HirLValue) rather than on an expression, and a
+//! `HirLValue` is a shape the walker never visits. [`lvalue_fields`] reaches
+//! it through the payload, so a pass that changes only the write side of an
+//! `arr[i] = v` is visible.
 
-use crate::{HirExpr, HirExprKind};
+use crate::{HirExpr, HirExprKind, HirLValue};
 
 /// One stamped decision on one node.
 pub struct Field {
@@ -51,52 +60,188 @@ impl Field {
     }
 }
 
+/// A [`Stamped`](crate::Stamped) decision — the value, and who concluded it.
+///
+/// The provenance is part of the answer, not a footnote: two passes proving the
+/// same value from different premises are two different states of the program.
+fn stamped<T: std::fmt::Debug>(name: &'static str, s: &crate::Stamped<T>) -> Field {
+    Field {
+        name,
+        value: format!("{:?}", s.value),
+        provenance: s.provenance(),
+    }
+}
+
+/// The decisions an assignment target carries.
+///
+/// A write site is stamped separately from the read site — its bounds policy,
+/// count source, index signedness and byte claim are proved against the store,
+/// not against a load — and the target is a [`HirLValue`], which no expression
+/// walk visits.
+fn lvalue_fields(target: &HirLValue, f: &mut impl FnMut(Field)) {
+    match target {
+        HirLValue::Field { bytes, .. } => f(Field::bare("bytes", format!("{bytes:?}"))),
+        HirLValue::Index {
+            idx_signedness,
+            check,
+            len_source,
+            bytes,
+            ..
+        } => {
+            f(Field::bare("check", format!("{check:?}")));
+            f(Field::bare("len", format!("{len_source:?}")));
+            f(Field::bare("idx", format!("{idx_signedness:?}")));
+            f(Field::bare("bytes", format!("{bytes:?}")));
+        }
+        HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Deref(_) | HirLValue::Error => {}
+    }
+}
+
 /// Call `f` once per decision field `expr` carries, in a stable order.
 ///
 /// Only the node's own fields — descent belongs to the caller, which knows
 /// whether it wants one node, a statement, or the program.
 pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
     match &expr.kind {
+        // ── bounds and place reads ──────────────────────────────────────────
         HirExprKind::Index(i) => {
             f(Field::bare("check", format!("{:?}", i.check)));
             f(Field::bare("len", format!("{:?}", i.len_source)));
             f(Field::bare("idx", format!("{:?}", i.idx_signedness)));
+            f(Field::bare("bytes", format!("{:?}", i.bytes)));
         }
         HirExprKind::ArrayLen(l) => f(Field::bare("len", format!("{:?}", l.len_source))),
+        HirExprKind::Field(x) | HirExprKind::SafeField(x) => {
+            // Both are the load a `!nonnull` / `!dereferenceable` may be
+            // attached to, and both read bytes an alias tag describes.
+            f(Field::bare("load", format!("{:?}", x.load_attrs)));
+            f(Field::bare("bytes", format!("{:?}", x.bytes)));
+        }
         // The presence of the node *is* the decision; it carries no field a
         // later pass could change without minting or removing the node itself.
         HirExprKind::Prefetch(_) => {}
-        HirExprKind::Cast(c) => f(Field {
-            name: "narrowing_fit",
-            value: format!("{:?}", c.narrowing_fit.value),
-            provenance: c.narrowing_fit.provenance(),
-        }),
+        HirExprKind::Assign(a) => lvalue_fields(&a.target, &mut f),
+        HirExprKind::Compound(a) => lvalue_fields(&a.target, &mut f),
+        HirExprKind::IncDec(a) => lvalue_fields(&a.target, &mut f),
+
+        // ── instruction selection ───────────────────────────────────────────
+        HirExprKind::Cast(c) => {
+            f(stamped("narrowing_fit", &c.narrowing_fit));
+            f(Field::bare("signed", format!("{:?}", c.signedness)));
+        }
         HirExprKind::ArithBinary(b) => {
+            f(Field::bare("signed", format!("{:?}", b.signedness)));
+            f(Field::bare("exact", format!("{:?}", b.exactness)));
             if let Some(div) = &b.div {
-                f(Field {
-                    name: "div_guard",
-                    value: format!("{:?}", div.guard.value),
-                    provenance: div.guard.provenance(),
-                });
+                f(stamped("div_guard", &div.guard));
+                f(stamped("div_lhs", &div.lhs_range));
+                f(stamped("div_rhs", &div.rhs_range));
             }
         }
+        HirExprKind::CmpBinary(c) => f(Field::bare("signed", format!("{:?}", c.signedness))),
+        HirExprKind::BitBinary(b) => f(Field::bare("signed", format!("{:?}", b.signedness))),
+        HirExprKind::RangeBinary(r) => f(Field::bare("signed", format!("{:?}", r.signedness))),
+
+        // ── overflow and null shape ─────────────────────────────────────────
+        HirExprKind::NullCoalesce(n) => f(Field::bare("branchless", format!("{}", n.branchless))),
         HirExprKind::Call(c) => {
-            f(Field::bare("fault", format!("{:?}", c.effect.fault())));
             f(Field::bare("tail", format!("{:?}", c.effect.tail_position)));
+            f(Field::bare(
+                "preserves_caller_locals",
+                format!("{}", c.effect.preserves_caller_locals),
+            ));
+            f(Field::bare(
+                "buffer_bytes",
+                format!("{:?}", c.effect.buffer_bytes),
+            ));
+            if let Some(site) = c.effect.site.as_ref() {
+                // The per-argument bounds, positionally: a change here is a
+                // change to what the `assume` at this site announces.
+                for (index, range) in site.arg_ranges.iter().enumerate() {
+                    f(Field::bare("arg_range", format!("#{index} {range:?}")));
+                }
+                if !site.unwind_cleanups.is_empty() {
+                    f(Field::bare("unwind", format!("{:?}", site.unwind_cleanups)));
+                }
+            }
         }
+        HirExprKind::RefcountInc {
+            atomicity,
+            nullability,
+            ..
+        }
+        | HirExprKind::RefcountDec {
+            atomicity,
+            nullability,
+            ..
+        } => {
+            f(Field::bare("atomicity", format!("{atomicity:?}")));
+            f(Field::bare("nullability", format!("{nullability:?}")));
+        }
+        HirExprKind::TryUnwrapShared(u) => {
+            f(Field::bare("nullability", format!("{:?}", u.nullability)));
+        }
+
+        // ── allocation ──────────────────────────────────────────────────────
         HirExprKind::HeapAlloc(a) | HirExprKind::SharedAlloc(a) | HirExprKind::StackAlloc(a) => {
             f(Field::bare("alloc", format!("{:?}", a.strategy)));
+            f(Field::bare("ctor", format!("{:?}", a.ctor)));
+            f(Field::bare("escape", format!("{:?}", a.escape)));
+            f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
         }
-        HirExprKind::ArenaAlloc(a) => f(Field::bare("alloc", format!("{:?}", a.strategy))),
+        HirExprKind::ArenaAlloc(a) => {
+            f(Field::bare("alloc", format!("{:?}", a.strategy)));
+            f(Field::bare("finalizer", format!("{:?}", a.finalizer)));
+            f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
+        }
         HirExprKind::MallocArray(m) => {
             f(Field::bare("alloc", format!("{:?}", m.strategy)));
             f(Field::bare("count_check", format!("{:?}", m.runtime_check)));
+            f(Field::bare("zero_data", format!("{}", m.zero_data)));
+            f(Field::bare("supersedes", format!("{:?}", m.supersedes)));
         }
-        // Enumerated rather than left to a wildcard, and deliberately: this is
-        // the stamped-field contract, so a new expression kind that carries a
-        // decision must break this match until someone says what it decides.
-        // A `_` would let it compile and report nothing — the annotated dump
-        // silent about it, the observer blind to the pass that writes it.
+        HirExprKind::HeapArrayInit { strategy, .. } => {
+            f(Field::bare("alloc", format!("{strategy:?}")));
+        }
+        HirExprKind::ArrayRepeat {
+            strategy,
+            fill_byte,
+            headered,
+            uninit_ok,
+            ..
+        } => {
+            f(Field::bare("alloc", format!("{strategy:?}")));
+            f(Field::bare("fill", format!("{fill_byte:?}")));
+            f(Field::bare("headered", format!("{headered}")));
+            f(Field::bare("uninit", format!("{uninit_ok}")));
+        }
+        HirExprKind::ArrayConcat {
+            strategy,
+            copy_inc,
+            atomicity,
+            ..
+        } => {
+            f(Field::bare("alloc", format!("{strategy:?}")));
+            f(Field::bare("copy_inc", format!("{copy_inc:?}")));
+            f(Field::bare("atomicity", format!("{atomicity:?}")));
+        }
+
+        // ── concurrency ─────────────────────────────────────────────────────
+        HirExprKind::Await(a) => {
+            f(Field::bare("runtime", format!("{:?}", a.runtime)));
+            f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
+        }
+        HirExprKind::AwaitTimeout(a) => {
+            f(Field::bare("unwind", format!("{:?}", a.unwind.cleanups())));
+        }
+        HirExprKind::Closure(c) => {
+            f(Field::bare("tier", format!("{:?}", c.env_tier)));
+            f(Field::bare("escape", format!("{:?}", c.escape)));
+        }
+        // Enumerated, not wildcarded: this is the stamped-field contract, so a new
+        // expression kind that carries a decision must break this match until
+        // someone says what it decides — a `_` would let it compile and report
+        // nothing, the observer blind to the pass that writes it.
         HirExprKind::IntLiteral(_)
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)
@@ -107,53 +252,35 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         | HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
-        | HirExprKind::Field(_)
-        | HirExprKind::SafeField(_)
         | HirExprKind::ScopedPath { .. }
         | HirExprKind::EnumCtor { .. }
         | HirExprKind::SelfExpr
-        | HirExprKind::CmpBinary(_)
         | HirExprKind::LogicBinary(_)
-        | HirExprKind::BitBinary(_)
-        | HirExprKind::RangeBinary(_)
         | HirExprKind::StringConcat { .. }
         | HirExprKind::Unary(_)
         | HirExprKind::StructInit(_)
         | HirExprKind::ArrayInit(_)
-        | HirExprKind::HeapArrayInit { .. }
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::ArrayConcat { .. }
         | HirExprKind::TupleInit(_)
         | HirExprKind::TupleAccess { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Ternary(_)
         | HirExprKind::Match(_)
         | HirExprKind::MatchType(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::Assign(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
         | HirExprKind::Deref(_)
         | HirExprKind::AddrOf(_)
-        | HirExprKind::RefcountInc { .. }
-        | HirExprKind::RefcountDec { .. }
         | HirExprKind::ShareOwned(_)
-        | HirExprKind::TryUnwrapShared(_)
         | HirExprKind::Downgrade(_)
         | HirExprKind::UpgradeWeak(_)
         | HirExprKind::WeakDec(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
         | HirExprKind::AsyncBlock(_)
-        | HirExprKind::Await(_)
         | HirExprKind::TaskIsAlive(_)
         | HirExprKind::FutureIsDone(_)
-        | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
         | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
-        | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => {}
     }

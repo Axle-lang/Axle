@@ -100,53 +100,38 @@ pub fn in_state_from<S: Lattice>(
     }
 }
 
-/// A forward dataflow fixpoint over an explicit control-flow graph given
-/// by its predecessor adjacency. `preds[n]` lists the node indices whose
-/// **out**-state flows into node `n`; `preds.len()` is the node count and
-/// nodes are `0..preds.len()`. Returns the converged **out**-state of every
-/// node (index = node id): `out[n] = transfer(n, in[n])`, where the
-/// in-state is `entry` for a node with no predecessors, else
-/// `meet(&[out[p] for p in preds[n]])`.
-///
-/// The reusable shape for a flow-sensitive analysis: rather than
-/// re-implementing the forward walk, the branch join, and the loop
-/// convergence by hand, the caller expresses its CFG as predecessor lists
-/// and supplies three pieces of policy — the `entry` in-state, the `meet`
-/// that joins several predecessor out-states at a merge, and the per-node
-/// `transfer`. The kernel owns the solve.
+/// A forward dataflow fixpoint over an explicit control-flow graph given by its
+/// predecessor adjacency. `preds[n]` lists the node indices whose **out**-state
+/// flows into node `n`; `preds.len()` is the node count and nodes are
+/// `0..preds.len()`. Returns the converged **out**-state of every node (index =
+/// node id): `out[n] = transfer(n, in[n])`.
 ///
 /// # Method
-/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each
-/// round recomputes every node's out-state from the *previous* round's
-/// out-states (so the result is independent of node numbering) until a
-/// round changes nothing or `max_iters` rounds elapse. `init` seeds every
-/// node's out-state for round zero — the lattice bottom (the most
-/// optimistic state), so successive rounds only widen toward the fixpoint.
+/// Chaotic (Jacobi) round iteration on top of [`iterate_to_fixpoint`]: each round
+/// recomputes every node's out-state from the *previous* round's (so the result
+/// is independent of node numbering) until a round changes nothing or `max_iters`
+/// elapse. `init` seeds round zero — the lattice bottom, so successive rounds
+/// only widen toward the fixpoint.
 ///
 /// # Contract
-/// `meet` and `transfer` SHOULD be monotone in the lattice for the result
-/// to be well-defined and order-independent, and `init` SHOULD be the
-/// lattice bottom. Termination is *structural* (the round cap), so a
-/// non-monotone caller still returns — merely at a state that depends on
-/// the round count. Hitting `max_iters` without convergence is sound: the
-/// caller receives the last full-round widening (every node consistent with
-/// the prior round), never a half-updated state. `meet` is never called
-/// with an empty slice (a no-predecessor node takes `entry` directly).
-///
-/// A monotone lattice of height `h` converges within `h + 1` rounds, so
-/// `max_iters` need only exceed the lattice height; for a per-key map
-/// lattice over `k` slots each of height `d`, that is `k * d + 1`.
+/// `meet` and `transfer` SHOULD be monotone for the result to be well-defined and
+/// order-independent, and `init` SHOULD be the lattice bottom. Termination is
+/// *structural* (the round cap): a non-monotone caller still returns, at a state
+/// that depends on the round count. Hitting `max_iters` without convergence is
+/// sound — the caller receives the last full-round widening, never a half-updated
+/// state. `meet` is never called with an empty slice (a no-predecessor node takes
+/// `entry` directly). A monotone lattice of height `h` converges within `h + 1`
+/// rounds, so `max_iters` need only exceed the height — `k * d + 1` for a per-key
+/// map lattice over `k` slots each of height `d`.
 ///
 /// # An out-of-range predecessor contributes nothing
-///
 /// A predecessor id that is not a node has no out-state to contribute, so it is
-/// dropped — the same reading [`in_state_from`] gives it, and the reason both
-/// spellings of the same malformed input must not diverge. A node whose *every*
-/// listed predecessor is out of range keeps `init` (⊥): "nothing reaches here",
-/// the fail-closed answer a must-analysis needs, rather than `entry`, which
-/// would assert the function's entry facts at an arbitrary node.
-/// [`crate::graph::cfg::CfgGraph`] rejects such an id at the point it would
-/// enter a predecessor list, so this is the second line, not the first.
+/// dropped — the reading [`in_state_from`] gives it too, and both spellings of one
+/// malformed input must not diverge. A node whose *every* listed predecessor is
+/// out of range keeps `init` (⊥), "nothing reaches here": the fail-closed answer a
+/// must-analysis needs, where `entry` would assert the function's entry facts at
+/// an arbitrary node. [`crate::graph::cfg::CfgGraph`] rejects such an id before it
+/// enters a predecessor list, so this is the second line, not the first.
 pub fn forward_dataflow<S, M, T>(
     preds: &[Vec<usize>],
     entry: S,
@@ -160,14 +145,15 @@ where
     M: Fn(&[S]) -> S,
     T: Fn(usize, &S) -> S,
 {
-    forward_dataflow_converged(preds, entry, init, meet, transfer, max_iters).state
+    forward_dataflow_converged(preds, entry, init, meet, transfer, max_iters).widened()
 }
 
 /// [`forward_dataflow`] retaining the whole [`Fixpoint`] — the per-node out-states
 /// **plus** the `converged` flag and round count. A **must**-analysis (one whose
-/// facts are only sound when the solve reached a fixpoint) reads `converged` to
-/// decide whether to trust the result at all: a solve capped out mid-widening
-/// must be discarded, not consumed. `forward_dataflow` is this with `.state`.
+/// facts are only sound when the solve reached a fixpoint) reads
+/// [`Fixpoint::trusted`] to trust the result only when it converged: a solve
+/// capped out mid-widening must be discarded, not consumed.
+/// `forward_dataflow` is this with `widened`.
 pub fn forward_dataflow_converged<S, M, T>(
     preds: &[Vec<usize>],
     entry: S,
@@ -308,20 +294,11 @@ where
         iterations += 1;
         let widening = r >= widen_delay;
         let mut stable = true;
-        // Ascending node order, updating **in place** (Gauss–Seidel). A node's
-        // forward predecessors have already been recomputed this round, so a
-        // fact crosses a whole straight-line region in ONE round; recomputing
-        // every node from the previous round's snapshot (Jacobi) advances it by
-        // one node per round, which on a per-statement CFG means rounds
-        // proportional to the function's length. Measured on a 100-node body:
-        // 256 rounds Jacobi against a handful here. Only a back edge (`p >= node`)
-        // still reads the previous round — which is exactly the loop-carried
-        // dependency the iteration exists to resolve.
-        //
-        // The fixpoint is unchanged: for a monotone `transfer` / `meet`, chaotic
-        // iteration converges to the same least fixpoint whatever the visit
-        // order, and the order here is fixed (`0..n`), so the result stays
-        // deterministic.
+        // Ascending node order, updating **in place** (Gauss–Seidel): a fact
+        // crosses a straight-line region in one round, where a snapshot-per-round
+        // sweep (Jacobi) would advance it one node at a time. Only a back edge
+        // (`p >= node`) reads the previous round, resolving the loop-carried
+        // dependency; the least fixpoint is the same either way.
         for node in 0..n {
             let widens_here = widening && widen_at.get(node).copied().unwrap_or(false);
             let inputs_moved = match evaluated_at[node] {
@@ -531,7 +508,7 @@ mod solver_tests {
     #[test]
     fn test_forward_dataflow_out_of_range_predecessor_leaves_the_node_at_bottom() {
         // `in_state_from` absorbs this input by design and says why; the solvers
-        // in the same file used to index it raw. The same malformed CFG must not
+        // in the same file must not index it raw. The same malformed CFG must not
         // be a value through one door and a process abort through the other.
         let preds = preds_with_a_fabricated_id();
         let out = forward_dataflow(

@@ -3,7 +3,7 @@
 > **VIABLE** — les trois blocs d'alias `#[allow(unused_imports)]` sont toujours
 > en place, `coerce_numeric` est toujours le point d'entrée de la coercition
 > d'opérandes (`ops/arith.rs`, `ops/cmp.rs`, `assignment/assign.rs`,
-> `loops/precheck.rs`), et `hir_analyses/loop_shape.rs` ne stampe encore que
+> `loops/precheck.rs`), et `hir_analyses/loops/loop_shape.rs` ne stampe encore que
 > `has_outer_continue`.
 
 ## Contexte
@@ -91,10 +91,10 @@ l'opérande au type stampé. La cible est donc la **déduplication** avec
 
 ## Phase C — Enrichir `LoopShape` (optionnel)
 
-`crates/2-sema/axle_sema/src/hir_analyses/loop_shape.rs` ne stampe aujourd'hui
+`crates/2-sema/axle_sema/src/hir_analyses/loops/loop_shape.rs` ne stampe aujourd'hui
 que `has_outer_continue`. L'enrichir vers `LoopShape { Affine | Strided |
 RandomAccess | Generic }` stampé sur les boucles factoriserait les détecteurs
-de `hir_analyses/loop_unroll/*`. Gros chantier, valeur moyenne ; à évaluer
+de `hir_analyses/loops/loop_unroll/*`. Gros chantier, valeur moyenne ; à évaluer
 seulement une fois les phases A et B livrées. Le nom `LoopShape` est déjà pris
 côté codegen (`hir_codegen/loops/mod.rs:21`, `While | For | DoWhile`, la forme
 du CFG émis) : le stamp sema en a besoin d'un autre.
@@ -122,7 +122,7 @@ sous-thème : `loops/range/{header,body,update,induction}`,
 | Alias (Phase A) | `hir_codegen/mod.rs`, `hir_codegen/stmt/mod.rs`, `hir_codegen/expr/mod.rs` |
 | Sema (Phase B) | `hir_builder/expr/binary/{arith,cmp}.rs` |
 | Codegen (Phase B) | `expr/numeric.rs` (suppr. `coerce_numeric`), `ops/{arith,cmp}.rs`, `assignment/assign.rs`, `loops/precheck.rs` |
-| Sema (Phase C) | `hir_analyses/loop_shape.rs`, `hir_analyses/loop_unroll/` |
+| Sema (Phase C) | `hir_analyses/loops/loop_shape.rs`, `hir_analyses/loops/loop_unroll/` |
 
 ## Réutilisation (existant à ne pas réinventer)
 
@@ -131,7 +131,7 @@ sous-thème : `loops/range/{header,body,update,induction}`,
 - Modèle de stamp lu en codegen : `LoadAbiAttrs.nonnull` →
   `nonnull_md::attach_from_stamp` (`mem/field.rs`) ; `unroll_directive` →
   `vectorize_hint_from_directive` (`loops/`).
-- `hir_analyses/loop_unroll/*` montre comment une analyse déplacée-en-sema est
+- `hir_analyses/loops/loop_unroll/*` montre comment une analyse déplacée-en-sema est
   structurée.
 
 ## Vérification (par phase, gated)

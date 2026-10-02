@@ -17,7 +17,7 @@ machine routine for that operation. None of these rewrites changes
 the program's observable behaviour ; they exist so the optimiser
 sees the simplest equivalent shape.
 
-A quick vocabulary for the sections below :
+A quick vocabulary for the sections below:
 
 - **peephole** — a local pattern → cheaper-pattern swap on a small
   window of code (`x + 0` → `x`).
@@ -28,42 +28,50 @@ A quick vocabulary for the sections below :
 - **strength reduction** — replacing an expensive op with a cheaper
   one that gives the same answer (`x * 8` → `x << 3`).
 
-A `for … of` counter is incremented with signed-overflow (`nsw`)
-semantics, so a **negative-capable** range such as
-`for (i of -3..3)` counts correctly across zero. The stronger
-unsigned-overflow (`nuw`) annotation on the step is applied **only**
-when both bounds are provably non-negative — it must never mark a
-step that crosses zero, or the induction value would be poisoned.
+Axle integer arithmetic **wraps**. The compiler adds LLVM's `nsw` / `nuw`
+to a `+` or `-` only where a hoisted bounds precheck proves the result
+cannot leave its width — the flag turns an overflow into `poison`, and a
+branch on poison is undefined, so the default is to claim nothing. The
+proof is about the *operation*, not the value: a sum that lands back in
+range can still have wrapped, so the flag needs the operands' signs, not
+just the result's range.
 
 ## `memset` / `memcpy` recognition
 
-Two `for-of-range` patterns collapse into a single library call :
+A `for-of` loop whose body is a single element assignment can collapse
+into one library call. The clearest case is a buffer-to-buffer copy:
 
 ```axle
-// Constant fill — collapses to one `memset`.
-fn fill(arr : i32[], n : i32) {
-    for i of 0..n { arr[i] = 0; }
-}
+use std::sys::process::argc;
 
-// Element copy between distinct buffers — collapses to one `memcpy`.
-fn copy(dst : i32[], src : i32[], n : i32) {
-    for i of 0..n { dst[i] = src[i]; }
+fn main() : i32 {
+    let n : i32 = argc() + 1;
+    let a : i32[] = malloc<i32>(n + 1);
+    let b : i32[] = malloc<i32>(n + 1);
+    for (i of 0..n) { b[i] = a[i]; }
+    return b[0];
 }
 ```
 
-The collapse lands at **`-O2` and above**, where the emitted module
-carries `@llvm.memset.*` for the constant fill and `@llvm.memcpy.*`
-for the buffer-to-buffer copy. At `-O0` and `-O1` both loops reach
-the emitted IR as ordinary scalar loops — the increment / compare /
-branch / store sequence is still there, one turn per element. If you
-are reading `--emit=llvm` output and expecting a bulk call, check the
-optimisation level first: it is the usual reason the intrinsic is
-absent.
+The recogniser is a sema pass, not an LLVM heuristic : it rewrites the
+loop into a single range copy (`b[0..n] = a[0..n]` in the HIR), which
+codegen lowers to `@llvm.memcpy`. A constant fill
+(`arr[i] = <byte-replicable literal>`) is rewritten the same way and
+lowers to `@llvm.memset`.
+
+Whether the bulk call reaches the module depends on the optimisation
+level. At `-O0` no rewrite runs, and the loops are emitted as written —
+the increment / compare / branch / store sequence is still there, one
+turn per element. From `-O1` a recognised copy is a `@llvm.memcpy` in the
+emitted module, and a fill that clears the gates below is a
+`@llvm.memset`. If you are reading `--emit=llvm` output and expecting a
+bulk call, check the optimisation level first : it is the usual reason
+the intrinsic is absent.
 
 Why it pays off is the shape of the emitted code. The hand-written
 loop runs the whole increment / compare / branch / store machinery
 *n* times ; the rewrite hands the same work to one call the C library
-already implements with word-at-a-time stores and SIMD :
+already implements with word-at-a-time stores and SIMD:
 
 ```text
    for (i of 0..n) { arr[i] = 0; }          →   memset(arr, 0, n * 4)
@@ -83,22 +91,42 @@ The observable result is identical — the buffer ends up filled with
 the same bytes — but the induction-variable bookkeeping that dominated
 the scalar loop is gone.
 
-The recognised body shape is tight: exactly one assignment to
-`arr[i]` per iteration, the index is the loop induction variable
-(no offset arithmetic), the source/destination buffers are
-distinct pure expressions. Anything more general — strided
-writes, multiple stores per iteration, computed indices — stays
-as a scalar loop and the auto-vectoriser decides.
+The recognised body shape is tight : exactly one assignment per
+iteration, the index is the loop induction variable (an affine shift
+`a[i + d] = a[i + s]` with `d < s` is recognised as a `@llvm.memmove`),
+and for a copy the two buffers must be provably distinct. Anything more
+general — strided writes, multiple stores per iteration, computed
+indices — stays as a scalar loop and the auto-vectoriser decides.
 
-The width of the recognised span matters for a reason that is worth
-stating plainly. Collapsing the loop replaces a per-iteration
-*bounds-checked* store with one bulk write that carries no guard at
-all, so the collapse is only sound when the whole written range is
-known to sit inside the destination buffer. A loop whose trip count
-sema cannot tie to a buffer of known size keeps its scalar form and
-its per-element check — the guard is what makes an out-of-range index
-trap through `axle_panic_oob` instead of scribbling past the
-allocation.
+## Limitations
+
+The bulk rewrite is gated, and the gates decide whether the call appears
+at all:
+
+- **A copy needs the two buffers provably distinct.** `@llvm.memcpy` is
+  undefined on overlapping operands, and an array value is a pointer, so
+  `let b = a; for i { b[i] = a[i]; }` would copy a buffer onto itself.
+  The recogniser requires each side to be a bare local rooted at its own
+  fresh allocation and never re-bound. A loop over a buffer taken as a
+  **parameter** does not qualify — it stays an element loop.
+- **A fill needs the whole written range provably inside the
+  destination.** Collapsing the loop replaces a per-iteration
+  bounds-checked store with one bulk write that carries no guard, so the
+  rewrite fires only over a buffer whose extent the compiler knows
+  statically. A fill over a buffer of runtime length keeps its scalar
+  form and its per-element check.
+
+When a gate declines, the loop is emitted as written. The auto-vectoriser
+may still take it (see [auto-vectorised loops](#auto-vectorised-loops)),
+and LLVM can fold a vectorised fill into `@llvm.memset` at `-O2` on its
+own. The rewrite is an optimisation, never a correctness requirement : an
+unrecognised loop runs element by element, which is always correct.
+
+The check a declined rewrite keeps is not decoration : an out-of-range
+index traps through `axle_panic_oob` rather than scribbling past the
+allocation. A recognised copy keeps the trap as well — its bulk bounds
+are checked against both buffers' lengths before the copy, in place of
+the two per-iteration guards it replaced.
 
 ## Monotonic-break collapse
 
@@ -119,7 +147,7 @@ fn anyMatch(items : i32[], n : i32) : bool {
 Loops whose body guard is a monotonic-flip bool (one that goes
 `false → true` and never back) are rewritten so the post-flip
 iterations exit at the top instead of running the body's phi
-shuffles :
+shuffles:
 
 ```axle
 fn anyMatch(items : i32[], n : i32) : bool {
@@ -138,7 +166,7 @@ Same semantics, the compiler proves the body is a no-op after
 ## Loop-invariant hoisting
 
 A `let` at the top level of a loop body whose initialiser doesn't
-depend on the iteration is computed once, in front of the loop :
+depend on the iteration is computed once, in front of the loop:
 
 ```axle
 fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
@@ -149,7 +177,7 @@ fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
 }
 ```
 
-becomes :
+becomes:
 
 ```axle
 fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
@@ -160,15 +188,20 @@ fn shade(pixels : i32[], n : i32, w : i32, h : i32) {
 }
 ```
 
-The hoist fires only when it is provably invisible : the binding
-is a by-value scalar that is never reassigned in the body, the
-initialiser is pure arithmetic with **no division or modulo** (a
-trapping operation must not move ahead of a guard, or into a loop
-that runs zero times), and every operand it reads is never written
-in the body, never address-taken, and isn't the induction
-variable. Nested loops hoist inside-out, so an invariant chain
-settles across the nesting. Only a whole top-level `let` moves —
-an invariant subexpression buried inside a larger term stays put.
+The hoist fires only when it is provably invisible : the binding is a
+by-value scalar that is never reassigned in the body, and the initialiser
+is non-trapping with every operand defined outside the loop.
+
+| Candidate | Hoists? |
+|---|---|
+| A pure-arithmetic tree | Yes — provided it holds no division or modulo: a trapping operation must not move ahead of a guard, nor into a loop that runs zero times |
+| A field read (`obj.field`) | Yes, but only when the body writes no memory at all — Axle has no alias analysis |
+| A call to a function proven pure and non-throwing | Yes, on the same terms |
+| An indexed load (`arr[k]`) or a raw dereference (`*p`) | Never, whatever the body does — both can trap on an invalid address, and the hoist would place the load unconditionally ahead of a loop that may run zero times |
+
+Nested loops hoist inside-out, so an invariant chain settles across the
+nesting. Only a whole top-level `let` moves — an invariant subexpression
+buried inside a larger term stays put.
 
 ## Bounds-check and nullable elision
 
@@ -183,19 +216,19 @@ prove:
   `while (i < arr.length)` establish `0 <= i < n`; a checked `arr[i]` in
   the body then compiles to a bare `getelementptr` with no trap.
 - **A computed index is provably non-negative.** The analysis widens a
-  loop-carried value to a fixed interval, so it can see that
-  `seed = (seed * A) % M` stays in `[0, M)`, and hence that a scattered
-  `seed % length` used as an index is `>= 0`. It hands that fact to the
-  backend so the `index < 0` half of the guard folds too.
+  loop-carried value against the bounds a modulus or a mask pins it to
+  — `x % C` with a literal `C`, `x & mask` — instead of to infinity, so
+  the interval stays tight through the loop fixpoint. A remainder is
+  signed non-negative on its own when the divisor is a positive
+  literal, so `seed % length` used as an index is known `>= 0` and the
+  `index < 0` half of the guard folds too.
 
 The second one has a nice knock-on effect on a **nullable accessor** like
 `ArrayList.get`, which returns `T | null` (`null` for an out-of-range
 index). When the analysis proves the index in range, the `null` branch is
 dead, so `list.get(i) ?? fallback` collapses: the `T | null` box, the
 `?? fallback` select, and the conditional load all disappear, leaving a
-plain indexed load — the shape a hand-written `arr[i]` would emit. On a
-scattered-read benchmark this put Axle level with, and slightly ahead of,
-the same loop in C++ and Rust.
+plain indexed load — the shape a hand-written `arr[i]` would emit.
 
 The whole analysis is **one-directional**: it only ever *removes* a check
 it has proven redundant, never adds or weakens one. An index it cannot
@@ -239,11 +272,12 @@ integer literal — signed `srem` is undefined on zero, and the
 
 The branch really does disappear. For `let v = e % 100; if (v < 0)
 { v = -v; }`, `--emit=llvm` ends the computation with a single
-intrinsic and no conditional jump over a negation :
+intrinsic and no conditional jump over a negation:
 
 ```llvm
-  ; … the `e % 100` remainder, in %rem …
-  %abs = call i32 @llvm.abs.i32(i32 %rem, i1 false)
+  ; … the `e % 100` remainder, computed into a value (the literal
+  ; divisor is itself a multiply-shift, not a real `srem`) …
+  %abs = call i32 @llvm.abs.i32(i32 <that remainder>, i1 false)
 ```
 
 There is no `br i1` guarding a `sub 0, v` — the whole
@@ -256,19 +290,19 @@ bottom-up — inner subtrees are simplified before their parents are
 examined, so a cascade like `(x * 1) + 0` collapses in one walk.
 They run before the safety walkers, which therefore analyse the
 simplest equivalent shape ; the two strength-reduction rows run
-after the walkers, alongside the other post-check passes :
+after the walkers, alongside the other post-check passes:
 
 | Pattern | Rewritten to | Notes |
 |---|---|---|
 | `x + 0` / `0 + x` | `x` | drops the no-op add |
-| `x - 0` | `x` | RHS-only — `0 - x` is unary negation, kept as-is |
+| `x - 0` | `x` | `0 - x` folds to the unary `-x` instead |
 | `x * 0` / `0 * x` | `0` | the surviving side must be a pure leaf so dropping it is safe |
 | `x * 1` / `1 * x` | `x` | drops the no-op multiply |
 | `x ^ 0` / `0 ^ x` | `x` | xor-identity |
 | `x \| 0` / `0 \| x` | `x` | or-identity |
 | `x ^ x` / `x - x` | `0` | both operands must be the same pure leaf |
 | `x & x` / `x \| x` | `x` | idempotents — both operands pure leaves |
-| `x == x` / `x != x` | `true` / `false` | self-compare, pure leaves |
+| `x == x` / `x != x` | `true` / `false` | self-compare of a pure leaf, non-float operands |
 | `!!b` / `!(!b)` | `b` | bool double-negation |
 | `x * 2^n` | `x << n` | strength reduction, signed widths |
 | `x / 2^n`, `x % 2^n` | `x >> n` / `x & (2^n - 1)` | strength reduction, unsigned-safe cases |
@@ -280,19 +314,21 @@ effect (a `Call` could still be load-bearing, even if its return
 value would have been multiplied by zero).
 
 Strength reduction is visible in the smallest possible program : a
-function that returns `x * 8` compiles, under `--emit=llvm`, to a
-shift rather than a multiply —
+function that returns `x * 8` is rewritten to a shift rather than a
+multiply. The rewrite is a HIR transform, so it runs from `-O1` up: at
+that level the body under `--emit=hir` reads `x << 3`, and the emitted
+module carries the matching instruction —
 
 ```llvm
   %shl = shl i32 %x, 3        ; x * 8  →  x << 3
 ```
 
-— with no `mul` instruction anywhere in the body.
+— with no `mul` left in that body.
 
 ## Common-subexpression elimination
 
 Within a single block, a pure-arithmetic subexpression that
-appears more than once is computed into a temporary and reused :
+appears more than once is computed into a temporary and reused:
 
 ```axle
 fn total(r : i32) : i32 {
@@ -300,7 +336,7 @@ fn total(r : i32) : i32 {
 }
 ```
 
-becomes :
+becomes:
 
 ```axle
 fn total(r : i32) : i32 {
@@ -312,10 +348,11 @@ fn total(r : i32) : i32 {
 A candidate must be a non-trivial pure-arithmetic tree over locals,
 parameters and literals — no memory reads, calls, or allocations —
 and must contain no division or modulo (materialising it early must
-not move a divide-by-zero trap). Every operand it reads must be
-left unwritten for the whole block, so each textual occurrence
-provably evaluates to the same value. The sharing is per-block : a
-value repeated across two different blocks is not shared, and each
+not move a divide-by-zero trap). Its operands must be **stable across
+the occurrences that are merged**: a candidate is only merged among
+the occurrences that all precede the first write to any of its
+operands, so the reuse window is write-free. The sharing is per-block:
+a value repeated across two different blocks is not shared, and each
 nested block runs its own elimination. A temporary left with a
 single use is swept up by dead-code elimination right after.
 
@@ -329,11 +366,19 @@ nothing observable.
 
 ## Trivial inlining
 
-Functions with a one-statement `return <leaf>` body get inlined
-at every call site even at `-O0`. "Leaf" here means: a literal,
-a local, a parameter, a field access, or a pure arithmetic
-expression over the above — anything where the cost of duplicating
-the body at the call site is no worse than the call overhead.
+Functions whose whole body is one `return <leaf>` are substituted at
+every call site. "Leaf" here means: a literal, a local, a parameter, a
+field access, or a pure arithmetic expression over those — anything
+where duplicating the body at the call site is no worse than the call
+overhead. A read that writes no memory and owns nothing (a struct built
+from field reads) qualifies too.
+
+Two separate mechanisms fold these calls, and they run at different
+times. Codegen stamps `alwaysinline` off the function's inline hint, so
+LLVM's own `AlwaysInliner` opens the call sites from `-O0` up whether
+this pass ran or not. This pass is the sema half — a post-check
+transform, off at the `-O0` floor — and what it buys is not the call
+overhead but the shape the later passes see.
 
 The inliner runs **after** the ownership and exception walkers so
 substituted bodies cannot bypass safety checks: the walkers see
@@ -408,8 +453,9 @@ fn bump(counts : HashMap<string, i32>, w : string) {
 ```
 
 Written that way it hashes `w` twice, walks the probe chain twice, and compares
-the key twice — for one logical update. On a three-million-update word count over
-two hundred thousand distinct keys, the second probe alone is 166 ms of 425.
+the key twice — for one logical update. On an update-heavy workload the second
+probe is a large share of the whole run, and no allocator work touches it, so
+nothing about allocation can remove it.
 
 The compiler fuses the pair into a single probe plus a branch on whether the key
 was found:
@@ -430,7 +476,7 @@ The rewrite matches **no method names**. A container declares which of its
 methods play the five parts — `probe`, `slot_read`, `slot_write`, `lookup`,
 `insert` — with `@upsert("…")` on each, and the compiler reads the declaration:
 
-```axle
+```text
 class MyMap<K, V> {
     @upsert("probe")      fn find(self, key : K) : i64 { … }
     @upsert("slot_read")  fn at(self, slot : i64, fallback : V) : V { … }

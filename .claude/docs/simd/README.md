@@ -24,7 +24,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 | Capability | Pipeline reach | Status |
 |---|---|---|
 | Type-level `Vec<elem, lanes>` (`HirType::Vec`) — ten lane elem kinds: eight integer (`i8`/`i16`/`i32`/`i64` × signed/unsigned) + two float (`f32`/`f64`) | `parse_simd_vec_name` → `HirType::Vec` → LLVM `<lanes x elem>` via `HirTypeMapper` | ✅ |
-| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
+| Method dispatch — value form `v.method(args)` (`dispatch_vec_instance`), index form `v[k]`, static form `Tx<L>.method(args)` → `HirCallTarget::VectorBuiltin { shape, op }` | sema `hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/` → codegen `hir_codegen/vector_builtins/` | ✅ |
 | Surface ops | `splat`, `load`, `store`, `storeCompressed`, `fma`, `sum`, `max`, `min`, `select`, `shuffle` (one or two sources, any result width), `eq`, `lt`, `gt`, `movemask` (up to 64 lanes), `lane` (`v[k]`), `withLane` + the bare `f32x8(…)` literal constructor | ✅ |
 | Lane conversions | `T.convert(v)` / `T.saturate(v)` / `T.reinterpret(v)` — widen, narrow, saturating pack, same-bits view — [`builtins/convert.md`](builtins/convert.md) | ✅ |
 | Lane-wise integer arithmetic | `laneMin`, `laneMax`, `abs`, `addSaturating`, `subSaturating`, `mulHigh`, `dotPairs`, `leadingZeros`, `popcount` — target-free patterns x86 selects as one instruction each — [`builtins/lanewise.md`](builtins/lanewise.md) | ✅ |
@@ -46,7 +46,7 @@ under `docs/src/vectorisation/simd.md` + `docs/src/vectorisation/simd-cpu-dispat
 > **not** yet cover non-additive `min`/`max` reductions, shifted-index
 > stencils, widening maps, or float negation — those loops fall back to
 > the LLVM-delegated hint path. See [`auto-vectorize.md`](auto-vectorize.md)
-> §"what is *not* yet covered" and
+> §"Limits" and
 > [`../../roadmap/README.md`](../../roadmap/README.md).
 
 ## Navigation
@@ -87,6 +87,6 @@ On critical kernels: **4 to 7×** vs scalar code.
 
 - [`../codegen/optimization/overview.md`](../codegen/optimization/overview.md) — LLVM metadata attached during emission (TBAA, `!range`, `!nonnull`, `!align`, …)
 - [`../sema/analyses/lowering-stamps/loops-and-calls.md`](../sema/analyses/lowering-stamps/loops-and-calls.md) — `loop_unroll` directive feeding auto-vectorize
-- [`../errors/catalogue.md`](../errors/catalogue.md) §"SIMD vector method dispatch (E0714-E0718)" — full error code list
+- [`../errors/codes/simd.md`](../errors/codes/simd.md) — SIMD vector method dispatch (E0714-E0718) and the `@vectorize` width gate
 
 [`HirCallTarget::VectorBuiltin`]: ../../../crates/0-base/axle_hir/src/expr/call_target.rs

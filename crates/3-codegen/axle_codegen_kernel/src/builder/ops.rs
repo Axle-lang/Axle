@@ -16,11 +16,6 @@ use crate::diamond::BranchOutcome;
 
 impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Emit a `return value` (or `return void` when `value` is `None`).
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
-    /// (a second terminator is invalid IR); otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ret(&self, value: Option<Value<'ctx>>) -> IrResult<Instruction<'ctx>> {
         let value = value.map(Wraps::llvm);
         self.emit_named(TERMINATED_RET, |b| {
@@ -30,9 +25,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Integer comparison. [`IntCmp`] states the relation and, where it
     /// decides the answer, how the operands are read.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_compare(
         &self,
         cmp: IntCmp,
@@ -46,9 +38,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// Pointer comparison `lhs <op> rhs`. LLVM accepts `icmp` directly on
     /// pointer operands (use an eq/ne predicate), sparing a `ptrtoint`
     /// detour when both sides are already pointers.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ptr_compare(
         &self,
         cmp: IntCmp,
@@ -66,8 +55,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::alloca_in_entry`], which forces entry-block placement. This
     /// exists solely as its building block.
     ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) fn alloca(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Pointer<'ctx>> {
         Ok(Pointer::wrap(
             self.builder.build_alloca(ty.into().llvm(), name)?,
@@ -76,9 +63,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Float comparison. [`FloatCmp`] names the source operator and carries
     /// the NaN answer that operator means.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_compare(
         &self,
         cmp: FloatCmp,
@@ -91,11 +75,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// Emit a `switch` on `value` with the given `(case_value, block)`
     /// arms and an `else_block` default.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
-    /// (a second terminator is invalid IR); otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub(crate) fn switch(
         &self,
         value: Int<'ctx>,
@@ -123,9 +102,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`crate::regions::CondBranch`], [`crate::regions::FastPath`] and their siblings ride
     /// this; a caller reaching for it directly is holding a shape none of them
     /// model, and tracking the exit block by hand is the part it must not do.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch.
     pub fn branch_to(&self, dst: Block<'ctx>) -> IrResult<Option<Block<'ctx>>> {
         if self.is_terminated() {
             return Ok(None);
@@ -138,11 +114,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::branch_to`], paired with the value the arm produced.
     ///
     /// A dead arm carries no value, so the value is dropped with the edge
-    /// rather than left for each caller to remember.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch. The outcome cannot
-    /// be malformed — the value is taken only when the edge is live.
+    /// rather than left for each caller to remember. The outcome cannot be
+    /// malformed — the value is taken only when the edge is live.
     pub(crate) fn branch_to_with(
         &self,
         dst: Block<'ctx>,
@@ -157,9 +130,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// (invalid-IR) φ, enforcing the "≥1 incoming before use" precondition
     /// structurally rather than leaving it to LLVM's `verify()`. Use
     /// [`Self::phi`] when all incomings are known upfront.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn phi_seal(
         &self,
         ty: impl Into<Repr<'ctx>>,

@@ -6,6 +6,17 @@ tags: ["simd", "vectorisation", "performance", "vectors"]
 
 # SIMD and auto-vectorisation
 
+Axle gives you SIMD two ways: **vector types** you drive lane by lane
+(`f32x8`, `i32x4`), and **auto-vectorisation**, where an ordinary array loop is
+rewritten into vector operations for you.
+
+**What this page covers:** what SIMD is, in one minute · the two surfaces and
+which to pick · the manual surface — lane shapes, construction, operations,
+bitwise and shift, a complete example · reading scalars back out · the errors a
+vector mistake produces · what the automatic rewrite covers and what stays
+scalar · steering it with `@vectorize` and `@unroll` · what you can rely on, and
+what you cannot.
+
 ## What SIMD is (start here)
 
 **SIMD** stands for *Single Instruction, Multiple Data*. A normal
@@ -393,7 +404,7 @@ let w : f64x4 = v.withLane(2, 99.0);   // <10, 20, 99, 40>, v unchanged
   count with `shuffle`.
 - **`f32` lane literals are awkward.** Axle rejects implicit
   `f64 → f32` narrowing and has no `0.0f32` literal — float
-  SIMD work is easiest in `f64xN` until the literal suffix lands.
+  SIMD work is easiest in `f64xN`.
 
 ## Auto-vectorisation
 
@@ -514,8 +525,9 @@ fn mulInto(out : i32[], a : i32[], b : i32[], n : i32) {
 ```
 
 Pins the vector width to `N` lanes. The compiler refuses widths the
-host can't honour — a width above the target's maximum is rejected up
-front with `E0292`, never silently downgraded to a slower path :
+machine running the compiler can't honour — a width above that machine's
+maximum is rejected up front with `E0292`, never silently downgraded to
+a slower path. `--target` names the output and does not move the cap :
 
 | Host SIMD level | `max_lanes` |
 |---|---|
@@ -593,11 +605,29 @@ isn't disrupted.
   (typed `E0714`-`E0718` codes), never as a runtime crash.
 - The automatic loop rewrite covers same-index maps, zip-maps, and
   AXPY (`+ - *`, integer negation, `/` by a safe literal) — and
-  *guarantees* the SIMD form for them, independent of `-O` level.
+  *guarantees* the SIMD form for them whenever the HIR transforms run
+  (`-O1` and up); at `-O0` the loop is left as written.
   Reductions, stencils, `%`, and float negation are **not**
   auto-vectorised; reach for the manual types there.
 - `@vectorize` / `@unroll` are honoured at every optimisation level
   above `-O0`.
+
+---
+
+## Limitations
+
+| Limit | Why it holds |
+|---|---|
+| No implicit broadcasting — `f64x4 + 1.0` is rejected | use `f64x4.splat(1.0)`; the one exception is a shift count, which may be a scalar of the lane type |
+| No implicit lane-shape conversion | change a lane type with `convert` / `saturate` / `reinterpret`, a lane count with `shuffle` |
+| A `f32` lane literal cannot be written directly | a bare `0.0` is an `f64` and there is no `f32` suffix; bind an annotated `let` first |
+| A `shuffle` index array must sit inline at the call | LLVM's `shufflevector` needs the permutation as a constant operand |
+| The automatic rewrite is deliberately partial | reductions, stencils, `%`, float negation and multi-statement bodies stay scalar; reach for the manual surface there |
+| A signed and an unsigned lane shape never mix | `u32x4 + i32x4` is rejected (**E0001**) |
+
+The per-construct tables above —
+[Constraints](#constraints), [What it does NOT do](#what-it-does-not-do-stays-scalar) —
+carry the detail behind each row.
 
 ## See also
 

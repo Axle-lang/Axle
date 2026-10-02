@@ -346,14 +346,10 @@ fn compile_fail_samples_fail_as_expected() {
         let elapsed_ms = started.elapsed().as_millis();
 
         // Two-tier check:
-        //  1. Sample MUST fail somewhere in lex / parse / sema —
-        //     otherwise the file no longer demonstrates what it
-        //     claims to.
-        //  2. If the sample carries a `// EXPECT_ERROR: <code>`
-        //     header, the failure MUST match that code. Without
-        //     the header we fall back to the legacy "any error"
-        //     check so already-existing samples keep passing
-        //     until annotated.
+        //  1. A `compile_fail` sample MUST fail somewhere in lex / parse /
+        //     sema — otherwise it demonstrates nothing.
+        //  2. If it carries a `// EXPECT_ERROR: <code>` header, the failure
+        //     MUST match that code; without the header any error is accepted.
         let expected = expected_error_code(&source);
         let passed_check = match (&outcome, &expected) {
             (AnalysisOutcome::Passed, _) => false,

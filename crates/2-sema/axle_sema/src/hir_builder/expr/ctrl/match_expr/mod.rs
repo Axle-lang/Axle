@@ -71,25 +71,9 @@ pub(crate) fn check(
             }
         })
         .collect();
-    // Result type is the first arm that both **yields** and is not already
-    // diagnosed.
-    //
-    // A diverging arm contributes no type — the usual `never` rule. `1 => {
-    // return 11; }` hands nothing back, and its body reads `Unit` only because
-    // a block that exits has no value to be typed by; measuring the match
-    // against it types `match m { 1 => { return 11; } _ => 22 }` as `Unit`
-    // while it plainly yields an `i32` on the second arm. What that costs is
-    // not a wrong diagnostic: the tail-expression router then declines to
-    // route the value, and the function runs off its own end.
-    //
-    // An `Error` arm is skipped for the neighbouring reason — an
-    // already-diagnosed first arm must not poison the whole match and cascade
-    // false mismatches onto every later one.
-    //
-    // The fallbacks, in order: every arm diverges, so the match really does
-    // yield nothing and the first non-`Error` type (its `Unit`) is right; then
-    // the first arm's type (all-`Error`); then `Unit` (no arms). A full LUB
-    // across the yielding arms is open work.
+    // The result type is the first arm that both **yields** and is not already
+    // diagnosed: a diverging arm contributes no type, and an `Error` first arm
+    // must not poison the match with cascaded mismatches.
     let yields = |a: &HirMatchArm| !control_flow::expr_diverges(&a.body);
     let first_ty = hir_arms
         .iter()
@@ -105,17 +89,10 @@ pub(crate) fn check(
         .or_else(|| hir_arms.first().map(|a| &a.body.ty))
         .cloned()
         .unwrap_or(HirType::Unit);
-    // One arm that yields nothing makes the whole match yield nothing.
-    //
-    // `match k { Quit => { running = false; } _ => {} }` is the shape every
-    // statement-position match has: an arm whose body happens to end in an
-    // expression, beside an arm that is empty. Typed off the first arm alone
-    // the match claims `bool`, and the empty arm then reaches the same slot
-    // with the unit value — a `bool` slot receiving an `i8`, which is
-    // well-formed IR that reads back as whatever the byte held. Answering
-    // `Unit` is what the arms actually agree on: the value an arm computes on
-    // the way out is discarded, and a *use* of the match is then a typed
-    // error at the use, which is where it can be explained.
+    // One arm that yields nothing makes the whole match yield nothing — the
+    // statement-position shape, where an arm ending on an expression sits
+    // beside an empty one. `Unit` is what the arms agree on, and it overrides
+    // the rule above; the page carries the slot it would otherwise mismatch.
     let yields_nothing = hir_arms
         .iter()
         .filter(|a| yields(a))
@@ -125,12 +102,9 @@ pub(crate) fn check(
     } else {
         first_ty
     };
-    // All arm bodies that yield a value must share a compatible type — the
-    // whole match expression collapses to one slot, so mixing `42` and
-    // `"text"` across arms is a hard error. A diverging arm is exempt for the
-    // same reason it does not decide the type: it reaches the slot on no path.
-    // A match that yields nothing is exempt as a whole: there is no slot for
-    // the arms to disagree about.
+    // All yielding arms must share a compatible type — the match collapses to
+    // one slot. A diverging arm is exempt for the same reason it does not
+    // decide the type; a match that yields nothing is exempt as a whole.
     if !yields_nothing {
         for arm in hir_arms.iter().skip(1).filter(|a| yields(a)) {
             if !ctx.is_assignable_in(&arm.body.ty, &ty, AssignContext::MatchArm) {
@@ -348,11 +322,11 @@ mod tests {
 
     #[test]
     fn match_with_a_value_less_arm_yields_nothing() {
-        // The shape every statement-position match has: one arm whose body
-        // ends in an expression, beside one that is empty. Typed off the
-        // first arm the match claims that arm's type, and the empty arm then
-        // reaches the same result slot with the unit value — a slot receiving
-        // a value of another width.
+        // The shape every statement-position match has: one arm whose body ends
+        // in an expression, beside one that is empty. Typed off the first arm
+        // the match claims that arm's type, and the empty arm then reaches the
+        // same result slot with the unit value — a slot receiving a value of
+        // another width.
         let mut ctx = LowerCtx::new();
         let scrut = int(1);
         let valued = MatchArm {

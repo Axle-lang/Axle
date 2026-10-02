@@ -22,18 +22,19 @@ section covers it.
 | `class Foo : Base, Trait` (unified supertype list) | [OOP recipe → Unified class header](../recipes/oop.md#unified-class-header--class-foo--base-trait) |
 | `dyn Trait` (explicit trait-object receiver) | [OOP recipe → dyn Trait](../recipes/oop.md#dyn-trait--explicit-trait-objects) |
 | Default trait method bodies | [OOP recipe → Default method bodies](../recipes/oop.md#default-method-bodies) |
-| `impl Self` (equip types without declaring a trait) | [OOP recipe → impl Self](../recipes/oop.md#impl-self--equipping-types-without-declaring-a-trait) |
+| `impl Self` (a type satisfies a single-method trait without declaring it) | [OOP recipe → impl Self](../recipes/oop.md#impl-self--equipping-types-without-declaring-a-trait) |
 | `when T : Bound` (conditional method group) | [OOP recipe → when T : Bound](../recipes/oop.md#when-t--bound--conditional-method-groups) · [Generics and traits](./generics-and-traits.md#conditional-methods--when-t--bound) |
 | `<T : A + B>` generic bounds | [Generics and traits → Generic bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
 | `match` (value pattern match, exhaustive) | [Pattern matching](./pattern-matching.md) · [Language tour → Control flow](./tour.md#control-flow) |
-| Patterns (literal, binding, range, or, struct, enum, `null`, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
+| Patterns (literal, binding, range, or, struct, enum, `null`, `_`, const, guard) | [Pattern matching → The pattern kinds](./pattern-matching.md#the-pattern-kinds) |
 | `match type T` (compile-time type switch) | [Language tour → Control flow](./tour.md#control-flow) · [Generics and traits → match type](./generics-and-traits.md#match-type-t--compile-time-type-switch) |
 | `@derive(Eq, Ord, Hashable, ToString, Clone)` | [OOP recipe → @derive](../recipes/oop.md#derive--synthesised-boilerplate) · [Generics and traits → @derive](./generics-and-traits.md#derive--synthesised-boilerplate) |
 | `=>` (the arm arrow in `match`, `impl Self`, lambdas) | [Language tour → Control flow](./tour.md#control-flow) |
+| `(params) => expr` (lambda / closure), `(A) => R` (its type) | [Language tour → Lambdas](./tour.md#lambdas) |
 | `enum` (named integer tags, backing type, payloads, methods) | [Enums](./enums.md) · [Language tour → Top-level declarations](./tour.md#top-level-declarations) |
-| `pub` (the only visibility marker, on a field **and** a method) / `readonly` | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
+| `pub` / `pub(crate)` / `pub(file)` / `pub(derived)` (visibility, on a field **and** a method; no marker = private) · `readonly` (member modifier) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
 | `static` **field** (one slot for the class, read `Class::FIELD`) · `field : T = v` on a class (initialiser) | [Language tour → Visibility and member modifiers](./tour.md#visibility-and-member-modifiers) |
-| `constructor` / `destructor` | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
+| `constructor` / `drop()` (destructor) | [`Shared<T>` → Destructors](../memory/shared.md#destructors) |
 | `static fn` (namespace-style method) | [FFI → static fn](../interop/ffi.md#static-fn--namespace-style-class-members) |
 | `::` (static / module access — `Color::Red`, `Shared::wrap`) | [Language tour → Operators](./tour.md#operators) · [Visibility and field modifiers](./tour.md#visibility-and-member-modifiers) |
 | `struct` (value semantics) | [Language tour → Structs](./tour.md#structs--value-semantics) |
@@ -69,7 +70,7 @@ section covers it.
 
 | Prefix | Meaning | Where |
 |---|---|---|
-| (none — borrowed) | Read-only reference; cannot escape the call | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
+| (none — borrowed) | Borrowed reference; the borrow cannot escape the call | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
 | `mut` | Mutable in place; ownership stays with caller | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
 | `own` | Consumes the value; caller can't use it after | [Memory model → Ownership keywords](../memory/memory.md#ownership-keywords-on-parameters) |
 
@@ -77,7 +78,7 @@ section covers it.
 
 | Type | Documented in |
 |---|---|
-| Primitives (`i8`–`i64`, `f32`/`f64`, `bool`, `char`, `string`, `void`) | [Language tour → Primitive types](./tour.md#primitive-types) |
+| Primitives (`i8`–`i64`, `u8`–`u64`, `f32`/`f64`, `bool`, `char`, `string`, `void`) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[N]` (fixed-size array) | [Language tour → Primitive types](./tour.md#primitive-types) |
 | `T[]` (dynamic array) | [Language tour → Primitive types](./tour.md#primitive-types) · [Collections recipe](../recipes/collections.md) |
 | `Shared<T>` (refcounted) | [`Shared<T>` reference counting](../memory/shared.md) |
@@ -85,7 +86,7 @@ section covers it.
 | `ptr<T>` / `ptr` (raw pointers) | [FFI → ptr](../interop/ffi.md#ptrt-and-ptr) |
 | `(A, B)` / `(w: A, h: B)` (tuple, optionally named) | [Language tour → Tuples](./tour.md#tuples--several-values-one-expression) |
 | Vector types `f32x8`, `i32x4`, … | [SIMD → Vector types](../vectorisation/simd.md#vector-types) |
-| `T | null` (nullable) | [Language tour → Nullable types](./tour.md#nullable-types) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
+| `T \| null` (nullable) | [Language tour → Nullable types](./tour.md#nullable-types) · [`Shared<T>` → Transitions](../memory/shared.md#owned--shared-transitions) |
 | `?.` (safe navigation — the guard written inline) | [Language tour → Safe navigation](./tour.md#safe-navigation) |
 
 ## Annotations
@@ -97,6 +98,9 @@ section covers it.
 | `@link(symbol = "symbol")` | Pin the C-side symbol when it differs from the Axle name — on an import *or* an export | [FFI → extern "C" fn + @link(symbol = …)](../interop/ffi.md#extern-c-fn--link) · [Exporting → Choosing the symbol name](../interop/exporting.md#choosing-the-symbol-name) |
 | `@layout(packed)` | Refuse the padding in an `extern "C"` record — a wire format or on-disk header | [FFI → Measuring it](../interop/ffi.md#measuring-it) |
 | `@upsert("probe" \| "slot_read" \| "slot_write" \| "lookup" \| "insert")` | Declare a container method's part, so lookup-then-insert fuses to one probe | [Loop and idiom rewrites → Upsert fusion](../internals/loop-and-idiom-rewrites.md#upsert-fusion--one-probe-where-the-source-spends-two) |
+| `@float(fast \| strict \| contract)` | Per-function float semantics: allow reassociation, forbid it, or allow contraction only | [Annotations → `@float`](../vectorisation/annotations.md#floatfast--strict--contract) |
+| `@heat(cold)` | Mark a function cold — never inlined, sized for size rather than speed | [Annotations → `@heat`](../vectorisation/annotations.md#heatcold) |
+| `@target(os = …, arch = …)` | The declaration exists only on the listed targets | [Projects → When only one declaration differs](../getting-started/projects.md#when-only-one-declaration-differs) |
 
 ## Memory tiers
 
@@ -160,7 +164,7 @@ section covers it.
 | `E0745` | Argument label not matching the parameter at its position | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0747` | `..base` of the wrong struct type | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0601` | Generic bound not satisfied at instantiation site | [Generics and traits → bounds](./generics-and-traits.md#generic-bounds--t--a--b) |
-| `E0700`–`E0705` | Unimplemented features (lambda, async, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
+| `E0700`–`E0705` | Unimplemented features (async lambda, `async { … }` block, try-with-resources, nested type declarations) | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0707` | Raw-pointer op (deref / `i64 ↔ ptr<T>` cast) outside an `unsafe { }` block | [FFI — unsafe blocks](../interop/ffi.md) |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access, outside an `unsafe { }` block | [FFI — unchecked array access](../interop/ffi.md) |
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |

@@ -58,7 +58,7 @@ Each crate carries its own README :
 | `axle_sema_kernel` | `crates/2-sema/axle_sema_kernel/README.md` |
 | `axle_sema` | `crates/2-sema/axle_sema/README.md` |
 | `axle_project` | `crates/6-tools/axle_project/README.md` |
-| `axle_fmt` | — (see [`fmt/README.md`](fmt/README.md)) |
+| `axle_fmt` | `crates/6-tools/axle_fmt/README.md` |
 | `axle_codegen_kernel` | `crates/3-codegen/axle_codegen_kernel/README.md` |
 | `axle_codegen` | `crates/3-codegen/axle_codegen/README.md` |
 | `axle_runtime` | `crates/4-runtime/axle_runtime/README.md` |

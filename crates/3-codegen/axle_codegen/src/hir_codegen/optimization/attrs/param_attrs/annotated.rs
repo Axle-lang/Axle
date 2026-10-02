@@ -18,11 +18,12 @@ use axle_hir::HirParameter;
 use axle_codegen_kernel::annotate::AttrKind;
 
 use super::SlotShape;
+use crate::hir_codegen::read;
 
 /// `noalias` when sema stamped it and the slot is a pointer — the only
 /// shape LLVM accepts it on.
 pub(in crate::hir_codegen) fn attrs(p: &HirParameter, shape: SlotShape) -> Vec<AttrKind> {
-    if p.abi_attrs.noalias && shape == SlotShape::Pointer {
+    if read::parameter::abi_attrs(p).noalias && shape == SlotShape::Pointer {
         vec![AttrKind::Noalias]
     } else {
         Vec::new()

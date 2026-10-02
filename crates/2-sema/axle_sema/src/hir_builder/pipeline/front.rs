@@ -18,6 +18,7 @@ use super::orchestrate::SemaPipeline;
 use super::support::type_decl_name;
 use crate::hir_builder::ctx::{IdTable, LowerCtx};
 use crate::hir_builder::exports::{CrateExports, ExportedStatic};
+use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::{declaration_visitor, passes, synthesis};
 
 impl SemaPipeline<'_> {
@@ -27,7 +28,7 @@ impl SemaPipeline<'_> {
     /// `local` view that is discarded before the next crate, so two
     /// crates' identically-named items never collide. A single-crate
     /// build runs the loop once with everything in `local` — byte-for-byte
-    /// the legacy path.
+    /// the single-crate behaviour.
     pub(super) fn lower_all_crates(&mut self) {
         self.synthesising_stdlib(synthesis::synthesize_prelude);
 
@@ -52,8 +53,9 @@ impl SemaPipeline<'_> {
             }
         }
 
-        // After every crate, because it reads what they declared; before the
-        // freeze, because it mints ids.
+        // Both run after every crate, because they read what the crates
+        // declared, and before the freeze, because they mint ids.
+        calls::synth_declared_boxes(&mut self.ctx);
         self.synthesising_stdlib(synthesis::close_exception_hierarchy);
     }
 
@@ -129,9 +131,9 @@ impl SemaPipeline<'_> {
                                 // A `pub static` field is a global named
                                 // `Class::FIELD`, and no `use` ever names it:
                                 // a dependent imports the class and writes
-                                // `Flags::RESIZABLE`. So it rides with the
-                                // class, or a published constant is one only
-                                // inside the crate that declares it.
+                                // `Flags::RESIZABLE`. It rides with the class,
+                                // or a published constant is one only inside
+                                // the crate that declares it.
                                 let statics = self.public_class_statics(decl);
                                 if !statics.is_empty() {
                                     exports.statics.insert(name.to_string(), statics);
@@ -145,9 +147,9 @@ impl SemaPipeline<'_> {
                 DeclarationKind::Variable(v) => {
                     // A workspace lowers every crate into one program, so a
                     // dependency's global already has a slot a dependent
-                    // could read; the export entry is what lets a `use
-                    // dep::NAME` find it. Recorded with its id and type,
-                    // which is what an import binds the local name to.
+                    // could read; the export entry is what lets `use dep::NAME`
+                    // find it, carrying the id and type an import binds the
+                    // local name to.
                     match self.ctx.naming.ids.lookup_global(&v.name) {
                         Some((gid, ty)) => {
                             let entry = (gid, ty.clone());
@@ -167,22 +169,19 @@ impl SemaPipeline<'_> {
                     }
                 }
                 DeclarationKind::Use(u) => {
-                    // `pub use dep::item;` — a re-export. The crate does not
-                    // *own* the item, and does not need to: `CrateExports` is
-                    // keyed by name and holds an id, not a declaration site, so
-                    // a foreign `FunctionId` sits in it exactly like a local
-                    // one and a dependent resolves the two identically.
-                    //
-                    // A bare `use` is left alone. It brings a name into this
-                    // crate's scope and says nothing about what the crate hands
-                    // on — which is the whole distinction `pub` draws here.
+                    // `pub use dep::item;` — a re-export. `CrateExports` is
+                    // keyed by name and holds an id, not a declaration site,
+                    // so a foreign `FunctionId` sits in it like a local one.
+                    // A bare `use` is left alone: it scopes a name here
+                    // without saying what the crate hands on — the distinction
+                    // `pub` draws.
                     if public {
                         record_reexports(&mut exports, &self.ctx.naming.ids, u);
                     }
                 }
             }
         }
-        self.ctx.exports.set(id, exports);
+        self.ctx.crate_ctx.exports.set(id, exports);
     }
 
     /// Stamp a crate-mangled `link_symbol` on every dependency-crate

@@ -286,12 +286,10 @@ fn one_function(unit: &Unit, log: &[Decision], name: &str, budget: &Budget) -> E
     let Some(f) = unit.hir.functions.iter().find(|f| f.name == name) else {
         return Envelope::new(Verdict::Empty, format!("no function `{name}`"));
     };
-    // Two ways in, because a verdict is scoped two ways. A per-site verdict
-    // names the node it was taken at, and the body's node set is what places
-    // it. A whole-function verdict — inlining is the one that matters — has no
-    // site at all and names the function instead; matching only on nodes drops
-    // it, and "why was this not inlined" answers nothing for the very function
-    // the verdict is filed against.
+    // Two ways in, because a verdict is scoped two ways: a per-site verdict
+    // names its node, which the body's node set places. A whole-function
+    // verdict — inlining is the one that matters — has no site and names the
+    // function, so matching only on nodes drops it and answers nothing.
     let nodes = body_nodes(f);
     let fid = f.id;
     let hits: Vec<&Decision> = log

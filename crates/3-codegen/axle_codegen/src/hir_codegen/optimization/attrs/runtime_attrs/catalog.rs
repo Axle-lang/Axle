@@ -41,7 +41,7 @@ use axle_hir::analysis::MemoryEffect;
 
 use axle_codegen_kernel::annotate::AllocSizePlan;
 
-use crate::hir_codegen::ctx::attr;
+use crate::hir_codegen::optimization::attrs::names;
 
 /// Bool-flagged attribute set for a single runtime symbol.
 #[derive(Debug, Clone, Copy, Default)]
@@ -209,13 +209,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             nosync: true,
             willreturn: true,
-            // True of this helper and cheap to state, but *not* what buys the
-            // hoist: the size test's call is emitted before the branch it
-            // feeds, so LICM lifts it out of the loop on `memory(none)` alone —
-            // verified by removing each in turn against
-            // `axle_cli`'s `gather_prefetch_opt`. The attribute earns its place
-            // as the standing permission for an emission that ever does put the
-            // call under a branch, which is the shape `SDIV_MAGIC` is in.
+            // True and cheap to state, but *not* what buys this row's hoist:
+            // the size test is emitted before the branch it feeds, so
+            // `memory(none)` alone lifts it. Kept as the standing permission
+            // for an emission that puts the call under a branch (SDIV_MAGIC).
             speculatable: true,
             // The load-bearing one. Without it the call stays in the block that
             // branches on it, and the guard costs a call per iteration.
@@ -260,12 +257,9 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_string_byte_len(ptr) -> i64` — O(1) load of a string's
-    // `i64` length header at `ptr - 8`. A pure read of argument memory:
-    // writes nothing, frees nothing, never throws (null → 0), always
-    // returns. `readonly` lets LLVM CSE the repeated header loads a
-    // `HashMap<string, V>` `get` issues (the seeded hash + the two
-    // `__stringEquals` length reads) and hoist the loop-invariant one.
+    // `axle_string_byte_len` reads a string's `i64` length header at `ptr - 8`
+    // (null → 0). `readonly` lets LLVM CSE the header loads a `HashMap` `get`
+    // repeats and hoist the loop-invariant one.
     (
         sym::STRING_BYTE_LEN,
         RuntimeAttrSet {
@@ -335,13 +329,9 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_register_exception_class(name, id)` runs once per exception type in
-    // `main`'s prologue: it reads the name through its argument and writes the
-    // runtime's own registry, behind the runtime's own lock — no location a
-    // caller can name, and no publication any user store relies on, so the
-    // bounded summary stays true. It inserts into a growing table, so it may
-    // free (`nofree` off) and it may block on the lock (`willreturn` off).
-    // Once per process: `cold`.
+    // Runs once per exception type: reads the name arg, writes the runtime's
+    // private registry behind its lock — no caller-nameable location. It grows
+    // a table (`nofree` off) and may block on the lock (`willreturn` off).
     (
         sym::REGISTER_EXCEPTION_CLASS,
         RuntimeAttrSet {
@@ -404,8 +394,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `malloc(size)` — single size argument at index 0.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
+            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -420,8 +410,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             // `calloc(nmemb, size)` — total = nmemb * size, so
             // ElemSize = arg 1 (size), NumElts = arg 0 (nmemb).
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(attr::names::ALLOCKIND_ZEROED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_MALLOC),
+            allockind: Some(names::ALLOCKIND_ZEROED),
+            alloc_family: Some(names::ALLOC_FAMILY_MALLOC),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -436,15 +426,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // The huge tier's release. Unlike `sym::FREE`, LLVM knows nothing about
-    // this name, so an absent row leaves it a full clobber of every location —
-    // it would be assumed to write any global the caller holds. The body is a
-    // null check and then either `munmap` on the argument's own mapping or
-    // `libc::free` on it (the alignment of the pointer is the tier
-    // discriminator), so it touches the argument's allocation and the
-    // allocator's private bookkeeping, and nothing else a caller can name.
-    //
-    // `nofree` stays off, since freeing is the whole point.
+    // The huge tier's release: a null check then `munmap` on the argument's own
+    // mapping or `libc::free` on it (the pointer's alignment is the tier
+    // discriminator), so it touches only the argument's allocation plus
+    // allocator-private bookkeeping. `nofree` off — freeing is the point.
     (
         sym::HUGE_FREE,
         RuntimeAttrSet {
@@ -468,8 +453,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_alloc(size)` — single size arg.
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
+            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -483,28 +468,17 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             willreturn: true,
             // `__axle_runtime_huge_calloc(nmemb, size)` — calloc shape.
             allocsize: Some(AllocSizePlan::elements(1, 0)),
-            allockind: Some(attr::names::ALLOCKIND_ZEROED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_HUGE),
+            allockind: Some(names::ALLOCKIND_ZEROED),
+            alloc_family: Some(names::ALLOC_FAMILY_AXLE_HUGE),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
     ),
-    // `axle_shared_alloc` — refcounted-heap allocator. Returns a fresh,
-    // noalias user pointer, so `returns_noalias` (plus the purity hints
-    // `nounwind` / `nofree` / `willreturn`) is sound: two distinct calls
-    // never alias, and the call reads/frees nothing observable.
-    //
-    // It carries NONE of the allocator-model columns (`allocsize` /
-    // `allockind` / `alloc-family`) on purpose — this is the offset-return
-    // invariant. The runtime allocates a 16-byte refcount header + payload
-    // and hands back the **payload** pointer (`base + SHARED_HEADER_SIZE`),
-    // so the returned pointer is NOT the base of its allocation. `allockind`
-    // ("alloc") + `allocsize` tell LLVM's O2 allocator passes the return IS a
-    // fresh allocation whose size they can model; a returned value with no
-    // observed use then looks like a dead allocation they may elide — which
-    // drops the constructor's init store into the payload → uninitialised
-    // reads in every refcounted program at `-O≥2`. `returns_noalias` states
-    // only "distinct from other pointers", which stays true and safe.
+    // `axle_shared_alloc` — refcounted-heap allocator. A fresh, distinct user
+    // pointer, so `returns_noalias` plus the purity hints are sound. It carries no
+    // allocator-model columns on purpose: the runtime returns the **payload**, not
+    // the base, so a modellable size would let LLVM elide a call whose value looks
+    // unused, dropping the constructor's init store and reading uninitialised memory.
     (
         sym::SHARED_ALLOC,
         RuntimeAttrSet {
@@ -526,8 +500,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_ARENA),
+            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(names::ALLOC_FAMILY_AXLE_ARENA),
             // `argmem` because the out-parameters are real: the signature writes the
             // cursor / base / end / counts back through pointers the caller owns. A
             // summary of `inaccessiblemem` alone would be an under-claim, and an
@@ -598,15 +572,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // cursor the caller hands it. It allocates nothing and frees
     // nothing, never unwinds, and always returns.
     //
-    // `inaccessiblemem: read` is exact: the signature is
-    // `axle_arena_mark(cursor: i64) -> u64`, so it receives no pointer and
-    // can reach no caller memory; the chunk / big-alloc counts it reads are
-    // allocator-private thread-local state. In particular it cannot touch
-    // `@axle_arena_cursor` — that global is `internal` and only this
-    // module's inlined fast path names it, which is exactly why the mark
-    // site loads it and passes the value across the FFI boundary. Without
-    // the summary LLVM assumes a universal clobber and reloads the cursor
-    // after every mark.
+    // `inaccessiblemem: read` is exact: `axle_arena_mark(cursor: i64) -> u64`
+    // receives no pointer and reads only allocator-private thread-locals. It
+    // cannot touch `@axle_arena_cursor`, which the inline fast path names — so
+    // without the summary LLVM reloads that cursor after every mark.
     (
         sym::ARENA_MARK,
         RuntimeAttrSet {
@@ -650,15 +619,9 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_arena_run_finalizers_to(watermark)` — **deliberately unbounded**,
-    // and the one row in the arena family that must be.
-    //
-    // It runs user destructors, so it reaches whatever they reach: a `drop()`
-    // may write a global, free a heap object, close a handle. `nofree` is off
-    // for the same reason. The rewind that follows it *is* bounded, and the
-    // split between the two calls is what makes that bound honest — the
-    // teardown that reaches user code and the reclaim that does not are
-    // separate symbols precisely so each can state what it touches.
+    // `axle_arena_run_finalizers_to` is **deliberately unbounded**: it runs
+    // user destructors, which reach whatever they reach. The reclaim that
+    // follows it is a separate symbol precisely so it can state a bound.
     (
         sym::ARENA_RUN_FINALIZERS_TO,
         RuntimeAttrSet {
@@ -711,15 +674,11 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nounwind: true,
             nofree: true,
             willreturn: true,
-            // Reads the monotonic clock: no pointer in, nothing the caller can
-            // name touched — so a load of a module global survives the call.
-            //
-            // **Read-WRITE, deliberately, on a function that only reads.** What
-            // makes a clock a clock is that two calls differ, and a summary of
-            // `read` alone invites folding them into one: the reported duration
-            // becomes zero and every benchmark in the tree lies without a single
-            // test going red. Claiming the write is an over-claim, which costs a
-            // fold nobody wanted; the other direction costs the measurement.
+            // Reads the monotonic clock: no pointer in, no caller-nameable
+            // memory touched, so a load of a module global survives the call.
+            // Read-WRITE deliberately: a `read`-only summary invites folding
+            // two clock reads into one, zeroing every measured duration. The
+            // over-claim costs a fold; the other direction costs the measurement.
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -752,8 +711,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             nofree: true,
             willreturn: true,
             allocsize: Some(AllocSizePlan::bytes(0)),
-            allockind: Some(attr::names::ALLOCKIND_UNINITIALIZED),
-            alloc_family: Some(attr::names::ALLOC_FAMILY_AXLE_FRAME),
+            allockind: Some(names::ALLOCKIND_UNINITIALIZED),
+            alloc_family: Some(names::ALLOC_FAMILY_AXLE_FRAME),
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -768,13 +727,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // Registers a frame in the task table and returns a handle — reads the
-    // frame arg, writes allocator-private table state, runs no user code,
-    // always returns. `memory(argmem: readwrite, inaccessiblemem: readwrite)`
-    // states it reaches no `other` memory (no caller global / heap it was not
-    // handed), so a load of a caller global stays live across the create.
-    // (`axle_coro_await` gets NO such summary — it drives resumed coroutines
-    // that can touch `other` memory.)
+    // Registers a frame and returns a handle: reads the frame arg, writes
+    // allocator-private table state, runs no user code. The summary reaches no
+    // `other` memory, so a caller global load stays live across the create —
+    // unlike `axle_coro_await`, which drives resumed coroutines.
     (
         sym::CORO_CREATE,
         RuntimeAttrSet {
@@ -880,11 +836,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     // `a + b` → `__stringConcat` allocates a fresh `AxleString` from two
-    // read-only inputs: a distinct noalias pointer per call, never unwinds
-    // (panic = abort), frees nothing observable, always returns. Declared via
-    // the codegen runtime path under its mangled name, so it must be enrolled
-    // here to earn the attributes its `__stringRepeat` / `__txtFormatDecimal`
-    // neighbours already carry.
+    // read-only inputs. Declared under its mangled name, so it must be enrolled
+    // here to earn what its `repeat` / `txtFormatDecimal` neighbours carry.
     (
         stdlib_text::STRING_CONCAT_MANGLED,
         RuntimeAttrSet {
@@ -896,20 +849,11 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // A wide string interpolation (`"[${a}|${b}|${c}]"` — a flat `StringConcat`
-    // of at least `limits::STRING_CONCAT_VARIADIC_MIN_PARTS` parts) lowers to a
-    // single `axle_string_concat_n(parts, count)` that allocates one fresh `AxleString`
-    // from the borrowed parts: a distinct noalias pointer per call, never
-    // unwinds (panic = abort), frees nothing observable, always returns — the
-    // exact producer shape of its binary sibling `__stringConcat` above.
-    // Declared through the codegen runtime path (`declare_runtime`), so
-    // `apply` stamps this row. Without it the *more expensive* variadic path
-    // would carry none of those attributes — not even `nounwind` — so a 3-part
-    // concat would be pessimised harder than a 2-part one (an unwind barrier
-    // that forecloses folding the post-call `axle_has_exception` poll, plus an
-    // aliasing-opaque result buffer). Like `__stringConcat` it carries no
-    // `allocsize`: the result size is the sum of the parts' lengths, not a
-    // function of a single argument index.
+    // A wide interpolation (a flat `StringConcat` of at least
+    // `limits::STRING_CONCAT_VARIADIC_MIN_PARTS` parts) lowers to one
+    // `axle_string_concat_n` producing a fresh `AxleString` — the shape of
+    // `__stringConcat` above. Without the row the *more expensive* variadic path
+    // would carry not even `nounwind`; no `allocsize`, the size is a sum of lengths.
     (
         sym::STRING_CONCAT_N,
         RuntimeAttrSet {
@@ -921,14 +865,11 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `axle_string_clone(ptr) -> ptr` — the cold fallback of the inlined
-    // element acquisition (`builtins::string_clone`): a fresh `AxleString`
-    // copied from a borrowed source, so the same producer shape as
-    // `STRING_CONCAT_N`. Load-bearing here for a reason specific to that
-    // site: the fast path's `malloc` result is `noalias`, and the two arms
-    // meet in a φ — an unattributed shim makes the *merged* pointer
-    // aliasing-opaque, which defeats the whole reason the copy was inlined.
-    // No `allocsize`: the result size is the source's length, not an argument.
+    // `axle_string_clone` — the cold fallback of the inlined element
+    // acquisition: a fresh `AxleString` from a borrowed source. Load-bearing
+    // there because the fast `malloc` arm is `noalias`; an unattributed shim
+    // would make the pointer merged in the φ aliasing-opaque, defeating the
+    // inlining. No `allocsize`: the size is the source's length.
     (
         sym::STRING_CLONE,
         RuntimeAttrSet {
@@ -940,14 +881,10 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `s.repeat(n)` and the decimal formatter behind `i64ToString` each
-    // allocate a fresh `AxleString` from read-only inputs — a distinct
-    // noalias pointer per call, frees nothing observable, always returns.
-    // Same producer shape as `__stringConcat`, but declared via the bodyless
-    // *native* path (their purity is not analysed), so they carry only
-    // `nounwind` upstream and earn the rest through `apply_if_native_producer`
-    // (`native_producer: true`). Without it a dead `.repeat` / decimal temp
-    // survives DSE.
+    // `s.repeat(n)` and `i64ToString`'s decimal formatter: fresh `AxleString`
+    // producers like `__stringConcat`, but declared via the bodyless *native*
+    // path, so `native_producer` earns them the rest through
+    // `apply_if_native_producer`. Without it a dead `.repeat` temp survives DSE.
     (
         stdlib_text::STRING_REPEAT_MANGLED,
         RuntimeAttrSet {
@@ -974,8 +911,8 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     ),
 ];
 
-/// Identity row used to spell out partial table entries via
-/// `..STUB`. Avoids the `RuntimeAttrSet { ..Default::default() }`
+/// Identity row. Partial table entries spell `..STUB` rather than
+/// the `RuntimeAttrSet { ..Default::default() }`
 /// dance which `const` doesn't accept (Default isn't const-stable).
 pub(super) const STUB: RuntimeAttrSet = RuntimeAttrSet {
     nounwind: false,

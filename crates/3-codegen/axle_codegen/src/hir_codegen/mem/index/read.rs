@@ -38,13 +38,10 @@ pub(in crate::hir_codegen) fn index<'ctx, 'hir>(
     if let Some(forwarded) = cg.cached_gep_value(gep) {
         return array_storage::narrow_to_hir(cg, forwarded, result_ty);
     }
-    // The width comes from the address, which took it from the `ElemGep` the
-    // GEP was computed through. Deriving it a second time off `result_ty` here
-    // was two answers to one question — they agreed, and nothing said they had
-    // to. The `!range` the HIR element type implies (Bool → i8 `[0,2)`, Char →
-    // i32 `[0,0x110000)`) is `load_with`'s to attach, so this site states no
-    // bound of its own — and none is attached at all where the tag says the
-    // bytes may hold anything.
+    // The width comes from the address, which took it from the `ElemGep` the GEP
+    // was computed through; deriving it again off `result_ty` was two answers to
+    // one question. The `!range` the element type implies (Bool → `[0,2)`,
+    // Char → `[0,0x110000)`) is `load_with`'s to attach, not this site's.
     let tag = AliasTag::of(bytes);
     let raw = cg.load_with(addr, result_ty, labels::LL_IDX_LOAD, tag)?;
     // Seed the forwarding cache so a second read of the same SSA

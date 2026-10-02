@@ -17,15 +17,19 @@ Two mechanisms back async I/O under the hood:
   its fd is registered with the OS event queue — epoll on Linux, kqueue
   on macOS/BSD, IOCP on Windows. The event loop wakes the coroutine the
   instant that fd is reported ready. **No thread is blocked.**
-- **Offload workers** (DNS, HTTP, and a hostname `connectAsync`): the
+- **Offload workers** (DNS, and a hostname `connectAsync`): the
   blocking call is queued to a **fixed pool of 4 worker threads**; the
   event loop wakes the coroutine when the job publishes its result.
 
 The difference matters for scale: reactor I/O handles thousands of
 simultaneous connections with zero extra threads; offload work runs at
 most 4 blocking operations at a time and queues the rest, so a burst of
-DNS/HTTP calls is serialised behind the pool rather than spawning a
+DNS lookups is serialised behind the pool rather than spawning a
 thread each.
+
+HTTP is its own case: `HttpClient::getAsync` / `postAsync` are written
+in Axle and hand the round-trip to an OS thread with `spawn`, answering
+a `Task<T>` rather than a `Future<T>` (see [HTTP](#http) below).
 
 File I/O has no async verb — there is no fd the reactor can watch for a
 regular file, so file work belongs in the **thread world**: hand it to a
@@ -204,8 +208,10 @@ fn main() : i32 ! IOException {
 }
 ```
 
-All lookups run in parallel. Each `dnsResolveAsync` call spawns a
-worker thread; the driving loop suspends until each resolves.
+All lookups run in parallel. Each `dnsResolveAsync` call is queued to
+the offload pool — 4 reused worker threads, not one thread per call —
+so more than 4 concurrent lookups simply wait their turn; the driving
+loop suspends until each resolves.
 
 | Function | Returns | Notes |
 |---|---|---|
@@ -271,7 +277,7 @@ for raises `IOException` naming the reason.
 
 ```axle
 use std::net::HttpClient;
-use std::net::dnsResolveAsync;
+use std::dns::dnsResolveAsync;
 
 async fn reliableResolve(host : string) : string {
     try {
@@ -375,7 +381,7 @@ I/O scales to connection counts the thread world cannot.
 Each OS thread that runs coroutines has **its own** event queue and its own
 task table, so two threads driving futures never contend.
 
-### Offload workers (DNS, HTTP)
+### Offload workers (DNS, hostname `connectAsync`)
 
 A bounded pool of **4 persistent worker threads** drains a shared job
 queue; a worker runs the blocking call and publishes the result (success

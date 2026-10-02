@@ -28,12 +28,4 @@ pub enum AxleError {
     /// A thread or lock operation that did not complete.
     #[error("Threading error: {0}")]
     Threading(String),
-
-    /// Something named does not exist.
-    #[error("Not found: {0}")]
-    NotFound(String),
-
-    /// An argument the operation refuses.
-    #[error("Invalid input: {0}")]
-    InvalidInput(String),
 }

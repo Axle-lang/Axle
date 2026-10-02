@@ -1,0 +1,192 @@
+//! `super(args)` — resolves the base-class constructor the call reaches and
+//! stamps it on the node, so codegen reads the field instead of re-walking the
+//! `constructors` index per site.
+//!
+//! Every way the resolution can fail is a program the user must fix, and each
+//! earns its own diagnostic at the `super(...)` span: no enclosing class
+//! (E0001), a class with no base (E0040), a base chain with no constructor
+//! anywhere on it (E0041). Nothing is left for codegen to report.
+
+use axle_ast::Expression as AstExpression;
+use axle_diagnostics::Span;
+use axle_hir::build::NodeBuilder;
+use axle_hir::{
+    naming, FunctionId, HirExpr, HirStmt, HirStmtKind, HirSuperCall, HirType, HirTypeDef, TypeId,
+};
+
+use crate::assignability::AssignContext;
+use crate::error::SemanticError;
+use crate::hir_builder::ctx::LowerCtx;
+use crate::hir_builder::expr;
+use crate::hir_builder::expr::dispatch::calls;
+
+pub(crate) fn super_call(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
+    // The body lowerer pins `current_class` for every method and constructor
+    // body and `with_self` injects `current_self_param`; a free function has
+    // neither, and there is no base chain to resolve against.
+    if ctx.fn_ctx.current_class.is_none() || ctx.fn_ctx.current_self_param.is_none() {
+        let found = if ctx.fn_ctx.current_class.is_none() {
+            "free function (no enclosing class)"
+        } else {
+            "method without `self` binding"
+        };
+        ctx.err(SemanticError::super_call_outside_method(found, span));
+    }
+    let mut hir_args: Vec<HirExpr> = args
+        .iter()
+        .map(|a| expr::convert_expression(ctx, a))
+        .collect();
+    let base_ctor = match resolve_super_target(ctx) {
+        SuperTarget::Ctor(ctor_fid) => {
+            super_arg_check(ctx, ctor_fid, &mut hir_args, span);
+            Some(ctor_fid)
+        }
+        // E0001 reported the enclosing scope, above.
+        SuperTarget::NotInAClass => None,
+        SuperTarget::NoBase { class } => {
+            let class = ctx.pretty_type(&HirType::User(class));
+            ctx.err(SemanticError::super_in_class_without_base(&class, span));
+            None
+        }
+        SuperTarget::NoCtorOnChain { base } => {
+            let base = ctx.pretty_type(&HirType::User(base));
+            ctx.err(SemanticError::super_base_has_no_constructor(&base, span));
+            None
+        }
+    };
+    HirStmt::new(
+        HirStmtKind::SuperCall(HirSuperCall {
+            args: hir_args,
+            base_ctor,
+        }),
+        span,
+    )
+}
+
+/// Validate `super(args)` against the base ctor signature, skipping the
+/// implicit `self` slot at index 0 and routing each user arg through
+/// `wrap_implicit_widening` so width-mismatched numerics land as `HirCast`
+/// rather than raw under-typed values. Arity mismatches emit E0006, mirroring
+/// `check_call_signature` on free-function calls.
+fn super_arg_check(
+    ctx: &mut LowerCtx,
+    base_ctor: FunctionId,
+    args: &mut [HirExpr],
+    call_span: Span,
+) {
+    let Some(func) = ctx.program.functions.get(base_ctor.0 as usize) else {
+        return;
+    };
+    let param_types: Vec<HirType> = func.params.iter().skip(1).map(|p| p.ty.clone()).collect();
+    if param_types.len() != args.len() {
+        ctx.err(SemanticError::wrong_argument_count(
+            param_types.len(),
+            args.len(),
+            call_span,
+        ));
+        return;
+    }
+    for (arg, pty) in args.iter_mut().zip(param_types.iter()) {
+        if !ctx.is_assignable_in(&arg.ty, pty, AssignContext::CallArgument) {
+            ctx.err_argument_mismatch(&arg.ty, pty, arg.span);
+            continue;
+        }
+        calls::wrap_implicit_widening(ctx.node_ids(), arg, pty);
+    }
+}
+
+/// What a `super(args)` site resolves to — the constructor to call, or the
+/// link of the base chain that is missing.
+///
+/// The miss is a named variant rather than a `None` because the caller reports
+/// a *different* diagnostic for each, and a collapsed `None` would have to
+/// recover which one it was.
+enum SuperTarget {
+    /// The base constructor the call reaches.
+    Ctor(FunctionId),
+    /// No enclosing class — E0001's case, reported by the caller before this.
+    NotInAClass,
+    /// The enclosing class declares no base.
+    NoBase { class: TypeId },
+    /// No class from the base up the chain declares a constructor.
+    NoCtorOnChain { base: TypeId },
+}
+
+/// Resolve the base-class constructor for a `super(args)` site.
+fn resolve_super_target(ctx: &LowerCtx) -> SuperTarget {
+    let Some(current_class) = ctx.fn_ctx.current_class else {
+        return SuperTarget::NotInAClass;
+    };
+    let base = match ctx.program.types.get(current_class.0 as usize) {
+        Some((_, HirTypeDef::Class { base, .. } | HirTypeDef::Exception { base, .. })) => *base,
+        _ => None,
+    };
+    let Some(base) = base else {
+        return SuperTarget::NoBase {
+            class: current_class,
+        };
+    };
+    // The constructor may live on a distant ancestor: `method_tables` holds only
+    // declared methods, so the climb continues until a class with `__ctor`
+    // registered (exception roots synthesise a real one, so `super(message)` on a
+    // user exception resolves the base `Exception` ctor like any base). The climb
+    // is bounded by `MAX_INHERITANCE_DEPTH`, the sibling base-chain walks' cap: a
+    // cycle earns E0032, but that pass never severs the cyclic `base` link and
+    // body lowering still runs — unbounded, this loop spins forever instead of
+    // bottoming out on the cycle already rejected.
+    ctx.program
+        .base_chain(base)
+        .find_map(|c| {
+            ctx.naming
+                .sigs
+                .method_tables
+                .get(&c)?
+                .get(naming::CTOR_NAME)?
+                .first()
+                .map(|entry| entry.function)
+        })
+        .map_or(SuperTarget::NoCtorOnChain { base }, SuperTarget::Ctor)
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_ast::expression::{Expression, ExpressionKind};
+    use axle_common::NodeId;
+
+    use super::*;
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    #[test]
+    fn super_call_forwards_args() {
+        let mut ctx = LowerCtx::new();
+        let a = Expression::new(ExpressionKind::IntLiteral(1), sp(), NodeId::new(0));
+        let s = super_call(&mut ctx, &[a], sp());
+        let HirStmtKind::SuperCall(HirSuperCall { args, .. }) = s.kind else {
+            panic!();
+        };
+        assert_eq!(args.len(), 1);
+    }
+
+    #[test]
+    fn super_call_outside_method_emits_diagnostic() {
+        // A bare `LowerCtx` has no `current_class` / `current_self_param`,
+        // so `super(...)` is outside any method — a typed diagnostic must
+        // fire instead of deferring to codegen's `unsupported` path.
+        let mut ctx = LowerCtx::new();
+        let _ = super_call(&mut ctx, &[], sp());
+        assert!(
+            !ctx.errors.is_empty(),
+            "super() outside a method must emit a diagnostic"
+        );
+        assert!(
+            ctx.errors
+                .iter()
+                .any(|e| e.message.contains("free function") || e.message.contains("class")),
+            "the diagnostic must explain the missing class context, got {:?}",
+            ctx.errors
+        );
+    }
+}

@@ -33,10 +33,8 @@ pub(in crate::hir_codegen) use repeat::{
     array_repeat, ArrayRepeatPlan, BufferLayout, InitialContent,
 };
 
-// The element-layout answers ([`layout`]) are reused outside this folder:
-// by `mem::malloc_array` to fold a constant-count dynamic-array allocation
-// to one literal byte size (LLVM rejects `mul`/`add` constant expressions
-// in bitcode, so the header arithmetic must stay literal) and by
-// `loops::idiom` to fold `count * sizeof(elem)` in the for-of-range
-// memset fast path.
+// The element-layout answers ([`layout`]) are reused outside this folder: by
+// `mem::malloc_array` to fold a constant-count allocation to one literal byte
+// size (LLVM rejects `mul`/`add` constant expressions in bitcode) and by
+// `loops::idiom` to fold `count * sizeof(elem)` in the memset fast path.
 pub(in crate::hir_codegen) use layout::{elem_align_bytes, elem_size_bytes};

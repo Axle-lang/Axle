@@ -41,8 +41,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `ty` has no statically known size (an opaque
-    /// struct), or when the measure is wider than `i64`; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// struct), or when the measure is wider than `i64`.
     pub fn type_size_i64(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Int<'ctx>> {
         let size = ty
             .into()
@@ -58,8 +57,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// only the width normalisation can fail.
     ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the measure is wider than `i64`; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the measure is wider than `i64`.
     pub fn type_align_i64(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Int<'ctx>> {
         let align = ty.into().llvm().get_alignment();
         self.normalize_measure_to_i64(align, name)

@@ -13,7 +13,8 @@ enum Shape {
 }
 
 fn area(s : Shape) : i32 {
-    return match s {                  // exhaustive — checked at compile time
+    // Exhaustive — checked at compile time.
+    return match s {
         Shape::Circle(r) => r * r * 3,
         Shape::Rect(w, h) => w * h,
         Shape::Empty => 0,

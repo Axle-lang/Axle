@@ -1,10 +1,14 @@
-//! Facts stamped on a `HirFunction`, and the ABI shape they imply.
+//! Facts stamped on a `HirFunction`, and the ABI / return shape they imply.
 //!
 //! Read by the pass-2 signature declaration, by the pass-3 parameter binding,
-//! and by the call-site lowerers that need to know what the callee promises.
+//! by the call-site lowerers that need to know what the callee promises, and by
+//! the function-exit path for the shape of the body being emitted.
 
 use axle_hir::analysis::{PurityInfo, TerminationInfo};
-use axle_hir::{FunctionId, HirFunction, HirParameter, IntrinsicLowering, SelfAbiKind};
+use axle_hir::{
+    AsyncFrameDrop, ClosureEnvLayout, FunctionId, HirBlock, HirFunction, HirFunctionKind,
+    HirParameter, HirType, InlineHint, IntrinsicLowering, PointerNullability, SelfAbiKind, TypeId,
+};
 
 use crate::hir_codegen::ProgramCodegen;
 
@@ -38,6 +42,128 @@ pub(in crate::hir_codegen) fn abi_params(f: &HirFunction) -> &[HirParameter] {
     f.params
         .get(self_abi(f).stripped_leading_params()..)
         .unwrap_or(&[])
+}
+
+/// The type the signature declares the function returns.
+///
+/// The slot a `return` is brought to: a `T | null` value primitive widens into
+/// the tagged struct this type names rather than into a shape guessed from the
+/// returned expression.
+pub(in crate::hir_codegen) fn return_type(f: &HirFunction) -> &HirType {
+    &f.return_type
+}
+
+/// The return type sema resolved for the LLVM signature — the declared type
+/// with the `void main` → `i32 main` promotion already applied.
+///
+/// Distinct from [`return_type`] because the promotion is a fact sema decided,
+/// not something codegen may read off the name `main`: a source `return;` in
+/// such a function needs this type's zero, while a true `Unit` function
+/// terminates as `ret void`.
+pub(in crate::hir_codegen) fn effective_return_type(f: &HirFunction) -> &HirType {
+    &f.effective_return_type
+}
+
+/// The coroutine frame type of an async resume machine, or `None` for an
+/// ordinary function.
+///
+/// Sema's `async_lowering` stamps it on the resume function it mints, and its
+/// presence is what marks the uniform i64 machine ABI — whose logical value is
+/// [`return_type`].
+pub(in crate::hir_codegen) fn async_frame(f: &HirFunction) -> Option<TypeId> {
+    f.async_frame
+}
+
+/// The frame fields an async resume machine is the last owner of, each with the
+/// release it needs.
+///
+/// Stamped by `async_lowering`, which is also what nulls each at the release the
+/// body performs — nothing downstream can recover which locals sema hoisted onto
+/// the frame, so the list is read and never rebuilt.
+pub(in crate::hir_codegen) fn async_frame_drops(f: &HirFunction) -> &[AsyncFrameDrop] {
+    &f.async_frame_drops
+}
+
+/// The kind of function — free, method, constructor, destructor, static method
+/// — which decides both the calling convention and whether the body carries a
+/// receiver.
+pub(in crate::hir_codegen) fn kind(f: &HirFunction) -> HirFunctionKind {
+    f.kind
+}
+
+/// The body to lower.
+///
+/// The one field a lowerer *consumes* rather than reads: the definition
+/// dispatch hands it to the body emitter, and the tail-expression route asks
+/// it for the implicit result.
+pub(in crate::hir_codegen) fn body(f: &HirFunction) -> &HirBlock {
+    &f.body
+}
+
+/// Whether the body's implicit tail expression is the returned value, so the
+/// body emitter routes it through a real `return` instead of falling off the
+/// end (stamped by `hir_analyses::tail_expr`).
+pub(in crate::hir_codegen) fn tail_expr_returns(f: &HirFunction) -> bool {
+    f.tail_expr_returns
+}
+
+/// Whether the function is an `extern` declaration with no body in this
+/// program.
+pub(in crate::hir_codegen) fn is_native(f: &HirFunction) -> bool {
+    f.is_native
+}
+
+/// Whether the function is an `extern "C"` export this program defines, so its
+/// declaration keeps external linkage rather than the internal default.
+pub(in crate::hir_codegen) fn c_export(f: &HirFunction) -> bool {
+    f.c_export
+}
+
+/// The inlining directive the function earned (stamped by
+/// `hir_analyses::inline_decision`).
+pub(in crate::hir_codegen) fn inline_hint(f: &HirFunction) -> InlineHint {
+    f.inline_hint
+}
+
+/// The environment a function body captures, or `None` when it captures none.
+///
+/// A present layout is what makes the function a function-*value* target: it
+/// takes the closure convention `ret (params…, ptr env)`, the environment as a
+/// trailing parameter.
+pub(in crate::hir_codegen) fn closure_env(f: &HirFunction) -> Option<&ClosureEnvLayout> {
+    f.closure_env.as_ref()
+}
+
+/// Whether a `return` in this function may claim `nonnull` on the returned
+/// pointer.
+pub(in crate::hir_codegen) fn return_nullability(f: &HirFunction) -> PointerNullability {
+    f.return_nullability
+}
+
+/// Whether the returned value is provably a fresh allocation nothing else
+/// aliases, which earns the return slot `noalias`.
+pub(in crate::hir_codegen) fn returns_fresh_alloc(f: &HirFunction) -> bool {
+    *f.returns_fresh_alloc
+}
+
+/// Whether the function's own body may propagate an exception to its caller —
+/// the per-node mirror of [`may_throw`]'s id-keyed set.
+pub(in crate::hir_codegen) fn body_may_throw(f: &HirFunction) -> bool {
+    f.may_throw
+}
+
+/// Whether the function's body can reach an arena allocation, so codegen emits
+/// the entry-block mark and the matching exit rewind instead of re-walking the
+/// HIR for an `ArenaAlloc`.
+pub(in crate::hir_codegen) fn uses_arena(f: &HirFunction) -> bool {
+    f.uses_arena
+}
+
+/// Whether an arena-using function registers finalizers, gated separately from
+/// [`uses_arena`]: a frame that registers none must not pay the watermark call
+/// the runtime would only compare against itself.
+pub(in crate::hir_codegen) fn uses_arena_finalizers(f: &HirFunction) -> bool {
+    f.uses_arena_finalizers
 }
 
 /// Whether a call to `id` must be followed by the exception poll.

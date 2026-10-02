@@ -12,10 +12,9 @@ use axle_codegen_kernel::module::Linkage;
 use axle_codegen_kernel::types::FnRepr;
 use axle_codegen_kernel::{annotate, module};
 
-use super::return_policy::effective_return_type;
+use super::return_policy::signature_return_type;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::attr;
-use crate::hir_codegen::optimization::attrs::{self, call_conv};
+use crate::hir_codegen::optimization::attrs::{self, call_conv, memory_effect};
 use crate::hir_codegen::optimization::{inline_hint, param_attrs, return_attrs, runtime_attrs};
 use crate::hir_codegen::{read, ProgramCodegen};
 use crate::units::BodyRole;
@@ -44,22 +43,17 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
     index: usize,
     f: &'hir HirFunction,
 ) -> Result<(), CodegenError> {
-    let effective_return = effective_return_type(f);
+    let effective_return = signature_return_type(f);
     // Which parameters the signature carries is the receiver's ABI contract,
-    // declared by the sema pass that gave the function its receiver — not
-    // something recoverable from the symbol's spelling. A synthetic `self` the
-    // native shim allocates rather than receives is the one shape the HIR holds
-    // and the signature drops; `read::function::abi_params` is the single
-    // answer, shared with the body's parameter binding so the declared slots
-    // and the bound slots come from one fact.
+    // declared by the sema pass that gave the function its receiver, not
+    // recoverable from the symbol's spelling. `read::function::abi_params` is
+    // the single answer, shared with the body's parameter binding.
     let effective_params = read::function::abi_params(f);
     let param_types: Vec<&HirType> = effective_params.iter().map(|p| &p.ty).collect();
     // A function-value target (`closure_env.is_some()`) takes the closure
-    // calling convention `ret (params…, ptr env)` — the env is the
-    // trailing parameter, so the user parameters keep their natural LLVM
-    // slots and the param-position attribute stamps below need no offset.
-    // Every other function keeps its bare signature.
-    let fn_ty = if f.closure_env.is_some() {
+    // convention `ret (params…, ptr env)`: the env trails, so user parameters
+    // keep their LLVM slots and the param-position stamps below need no offset.
+    let fn_ty = if read::function::closure_env(f).is_some() {
         cg.mcg
             .type_mapper
             .closure_code_fn_type(&effective_return, &param_types)?
@@ -68,37 +62,28 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             .type_mapper
             .function_type(&effective_return, &param_types)?
     };
-    // An `extern "C"` **export** is the whole point of being external: this
-    // program defines the symbol so something outside it can call it, and a
-    // symbol the linker cannot see is not one. `main` is the same case by a
-    // different name, and an `extern "C"` declaration has no definition here at
-    // all.
-    // A replicated body is defined in every codegen unit, so `internal` is what
-    // keeps K copies from being K definitions of one symbol.
+    // An `extern "C"` **export** exists so something outside can call it, and a
+    // symbol the linker cannot see is not one; `main` is the same case. A
+    // replicated body is defined in every codegen unit, so `internal` keeps K
+    // copies from being K definitions of one symbol.
     let replicated = cg.opts.unit.bodies.role(index) == BodyRole::Replicated;
     let linkage = if replicated
         || (cg.opts.internal_linkage_default
-            && !f.is_native
-            && !f.c_export
+            && !read::function::is_native(f)
+            && !read::function::c_export(f)
             && !f.is_program_entry())
     {
         Some(Linkage::Internal)
     } else {
         None
     };
-    // `@link(symbol = "X")` overrides the LLVM symbol name with `X` — the
-    // function is resolved by the system linker against an external
-    // (libc / libm) export instead of through the standard
-    // `__axle_stdlib_*` mangling. The stdlib build rewrites the HIR
-    // name pre-codegen via `rewrite_stdlib_names`, but user programs
-    // declare `@link(symbol = "sincos") extern "C" fn libm_sincos(...)` and
-    // sema keeps `link_symbol` separate from `name`. Without honouring
-    // it here the user binary would emit a call to the bare-name
-    // symbol (`libm_sincos`) which the linker can't resolve.
+    // `@link(symbol = "X")` overrides the LLVM symbol name: the system linker
+    // resolves it against an external (libc / libm) export, not the
+    // `__axle_stdlib_*` mangling, so ignoring it would call the bare name.
     let llvm_name = f.linked_symbol();
     // A catalogued native (`libc_malloc` → `malloc`) goes through the row so
     // it keeps `noalias` / `allocsize` / `alloc-family`; see the doc above.
-    let is_catalogued_native = f.is_native && def_for_symbol(llvm_name).is_some();
+    let is_catalogued_native = read::function::is_native(f) && def_for_symbol(llvm_name).is_some();
     let llvm_fn = if is_catalogued_native {
         let catalogued = cg.declare_runtime(llvm_name)?;
         if catalogued.repr() != fn_ty {
@@ -109,16 +94,14 @@ pub(in crate::hir_codegen) fn declare<'ctx, 'hir>(
             )));
         }
         catalogued
-    } else if f.is_native {
+    } else if read::function::is_native(f) {
         native_declaration(cg, llvm_name, fn_ty, linkage)
     } else {
         cg.mcg.module.declare_function(llvm_name, fn_ty, linkage)
     };
     // Every attribute this declaration earns is filed into one plan and
-    // attached in one go. The plan is screened whole before its first
-    // attribute lands, so it is all-or-nothing rather than half-applied — and
-    // what each position ends up carrying is a value a test can compare, which
-    // an IR substring search cannot answer.
+    // screened whole before its first attribute lands — all-or-nothing, never
+    // half-applied — so a test compares the positions as values.
     let plan = FnAttrPlan::default()
         .with_target(cg)
         .with_inline_hint(f)
@@ -281,16 +264,11 @@ impl DeclaredAttrs for FnAttrPlan {
             (info.no_free, AttrKind::Nofree),
             (info.no_sync, AttrKind::Nosync),
         ]));
-        // Project the typed `memory(...)` summary onto LLVM 18's
-        // structured `memory` attribute. The legacy `readnone` /
-        // `readonly` / `writeonly` fn-level enums were rejected by the
-        // verifier from LLVM 16 onwards (the fuzz harness caught the
-        // resulting "Attribute 'X' does not apply to functions!" verify
-        // miss). `add_fn_memory_effect` consumes the sema-side
-        // `MemoryEffect` directly and packs the location/access bits
-        // like `MemoryEffects::toIntValue` — `InaccessibleMem` /
-        // `Unknown` no-op (default = full r/w, the conservative shape).
-        self.memory = attr::api::memory_effect_spec(info.memory_effect);
+        // Project the typed `memory(...)` summary onto LLVM's structured
+        // `memory` attribute: the `readnone` / `readonly` fn-level enums
+        // were rejected from LLVM 16 onwards. `InaccessibleMem` / `Unknown`
+        // no-op (default = full r/w, the conservative shape).
+        self.memory = memory_effect::memory_effect_spec(info.memory_effect);
         // `mustprogress` only: sema's `will_return` counts a trap as an
         // ending, LLVM's `willreturn` does not (see `TerminationInfo`), and
         // LLVM infers the attribute itself where no trap is reachable.
@@ -303,7 +281,7 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 
     fn with_cold(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction) -> Self {
-        if !f.is_native && read::function::is_cold(cg, f.id) {
+        if !read::function::is_native(f) && read::function::is_cold(cg, f.id) {
             self.fn_attrs.push(AttrKind::Cold);
         }
         self
@@ -320,7 +298,7 @@ impl DeclaredAttrs for FnAttrPlan {
     }
 
     fn with_return(mut self, cg: &ProgramCodegen<'_, '_>, f: &HirFunction, ret: &HirType) -> Self {
-        if !f.is_native {
+        if !read::function::is_native(f) {
             self.ret = return_attrs::plan(cg, ret, f);
         }
         self
@@ -341,7 +319,7 @@ fn apply_native_readonly_query<'ctx, 'hir>(
     f: &HirFunction,
     llvm_name: &str,
 ) -> Result<(), CodegenError> {
-    if !f.is_native {
+    if !read::function::is_native(f) {
         return Ok(());
     }
     runtime_attrs::apply_if_readonly_query(cg.types(), llvm_name, llvm_fn)?;

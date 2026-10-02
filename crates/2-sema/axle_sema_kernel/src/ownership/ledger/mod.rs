@@ -1,107 +1,51 @@
 //! One backing, one release — the exactly-once discipline as a data
 //! structure instead of a convention.
 //!
-//! # Role
+//! Entry: a consumer that states where each name's storage came from
+//! ([`ReleaseLedger::originate`]) and files the release the allocation
+//! determines ([`ReleaseLedger::claim`]). Exit: at most one filing per backing,
+//! and [`ReleaseLedger::unaccounted`] naming the storage nobody decided about.
 //!
-//! Cleanup insertion is many independent producers deciding, each on its own
-//! evidence, that some storage owes a release: a scope exit, a class's field
-//! teardown, a reassignment reclaim, a user's explicit free, a move into a
-//! callee. A double free is two of them deciding it about the **same**
-//! storage. The usual defence is a skip set per producer pair — "an explicitly
-//! freed local must not also get a scope-exit drop", "a moved-out local must
-//! not also get a `DropOwnedObject`" — and it fails the same way every time: a
-//! new producer is one skip set short, and nothing says so. Nothing goes red;
-//! the program double-frees.
+//! Cleanup insertion is many producers deciding, each on its own evidence, that
+//! some storage owes a release: a scope exit, a field teardown, a reassignment
+//! reclaim, a user's `free`, a move into a callee. The defence that does not
+//! scale is a skip set per producer pair — a new producer is one skip set short
+//! and nothing says so, so nothing goes red and the program double-frees. Here a
+//! release is filed against the **backing**, never against a spelling, and the
+//! ledger is the only place a filing lives: a second filing on a backing already
+//! filed returns [`Claim::Held`] rather than creating a release the caller would
+//! then emit.
 //!
-//! [`ReleaseLedger`] inverts that. A release is **filed against the backing**,
-//! never against a spelling, and the ledger is the only place a filing lives.
-//! Filing a second release on a backing that already has one returns
-//! [`Claim::Held`] — the second release is not created, so it cannot be
-//! emitted, and the caller is told rather than silently obeyed. Aliasing two
-//! names ([`ReleaseLedger::alias`]) collapses them onto one backing, so every
-//! filing and every withholding that applied to either applies to both from
-//! then on, retroactively and in advance.
+//! Three further facts keep that answer honest, each with its own door:
 //!
-//! # The first link: a release is filed against an acquisition
+//! * **Provenance** — [`ReleaseLedger::claim`] grants nothing on a backing whose
+//!   [`Origin`] was never stated. A release with no acquisition behind it (the
+//!   result of a call handing back a field of its receiver) is what the gate
+//!   refuses, as [`Claim::Unproven`]. It errs towards leaking: storage whose
+//!   provenance nobody can state is left alone, never freed, and
+//!   [`ReleaseLedger::unproven`] lists it so the fact can be supplied.
+//! * **Identity** — [`ReleaseLedger::alias`] collapses two names onto one
+//!   backing, so a filing or a withholding that applied to either applies to
+//!   both. [`ReleaseLedger::repoint`] is the reassignment: it moves one name,
+//!   and the release does not travel with it — it passes to the first name still
+//!   reaching the backing, reported as [`Repointed::successor`] so the consumer
+//!   can emit it where *that* name lives.
+//! * **Withholding** — [`ReleaseLedger::withhold`] records that something
+//!   outside the ledger releases the storage, and carries the caller's reason
+//!   (`R`): an exactly-*balanced* discipline keeps its release through a move
+//!   and drops it only on a genuine consumption. That is why the reason is data
+//!   on the backing ([`ReleaseLedger::withheld_reason`]) rather than a second
+//!   set beside the ledger.
 //!
-//! Identity says which names reach one storage and arity says it is released
-//! once. Neither says the storage is this body's to release at all. A name a
-//! producer mints for a value it did not obtain — the result of a call whose
-//! body hands back a field of its receiver — reaches a backing nothing else
-//! names, and a ledger that grants the first claim on any unclaimed backing
-//! grants that one: the object's own buffer, freed by its caller. That was not
-//! a missing alias; it was a release with no acquisition behind it.
-//!
-//! So a backing carries an [`Origin`] — how this body came to hold the storage
-//! — and [`ReleaseLedger::claim`] grants nothing on a backing that has none.
-//! [`Origin::Acquired`] is storage this body obtained: an allocation made here,
-//! a call proven to hand back a fresh value, an `own` parameter transferred in.
-//! [`Origin::Held`] is storage another owner releases — a field or element of a
-//! container, reached through a projection — which a name here may reach and
-//! may hand on, but never releases itself. A producer states the origin when it
-//! declares the name ([`ReleaseLedger::originate`]); a claim on a backing with
-//! no stated origin is [`Claim::Unproven`], and no release is filed. That is the
-//! gate every producer passes through, so a producer that forgets the question
-//! gets the refusal rather than the double free.
-//!
-//! # The four answers, and why they are four
-//!
-//! * [`Claim::Granted`] — this name is the releaser. Exactly one name per
-//!   backing ever gets this.
-//! * [`Claim::Held`] — the backing already has a releaser. Not an error: it is
-//!   the answer an alias should get, and the whole point is that the caller
-//!   need not have known it was an alias.
-//! * [`Claim::Withheld`] — the storage is released by something outside the
-//!   ledger's reach (a user's own `free`, a move into a callee, a transition
-//!   that consumes the operand). No release is filed, and a later
-//!   [`ReleaseLedger::claim`] on the same backing keeps getting this answer,
-//!   whichever order the two facts were discovered in.
-//! * [`Claim::Unproven`] — nobody said how this body obtained the storage. No
-//!   release is filed, which leaks where it cannot prove and never frees what
-//!   it cannot prove it holds. The one answer of the four that names a
-//!   *missing fact* rather than a decision, and [`ReleaseLedger::unproven`]
-//!   enumerates it so the fact can be supplied.
-//!
-//! # Declaration and reassignment are two operations
-//!
-//! `let b = a` makes `b` a second name for `a`'s storage: [`ReleaseLedger::alias`]
-//! merges the two, and every name already collapsed onto `a` comes along, which
-//! is right. `a = c` makes `a` — and only `a` — reach `c`'s storage; `b` still
-//! names the buffer `a` held. A union there carries `b` onto `c`'s backing, and
-//! from then on every question about the old buffer is answered with the new
-//! one's facts, while nobody releases the old one. [`ReleaseLedger::repoint`] is
-//! the reassignment: it moves one name, and when that name held the backing's
-//! release the release passes to the first name still reaching it, reported as
-//! [`Repointed::successor`] so the consumer can emit it where that name lives.
-//!
-//! # The ceiling, and the floor
-//!
-//! Those three answers bound a backing at **at most one** release: the
-//! ceiling, and the direction that corrupts. They say nothing about a backing
-//! that gets **none** — the direction that leaks, and the one no per-producer
-//! check can see, because the failure is that no producer ran.
-//!
-//! [`ResourceState`] names that state ([`ResourceState::Unaccounted`]) instead
-//! of leaving it as the absence of two lookups, and [`ReleaseLedger::unaccounted`]
-//! enumerates it. A deliberate leak is not in it: a producer that means to
-//! leave storage alone [`ReleaseLedger::withhold`]s it, which is a decision and
-//! is recorded as one. What remains is storage nobody decided about — which is
-//! what a forgotten release actually is.
-//!
-//! A withholding carries the caller's **reason** (`R`), because not every
-//! producer treats every reason alike: a discipline that is exactly-*balanced*
-//! rather than exactly-*once* keeps its release through a move — the callee
-//! borrows — and drops it only when the storage was genuinely consumed.
-//! [`ReleaseLedger::withheld_reason`] is how that distinction is asked, so it
-//! stays data on the backing instead of a second set beside the ledger.
-//!
-//! # Filed with the plan, at the allocation
-//!
-//! A claim carries the **release plan** the allocation determines — the tier,
-//! the header, the per-element disposition. Filing the plan where the backing
-//! is declared is what keeps the free synchronised with the alloc: a consumer
-//! that reads the plan back off the ledger cannot pick a shape from the type
-//! at emit time and disagree with what was allocated.
+//! [`Claim`] names the four answers a claim can get and
+//! [`ResourceState`](super::ResourceState) the three states a backing can be
+//! in: the ceiling (at most one release) and the floor
+//! ([`ReleaseLedger::unaccounted`], the storage no producer decided about — the
+//! direction that leaks and the one no per-producer check can see, since the
+//! failure is that no producer ran). A claim also carries the **release plan**
+//! the allocation determined, kept on the backing rather than inside the filing:
+//! a consumer reading it back cannot pick a shape from the type at emit time and
+//! disagree with what was allocated.
 //!
 //! # What it does not own
 //!

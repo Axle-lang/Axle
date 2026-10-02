@@ -1,30 +1,23 @@
 //! Real-call lowering for `HirCallTarget::Builtin(id)`.
 //!
-//! Each entry in the `axle_hir::builtins::BUILTINS` SSOT table has an
-//! arity — pulled from that table — and a per-area lowering fn.
-//! `lower_builtin_call` routes a call in O(1): it reads the arity by
-//! index (`arity_for`) and validates the argument count against it, then
-//! selects the concrete LLVM lowering from the `codegen_builtins` table
-//! (one `(name, lowering)` row each) — no per-call router rebuild:
+//! `lower_builtin_call` routes a call through the `codegen_builtins` table:
+//! it reads the row's arity from the L1 `axle_hir::builtins::BUILTINS` SSOT,
+//! validates the argument count, and selects the lowering fn — one
+//! `(name, lowering)` row per wired builtin, keyed by name so a `BUILTINS`
+//! reorder resolves through `id_for` rather than misrouting a raw index.
 //!
-//! - `__print` / `__println` / `__eprint` / `__eprintln` — the bare prelude
-//!   vocabulary (`print(...)`, `println(...)`, `eprint(...)`,
-//!   `eprintln(...)`; `axle_hir::builtins::BuiltinSpec::bare_prelude` is
-//!   what makes a call to the stripped name resolve here with no `use` and
-//!   no receiver — see `axle_sema::hir_builder::ctx::callable`). Lower to
-//!   typed `axle_printf_*` / `axle_eprintf_*` wrappers (see [`print`]).
-//!   Sub-i32 ints sext to i32, `f32` promotes to `f64`, pointer kinds go
-//!   through `ptrtoint i64` so the variadic boundary stays well-defined.
-//! - `abs` — synthesised by sema's peephole over `srem`; lowers
-//!   to `@llvm.abs.iN`.
-//! - Bit-counting / string-byte / hash-key intrinsics — each
-//!   forwards to a per-area helper module. (SIMD lowerings live in
-//!   the sibling `vector_builtins/` directory, reached via
-//!   `HirCallTarget::VectorBuiltin { shape, op }`.)
+//! - `__print` / `__println` / `__eprint` / `__eprintln` are the bare prelude
+//!   vocabulary (`BuiltinSpec::bare_prelude`; no `use`, no receiver). They
+//!   lower to typed `axle_printf_*` / `axle_eprintf_*` wrappers (see [`print`]):
+//!   sub-i32 ints sext to i32, `f32` promotes to `f64`, pointers go through
+//!   `ptrtoint i64` so the variadic boundary stays well-defined.
+//! - `abs` — synthesised by sema's `srem` peephole; lowers to `@llvm.abs.iN`.
+//! - Bit-counting / string-byte / hash-key intrinsics forward to a per-area
+//!   helper. SIMD lowerings live in the sibling `vector_builtins/` directory,
+//!   reached via `HirCallTarget::VectorBuiltin { shape, op }`.
 //!
-//! Every extern declaration is idempotent: the helpers look the
-//! function up in the current module and reuse it, creating it
-//! once per compilation unit.
+//! Every extern declaration is idempotent: the helpers look the function up in
+//! the current module and reuse it, creating it once per compilation unit.
 
 mod bits;
 mod cmp3;
@@ -102,15 +95,24 @@ fn codegen_builtins<'ctx, 'hir>() -> [(&'static str, LowerFn<'ctx, 'hir>); 23] {
 ///
 /// Resolves each [`codegen_builtins`] row's reserved name to its L1
 /// `BuiltinId` and arity, bridges the arity onto the kernel enum, and
-/// hands the lot to `BuiltinDispatcher::from_entries`. A row whose name
-/// is absent from the L1 `BUILTINS` table is skipped (a construction
-/// bug — name/spec drift — never a user error).
-pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>() -> BuiltinRouter<'ctx, 'hir> {
-    BuiltinDispatcher::from_entries(codegen_builtins().into_iter().filter_map(|(name, lower)| {
-        let id = builtins::id_for(name)?;
-        let arity = builtins::arity_for(id)?;
-        Some((id.0, kernel_arity(arity), lower))
-    }))
+/// hands the lot to `BuiltinDispatcher::from_entries`. A row whose name or
+/// arity is absent from the L1 `BUILTINS` table is name/spec drift — a
+/// construction bug, never a user error — and is **refused** here rather
+/// than dropped from the table, which would leave the builtin reachable by
+/// nobody with nothing to say so.
+pub(in crate::hir_codegen) fn build_builtin_dispatcher<'ctx, 'hir>(
+) -> Result<BuiltinRouter<'ctx, 'hir>, CodegenError> {
+    let entries = codegen_builtins()
+        .into_iter()
+        .map(|(name, lower)| {
+            let id = builtins::id_for(name)
+                .ok_or_else(|| internal_err(msg::builtin_registry_name_unknown(name)))?;
+            let arity = builtins::arity_for(id)
+                .ok_or_else(|| internal_err(msg::builtin_spec_missing_arity(id.0)))?;
+            Ok((id.0, kernel_arity(arity), lower))
+        })
+        .collect::<Result<Vec<_>, CodegenError>>()?;
+    Ok(BuiltinDispatcher::from_entries(entries))
 }
 
 /// `print(a, b, …)` — variadic, no trailing newline, stdout. A thin free fn
@@ -174,14 +176,10 @@ pub(super) fn lower_builtin_call<'ctx, 'hir>(
         check_arity(id, arity, args)?;
         return word::lower_word(cg, word.access, args);
     }
-    // Route through the compilation-wide `BuiltinDispatcher` built once
-    // in `ProgramCodegen::new_with_opts` — no per-call rebuild.
-    //
-    // `lookup` COPIES the entry out (`Arity` + a plain `fn` pointer are
-    // both `Copy`), so the `&cg.builtins` borrow ends at this `let`
-    // before `lower(cg, args)` re-borrows `cg` mutably. Calling the
-    // kernel's `dispatch(id, cg, …)` in place is impossible here: it
-    // would hold `&cg.builtins` across the `&mut cg` it forwards.
+    // Route through the compilation-wide `BuiltinDispatcher` (built once in
+    // `ProgramCodegen::new_with_opts`). `lookup` copies the entry out, so the
+    // `&cg.builtins` borrow ends at this `let` before `lower` re-borrows `cg`;
+    // the kernel's in-place `dispatch` would hold it across the `&mut cg`.
     let (arity, lower) = cg
         .builtins
         .lookup(id.0)
@@ -817,11 +815,9 @@ mod tests {
         hir.push_function(fn_from_stmts("f", HirType::Unit, stmts));
         let ctx = Context::new();
         let errs = compile_hir_to_module(&hir, &ctx, "t").unwrap_err();
-        // Assert against the structured `Internal` variant +
-        // its message text, not a `format!("{:?}", e)` Debug round-trip.
-        // The original test would silently keep passing if the
-        // CodegenError variant rename, since `{:?}` re-emits whatever
-        // shape Debug gave it.
+        // Assert on the structured `Internal` variant and its message text, not
+        // a `Debug` round-trip: `{:?}` re-emits whatever shape Debug gives, so a
+        // variant rename would keep this test passing.
         assert!(
             errs.iter().any(|e| matches!(
                 e,
@@ -851,13 +847,10 @@ mod tests {
 
     // ── `builtins::bits` — IR-shape coverage ─────────────────────────────
     //
-    // Each bit intrinsic must emit the exact LLVM intrinsic call the
-    // module doc promises (`@llvm.cttz.iN` / `@llvm.ctlz.iN` /
-    // `@llvm.ctpop.iN` / `@llvm.bitreverse.iN` / `@llvm.bswap.iN` /
-    // `@llvm.fshl.iN` / `@llvm.fshr.iN`). Two intrinsics with adjacent
-    // names (`cttz`/`ctlz`, `fshl`/`fshr`) are exactly the kind of typo a
-    // copy-paste introduces, so the call-site text is asserted precisely
-    // rather than merely checking the lowering didn't error.
+    // Each bit intrinsic must emit the exact LLVM call the module doc promises
+    // (`@llvm.cttz.iN` / `ctlz` / `ctpop` / `bitreverse` / `bswap` / `fshl` /
+    // `fshr`). Two intrinsics with adjacent names are the kind of typo a
+    // copy-paste introduces, so the call-site text is asserted exactly.
 
     #[test]
     fn test_lower_ctlz_i32_emits_exact_intrinsic_call() {

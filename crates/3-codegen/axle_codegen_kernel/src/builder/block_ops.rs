@@ -76,21 +76,12 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// Emit an unconditional branch to `dst`. Returns the branch
     /// instruction (callers that annotate it — e.g. loop branch weights —
     /// keep it; others discard with `?;`).
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated
-    /// (a second terminator is invalid IR); otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn br(&self, dst: Block<'ctx>) -> IrResult<Instruction<'ctx>> {
         self.emit_named(TERMINATED_BR, |b| b.build_unconditional_branch(dst.llvm()))
     }
 
     /// Emit a conditional branch on `cond` to `then_bb` / `else_bb`.
     /// Returns the branch instruction (see [`Self::br`]).
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated;
-    /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn cond_br(
         &self,
         cond: Cond<'ctx>,
@@ -103,10 +94,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Cap the current (unreachable) block with `unreachable`.
-    ///
-    /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the current block is already terminated;
-    /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn unreachable(&self) -> IrResult<()> {
         let _: Instruction<'ctx> =
             self.emit_named(TERMINATED_UNREACHABLE, Builder::build_unreachable)?;
@@ -128,7 +115,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `incomings` is empty, an incoming value's type
     /// differs from `ty`, or two edges from the same block carry different
-    /// values; otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// values.
     pub fn phi(
         &self,
         ty: impl Into<Repr<'ctx>>,
@@ -154,10 +141,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
             ));
         }
         // Quadratic on purpose: a φ carries a handful of edges (two for a
-        // diamond, three for a loop with a guard), so the pairwise scan costs
-        // less than the set it would take to avoid it. Repeating a block with
-        // the *same* value is legal — LLVM requires one entry per predecessor
-        // edge — so only a conflicting pair is refused.
+        // diamond, three for a guarded loop), so the pairwise scan beats the set
+        // it would take. A repeated block with the *same* value is legal.
         if let Some(bb) = incomings.iter().enumerate().find_map(|(i, (v, bb))| {
             incomings[..i]
                 .iter()

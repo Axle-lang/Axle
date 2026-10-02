@@ -35,7 +35,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(pwd)}"
-# shellcheck source=tools/lib/test_boundary.sh
+# shellcheck source=tools/watchdogs/lib/test_boundary.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/test_boundary.sh"
 
 SCAN_DIRS=(
@@ -59,38 +59,44 @@ ALLOWLIST=(
     'crates/2-sema/axle_sema/src/hir_checks/ownership/flow/walk/stmt.rs'
     # Tail-call detection: intentionally partial (only the constructs
     # that can host a tail position).
-    'crates/2-sema/axle_sema/src/hir_analyses/tail_call.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/effects/tail_call.rs'
     # Per-loop arena-scope: threads a per-scope visible-locals set,
     # cloning it per loop body.
-    'crates/2-sema/axle_sema/src/hir_analyses/loop_arena_scope/mod.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/memory/loop_arena_scope/annotate.rs'
+    # Arena-origin collectors: `collect_block_decls` deliberately stops at
+    # loop bodies — a local declared inside a nested loop cannot be the
+    # lvalue of an assignment in the outer body, and descending would
+    # over-approximate `body_locals` and mark an escaping write safe.
+    'crates/2-sema/axle_sema/src/hir_analyses/memory/loop_arena_scope/origin.rs'
     # Loop-shape: `stmt_has_outer_continue` deliberately returns false
     # at nested-loop boundaries (each swallows its own `continue`).
-    'crates/2-sema/axle_sema/src/hir_analyses/loop_shape.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loops/loop_shape.rs'
     # nonneg pre-pass: threads the accumulating non-negative-local set.
-    'crates/2-sema/axle_sema/src/hir_analyses/index_signedness/nonneg.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/arithmetic/index_signedness/nonneg.rs'
     # Value-range interpreter: a flow-sensitive abstract interpreter that
     # threads a `LocalId → Interval` environment, joins it at branch
     # merges, and drives loop bodies to a widened fixpoint — control-/
     # data-flow state a uniform node visit cannot carry.
-    'crates/2-sema/axle_sema/src/hir_analyses/range/interp.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/bounds/range/interp.rs'
     # Loop-unroll heuristic detectors: bounded predicate walks that
     # stop at the first match / nested-loop boundary.
-    'crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/nested.rs'
-    'crates/2-sema/axle_sema/src/hir_analyses/loop_unroll/random_access.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/nested.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/loops/loop_unroll/random_access.rs'
     # Self-tail-recursion → loop: both the detection count and the
     # rewrite deliberately descend through `if` branches only and stop
     # at loop / try / synchronized / defer boundaries — a tail `return`
     # there must stay a real call (a `continue` would target the wrong
     # loop or skip finalisation), the exact boundary a uniform walk
     # would cross.
-    'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/mod.rs'
-    'crates/2-sema/axle_sema/src/hir_passes/self_tail_call/rewrite.rs'
+    'crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/mod.rs'
+    'crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/rewrite.rs'
+    'crates/2-sema/axle_sema/src/hir_passes/loops/self_tail_call/transform.rs'
     # Purity/effect walker: threads `observed_side_effect` / `has_free` /
     # `has_sync` and deliberately stops at every branch / loop boundary
     # (any such construct is conservatively impure without descending —
     # only `synchronized` recurses), the exact boundary the canonical
     # walk would cross.
-    'crates/2-sema/axle_sema/src/hir_analyses/purity.rs'
+    'crates/2-sema/axle_sema/src/hir_analyses/effects/purity.rs'
 )
 
 # One list, one regions pass, one scan. The scan is a brace-depth walk over

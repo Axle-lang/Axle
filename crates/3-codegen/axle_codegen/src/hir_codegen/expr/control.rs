@@ -198,23 +198,19 @@ pub(in crate::hir_codegen) fn block_expr<'ctx, 'hir>(
             // value is unreachable, and the caller still needs *something* to
             // put in its φ or its slot.
             //
-            // A zero of the block's **own** type, not of `Unit`. Nothing reads
-            // it either way, but a `Unit` here is an `i8` handed to a caller
-            // holding an `i32` slot — a dead store of the wrong width, which
-            // is indistinguishable from a live one that is wrong. Typing the
-            // dead value keeps the only difference the one that matters:
-            // whether the path runs.
+            // A zero of the block's **own** type, not of `Unit`: nothing reads it
+            // either way, but a `Unit` here is an `i8` handed to a caller holding
+            // an `i32` slot — a dead store of the wrong width, indistinguishable
+            // from a live one that is wrong.
             let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
             return Ok(cg.zero_of(llvm_ty));
         }
     }
     match &block.result {
         Some(r) => cg.lower_expr(r),
-        // No trailing expression. For a `Unit` block that is the whole story;
-        // for a block typed otherwise it means every path out of it diverged,
-        // so the value is unreachable — and it is typed for the same reason
-        // the early-terminator arm above types its own: an untyped dead store
-        // reads exactly like a live one that is wrong.
+        // No trailing expression. `Unit` is the whole story; otherwise every
+        // path diverged, so the value is unreachable — typed for the same reason
+        // the early-terminator arm types its own: an untyped dead store lies.
         None => {
             let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
             Ok(cg.zero_of(llvm_ty))

@@ -9,8 +9,9 @@
 //!
 //! So `use crate::platform::sys_clock::SysClock;` resolves to
 //!
-//!   * `platform/sys_clock.axle` — one implementation, every target; or
-//!   * `platform/<dir>/sys_clock.axle` for a `<dir>` of the **active
+//!   * `sys_clock.axle` directly under `platform` — one implementation,
+//!     every target; or
+//!   * `<dir>/sys_clock.axle` under `platform` for a `<dir>` of the **active
 //!     port**, which [`ports`](crate::ports) has already reduced to
 //!     exactly one.
 //!

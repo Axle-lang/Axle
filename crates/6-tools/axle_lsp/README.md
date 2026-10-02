@@ -55,8 +55,10 @@ the metadata blob once, `logging.rs` sends tracing to stderr.
   panic returns that request's fallback and the server keeps serving. An editor
   whose language server dies on one malformed buffer is an editor with no
   language server for the rest of the session.
-- **No `axle_codegen`, no `axle_runtime`.** The LSP never lowers to LLVM, and
-  the dependency graph is what keeps it that way.
+- **No `axle_codegen`.** The LSP never lowers to LLVM, and the dependency graph
+  is what keeps it that way. `axle_runtime` it does take, for one constant: the
+  runtime metadata blob the stdlib surface is read from (`stdlib.rs`). A data
+  table, not the emitter.
 
 ## Run
 

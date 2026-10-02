@@ -14,7 +14,7 @@ LSP's wire surface into a useful editor experience.
 | `contributes.semanticTokenScopes` | Maps each of the 15 LSP semantic-token types onto its canonical TextMate scope (`entity.name.type.class`, `entity.name.function.member`, …) so existing themes colour Axle correctly without per-theme overrides. |
 | `contributes.configurationDefaults` | Ships `editor.semanticTokenColorCustomizations` defaults for the built-in Dark+ and Light+ themes, distinguishing classes / traits / enums / enum members / namespaces from the generic type colour. |
 | `contributes.taskDefinitions` | Declares the `axle` task type with `command` / `args` / `file` properties. |
-| `contributes.configuration` | 11 settings (see below). |
+| `contributes.configuration` | 12 settings (see below). |
 | `contributes.commands` | `axle.restartServer`, `axle.showServerLog`, `axle.rename`, `axle.findReferences`, `axle.formatDocument`, `axle.toggleCodeLens`. |
 
 ## Settings
@@ -37,6 +37,7 @@ Live (applied without restart, via middleware filters):
 | `axle.inlayHints.parameterNames` | `true` | Parameter-name hints at call sites. |
 | `axle.semanticHighlighting.enable` | `true` | Use the server's semantic tokens. Disable for grammar-only highlighting. |
 | `axle.completion.snippets` | `true` | Include snippet items in completion proposals. |
+| `axle.codeLens.enable` | `true` | Show the server's code lenses (reference counts above declarations). Toggle at runtime with the `Axle: Toggle Code Lens` command. |
 
 Activation-time (applied only at extension startup):
 

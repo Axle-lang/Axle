@@ -39,21 +39,18 @@ fn decode(toks: &SemanticTokens) -> Vec<(u32, u32, u32, u32)> {
 
 #[test]
 fn print_call_function_token_covers_only_callee() {
-    // `print("hello")` lives in a free-fn body. The legacy code
-    // painted the whole call expression (14 chars) as FUNCTION.
-    // Define a user fn `say` and call it. `print` is not a free
-    // function in Axle — stdlib uses `Console.print(...)` — so we
-    // use a user fn to keep the test free of stdlib dependencies.
+    // `print("hello")` lives in a free-fn body. Define a user fn `say` and
+    // call it: `print` is not a free function in Axle — the stdlib uses
+    // `Console.print(...)` — so the test stays free of stdlib dependencies.
     let src = "fn say(s : string) : void { } fn main() : void { say(\"hello\"); }";
     let doc = doc_with(src);
     let toks = semantic_tokens::tokens(&doc);
     let decoded = decode(&toks);
 
-    // FUNCTION tokens (type 2) now cover both declaration names (`say`,
-    // `main`) and the call-site callee. None may stretch past its
-    // identifier: the legacy bug emitted a length-12 token covering
-    // `say("hello")` entirely. The longest legit name here is `main`
-    // (4), so any FUNCTION token longer than that is the args bleed.
+    // FUNCTION tokens (type 2) cover both declaration names (`say`, `main`)
+    // and the call-site callee. None may stretch past its identifier. The
+    // longest legit name here is `main` (4), so any FUNCTION token longer
+    // than that is the args bleed.
     let function_tokens: Vec<_> = decoded
         .iter()
         .filter(|(_, _, _, ty)| *ty == 2)

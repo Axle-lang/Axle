@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 0
+// A trait call is lowered in every body that writes one, `total` included,
+// even though nothing calls `total`. Its dispatch row comes from the declared
+// `(Area, Rect)` pair — `Rect` names `Area` in its `implements` clause — and not
+// from a coercion site, so the body lowers whether or not any value is ever
+// coerced into `Area`. `main` builds and returns nothing, so the box the row
+// points at is never allocated.
+trait Area {
+    fn area(self) : i32;
+}
+
+struct Rect : Area {
+    w : i32,
+    h : i32,
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
+}
+
+fn total(a : Area) : i32 {
+    return a.area();
+}
+
+fn main() : i32 {
+    return 0;
+}

@@ -50,22 +50,15 @@ pub(super) fn resolve(ctx: &mut LowerCtx, req: Request<'_>) -> Resolution {
         .map(|g| resolve_type(ctx, g, span))
         .collect();
 
-    // Forwarded generic (`class ArrayList<T> implements List<T>`):
-    // don't materialise — the real instantiation happens at user
-    // sites with concrete args. The template itself is never allocated
-    // through this value (it only names a trait type *inside* the
-    // template body), but route it through `wrap_class_or_handle` so its
-    // representation matches every other success path: a class template
-    // surfaces as `HeapOwned<User>`, a handle template stays bare.
+    // Forwarded generic (`class ArrayList<T> implements List<T>`): don't materialise — the real
+    // instantiation happens at user sites with concrete args. The template is never allocated
+    // through this value (it only names a trait type *inside* the body), but route it through
+    // `wrap_class_or_handle` so its representation matches: a class template is `HeapOwned<User>`, a handle bare.
     if resolved_args.iter().any(contains_type_param) {
-        // A **struct** cannot forward here. A class template surfaces as a
-        // pointer, so deferring costs nothing: the real instantiation happens at
-        // the use site and the pointer's width is the same either way. A struct
-        // is a *value*, and its layout is the instantiation — falling back to the
-        // template keeps the template's own field lowering, which silently reads
-        // and writes the wrong bytes as soon as the instance's types differ from
-        // it (`Box<i64, f64>` returned a wrong `f64` and still exited 0). Reject
-        // it rather than emit that.
+        // A **struct** cannot forward: its layout *is* the instantiation, so
+        // falling back to the template keeps the template's own field lowering
+        // and silently reads/writes the wrong bytes once the instance's types
+        // differ. A class template is a pointer, so deferring costs nothing.
         if matches!(shape, TemplateShape::Struct { .. }) {
             ctx.errors
                 .push(SemanticError::generic_struct_forwarded_params(name, span));

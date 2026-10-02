@@ -63,7 +63,7 @@ const CANONICAL: &str = "axle_common/src/limits.rs";
 /// `axle_common::limits` at all, so telling it to move a bound there would be
 /// telling it to break the layering.
 const EXEMPT: &[&str] = &[
-    "axle_runtime/src/mem/memory.rs",
+    "axle_runtime/src/mem/heap/memory.rs",
     "axle_bench/",
     "axle_sema_kernel/",
     "axle_codegen_kernel/",

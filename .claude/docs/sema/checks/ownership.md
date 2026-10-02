@@ -17,8 +17,7 @@ carried generic-collection body is skipped — it was ownership-checked on its
 stdlib template). `mutate.rs` and `receiver_mut.rs` are simple linters; `flow/`
 is real flow-sensitive analysis. Double-consume of an `own` value is a
 flow-sensitive verdict (E0501), branch- and loop-aware. E0280 is the legacy
-spelling of E0501 — `axle_diagnostics::ErrorCode::E0501.legacy_name()` returns
-`Some("E0280")` so older diagnostics and external references still resolve.
+spelling of E0501, which is the live code.
 
 ## E0281 — `mut` parameter never mutated
 
@@ -142,7 +141,29 @@ keeps its `LiveBorrow` contract: a write mutates *through* the binding and never
 transfers ownership, so a borrowed / `mut` param stays `LiveBorrow` (a later
 `own`-transfer still trips E0504) while only an owned param is restored to
 `LiveOwned`. A borrowed param never reaches `Consumed`, so its current state
-alone distinguishes the two.
+alone distinguishes the two. A rebind of the whole binding also drops the fields
+charged on it — a new object takes the old one's fields with it — and a **field**
+write (`h.buf = …`) puts a value back into that field, clearing the charge a
+transfer left there.
+
+### The places a transfer is charged to
+
+The lattice tracks bindings **and their fields** (`BindingKey::Field { root,
+owner, index }`). A transfer out of a bare place charges the binding; a transfer
+out of a field read (`new Wrapper(h.buf)`, `w.w = h.buf`) charges the **field**.
+The difference is what survives: a charged binding is gone, while a charged field
+leaves the object readable, its remaining fields usable, and a field written
+again holding a value again — so an object refilled field by field is accepted.
+That refill is the second half of the fault: charging the **root** instead
+refused a legitimate read of it.
+
+A field still charged at the end of the function is a block two owners will
+release — the object's synthesised destructor and the new owner — which is
+**E0502**, raised once per charged field at the transfer's span. Nothing re-reads
+the field in that shape, so the read-side E0501 cannot see it; a read that *does*
+follow is E0501, at the read. A transfer out of a field of `self` stays outside
+this lattice (no binding under `self`) and is refused by `receiver_move` as
+E0765.
 
 The walker descends into all statement kinds that can move or borrow a binding:
 
@@ -205,7 +226,8 @@ tracker applies, so the two agree on what moved. A local bound to a field of
 lattice seeds every declared local as an owner, so the rule carries the field
 through the local: handing `s` on is refused as handing `self.store` on, until
 `s` is rebound. A field moved out and refilled before any read is refused too:
-the field's own liveness is not modelled.
+the field's own liveness is not modelled for a `self` field — the flow lattice
+tracks fields of a local or a parameter, not of `self`, which has no binding.
 
 Which parameter types the check tracks is the exhaustive `HirType::is_escapable_ref`
 predicate: the owning / borrowing / arena pointer wrappers and `User(class)`

@@ -12,13 +12,17 @@
 //! merely making it cheaper.
 //!
 //! **What the stamp asserts, and who owes it.** The recogniser
-//! (`axle_sema::hir_passes::realloc_idiom`) is the sole writer and discharges
+//! (`axle_sema::hir_passes::idioms::realloc_idiom`) is the sole writer and discharges
 //! every obligation before stamping: the copy carries a prefix at the same
 //! offsets, the free releases the block and nothing inside it, and the
 //! allocation sits in a tier the C allocator owns. Whether that prefix fits
 //! both buffers is either proven or checked ([`CopyBounds`]): a copy whose
 //! accesses were guarded keeps its guard, as one comparison in front of the
 //! `realloc`. A consumer reads the fields and re-derives none of it.
+//!
+//! Both payload expressions belong to the **enclosing body**, so a walker
+//! descends into them as it does any other child: skipping them would leave an
+//! id-remap or a reference validation blind to a live subtree.
 
 use crate::expr::HirExpr;
 
@@ -34,8 +38,8 @@ use crate::expr::HirExpr;
 pub struct HirReallocSource {
     /// The buffer being replaced, as the expression that names it.
     ///
-    /// Evaluated **once**, by the `realloc` that consumes it — the free that
-    /// used to follow is gone, so a second evaluation would pass a dangling
+    /// Evaluated **once**, by the `realloc` that consumes it: the merged call
+    /// releases the block, so a second evaluation would pass a dangling
     /// pointer. The recogniser only accepts a pure place read, so evaluating it
     /// here rather than at the original free site observes the same buffer.
     pub old: Box<HirExpr>,

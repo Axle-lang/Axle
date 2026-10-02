@@ -35,6 +35,23 @@ Every derivation reads `HirParameter.abi_attrs` and never inspects `HirType` —
 | `writeonly` | pointer params the body writes through but never reads (no pointee load) **and** never captures (dynamic `T[]` excluded — hidden length-load) | sema `param_ref_attrs` (via `ParamAbiAttrs.writeonly`) |
 | `align N` | pointer params with known alignment | datalayout lookup |
 
+### Why `dereferenceable(N)` is sound only for `own` / `shared` / `borrow` / `arenaref` of a class
+
+`dereferenceable(N)` promises `N` bytes at the pointer are always safe to read,
+so an over-stated `N` is UB on a speculative load. It is stamped only for the
+pointer wrappers whose pointee is a resolvable user class of statically-known
+size **and** whose payload is guaranteed live for the callee's duration:
+
+- `own<T>` — the callee owns a heap `T` (`malloc(size_of T)`);
+- `shared<T>` — the caller holds a strong ref, so the payload is live, and the
+  pointer addresses the `size_of(T)` payload (`alloc::transitions`' copy writes
+  exactly that many bytes at it);
+- `borrow<T>` — an immutable borrow of a live `T`;
+- `arenaref<T>` — an arena-allocated live `T`.
+
+The gate itself is sema's non-null stamp, projected; `dereferenceable.rs` only
+*sizes* a pointee sema already proved non-null (CONV-001).
+
 ## The `nonnull` classification (sema-owned)
 
 The predicate is `PointerNullability::admits_nonnull_attr(ty)` in
@@ -48,7 +65,7 @@ pointer wrappers:
 - `HeapShared<T>` — **only with a proof**. A zeroed `malloc<Shared<T>>(n)`
   slot hands one out as null (`keep(cells[1])`, `return cells[i]`), so a
   parameter needs `HirParameter::nullability` (every call site proves its
-  argument, `hir_passes::param_nullability`) and a return needs
+  argument, `hir_passes::nullability::param_nullability`) and a return needs
   `return_nullability` (every returned value proven,
   `hir_passes::local_nullability`). Declared `nonnull` without one, LLVM
   folds the refcount null guards the value's own operations keep, and the
@@ -150,6 +167,13 @@ The `align` counterpart is **not** stamped on the return slot: the kernel's
 parameter plan carries `align`, and `ReturnAttrPlan` carries no alignment
 field (only `attrs` and `dereferenceable`).
 
+Why the pointer wrappers never return null: an out-of-memory `new` raises a
+catchable exception rather than answering null, and an "absent" value is typed
+`Nullable<T>`, for which `is_nonnull_pointer` is false. A `shared<T>` can
+return null — a zeroed `malloc<Shared<T>>(n)` slot holds one — so it earns
+`nonnull` only from the `return_nullability` proof. `noundef` holds because
+Axle exposes no uninitialised or `poison` value.
+
 `noalias` on the return is the malloc-style contract: the returned
 pointer is based on no pre-existing pointer and is not otherwise reachable
 to the caller. It is stamped **only** on a proven-fresh allocation. A
@@ -162,6 +186,15 @@ the same freshness proof `drop_insertion` uses to decide `Call`-init
 ownership teardown: one proof, two readers. `noalias` is unaffected by
 `may_throw`: an `undef` return value aliases nothing, so the malloc-style
 contract still holds on the unwind edge.
+
+`noalias` rests on **two** facts, not on the freshness proof alone. A **fresh
+origin** — `returns_fresh` proves every return path mints a `new T()`, while a
+move-through return (`return p;`), an interior projection (`return self.f;`)
+or any non-allocating path classifies false. And **no second channel**: the
+fresh object must not also be reachable through another caller-visible path.
+`returns_fresh` performs no escape check; that half is the ownership model's —
+`own T` is move-only, E0513 forbids a borrow escaping into a field, a global or
+through a pointer, and E0707 gates interior address-of behind `unsafe`.
 
 **The `may_throw` exclusion on `nonnull`/`noundef`.** The checked-polling
 exception model has no landingpad: a `may_throw` function's unwind edge

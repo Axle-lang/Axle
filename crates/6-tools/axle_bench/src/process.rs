@@ -63,14 +63,10 @@ pub fn time_command(cmd: &mut Command) -> io::Result<RunOutcome> {
     let start = Instant::now();
     let mut child = cmd.spawn()?;
     // Snapshot the raw handle *before* `wait_with_output` consumes
-    // `child` — the underlying HANDLE stays valid until the
-    // `ChildStdout`/`Child` drop chain runs, which is after we've
-    // pulled user/system from it inside `wait_with_output`'s closure.
-    // We instead call `wait_with_output` directly and read the timer
-    // through a kept pid using `OpenProcess`, but the simpler path is:
-    // wait, then `GetProcessTimes` against the still-live handle held
-    // by `child` — `wait_with_output` consumes it, so we order the
-    // calls manually.
+    // `child`: the underlying HANDLE stays valid until the
+    // `ChildStdout`/`Child` drop chain runs, so wait first, then read
+    // `GetProcessTimes` against the still-live handle while we read the
+    // pipes ourselves.
     let handle = child.as_raw_handle() as HANDLE;
 
     let mut stdout_buf = Vec::new();
@@ -197,12 +193,10 @@ fn time_command_unix_wait4(cmd: &mut Command) -> io::Result<RunOutcome> {
     let status = ExitStatus::from_raw(wait_status);
     let user_ms = Some(timeval_to_ms(rusage.ru_utime));
     let system_ms = Some(timeval_to_ms(rusage.ru_stime));
-    // `ru_maxrss` carries the peak resident-set size — measured in
-    // KB on Linux but **bytes** on macOS (BSD heritage); normalise
-    // to KB so report consumers don't have to know the host. iOS
-    // and the rest of the BSD family follow the macOS convention,
-    // so we pick the unit by `target_os` rather than by feature
-    // detection.
+    // `ru_maxrss` is the peak resident-set size — KB on Linux but
+    // **bytes** on macOS and the rest of the BSD family; normalise to KB
+    // so report consumers don't have to know the host, picking the unit
+    // by `target_os`.
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let max_rss_kb = Some((rusage.ru_maxrss as u64).div_ceil(1024));
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]

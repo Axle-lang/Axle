@@ -13,14 +13,14 @@
 //      (see `owned_local_freed_across_async_completion.axle` — the same
 //      root cause, so this sample alone would already fail on the
 //      nominal completion path too, were the throw removed);
-//  (b) even with (a) fixed, the cleanup drop_insertion snapshots for the
-//      unwind edge (`HirProgram::call_site_unwind_cleanups`) is keyed by
-//      the PRE-segmentation `await` node id and still reads the
-//      pre-rewrite `Local` — the segmenter mints a brand-new node for the
+//  (b) even with (a) fixed, the cleanup drop_insertion stamps on the
+//      PRE-segmentation `await` node still reads the pre-rewrite `Local`
+//      and rides that node — the segmenter mints a brand-new node for the
 //      re-entry `await` codegen actually queries, and the frame rewrite
-//      moves `r`'s storage onto the frame. Without re-keying AND
-//      rewriting that snapshot, the cleanup is either silently orphaned
-//      (leak) or run against a stale `LocalId` (UAF).
+//      moves `r`'s storage onto the frame. Without carrying that edge onto
+//      the re-entry node AND rewriting its reads onto the frame, the
+//      cleanup is either silently orphaned (leak) or run against a stale
+//      `LocalId` (UAF).
 
 use std::ffi::libc::mem::libc_malloc;
 use std::ffi::libc::mem::libc_free;

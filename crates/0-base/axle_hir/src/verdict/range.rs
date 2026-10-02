@@ -1,5 +1,4 @@
-//! What an interval analysis proved about a value, and whether a range has an
-//! inclusive end.
+//! What an interval analysis proved about a value.
 //!
 //! [`ProvenRange`] is carried by the two positions codegen reads a proven bound
 //! at — a call argument, and a division operand; written by `axle_sema`'s range
@@ -63,29 +62,6 @@ impl ProvenRange {
     }
 }
 
-/// Whether a range's upper bound is part of the range.
-///
-/// A two-variant type rather than a positional `bool` (CONV-015): at a call site
-/// a bare `true` says nothing about which end it describes or which way it runs.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
-)]
-pub enum RangeEnd {
-    /// `lo..hi` — the upper bound is not reached. The default, and the form the
-    /// surface syntax produces without the extra token.
-    #[default]
-    Exclusive,
-    /// `lo..=hi` — the upper bound is the last value produced.
-    Inclusive,
-}
-
-impl RangeEnd {
-    /// Whether the upper bound is itself produced.
-    pub fn includes_upper(self) -> bool {
-        matches!(self, RangeEnd::Inclusive)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,23 +90,5 @@ mod tests {
     fn test_proven_range_proven_is_announced() {
         let i = Interval::range(0, 10);
         assert_eq!(ProvenRange::Proven(i).to_announce(), Some(i));
-    }
-
-    #[test]
-    fn test_range_end_default_is_exclusive() {
-        assert_eq!(RangeEnd::default(), RangeEnd::Exclusive);
-        assert!(!RangeEnd::default().includes_upper());
-        assert!(RangeEnd::Inclusive.includes_upper());
-    }
-
-    #[test]
-    fn test_range_end_round_trips_through_bincode() {
-        let cfg = bincode::config::standard();
-        for e in [RangeEnd::Exclusive, RangeEnd::Inclusive] {
-            let bytes = bincode::serde::encode_to_vec(e, cfg).expect("encode");
-            let (back, _): (RangeEnd, usize) =
-                bincode::serde::decode_from_slice(&bytes, cfg).expect("decode");
-            assert_eq!(back, e);
-        }
     }
 }

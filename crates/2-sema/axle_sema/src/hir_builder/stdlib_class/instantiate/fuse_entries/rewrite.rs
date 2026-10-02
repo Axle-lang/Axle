@@ -28,10 +28,8 @@ use crate::hir_builder::ctx::LowerCtx;
 
 /// Rewrite the instance's cloned bodies onto the fused layout.
 ///
-/// `false` means a shape reached the rewriter that [`uses_are_rewritable`] should
-/// have declined — a real inconsistency between the two, never a legitimate skip,
-/// so the caller fails the instantiation loudly rather than emitting a body that
-/// names a field the instance no longer has.
+/// `false` means a shape reached the rewriter that [`uses_are_rewritable`]
+/// should have declined — the hard failure the module doc describes, not a skip.
 pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
     ctx: &mut LowerCtx,
     plan: &Plan,
@@ -56,7 +54,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
         if !rw.ok {
             ok = false;
         }
-        // A local that used to hold one of the pair now holds the entry array.
+        // After the rewrite a local that held one of the pair holds the entry array.
         let entry_array = HirType::Array {
             elem: Box::new(HirType::User(plan.entry_ty)),
             size: ArraySize::Dynamic,
@@ -210,12 +208,10 @@ impl HirVisitMut for Rewrite<'_, '_> {
                                 *index = self.plan.entry_idx;
                                 if let HirExprKind::MallocArray(m) = &mut a.value.kind {
                                     m.elem = HirType::User(self.plan.entry_ty);
-                                    // The node's own type moves with its
-                                    // payload. Both carry the element, and a
-                                    // node whose type names `K` while its
-                                    // payload allocates `Entry` answers the
-                                    // stride question two different ways
-                                    // depending on which half a reader asks.
+                                    // The node's own type moves with its payload. Both carry the
+                                    // element, and a node whose type names `K` while its payload
+                                    // allocates `Entry` answers the stride question two different
+                                    // ways depending on which half a reader asks.
                                     a.value.ty = self.entry_array();
                                 }
                                 out.push(stmt);
@@ -225,11 +221,9 @@ impl HirVisitMut for Rewrite<'_, '_> {
                     }
                 }
             }
-            // The value half's scope-exit release. Both aliases point at one
-            // buffer now, so releasing both is a double free — which is exactly
-            // how this showed up: the single-`put` probe passed and the 2M-insert
-            // bench aborted in the allocator, because only a rehash creates the
-            // second alias.
+            // The value half's scope-exit release. Both aliases point at one buffer now, so
+            // releasing both is a double free — reachable only after a rehash creates the
+            // second alias, which the single-`put` path never does.
             if let HirStmtKind::FreeArray { ptr, .. } = &stmt.kind {
                 if let HirExprKind::Local(l) = &ptr.kind {
                     if self.alias.get(&l.0) == Some(&Half::Value) {

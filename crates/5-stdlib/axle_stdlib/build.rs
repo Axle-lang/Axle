@@ -212,14 +212,9 @@ fn run_pipeline() -> Result<(), BuildError> {
     let mut issues: Vec<String> = Vec::new();
     let mut compiled: Vec<(String, axle_hir::HirProgram, ModuleThrows, ModuleRungs)> = Vec::new();
 
-    // Lexical class-discovery pass. Walks every `.axle` AST and
-    // surfaces its class declarations into a transient
-    // `StdlibMetadata` (merged on top of the runtime metadata).
-    // Sema for each module then sees every stdlib class declared
-    // anywhere in the tree — including sibling modules — so pure
-    // Axle bodies can `throw IllegalArgumentException(...)` and
-    // resolve the class even though `lang.axle` hasn't been compiled
-    // yet at this point in the pipeline.
+    // Each module is sema'd in isolation, so a sibling's classes must be
+    // discoverable first — otherwise a pure Axle body that throws a class
+    // another module declares cannot resolve it.
     let (discovered_meta, own_by_module) = prediscover_stdlib_classes(&modules, runtime_metadata());
 
     for m in &modules {
@@ -233,13 +228,9 @@ fn run_pipeline() -> Result<(), BuildError> {
             }
             Ok((hir, throws, rungs)) => compiled.push((m.module_path.clone(), hir, throws, rungs)),
         }
-        // A module's `extern "C" fn`s may be satisfied by symbols in its
-        // direct `.rs` pair OR by any sibling `.rs` in the same group dir. The
-        // FFI namespace (`__axle_stdlib_{stem}_…`) prevents cross-module
-        // collisions, so the broader scan stays safe. A group with no native
-        // directory is checked against an empty map: every `extern "C" fn` it
-        // declares without a `@link(symbol = …)` is reported missing, and the
-        // divergence collected here fails this build.
+        // A module's `extern "C" fn`s may be satisfied by its direct `.rs`
+        // pair or any sibling `.rs` in the group dir; the FFI namespace
+        // (`__axle_stdlib_{stem}_…`) keeps the wider scan collision-free.
         let mut rust_symbols = HashMap::new();
         if let Some(native) = &m.native_file {
             for path in &native_files_for(native) {
@@ -305,31 +296,14 @@ fn emit_stdlib_artifacts(
 
     let out_dir = env_path("OUT_DIR")?;
 
-    // One bitcode per module. A codegen failure kills the build:
-    // the stdlib must codegen cleanly to be trusted as a link-time
-    // artefact.
+    // Names are mangled to their FFI symbols before merging, so two modules
+    // can reuse a short name (`fileNew`, `socketNew`) without colliding.
     //
-    // Before handing the HIR to codegen we rewrite every top-level
-    // function's name to its mangled FFI symbol. Reasons:
-    //
-    // - native fns point to Rust `#[axle_native]` exports whose
-    //   names are `__axle_stdlib_{module}_{symbol}` by contract.
-    // - non-native stdlib fns (factories, glue) must live in the
-    //   same namespace so two modules can reuse short names
-    //   (`fileNew`, `socketNew`) without colliding at merge time.
-    // Per-module compiles stay at the default `O0`: `compile_module` stamps
-    // `target-cpu` / `target-features` function attributes sourced from the
-    // *build* machine whenever a level above `O0` runs on the (default) host
-    // target (see `Compiler::host_tuned_cpu_attrs`) — exactly the behavior
-    // `crates/3-codegen/axle_codegen/src/tests.rs::target_attrs_track_opt_level` locks.
-    // Baking those into the shipped `stdlib.bc` would tie every user compile
-    // (on whatever machine links this blob) to the CI/build machine's CPU
-    // model, a portability regression (`SIGILL` on a different deployment
-    // CPU) `O0` avoids by construction. Only `merge_bitcodes` below is
-    // raised: it never calls `compile_module` / stamps a per-fn target
-    // attribute, so its `default<O3>` pipeline — DCE, cross-module
-    // inlining, `mergefunc` — cleans up the merged blob every downstream
-    // user compile re-optimizes, without the hazard above.
+    // Compiles stay at `O0`: above it codegen bakes the build machine's
+    // `target-cpu` / `target-features` into the shipped `stdlib.bc`, a
+    // portability regression (`SIGILL` on a CPU the build never saw), locked by
+    // `target_attrs_track_opt_level`. Only the merge below is raised, and it
+    // stamps no per-fn attribute.
     let mut per_module: Vec<(String, Vec<u8>)> = Vec::with_capacity(compiled.len());
     for (module_path, hir, _throws, _rungs) in compiled {
         let mut mangled = hir.clone();
@@ -404,24 +378,16 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
             f.name = sym.clone();
             continue;
         }
-        // A cross-module method synthesised into THIS module's HIR (a
-        // sibling stdlib class referenced from here) already carries the
-        // OWNING module's final FFI symbol — `__axle_stdlib_<owner>_…`,
-        // computed by `synthesise_native_fn`. It is a body-less extern,
-        // resolved at link time against the owner's compiled definition.
-        // Re-mangling it with this module's stem would double-mangle it
-        // (`__axle_stdlib_<here>___axle_stdlib_<owner>_…`) into an
-        // unresolvable symbol, so leave an already-mangled name untouched.
+        // A cross-module method synthesised into this module already carries
+        // its OWNING module's FFI symbol. Re-mangling it with this module's
+        // stem would double-mangle it into an unresolvable symbol.
         if f.name.starts_with(stdlib_symbol::PREFIX) {
             continue;
         }
-        // Generic-class instantiations (sema's `try_instantiate`
-        // produces names like `Class<i32, i64>.method` /
-        // `Class<i32, i64>::__ctor`) must match the canonical
-        // `__axle_stdlib_<stem>_<Class>_<dim1>_<dim2>_<method>`
-        // form the user side declares as extern. The plain
-        // `mangle_method` path below would keep the angle-bracket
-        // form which lld refuses to resolve.
+        // A generic instantiation (`Class<i32, i64>.method`) must mangle to
+        // the canonical `__axle_stdlib_<stem>_<Class>_<dim>_…` form the user
+        // side declares as extern; the plain path would keep the angle
+        // brackets lld refuses to resolve.
         if let Some((class, dims, method)) = parse_generic_instance_name(&f.name) {
             // Keep `__ctor` as the method suffix so the cloned
             // in-place ctor lands at a symbol distinct from the
@@ -439,13 +405,10 @@ fn rewrite_stdlib_names(hir: &mut axle_hir::HirProgram, module_path: &str) {
                 ),
             }
         }
-        // A non-generic regular class's ctor / dtor is named with the
-        // `::` separator (`StringBuilder::__ctor`, via `naming::ctor_of`);
-        // instance methods use `.` (`StringBuilder.append`). Both mangle
-        // through `mangle_method` so the user side's synthesised extern
-        // (`mangle_method(module, class, "__ctor")`) resolves to this
-        // symbol — without this branch the `::` would survive into the
-        // emitted symbol and never link.
+        // A ctor / dtor is named with `::` (`StringBuilder::__ctor`), an
+        // instance method with `.`; both must mangle through `mangle_method`
+        // so the user side's synthesised extern resolves, rather than the
+        // separator surviving into the symbol and failing to link.
         if let Some((class, method)) = f.name.split_once("::") {
             f.name = stdlib_symbol::mangle_method(module_path, class, method);
         } else if let Some((class, method)) = f.name.split_once('.') {
@@ -551,13 +514,10 @@ fn walk_axle_dir(
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        // The directory components between `axle/` and the file are
-        // the user-facing module path verbatim — the on-disk hierarchy
-        // *is* the namespace. So `axle/ffi/libm.axle` → `std/ffi/libm`
-        // and `axle/ffi/libc/mem.axle` → `std/ffi/libc/mem`, exactly
-        // what a module-form `use std::ffi::libm;` resolves against.
-        // (Keying on the immediate parent alone would drop `ffi` and
-        // leave the module unreachable by its written path.)
+        // The directory components between `axle/` and the file are the
+        // user-facing module path: `axle/ffi/libm.axle` → `std/ffi/libm`.
+        // Keying on the immediate parent alone would drop `ffi` and leave
+        // the module unreachable by its written path.
         let rel = path.strip_prefix(root).unwrap_or(path.as_path());
         let dirs: Vec<String> = rel
             .parent()
@@ -573,10 +533,9 @@ fn walk_axle_dir(
             None => native_dir.join(format!("{}.rs", stem)),
         };
         // An umbrella module (`axle/net/net.axle`) often has no stem-named
-        // pair — its shims live in dir-siblings (`native/net/{http,socket}.rs`).
-        // Anchor the scan at the group's `mod.rs` so `native_files_for` still
-        // sweeps the whole group dir, keeping the umbrella module's `extern "C" fn`s
-        // (e.g. `Socket`, `HttpClient`) name- and arity-coherence-checked.
+        // pair — its shims live in dir-siblings. Anchoring the scan at the
+        // group's `mod.rs` makes `native_files_for` sweep the whole group dir,
+        // so the umbrella's `extern "C" fn`s stay coherence-checked.
         let native_file = if stem_pair.exists() {
             stem_pair
         } else {
@@ -678,13 +637,11 @@ fn collect_throws_names(program: &axle_ast::Program) -> ModuleThrows {
                         ClassMember::Method(m) if !m.throws.is_empty() => {
                             map.insert(format!("{}.{}", body.name, m.name), throw_names(&m.throws));
                         }
-                        // Keyed by the constructor's HIR name, not by the
-                        // `Class.member` shape the methods use, because that
-                        // is the name the export reads it back under.
-                        // `ConstructorDecl::throws` says a `new X(...)`
-                        // propagates to its caller exactly like a call — it
-                        // only does so once the name it travels under is one
-                        // the other side looks up.
+                        // Keyed by the ctor's HIR name (not the
+                        // `Class.member` shape methods use), because that is
+                        // the name the export reads it back under: a
+                        // `new X(...)` propagates its `throws` only once the
+                        // name it travels under is one the other side looks up.
                         ClassMember::Constructor(ctor) if !ctor.throws.is_empty() => {
                             map.insert(naming::ctor_of(body.name), throw_names(&ctor.throws));
                         }
@@ -758,11 +715,9 @@ fn prediscover_stdlib_classes(
     let mut own_by_module: HashMap<String, ModuleOwnNames> = HashMap::new();
 
     for m in modules {
-        // A read/lex/parse failure here silently drops the module from
-        // sibling-module class discovery; the real error is surfaced later
-        // by `parse_axle_file`, but a `cargo:warning=` names the failing
-        // module immediately so a sibling's confusing "undefined type"
-        // isn't the first thing seen.
+        // A read/lex/parse failure drops the module from class discovery; the
+        // `cargo:warning=` names it now so a sibling's "undefined type" is not
+        // the first symptom seen.
         let text = match fs::read_to_string(&m.axle_file) {
             Ok(t) => t,
             Err(e) => {
@@ -804,12 +759,9 @@ fn prediscover_stdlib_classes(
             match &decl.kind {
                 DeclarationKind::Function(f) => {
                     own.functions.insert(f.name.clone());
-                    // Export the free-function signature so a SIBLING
-                    // stdlib module can `use std::this::fn` and resolve
-                    // it to a real call (with its return type) at this
-                    // same build pass — instead of an unresolved import.
-                    // This is what lets `ffi/libc/*` bindings be shared
-                    // rather than re-declared inline per module.
+                    // Exported so a sibling can `use std::this::fn` and
+                    // resolve it to a real call at this same build pass,
+                    // letting `ffi/libc/*` bindings be shared.
                     functions.push(function_export(
                         f,
                         f.name.clone(),
@@ -817,34 +769,19 @@ fn prediscover_stdlib_classes(
                         None,
                     ));
                 }
-                // A `trait` lowers to `HirTypeDef::Trait`, so it is exported
-                // through the metadata's trait list — track its name there
-                // so a sibling/user class naming it resolves the contract.
-                //
-                // The signature also goes into this pass's export list, for
-                // the same reason a class's does: without it a SIBLING module
-                // cannot `use std::io::InputStream`, because the import check
-                // asks this metadata whether the written module exports the
-                // name and traits answered nothing. The full export — with
-                // default bodies and re-mapped ids — is rebuilt later by
-                // `build_stdlib_metadata`; what a sibling needs at this point
-                // is only that the contract exists and what shape it has.
+                // A `trait` is exported through both the trait list and the
+                // signature list: a sibling cannot `use std::io::InputStream`
+                // unless the import check finds the name here. The full export
+                // is rebuilt later; a sibling needs only the contract's shape.
                 DeclarationKind::Trait(t) => {
                     own.traits.insert(t.name.clone());
                     traits.push(trait_export(t));
                 }
                 DeclarationKind::Enum(e) => {
-                    // Export the enum so a SIBLING stdlib module can name
-                    // its type (`mode : FileOpenMode`) and its variants
-                    // (`FileOpenMode::WRITE`) at this same build pass: sema's
-                    // `synthesize_enum` fallback reads exactly this metadata.
-                    // Discriminants are resolved here (explicit literal or
-                    // auto-increment) with the same const-fold as the sema
-                    // enum lowering (`type_def::enum_::enum_def`) and the
-                    // one shared successor rule, so a synthesised copy
-                    // carries the same tags as the owning module's
-                    // declaration. `enum_tags_lockstep.rs` holds the two
-                    // tables against each other over the whole corpus.
+                    // Exported so a sibling can name the enum's type and
+                    // variants; discriminants use the same fold and successor
+                    // rule as sema's lowering, so a synthesised copy carries
+                    // the owning module's tags (`enum_tags_lockstep.rs`).
                     own.enums.insert(e.name.clone());
                     let backing = e
                         .backing
@@ -859,11 +796,9 @@ fn prediscover_stdlib_classes(
                             None => next,
                         };
                         next = next_enum_discriminant(disc);
-                        // The fold runs at the literal's width to stay in
-                        // lock-step with sema's, and the export carries the
-                        // backing type's. A discriminant no `i64` can name fits
-                        // no backing type either; sema reports it on the owning
-                        // module, and `0` here keeps the two tables the same
+                        // Folded at the literal's width to match sema; a
+                        // discriminant no `i64` can name fits no backing type
+                        // either — sema reports it, and `0` keeps the table's
                         // shape rather than dropping a variant.
                         variants.push((v.name.clone(), i64::try_from(disc).unwrap_or(0)));
                     }
@@ -873,16 +808,13 @@ fn prediscover_stdlib_classes(
                         doc: None,
                     });
                 }
-                // A `struct` is exported for the same reason an enum is: a
-                // SIBLING module names it in a signature (`opts :
-                // RequestOptions`) and constructs it with a literal, and
-                // sema's `synthesize_struct` fallback reads exactly this
-                // record — its field types, their rungs, and the default a
-                // literal falls back to for a field it omits.
-                // A module-level `pub const` is the fourth thing a `use` leaf
-                // can name. Without the export it was writable in its own
-                // module and nowhere else, so a sibling needing the value
-                // copied it — the drift a constant exists to prevent.
+                // A `struct` is exported (field types, rungs, and omitted-field
+                // defaults) so a sibling naming it in a signature can construct
+                // it; sema's `synthesize_struct` reads this record.
+                //
+                // A `pub const` is the fourth thing a `use` leaf can name;
+                // without the export a sibling needing the value copied it —
+                // the drift a constant exists to prevent.
                 DeclarationKind::Variable(v)
                     if v.mutability == Mutability::Const
                         && matches!(decl.visibility, axle_ast::Visibility::Public) =>
@@ -916,11 +848,9 @@ fn prediscover_stdlib_classes(
                 if let ClassMember::Method(f) = memb {
                     let qualified = format!("{}.{}", c.name, f.name);
                     own.functions.insert(qualified.clone());
-                    // Export the method signature (instance methods carry a
-                    // synthetic `self` at index 0) so a SIBLING module that
-                    // synthesises this class resolves its methods at this same
-                    // build pass — `register_methods` looks each up by the
-                    // `Class.method` key via `lookup_function`.
+                    // Exported (instance methods carry a synthetic `self` at
+                    // index 0) so a sibling synthesising this class resolves
+                    // its methods at this build pass via `lookup_function`.
                     functions.push(function_export(f, qualified, None, Some(c.name)));
                 }
             }
@@ -932,11 +862,9 @@ fn prediscover_stdlib_classes(
                 ClassMember::Constructor(ctor) => Some(ctor),
                 _ => None,
             });
-            // A generic class's constructor body travels in the metadata so
-            // user compilation monomorphises it locally (no per-(K, V)
-            // factory). Register its canonical `Class::__ctor` HIR name as
-            // own so `build_stdlib_metadata` keeps the lowered ctor — body
-            // included — in the functions export.
+            // A generic class's ctor body travels in the metadata so user
+            // compilation monomorphises it locally; registering its canonical
+            // `Class::__ctor` name keeps the lowered ctor in the export.
             if !generic_params.is_empty() && ctor.is_some() {
                 own.functions.insert(naming::ctor_of(c.name));
             }
@@ -971,12 +899,9 @@ fn prediscover_stdlib_classes(
             let ctor_param_names: Vec<String> = ctor
                 .map(|k| k.params.iter().map(|p| p.name.clone()).collect())
                 .unwrap_or_default();
-            // Filled here as well as in `build_modules::metadata`, and not
-            // left empty for the lowered pass to supply: an empty error set is
-            // a *claim* — that the constructor declares none — and the whole
-            // cost of getting this field wrong is that "not carried" reads as
-            // "declares nothing". Both producers answer the same question from
-            // the same declaration, so neither can be the one that lies.
+            // Filled here as well as in `build_modules::metadata`: an empty
+            // error set is a *claim* that the ctor declares none, and "not
+            // carried" must not read as "declares nothing".
             let ctor_throws: Vec<String> = ctor
                 .map(|k| {
                     k.throws
@@ -988,22 +913,9 @@ fn prediscover_stdlib_classes(
                         .collect()
                 })
                 .unwrap_or_default();
-            // A handle class's constructor is the Rust `_new` shim, reached
-            // through a ctor edge the call graph cannot resolve by name; the
-            // compiler reads that edge's error set off the ctor it nominates,
-            // and non-silence at the `new` site reads the same set — so a
-            // handle class that declares one is refused here, at the
-            // declaration, where the model is wrong: the fallible step is a
-            // method with a `throws` clause, or the class is a heap class.
-            //
-            // The class set is the compiler's handle set
-            // (`stdlib_class::synthesize`): a class with at least one field
-            // and a native instance method — the predicate
-            // `FunctionDecl::is_native_instance_method`, the same one that
-            // writes the export's `is_native` flag the compiler's verdict
-            // reads. The exception axis is the AST keyword; the compiler also
-            // inherits it from a throwable parent, so this gate is a strict
-            // superset there, refusing more than the compiler exempts.
+            // A handle class's ctor is the Rust `_new` shim, whose call edge
+            // the compiler trusts to raise nothing — so a fallible ctor on one
+            // is refused here, where the model is wrong.
             let has_fields = c
                 .members
                 .iter()
@@ -1416,11 +1328,9 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
         AxleType::Char => HirTypeRef::Char,
         AxleType::String => HirTypeRef::String,
         // `Future<T>` / `Task<T>` are builtin generics with refs of their
-        // own, not user types. Collapsing them to `User("Future")` makes
-        // a sibling module that names a class carrying one — any class
-        // with an `…Async` method — fail to resolve it, and the
-        // diagnostic blames a stale `stdlib_meta.bin` for something the
-        // blob never held.
+        // own; collapsing them to `User("Future")` makes a sibling naming a
+        // class that carries one fail to resolve it, blaming a stale
+        // `stdlib_meta.bin` for something the blob never held.
         AxleType::Named {
             name, generic_args, ..
         } if name == "Future" || name == "Task" => {
@@ -1445,14 +1355,11 @@ fn ast_type_to_shallow_ref(t: &axle_ast::AxleType) -> HirTypeRef {
         AxleType::Pointer(inner) => {
             HirTypeRef::Ptr(inner.as_ref().map(|t| Box::new(ast_type_to_shallow_ref(t))))
         }
-        // Fall through for everything we don't model precisely yet.
         // The class skeleton only needs enough fidelity for
-        // `find_class_any_module` to resolve names; precise types
-        // are reconstructed by sema in `build_stdlib_metadata`. Use a
-        // reserved sentinel name (not an empty `User("")`): `<unmodeled>`
-        // can never be a real identifier, so it degrades to an unresolved
-        // lookup instead of aliasing an empty-keyed entry in the
-        // prediscovery index.
+        // `find_class_any_module` to resolve names; precise types come from
+        // sema. The reserved `<unmodeled>` sentinel is not a real identifier,
+        // so it degrades to an unresolved lookup rather than aliasing an
+        // empty-keyed entry.
         _ => HirTypeRef::User("<unmodeled>".to_string()),
     }
 }

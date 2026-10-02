@@ -48,20 +48,20 @@
 //! What is deliberately absent:
 //! the `salsa` incremental layer (every request re-runs the full
 //! pipeline), error recovery in the parser (sema bails on the
-//! first error, though `last_good_analysis` keeps hover/completion
+//! first error, though `last_good_analysis` keeps name-level completion
 //! alive while the user edits through a break), and a source-formatter
 //! crate.
 
 pub mod analysis;
 pub mod call_hierarchy;
-pub mod capabilities;
+pub(crate) mod capabilities;
 pub mod code_actions;
 pub mod code_actions_gen;
 pub mod code_lens;
 pub mod completion;
-pub mod conversions;
+pub(crate) mod conversions;
 pub mod diagnostics;
-pub mod dispatch;
+pub(crate) mod dispatch;
 pub mod doc_comments;
 pub mod document;
 pub mod document_link;
@@ -72,16 +72,16 @@ pub mod highlight;
 pub mod hover;
 pub(crate) mod hover_docs;
 pub(crate) mod hover_keyword;
-pub mod imports;
+pub(crate) mod imports;
 pub mod inlay_hints;
 pub mod lints;
 pub mod logging;
-pub mod memory;
+pub(crate) mod memory;
 pub mod references;
 pub mod rename;
 pub mod render;
-pub mod requests;
-pub mod requests_nav;
+pub(crate) mod requests;
+pub(crate) mod requests_nav;
 pub mod selection;
 pub mod semantic_tokens;
 pub mod server;
@@ -89,7 +89,7 @@ pub mod signature_help;
 pub mod stdlib;
 pub mod type_hierarchy;
 pub mod type_nav;
-pub mod type_refs;
+pub(crate) mod type_refs;
 pub mod workspace_symbols;
 
 pub use server::AxleLanguageServer;

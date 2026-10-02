@@ -2,77 +2,42 @@
 //! aligned to the **element**, not to the vector — and `StoreCompressed`,
 //! which writes only the lanes a mask selects.
 //!
-//! Both reuse `crate::hir_codegen::mem::compute_index_gep` so static
-//! (`T[N]`) and dynamic (`T[]`) backing storage are handled exactly
-//! like a scalar `buf[i]` access.
+//! Both reuse `crate::hir_codegen::mem::compute_index_gep` so static (`T[N]`)
+//! and dynamic (`T[]`) backing storage are handled exactly like a scalar
+//! `buf[i]` access.
 //!
-//! ## The alignment written on the access
+//! ### Alignment — the element's, not the vector's
 //!
-//! Sema pins `buf` to `elem[]` / `elem[N]` for the same `elem` the lane
-//! carries (`vector_builtins::shape::check_array_buf_arg` gates HIR
-//! construction on it), and `i` is a free *element* index, so the address is
-//! `base + i·sizeof(elem)` and its guaranteed alignment is
-//! `gcd(align(base), sizeof(elem))`. Every backing-storage tier aligns the
-//! base to at least the element — `ARRAY_HEADER_SIZE` is a multiple of 16, the
-//! array builders (`emit_buffer_alloc` / `emit_buffer_realloc` in
-//! `mem::malloc_array`) hand `layout::elem_align_bytes` to the allocation call
-//! itself, and a static `T[N]` is naturally `alignof(T)` — so the gcd is the
-//! element alignment, and that is what both ops write.
+//! The access states `align gcd(align(base), sizeof(elem))`, not the vector
+//! width. A `<4 x i32>` loaded at `&buf[i]` addresses element `i`, so the only
+//! alignment the address is guaranteed is the element's own; claiming the
+//! 16-byte vector alignment would be a promise the index arithmetic does not
+//! keep once `i` is odd. An `i8x16` load over the SwissTable's `i8[]` control
+//! bytes therefore still reads `align 1` — by the formula, not by a carve-out.
 //!
-//! The two neighbouring claims are both wrong. Claiming the *vector*
-//! alignment is unsound for an arbitrary `i`: `f32x8.load(buf, 1)` is
-//! 4-aligned, not 32-aligned. Claiming `1` is sound but false — it asserts
-//! the address may be odd, which no target can exploit and a strict-align
-//! target must legalise against, splitting one `<8 x double>` access into
-//! per-byte traffic. Reusing `elem_align_bytes` rather than asking the LLVM
-//! lane type is deliberate: it is the *same number* the allocation promised,
-//! so the access can never claim more than the buffer was aligned to.
-//! An `i8x16` load over the SwissTable's `i8[]` control bytes therefore still
-//! reads `align 1` — by the formula, not by a carve-out.
+//! Both ops write it through `Instruction::set_alignment`, the kernel's
+//! *narrowing* door: a site may lower the alignment a load already carries, but
+//! never raise it past what the address proves. The element alignment comes from
+//! `elem_align_bytes`, off the same `HirType::storage_size_bytes` extent the
+//! allocation was sized with, so the access and its buffer agree.
 //!
-//! Both ops write it through `Instruction::set_alignment`, which is the
-//! kernel's *narrowing* door and not its claiming one. The distinction is the
-//! whole point: `attributes::align::claimable_align` caps a claim at
-//! `MAX_CLAIMABLE_ALIGN`, because stating more than an allocator promised
-//! faults. What happens here is the opposite direction — a lane type asks for
-//! more than the address has, and the number written is the element's own,
-//! which is a scalar width and so already under that ceiling. Routing this
-//! through the claim door would cap a number that never reaches the cap and
-//! would read as if the risk here were over-claiming.
+//! The `load` / `store` also carry the `!tbaa` tag taken from the element type
+//! (`AliasTag`); `storeCompressed` lowers to an intrinsic call, which carries no
+//! tag. The alignment formula and the tag are developed in the optimisation
+//! metadata page.
 //!
 //! ## Unchecked-access contract (why `BoundsCheckPolicy::Elided`)
 //!
-//! The three ops — `load`, `store`, `storeCompressed` — pass
-//! `BoundsCheckPolicy::Elided` to `compute_index_gep`, so no `axle_panic_oob`
-//! guard is emitted: a vector access reads or writes up to `L` lanes from `i`,
-//! and a single-element bounds check against `i` would be the wrong shape (it
-//! would not cover lanes `i+1..i+L`).
-//! The absence of a guard is **not** a shape decision taken by codegen
-//! (which would breach CONV-001) — it is an invariant of the builtin's
-//! contract that the *emitting sema pass guarantees*:
-//!
-//! - A user-written `f32x8.load(buf, i)`, `v.store(buf, i)` or
-//!   `v.storeCompressed(buf, i, mask)` is explicitly unchecked at the
-//!   language level — the programmer owns keeping `i` in range. Only `store`
-//!   is ever written by a pass, and only under the precondition below.
-//! - The `auto_vectorize` pass only rewrites a scalar store into this
-//!   builtin once its `dst_bounds_proven_safe` predicate has proven the
-//!   access in-bounds (`hi ≤ static_buf_count(dst)`), i.e. only where
-//!   the original scalar store would *also* have been `Elided`. The pass
-//!   leaves any loop whose runtime guard it cannot prove redundant
-//!   scalar, so vectorising never drops a live `axle_panic_oob` trap.
-//!
-//! Reading `BoundsCheckPolicy::Elided` here therefore transcribes the
-//! caller's verified precondition rather than deciding it.
-//!
-//! ## The alias tag
-//!
-//! `load` and `store` carry the `!tbaa` of the buffer's element type, the tag
-//! a scalar `buf[i]` states, so they alias the buffer's elements and nothing
-//! of another type — an object field read beside a lane store is not reloaded
-//! after it. Whether the bytes may state their type at all is sema's verdict,
-//! `CallEffect::buffer_bytes`, read here as an index reads its own stamp. A
-//! `storeCompressed` is an intrinsic call, which carries no tag.
+//! The three ops pass `BoundsCheckPolicy::Elided` to `compute_index_gep`, so
+//! no `axle_panic_oob` guard is emitted — a single-element check against `i`
+//! would anyway not cover lanes `i+1..i+L`. The absence of a guard is **not**
+//! a codegen shape decision (that would breach CONV-001): a user-written
+//! `load` / `store` / `storeCompressed` is unchecked at the language level, and
+//! the `auto_vectorize` pass rewrites a scalar store into one only once its
+//! `dst_bounds_proven_safe` predicate proved the access in-bounds, leaving any
+//! loop whose runtime guard it cannot prove redundant scalar. Reading `Elided`
+//! therefore transcribes the caller's verified precondition, not a decision of
+//! its own.
 
 use axle_hir::{AccessBytes, HirExpr, VectorShape};
 

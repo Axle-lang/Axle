@@ -4,15 +4,11 @@
 //! triple and data layout are those of the requested target, and that target's
 //! LLVM backend is registered.
 //!
-//! **Why this happens first and nowhere else.** LLVM reads the ABI alignment
-//! of a load or store from the module's data layout *at the moment the
-//! instruction is created*, not when the module is printed. A layout installed
-//! later leaves every already-emitted instruction carrying the alignments of
-//! whatever layout was in place when it was built. `Compiler::prepare_user_module`
-//! does re-pin the target's layout afterwards, and that re-pin cannot undo the
-//! alignments — which is how a cross compile came to emit an x86 layout
-//! (`f80:128`, the `p270`/`p271` address spaces) under an AArch64 triple, with
-//! the instructions to match.
+//! **Why this happens first and nowhere else.** A layout installed after an
+//! instruction exists cannot correct it —
+//! [`axle_codegen_kernel::target::pin_to_triple`] carries the mechanism.
+//! `Compiler::prepare_user_module` re-pins the target's layout afterwards, and
+//! that re-pin does not undo the alignments the empty module was built without.
 //! `tests::with_target_sets_matching_data_layout_not_the_host_one` is the guard.
 
 use axle_codegen_kernel::machine;

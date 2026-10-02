@@ -17,7 +17,7 @@
 //!   it: a wrapped product has a value, and the interval that bounds it is ⊤.
 //!   The two answer different questions, which is why both exist.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! Widening a proven interval only declines an elision. **Narrowing** one past
 //! what the machine holds licenses a guard's removal for a value that needs it:

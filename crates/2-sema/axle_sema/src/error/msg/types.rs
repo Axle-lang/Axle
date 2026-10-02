@@ -368,12 +368,10 @@ impl SemanticError {
         range: (i128, i128),
         span: Span,
     ) -> Self {
-        // Rendered by `pretty_type`, the one place a type is spelled for a
-        // user (CONV-009). An enumeration here would be a second list, and a
-        // second list is one that can fall behind: this site answered
-        // `<sized int>` for every type it had not been taught, which names
+        // Rendered by `pretty_type`, the one place a type is spelled for a user.
+        // An enumeration here would be a second list that falls behind: this site
+        // answered `<sized int>` for every type it had not been taught, naming
         // neither the type the user wrote nor why the range is what it is.
-        // No type table is needed — a primitive int consults none.
         let ty_name = pretty::pretty_type(&[], ty);
         Self::with_hint(
             ErrorCode::E0001,

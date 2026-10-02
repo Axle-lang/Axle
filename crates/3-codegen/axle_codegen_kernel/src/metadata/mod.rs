@@ -212,11 +212,9 @@ mod tests {
         );
     }
 
-    // The bug this module removes — attaching a bare `md_string` where a
-    // node was meant — is no longer expressible: `set_metadata` takes an
-    // `MdNode`, and `md_string` returns a `MetadataValue`, so the misuse is
-    // a *compile* error rather than a runtime `IrError::Shape`. There is
-    // nothing left to test at runtime; the type system is the guard.
+    // Attaching a bare `md_string` where a node was meant cannot be expressed:
+    // `set_metadata` takes an `MdNode` and `md_string` returns a `MetadataValue`,
+    // so the misuse is a *compile* error rather than a runtime `IrError::Shape`.
 
     /// [`branch_weights_node`] prints the fixed `!prof` tuple, and the
     /// module carrying it verifies.

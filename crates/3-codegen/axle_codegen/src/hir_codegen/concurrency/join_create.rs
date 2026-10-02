@@ -56,11 +56,9 @@ pub(in crate::hir_codegen) fn join_create<'ctx, 'hir>(
     // than in the type-erased runtime collector.
     let resume_fn = build_join_resume(cg, &jc.elem_result)?;
 
-    // Frame `{ state, children_ptr, count, join_state_ptr }`: no `__pend`
-    // slots — the join's own suspension is expressed by leaving `state` at
-    // `START` and parking on a child (the step records the dep), and its
-    // cross-resume progress lives in the runtime collector `join_state_ptr`
-    // points at (null until the first step allocates it).
+    // Frame `{ state, children_ptr, count, join_state_ptr }`: no `__pend` slots —
+    // the join's suspension is `state` parked at `START` on a child (the step
+    // records the dep), and progress lives in `join_state_ptr`'s collector.
     let frame_ty = join_frame_type(cg);
     let frame_size = cg
         .ir()

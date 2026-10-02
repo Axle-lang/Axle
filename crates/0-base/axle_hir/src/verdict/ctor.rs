@@ -1,7 +1,9 @@
 //! What the constructor-inlining pass did with one allocation site.
 //!
 //! Carried by [`crate::HirAllocation`]; written by `axle_sema`'s constructor
-//! inlining, read by codegen's allocation lowering.
+//! inlining, read by codegen's allocation lowering and by the sema passes that
+//! ask where a container's fields were first written — `drop_insertion`'s
+//! field-store rule and the owned-graph stack promotion.
 
 use serde::{Deserialize, Serialize};
 

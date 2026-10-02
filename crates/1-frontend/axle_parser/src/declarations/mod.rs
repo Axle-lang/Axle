@@ -62,15 +62,12 @@ impl Parser {
 
         let kind = match self.peek() {
             Token::Fn => self.parse_fn_function_decl(is_async, visibility)?,
-            // `extern "<abi>"` qualifies three things, and the keyword after
-            // the ABI string says which: a *call* that crosses to the other
-            // side (`extern "C" fn`, used by stdlib modules like `std/system`
-            // to declare FFI-backed free functions), or a *layout* that came
-            // from there (`extern "C" struct` / `extern "C" class`, whose
-            // fields keep C order and offsets). Each parser consumes the
-            // marker itself, so the dispatch only routes — including the
-            // malformed marker, which reaches the function parser and earns
-            // its diagnostic there rather than a second copy here.
+            // `extern "<abi>"` qualifies three things, and the keyword after the
+            // ABI string says which: a *call* crossing to the other side
+            // (`extern "C" fn`) or a *layout* that came from there
+            // (`extern "C" struct` / `class`, whose fields keep C order). Each
+            // parser consumes the marker itself, so the dispatch only routes —
+            // including the malformed marker, which earns its diagnostic there.
             Token::Extern if self.extern_marker_precedes(&Token::Struct) => {
                 self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
                 self.parse_struct_decl()?
@@ -140,11 +137,9 @@ impl Parser {
 
         let mut kind = kind;
         self.expand_derives(&mut kind, &annotations, start)?;
-        // A declaration's annotations are copied onto the item itself, so a
-        // consumer holding only the item reads them the same way as one holding
-        // the `Declaration`. Load-bearing for a *method*, which has no enclosing
-        // `Declaration` at all, and for a class or an exception, whose metadata
-        // prediscovery sees only the declaration node.
+        // A declaration's annotations are copied onto the item too, so a consumer
+        // holding only the item reads them as one holding the `Declaration` would.
+        // Load-bearing for a *method*, which has no enclosing `Declaration` at all.
         match &mut kind {
             DeclarationKind::Function(f) => f.annotations.clone_from(&annotations),
             DeclarationKind::Class(c) => c.annotations.clone_from(&annotations),

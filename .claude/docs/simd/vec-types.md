@@ -145,7 +145,7 @@ The vector type itself does not mint dedicated diagnostics; type
 mismatches on operands surface through **E0001** (the generic shape
 mismatch family — e.g. `arithmetic_non_numeric` for cross-shape
 arith, `vector_bitwise_shape_mismatch` for cross-shape `&` or a shift). Method-dispatch failures route through the **E0714-E0718**
-family — see [`builtins.md`](builtins.md) §"Errors".
+family — see [`builtins.md`](builtins.md) §"Error codes".
 
 ## See also
 

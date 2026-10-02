@@ -1,0 +1,19 @@
+//! Where an object lives and when it is released — the tier an allocation
+//! lands in, the shape of a constructor, the aliasing of a `Shared<T>`.
+//!
+//! A fact here feeds `drop_insertion`, the allocator tiers, or codegen's
+//! teardown: whether every field was initialised before a throw, whether a
+//! pointer's address escaped, whether a class's objects ever cross a thread,
+//! whether a local's buffer was re-bound.
+
+pub(crate) mod address_taken;
+pub(crate) mod alloc_routing;
+pub(crate) mod ctor_init;
+pub(crate) mod ffi_string_ownership;
+pub(crate) mod loop_arena_scope;
+pub(crate) mod returns_owned_string;
+pub(crate) mod shared_weak_usage;
+pub(crate) mod thread_locality;
+pub(crate) mod zero_init;
+
+pub(in crate::hir_analyses) mod malloc_check_downgrade;

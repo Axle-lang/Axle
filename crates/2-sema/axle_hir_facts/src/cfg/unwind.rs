@@ -6,14 +6,16 @@
 //! [`axle_hir::CallEffect`] for a call, on [`axle_hir::UnwindEdge`] for an
 //! allocation or an `await`.
 //!
-//! Three passes touch that list: `hir_passes::drop_insertion` writes it,
+//! Four passes touch that list: `hir_passes::drop_insertion` writes it,
 //! `hir_passes::async_lowering` redirects the `Local` reads inside it onto frame
-//! fields, and `hir_analyses::thread_locality` stamps the atomicity of the
-//! refcount statements inside it. Each needs the same answer to "which nodes
-//! carry one, and where", and a pass that answered with a shorter list would
-//! leave a site's replay list holding dissolved locals or a mismatched
-//! atomicity. The list lives here once, and the same predicate keys the
-//! program-level snapshot table (`drop_insertion::collect_throwing_site_ids`).
+//! fields, `hir_analyses::thread_locality` stamps the atomicity of the refcount
+//! statements inside it, and `hir_passes::async_lowering::release_nulling` nulls
+//! the frame field a release inside it frees. Each needs the same answer to
+//! "which nodes carry one, and where", and a pass that answered with a shorter
+//! list would leave a site's replay list holding dissolved locals, a mismatched
+//! atomicity, or a released payload the frame teardown frees a second time. The
+//! list lives here once, and the predicate and the carriers are the two
+//! enumerations this module pairs in `set_node_unwind_cleanups`.
 
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindEdge};
@@ -103,29 +105,50 @@ pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
     // The predicate and the carrier are two enumerations of one set, and only
     // this pairing keeps them equal: a raising shape added to the predicate but
     // not here would key a snapshot the node cannot hold, so its unwind edge
-    // would replay nothing while the program-level table claimed otherwise.
+    // would replay nothing while the walk believed it had stamped one.
     debug_assert!(
         stmts.is_empty() || !carries_unwind_edge(expr) || node_unwind_cleanups_mut(expr).is_some(),
         "a raising node the predicate accepts must accept the stamp"
     );
 }
 
-/// The cleanups `expr` already carries, mutably — `None` when it carries none,
-/// so a caller that rewrites the list never materialises one on a site that has
-/// nothing to replay.
+/// The cleanups `expr` already carries — `None` when it carries none, so a
+/// reader never confuses a site with nothing to replay for a site whose replay
+/// list is empty.
+pub fn node_unwind_cleanups(expr: &HirExpr) -> Option<&[HirStmt]> {
+    match &expr.kind {
+        HirExprKind::Call(c) => {
+            let site = c.effect.site.as_ref()?;
+            if site.unwind_cleanups.is_empty() {
+                return None;
+            }
+            Some(site.unwind_cleanups.as_slice())
+        }
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
+            stamped_cleanups(&a.unwind)
+        }
+        HirExprKind::ArenaAlloc(a) => stamped_cleanups(&a.unwind),
+        HirExprKind::Await(a) => stamped_cleanups(&a.unwind),
+        HirExprKind::AwaitTimeout(a) => stamped_cleanups(&a.unwind),
+        _ => None,
+    }
+}
+
+/// The cleanups `expr` already carries, as the backing list a rewrite mutates
+/// in place — `None` when it carries none, so a caller that splices statements
+/// into the list never materialises one on a site that has nothing to replay.
 ///
-/// The way a later pass keeps the node-borne list in step with the
-/// program-level snapshot it mirrors: both hold the same cloned statements, and
-/// a transformation applied to one alone leaves the other naming storage that no
-/// longer exists.
-pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut [HirStmt]> {
+/// A walker that must add a statement to the list (splice a null after a
+/// release) or redirect a `Local` read onto a frame field needs the list as a
+/// `Vec`, not a slice: only the owned list can grow.
+pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut Vec<HirStmt>> {
     match &mut expr.kind {
         HirExprKind::Call(c) => {
             let site = c.effect.site.as_mut()?;
             if site.unwind_cleanups.is_empty() {
                 return None;
             }
-            Some(site.unwind_cleanups.as_mut_slice())
+            Some(&mut site.unwind_cleanups)
         }
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
             stamped_cleanups_mut(&mut a.unwind)
@@ -137,14 +160,22 @@ pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut [HirStmt]> {
     }
 }
 
-/// The stamped list of `edge`, or `None` when it is unstamped. Guards the
-/// allocating [`UnwindEdge::cleanups_mut`] so probing an unstamped edge does not
-/// turn it into a stamped-but-empty one.
-fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut [HirStmt]> {
+/// The stamped list of `edge`, or `None` when it is unstamped.
+fn stamped_cleanups(edge: &UnwindEdge) -> Option<&[HirStmt]> {
     if edge.is_empty() {
         return None;
     }
-    Some(edge.cleanups_mut().as_mut_slice())
+    Some(edge.cleanups())
+}
+
+/// The stamped list of `edge`, or `None` when it is unstamped. Guards the
+/// allocating [`UnwindEdge::cleanups_mut`] so probing an unstamped edge does not
+/// turn it into a stamped-but-empty one.
+fn stamped_cleanups_mut(edge: &mut UnwindEdge) -> Option<&mut Vec<HirStmt>> {
+    if edge.is_empty() {
+        return None;
+    }
+    Some(edge.cleanups_mut())
 }
 
 #[cfg(test)]
@@ -219,9 +250,9 @@ mod tests {
     }
 
     /// The predicate and the carrier must name the same set: a node the
-    /// predicate accepts but the setter cannot reach keeps its entry in the
-    /// program-level table alone, and a reader consulting the node replays
-    /// nothing on that unwind edge — the frame's owned locals leak.
+    /// predicate accepts but the setter cannot reach would take the stamp
+    /// nowhere, and a reader consulting the node would replay nothing on that
+    /// unwind edge — the frame's owned locals leak.
     #[test]
     fn test_every_carrying_node_accepts_a_stamp() {
         for mut node in every_raising_node() {
@@ -233,6 +264,21 @@ mod tests {
                 "carrier: {:?}",
                 node.kind
             );
+        }
+    }
+
+    /// The immutable and the mutable accessor must name the same list on the
+    /// same node: a reader that probes with one and a writer that edits with the
+    /// other cannot disagree about whether a site carries a replay list.
+    #[test]
+    fn test_immutable_and_mutable_accessors_agree() {
+        for mut node in every_raising_node() {
+            assert!(node_unwind_cleanups(&node).is_none());
+            set_node_unwind_cleanups(&mut node, &one_cleanup());
+            let shared = node_unwind_cleanups(&node).map(|c| c.len());
+            let owned = node_unwind_cleanups_mut(&mut node).map(|c| c.len());
+            assert_eq!(shared, owned);
+            assert_eq!(shared, Some(1));
         }
     }
 

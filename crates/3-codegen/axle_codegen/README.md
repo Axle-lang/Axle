@@ -81,9 +81,11 @@ emission; `mem/` fields, indexing and `malloc<T>`; `aggregates/` arrays and thei
 storage; `alloc/` the four allocation tiers; `assignment/`; `loops/`;
 `exceptions/` for throw, landing pads and unwind tables; `concurrency/` for
 spawn, futures and the mutex bridges; `closures/`; `builtins/` and
-`vector_builtins/`; `runtime/` for the calls into the C ABI; `nullable.rs`,
-`rtti_tag.rs`, `decl_types.rs` and `exit.rs` for the shapes that fit nowhere
-else.
+`vector_builtins/`; `runtime/` for the calls into the C ABI; `types/` for how an
+HIR type becomes an LLVM one — the mapping table, the RTTI tag slot, the struct
+definitions and the nullable representation; `state/` for where a binding's
+value lives and what a whole module shares; `exit/` for the clean-exit chain
+and the block-termination probes.
 
 Two of its directories are load-bearing beyond their contents:
 

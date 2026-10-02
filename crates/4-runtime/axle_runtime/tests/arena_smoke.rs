@@ -1,9 +1,9 @@
-//! Integration smoke test for the arena allocator's legacy
-//! single-call path (`axle_arena_allocate` / `axle_arena_free_all`).
+//! Integration smoke test for the arena allocator's single-call path
+//! (`axle_arena_allocate` / `axle_arena_free_all`).
 //!
 //! Bootstraps the `tests/` harness for `axle_runtime` and exercises
 //! the arena from outside the crate — the unit tests live inside
-//! `src/arena.rs` and reach private state, so an external entry
+//! `src/mem/arena/mod.rs` and reach private state, so an external entry
 //! point is the right place to lock the *public* ABI surface that
 //! codegen-emitted IR calls into.
 
@@ -18,7 +18,7 @@ extern crate axle_reactor as _;
 
 use axle_runtime::arena::{axle_arena_allocate, axle_arena_free_all};
 
-/// Multiple small allocations from the legacy path must return
+/// Multiple small allocations from this path must return
 /// distinct, non-null, 16-byte-aligned pointers and survive a
 /// `free_all` followed by re-allocation (chunk recycling).
 #[test]

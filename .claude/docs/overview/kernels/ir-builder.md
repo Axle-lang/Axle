@@ -394,6 +394,13 @@ to be *defined*, whose parameter types come from the front end. It is what
 `code_fn_type` takes, so the fat convention's trailing environment is still
 appended in one place.
 
+`Callee` is the other end of that convention: the resolved function value an
+indirect call goes through, a variant per shape — `Thin` is the code pointer
+alone, `Fat` carries the `{code, env}` pair. The environment is part of the
+variant rather than a parameter beside a shape, so a fat call cannot be spelled
+without it, and `Callee::shape()` derives the signature the call is made
+against from that same variant.
+
 What both remove from the back end is `BasicMetadataValueEnum` and
 `BasicMetadataTypeEnum` — inkwell's words for "thing in an argument position",
 which name nothing in the language being compiled. Together with `MdOperand`,
@@ -573,8 +580,12 @@ module-wide `verify()`: a parameter slot past the arity, a malformed `align`,
 and an `allocsize` operand naming an argument the function does not have —
 the last being the one a caller derives from a table rather than from the
 signature in front of it, which is where an index and a declaration drift
-apart. `AllocSizePlan::bytes` / `::elements` name the two allocator shapes,
-because the two argument indices swap between them.
+apart. It also refuses the one incoherence a plan can carry while every operand
+is well-formed: two parameter entries claiming the same slot — the merge door
+`FnAttrPlan::param` prevents it, but a literal aggregate reaches around it, and
+applying both lands the later entry on top of the earlier. `AllocSizePlan::bytes` /
+`::elements` name the two allocator shapes, because the two argument indices swap
+between them.
 
 Attachment itself is `attributes/`, one file per question: `kind` the spellings
 and their constructors behind the closed `AttrKind` enum, `effects` the

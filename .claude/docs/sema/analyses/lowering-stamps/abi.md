@@ -33,9 +33,12 @@ decided:
 The lone-pointer count is computable here because the pass has the whole
 function in hand; the pointer-ness predicate mirrors codegen's
 `param_abi_type` lowering (pointer-like / `String` / `Array` / raw `Ptr` /
-function pointer / non-handle `User(class)`; stdlib handle classes
-lower to `i64`, not a pointer). Codegen reads the three booleans and
-applies the matching LLVM attribute without re-inspecting `HirType`.
+function pointer / non-handle `User(id)`). Which `User(id)` is a pointer is
+the one door `HirTypeDef::param_abi_is_pointer`, read — not a local
+`Class | Exception` list — so a class, an exception and a trait all count
+(traits are reference types too), while stdlib handle classes lower to `i64`
+and do not. Codegen reads the three booleans and applies the matching LLVM
+attribute without re-inspecting `HirType`.
 
 A **native** binding stamps these only when it speaks for its symbol alone:
 it is the one native linking that symbol (`HirFunction::linked_symbol`) and

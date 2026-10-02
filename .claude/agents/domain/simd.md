@@ -34,7 +34,7 @@ Router: `axle-docs-simd` (11 pages), plus `axle-docs-codegen` for the lowering h
 |---|---|
 | `.claude/docs/simd/` | the vector type, the builtin surface, the dispatch model |
 | `.claude/docs/codegen/optimization/` | the metadata a vectorised loop carries |
-| `crates/2-sema/axle_sema/src/hir_passes/auto_vectorize/` | the pass that turns a scalar loop into a vector one |
+| `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` | the pass that turns a scalar loop into a vector one |
 | `crates/2-sema/axle_sema/src/hir_analyses/{loop_shape,trip_count,scalar_signedness}` | the facts the vectoriser reads — an unstamped one keeps the loop scalar |
 | `crates/0-base/axle_hir/src/verdict/vector.rs` | the total enum carrying the vector classification |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/` | the lowerings: `splat`, `blend`, `cmp`, `extract`, `fma`, `insert`, `mask`, `memory`, `reduce` |

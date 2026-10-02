@@ -1,6 +1,6 @@
 # `factory_inline` — an allocation behind a call
 
-`crates/2-sema/axle_sema/src/hir_passes/factory_inline/`
+`crates/2-sema/axle_sema/src/hir_passes/dispatch/factory_inline/`
 
 ## The gap it closes
 
@@ -10,18 +10,14 @@ escape — and it cannot look through `let a = make(i)`, because inside `make`
 the allocation *is* returned, which is an escape there. So the allocation stays
 `HeapAlloc`: a `malloc` and a `free` per call.
 
-Measured on twenty million iterations, `let a = make(i)` against the same loop
-with the allocation written where it is used:
-
-| | `-O0` | `-O1` | `-O2` |
-|---|---|---|---|
-| behind the call | 370 ms | **362 ms** | 0 ms |
-| written inline | 5 ms | **3 ms** | 0 ms |
-| behind the call, with this pass | **3 ms** | **3 ms** | 0 ms |
-
-LLVM closes the gap at `-O2` by inlining `make` itself and then removing the
-allocation pair, which is exactly why the gap is invisible unless it is measured
-at the levels people build at. Two of the three columns are ours to fix.
+Written behind the call, `let a = make(i)` reaches a stack promotion only when
+the factory is inlined; written where it is used, it is promoted directly. So
+the behind-the-call shape pays a `malloc` / `free` pair per call for as long as
+nothing inlines `make` — a cost proportional to the call count, not to the
+object. LLVM closes the gap at `-O2` by inlining `make` itself and removing the
+pair, which is why the gap is invisible at the level people build at; this pass
+closes it earlier, matching the behind-the-call shape to the inline one wherever
+`make` stays out of line.
 
 ## What it does
 

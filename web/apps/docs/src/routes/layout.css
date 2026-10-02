@@ -30,3 +30,43 @@
   border-radius: 0.3rem;
   padding: 0.15em 0.4em;
 }
+
+/* Wide content scrolls inside its own box; the column never widens.
+
+   A flex or grid item defaults to `min-width: auto`, i.e. never narrower
+   than its content, so a single long line propagates outward and the whole
+   page scrolls sideways — the ancestor that could have contained it does
+   not shrink. `min-width: 0` releases that, which is what lets the boxes
+   below do the scrolling instead of the document. */
+.prose {
+  min-width: 0;
+}
+
+/* `anywhere` (rather than `break-word`) also lets a long inline token
+   shrink the *intrinsic* width of its container, so it cannot wedge the
+   column open. Cells are deliberately left out: a table's columns are what
+   the scroll box above is for, and breaking mid-token in a cell would
+   shrink the table back to fit instead of letting it scroll. */
+.prose p,
+.prose li,
+.prose dd {
+  overflow-wrap: anywhere;
+}
+
+/* The highlighter already sets `overflow-x-auto` on <pre>; the cap is what
+   keeps a long code line from being the thing that widens the column. */
+.prose pre {
+  max-width: 100%;
+}
+
+/* Wrapped in mdsvex.config.js. The table keeps its `width: 100%`, so it
+   fills the column when it fits and scrolls when its columns outgrow it. */
+.prose .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 1.25em;
+}
+
+.prose .table-scroll > table {
+  margin-block: 0;
+}

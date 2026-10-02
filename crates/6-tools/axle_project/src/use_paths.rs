@@ -262,13 +262,11 @@ pub(crate) fn scan_uses(
             let end = u.span.end() as usize;
             let sig = use_sig::canonical_use_sig(&segs.join("::"), &u.tree);
 
-            // Classify the whole `use` tree from the shared `path` prefix.
-            // A bare `Leaf` (`use crate::config;` / `use crate::config::X;`)
-            // and every endpoint of a braced group (`use crate::{a, b};`) go
-            // through the same module-vs-symbol logic, so a group's local
-            // modules are all folded in as deps — not lost to the symbol
-            // path. The returned kind drives suppression of this one
-            // declaration's byte range.
+            // Classify the whole `use` tree from the shared `path` prefix. A
+            // bare `Leaf` and every endpoint of a braced group go through the
+            // same module-vs-symbol logic, so a group's local modules are all
+            // folded in as deps rather than lost to the symbol path; the
+            // returned kind drives suppression of this declaration's range.
             let kind = classify_use_tree(&u.tree, &segs, &ctx, &mut scan);
             uses.push(UseSite {
                 start,

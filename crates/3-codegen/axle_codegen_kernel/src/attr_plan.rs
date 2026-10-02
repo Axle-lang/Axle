@@ -48,6 +48,11 @@ const SLOT_PAST_ARITY: &str = "apply_fn_plan: a parameter slot is past the funct
 const ALLOCSIZE_SLOT_PAST_ARITY: &str =
     "apply_fn_plan: an allocsize operand names an argument past the function's arity";
 
+/// Two parameter entries claim the same slot. Each would be applied in turn,
+/// so the later one lands on top of the earlier — the merge
+/// [`FnAttrPlan::param`] exists to prevent, reached around by a literal plan.
+const DUPLICATE_SLOT: &str = "apply_fn_plan: two parameter entries claim the same slot";
+
 /// `allocsize(elt_size_arg[, num_elts_arg])` — the argument *indices* LLVM
 /// reads the allocation size from, not the size itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,15 +248,16 @@ pub fn apply_allocator_attrs<'ctx>(types: Types<'ctx>, function: Function<'ctx>)
 /// can reason about. Validating first makes the operation atomic, which is
 /// what the module doc claims for it.
 ///
-/// Slot coherence needs no check: [`FnAttrPlan::param`] is the only way to
-/// reach a [`ParamAttrPlan`], and it merges into the existing entry for a
-/// slot rather than appending a competing one.
+/// Slot coherence is checked, not assumed: [`FnAttrPlan::param`] is the merge
+/// door, but the fields are `pub` and the type derives `Default`, so a literal
+/// aggregate reaches a duplicate without it, and applying both entries would
+/// land the second on top of the first.
 ///
 /// # Errors
 /// [`IrError::Shape`](crate::ir::IrError::Shape) when a parameter slot or an `allocsize` operand is past
-/// the function's arity, or when an `align` operand is not a non-zero power of
-/// two within LLVM's range. In every case the function is left exactly as it
-/// was found.
+/// the function's arity, when two parameter entries claim the same slot, or when
+/// an `align` operand is not a non-zero power of two within LLVM's range. In
+/// every case the function is left exactly as it was found.
 pub fn apply_fn_plan<'ctx>(
     types: Types<'ctx>,
     function: Function<'ctx>,
@@ -299,15 +305,22 @@ pub fn apply_fn_plan<'ctx>(
     Ok(())
 }
 
-/// Screen every operand of `plan` LLVM could reject against `function`,
-/// attaching nothing. Split out so the read of [`apply_fn_plan`] is
-/// "check, then attach" and neither half can quietly grow into the other.
+/// Screen `plan` against `function`, attaching nothing. Split out so the read
+/// of [`apply_fn_plan`] is "check, then attach" and neither half can quietly
+/// grow into the other. It checks what LLVM would reject at `verify()` *and*
+/// the one coherence a literal plan can break — two entries for one slot.
 fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
     let arity = function.param_count();
     if let Some(bad) = plan.params.iter().find(|p| p.slot >= arity) {
         return Err(IrError::shape_detail(
             SLOT_PAST_ARITY,
             format!("slot {} of a function taking {arity} parameters", bad.slot),
+        ));
+    }
+    if let Some(slot) = duplicate_slot(&plan.params) {
+        return Err(IrError::shape_detail(
+            DUPLICATE_SLOT,
+            format!("slot {slot} is claimed by two entries"),
         ));
     }
     if let Some(bad) = plan
@@ -334,4 +347,18 @@ fn validate(function: Function<'_>, plan: &FnAttrPlan) -> IrResult<()> {
         ));
     }
     Ok(())
+}
+
+/// The first slot two parameter entries claim, if any. A plan is tiny — one
+/// entry per parameter — so the scan is a linear walk over the slots already
+/// seen, not a set sized for a table it will never hold.
+fn duplicate_slot(params: &[ParamAttrPlan]) -> Option<u32> {
+    let mut seen: Vec<u32> = Vec::with_capacity(params.len());
+    for p in params {
+        if seen.contains(&p.slot) {
+            return Some(p.slot);
+        }
+        seen.push(p.slot);
+    }
+    None
 }

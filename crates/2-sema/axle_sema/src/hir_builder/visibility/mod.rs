@@ -95,14 +95,10 @@ pub(crate) fn is_visible_here(ctx: &LowerCtx, sight: Sight) -> bool {
             _ => false,
         },
         Visibility::File => declared_in == ctx.current_module,
-        // The two rungs below refuse on a missing owner rather than admitting:
-        // an unattributable member is one the compiler synthesised, and no
-        // user source names one. Refusing costs a diagnostic nobody can
-        // trigger; admitting would open every synthesised member to every
-        // module.
-        // The class being lowered, or one that derives from the declaring one
-        // — `is_subclass_or_same` answers for a subclass and for a trait
-        // implementer alike.
+        // The two rungs below refuse on a missing owner rather than admit:
+        // unattributable members are compiler-synthesised, so refusing costs an
+        // untriggerable diagnostic while admitting would open them all.
+        // Matches the class being lowered or a subclass — trait implementers too.
         Visibility::Derived => match (declared_by, ctx.fn_ctx.current_class) {
             (Some(owner), Some(here)) => ctx.is_subclass_or_same(here, owner),
             _ => false,

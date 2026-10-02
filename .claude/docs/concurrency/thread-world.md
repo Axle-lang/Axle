@@ -45,7 +45,7 @@ for the LLVM IR shape.
 
 **Known limitation — `spawn new Class()` ctor-throw leaks `self_ptr`.**
 When the spawn target is a constructor (`spawn new Class(…)`), the thunk's
-`emit_ctor_alloc_call` (`codegen/concurrency/thunk.rs`) mallocs the receiver
+`emit_ctor_alloc_call` (`hir_codegen/concurrency/thunk.rs`) mallocs the receiver
 `self_ptr` and calls the ctor. If that ctor **throws**, the `HeapOwned(User)`
 result rides `widen_value_to_i64` (`build_ptr_to_int`) with no exception
 poll on that path, so the malloc'd `self_ptr` leaks. A correct fix gates a
@@ -139,4 +139,4 @@ entire lifetime.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering
-- `crates/4-runtime/axle_runtime/src/concurrency/mutex.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry
+- `crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs` — `axle_mutex_lock`/`_unlock`, the sharded registry

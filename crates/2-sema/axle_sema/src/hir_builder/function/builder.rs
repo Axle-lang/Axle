@@ -306,12 +306,10 @@ impl<'a> HirFunctionBuilder<'a> {
             (KindTemplate::Destructor(class), Some(self_param)) => {
                 HirFunctionKind::Destructor { class, self_param }
             }
-            // A Method/Ctor/Dtor template with no injected receiver means
-            // the caller forgot `with_self`/`with_value_self`. Every
-            // `convert_*` entry injects the receiver, so this is
-            // unreachable — pin it in debug and fall back to Free in release
-            // so the HIR stays consistent rather than binding `self` to a
-            // stray user param.
+            // A Method/Ctor/Dtor template with no injected receiver means the caller forgot
+            // `with_self`/`with_value_self`. Every `convert_*` entry injects the receiver, so
+            // this is unreachable — pinned in debug, falling back to Free in release so the HIR
+            // stays consistent rather than binding `self` to a stray user param.
             (
                 KindTemplate::Method(_)
                 | KindTemplate::Constructor(_)
@@ -336,7 +334,7 @@ impl<'a> HirFunctionBuilder<'a> {
             id: FunctionId::new(0),
             name,
             kind,
-            crate_id: ctx.current_crate,
+            crate_id: ctx.crate_ctx.current_crate,
             params,
             return_type,
             body: hir_body,

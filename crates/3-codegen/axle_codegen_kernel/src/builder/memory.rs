@@ -81,9 +81,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// The store claims the value type's alignment, capped at what allocated
     /// storage guarantees ([`claimable_align`]).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn store(
         &self,
         ptr: Pointer<'ctx>,
@@ -100,9 +97,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// The type is the address's, never the caller's, so a read cannot ask for
     /// a width the slot does not have — which `load` cannot refuse, since the
     /// pointer it takes says nothing about its pointee.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Value<'ctx>> {
         self.load(addr.holds(), addr.ptr(), name)
     }
@@ -111,11 +105,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// half of [`Self::load_unaligned`], and byte alignment for the same
     /// reason: the natural alignment is a promise about the address, and an
     /// address computed as a byte offset into a buffer does not make it.
-    ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted store refuses the alignment;
-    /// otherwise propagates an inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted store refuses the alignment.
     pub fn store_unaligned(
         &self,
         ptr: Pointer<'ctx>,
@@ -135,22 +126,18 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// comes back is settled before the load is emitted. Answering the union
     /// and letting the caller downcast asks the same question twice, and puts
     /// the invariant in a string at each of the sites that ask.
-    ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold an integer — reported
     /// against the *address*, which is the thing that was wrong, rather than
-    /// against a value that was loaded anyway. Otherwise propagates an
-    /// inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// against a value that was loaded anyway.
     pub fn load_int_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Int<'ctx>> {
         expect_int_type(addr.holds(), ADDR_HOLDS_NO_INT)?;
         expect_int(self.load_at(addr, name)?, ADDR_HOLDS_NO_INT)
     }
 
     /// Load what `addr` holds, as a pointer. See [`Self::load_int_at`].
-    ///
     /// # Errors
-    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold a pointer; otherwise
-    /// propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::Shape`](crate::ir::IrError::Shape) when `addr` does not hold a pointer.
     pub fn load_ptr_at(&self, addr: Addr<'ctx>, name: &str) -> IrResult<Pointer<'ctx>> {
         expect_ptr_type(addr.holds(), ADDR_HOLDS_NO_PTR)?;
         expect_ptr(self.load_at(addr, name)?, ADDR_HOLDS_NO_PTR)
@@ -162,10 +149,8 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// a caller holding a value of another shape has a conversion to emit, and
     /// which conversion that is, is a decision about the language. The kernel
     /// guards the shape; it does not decide the meaning.
-    ///
     /// # Errors
-    /// [`IrError::IllegalArgument`] when `value` is not of the address's type;
-    /// otherwise propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
+    /// [`IrError::IllegalArgument`] when `value` is not of the address's type.
     pub fn store_at(
         &self,
         addr: Addr<'ctx>,
@@ -201,7 +186,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// asked what it expects. A caller that has a value of a different shape
     /// has a conversion to emit first, and that conversion is a decision about
     /// the language, which is why this refuses rather than adapts.
-    ///
     /// # Errors
     /// [`IrError::IllegalArgument`] when `index` names no field, or when
     /// `value` is not of the field's type; otherwise propagates the GEP's
@@ -228,10 +212,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// overflow after ~60k iterations). Routing alloca emission through this
     /// method makes the wrong-block hazard unreachable — the caller never
     /// names a block, so it cannot emit into a loop body by mistake.
-    ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) if no block is positioned or the function has no
-    /// entry block; propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the alloca.
+    /// entry block.
     pub fn alloca_in_entry(
         &self,
         ty: impl Into<Repr<'ctx>>,
@@ -263,7 +246,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// [`Self::store_at`] cannot read the slot at a width it was never sized
     /// for — which opaque pointers otherwise hide from LLVM and from
     /// `verify()`.
-    ///
     /// # Errors
     /// Propagates [`Self::alloca_in_entry`]'s.
     pub fn slot_in_entry(&self, ty: impl Into<Repr<'ctx>>, name: &str) -> IrResult<Addr<'ctx>> {
@@ -277,9 +259,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     ///
     /// The load claims the pointee type's alignment, capped at what allocated
     /// storage guarantees ([`claimable_align`]).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn load<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
@@ -303,11 +282,9 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// an unaligned load. On the targets Axle emits for, the instruction is the
     /// same; what differs is that the optimiser may no longer assume the low
     /// bits are clear, and no sanitiser reports a violation that is not one.
-    ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the emitted value is not an instruction the
-    /// alignment can be set on; otherwise propagates an inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// alignment can be set on.
     pub fn load_unaligned<T: TypedAs<'ctx>>(
         &self,
         pointee_ty: T,
@@ -334,13 +311,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// offset at all. A bare pointer threw that away and left every caller to
     /// restate the field type at its `load` — a restatement nothing checks,
     /// and one that reads the wrong width in silence under opaque pointers.
-    ///
     /// # Errors
     /// [`IrError::IllegalArgument`] when the pointee is not a struct, or names
     /// no field at `index` (an opaque struct included, having none). Both are
     /// the *call* being wrong rather than the emitted module, which is what
-    /// points a reader at the caller. Any other cause keeps its original
-    /// [`BuilderError`](inkwell::builder::BuilderError).
+    /// points a reader at the caller.
     pub fn struct_gep(
         &self,
         pointee_ty: impl Into<Repr<'ctx>>,
@@ -366,9 +341,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// `memset(dest, val, size)` with `dest` aligned to `align` bytes, capped
     /// at [`claimable_align`].
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memset(
         &self,
         dest: Pointer<'ctx>,
@@ -382,9 +354,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
 
     /// `memcpy(dest, src, size)` with the given source/destination byte
     /// alignments, each capped at [`claimable_align`].
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memcpy(
         &self,
         dest: Pointer<'ctx>,
@@ -401,9 +370,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// alignments, each capped at [`claimable_align`]. Unlike
     /// [`Self::memcpy`], `dest` and `src` may overlap — `@llvm.memmove` has no
     /// no-overlap precondition.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn memmove(
         &self,
         dest: Pointer<'ctx>,
@@ -423,9 +389,6 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     /// same three attributes): a C string is read, never compared by address,
     /// so every one of them wants the linker to fold equal contents. Leaving
     /// that to the caller is how one call site got it and the other did not.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn global_string_ptr(&self, text: &str, name: &str) -> IrResult<Global<'ctx>> {
         let global: Global<'ctx> = self.emit(|b| b.build_global_string_ptr(text, name))?;
         globals::mark_content_addressed(global.llvm());
@@ -433,17 +396,11 @@ impl<'ctx, 'a> FnBuilder<'ctx, 'a> {
     }
 
     /// `true` when `ptr` is null (`ptr == null`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn is_null(&self, ptr: Pointer<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.emit(|b| b.build_is_null(ptr.llvm(), name))
     }
 
     /// `true` when `ptr` is non-null (`ptr != null`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn is_not_null(&self, ptr: Pointer<'ctx>, name: &str) -> IrResult<Cond<'ctx>> {
         self.emit(|b| b.build_is_not_null(ptr.llvm(), name))
     }

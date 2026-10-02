@@ -88,13 +88,9 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
                 Some(HirElse::Block(b)) => v.rewrite_block(b),
                 Some(HirElse::ElseIf(else_if)) => {
                     // The `else if` slot holds exactly one statement, so it
-                    // cannot host a prepended sibling. Rewrite the inner
-                    // statement through a scratch vec and reinstall the
-                    // result. The slot is always an `If` (the `else if`
-                    // grammar), which the rewriters re-emit one-for-one, so
-                    // a single result is the invariant — assert it rather
-                    // than silently dropping any extra a future rewriter
-                    // might emit here.
+                    // cannot host a prepended sibling: rewrite through a scratch
+                    // vec and reinstall the single result, asserting the count
+                    // rather than dropping any extra a rewriter emits.
                     let inner =
                         mem::replace(else_if.as_mut(), HirStmt::new(HirStmtKind::Error, span));
                     let mut scratch = Vec::new();
@@ -114,15 +110,10 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
         HirStmtKind::While(w) => v.rewrite_block(&mut w.body),
         HirStmtKind::DoWhile(dw) => v.rewrite_block(&mut dw.body),
         HirStmtKind::ForLoop(fl) => {
-            // The C-style `for` init declares a binding (`for (let s =
-            // …; …)`) sharing the body's scope: a `HirStmtRewrite` pass
-            // must reach it or its owning binding is never balanced /
-            // cleaned (a silent leak). The single init slot cannot host a
-            // *prepended* sibling, so route any the rewriter emits (a
-            // `RefcountInc` before the binding) into the loop-level `out`
-            // — they land before the loop statement, where the init runs
-            // once. The rewriter's re-emission of the init itself is the
-            // last produced statement; reinstall it into the slot.
+            // The C-style `for` init declares a binding in the body's scope, so a
+            // rewrite must reach it or its owning binding is never balanced. The
+            // single init slot cannot host prepended siblings, so those go into the
+            // loop-level `out`; the init itself is reinstalled last.
             if let Some(init) = fl.init.take() {
                 let mut scratch = Vec::with_capacity(1);
                 v.rewrite_stmt(*init, &mut scratch);
@@ -237,16 +228,9 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         HirStmtKind::While(w) => rewrite_value_blocks(v, &mut w.condition),
         HirStmtKind::DoWhile(d) => rewrite_value_blocks(v, &mut d.condition),
 
-        // Remaining kinds carry no value-position block this pass cleans
-        // in place; their nested statement blocks ride `walk_stmt_rewrite`.
-        // `Synchronized.lock` and `ForOf.iterable` *can* grammatically
-        // host a value-position block (`synchronized (some_block) { … }`,
-        // `for (x of match k { … }) { … }`); leaving them here means an
-        // owning binding declared inside such a block is not cleaned —
-        // a rare leak, never a double-free / UAF (the omission is
-        // symmetric with `refcount_balance`, so the alias is neither
-        // inc'd nor dec'd, only never released). Enumerated (no wildcard)
-        // so a new `HirStmtKind` forces a decision.
+        // Remaining kinds carry no value-position block this pass cleans. A few
+        // (`Synchronized.lock`, `ForOf.iterable`) could host one, but leaving them
+        // only leaks a binding there — never a double-free. Enumerated, no wildcard.
         HirStmtKind::Return(None)
         | HirStmtKind::ForLoop(_)
         | HirStmtKind::ForOf(_)

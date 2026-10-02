@@ -47,7 +47,7 @@ still a reservation — and a lowering-time rule that asks about one of those ge
 its answer from the reservation.
 
 So the reservation carries the **declared kind**
-([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/type_def.rs)).
+([`HirTypeDef::reserved`](../../../../crates/0-base/axle_hir/src/program/model/type_def.rs)).
 A kind-blind one — every declaration reserved as an empty `Struct` — answered
 two rules wrongly for anything declared below its use:
 
@@ -182,7 +182,7 @@ After the freeze — and before any check runs — `synth_dtor::run` synthesises
 - For each class that owns heap fields and declares no `drop()`.
 - Running post-freeze gives fresh `FunctionId`s with no index shift.
 - Running pre-check lets escape / drop passes read the registry.
-- Publishes `HirProgram::synth_dtor_classes` so arena promotion can distinguish synth-only from user-written destructors.
+- Stamps each class's `ClassFacts::dtor` with a `DtorOrigin` (`Synthesised` / `UserWritten`) so arena promotion can distinguish synth-only from user-written destructors.
 
 See [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md).
 

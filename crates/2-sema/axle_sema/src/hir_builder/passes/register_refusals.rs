@@ -33,7 +33,7 @@ use crate::hir_builder::expr::dispatch::calls::{
 /// elsewhere: a single-crate build concatenates its modules, so the leaf name
 /// either resolves to a real declaration or resolves nowhere — and a call to a
 /// name that resolves nowhere is E0002 at the call site
-/// (`calls::free_function`). An *unused* import of a name that exists nowhere
+/// (`calls::path::free_function`). An *unused* import of a name that exists nowhere
 /// is still silent; that is a gap, not a mechanism.
 ///
 /// The rule is [`axle_hir::stdlib_metadata::StdlibMetadata::resolve_import`]:

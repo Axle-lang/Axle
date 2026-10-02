@@ -19,17 +19,21 @@
 //! conservative default. A fact the HIR does not carry has no function here —
 //! a reader that would have to compute one is a decision, and belongs in sema.
 //!
-//! The two addressing primitives [`ProgramCodegen::current_fn`] and
-//! [`ProgramCodegen::type_def`] (`super::ctx::resolve`) are the layer this
+//! The three addressing primitives [`ProgramCodegen::current_fn`],
+//! [`ProgramCodegen::current_local`] and [`ProgramCodegen::type_def`]
+//! (`super::ctx::resolve` and `super::ctx::local_index`) are the layer this
 //! folder is built on: they answer *which node*, the functions here answer
 //! *what it says*.
 //!
 //! [`ProgramCodegen::current_fn`]: super::ProgramCodegen::current_fn
+//! [`ProgramCodegen::current_local`]: super::ProgramCodegen::current_local
 //! [`ProgramCodegen::type_def`]: super::ProgramCodegen::type_def
 
 pub(in crate::hir_codegen) mod class;
 pub(in crate::hir_codegen) mod function;
 pub(in crate::hir_codegen) mod layout;
+pub(in crate::hir_codegen) mod local;
 pub(in crate::hir_codegen) mod memory;
+pub(in crate::hir_codegen) mod parameter;
 pub(in crate::hir_codegen) mod place;
 pub(in crate::hir_codegen) mod program;

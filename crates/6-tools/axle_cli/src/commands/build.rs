@@ -37,13 +37,13 @@ pub(crate) fn build_command(
     opts: PipelineOptions,
     cache: BuildCache,
 ) -> Result<(), String> {
-    // Resolve local sibling-module imports into one translation unit
-    // (a single-file program is returned unchanged). Lex / parse errors
-    // in any module are printed by the resolver itself.
-    // Named directly, but resolved as what it is: a file inside a project
-    // roots at that project's `src/` and reaches its seams through the
-    // port this build compiles. A file with no manifest above it keeps the
-    // single-file behaviour it always had.
+    // Resolve local sibling-module imports into one translation unit (a
+    // single-file program is returned unchanged); lex / parse errors are
+    // printed by the resolver.
+    //
+    // A file inside a project roots at that project's `src/` and reaches its
+    // seams through the port this build compiles; one with no manifest above
+    // it keeps the single-file behaviour.
     let files = project::unit_file(input, &opts.target_facts()).map_err(|_| String::new())?;
 
     // Create the output's parent directory (`-o out/x.ll` with no `out/`)
@@ -207,8 +207,7 @@ pub(crate) fn build_project_command(
     port_audit::promised_coverage(&ws)?;
 
     let hit = if ws.crates.len() == 1 {
-        // Single crate, no dependencies — the legacy local-merge path,
-        // byte-for-byte identical to before the workspace machinery.
+        // Single crate, no dependencies — the local-merge path.
         let entry = manifest.entry_path(project_dir);
         let (files, seams) =
             project::unit_with_seams(&entry, &root_ports).map_err(|_| String::new())?;
@@ -228,11 +227,10 @@ pub(crate) fn build_project_command(
             };
             port_audit::completeness(node, &crate_source.ports, &crate_source.seams)?;
         }
-        // Resolution runs before the cache is consulted, and that is the
-        // point: the key is the crate graph as it stands on disk *now*, so an
-        // edit in any member — not only the root — is seen. Resolving costs a
-        // read and a parse per crate; the skip it guards is codegen and the
-        // link.
+        // Resolution runs before the cache is consulted so the key is the
+        // crate graph as it stands on disk *now*: an edit in any member — not
+        // only the root — is seen. Resolving costs a parse per crate; what it
+        // guards is codegen and the link.
         let cache_key = (cache == BuildCache::Reuse).then(|| {
             build_cache::workspace_key(
                 &sources,

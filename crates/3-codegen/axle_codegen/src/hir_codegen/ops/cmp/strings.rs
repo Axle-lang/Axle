@@ -121,11 +121,9 @@ pub(in crate::hir_codegen) fn string_equals_maybe_null<'ctx, 'hir>(
     }
     let nptr = downcast::expect_ptr(value, "nullable string value is a pointer")?;
     let present = cg.ir().is_not_null(nptr, labels::LL_NULLABLE_IS_NULL)?;
-    // A null operand is unequal to any string, and the comparison is skipped
-    // rather than run against a null buffer. The region owns both φ
-    // predecessors: the comparison's exit — `string_equals` may branch, so it
-    // is not the block the arm entered — and the block the skip edge leaves,
-    // which has no name at this site.
+    // A null operand is unequal to any string, so the comparison is skipped over
+    // a null buffer. The region owns both φ predecessors: the comparison's exit
+    // (`string_equals` may branch) and the nameless block the skip edge leaves.
     let guard = CondGuard::open(
         &cg.ir(),
         present,

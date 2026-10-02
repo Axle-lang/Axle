@@ -26,7 +26,7 @@
 //!   other cannot be released twice.
 //! - [`strings`] — the owned-`String` producer predicate.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! It inverts between the modules here, so each states its own. The rule of
 //! thumb: answering "yes, it is retained / it escapes / it is co-owned" declines

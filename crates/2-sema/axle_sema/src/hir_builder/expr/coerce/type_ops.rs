@@ -3,10 +3,9 @@
 //! The HIR `Cast` variant carries a [`CastKind`] that tells codegen
 //! which LLVM instruction to emit (integer widen / truncate,
 //! float-to-int, up / downcast, …). Picking the right kind requires
-//! both the source and target types to be known. We classify the
-//! simple numeric cases here; genuine reinterpret candidates (same
-//! shape, pointer ↔ pointer) get `Reinterpret`; everything else
-//! yields `None` and the caller emits a diagnostic.
+//! both the source and target types to be known, and [`classify_cast`]
+//! is the door that picks — including the pairs it refuses, which it
+//! answers `None` for so the caller can diagnose.
 //!
 //! `TypeCheck` is positive-only — `!is` is parsed as
 //! `Unary(LogicalNot, TypeCheck(..))` by the infix handler, so a
@@ -42,12 +41,10 @@ pub(crate) fn cast(
 ) -> HirExpr {
     let source = convert_expression(ctx, inner);
     let to = resolve_type(ctx, target, span);
-    // Source already diagnosed upstream — don't cascade a spurious
-    // `invalid cast: <error> as T`. The error sentinel is the Error
-    // *kind* (an unresolved identifier is an `Error` node carrying a
-    // `Unit` recovery type, not an `Error` type), so key on the kind as
-    // well as the type. Carry the target type forward so downstream
-    // still sees the intended shape.
+    // Source already diagnosed upstream — don't cascade a spurious `invalid
+    // cast: <error> as T`. The sentinel is the Error *kind* (an unresolved
+    // identifier is an `Error` node carrying a `Unit` recovery type), so key on
+    // the kind as well as the type.
     if matches!(source.kind, HirExprKind::Error) || matches!(source.ty, HirType::Error) {
         return ctx.make_error(span, to);
     }
@@ -69,14 +66,10 @@ pub(crate) fn cast(
         }
         return ctx.make_error(span, to);
     }
-    // `enum as <int>` — unwrap the discriminant and reconcile its width
-    // to the target `to`. The node is typed `to`, and codegen's
-    // `EnumToInt` lowering routes the unwrapped tag through the single
-    // `match_int_width` point (sext / trunc to `to`), so the stamped type
-    // and the produced width always agree — a narrower target truncates
-    // the tag exactly like `i32 as i8`. Lets a pure-Axle facade hand the
-    // raw tag to an `extern "C" fn` taking the backing int (an enum can't cross
-    // the FFI boundary as a value). Only integer targets; else falls through.
+    // `enum as <int>` unwraps the discriminant and reconciles its width to `to`
+    // through codegen's single `match_int_width` point (sext / trunc), so the
+    // stamped type and the produced width agree. Integer targets only; lets a
+    // facade hand the raw tag to an `extern "C" fn`.
     if let HirType::User(id) = &source.ty {
         if is_enum_type(ctx, *id)
             && matches!(
@@ -104,29 +97,19 @@ pub(crate) fn cast(
             );
         }
     }
-    // `addr as extern "C" (A, B) => R` — the other half of the C boundary.
-    // A `GetProcAddress` / `dlsym` / `vkGetInstanceProcAddr` returns an
-    // address and nothing else; this is what makes it callable.
-    //
-    // Nothing here can be checked. The address may be null, may point at a
-    // function of a different signature, may not point at code at all — so
-    // it earns the same `unsafe` gate as every other raw-pointer operation
-    // (E0707), and for the same reason: the confinement is what makes the
-    // audit `grep unsafe` mean something.
-    // `ptr` ↔ a thin C function pointer, in both directions. Split out
-    // because the pair is one subject with one gate, and it reads as such
-    // beside a classifier that has nothing to say about either.
+    // `addr as extern "C" (A, B) => R` — the other half of the C boundary: a
+    // `GetProcAddress` / `dlsym` / `vkGetInstanceProcAddr` returns an address
+    // and nothing else, and this is what makes it callable. Nothing here can be
+    // checked — the address may be null, of a different signature, or not code
+    // at all — so it earns the same `unsafe` gate (E0707) as every raw-pointer
+    // op. `fn_ptr_cast` owns the `ptr` ↔ thin C fn pair, one subject one gate.
     if let Some(e) = fn_ptr_cast::try_cast(ctx, &source, &to, span) {
         return e;
     }
-    // User↔User goes through a hierarchy-aware classifier first so
-    // we can distinguish upcast (safe Reinterpret) from downcast
-    // (rejected unless a preceding `is` already narrowed the source to
-    // the target — that narrowing makes this an identity Reinterpret, so
-    // a downcast reaching here is by definition unproven) and from
-    // unrelated pairs (statically impossible match — invalid cast). The
-    // structural classifier `classify_cast` handles every other
-    // shape (numeric widen / truncate, pointer-pointer, …).
+    // User↔User goes through a hierarchy-aware classifier first, to tell an
+    // upcast (safe Reinterpret) from a downcast (rejected unless a preceding `is`
+    // narrowed the source) and from unrelated pairs (impossible match);
+    // `classify_cast` handles every other shape.
     let kind = match classify_user_cast(ctx, &source.ty, &to) {
         Some(UserCastVerdict::Reject(reason)) => {
             let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
@@ -151,22 +134,12 @@ pub(crate) fn cast(
         ctx.err(SemanticError::invalid_cast(&from_p, &to_p, span));
         return ctx.make_error(span, to);
     };
-    // Float→int via surface `as` is rejected: the conversion is lossy
-    // and its rounding / out-of-range semantics must be named by the
-    // user (`Math::round` / `truncToInt` / `floorToInt` / `ceilToInt`).
-    // Stdlib code keeps the cast — those very conversions route through
-    // the sanctioned saturating `fptosi.sat` lowering, so the only
-    // float→int site is the library, never user source.
-    //
-    // This gate is the *explicit* `x as i32` half; the *implicit*
-    // coercion path (call argument / return slot / match arm) refuses
-    // the same `(float, int)` pair in `rules::numeric_assignable`,
-    // so `g(3.9)` against `fn g(x: i32)` is rejected exactly like
-    // `3.9 as i32`. The two halves agree — there is no silent-truncation
-    // back door. Pinned by
-    // `tests/samples/compile_fail/types/s08_float_arg_to_int_param.axle`
-    // (rejected) and `compile_pass/types/s08_implicit_numeric_widening_ok.axle`
-    // (lossless widenings still accepted).
+    // Float→int via surface `as` is rejected — the conversion is lossy and its
+    // rounding / out-of-range semantics must be named by the user (`Math::round`
+    // / `truncToInt` / …); stdlib code keeps the cast (the sanctioned saturating
+    // `fptosi.sat` lowering). The *implicit* coercion path (call argument /
+    // return / match arm) refuses the same pair in `rules::numeric_assignable`,
+    // so `g(3.9)` against `fn g(x: i32)` is rejected like `3.9 as i32`.
     if matches!(kind, CastKind::FloatToInt) && !ctx.opts.is_stdlib_module {
         let (from_p, to_p) = ctx.pretty_pair(&source.ty, &to);
         ctx.err(SemanticError::float_to_int_cast_forbidden(
@@ -175,10 +148,10 @@ pub(crate) fn cast(
         return ctx.make_error(span, to);
     }
     // Raw-pointer casts (`i64 → ptr<T>`, `ptr<T> → i64`, `ptr → ptr`,
-    // `array → ptr`) defeat provenance and bounds tracking, so they
-    // are only legal inside `unsafe`. The gate keys on the raw
-    // `HirType::Ptr` specifically — managed `T*` (HeapOwned / Shared)
-    // and class up/downcasts carry no `Ptr` and stay safe.
+    // `array → ptr`) defeat provenance and bounds tracking, so they are only
+    // legal inside `unsafe`. The gate keys on the raw `HirType::Ptr` — managed
+    // `T*` (HeapOwned / Shared) and class up/downcasts carry no `Ptr` and stay
+    // safe.
     if !ctx.in_unsafe() && (matches!(source.ty, HirType::Ptr(_)) || matches!(to, HirType::Ptr(_))) {
         ctx.err(SemanticError::raw_ptr_op_outside_unsafe(
             "a `ptr` cast",
@@ -227,11 +200,8 @@ fn report_provable_truncation(ctx: &mut LowerCtx, source: &HirExpr, to: &HirType
         return;
     };
     // The window and the overlap test are the kernel's lattice, not a second
-    // spelling of it: the target's two readings joined, and "provably out of
-    // range" is the meet being ⊥. ⊥ on the *operand* side is dead code, which
-    // is why the range is destructured before the meet — a ⊥ meets everything
-    // to ⊥, and reporting on that would refuse an expression no execution
-    // reaches.
+    // spelling: the target's two readings joined, "provably out of range" = the
+    // meet is ⊥. An operand's own ⊥ is dead code, so destructure before the meet.
     let window = Interval::of_kind(kind).join(Interval::of_kind(kind.flip_sign()));
     let (Interval::Range { lo, hi }, Interval::Range { lo: wlo, hi: whi }) = (
         infer_range(source, &ctx.fn_ctx.bounds_scope).to_interval(),
@@ -285,11 +255,10 @@ pub(crate) fn type_check(
     // are rejected here rather than falling back to a sentinel id
     // that would silently reference whichever type occupies slot 0.
     let resolved = resolve_type(ctx, against, span);
-    // Peel pointer / nullable / arena wrappers — `x is Dog` / `x is
-    // Dog*` / `x is Dog?` should all resolve to the underlying class
-    // id. The hierarchy walker on the codegen side reads the runtime
-    // tag through the receiver pointer regardless of the static
-    // wrapper shape.
+    // Peel pointer / nullable / arena wrappers — `x is Dog` / `x is Dog*` /
+    // `x is Dog?` all resolve to the underlying class id. The hierarchy walker
+    // on the codegen side reads the runtime tag through the receiver pointer
+    // regardless of the static wrapper shape.
     let against_id = match resolved.peel_class_id() {
         Some(id) => id,
         None => {

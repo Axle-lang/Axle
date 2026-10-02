@@ -60,6 +60,17 @@ alike — is unsound. Locked by
 `compile_fail/classes/private_field_stdlib_container_write.axle` (was a SIGSEGV)
 and `compile_pass/oop/private_field_same_class_write.axle`.
 
+The flag that draws this line is `is_template_body`, **not** `carried_body`. The
+latter says the body was reconstructed from a precompiled `generic_body`, so the
+*mutating* ownership transforms must leave it alone — and it is true of every
+concrete instance too. Reading it here excluded exactly the classes this tier
+exists for: a stdlib container's own invariant was never derived, so its
+internal `self.data[slot]` could never elide. Deriving a relation among fields is
+not an ownership transform, so that contract does not apply.
+`HirFunction::is_source_body` is the door both sides ask — the verifier selecting
+the bodies it checks and `external_write` deciding which writers count as
+checked — so a method nobody verifies does not also become invisible as a writer.
+
 ## The positivity tier (write path) — `positivity.rs`
 
 The SwissTable **read** path proves `cap >= 1` locally: `get`/`containsKey`
@@ -241,14 +252,14 @@ capacity that would overflow `i64` is precisely one whose backing `malloc(cap)`
 aborted first — the corrupted value never reaches an access.
 
 The one place this co-bound argument does **not** apply is the separate
-[`nonneg`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/relational/nonneg.rs)
+[`nonneg`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/dataflow/nonneg.rs)
 lower-bound witness: a local it proves `≥ 0` is trusted at runtime with **no
 upper co-bound** (it feeds e.g. `probed ≥ 0 ⟹ cap ≥ 1`, where `cap` is
 unbounded). So only overflow-safe forms may pass — and *which* forms those are
 is not decided here. `nonneg` evaluates a definition through
 [`axle_hir_facts::int::transfers`](../../../../../crates/2-sema/axle_hir_facts/src/int/transfers.rs),
 the one Axle-operator → kernel-transfer table, and reads the verdict off
-[`nonneg_facts`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/nonneg_facts.rs),
+[`nonneg_facts`](../../../../../crates/2-sema/axle_sema/src/hir_analyses/shared/nonneg_facts.rs),
 the one non-negativity reader. A proven local is deposited as `[0, +∞)` — the
 floor the pass proves and all it may claim.
 
@@ -368,6 +379,21 @@ of *both* fields it was captured from. That shape needs no separate mechanism:
 `seed.rs`'s array-alias length equality supplies the last link and
 `eliminate_key` + `Payload::projects` materialise the retired ones before the
 rebind kills them.
+
+That seed is gated on the value's **type denoting a buffer**
+(`HirType::peel_array().is_some() || peel_pointer().is_some()`), never on the
+array spelling. A grow helper writes its new buffer through a local, and
+`let nd : i8[] = malloc<i8>(n)` lowers that local to `i8*` — so a test for the
+spelling passes on the constructor's direct `self.data = malloc(…)` and fails on
+every rebind that goes through a temporary, which is the shape every grow helper
+has. Losing it there costs the whole class invariant: with no edge tying
+`FieldLen(data)` to the new capacity, the exit carries no relation at all and
+every candidate naming either term is withdrawn.
+
+The seed is sound because the two names denote one buffer at the moment of the
+bind, and each side's length is killed independently when *its* name is rebound —
+`self.data = malloc(…)` drops `FieldLen(data)` and leaves `Len(oldData)`, which
+is right: `oldData` still points at the old buffer.
 
 Pinned by `relational_ctor_capacity_{covered,uncovered}` +
 `relational_bound_ir::relational_ctor_capacity_positivity_carries_through_a_constructor_parameter`,

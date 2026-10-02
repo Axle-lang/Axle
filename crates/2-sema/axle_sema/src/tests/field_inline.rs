@@ -96,7 +96,10 @@ fn use_it(v : i64) : i64 {
 /// the fixture to compile at all — E0513 already refuses a plain borrow that
 /// escapes, which is a large part of why lending is safe in the first place —
 /// and an `own` parameter that is returned is not `nocapture`, so the field is
-/// refused. Without this pair the test above would pass on a build that
+/// refused. The field is refilled after the transfer, since a field handed on
+/// while `p` still releases it is E0502; a refill of a child that owns nothing
+/// is accepted on its own (the rewritten-child test below), so the refusal here
+/// is the escape's. Without this pair the test above would pass on a build that
 /// admitted every call argument.
 #[test]
 fn test_field_inline_refuses_a_child_a_callee_keeps() {
@@ -111,6 +114,7 @@ fn keep(own w : Wrap) : Wrap { return w; }
 fn use_it(v : i64) : i64 {
     let p : Pair = new Pair(v, v + 1);
     let held : Wrap = keep(p.a);
+    p.a = new Wrap(0);
     return held.value + p.b.value;
 }
 "#;

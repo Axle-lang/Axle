@@ -6,9 +6,9 @@
 //! clean trap becomes a wrong read.
 //!
 //! A `ptr<T>` parameter addressed as a buffer has no length anywhere in the
-//! program, so no guard is emitted for it. The promise used to be made anyway,
-//! from a string the call site wrote. It is now withheld: the kernel takes an
-//! `IndexProof`, and `Unbounded` routes to the GEP that claims nothing.
+//! program, so no guard is emitted for it. The promise is withheld here: the
+//! kernel takes an `IndexProof`, and `Unbounded` routes to the GEP that claims
+//! nothing.
 //!
 //! Read as `LlvmRaw` at `-O0`, the module before the pass pipeline, so what is
 //! asserted is sema and codegen's decision rather than the optimiser's.

@@ -46,13 +46,11 @@ pub(super) fn check_ctor_signature_on(
         }
         return;
     }
-    // No own ctor: the nearest ancestor's runs at the allocation site
-    // (codegen resolves it through the same base-chain walk in
-    // `invoke_ctor`), so the call must match THAT signature or the
-    // emitted LLVM call fails module verification. A site one trailing
-    // `string` short — `Boom()` on an exception subclass inheriting
-    // `Exception::__ctor(self, message)` — gets the class name as its
-    // default message.
+    // No own ctor: the nearest ancestor's runs at the allocation site (codegen
+    // resolves it through the same base-chain walk in `invoke_ctor`), so the call
+    // must match THAT signature or the emitted LLVM call fails verification. A
+    // site one trailing `string` short — `Boom()` on an exception subclass
+    // inheriting `Exception::__ctor(self, message)` — gets the class name.
     let Some(param_types) = inherited_ctor_user_param_types(ctx, class_id) else {
         return;
     };
@@ -71,16 +69,12 @@ pub(super) fn check_ctor_signature_on(
 /// table under `CTOR_NAME` (exception roots synthesise a real `__ctor`
 /// there, so a user exception resolves the base `Exception` ctor).
 fn inherited_ctor_user_param_types(ctx: &LowerCtx, class_id: TypeId) -> Option<Vec<HirType>> {
-    // `base_chain` rather than a hand-rolled walk: a cyclic hierarchy is
-    // diagnosed by E0032 but the `base` link is **not** cut, and lowering runs
-    // over the program anyway — so an unbounded probe here hangs the compiler
-    // instead of reporting anything. The chain is capped at
-    // `MAX_INHERITANCE_DEPTH` and resolves each parent through a bounds-checked
-    // lookup, which ends it on a stray id rather than panicking.
-    //
-    // `skip(1)` because the chain starts at `class_id` itself and the question
-    // is what the *ancestors* declare: a class with its own ctor never reaches
-    // this path.
+    // `base_chain` rather than a hand-rolled walk: a cyclic hierarchy earns E0032
+    // but the `base` link is **not** cut and lowering still runs, so an unbounded
+    // probe would hang — the chain is capped at `MAX_INHERITANCE_DEPTH` and each
+    // parent resolved through a bounds-checked lookup, ending on a stray id. The
+    // chain starts at `class_id` itself and the question is what the *ancestors*
+    // declare, so a class with its own ctor never reaches this path.
     for ancestor in ctx.program.all_ancestors(class_id)? {
         if let Some(entry) = ctx
             .naming
@@ -122,14 +116,10 @@ pub(super) fn ctor_function_id(
     class_name: &str,
     class_id: TypeId,
 ) -> Option<FunctionId> {
-    // Two ctor-registry conventions live side-by-side:
-    //   - User-declared ctors land under `CTOR_NAME` (`"__ctor"`)
-    //     via `lower_class_members`.
-    //   - Stdlib synthetic ctors land under
-    //     `stdlib_naming::CTOR_METHOD_KEY` (`"new"`) via
-    //     `stdlib_class::register::register_synthetic_ctor`.
-    // Probe both so generic-class instantiations resolve regardless
-    // of which path produced the original ctor.
+    // Two ctor-registry conventions coexist: user ctors land under `CTOR_NAME`
+    // (`"__ctor"`, `lower_class_members`), stdlib synthetic ones under
+    // `CTOR_METHOD_KEY` (`"new"`, `register_synthetic_ctor`). Probe both so a
+    // generic-class instantiation resolves whichever produced the ctor.
     let table = ctx.naming.sigs.method_tables.get(&class_id);
     let entry = table
         .and_then(|m| m.get(naming::CTOR_NAME))

@@ -1,0 +1,19 @@
+//! Transforms that decide what happens to a buffer or a reference count —
+//! the acquisition of a container's backing store, the temporary that owns an
+//! argument, the increment/decrement balance a `Shared` value must satisfy,
+//! and the convention each parameter's reference count follows.
+//!
+//! Distinct from `drop_insertion` and `escape`, which decide *where* a value
+//! lives: these decide what the emitted code must do about a value that
+//! already has a tier.
+
+pub mod container_acquire;
+pub mod materialize_temps;
+pub mod own_arg_temps;
+pub(crate) mod param_rc_convention;
+pub mod refcount_balance;
+
+pub mod drop_insertion;
+pub mod escape;
+pub mod slot_class;
+pub mod uninit_alloc;

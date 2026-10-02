@@ -7,10 +7,9 @@
 //! gets.
 //!
 //! Asking one question two ways is how the answers part. "What is this class's
-//! base" has two maps that could answer it — `class_bases` and the
-//! `HirTypeDef` — and they are not the same map: `class_bases` holds an entry
-//! only for a def that reached `TypeIndices::compute` as a `Class` /
-//! `Exception`. One reader is what keeps a lowerer from picking the other.
+//! base" is the hierarchy's own question, answered by `HirProgram::base_chain`;
+//! `class_bases` is read here for the one thing it holds that the walk does not
+//! — which classes exist at all.
 
 use axle_hir::{FunctionId, TypeId};
 
@@ -32,25 +31,14 @@ pub(in crate::hir_codegen) fn destructor(
 }
 
 /// The constructor `id` declares — *its own*, never an inherited one. A
-/// subclass that declares none answers `None` here; walking the chain for the
-/// nearest ancestor's is a separate question with a separate answer, and
-/// `alloc/heap.rs` asks it by iterating this one over [`base`].
+/// subclass that declares none answers `None` here; the nearest ancestor's is a
+/// separate question with a separate answer, and `alloc/heap.rs` asks it by
+/// walking `HirProgram::base_chain` over this one.
 pub(in crate::hir_codegen) fn constructor(
     cg: &ProgramCodegen<'_, '_>,
     id: TypeId,
 ) -> Option<FunctionId> {
     cg.indices.constructors.get(&id).copied()
-}
-
-/// The class `id` derives from — `None` for a root class, and equally `None`
-/// for a `TypeId` that names no class at all.
-///
-/// The two absences are deliberately one answer: every consumer here walks
-/// upward and stops, and a caller that distinguished them would be asking
-/// whether a type is a class, which [`crate::hir_codegen::ProgramCodegen::type_def`]
-/// answers directly.
-pub(in crate::hir_codegen) fn base(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Option<TypeId> {
-    cg.indices.class_bases.get(&id).copied().flatten()
 }
 
 /// Every class in the program, in ascending `TypeId` order.

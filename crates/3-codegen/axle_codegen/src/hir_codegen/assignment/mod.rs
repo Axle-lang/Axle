@@ -66,10 +66,10 @@ pub(super) fn assign_into_inlined_field<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let dest_addr = lvalue::field_place_ptr(cg, receiver, index, origin.0)?;
     let site = match &value.kind {
-        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => {
-            allocation::AllocSite::new(a, value.id)
+        HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) => allocation::AllocSite::new(a),
+        HirExprKind::ArenaAlloc(a) => {
+            allocation::AllocSite::invoked(a.ty, &a.args, a.unwind.cleanups())
         }
-        HirExprKind::ArenaAlloc(a) => allocation::AllocSite::invoked(a.ty, &a.args, value.id),
         _ => return Err(internal_err(msg::inlined_field_write_is_not_fresh(origin))),
     };
     allocation::construct_in_place(cg, dest_addr.ptr(), site)?;
@@ -133,12 +133,10 @@ pub(super) fn addr_of<'ctx, 'hir>(
             Ok(v)
         }
         _ => {
-            // A by-value operand (`&42`, `&(a + b)`, a call result) owns
-            // no storage, so one is created for it: evaluate into a fresh
-            // entry alloca and hand back its address. There is no stable
-            // identity across re-evaluations, which is why this arm is
-            // reached only when the operand names no place — sema's
-            // `pointer_ops::address_of` documents the same split.
+            // A by-value operand (`&42`, `&(a + b)`, a call result) owns no
+            // storage, so evaluate into a fresh entry alloca and hand back its
+            // address. There is no stable identity across re-evaluations, which is
+            // why this arm is reached only when the operand names no place.
             let v = cg.lower_expr(operand)?;
             let ty = cg.mcg.type_mapper.map(&operand.ty)?;
             let tmp = cg.entry_alloca_init(ty, v, labels::LL_ADDROF_TMP)?;

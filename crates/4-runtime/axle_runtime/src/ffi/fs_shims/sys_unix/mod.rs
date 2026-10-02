@@ -275,10 +275,9 @@ pub(super) fn read_dir_in(dir: &DirHandle, visit: &mut dyn FnMut(&[u8]) -> bool)
         // it, and is not used past this call.
         let Some(len) = (unsafe { copy_entry_name(raw, &mut name) }) else {
             // A name that filled the buffer without a terminator is skipped,
-            // not truncated: acting on a cut name would unlink whichever
-            // sibling it happens to spell. Skipping leaves the entry in
-            // place, so the parent's removal fails and the walk reports
-            // failure — the direction this whole module runs in.
+            // not truncated: acting on a cut name would unlink whichever sibling
+            // it spells. Skipping leaves the entry in place, so the parent's
+            // removal fails — the direction this module runs in.
             continue;
         };
         let Some(bytes) = name.get(..len) else { break };

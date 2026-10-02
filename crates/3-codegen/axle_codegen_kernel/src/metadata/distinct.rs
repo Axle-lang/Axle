@@ -67,21 +67,16 @@ impl<'ctx> MdNode<'ctx> {
 
         // A non-node value, or a node with no operands, has no slot 0:
         // `LLVMReplaceMDNodeOperandWith(…, 0, …)` would index out of bounds
-        // inside LLVM (an assert in a debug build, undefined behaviour in a
-        // release one). The placeholder above guarantees one operand; this
-        // reads the guarantee back rather than assuming it.
+        // inside LLVM. The placeholder above guarantees one operand.
         if node.0.get_node_size().filter(|&n| n > 0).is_none() {
             return Err(IrError::shape(NOT_A_NODE));
         }
 
-        // SAFETY: `node` is the tuple this call just built and has not
-        // published, so no other reader can observe the operand rewrite in
-        // progress. The guard above proves it is a node-form value with at
-        // least one operand, which is the precondition of
-        // `LLVMReplaceMDNodeOperandWith` at index 0.
-        // `LLVMValueAsMetadata` on a value-form metadata returns its
-        // non-null metadata view, which is exactly the replacement operand
-        // the self-reference needs.
+        // SAFETY: `node` is the tuple this call just built and has not published,
+        // so no other reader observes the rewrite in progress. The guard above
+        // proves a node-form value with at least one operand, the precondition of
+        // `LLVMReplaceMDNodeOperandWith` at index 0. `LLVMValueAsMetadata` on a
+        // value-form gives the replacement operand the self-reference needs.
         unsafe {
             use inkwell::llvm_sys::core::{LLVMReplaceMDNodeOperandWith, LLVMValueAsMetadata};
             let node_ref = node.0.as_value_ref();

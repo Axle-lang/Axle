@@ -3,6 +3,10 @@
 //! stamp what an HIR type implies — in the spelling a lowerer holding a
 //! carrier reaches for, so an emit path names what it wants rather than how
 //! LLVM builds it.
+//!
+//! Every door here is fallible through the carrier it drives, and that refusal
+//! is the carrier's — `CodegenError` maps it once, for the whole family. A door
+//! that can refuse for a reason of its own says so on its own doc.
 
 use axle_common::abi;
 
@@ -151,17 +155,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ///
     /// The invalidation is here rather than at the call sites because it is a
     /// property of the operation: a bulk write moves the contents behind every
-    /// load already cached through that memory. Nine of the ten memory writers
-    /// in codegen did not invalidate — one did, and the rest were a duty each
-    /// new writer would have had to remember. A wrapper cannot be forgotten
-    /// the way a duty can.
+    /// load already cached through that memory. Left to the call sites it is a
+    /// duty each new writer has to remember; a wrapper cannot be forgotten the
+    /// way a duty can.
     ///
     /// `invalidate_loads_through_buffer` and not the full clear: the buffer's
     /// SSA identity does not change, only its contents, so the *pointer*
     /// caches stay live and a later `arr[i]` still skips reloading the slot.
-    ///
-    /// # Errors
-    /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memset_buffer(
         &mut self,
         ptr: Pointer<'ctx>,
@@ -176,9 +176,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// `memmove` within or between buffers, with the value caches it
     /// invalidates — see [`Self::memset_buffer`].
-    ///
-    /// # Errors
-    /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memmove_buffer(
         &mut self,
         dst: Pointer<'ctx>,
@@ -194,9 +191,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// `memcpy` into a buffer, with the value caches it invalidates — see
     /// [`Self::memset_buffer`].
-    ///
-    /// # Errors
-    /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn memcpy_buffer(
         &mut self,
         dst: Pointer<'ctx>,
@@ -254,9 +248,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// the one address it may point at anything — a `bool` read out of a
     /// `malloc` buffer is a byte, not a `[0, 2)` the optimiser may fold
     /// against. They are made together or not at all.
-    ///
-    /// # Errors
-    /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn load_with(
         &mut self,
         addr: Addr<'ctx>,
@@ -270,16 +261,9 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let loaded = self.ir().load_at(addr, label)?;
         self.mcg.tbaa.attach_load(loaded, hir_ty)?;
         if let Some(inst) = loaded.instruction() {
-            // `!noundef` asserts no bit of the loaded value is `undef`.
-            // Sound for scalars (int / float / pointer): Axle enforces
-            // init-at-decl, so the whole scalar was stored before this
-            // read. NOT sound for an aggregate loaded by value — a
-            // struct / fixed-array / tuple element reached here when
-            // indexing e.g. `Tuple[]` or `T[N][]` (see
-            // `array_elem_storage_type` → `HirTypeMapper::map`), and
-            // its inter-field padding bytes are genuinely `undef`. A
-            // blanket `!noundef` on such a load is UB; restrict it to
-            // the scalar shapes where the assertion holds.
+            // `!noundef` asserts no bit of the loaded value is `undef`. Sound for
+            // scalars (init-at-decl stores the whole value) but NOT for an
+            // aggregate loaded by value, whose padding bytes are genuinely `undef`.
             if is_scalar_load(loaded) {
                 noundef_md::attach(self.md(), inst)?;
             }
@@ -306,9 +290,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// [`Self::typed_store`] under an explicit [`AliasTag`]: under
     /// [`AliasTag::None`] the same store, carrying neither an alias tag nor a
     /// natural-alignment claim.
-    ///
-    /// # Errors
-    /// Propagates the kernel's builder error.
     pub(in crate::hir_codegen) fn store_with(
         &mut self,
         addr: Addr<'ctx>,
@@ -353,12 +334,9 @@ fn loaded_pointer_alignment(ty: &axle_hir::HirType) -> Option<u32> {
         HeapOwned(_) | HeapShared(_) | ArenaRef(_, _) | Borrow(_) | String => {
             Some(abi::PTR_ALIGN_BYTES)
         }
-        // A `T | null` over a pointer inner lowers to a nullable `ptr` (8-byte
-        // aligned); over a value primitive it lowers to a tagged `{ i1, T }`
-        // struct — and `!align` on a struct load is rejected by the LLVM
-        // verifier — so only the pointer-inner nullable earns the pointer
-        // alignment. The tagged form falls through to `None`. The predicate is
-        // the same one `HirTypeMapper` reads to pick the representation.
+        // A `T | null` over a pointer lowers to a nullable `ptr` (8-byte
+        // aligned); over a value it lowers to a tagged `{ i1, T }`, on which
+        // the verifier rejects `!align` — so only the pointer inner earns it.
         Nullable(inner) if !inner.is_tagged_nullable_inner() => Some(abi::PTR_ALIGN_BYTES),
         _ => None,
     }

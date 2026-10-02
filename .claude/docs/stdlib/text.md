@@ -89,7 +89,7 @@ plus `len` / `cap`; no native shim). Mutators return `self`.
 needs first; `_reserve` doubles the capacity from a floor of 16 until it fits,
 so `n` appends cost `O(n)` amortised rather than a reallocation per append.
 The doubling is written as the `alloc; copy; free; publish` form
-`hir_passes::realloc_idiom` folds into one stamped `realloc`, which is why the
+`hir_passes::idioms::realloc_idiom` folds into one stamped `realloc`, which is why the
 copy loop costs nothing at runtime (guard: `realloc_growth_published.axle`).
 
 **Ownership.** `toString` performs exactly one allocation and one copy —
@@ -212,7 +212,7 @@ RFC 4180 single-row parser.
 | `csvFieldCount(line)` | `(string) : i32` | — |
 | `csvField(line, index)` | `(string, i32) : string` | `IndexOutOfBoundsException` |
 | `csvEncode(field)` | `(string) : string` | — |
-| `csvJoin2` / `csvJoin3` / `csvJoin4` | `(string × N) : string` | — |
+| `csvJoin2(a, b)` | `(string, string) : string` | — |
 
 ## `std/text/json`
 

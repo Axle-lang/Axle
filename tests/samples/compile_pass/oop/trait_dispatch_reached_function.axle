@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 42
+// The reached half of the same shape: `main` builds a `Rect` and passes it
+// through the `Area` slot of `total`, so the argument is boxed on coercion and
+// the row the box needs exists at the call site. `total` dispatches
+// dynamically and the box's unbox shim tail-calls the struct's inherent `area`
+// with the address of the boxed value.
+trait Area {
+    fn area(self) : i32;
+}
+
+struct Rect : Area {
+    w : i32,
+    h : i32,
+
+    fn area(self) : i32 {
+        return self.w * self.h;
+    }
+}
+
+fn total(a : Area) : i32 {
+    return a.area();
+}
+
+fn main() : i32 {
+    let r : Rect = Rect { w: 6, h: 7 };
+    return total(r);
+}

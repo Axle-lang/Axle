@@ -38,12 +38,13 @@ pub struct AnalysisReport {
     pub lex_errors: Vec<LexError>,
     pub parse_errors: Vec<ParseError>,
     pub semantic_errors: Vec<SemanticError>,
-    /// Partial HIR + span index for IDE queries. Populated whenever
-    /// tokenization yielded a stream (essentially always — lex and parse
-    /// both recover), carrying the recovered HIR even when the file has
-    /// lex / parse / semantic errors. Those errors are reported in the
-    /// vectors above, independently of this field; `None` only when the
-    /// compilation unit could not be assembled at all.
+    /// Partial HIR + span index for IDE queries: the recovered HIR even when
+    /// the file has lex / parse / semantic errors, which travel in the vectors
+    /// above independently of this field. Both producers (`analyze_once`,
+    /// `analyze_project`) populate it unconditionally, so it is `None` only in
+    /// the synthetic no-analysis state a test builds; a document with no
+    /// analysis at all carries `Document::report == None`, not a report whose
+    /// `analysis` is `None`.
     pub analysis: Option<Analysis>,
 }
 

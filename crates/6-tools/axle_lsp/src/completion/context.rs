@@ -106,12 +106,10 @@ pub(super) fn detect_context(rope: &Rope, pos: Position) -> CompletionContext {
     let before_prefix_len = prefix_text.len() - prefix.len();
     let before_prefix = &prefix_text[..before_prefix_len];
 
-    // `Namespace::partial` — the cursor is mid-typing a member after `::`
-    // (`Console::pr|`). The `::`-immediately-before check above only fires
-    // on an empty partial; here the partial word is a client-side filter,
-    // so still route to the scope so completion proposes that namespace's
-    // members, NEVER the bare-identifier surface (which would dump every
-    // stdlib free function).
+    // `Namespace::partial` — the cursor mid-typing a member after `::`. The
+    // check above only fires on an empty partial, so route here too and propose
+    // that namespace's members, never the bare-identifier surface (which would
+    // dump every stdlib free function).
     if let Some(head) = before_prefix.strip_suffix(imports::PATH_SEP) {
         let ns = trailing_identifier(head);
         if !ns.is_empty() {

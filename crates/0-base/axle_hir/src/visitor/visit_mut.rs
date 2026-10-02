@@ -16,10 +16,9 @@ use crate::stmt::{
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
 /// receives `&mut` references.
 pub trait HirVisitMut {
-    /// Walk `functions` and `lambdas`. The program's globals, type
-    /// definitions and metadata are **not** visited by this walker — a
-    /// pass that needs the initializer of a global or a field-default
-    /// expression iterates those tables explicitly.
+    /// Walk `functions` and `lambdas`, as
+    /// [`super::visit::HirVisit::visit_program`] does — the same tables are
+    /// left out, for the same reason.
     fn visit_program(&mut self, program: &mut HirProgram) {
         walk_hir_program_mut(self, program);
     }
@@ -326,9 +325,6 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         }
         HirExprKind::MallocArray(m) => {
             v.visit_expr(&mut m.count);
-            // The superseded buffer and the preserved count are ordinary
-            // expressions of this body: a walk that skipped them would leave
-            // an id-remap or a reference validation blind to a live subtree.
             if let Some(r) = m.supersedes.as_mut() {
                 v.visit_expr(&mut r.old);
                 v.visit_expr(&mut r.preserved);

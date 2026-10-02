@@ -9,7 +9,7 @@
 //! The columns are `nounwind`, return-position `noalias`, `nofree`, `nosync`,
 //! `willreturn`, `cold`, `speculatable`, `noinline`, `allocsize`, `allockind`,
 //! `alloc_family`, `native_producer`, and the typed `memory(...)` summary —
-//! that last one mapped onto the kernel spec by `attr::api::memory_effect_spec`.
+//! that last one mapped onto the kernel spec by `memory_effect::memory_effect_spec`.
 //!
 //! `noreturn` is deliberately not among them: which helpers end the process is
 //! `abi::never_returns`'s, shared with the runtime's own declarations, and a

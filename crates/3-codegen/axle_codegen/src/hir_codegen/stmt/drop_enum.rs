@@ -36,11 +36,9 @@ use crate::hir_codegen::read;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::labels;
 
-// The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`],
-// produced by `HirType::enum_payload_drop`. Codegen reads it; it does not
-// classify. The cg-dependent details a shape leaves open (a `Shared`'s
-// atomicity and last-drop destructor, a `T[]`'s per-element cleanup) are
-// resolved at the emit site from the field `HirType` carried beside the shape.
+// The teardown *shape* of a payload field is [`axle_hir::EnumPayloadDrop`]. Codegen
+// reads it, never classifies; the cg-dependent details a shape leaves open (a
+// `Shared`'s atomics, a `T[]`'s per-element cleanup) resolve from the field type.
 /// One payload field that owns a resource.
 struct OwningField<'hir> {
     /// Its index in the variant struct, for the GEP.
@@ -182,9 +180,9 @@ fn emit_field_teardown<'ctx>(
 /// `refcount_atomicity` exactly as the array-slot walk does.
 ///
 /// The payload slot is guarded whatever the field type says: an enum living in
-/// a zero-initialised class field (`ZeroInitPolicy::Required`) reads back tag 0
-/// with a zero payload, so the first variant's `Shared<T>` is null and the type
-/// denies it — the same reading the array walk applies to unwritten capacity.
+/// a class field the pre-constructor `memset` zeroed reads back tag 0 with a
+/// zero payload, so the first variant's `Shared<T>` is null and the type denies
+/// it — the same reading the array walk applies to unwritten capacity.
 fn emit_shared_dec<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     field_ty: &HirType,

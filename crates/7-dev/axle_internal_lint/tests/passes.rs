@@ -653,6 +653,44 @@ pub fn emits_a_body(f: &HirFunction) -> bool {
     assert!(findings(&t, Rule::HirWalkerInCodegen).is_empty());
 }
 
+/// The reading surface is the door this rule and the confinement rows share: a
+/// fact-shaped signature inside `hir_codegen/read/` is the reader being
+/// declared, and indicting it would forbid the folder that hosts every reader.
+#[test]
+fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
+    let t = tree_at(&[(
+        &cg("read/function.rs"),
+        r#"
+use axle_hir::{HirFunction, TypeId};
+
+pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
+    f.async_frame
+}
+"#,
+    )]);
+    assert!(
+        findings(&t, Rule::HirWalkerInCodegen).is_empty(),
+        "the reading surface declares the fact-shape, it does not decide one"
+    );
+}
+
+/// The same signature outside the reading surface is still the decision the
+/// rule forbids — the exemption is the folder, not the shape.
+#[test]
+fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
+    let t = tree_at(&[(
+        &cg("optimization/attrs.rs"),
+        r#"
+use axle_hir::{HirFunction, TypeId};
+
+pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
+    f.async_frame
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::HirWalkerInCodegen).len(), 1);
+}
+
 // ── CONV-001 at the call — no codegen call to an axle_hir fact helper ──────
 
 #[test]
@@ -1328,6 +1366,82 @@ pub struct EmitState {
 "#,
     )]);
     assert!(findings(&t, Rule::EmitStateMirror).is_empty());
+}
+
+/// A mirror under another name, on the other carrier: the field carries a fact
+/// the node declares, on a struct other than `EmitState`.
+#[test]
+fn test_a_mirror_under_another_name_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n    pub load_nonnull: bool,\n}\n",
+        ),
+        (
+            &cg("ctx/program_codegen.rs"),
+            "use std::collections::HashMap;\n\npub struct ProgramCodegen {\n    pub slot_class: HashMap<u32, i32>,\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::EmitStateMirror);
+    assert_eq!(f.len(), 1, "the field carries a HIR fact: {f:?}");
+}
+
+/// The reordered, qualified spelling — the words of a HIR field in another
+/// order, neither an exact name nor one of the listed spellings. The mirror
+/// carries every word of `slot_class` and one of its own, so only the derived
+/// word-set answers yes: `local_slot_classes` is a listed spelling and this is
+/// not, which is what puts the derivation rather than the list under test.
+#[test]
+fn test_a_reordered_mirror_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n}\n",
+        ),
+        (
+            &cg("ctx/emit_state.rs"),
+            "use std::collections::HashSet;\n\npub struct EmitState {\n    pub local_adding_slot_class: HashSet<u32>,\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::EmitStateMirror);
+    assert_eq!(f.len(), 1, "the words of a HIR field, reordered: {f:?}");
+}
+
+/// A data record that merely shares a word with a HIR field is not a mirror of
+/// it: only the two emission carriers are caches of the HIR.
+#[test]
+fn test_a_field_on_a_non_carrier_struct_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n}\n",
+        ),
+        (
+            &cg("ctx/local_index.rs"),
+            "pub struct LocalIndex {\n    pub slot_class: u32,\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::EmitStateMirror).is_empty());
+}
+
+/// Each listed mirror spelling is rejected on its own, so the derived half can
+/// only add faults, never subtract one the listed spellings already catch.
+#[test]
+fn test_every_legacy_mirror_spelling_is_still_rejected() {
+    for name in [
+        "nonneg_locals",
+        "heap_buf_sizes",
+        "local_slot_classes",
+        "owned_ffi_string_locals",
+    ] {
+        let body = format!("pub struct EmitState {{\n    pub {name}: u32,\n}}\n");
+        let t = tree_at(&[(&cg("ctx/emit_state.rs"), body.as_str())]);
+        assert_eq!(
+            findings(&t, Rule::EmitStateMirror).len(),
+            1,
+            "`{name}` must stay rejected"
+        );
+    }
 }
 
 #[test]
@@ -2710,6 +2824,235 @@ fn test_a_read_beside_the_population_is_still_caught() {
     );
 }
 
+/// A stamped `HirLocal` field read off the node `current_local` handed out,
+/// outside the reading surface. The read names no literal `hir` / `indices`
+/// field, so the subject is the fields the node itself declares.
+#[test]
+fn test_a_hir_node_field_read_through_the_accessor_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n    pub load_nonnull: bool,\n}\n",
+        ),
+        (
+            &cg("mem/index/gep.rs"),
+            "pub fn class(cg: &Cg, id: LocalId) -> Option<i32> {\n    cg.current_local(id).map(|l| l.slot_class)\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::HirReadOutsideReadingSurface);
+    assert_eq!(f.len(), 1, "the stamp read off the node: {f:?}");
+}
+
+/// The same read without the `map`: a `let` bound to the node, then read.
+#[test]
+fn test_a_hir_node_field_read_through_a_binding_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub load_nonnull: bool,\n}\n",
+        ),
+        (
+            &cg("stmt/var_decl.rs"),
+            "pub fn check(cg: &Cg, id: LocalId) -> bool {\n    let local = cg.current_local(id);\n    local.is_some_and(|l| l.load_nonnull)\n}\n",
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::HirReadOutsideReadingSurface).len(), 1);
+}
+
+/// The reading surface is still the home: the same read at the door is fine.
+#[test]
+fn test_a_hir_node_field_read_at_the_reading_surface_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n}\n",
+        ),
+        (
+            &cg("read/locals.rs"),
+            "pub fn slot_class(cg: &Cg, id: LocalId) -> Option<i32> {\n    cg.current_local(id).map(|l| l.slot_class)\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
+}
+
+/// The accessor alone is not the shape: a field the node does not declare, read
+/// off it, is not this rule's subject.
+#[test]
+fn test_a_read_of_a_non_hir_field_through_the_accessor_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/binding.rs",
+            "pub struct HirLocal {\n    pub slot_class: i32,\n}\n",
+        ),
+        (
+            &cg("expr/leaves/locals.rs"),
+            "pub fn whatever(cg: &Cg, id: LocalId) -> Option<u32> {\n    cg.current_local(id).map(|l| l.whatever)\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
+}
+
+/// A node that arrives as a **parameter** holds a node for the whole body, so
+/// the field read off it is the same finding. Anchoring only on the three
+/// accessors would bound the rule by how the node arrived, and a lowerer taking
+/// `f: &HirFunction` would read every stamp off it with nothing red.
+#[test]
+fn test_a_hir_node_field_read_off_a_parameter_is_rejected() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/function.rs",
+            "pub struct HirFunction {\n    pub is_native: bool,\n}\n",
+        ),
+        (
+            &cg("functions/decl.rs"),
+            "pub fn linkage(f: &HirFunction) -> bool {\n    !f.is_native\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::HirReadOutsideReadingSurface);
+    assert_eq!(f.len(), 1, "the stamp read off the parameter: {f:?}");
+}
+
+/// The address is not a fact about the node: every node struct declares `id`,
+/// and it is what the reading surface's own functions take. A rule flagging it
+/// would demand ceremony to reach the door the rule points at.
+#[test]
+fn test_a_hir_node_s_own_id_read_off_a_parameter_is_accepted() {
+    let t = tree_at(&[
+        (
+            "crates/0-base/axle_hir/src/program/model/function.rs",
+            "pub struct HirFunction {\n    pub id: FunctionId,\n    pub is_native: bool,\n}\n",
+        ),
+        (
+            &cg("functions/decl.rs"),
+            "pub fn purity(cg: &Cg, f: &HirFunction) -> bool {\n    read::function::may_throw(cg, f.id)\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::HirReadOutsideReadingSurface).is_empty());
+}
+
+const FUNC_MODEL: &str = "crates/0-base/axle_hir/src/program/model/function.rs";
+const A_SEMA_PASS: &str = "crates/2-sema/axle_sema/src/hir_analyses/effects/may_throw.rs";
+
+/// A node struct with one fact behind a setter, for the write fixtures below.
+const STAMPED_FUNCTION: &str = "pub struct HirFunction {\n    pub may_throw: bool,\n}\n\nimpl HirFunction {\n    pub fn set_may_throw(&mut self, v: bool) {\n        self.may_throw = v;\n    }\n}\n";
+
+/// A stamped fact assigned bare on a node a parameter handed out: the second
+/// writer CONV-040 forbids. The setter declared beside the field is the door.
+#[test]
+fn test_a_stamped_fact_written_off_a_parameter_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            A_SEMA_PASS,
+            "pub fn taint(f: &mut HirFunction) {\n    f.may_throw = true;\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the bare write must be reported: {f:?}");
+}
+
+/// The same fact through a `let`-bound node rather than a parameter.
+#[test]
+fn test_a_stamped_fact_written_through_a_binding_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            A_SEMA_PASS,
+            "pub fn taint(cg: &Cg, id: FunctionId) {\n    let f = cg.current_fn(id);\n    f.may_throw = true;\n}\n",
+        ),
+    ]);
+    assert_eq!(findings(&t, Rule::FactWriteOutsideSetter).len(), 1);
+}
+
+/// The loop that fills the table is the shape that concludes most facts here:
+/// `for f in program.functions.iter_mut()`. The head binds a node per iteration,
+/// so a bare assignment inside it is the same second writer — and the one shape
+/// a rule anchored only on parameters and `let` would pass over.
+#[test]
+fn test_a_stamped_fact_written_inside_a_loop_is_rejected() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            A_SEMA_PASS,
+            "pub fn fill(program: &mut HirProgram) {\n    for f in program.functions.iter_mut() {\n        f.may_throw = true;\n    }\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the loop write must be reported: {f:?}");
+}
+
+/// The declaring folder is the door: the field and its setter are written
+/// together there, which is the one place the write belongs.
+#[test]
+fn test_a_stamped_fact_written_at_the_setter_is_accepted() {
+    let t = tree_at(&[(FUNC_MODEL, STAMPED_FUNCTION)]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
+/// The anchor is the node, not the field name. `may_throw` is also a program-
+/// wide table, filled by the very analysis that concludes the node's flag; a
+/// rule keyed on the spelling would refuse the pass its own work.
+#[test]
+fn test_a_program_table_field_write_is_not_a_node_write() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            A_SEMA_PASS,
+            "pub fn fill(program: &mut HirProgram, set: Set) {\n    program.may_throw = set;\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
+/// Reading a stamp is how every consumer works — only the write is confined.
+#[test]
+fn test_a_stamped_fact_read_is_not_a_write() {
+    let t = tree_at(&[
+        (FUNC_MODEL, STAMPED_FUNCTION),
+        (
+            A_SEMA_PASS,
+            "pub fn ask(f: &HirFunction) -> bool {\n    !f.may_throw\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
+/// The subject is the fields a setter declares. A node field no setter names is
+/// a source fact the builder states once, and the rule has nothing to say about
+/// it — demanding a door for every field would be ceremony, not a guarantee.
+#[test]
+fn test_a_node_field_without_a_setter_is_not_the_subject() {
+    let t = tree_at(&[
+        (
+            FUNC_MODEL,
+            "pub struct HirFunction {\n    pub is_native: bool,\n    pub may_throw: bool,\n}\n\nimpl HirFunction {\n    pub fn set_may_throw(&mut self, v: bool) {\n        self.may_throw = v;\n    }\n}\n",
+        ),
+        (
+            A_SEMA_PASS,
+            "pub fn mark(f: &mut HirFunction) {\n    f.is_native = true;\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::FactWriteOutsideSetter).is_empty());
+}
+
+/// `axle_hir` is present and declares no setter at all: the subject went
+/// missing, so every comparison would answer no. Refuse rather than pass.
+#[test]
+fn test_a_node_struct_with_no_setter_is_reported_as_no_subject() {
+    let t = tree_at(&[
+        (
+            FUNC_MODEL,
+            "pub struct HirFunction {\n    pub may_throw: bool,\n}\n",
+        ),
+        (
+            A_SEMA_PASS,
+            "pub fn taint(f: &mut HirFunction) {\n    f.may_throw = true;\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::FactWriteOutsideSetter);
+    assert_eq!(f.len(), 1, "the subjectless rule must refuse: {f:?}");
+}
+
 // ── every decision axis is answered ────────────────────────────────────────
 
 const SUBJECT_DEF: &str = "crates/0-base/axle_hir/src/decision/subject.rs";
@@ -2772,7 +3115,7 @@ fn test_a_missing_subject_definition_is_reported() {
 
 // ── the environment is read once, before any thread ────────────────────────
 
-const OS_THREAD: &str = "crates/4-runtime/axle_runtime/src/concurrency/os_thread.rs";
+const OS_THREAD: &str = "crates/4-runtime/axle_runtime/src/concurrency/thread/os_thread.rs";
 const PRIMED_SPAWN: &str =
     "pub fn spawn() {\n    verbose::prime();\n    llc::prime();\n    profile::prime();\n}\n";
 
@@ -2899,7 +3242,7 @@ fn test_std_in_runtime_leaf_core_modules_through_std_are_accepted() {
 #[test]
 fn test_std_in_runtime_leaf_a_comment_is_not_an_edge() {
     let t = tree_at(&[(
-        &rt("concurrency/os_thread.rs"),
+        &rt("concurrency/thread/os_thread.rs"),
         "//! Replaces `std::thread::spawn`, whose body reaches `panic!`.\npub fn spawn() {}\n",
     )]);
     assert!(findings(&t, Rule::StdInRuntimeLeaf).is_empty());
@@ -3094,7 +3437,7 @@ fn test_production_on_both_sides_of_a_test_module_is_counted() {
     assert_eq!(f.len(), 1, "both halves count: {f:?}");
 }
 
-/// A `src/build.rs` is an ordinary module that happens to share the name. Read
+/// A `build.rs` under `src` is an ordinary module that happens to share the name. Read
 /// as a build script it would be hidden from every rule at once, which is the
 /// direction that costs coverage rather than reporting it.
 #[test]
@@ -3105,4 +3448,91 @@ fn test_a_module_named_build_rs_under_src_is_not_a_build_script() {
     )]);
     let f = findings(&t, Rule::NoUnwrap);
     assert_eq!(f.len(), 1, "a module under `src/` is production: {f:?}");
+}
+
+// ── a codegen SSOT table entry no call site reads ──────────────────────────
+
+const SSOT_MSG: &str = "crates/3-codegen/axle_codegen/src/error/msg/invariants.rs";
+const SSOT_LABELS: &str = "crates/3-codegen/axle_codegen/src/labels.rs";
+const SSOT_CONSUMER: &str = "crates/3-codegen/axle_codegen/src/hir_codegen/lower.rs";
+
+/// A message read by nothing outside the table — its only mention is the
+/// self-test beside it, and a self-test is not a call site. The sibling the
+/// consumer names stays live, so the rule reports the orphan and not the table.
+#[test]
+fn test_dead_ssot_entry_a_message_only_a_self_test_reads_is_rejected() {
+    let t = tree_at(&[
+        (
+            SSOT_MSG,
+            "//! Message table.\n\n\
+             pub const REACHED: &str = \"reached codegen\";\n\
+             pub const ABANDONED: &str = \"abandoned\";\n\n\
+             #[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    \
+             fn test_abandoned_has_its_text() {\n        assert_eq!(ABANDONED, \"abandoned\");\n    }\n}\n",
+        ),
+        (
+            SSOT_CONSUMER,
+            "use crate::error::msg;\n\npub fn emit() -> &'static str {\n    msg::REACHED\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::DeadSsotEntry);
+    assert_eq!(f.len(), 1, "exactly the orphan is reported: {f:?}");
+    assert_eq!(f[0].0, SSOT_MSG);
+}
+
+/// The same question for the label table: a label a sibling pairing in the
+/// table itself names is still read by nothing that emits.
+#[test]
+fn test_dead_ssot_entry_a_label_only_the_table_names_is_rejected() {
+    let t = tree_at(&[
+        (
+            SSOT_LABELS,
+            "//! Label table.\n\n\
+             pub const LL_EMITTED: &str = \"emitted.block\";\n\
+             pub const LL_ABANDONED: &str = \"abandoned.block\";\n",
+        ),
+        (
+            SSOT_CONSUMER,
+            "pub fn name() -> &'static str {\n    crate::labels::LL_EMITTED\n}\n",
+        ),
+    ]);
+    let f = findings(&t, Rule::DeadSsotEntry);
+    assert_eq!(f.len(), 1, "exactly the orphan is reported: {f:?}");
+    assert_eq!(f[0].0, SSOT_LABELS);
+}
+
+/// Every entry is named outside the table, so nothing is reported. This is the
+/// accept half: a rule that reported here would report the whole table.
+#[test]
+fn test_dead_ssot_entry_a_named_message_is_accepted() {
+    let t = tree_at(&[
+        (
+            SSOT_MSG,
+            "//! Message table.\n\npub const REACHED: &str = \"reached codegen\";\n",
+        ),
+        (
+            SSOT_CONSUMER,
+            "use crate::error::msg;\n\npub fn emit() -> &'static str {\n    msg::REACHED\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::DeadSsotEntry).is_empty());
+}
+
+/// A `#[cfg(test)]` label is not a table entry at all — it exists only under
+/// the test harness, so the rule must not ask whether an emission reads it.
+#[test]
+fn test_dead_ssot_entry_a_test_only_label_is_not_a_table_entry() {
+    let t = tree_at(&[
+        (
+            SSOT_LABELS,
+            "//! Label table.\n\n\
+             pub const LL_LIVE: &str = \"live\";\n\
+             #[cfg(test)]\npub const LL_TEST_ONLY: &str = \"t\";\n",
+        ),
+        (
+            SSOT_CONSUMER,
+            "pub fn name() -> &'static str {\n    crate::labels::LL_LIVE\n}\n",
+        ),
+    ]);
+    assert!(findings(&t, Rule::DeadSsotEntry).is_empty());
 }

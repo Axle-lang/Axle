@@ -52,8 +52,8 @@ impl Parser {
     ) -> Result<DeclarationKind, ParseError> {
         // Error set: `! E1, E2` declares the return type's failure
         // component, parsed right after the return type, before the body.
-        // (The internal `throws` vec keeps its name; only the surface
-        // keyword was retired in favour of `!`.)
+        // (The internal `throws` vec keeps its name; the surface
+        // keyword is `!`.)
         let throws = if self.match_token(&Token::Not) {
             self.parse_exception_list()?
         } else {
@@ -70,12 +70,10 @@ impl Parser {
             }
         }
 
-        // What follows the signature decides the direction, and it is the
-        // only thing that can: `;` means the symbol lives elsewhere, `{ … }`
-        // means this program defines it. An empty `Block` cannot tell the
-        // two apart downstream, so the answer is recorded here, in the
-        // marker, rather than re-derived from a body that looks the same
-        // either way.
+        // What follows the signature is the only thing that can decide the
+        // direction: `;` means the symbol lives elsewhere, `{ … }` means this
+        // program defines it. An empty `Block` looks the same either way
+        // downstream, so the answer is recorded in the marker here.
         let importing = header.extern_abi.is_some() && self.check(&Token::Semicolon);
         let extern_link = header.extern_abi.map(|abi| {
             if importing {
@@ -208,15 +206,13 @@ impl Parser {
 
                 let ownership = self.parse_ownership_prefix();
 
-                // Method receiver: the `self` keyword (with an optional
-                // `mut` / `own` prefix) at the first parameter position,
-                // for a class / struct / enum / trait method. It is encoded
-                // as a `self`-named parameter with the `Inferred` sentinel
-                // type and the declared `OwnershipKind` — sema's method
-                // lowering recognises that pair, strips it, and injects the
-                // receiver (pointer for class/struct, by-value for enum),
-                // carrying the ownership for the receiver const-correctness
-                // check (`self` read-only, `mut self` writable).
+                // Method receiver: `self` (with an optional `mut` / `own`
+                // prefix) at the first parameter position of a class / struct /
+                // enum / trait method. Encoded as a `self`-named parameter with
+                // the `Inferred` sentinel type and the declared `OwnershipKind` —
+                // sema's method lowering recognises that pair, strips it, and
+                // injects the receiver, carrying the ownership for the
+                // const-correctness check.
                 if params.is_empty() && self.is_self_receiver() {
                     self.advance(); // consume `self`
                     params.push(Parameter {

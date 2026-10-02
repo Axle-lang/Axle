@@ -53,27 +53,19 @@ pub(in crate::hir_builder) fn synthesize_trait(
     });
     ctx.naming.ids.insert_type(iface_name.to_string(), type_id);
 
-    // Lower each method signature. `self` is reinjected at index 0
-    // typed as `User(type_id)` — `HirTraitMethodExport.params`
-    // excludes self (mirrors the metadata extractor on the stdlib
-    // build side).
-    //
-    // `synthesize_trait` can run mid-lowering of a real
-    // function (a user `let` whose RHS's type names a trait),
-    // so each method's param-id allocation must save/restore the
-    // caller's `next_param_id` / `next_local_id` — otherwise param
-    // ids leak into the enclosing function and the next user `let`
-    // collides on `LocalId(0)`. Same shape as
-    // `register::register_synthetic_ctor` and
-    // `native_fn::synthesise_native_fn`.
+    // Lower each method signature, reinjecting `self` at index 0 typed
+    // `User(type_id)` — `HirTraitMethodExport.params` excludes self (mirrors the
+    // metadata extractor on the stdlib build side). Param ids must be
+    // saved/restored, as `register` / `native_fn` do: `synthesize_trait` can run
+    // mid-lowering of a real function (a user `let` whose RHS names a trait), so
+    // a leak makes the next user `let` collide on `LocalId(0)`.
     let mut methods: Vec<HirTraitMethod> = Vec::with_capacity(export.methods.len());
     for m in &export.methods {
         let method = with_saved_fn_counters(ctx, |ctx| {
-            // Trait method params are the contract arguments only;
-            // the receiver is implicit, exactly as the local-trait
-            // lowering (`type_def::trait_def`) records them. Injecting a
-            // synthetic `self` here would make the arg-count check at
-            // every `recv.method()` call site expect one extra argument.
+            // Trait method params are the contract arguments only; the receiver is
+            // implicit, exactly as the local-trait lowering (`type_def::trait_def`)
+            // records them. Injecting a synthetic `self` here would make the arg-count
+            // check at every `recv.method()` call site expect one extra argument.
             let mut params: Vec<HirParameter> = Vec::with_capacity(m.params.len());
             for (i, p_ty) in m.params.iter().enumerate() {
                 params.push(HirParameter::new(
@@ -85,12 +77,10 @@ pub(in crate::hir_builder) fn synthesize_trait(
                 ));
             }
             let return_type = lower_type_ref(ctx, &m.return_type, span);
-            // Reuse the class-side helper: it resolves each fully-
-            // qualified throw name to a `HirType::User(class_id)`,
-            // synthesising the exception class on demand and
-            // pushing `stdlib_metadata_unknown_type` if neither a
-            // class nor a known type matches — keeping diagnostics
-            // consistent with native methods carrying `throws`.
+            // Reuse the class-side helper: it resolves each fully-qualified throw name to a
+            // `HirType::User(class_id)`, synthesising the exception class on demand and
+            // pushing `stdlib_metadata_unknown_type` if neither a class nor a known type
+            // matches — keeping diagnostics consistent with native `throws` methods.
             let throws = resolve_throws_names(ctx, &m.throws, span);
             HirTraitMethod {
                 name: m.name.clone(),
@@ -98,11 +88,10 @@ pub(in crate::hir_builder) fn synthesize_trait(
                 return_type,
                 throws,
                 span,
-                // A defaulted stdlib trait method carries its body in the
-                // metadata (`HirTraitMethodExport::default_body`); the body
-                // itself is grafted per implementing class by
-                // `type_def::trait_default`, so here we only stamp the flag
-                // conformance reads to accept a class that omits the method.
+                // A defaulted stdlib trait method carries its body in the metadata
+                // (`HirTraitMethodExport::default_body`); the body itself is grafted per
+                // implementing class by `type_def::trait_default`, so here we only stamp
+                // the flag conformance reads to accept a class that omits the method.
                 has_default: m.default_body.is_some(),
             }
         });
@@ -175,14 +164,10 @@ pub(in crate::hir_builder) fn synthesize_enum(
     if let Some(id) = ctx.naming.ids.lookup_type(enum_name) {
         return Some(id);
     }
-    // Global dedup by name: a stdlib enum can be synthesised from two
-    // scopes that don't share a name table — a param typed `Enum` when a
-    // generic stdlib method is instantiated, and a user `Enum::Variant`
-    // value path. `program.types` is the single source of truth, so reuse
-    // an existing enum of this name (and bind it into the current scope)
-    // rather than minting a second `TypeId` the two sides would then fail
-    // to match on. Stdlib enum names are unique, so this never conflates
-    // two distinct enums.
+    // Global dedup by name: a stdlib enum can be reached from two scopes that
+    // share no name table — a param typed `Enum` and a user `Enum::Variant` path
+    // — and two `TypeId`s for one enum would then fail to match. Stdlib enum
+    // names are unique, so this never conflates two distinct enums.
     if let Some((id, _)) = ctx
         .program
         .types

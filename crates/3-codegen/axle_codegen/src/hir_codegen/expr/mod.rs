@@ -28,20 +28,17 @@ pub mod super_call;
 pub mod trait_dispatch;
 
 // ── The re-export wall ──
-// The lowering files in this directory reach helpers (`ProgramCodegen`,
-// `runtime_call`, `ops`, `mem`, …) that live one level up in `hir_codegen`.
-// Naming them here makes `use super::ProgramCodegen` resolve inside a child,
-// so a child's `use` block addresses one module rather than two.
+// The lowering files here reach helpers one level up in `hir_codegen`; naming
+// them makes `use super::ProgramCodegen` resolve, so a child's `use` block
+// addresses one module rather than two.
 //
 // `#[allow(unused_imports)]` is load-bearing: a child reaches these through
-// `super::Foo`, a path the unused-import lint does not credit back to the
-// `pub(crate) use` that made it resolve. That is also the wall's cost — it
-// cannot say which of its names is still reached, so nothing here goes red
-// when one stops being.
+// `super::Foo`, which the unused-import lint does not credit back — so the wall
+// cannot say which of its names is still reached.
 
 #[allow(unused_imports)]
 pub(crate) use super::{
-    aggregates, alloca, allocation, array_storage, assignment, builtins, concurrency, decl_types,
+    aggregates, allocation, array_storage, assignment, builtins, concurrency, decl_types,
     dispatch_stmt, exceptions, exit, free_stmt, functions, loops, mem, ops, optimization, refcount,
     runtime_call, slot, spill, synchronized, termination, types,
 };

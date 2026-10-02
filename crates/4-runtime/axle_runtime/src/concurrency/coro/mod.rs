@@ -97,13 +97,9 @@ pub unsafe extern "C" fn axle_coro_create(
     result_kind: i64,
     result_dtor: Option<extern "C" fn(*mut u8)>,
 ) -> i64 {
-    // The scheduler reads word 0 of the frame (`*(frame as *const i64)`,
-    // the `__state` field) on every resume. That read is only in-bounds
-    // when the frame is at least 8 bytes. A frame smaller than the state
-    // word is a malformed descriptor: reject it here so the scheduler's
-    // word-0 access is always backed by a verified invariant, rather than
-    // becoming an out-of-bounds read at resume time. `0` is the
-    // "never spawned" sentinel, distinct from any real handle.
+    // The scheduler reads word 0 of the frame (`__state`) on every resume, so a
+    // frame under 8 bytes is a malformed descriptor: reject it here rather than
+    // read out-of-bounds at resume. `0` is the "never spawned" sentinel.
     if frame.is_null() || frame_size < 8 {
         marshal::raise(
             exception_class_name::ILLEGAL_STATE,
@@ -380,13 +376,10 @@ mod tests {
     #[test]
     fn test_io_pollable_completes_through_the_loop() {
         let _guard = serialize();
-        // The mock must wrap a *real* fd the reactor's event queue can watch:
-        // a pipe read end kept readable (one byte written, never drained), so
-        // each park's `wait` actually fires on it. `try_complete` returns
-        // `None` once (a spurious/partial readiness) then `Some(99)`, so the op
-        // completes across two loop rounds — the multi-round path. The test
-        // owns the pipe fds; the mock only borrows the read end, so nothing
-        // closes a fd out from under the reactor before it disarms.
+        // The mock wraps a *real* fd the reactor can watch — a pipe read end
+        // kept readable — so each park's `wait` fires on it. `try_complete`
+        // returns `None` once then `Some(99)`, completing across two loop rounds.
+        // The test owns the fds; the mock only borrows the read end.
         struct TwoStep {
             calls: u32,
             read_fd: std::os::fd::RawFd,
@@ -477,11 +470,9 @@ mod tests {
     fn test_cancel_frees_a_resolved_future_string_result() {
         let _guard = serialize();
         // A resolved `Future<string>` cancelled (not awaited) must free its
-        // result buffer, or it leaks. Park a real owned string as a `Done`
-        // with `ResultDrop::String`, cancel it, and confirm the entry is
-        // removed and a second cancel is a harmless no-op (no double-free —
-        // which would abort). A plain `ResultDrop::None` `Done` must NOT
-        // touch its `i64` result (it is a plain value there).
+        // result buffer or leak: cancel a `Done` owning a string, then confirm
+        // the entry is removed and a second cancel is a no-op. A
+        // `ResultDrop::None` `Done` never frees its plain `i64` result.
         let raw = AxleString::from_rust("cancel me".to_string()).into_raw_i64();
         let id = crate::thread::next_handle();
         with_tasks(|t| t.insert_done(id, raw, None, types::ResultDrop::String))

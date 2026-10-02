@@ -1,0 +1,242 @@
+//! Project the relational width witness onto the narrowing casts it justifies.
+//!
+//! Entry: the node-id set [`solve`](crate::hir_analyses::bounds::relational::read_solved::solve) harvested — every call whose index
+//! argument was reached through `size_ctx`'s width-gated narrowing peel *and*
+//! whose `0 <= i < ContainerSize(recv)` obligation the dataflow discharged.
+//! Exit: the truncation inside that argument carrying
+//! [`NarrowingFit::SignedValue`], so codegen emits it as `trunc nsw` and LLVM
+//! folds the surrounding `sext (trunc nsw x)` back to `x`.
+//!
+//! # The premise, and why it is already paid for
+//!
+//! The chain is `0 <= X` (the κ0 edge), `X < ContainerSize(recv)` (the
+//! difference relation), `ContainerSize(recv) <= 2^(w-1) - 1` (the declared
+//! return width of the container's own `.size()` accessor,
+//! [`SizeCtx::size_ceiling`](crate::hir_analyses::bounds::relational::size_ctx)), and `TP >= w` (the gate the peel
+//! already applied). Together: `0 <= X <= 2^(TP-1) - 1`, so `sext(trunc X to
+//! iTP) == X`.
+//!
+//! The third link is the one worth stating plainly, because it is *not* an
+//! axiom that lengths fit in `i32`. `ArrayList.len` is declared `i64`; nothing
+//! in the type system forbids a larger one. What holds is narrower and already
+//! load-bearing: `size_ctx` equates `recv.size()` with the term
+//! `ContainerSize(recv)`, and that equation is only true if the accessor's own
+//! `self.len as i32` is value-preserving. **Every** `BoundsCheckPolicy::Elided`
+//! this engine has ever stamped on a `ContainerSize`-seeded guard already rests
+//! on it. So this pass adds no premise the shipped bounds elision does not
+//! carry: if the premise fails, the program is already performing an unguarded
+//! out-of-bounds access, and the marginal harm of the `nsw` is to turn a wrong
+//! value into poison in a program that is already writing out of bounds.
+//!
+//! Cases excluded, by construction rather than by filter: a class with no
+//! recognised length accessor has no `size_bits` entry, so the gate is `None`
+//! and nothing is peeled; a call whose target does not resolve produces no
+//! record; and a truncation anywhere other than the index slot of a discharged
+//! bounded-accessor call is never in the set. That last exclusion is what keeps
+//! a deliberately lossy truncation — `hashString(key) as i32`, whose whole
+//! purpose is to discard the high bits — from ever being stamped.
+//!
+//! # Why the node and not only the set
+//!
+//! `fault_lower` splices bodies and `refresh_subtree_ids` renumbers, so a
+//! `HirNodeId`-keyed side table
+//! either loses the witness or inherits one minted for an unrelated call. A
+//! field rides the node — including through the retarget that turns
+//! `recv.set(i as i32, v)` into a raw indexed store, which moves the very cast
+//! this witness is about.
+
+use std::collections::HashSet;
+
+use axle_hir::decision::{record, Decision, Outcome, Subject};
+use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::{
+    CastKind, HirExpr, HirExprKind, HirNodeId, HirProgram, NarrowingFit, PassId, Reason, Stamped,
+};
+
+/// Stamp [`NarrowingFit::SignedValue`] on the index-argument truncation of
+/// every call in `width_fit`.
+///
+/// Refines rather than assigns: this is not the field's only writer. `range`
+/// owns the value-premise verdict and rewrites it every round; the who-wins
+/// rule that keeps the two apart lives in
+/// `range::carry::narrowing_fit`, which declines to clear a stamp this pass
+/// wrote. Writing a negative answer here would re-open exactly that conflict.
+pub(crate) fn stamp(program: &mut HirProgram, width_fit: &HashSet<HirNodeId>) {
+    if width_fit.is_empty() {
+        return;
+    }
+    let mut w = WidthStamper { width_fit };
+    for f in program.iter_user_functions_mut() {
+        w.visit_block(&mut f.body);
+    }
+}
+
+struct WidthStamper<'a> {
+    width_fit: &'a HashSet<HirNodeId>,
+}
+
+impl HirVisitMut for WidthStamper<'_> {
+    fn visit_expr(&mut self, expr: &mut HirExpr) {
+        if self.width_fit.contains(&expr.id) {
+            if let HirExprKind::Call(c) = &mut expr.kind {
+                // Argument 1 is the index slot — the same position the
+                // obligation was posed about in `solve`.
+                if let Some(arg) = c.args.get_mut(1) {
+                    if let HirExprKind::Cast(cast) = &mut arg.kind {
+                        if cast.kind == CastKind::IntTruncation {
+                            cast.narrowing_fit = Stamped::new(
+                                NarrowingFit::SignedValue,
+                                PassId::Relational,
+                                Reason::ContainerWidthBound,
+                            );
+                            let id = arg.id;
+                            record(move || Decision {
+                                pass: "relational",
+                                function: None,
+                                node: Some(id),
+                                subject: Subject::NarrowingWidth,
+                                outcome: Outcome::Applied(Reason::ContainerWidthBound),
+                                detail: "index of a discharged bounded call, peeled under the \
+                                         receiver's size width"
+                                    .to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        walk_hir_expr_mut(self, expr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::iter;
+
+    use axle_diagnostics::Span;
+    use axle_hir::{
+        FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCastExpr, HirFunction, HirStmt,
+        HirStmtKind, HirType,
+    };
+
+    use super::*;
+
+    fn i64_expr(id: u32) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::IntLiteral(3),
+        )
+    }
+
+    /// `recv.m(recv, <inner> as i32)` at node `id` — argument 1 is the
+    /// narrowing cast the stamper targets.
+    fn call_with_narrowing_index(id: u32, kind: CastKind) -> HirExpr {
+        let cast = HirExpr::new(
+            HirNodeId::new(id + 100),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(i64_expr(id + 200)),
+                to: HirType::I32,
+                kind,
+                narrowing_fit: Stamped::default(),
+                signedness: Default::default(),
+            }),
+        );
+        HirExpr::new(
+            HirNodeId::new(id),
+            Span::dummy(),
+            HirType::I64,
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(FunctionId::new(0)),
+                args: vec![i64_expr(id + 300), cast],
+                callee_span: Span::dummy(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    fn program_with(calls: Vec<HirExpr>) -> HirProgram {
+        let mut p = HirProgram::new();
+        p.push_function(HirFunction {
+            name: "f".into(),
+            body: HirBlock::new(
+                calls
+                    .into_iter()
+                    .map(|c| HirStmt::new(HirStmtKind::Expression(c), Span::dummy()))
+                    .collect(),
+                Span::dummy(),
+            ),
+            span: Span::dummy(),
+            ..Default::default()
+        });
+        p
+    }
+
+    fn fits(p: &HirProgram) -> Vec<NarrowingFit> {
+        p.functions[0]
+            .body
+            .stmts
+            .iter()
+            .map(|s| {
+                let HirStmtKind::Expression(e) = &s.kind else {
+                    unreachable!("the fixture body is expression statements");
+                };
+                let HirExprKind::Call(c) = &e.kind else {
+                    unreachable!("the fixture expressions are calls");
+                };
+                let HirExprKind::Cast(cast) = &c.args[1].kind else {
+                    unreachable!("argument 1 of the fixture is a cast");
+                };
+                cast.narrowing_fit.value
+            })
+            .collect()
+    }
+
+    /// A call in the set gets the witness; the call beside it, outside the set,
+    /// keeps the default — so a stamper that wrote every truncation fails here.
+    #[test]
+    fn test_stamp_marks_only_the_calls_the_set_names() {
+        let mut p = program_with(vec![
+            call_with_narrowing_index(10, CastKind::IntTruncation),
+            call_with_narrowing_index(11, CastKind::IntTruncation),
+        ]);
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
+        assert_eq!(
+            fits(&p),
+            vec![NarrowingFit::SignedValue, NarrowingFit::Unknown]
+        );
+    }
+
+    /// The witness names the pass and the premise, so a dump distinguishes it
+    /// from `range`'s value-premise verdict — which is what
+    /// `range::carry::narrowing_fit`'s who-wins rule keys on.
+    #[test]
+    fn test_stamp_records_the_width_premise_as_its_reason() {
+        let mut p = program_with(vec![call_with_narrowing_index(10, CastKind::IntTruncation)]);
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
+        let HirStmtKind::Expression(e) = &p.functions[0].body.stmts[0].kind else {
+            unreachable!("the fixture body is one expression statement");
+        };
+        let HirExprKind::Call(c) = &e.kind else {
+            unreachable!("the fixture expression is a call");
+        };
+        let HirExprKind::Cast(cast) = &c.args[1].kind else {
+            unreachable!("argument 1 of the fixture is a cast");
+        };
+        assert_eq!(cast.narrowing_fit.by, PassId::Relational);
+        assert_eq!(cast.narrowing_fit.why, Reason::ContainerWidthBound);
+    }
+
+    /// A widening cast in the index slot is not a truncation, so there is
+    /// nothing to witness — the guard against stamping a cast whose `nsw` would
+    /// be meaningless on a node the set happens to name.
+    #[test]
+    fn test_stamp_leaves_a_non_truncating_cast_alone() {
+        let mut p = program_with(vec![call_with_narrowing_index(10, CastKind::IntWidening)]);
+        stamp(&mut p, &iter::once(HirNodeId::new(10)).collect());
+        assert_eq!(fits(&p), vec![NarrowingFit::Unknown]);
+    }
+}

@@ -53,9 +53,9 @@ fn main() : i32 {
   returning the new value (there is no bare `increment()` / `decrement()`;
   the value is always returned so the caller never needs a separate read)
 - `addAndGet(d)` — returns the new value after adding `d`
-
-Compare-and-swap and exchange are not exposed on the integer atomics —
-only `AtomicBoolean` carries `compareAndSet` (below).
+- `compareAndSet(expected, update) : bool` — stores `update` only if the
+  value currently equals `expected`; `true` when the swap happened
+- `swap(newValue)` — stores `newValue` and returns the value it replaced
 
 Cross-thread example :
 
@@ -83,14 +83,17 @@ fn main() : i32 {
 ```axle
 use std::concurrent::AtomicI64;
 
-let bytes : AtomicI64 = new AtomicI64(0);
-bytes.addAndGet(4096);
-let total : i64 = bytes.get();
+fn totalAfterAdd() : i64 {
+    let bytes : AtomicI64 = new AtomicI64(0);
+    bytes.addAndGet(4096);
+    return bytes.get();
+}
 ```
 
 Identical method set to `AtomicI32` — `get()` / `set(v)` /
-`incrementAndGet()` / `decrementAndGet()` / `addAndGet(d)` — only the
-width differs (64-bit values, `i64` arguments and results).
+`incrementAndGet()` / `decrementAndGet()` / `addAndGet(d)` /
+`compareAndSet(expected, update)` / `swap(newValue)` — only the width differs
+(64-bit values, `i64` arguments and results).
 
 ### `AtomicBoolean` — flag with CAS
 
@@ -118,13 +121,13 @@ semantics.
 
 ## `synchronized` blocks
 
-The simplest mutual-exclusion primitive : pass any object, take
-its identity-keyed reentrant lock for the block.
+The simplest mutual-exclusion primitive: pass any object, take its
+identity-keyed reentrant lock for the block.
 
 ```axle
 class Account {
-    id      : i32,
-    balance : i32,
+    pub(file) id      : i32;
+    pub(file) balance : i32;
     constructor(id : i32, initial : i32) {
         self.id = id;
         self.balance = initial;
@@ -224,7 +227,7 @@ use std::concurrent::ReadWriteLock;
 use std::collections::HashMap;
 
 class Cache {
-    rw    : ReadWriteLock,
+    rw    : ReadWriteLock;
     data  : HashMap<i32, i32>,
 
     constructor() {

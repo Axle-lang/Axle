@@ -38,6 +38,39 @@ pub struct Unit {
     pub hir: HirProgram,
     /// Source text the spans index into, for rendering later diagnostics.
     pub source: String,
+    /// The libraries a binary built from the unit links, in first-seen order:
+    /// every crate's manifest `[link] libs`, then the ones the program's own
+    /// `extern "C" from "…"` blocks name — the CLI's union. Dropping one turns
+    /// a declared import into an undefined symbol.
+    pub link_libs: Vec<String>,
+    /// The manifest `[link] paths` of every crate, searched for `link_libs`,
+    /// each resolved against the directory of the crate that wrote it.
+    pub lib_paths: Vec<String>,
+}
+
+impl Unit {
+    /// `compiler` with the unit's libraries and search paths on its link line —
+    /// the one step every emit that links a binary takes before it links.
+    pub fn link_into(&self, compiler: Compiler) -> Compiler {
+        let compiler = self
+            .link_libs
+            .iter()
+            .fold(compiler, |c, lib| c.with_link_lib(lib.clone()));
+        self.lib_paths
+            .iter()
+            .fold(compiler, |c, dir| c.with_lib_path(dir.clone()))
+    }
+}
+
+/// `libs` with each name kept once, at its first position.
+fn first_seen(libs: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for lib in libs {
+        if !kept.contains(&lib) {
+            kept.push(lib);
+        }
+    }
+    kept
 }
 
 /// The phase at which compilation failed, with its typed payload.
@@ -216,6 +249,8 @@ pub fn compile_once_profiled(
         Ok(hir) => Ok(Unit {
             hir,
             source: source.to_string(),
+            link_libs: first_seen(program.link_libs.iter().cloned()),
+            lib_paths: Vec::new(),
         }),
         Err(errors) => Err(fail(Phase::Sema(errors), source)),
     }

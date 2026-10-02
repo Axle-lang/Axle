@@ -51,7 +51,7 @@ axle build                    # the project in the current directory
 axle build hello              # … or at a path
 axle build hello.axle         # a single file
 axle build -O 3 -o hello      # optimised, named output
-axle build --emit llvm        # stop after the LLVM pass pipeline, print the IR
+axle build --emit llvm        # stop after the LLVM pass pipeline, write the IR
 axle build --incremental      # skip codegen + link when nothing moved
 ```
 
@@ -119,8 +119,9 @@ axle ports                    # which ports the project declares, and what each 
 Prints one row per module path that crosses a port boundary, one column
 per port, and the file to write for each hole. It is the same reading the
 build refuses on, so a listing that shows a port complete is a tree the
-build agrees about. See [code that differs by operating
-system](../getting-started/projects.md#code-that-differs-by-operating-system).
+build agrees about. It takes `--target` and `--features` — a port whose
+`when` names a feature becomes active. See [code that differs by
+operating system](../getting-started/projects.md#code-that-differs-by-operating-system).
 
 ## `fmt`
 
@@ -184,8 +185,9 @@ functions of each with their file and line.
 
 The default **instruments the build**: the compiler emits entry and exit
 hooks, so every frame is named, including the ones the optimiser inlined.
-That is also why the result moves with `-O`: a function that no longer
-costs a call has its share attributed to where the work ended up. `--sample`
+That is also why the result moves with `-O`: a function whose body was
+inlined into its caller has its share attributed to where the work ended
+up. `--sample`
 asks the OS instead (`perf` on Linux, an ETW session on Windows) — no
 instrumentation overhead, but only frames that still have a symbol.
 
@@ -247,6 +249,20 @@ an oddity is Axle's or LLVM's.
 `0` on success. `1` on any user error, with the diagnostics rendered
 against the source; an internal failure prints `internal compiler
 error: …` rather than a stack trace.
+
+## Limitations
+
+- **`run` never uses the build cache.** A binary about to be executed is
+  always built fresh, so `--incremental` buys nothing there.
+- **Two flags change the program, not just the build.** `--alloc-stats`
+  instruments every allocation and `--profile-hooks` emits the profiler's
+  entry / exit hooks; both measure or trace a program that is not the one
+  you would ship, which is why the build cache keys on them.
+- **`--target-cpu` / `--target-features` override the host-tuned default.**
+  Left unset, the compiler tunes for the building machine at `-O ≥ 2` and
+  cross-compiles generically below it; a feature you name applies to the
+  code the `--target` triple describes, whether or not the machine that
+  runs it has it.
 
 ## See also
 

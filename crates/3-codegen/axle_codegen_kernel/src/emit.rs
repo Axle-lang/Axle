@@ -153,10 +153,8 @@ mod tests {
         let _ = fs::remove_file(&out);
         assert!(written, "the object file must exist");
         // The write is instruction selection, register allocation and a file
-        // touched — never below a monotonic clock's resolution, so a zero here
-        // means the caller was handed the wrong half. `verify` carries no such
-        // floor: a two-instruction module can round to zero, and asserting on
-        // it would only make this test flaky.
+        // touched — never below a monotonic clock's resolution, so a zero means
+        // the caller was handed the wrong half. `verify` has no such floor.
         assert!(
             timings.write > Duration::ZERO,
             "the write's own duration must be reported, not folded into verify's"

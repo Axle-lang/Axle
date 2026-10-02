@@ -11,11 +11,11 @@
 #     naive marker (fixed long ago: only a *module* is a marker);
 #   * `#[cfg(test)] mod tests;` — a sibling-file declaration in a module's
 #     wiring header, right at the top — hid 1832 lines across 34 files
-#     (`relational/cfg.rs` scanned for 46 of its 334 lines,
+#     (`relational/graph/cfg.rs` scanned for 46 of its 334 lines,
 #     `alloc_routing/mod.rs` for 16 of 300);
 #   * a mid-file `#[cfg(test)] pub(crate) mod test_override { … }` test helper
 #     hid the 400 production lines that followed it in
-#     `axle_runtime/src/concurrency/thread.rs`.
+#     `axle_runtime/src/concurrency/thread/mod.rs`.
 #
 # The first two are read-the-marker-right bugs; the third is not fixable at all
 # in the boundary model, because a test module in the middle of a file is

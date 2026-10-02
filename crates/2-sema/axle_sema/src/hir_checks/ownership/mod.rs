@@ -1,23 +1,10 @@
-//! HIR-based ownership diagnostics. One file per rule:
+//! Ownership diagnostics — one file per rule, each naming its own `E0xxx`.
 //!
-//! - [`mutate`] — **E0281** `mut<T>` parameter declared but never mutated.
-//! - [`flow`]   — **E0501-E0508** flow-sensitive ownership tracking
-//!   (consume / use-after-free / conditional consume / free balance /
-//!   refcount balance).
-//! - [`borrow_escape`] — **E0513** a `borrowed`/`mut` reference binding, or
-//!   an owning field read out of one, that escapes its owner (returned, or
-//!   stored into a field).
-//! - [`receiver_move`] — **E0765** a field of `self` handed to a new owner
-//!   while `self` keeps it.
-//!
-//! [`check`] is the entry point and runs every wired rule sequentially
-//! against each non-native function. The flow tracker is the sole
-//! consume analysis: the counter-based predecessor was branch-blind
-//! and produced false positives on conditional consume, so its E0280
-//! diagnostic has been superseded by the flow tracker's branch-aware
-//! E0501.
+//! [`check`] is the entry point and runs every wired rule against each
+//! non-native function.
 
 pub mod borrow_escape;
+pub mod closeable_check;
 pub mod flow;
 pub mod mutate;
 mod projection;
@@ -36,18 +23,15 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     // per-function build would re-derive them once per function checked.
     let facts = OwnershipFacts::build(program);
     harness::for_each_user_function(program, errors, |f, errors| {
-        // A carried generic-collection body is stdlib-authored Axle that was
-        // already ownership-checked at the stdlib build (on the template); its
-        // per-instance clone carries compiler-managed refcount (the
-        // `element_ownership` store-inc + the synthesised destructor's
-        // per-element dec — a legitimate cross-function retain/release pair the
-        // in-function E0508 balance check cannot see). Re-checking it here is
-        // redundant and would flag that escaping co-ownership as an imbalance.
+        // A carried generic-collection body was ownership-checked at the stdlib
+        // build; its per-instance clone carries compiler-managed refcount (a
+        // cross-function retain/release pair the in-function E0508 balance check
+        // cannot see), so re-checking would flag that co-ownership as an imbalance.
         if f.carried_body {
             return;
         }
         mutate::check_function(f, errors);
-        flow::check_function(&facts, f, errors);
+        flow::check_function(&facts, program, f, errors);
         borrow_escape::check_function(program, f, errors);
         receiver_move::check_function(program, &facts, f, errors);
         receiver_mut::check_function(program, f, errors);

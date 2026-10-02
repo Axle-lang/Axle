@@ -50,9 +50,6 @@ pub(in crate::hir_builder) fn struct_def(
         })
         .collect();
     record_field_layout_with_vis(ctx, id, layout);
-    // The layout the declaration promises, if it promises one — read here, at
-    // the single point the declaration is seen, rather than re-derived later
-    // from a shape that no longer carries the marker.
     layout_decl::record_declared_layout(
         ctx,
         id,

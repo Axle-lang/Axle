@@ -6,7 +6,7 @@
 //! prevent: a value derived twice can be derived two ways, and the two sit on
 //! opposite sides of a memory decision rather than of an optimisation.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! `None` says the expression does not hold exactly one value a register can
 //! carry. It is not "the value is unknown", and it asserts nothing about the

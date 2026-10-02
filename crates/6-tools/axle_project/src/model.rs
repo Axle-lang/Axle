@@ -304,10 +304,9 @@ pub(crate) fn build_unit(
     }
 
     // An `extra_root` is the editor's active buffer, parsed under the
-    // crate's own ports whatever directory it sits in: a file of a port
-    // this machine does not build is still worth analysing, and the
-    // alternative — refusing it — would leave the editor blank on exactly
-    // the file being written.
+    // crate's own ports whatever directory it sits in: a file of a port this
+    // machine does not build is still worth analysing, and refusing it would
+    // blank the editor on exactly the file being written.
     for extra in extra_roots {
         parse_file(
             extra,
@@ -386,11 +385,10 @@ mod tests {
 
     #[test]
     fn test_discover_manifest_reads_entry_and_path_deps_exactly() {
-        // `discover_manifest` must resolve `root`/`entry` from the
-        // manifest's own package layout, and translate every
-        // `[dependencies]` path entry into `(name, <dep>/src)` — a
-        // dropped or misnamed dependency here silently drops that
-        // crate's whole source tree from the build.
+        // `discover_manifest` resolves `root`/`entry` from the manifest's
+        // own package layout and every `[dependencies]` path entry into
+        // `(name, <dep>/src)` — a dropped or misnamed one silently drops
+        // that crate's whole source tree from the build.
         let proj = scratch_dir("manifest_deps");
         fs::create_dir_all(proj.join("app/src")).unwrap();
         fs::write(
@@ -410,11 +408,10 @@ mod tests {
         assert_eq!(model.entry, canon(&proj.join("app/src/main.axle")));
         assert_eq!(model.deps.len(), 1);
         assert_eq!(model.deps[0].name, "mathx");
-        // The dependency root is `d.join(path)/src` — the code does not run
-        // it through `canon`, so its literal form is platform-dependent (a
-        // verbatim base folds the `../mathx` segment, a plain base keeps it).
-        // Assert the resolved identity instead: it must point at the sibling
-        // crate's `src` regardless of how the join spells it.
+        // The dependency root `d.join(path)/src` is not `canon`icalised, so
+        // its literal form is platform-dependent (a verbatim base folds the
+        // `../mathx` segment, a plain base keeps it). Assert the resolved
+        // identity instead: it must point at the sibling crate's `src`.
         assert_eq!(canon(&model.deps[0].root), canon(&proj.join("mathx/src")));
         assert!(
             model.fmt.max_line_width.is_none(),
@@ -452,11 +449,10 @@ mod tests {
 
     #[test]
     fn test_build_unit_diamond_import_dedups_shared_dependency() {
-        // main imports both `a` and `b`; both import the shared sibling
-        // `c`. The post-order walk's `done` set must dedup `c` to a single
-        // occurrence — a regression here would either duplicate `c`'s
-        // declarations (redefinition errors) or, worse, order it after one
-        // of its dependents.
+        // main imports `a` and `b`, both importing the shared sibling `c`.
+        // The post-order walk's `done` set must dedup `c` — a regression
+        // would either duplicate its declarations (redefinition) or order
+        // it after a dependent.
         let src = scratch_src("diamond");
         fs::write(src.join("c.axle"), "fn c_val() : i32 { return 1; }\n").unwrap();
         fs::write(

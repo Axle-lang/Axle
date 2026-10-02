@@ -88,13 +88,10 @@ impl SignatureVisitor {
                 .with_noalias(p.noalias),
             );
         }
-        // `fid` was just resolved from `lookup_function`, and pass 1
-        // (`preregister_ids`) pushed a placeholder `HirFunction` for
-        // every registered id into the write-once function table. A
-        // missing slot therefore means the id table and the function
-        // table fell out of sync — a compiler-bug invariant, surfaced
-        // as a diagnostic rather than silently dropping the signature
-        // (which would resurface downstream as a spurious E0006).
+        // `fid` was just resolved from `lookup_function`, and pass 1 pushed a placeholder
+        // `HirFunction` for every registered id into the write-once table, so a missing slot
+        // means the id table and the function table fell out of sync — a compiler bug,
+        // surfaced as a diagnostic rather than a signature dropped into a spurious E0006.
         let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) else {
             ctx.err(SemanticError::pre_pass_missing(desc.fn_name, desc.span));
             return;
@@ -102,15 +99,10 @@ impl SignatureVisitor {
         slot.return_type = desc.return_ty;
         slot.params = hir_params;
         slot.span = desc.span;
-        // The kind is as load-bearing as the arity, and for the same
-        // reader: `finish_method_call` asks `kind.is_static_method()`
-        // whether to synthesise a receiver. A placeholder left at the
-        // `Free` default answers "instance" for a `static fn`, so a call
-        // placed above the declaration is lowered with one argument more
-        // than the signature has — surfacing as `E0006 expected N, found
-        // N+1` against the callee, which is the one thing in the program
-        // that is right. It is recorded from the same descriptor the
-        // arity comes from so the two cannot disagree.
+        // The kind matters as much as the arity, for the same reader:
+        // `finish_method_call` asks `kind.is_static_method()`. A placeholder left
+        // at the `Free` default answers "instance" for a `static fn`, so a call
+        // placed above the declaration gets one argument too many (spurious E0006).
         slot.kind = desc.kind;
         // Recorded here so a recursive / forward call to an
         // `async fn` already types as `Future<T>` — the
@@ -279,19 +271,14 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         c: &ClassDecl,
         span: Span,
     ) {
-        // Class methods / ctors / dtors all take an implicit `self`.
-        // Look the class id up once so every member records the same
-        // shape (`fn(self, …)`); `lookup_type` returns `None` only when
-        // the class itself is forward-referenced before its `class C`
-        // declaration is registered, which `preregister_ids` rules out
-        // by walking the AST in declaration order before this pass.
+        // Class methods / ctors / dtors all take an implicit `self`; look the class id up
+        // once so every member records the same shape. `lookup_type` returns `None` only for
+        // a class forward-referenced before its declaration, which `preregister_ids` rules out.
         let self_class = ctx.naming.ids.lookup_type(&c.name);
-        // Bind the class's type parameters so a method signature's `T` — bare
-        // (`value : T`) or nested in a function type (`cmp : (T, T) => i32`) —
-        // resolves to `TypeParam`, exactly as `function::convert_method`'s body
-        // scope does. Without this the provisional signature a *forward* call
-        // checks against (e.g. `sortBy` calling a later `__heapSortBy(cmp, …)`)
-        // would disagree with the body-lowered one, spuriously failing E0001.
+        // Bind the class's type parameters so a method signature's `T` — bare or nested in
+        // a function type — resolves to `TypeParam`, exactly as `convert_method`'s body scope
+        // does. Without it the provisional signature a *forward* call checks against would
+        // disagree with the body-lowered one, spuriously failing E0001.
         let type_param_names: Vec<String> =
             c.generic_params.iter().map(|p| p.name.clone()).collect();
         ctx.with_type_param_scope(&type_param_names, |ctx| {
@@ -308,11 +295,9 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         e: &ExceptionDecl,
         span: Span,
     ) {
-        // No type-parameter scope: an exception declares none, and the clause
-        // it may not write is refused when its body lowers. Its members take
-        // the same implicit `self` a class's do, and its constructor's
-        // signature is what a subclass's `super(...)` is checked against —
-        // whichever of the two the source declares first.
+        // No type-parameter scope: an exception declares none, and a clause it may not
+        // write is refused when its body lowers. Its members take the same implicit `self` a
+        // class's do, and its constructor signature is what a subclass's `super(...)` checks against.
         let self_class = ctx.naming.ids.lookup_type(&e.name);
         for m in &e.members {
             record_member(ctx, &e.name, self_class, span, m);

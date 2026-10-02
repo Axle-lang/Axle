@@ -1,7 +1,7 @@
 //! Declaration-level passes, plus the shared table helpers they reach for.
 //!
 //! `annotation_check` and `target_filter` run first, over the raw AST
-//! (`hir_builder::vet_and_select`); then `build_with_ctx` drives three
+//! (`hir_builder::api::vet_and_select`); then `build_with_ctx` drives three
 //! sequential passes, each a `DeclarationVisitor` walked across the AST:
 //!
 //! 1. [`preregister_ids`] — seed `FunctionId` / `TypeId` slots so
@@ -65,16 +65,13 @@ use crate::error::SemanticError;
 /// pushing a placeholder `HirFunction` for each so nested-fn walks
 /// during pass 3 don't collide with an outer's reserved slot.
 pub(super) fn preregister_ids(ctx: &mut LowerCtx, ast: &Program) {
-    // User ids land **after** anything `synthesize_imports` already
-    // pushed: each `take_*` reserves the slot at the current table
-    // length, so user functions / types never reuse a slot a
-    // stdlib-synthesised extern "C" fn occupies (which would point the
-    // user's callers at the wrong target). No counter to seed — the id
-    // is the table length at push time.
-    //
-    // The trait + class maps let pass 1 reserve a `FunctionId` for every
-    // defaulted trait method a class omits (the graft decision), so a call
-    // lowered before the class resolves the default.
+    // User ids land **after** anything `synthesize_imports` already pushed: each
+    // `take_*` reserves the slot at the current table length, so a user function
+    // / type never reuses a slot a stdlib-synthesised extern "C" fn occupies,
+    // which would point a caller at the wrong target. No counter to seed; the id
+    // is the table length at push. The trait + class maps let pass 1 reserve a
+    // `FunctionId` for every defaulted trait method a class omits (the graft
+    // decision), so a call lowered before the class resolves the default.
     let mut v = preregister_ids::RegisterVisitor {
         traits: trait_decl_map(ast),
         classes: class_decl_map(ast),

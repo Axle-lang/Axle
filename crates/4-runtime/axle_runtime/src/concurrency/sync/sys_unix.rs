@@ -158,28 +158,20 @@ impl RawRwLock {
 
     /// Take the lock for reading, blocking while a writer holds it **or waits
     /// for it**.
+    ///
+    /// The park below is on `writers_waiting`, not `state`: the writer's wake
+    /// goes to `state`, and a writer taking and releasing the lock between this
+    /// thread's two loads leaves both words at zero with the wake already sent,
+    /// so a park on `state` would be permanent. `writers_waiting` is re-read as
+    /// the expected value, so a `fetch_sub` landing between the load and the
+    /// wait makes the futex return instead of park — the wake cannot be missed.
+    /// `SeqCst` on both sides: with weaker orderings each thread may see its own
+    /// store after the other's load, and both conclude there is nobody to talk to.
     pub fn lock_shared(&self) {
         loop {
-            // Yield to a writer that is already queued. A reader that joined
-            // here would extend the very count the writer is waiting to see
-            // reach zero.
-            // Park on the word whose change ends the wait, carrying the value
-            // just read as the expected one. A park on `state` would be a
-            // permanent one: a writer taking and releasing the lock between
-            // the two loads leaves both words at zero and sends its wake to
-            // `state` before this thread is parked, so the reader sleeps on a
-            // value that already holds, with the lock free and nothing left
-            // that will touch that word.
-            //
-            // Same word, same value: a `fetch_sub` landing between this load
-            // and the wait makes the futex return instead of parking, so the
-            // wake cannot be missed.
-            //
-            // Announced before the load, and read by the writer after its own
-            // decrement — the two orders are what make the skip below safe.
-            // `SeqCst` on both sides: with weaker orderings each thread may
-            // see its own store after the other's load, and both conclude
-            // there is nobody to talk to.
+            // Yield to a writer that is already queued, else extend the very
+            // count it waits to see reach zero. Park/ordering argument on the
+            // fn doc.
             self.readers_parked.fetch_add(1, Ordering::SeqCst);
             let waiting = self.writers_waiting.load(Ordering::SeqCst);
             if waiting != 0 {
@@ -260,12 +252,10 @@ impl RawRwLock {
                 // wake it — `unlock_exclusive`'s wake goes to `state` and
                 // does not reach them.
                 //
-                // Only when one is actually parked. The count reaching zero is
-                // every uncontended acquire, and a `FUTEX_WAKE` on an address
-                // nobody waits on is a syscall bought for nothing on the path
-                // that had none. Read after the decrement, against a reader
-                // that announces before its load: whichever of the two lands
-                // first, the other sees it.
+                // Only wake when a reader is actually parked: the count
+                // reaching zero is every uncontended acquire, and a `FUTEX_WAKE`
+                // nobody waits on is a syscall bought for nothing. Read after
+                // the decrement.
                 if self.writers_waiting.fetch_sub(1, Ordering::SeqCst) == 1
                     && self.readers_parked.load(Ordering::SeqCst) != 0
                 {

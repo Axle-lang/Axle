@@ -26,9 +26,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`Self::int_z_extend`] / [`Self::int_s_extend`] instead wherever the
     /// widths are known to differ: those assert the direction, and an assertion
     /// that holds is worth more than a no-op that hides a wrong width.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_widen(
         &self,
         value: Int<'ctx>,
@@ -44,9 +41,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Zero-extend `value` to the wider `ty`. Scalar or lanes.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_z_extend<T: IntOperand<'ctx>>(
         &self,
         value: T,
@@ -57,9 +51,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Sign-extend `value` to the wider `ty`. Scalar or lanes.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_s_extend<T: IntOperand<'ctx>>(
         &self,
         value: T,
@@ -70,9 +61,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Truncate `value` to the narrower `ty`. Scalar or lanes.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_truncate<T: IntOperand<'ctx>>(
         &self,
         value: T,
@@ -89,9 +77,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// for this only where the relative widths are a property of the operands
     /// the emitting site cannot know, never to dodge knowing which way a
     /// conversion goes.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_resize(
         &self,
         value: Int<'ctx>,
@@ -104,9 +89,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Truncate `value` to the narrower float `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_trunc(
         &self,
         value: Float<'ctx>,
@@ -117,9 +99,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Extend `value` to the wider float `ty`.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn float_ext(
         &self,
         value: Float<'ctx>,
@@ -131,9 +110,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
 
     /// `value` read as a float of `ty`, `of` saying how the bits are read
     /// (`sitofp` / `uitofp`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_to_float(
         &self,
         value: Int<'ctx>,
@@ -149,9 +125,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Reinterpret `value` as the integer `ty` (`ptrtoint`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn ptr_to_int(
         &self,
         value: Pointer<'ctx>,
@@ -162,9 +135,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Reinterpret `value` as an address of `ty` (`inttoptr`).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn int_to_ptr(
         &self,
         value: Int<'ctx>,
@@ -175,9 +145,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// Re-read `value`'s bits at `ty`, which costs nothing at run time.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn bit_cast<T: TypedAs<'ctx>>(
         &self,
         value: impl Into<Value<'ctx>>,

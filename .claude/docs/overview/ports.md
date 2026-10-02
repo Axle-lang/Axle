@@ -219,7 +219,7 @@ them from.
 
 [`Platform`], [`Arch`] and the triple table live in `axle_common` (L0)
 rather than in `axle_codegen`, because `axle_project` may not depend on
-codegen (R-01…R-08) and the two must not answer "which OS" differently:
+codegen (R-01…R-09) and the two must not answer "which OS" differently:
 codegen picks a triple, resolution picks a source tree. Two tables would
 be a drift channel with no diagnostic — both halves internally
 consistent, disagreeing only in the produced binary. It is also why a
@@ -357,7 +357,7 @@ have a target it fails to serve" a question you could answer only by
 building for all of them.
 
 Both read one value —
-[`AnalyzeOptions::target_facts`](../../../crates/2-sema/axle_sema/src/hir_builder/mod.rs),
+[`AnalyzeOptions::target_facts`](../../../crates/2-sema/axle_sema/src/hir_builder/api.rs),
 where the host fallback is applied — so a build cannot keep one
 platform's declarations and tell them they run on another.
 

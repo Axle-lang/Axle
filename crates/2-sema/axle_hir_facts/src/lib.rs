@@ -46,7 +46,7 @@
 //! and `check_layers.sh` pins the edges that would not be cycles and would
 //! still be wrong.
 //!
-//! # Direction of conservatism
+//! # Which way it errs
 //!
 //! Every module here states which way it errs, because none of them is
 //! symmetric. The general shape: these facts gate *removals* — a cleanup not

@@ -10,7 +10,7 @@
 //!
 //! Every forbidden module already has its seam inside the runtime:
 //! `ffi/os_time.rs` (clocks, sleep), `ffi/fs_shims/` (filesystem),
-//! `ffi/process_args/` (the command line), `concurrency/os_thread.rs` (threads),
+//! `ffi/process_args/` (the command line), `concurrency/thread/os_thread.rs` (threads),
 //! `concurrency/sync/sys_*.rs` (parking), `diag.rs` / `halt.rs` (stderr and the
 //! two early stops). A new need is one of those seams to extend, not an
 //! exception to grant here — an allowlist would be the door the floor comes
@@ -71,7 +71,7 @@ impl Pass for NoStdInRuntimeLeaf {
                     line,
                     found,
                     remedy: "extend the seam that already answers this — `ffi/os_time.rs`, \
-                             `ffi/fs_shims/`, `ffi/process_args/`, `concurrency/os_thread.rs`, \
+                             `ffi/fs_shims/`, `ffi/process_args/`, `concurrency/thread/os_thread.rs`, \
                              `concurrency/sync/sys_*.rs`, `diag.rs` / `halt.rs`. Each of these \
                              `std` modules reaches `panic!`, which puts the panic machinery on \
                              the link line of every program this compiler produces"

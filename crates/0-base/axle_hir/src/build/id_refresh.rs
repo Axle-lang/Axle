@@ -21,9 +21,8 @@ use crate::visitor::{walk_hir_expr_mut, HirVisitMut};
 use crate::{HirBlock, HirExpr, HirNodeId, HirStmt, NodeIdAllocator};
 
 /// `original id → fresh id` for every node a refresh re-stamped — the bridge
-/// back to the `HirNodeId`-keyed tables (`nonneg_values`, `div_guard_safe`,
-/// `inlined_ctor_sites`, `call_site_unwind_cleanups`, …), whose entries name
-/// the original's nodes and reach none of the clone's.
+/// back to the `HirNodeId`-keyed tables (`nonneg_values`, `tail_call_sites`,
+/// …), whose entries name the original's nodes and reach none of the clone's.
 ///
 /// The map is exactly as unambiguous as the source tree's own ids: if two
 /// source nodes already share an id, the last one visited owns the entry.

@@ -9,10 +9,6 @@
 //! `const_fold` and `array_idioms` rewrite the allocation shape `alloc_routing`
 //! and the drop passes read, which is why those two declare
 //! [`SemaFact::DropPlan`](crate::pass::facts::SemaFact::DropPlan).
-//!
-//! Split from its sibling half because the two run at different times for
-//! different reasons, and reading either should not mean scrolling past the
-//! other. The helpers, the drivers and the order specs stay in [`super`].
 
 use super::*;
 

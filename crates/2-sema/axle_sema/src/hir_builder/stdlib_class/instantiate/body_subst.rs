@@ -64,8 +64,8 @@ impl<'a> BodySubstituter<'a> {
         let instance = self.instance_id;
         let map_ty = move |ty: &HirType| remap_user_id(&substitute(ty, args), template, instance);
 
-        // Fold match types first — non-mutating except the arm splice, so an
-        // equivalent prepass to the previous interleaved fold.
+        // Fold match types first: the fold is non-mutating except the arm splice,
+        // so it runs cleanly as its own prepass.
         {
             let mut folder = FoldMatchTypes {
                 rewrite_ty: &map_ty,

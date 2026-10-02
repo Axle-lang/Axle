@@ -35,6 +35,10 @@ use crate::pass::OrderError;
 /// solves a fixpoint over it and queries its dominance does all three inside a
 /// single fallible function, and `?` is the only composition that does not
 /// invite a swallowed failure at each hand-off.
+///
+/// The `Schedule*` family is a **table-authoring** bug: an authored pass table
+/// violating its own columns. A table that clears `check_order` cannot reach
+/// any of them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum KernelError {
     /// A node index outside `[0, node_count)` reached an operation that would
@@ -303,8 +307,6 @@ pub mod msg {
         pub const QUERY_NODE: &str = "query node";
         /// The multiplier of an affine scaling.
         pub const SCALE_MULTIPLIER: &str = "the scaling multiplier";
-        /// The constant offset of an affine scaling.
-        pub const SCALE_OFFSET: &str = "the scaling offset";
     }
 }
 

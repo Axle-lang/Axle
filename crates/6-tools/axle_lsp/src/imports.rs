@@ -10,12 +10,14 @@ use std::collections::HashSet;
 use ropey::Rope;
 use tower_lsp::lsp_types::Position;
 
-/// Surface separator of `use` paths and qualified names (`a::b::C`).
-pub const PATH_SEP: &str = "::";
+/// Surface separator of `use` paths and qualified names (`a::b::C`) — the
+/// compiler's own separator, re-exported so the surface spelling has one
+/// home.
+pub use axle_hir::naming::QUALIFIED_SEP as PATH_SEP;
 
 /// Prefix of an import line — the `use` keyword plus its mandatory
 /// space, for prefix-scanning raw source lines.
-pub const USE_PREFIX: &str = "use ";
+pub use axle_lexer::token::USE_PREFIX;
 
 /// Where a fresh `use` line should be inserted: the start of the line
 /// after the last top-level `use …;`, or the top of the file when there

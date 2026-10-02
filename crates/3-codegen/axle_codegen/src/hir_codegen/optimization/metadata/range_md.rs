@@ -1,34 +1,22 @@
 //! `!range` metadata on integer / bool / enum-tag loads.
 //!
-//! The metadata tells LLVM the loaded integer takes values in
-//! `[lo, hi)` — strictly half-open. With that information LLVM can:
+//! The metadata tells LLVM the loaded integer takes values in `[lo, hi)` —
+//! strictly half-open — which lets it drop redundant zero/sign extensions,
+//! fold downstream comparisons (`v < hi` → `true`) and pick a `jmp_table` over
+//! chained `cmp+je` for `match` / `switch`.
 //!
-//!   * eliminate redundant zero/sign extensions
-//!   * fold downstream comparisons (`v < hi` → `true`)
-//!   * pick `jmp_table` over chained `cmp+je` for `match`/`switch`
+//! Only **representation-invariant** bounds live here: a `Bool` byte is `0` or
+//! `1`, a `Char` word a Unicode scalar, an RTTI tag an index into the type
+//! table. Such a bound holds on every execution of the load, which is what
+//! `!range` asserts — LLVM may move a speculatable load and the metadata
+//! travels with it. The flow-sensitive intervals sema proves at a call argument
+//! or a `Div`/`Mod` operand are a different kind of fact, announced at their
+//! own site (`@llvm.assume`) instead; the metadata page develops why.
 //!
-//! The bool case (`Bool` stored as `i8`) carries `!range !{i8 0, i8 2}`.
-//!
-//! # Why only representation-invariant ranges live here
-//!
-//! Every range stamped through this module is a property of how the
-//! language *stores* a value: a `Bool` byte holds `0` or `1`, a `Char`
-//! word holds a Unicode scalar, an RTTI tag indexes the type table.
-//! Such a bound holds on every execution of the load, which is what
-//! `!range` asserts — LLVM is free to move a speculatable load, and the
-//! metadata travels with it.
-//!
-//! The intervals `axle_sema`'s range analysis proves
-//! ([`axle_hir::ProvenRange`], reachable at a call argument and a
-//! `Div`/`Mod` operand) are a different kind of fact: they are the
-//! converged state of a *forward, flow-sensitive* abstract
-//! interpretation, so they describe the value at one program point, on
-//! the paths that reach it. Hoisting a load above the branch that
-//! established such a bound turns a true interval into a false one, and
-//! a false `!range` yields poison that folds every dependent path to
-//! `unreachable`. Those proofs are therefore announced at the site that
-//! owns them — `@llvm.assume` in `expr::args`, which is
-//! control-dependent by construction — and never stamped here.
+//! The endpoints are emitted at the **annotated value's own width**
+//! (`int_operand_of_width`), never a fixed `i64` — a wrong width here is silent
+//! all the way down: LLVM attaches it, the module verifies, and a consumer reads
+//! a different number or skips the property as unrecognised.
 
 use std::num::NonZeroU32;
 
@@ -59,9 +47,6 @@ const CHAR_RANGE_HI_EXCLUSIVE: u64 = 0x0011_0000;
 /// cannot express as a non-empty forward interval in `bit_width` bits is
 /// dropped to a no-op rather than transcribed. Callers therefore hand
 /// over the bound they proved and need no guard of their own.
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     md: MdBuilder<'ctx>,
     inst: Instruction<'ctx>,
@@ -75,43 +60,24 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
     let Some(nz_bits) = NonZeroU32::new(bit_width) else {
         return Ok(());
     };
-    // `const_int` silently truncates an out-of-width value, and a
-    // truncated endpoint states an interval nobody proved. For a
-    // sub-64-bit width both endpoints must be *strictly* below
-    // `2^bit_width`.
-    //
-    // The exclusive endpoint at exactly `2^bit_width` is the full-range
-    // case and is the reason the bound is strict. It truncates to `0`,
-    // and `!{iN lo, iN 0}` is read by LLVM as the wrapping interval
-    // `[lo, MAX] ∪ [MIN, 0)` — correct for `lo > 0`, but for `lo == 0`
-    // it degenerates to `!{iN 0, iN 0}`, the one form LangRef forbids
-    // outright (it requires the two endpoints to differ) and the
-    // verifier rejects. A full range constrains nothing, so refusing
-    // the whole case costs no information and removes the endpoint
-    // arithmetic that separates the sound half from the invalid one.
-    //
-    // 64-bit (and wider) can express any `u64` endpoint, so the width
-    // test does not apply there.
+    // `const_int` silently truncates an out-of-width endpoint, stating an
+    // interval nobody proved. Below 64 bits both endpoints must be *strictly*
+    // under `2^bit_width`; a full range constrains nothing, so dropping it is free.
     if bit_width < 64 {
         let representable = 1u64 << bit_width;
         if lo >= representable || hi_exclusive >= representable {
             return Ok(());
         }
     }
-    // `[lo, hi)` must name a non-empty forward interval. `lo == hi` is
-    // the empty set: LLVM reads the loaded value as poison and folds
-    // every path that depends on it to `unreachable` — a miscompile
-    // from a claim that was only meant to be a hint. `lo > hi` is
-    // LLVM's wrapping form, well-formed but not what any caller here
-    // means to state, so an accidentally inverted pair is dropped
-    // rather than emitted as a range nobody proved.
+    // `[lo, hi)` must be a non-empty forward interval: `lo == hi` is the empty
+    // set LLVM reads as poison and folds every dependent path to `unreachable`.
+    // An inverted pair is LLVM's wrapping form, not what a caller means.
     if lo >= hi_exclusive {
         return Ok(());
     }
     // Both endpoints are read at the loaded value's width, so both are minted
-    // from the same `nz_bits`. A width LLVM does not hold is a caller error the
-    // module already ruled out above; dropping the stamp keeps that a lost hint
-    // rather than a refusal.
+    // from the same `nz_bits`; one LLVM does not hold costs the hint, not the
+    // build — the module ruled that width out above.
     let (Some(lo_md), Some(hi_md)) = (
         md.int_operand_of_width(nz_bits, lo),
         md.int_operand_of_width(nz_bits, hi_exclusive),
@@ -135,9 +101,6 @@ pub(in crate::hir_codegen) fn attach_int_range<'ctx>(
 ///
 /// No-op when `value` isn't a Load instruction at the expected
 /// storage width (constants, already-narrowed values, etc.).
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_for_hir_load<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,

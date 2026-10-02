@@ -24,9 +24,6 @@ use crate::error::CodegenError;
 /// Stamp `!nonnull` on a freshly-loaded pointer from its sema-stamped
 /// [`LoadAbiAttrs`]. No-op when the summary says nullable, when `value`
 /// is not a pointer, or when it is not a `Load` instruction.
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach_from_stamp<'ctx>(
     md: MdBuilder<'ctx>,
     value: Value<'ctx>,

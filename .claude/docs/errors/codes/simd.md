@@ -6,11 +6,11 @@ The vector builtin dispatch errors and the `@vectorize` width gate.
 
 | Code | Trigger |
 |---|---|
-| E0292 | `@vectorize(width: N)` requests a lane width the target CPU cannot execute — `N` exceeds the host's (or `--target`'s) maximum lane count. Raised by `vectorize_width_unsupported` in `error::msg::simd`; the hint suggests dropping the width, lowering it, or passing a `--target` whose feature set covers it. |
+| E0292 | `@vectorize(width: N)` requests a lane width the machine compiling the program cannot execute — `N` exceeds the host CPU's maximum lane count (the cap comes from the compiling machine, so `--target` does not move it). Raised by `vectorize_width_unsupported` in `error::msg::simd`; the hint suggests dropping the width or lowering it. |
 
 ## SIMD vector method dispatch (E0714-E0718)
 
-Sema-time rejections at the surface call site for vector builtins. See [`../../simd/builtins.md`](../../simd/builtins.md) §"Errors" for the per-shape detail.
+Sema-time rejections at the surface call site for vector builtins. See [`../../simd/builtins.md`](../../simd/builtins.md) §"Error codes" for the per-shape detail.
 
 | Code | Trigger |
 |---|---|

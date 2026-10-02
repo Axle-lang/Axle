@@ -1,5 +1,5 @@
 //! Layout / id-table lookup misses — emitted when codegen asks
-//! `type_mapper.user_type(id)` / `cg.functions[id]` / `cg.indices.class_defs[id]`
+//! `type_mapper.user_type(id)` / `cg.mcg.function(id)` / `cg.indices.class_defs[id]`
 //! / `cg.state.bindings.locals[id]` / `cg.state.bindings.params[id]` for an entry sema
 //! should have populated.
 //!

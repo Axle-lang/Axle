@@ -1,8 +1,8 @@
 //! SIMD vector method dispatch diagnostics — E0714 … E0718.
 //!
-//! Every factory mints a `SemanticError` with the legacy `Exxxx`
+//! Every factory mints a `SemanticError` with the `Exxxx`
 //! code in the user-facing string so the dispatcher emitting them
-//! (`hir_builder/expr/dispatch/calls/vector_builtins.rs`) stays a
+//! (`hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/`) stays a
 //! thin caller — no inline `format!` strings.
 
 use axle_ast::Span;
@@ -117,12 +117,11 @@ impl SemanticError {
 
     def_error!(
         vectorize_width_unsupported(width: u32, max: u32) = E0292,
-        "`@vectorize(width: {width})` exceeds the target's maximum lane \
-         count (max {max})",
+        "`@vectorize(width: {width})` exceeds the lane count this \
+         machine can execute (max {max})",
         hint = "Drop the explicit width to let LLVM pick a supported \
-                lane count, lower the width to one the target executes, \
-                or pass `--target` for a triple whose feature set covers \
-                the requested width."
+                lane count, or lower the width to one this machine \
+                executes."
     );
 
     /// E0718 — FMA / float-only op invoked on an integer-lane vector.

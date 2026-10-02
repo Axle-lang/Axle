@@ -147,12 +147,14 @@ pub const MALLOC_ARRAY_SUPERSEDED_NOT_A_POINTER: &str =
 
 pub const DIRECT_LOCAL_ADDR_OF: &str =
     "attempted to take the address of (or write through) a Direct local — \
-     sema marked this binding immutable; param_analysis / for_of_range \
-     should never have routed a mutable-or-address-taken local here";
+     sema's slot_class marks a binding Direct only when no statement rebinds \
+     it and no site takes its address, so a mutable-or-address-taken local \
+     must not reach here";
 pub const DIRECT_PARAM_ADDR_OF: &str =
     "attempted to take the address of (or write through) a Direct param — \
-     sema marked this parameter read-only; param_analysis should never \
-     have routed a mutable-or-address-taken param here";
+     sema's slot_class marks a parameter Direct only when no body statement \
+     writes it and no site takes its address, so a mutable-or-address-taken \
+     param must not reach here";
 
 /// Generic "expected a pointer value at this codegen site, got
 /// something else" diagnostic. `site` names the call site (e.g.

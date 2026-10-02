@@ -239,12 +239,9 @@ impl HirExpr {
             HirExprKind::ArithBinary(ab) => Some(vec![&ab.lhs, &ab.rhs]),
             HirExprKind::CmpBinary(cb) => Some(vec![&cb.lhs, &cb.rhs]),
             HirExprKind::BitBinary(bb) => Some(vec![&bb.lhs, &bb.rhs]),
-            // All other variants exit the trivial-leaf whitelist.
-            // Listed explicitly so the workspace
-            // `wildcard_enum_match_arm = deny` lint catches drift
-            // when a new variant joins HirExprKind: the build breaks
-            // until the maintainer decides whether the new shape is
-            // a leaf, a parent, or non-trivial.
+            // All other variants exit the trivial-leaf whitelist, listed
+            // explicitly so the `wildcard_enum_match_arm = deny` lint breaks the
+            // build when a new variant joins `HirExprKind`.
             HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
             | HirExprKind::Field(_)

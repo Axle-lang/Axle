@@ -43,11 +43,9 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
     match pat {
         HirPattern::Wildcard => Ok(cg.const_bool(true)),
         HirPattern::Binding(local_id) => {
-            // Materialise the scrutinee in the local's slot so the
-            // arm body (and any guard) can read it. Sema mints a
-            // fresh LocalId per pattern binder so collisions with a
-            // previously bound name are vanishingly rare; the
-            // `prev` capture preserves them anyway.
+            // Materialise the scrutinee in the local's slot so the arm body and
+            // any guard can read it. Sema mints a fresh LocalId per binder, so a
+            // shadowed name is vanishingly rare; `prev` preserves it anyway.
             let alloca =
                 cg.entry_alloca_init(scrutinee.repr(), scrutinee, labels::LL_MATCH_BIND)?;
             let prev = cg
@@ -122,7 +120,6 @@ fn match_struct<'ctx, 'hir>(
 
     let mut acc: Option<Cond<'ctx>> = None;
     for (field_idx, sub_pat) in fields {
-        // Shift past the class `__type_id` header (no-op for structs).
         let phys_idx = cg.phys_field_index(class_id, *field_idx);
         let gep = mem::cached_struct_field_gep(
             cg,

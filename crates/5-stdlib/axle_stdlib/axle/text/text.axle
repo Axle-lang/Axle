@@ -1021,7 +1021,7 @@ class StringBuilder {
         }
         let bigger : i8[] = malloc<i8>(newcap);
         // Written as the copy sema recognises, not as a libc call:
-        // `hir_passes::realloc_idiom` folds
+        // `hir_passes::idioms::realloc_idiom` folds
         // `alloc; copy new <- old; free old; publish` into one stamped
         // `realloc`, and the loop disappears from the HIR entirely — no
         // O(n) stores per doubling, and glibc reaches the old block's

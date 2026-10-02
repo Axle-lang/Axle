@@ -7,7 +7,6 @@
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::alloc::{arena_finalizer, arena_inline};
 
 /// Which of the enclosing loop's two edges an unwind is heading for.
 /// A named pair rather than a positional `bool`, so the call site says
@@ -29,32 +28,25 @@ impl LoopEdge {
 }
 
 /// Leave the innermost loop through `edge`, releasing everything the
-/// loop body acquired first.
-///
-/// The steps run in this order because the order is observable, and
-/// releasing in the wrong one is a use-after-release rather than a
-/// cosmetic difference:
+/// loop body acquired first. The order is observable, not cosmetic —
+/// releasing out of order is a use-after-release:
 ///
 /// 1. `finally` bodies of try-constructs nested inside the loop — user
-///    code, and a `finally` that exits abruptly seals the block and
-///    supersedes this transfer entirely, hence the terminator re-check
-///    right after it.
+///    code, so a `finally` that exits abruptly seals the block and
+///    supersedes this transfer (hence the terminator re-check).
 /// 2. owned-`AxleString` frees, then the LLVM-side cleanups (the
-///    `synchronized` unlock): the mutex is released last of the
-///    resources, so nothing the loop body owned is torn down while
-///    another thread could already be inside the critical section.
-/// 3. the per-iteration arena rewind, which reclaims in bulk whatever
-///    the steps above may still have been reading.
+///    `synchronized` unlock last of the resources, so nothing the body
+///    owned is torn down inside a critical section another thread may
+///    already have entered).
+/// 3. the per-iteration arena rewind, reclaiming in bulk whatever the
+///    steps above may still have been reading.
 ///
-/// A `defer` body registered inside the loop is not a step here — it is
-/// already in the HIR ahead of this edge, put there by
-/// `hir_passes::drop_insertion` alongside the scope's releases, so it
-/// runs under the `synchronized` lock the same way it does on `return`.
-///
-/// Each step is bounded by the matching depth snapshot `push_loop_context`
-/// took when the loop was pushed, so only what the loop body itself
-/// registered is released — an englobing `synchronized` fires on its own
-/// exit path.
+/// A `defer` body registered inside the loop is not a step here —
+/// `hir_passes::drop_insertion` already placed it in the HIR ahead of this
+/// edge, running under the same `synchronized` lock it runs under on
+/// `return`. Each step is bounded by the matching depth snapshot
+/// `push_loop_context` took when the loop was pushed, so only what the loop
+/// body itself registered is released.
 fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), CodegenError> {
     let target = cg
         .state
@@ -69,17 +61,10 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     }
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
-    // This iteration's registered teardowns, before the rewind that recycles
-    // the chunks they live in. `break` and `continue` are exit edges of the
-    // per-iteration scope exactly as the back-edge is, so the pair has to fire
-    // on all three or a loop that breaks early leaves a registration pointing
-    // into storage the next allocation hands out.
-    if let Some(at) = target.arena_finalizer_mark {
-        arena_finalizer::emit_run_to(cg, at)?;
-    }
-    if let Some(mark) = target.arena_mark {
-        arena_inline::emit_arena_reset_to_mark(cg, mark)?;
-    }
+    // `break` and `continue` are exit edges of the per-iteration arena scope
+    // exactly as the back-edge is, so the same teardowns-then-rewind pair has
+    // to fire on all three.
+    cg.emit_arena_scope_exit(target.arena_finalizer_mark, target.arena_mark)?;
     let destination = match edge {
         LoopEdge::Break => target.break_block,
         LoopEdge::Continue => target.continue_block,

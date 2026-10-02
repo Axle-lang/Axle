@@ -226,7 +226,7 @@ for `T[N]` / `T[N](v)` / `malloc<T>(N)` locals is read from
 `HirLocal::static_buf_count` (sema stamps it at lowering) so codegen can emit
 the typed `[N x T] [0, i]` GEP rather than the flat `T [i]` shape — keeps SCEV /
 IndVarSimplify on the i64 induction path. The layout helpers live under
-`hir_codegen/aggregates/array/`. (`hir_codegen/array_storage.rs` is a different
+`hir_codegen/aggregates/array/`. (`hir_codegen/types/array_storage.rs` is a different
 thing — the Bool i8/i1 element-width widening table.)
 
 ### Precheck hoisting
@@ -266,7 +266,7 @@ and codegen transcribes the kind:
 | `CastKind` | Inserted at | Emitted |
 |---|---|---|
 | `SharedPayload` | a method receiver on a handle (`calls::shared_receiver`) | nothing — the handle already is the object's address |
-| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`mem::shared_array`) | the handle advanced past the `[capacity | length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
+| `SharedArrayPayload` | `s[i]`, `s[i] = v`, `s.length` on a `Shared<T[]>` (`mem::shared_array`) | the handle advanced past the `[capacity \| length]` header: a `Shared<T[]>` handle addresses the header, so the refcount header stays where every refcount primitive reads it |
 
 The array handle is laid out by `mem/malloc_array.rs`: in the shared tier the
 allocation hands back the header's own address, not the elements'.

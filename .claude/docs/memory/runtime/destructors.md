@@ -82,7 +82,7 @@ per teardown site; the chaining lives inside the HIR bodies.
 
 ```axle
 class Buffer {
-    handle : i32,
+    handle : i32;
 
     drop() {
         close(self.handle);
@@ -252,7 +252,7 @@ A single chain fires at every function-exit terminator (`Return` / `Throw` / unw
 ```
 emit_pending_cleanups        (synchronized unlocks, MutexDestroy, …)
   → emit_owned_ffi_string_frees
-  → emit_arena_rewind_if_used (rewinds to the frame's mark via axle_arena_reset_to_mark; per-loop scopes call emit_arena_reset_to_mark directly)
+  → emit_arena_rewind_if_used (the frame's mark, through emit_arena_scope_exit → axle_arena_reset_to_mark; per-loop scopes call emit_arena_scope_exit with their own mark)
   → terminator               (ret / resume)
 ```
 
@@ -285,20 +285,24 @@ leak / leave the refcount imbalanced.
    allocation expression (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
    `SharedAlloc`), **and** each `Await` / `AwaitTimeout` (an await polls
    for a coroutine / thread throw exactly like a throwing call), all
-   recorded by the `CallIdCollector` — the scope-exit
-   cleanups active *at that point* in LIFO order, into
-   `HirProgram::call_site_unwind_cleanups: HashMap<HirNodeId, Vec<HirStmt>>`.
+   recorded by the `CallIdCollector` — the scope-exit cleanups active *at
+   that point* in LIFO order, and stamps them on **the raising node's own
+   unwind edge** (`axle_hir_facts::cfg::unwind`: `CallEffect::site` for a
+   call, the node's `UnwindEdge` for the rest). The edge rides the node,
+   so it survives a clone the way a node-id-keyed table would not.
 2. **Codegen** (`exceptions/post_call_check.rs`) on the no-enclosing-try
    path runs the active `finally`s, then re-emits the stamped
    cleanups (`emit_call_site_unwind_cleanups`) before
-   `emit_unwind_propagation`. For a throwing constructor, `invoke_ctor`
-   passes the alloc expr's node id into the same post-call unwind check,
-   so the locals live at `new C(…)` are released when the ctor throws
+   `emit_unwind_propagation`. For a throwing constructor, `call_ctor`
+   passes the allocation node's own unwind edge into the same post-call
+   unwind check, so the locals live at `new C(…)` are released when the
+   ctor throws
    (invariant `ctor_invoking_alloc_carries_unwind_cleanup_stamp`; sample
    `memory/owned_locals_freed_on_ctor_throw.axle`). The await lowerings
-   (`concurrency/await_op.rs`) thread the `Await` / `AwaitTimeout` node id
-   into the same check, so an owned local live across a throwing await is
-   released too (sample `memory/owned_locals_freed_on_await_unwind.axle`).
+   (`concurrency/await_op.rs`) read the `Await` / `AwaitTimeout` node's
+   own edge into the same check, so an owned local live across a throwing
+   await is released too (sample
+   `memory/owned_locals_freed_on_await_unwind.axle`).
 
 Sound against double-free: this edge propagates **out of** the frame, so
 the normal-path decs for those same locals are never also reached, and
@@ -310,7 +314,7 @@ arena cleanups handled separately on the same edge.
 An exception caught by a `try` of the **same** function does not leave the
 frame, and the catch still reads every binding declared before the `try`. So
 what an exception releases is bounded, not the whole frame: the walker records
-`scopes.len()` at the entry of each `try` body (`Walker::try_floors`), and both
+`scopes.len()` at the entry of each `try` body (`Walker::try_frames`), and both
 the snapshot a throwing site is stamped with and the releases a `throw`
 statement emits (`emit_throw_exit_decs`) start at the innermost floor
 (`unwind_floor`). The catches and the `finally` are not inside the `try` they

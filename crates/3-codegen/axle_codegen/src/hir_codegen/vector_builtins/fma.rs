@@ -97,7 +97,7 @@ fn emit_llvm_fma<'ctx, 'hir>(
 
     // Under `@float(fast)`, `reassoc`/`contract` let a chain of `fma`s (an
     // unrolled dot-product) reassociate; a no-op under `Contract`.
-    fast_math::apply_to_value(product, cg.state.bindings.current_fp_mode);
+    fast_math::apply_to_value(product, cg.current_fp_mode());
     Ok(product)
 }
 

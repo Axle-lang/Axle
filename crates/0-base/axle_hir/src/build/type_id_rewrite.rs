@@ -74,11 +74,10 @@ impl HirTypeIdRewrite<'_> {
             }
             HirPattern::EnumVariant { enum_ty, .. } => *enum_ty = self.tid(*enum_ty),
             HirPattern::Or(subs) => subs.iter_mut().for_each(|s| self.remap_pattern(s)),
-            // The interner id is build-relative exactly like the one an
-            // expression string literal carries, and is retargeted through
-            // the same map: a stdlib-relative id surviving into user HIR
-            // materialises whichever string inherited the slot, so the arm
-            // compares the wrong text with nothing red.
+            // The interner id is build-relative like an expression string
+            // literal's, retargeted through the same map: a stdlib-relative id
+            // surviving into user HIR materialises whichever string inherited the
+            // slot, so the arm compares the wrong text with nothing red.
             HirPattern::StringLiteral { value, .. } => *value = (self.map_sid)(*value),
             HirPattern::Wildcard
             | HirPattern::Binding(_)
@@ -224,11 +223,10 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
         match &mut stmt.kind {
             HirStmtKind::VariableDecl(d) => d.ty = self.ty(&d.ty),
             HirStmtKind::StackDtor { class, .. } => *class = self.tid(*class),
-            // A handle teardown addresses the class's `close` by `FunctionId`;
-            // a monomorphised instance body must retarget it the way
-            // `SuperCall` retargets its base ctor. (drop-insertion runs after
-            // monomorphisation, so this is defensive — the node is not present
-            // in a template body today.)
+            // A handle teardown addresses the class's `close` by `FunctionId`, so a
+            // monomorphised instance body must retarget it the way `SuperCall`
+            // retargets its base ctor. Drop-insertion runs after monomorphisation,
+            // so this arm is defensive — a template body carries no such node.
             HirStmtKind::CloseStdlibHandle { teardown, .. } => {
                 *teardown = (self.map_fid)(*teardown)
             }
@@ -248,11 +246,9 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
                 }
             }
             // The closure-env teardown carries the environment struct's field
-            // types (a captured `T` monomorphises to a concrete type) and the
-            // per-field co-owned `Shared<T>` class ids — a stale `TypeParam` in
-            // `field_tys` or a stale template `class_id` surviving into an
-            // instance body would GEP / destruct the wrong layout on the
-            // env-free path (a silent miscompile / wrong-vtable teardown).
+            // types and co-owned class ids; a stale `TypeParam` / template
+            // `class_id` in an instance body would GEP or destruct the wrong
+            // layout on the env-free path (silent miscompile).
             HirStmtKind::DropClosureEnv {
                 field_tys,
                 owned_fields,

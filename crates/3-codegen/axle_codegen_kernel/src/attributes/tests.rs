@@ -529,8 +529,8 @@ fn test_memory_effect_pack_covers_the_grid() {
     // The registrar shape (argmem+inaccessible read-write, errno/other none).
     assert_eq!(pack(rw, rw, n, n), 15);
     // `other` (globals) must NOT collide with `errno`: an other-only Read
-    // (64) and an errno-only Read (16) are distinct — the bug that let a
-    // ReadOnly callee under-claim globals.
+    // (64) and an errno-only Read (16) are distinct — confusing them would let
+    // a ReadOnly callee under-claim globals.
     assert_ne!(pack(n, n, n, Access::Read), pack(n, n, Access::Read, n));
 }
 

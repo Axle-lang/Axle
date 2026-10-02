@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use axle_ast::{Expression, ExpressionKind, Mutability, NodeId, Visibility};
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, HirBlock, HirCallTarget, HirExprKind, MethodId, TypeId};
+use axle_hir::{
+    FunctionId, HirBlock, HirCallTarget, HirExprKind, HirType, HirTypeDef, MethodId, TypeId,
+};
 
 use super::{shared_call, task_methods, weak_call};
 use crate::error::ErrorCode;
@@ -483,29 +485,65 @@ fn method_call_static_method_injects_no_receiver() {
     );
 }
 
-/// `Shared::wrap(own_t)` lowers to a `ShareOwned` node typed
-/// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
-#[test]
-fn shared_wrap_returns_heapshared() {
-    use axle_hir::{HirType, LocalId};
+/// `ctx` with a local `x : own <payload>` in scope — the operand `Shared::wrap`
+/// consumes.
+fn declare_owned_x(ctx: &mut LowerCtx, payload: HirType) {
+    use axle_hir::LocalId;
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-    let mut ctx = LowerCtx::new();
-    // `x : own i32` (HeapOwned) — the payload `Shared::wrap` consumes.
     ctx.fn_ctx.scope.declare(
         "x".into(),
         Symbol {
             kind: SymbolKind::Local(LocalId::new(0)),
-            ty: HirType::HeapOwned(Box::new(HirType::I32)),
+            ty: HirType::HeapOwned(Box::new(payload)),
             mutability: Mutability::Mutable,
         },
     );
+}
+
+/// `Shared::wrap(own_t)` lowers to a `ShareOwned` node typed
+/// `Shared<T>` (`HeapShared`). The single-arg arity is the contract.
+#[test]
+fn shared_wrap_returns_heapshared() {
+    let mut ctx = LowerCtx::new();
+    let class = ctx.program.push_type(HirTypeDef::Class {
+        name: "Point".into(),
+        base: None,
+        traits: Vec::new(),
+        fields: Vec::new(),
+        methods: Vec::new(),
+        type_params: Vec::new(),
+        type_args: Vec::new(),
+        template_id: None,
+        span: sp(),
+        facts: Default::default(),
+    });
+    declare_owned_x(&mut ctx, HirType::User(class));
     let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
     let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
         .expect("Shared::wrap must lower to an intrinsic");
     assert!(matches!(call.kind, HirExprKind::ShareOwned(_)));
-    assert_eq!(call.ty, HirType::HeapShared(Box::new(HirType::I32)));
+    assert_eq!(call.ty, HirType::HeapShared(Box::new(HirType::User(class))));
+    assert!(
+        ctx.errors.is_empty(),
+        "a class payload is accepted: {:?}",
+        ctx.errors
+    );
+}
+
+/// A payload with no class has no fields to copy behind the refcount header,
+/// so `Shared::wrap` refuses it at the call and lowers to a recovery node.
+#[test]
+fn shared_wrap_of_a_primitive_payload_is_refused() {
+    let mut ctx = LowerCtx::new();
+    declare_owned_x(&mut ctx, HirType::I32);
+    let arg = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
+    let call = shared_call::shared_transition_call(&mut ctx, "wrap", &[arg], sp())
+        .expect("Shared::wrap lowers to a recovery node on a refused payload");
+    assert!(matches!(call.kind, HirExprKind::Error));
+    let codes: Vec<ErrorCode> = ctx.errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, vec![ErrorCode::E0039]);
 }
 
 /// `Shared::wrap()` with the wrong argument count is an arity error —

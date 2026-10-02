@@ -95,23 +95,17 @@ impl Transform {
             // Stamps `AllocEscape` on every allocation and closure — the fact
             // `drop_insertion` reads to decide who owes a scope-exit release.
             //
-            // The verdict is not recoverable from the shape once the stamp is
-            // absent: a surviving `HeapAlloc` is what a genuinely escaping
-            // allocation *and* a merely unpromoted one both look like. Reading
-            // the absence as "escaped" leaks every confined allocation; reading
-            // it as "confined" double-frees the ones that escape through a
-            // `spawn`, an arena, a cross-iteration alias or a field store.
-            // Neither default is available, and that — not the size of the win
-            // — is what makes the stamp mandatory.
+            // Once the stamp is absent the verdict is not recoverable from the
+            // shape: a surviving `HeapAlloc` is what an escaping and a merely
+            // unpromoted allocation both look like. Reading the absence as
+            // "escaped" leaks every confined one, as "confined" double-frees the
+            // ones that escape through a `spawn`, an arena or a field store.
             Transform::EscapeAnalyse => PassTier::Lower,
-            // Rewrites the confined ones off the heap. It carries no *fact* of
-            // its own — `escape_analyse` above does, and `drop_insertion` reads
-            // that — so what keeps it mandatory is only its **position**: it
-            // must precede `drop_insertion`, which plans cleanups against the
-            // final shape, and every position before `drop_insertion` also
-            // precedes a verifier. An optional pass there would make a
-            // diagnostic depend on the optimisation level, which is exactly what
-            // `check_order`'s first tier rule refuses.
+            // Rewrites the confined ones off the heap. It carries no fact of its
+            // own (`escape_analyse` does), so what makes it mandatory is its
+            // position: it must precede `drop_insertion`, and every position
+            // there also precedes a verifier — an optional pass would make a
+            // diagnostic depend on the optimisation level.
             Transform::EscapePromote => PassTier::Lower,
             // Feeds `escape_promote` the intra-function pattern it promotes, and
             // sits in the same pre-verifier stretch, so the same position

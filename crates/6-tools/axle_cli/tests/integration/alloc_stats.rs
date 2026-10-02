@@ -235,10 +235,9 @@ fn main() : i32 {
 }
 "#;
     // The same two shapes with the parameter given a name, and with two names.
-    // The buffer half was correct there and the object half was not — the array
-    // declaration path claims unconditionally, the object one claims on a
-    // *provenance* a bare parameter is none of. Same fact, two answers, because
-    // it was being read off the initialiser's shape.
+    // The array declaration path claims unconditionally; the object one claims
+    // on a *provenance* a bare parameter is none of. Same fact, two answers,
+    // because the fact is read off the initialiser's shape.
     const REBOUND_ARRAY: &str = r#"
 pub fn take(own xs : i64[]) : i64 { let b = xs; let c = b; return c[0]; }
 
@@ -286,16 +285,13 @@ fn main() : i32 {
 ///
 /// Four give-aways, each one the position a different producer recognises: a
 /// hand-written `free`, a return, a forward to another `own` callee, and a store
-/// into a container. Every one of them balanced before the callee owed anything;
-/// what this test pins is that it still balances now that it does. A second
-/// release would show as `frees > allocs` — and, on a real allocator, as a
-/// crash.
+/// into a container. Each must balance — a second release would show as
+/// `frees > allocs`, and, on a real allocator, as a crash.
 ///
-/// Each is written with the re-bind in front of it, because the re-bind is what
-/// used to claim the release the hand-off had already given away
-/// (`let c = xs; free(xs);` exited 127). The hand-off is filed against the
-/// parameter's backing now, so the re-bind collapses onto it and gets that
-/// answer instead.
+/// Each is written with the re-bind in front of it, because a re-bind wrongly
+/// claims the release the hand-off has already given away (`let c = xs;
+/// free(xs);` exits 127). The hand-off is filed against the parameter's
+/// backing, so the re-bind collapses onto it and gets that answer instead.
 #[test]
 fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
     const GIVEN_AWAY: &str = r#"
@@ -463,8 +459,8 @@ fn main() : i32 {
 /// way, so what it guards is what the counter cannot show — which is why the
 /// program also checks its own values and the sample corpus runs the shape.
 ///
-/// `bound` is the control on the other side: it was already correct, so a fix
-/// that somehow doubled its releases would show here rather than in a tally
+/// `bound` is the control on the other side: it must stay correct, so a change
+/// that doubled its releases would show here rather than in a tally
 /// that only ever went up.
 #[test]
 fn test_alloc_stats_owned_argument_temporary_is_released() {

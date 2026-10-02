@@ -20,9 +20,6 @@ const INSERT_LEFT_THE_STRUCT: &str = "inserting a field into a struct answers a 
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Field `index` of `agg` (`extractvalue`).
     ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError)
-    /// — `index` out of range for the struct.
     pub fn extract_field(
         &self,
         agg: Struct<'ctx>,
@@ -40,8 +37,7 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     ///
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) if LLVM answers at
-    /// another aggregate kind; otherwise propagates an inkwell
-    /// [`BuilderError`](inkwell::builder::BuilderError) — `index` out of range.
+    /// another aggregate kind.
     pub fn insert_field(
         &self,
         agg: Struct<'ctx>,

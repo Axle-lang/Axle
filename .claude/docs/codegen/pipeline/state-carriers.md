@@ -30,7 +30,7 @@ LLVM resources mutated during emission. Reached as `cg.mcg.<field>`.
 | `module` | the LLVM `Module<'ctx>` |
 | `builder` | the LLVM IR builder. Lowerers never drive it raw: block / branch / φ / slot plumbing goes through `cg.ir()`, a guarded `axle_codegen_kernel::ir::FnBuilder` over this builder (every instruction written at the end of a block is open-block-checked, the guard riding the three emission doors `emit` / `emit_named` / `emit_at` — the terminators and the `gep`s name themselves in the refusal, the rest answer for a family; `PhiSeal` type-state for φ incomings; `slot_in_entry` as the sole alloca path). An excursion elsewhere in the function (`slot_in_entry`, `with_position_before` / `with_position_after`) runs on a detached builder and leaves this one's insertion point untouched. Gated by `axle_internal_lint`'s `raw-builder-in-codegen`. |
 | `type_mapper: HirTypeMapper<'ctx>` | HirType → LLVM type cache |
-| `functions: Vec<Function<'ctx>>` | LLVM user-function table indexed by `FunctionId.0`. Write-once: pushed in pass 2 via `declare_function`, locked by `freeze()` at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
+| `functions: Vec<Function<'ctx>>` (private) | LLVM user-function table indexed by `FunctionId.0`. Write-once by mechanism, not convention: the field is private to `program_codegen`, `declare_function` is its only writer, `function(id)` its only reader, and `freeze()` locks it at the pass 2/3 boundary. Runtime externs and spawn thunks deliberately bypass this Vec — they're addressed by symbol name, not by `FunctionId`. |
 | `frozen: bool` (private) | mirrors `IdTable::frozen` on the sema side; flipped by `freeze()`, asserted by `declare_function` |
 | `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
@@ -52,13 +52,12 @@ sub-structs — call sites read `cg.state.bindings.locals`,
 
 ### `bindings: BindingState<'ctx>`
 
-Per-function bindings + class/method context.
+Per-function bindings. The anchor is `current_fn_id`: every other
+per-function fact (FP mode, arena flags, entry-point flag) is read off
+the `HirFunction` it names through `ProgramCodegen::current_fn()` /
+`current_fp_mode()`, never copied here (CONV-004).
 
-- `current_class: Option<u32>` — `TypeId.0` of the class whose
-  method/ctor/dtor body is being lowered.
 - `current_self: Option<u32>` — `ParamId.0` of the implicit `self`.
-- `current_fp_mode: FpMode` — floating-point precision contract,
-  consulted by `optimization::fast_math` at every `build_float_*` site.
 - `current_fn_id: Option<FunctionId>` — set at `emit_body` entry so
   `current_local(id)` can resolve a `HirLocal` through `cg.hir.functions`
   without re-threading the id at every call site. Cleared on function
@@ -85,22 +84,21 @@ Per-function bindings + class/method context.
   and refuses it with a typed `CodegenError` in every build profile
   rather than keeping whichever came second: last-writer-wins would hand
   `current_local` the wrong `slot_class` with nothing red.
-- `current_fn_uses_arena: bool` — mirror of `HirFunction.uses_arena`.
 - `current_fn_arena_mark: Option<Int<'ctx>>` — the `axle_arena_mark`
   snapshot taken in this function's entry block, rewound to on every exit
   edge (`emit_arena_rewind_if_used`). Distinct from `LoopContext::arena_mark`,
-  which is the per-loop-iteration mark.
-- `current_fn_is_program_entry: bool` — set from the HIR
-  (`name == fn_name::MAIN`) so the unwind terminator doesn't depend on
-  LLVM-side mangling.
+  which is the per-loop-iteration mark and leaves through the same
+  `emit_arena_scope_exit`.
 - `entry_block: Option<Block<'ctx>>` — dominance reference for
   the function-wide heap-pointer cache.
 
 ### No per-function fact mirrors (CONV-004)
 
 `EmitState` carries no HashMap mirroring a fact already stamped on
-`HirLocal`. Each per-local fact is read straight off the sema-stamped
-HIR:
+`HirLocal`, and no field duplicating one stamped on `HirFunction` —
+`fp_mode`, `uses_arena`, `uses_arena_finalizers`, `is_program_entry`
+are read off [`ProgramCodegen::current_fn`] instead. Each per-local
+fact is read straight off the sema-stamped HIR:
 
 - index non-negativity → the per-node `idx_signedness` on
   `HirIndexExpr` / `HirLValue::Index` (stamped by
@@ -129,11 +127,15 @@ re-introduction of these names.
 ### `scopes: ScopeStacks<'ctx>`
 
 Per-function scope stacks. Empty on entry and exit of every function;
-`assert_clean` catches leaks at the function boundary (it deliberately
+`assert_clean` catches leaks at the function boundary with a live `assert!`,
+not a `debug_assert!` — a leaked frame is the *next* body routing a `break` or
+an unwind against a block of the previous function, a miscompile with no
+diagnostic, so the check cannot be a debug-only convenience (the same
+discipline CONV-027 gives the id tables). `assert_clean` deliberately
 skips `owned_ffi_strings` — multi-`return` bodies emit each exit from a
 non-draining walk — and `lifetime_slots`, whose `@llvm.lifetime.end` is
 best-effort on throw paths; both are cleared by the between-functions
-reset).
+reset.
 
 - `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
   frame snapshots the `cleanup_stack` / `owned_ffi_strings` /
@@ -172,10 +174,11 @@ reset).
 ### `caches: BlockCaches<'ctx>`
 
 Per-block + per-function caches that mirror what mem2reg / GVN do at -O2+. The
-shape lives in `ctx/block_cache_state.rs`, and **no invalidation point
+shape lives in `ctx/cache/block_cache_state.rs`, and **no invalidation point
 enumerates it**. Each field states its own scope in its type — `BlockScoped<_>`
 or `FnScoped<_>` — `BlockCaches::scoped` registers the whole set once beside
-those declarations, and `ctx/block_caches.rs`'s two entry points ask that set:
+those declarations, and `ctx/cache/block_caches.rs`'s two entry points ask that
+set:
 `rotate_for_new_block` empties the block-scoped half, `clear_for_alias_leaking_call`
 both halves.
 
@@ -235,7 +238,7 @@ the seeding in the tests fills exactly what the registration carries.
 The block-scoped caches must be cleared whenever the builder moves to a new block.
 Otherwise cached reads would survive across a BB boundary that makes them
 invalid. `load_cache_block` tracks the current BB, and
-`ctx::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
+`ctx::cache::block_caches::BlockCacheRegistry::rotate_for_new_block()` is the one
 entry point — it asks `BlockCaches::scoped()`, so the membership is the
 wrappers' and not a list this function keeps.
 
@@ -260,9 +263,9 @@ changes what memory holds, so the value caches go and the address ones stay.
 
 | module | holds |
 |---|---|
-| `ctx/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
-| `ctx/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
-| `ctx/cache_api_array_spill.rs` | the array-argument spill |
+| `ctx/cache/cache_api.rs` | the mechanism, plus the value caches — a local load, an arith result, a cast, a pending store |
+| `ctx/cache/cache_api_addresses.rs` | the address caches — a GEP, the value stored through one, a field load, the heap-buffer pointer behind a slot |
+| `ctx/cache/cache_api_array_spill.rs` | the array-argument spill |
 
 Five accessors in the address half carry a body of their own and say why:
 `record_gep_value` invalidates every other entry (a store through one SSA GEP
@@ -274,7 +277,7 @@ once.
 
 ## Function return-type promotion — no whole-function clone
 
-`functions::return_policy::effective_return_type` reads sema's
+`functions::return_policy::signature_return_type` reads sema's
 pre-stamped `HirFunction::effective_return_type` (`Cow::Borrowed`). The
 only fallback — a test fixture that bypassed `main_signature::run` and
 left the field at its `Unit` default — calls the canonical promoter

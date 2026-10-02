@@ -1,34 +1,31 @@
-//! Codegen-side context types — the program-wide carrier struct,
-//! the per-function ephemeral state, and the RAII guard that
-//! brackets a function lowering.
+//! The codegen context — the state one HIR-to-LLVM emission threads through,
+//! and the mechanisms that read and mutate it.
 //!
-//! Three sub-modules:
+//! The carriers nest here. [`program_codegen`] holds the program-wide one (the
+//! LLVM module, builder and type mapper beside the borrowed HIR and the indices
+//! derived from it); [`emit_state`] the per-function state it swaps between
+//! bodies, with the side tables that state carries; [`emit_fn_ctx`] the guard
+//! that brackets a body lowering around them; and [`cache`] the block-scoped
+//! memo family the per-function state owns.
 //!
-//! * [`program_codegen`] — `ProgramCodegen`, the carrier struct
-//!   that holds the LLVM module / builder / type mapper / hir
-//!   reference plus the per-function `state: EmitState`. Hosts
-//!   the instance methods (cache helpers, runtime declarations,
-//!   the three-pass `compile` driver).
-//! * [`emit_state`]      — `EmitState` (the per-function ephemeral
-//!   data) plus the side-table types it carries (`LoopContext`,
-//!   `Cleanup`, `HeapPtrSlot`, `TryScope`).
-//! * [`emit_fn_ctx`]     — `EmitFnCtx`, the RAII guard that
-//!   `functions::emit_body` constructs at body entry. Resets
-//!   `state` on construction (asserts pre-cleanliness first) and
-//!   on Drop (no asserts, panic-safe).
+//! The remaining modules are the method families on `ProgramCodegen` and the
+//! mechanisms they drive — addressing a binding or a function, loading and
+//! storing through the kernel, declaring a runtime extern, pinning a target,
+//! draining an exit chain. They live beside the state they touch rather than
+//! under a language construct, because they serve every construct. The
+//! attribute vocabulary they are not: it belongs to the derivers that write it,
+//! and lives with them under `optimization::attrs`.
 //!
-//! All types are re-exported here so existing call sites that
-//! reach for `super::ProgramCodegen` etc. through the
-//! `hir_codegen::*` namespace keep working without churning their
-//! `use` lists.
+//! No shape fact is decided here (CONV-001): a fact codegen consumes was
+//! stamped by an `axle_sema` pass and is read through `hir_codegen::read`. What
+//! this folder holds is the state the emission mutates and the addressing that
+//! reaches it.
+//!
+//! The carrier types are re-exported at `hir_codegen::*` so a call site writes
+//! `use super::ProgramCodegen`; the cache family's member modules keep their own
+//! address under `ctx::cache::`.
 
-pub(crate) mod attr;
-mod block_cache_state;
-mod block_caches;
-mod cache_api;
-mod cache_api_addresses;
-mod cache_api_array_spill;
-mod cache_keys;
+pub(crate) mod cache;
 pub(crate) mod cleanup;
 mod cleanup_chain;
 mod emit_fn_ctx;
@@ -36,12 +33,14 @@ mod emit_state;
 pub(crate) mod llvm_helpers;
 mod local_index;
 mod module_target;
-mod predicates;
 mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_decl;
 
-pub(crate) use cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex};
+pub(crate) use cache::{
+    block_cache_state,
+    cache_keys::{ArithCacheKey, CastCacheKey, CastOp, GepCacheKey, GepIndex},
+};
 pub(crate) use emit_fn_ctx::EmitFnCtx;
 pub(crate) use emit_state::{Cleanup, HeapPtrSlot, LoopContext, TryScope};
 // `EmitState` itself isn't named outside this crate — `ProgramCodegen.state`

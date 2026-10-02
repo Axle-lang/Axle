@@ -12,6 +12,141 @@ under **Breaking**.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-09-29
+
+### Breaking
+
+- **Handing a field's value to someone else is refused.** `new Wrapper(h.buf)`
+  and `w2.w = h.buf` give `h.buf`'s buffer to a new owner, whose teardown frees
+  it — but `h` still releases its own field, so the block is freed twice. The
+  ownership walk charged the whole binding `h` and reported only a later *read*
+  of `h`, so a program that never reads `h` again compiled and freed twice at
+  exit. The transfer is now charged to the **field** the value came from, and a
+  field whose value left and was never put back is refused with **E0502**, at
+  the span of the transfer. Refill the field (`h.buf = malloc<i8>(n)`), or read
+  the buffer back through the object (`w.w[0]`). Reading a field after a
+  transfer remains **E0501**.
+
+  The refusal applies wherever the object is torn down, not only at the end of
+  the function: at the end of the block that declared it (`if`, `try`,
+  `synchronized`, a `match` arm), at the end of each loop turn, and at a
+  `return` — including a `return` inside a branch that never rejoins the code
+  after it. A field is identified by its whole path: `p.l.buf` and `p.r.buf`
+  are two places, so handing both on and refilling both compiles, while
+  refilling one does not answer for the other. A field reached through an array
+  element (`arr[i].buf`) or more than four fields deep is not tracked.
+
+- **`BufferedReader.readLine` and `hasMoreLines` take `mut self`.** The reader
+  now advances a cursor over its own block, so both calls write to it. A method
+  that reads lines through a reader it holds as a field must declare its
+  receiver `mut self`; through a read-only `self` the call is refused with
+  **E0283**. A local reader is unaffected.
+
+### Added
+
+- **`compareAndSet` and `swap` on `AtomicI32` and `AtomicI64`.** Only
+  `AtomicBoolean` had a compare-and-swap, so a counter could be incremented
+  atomically but not advanced conditionally — a lock-free publish, a
+  once-only initialisation or a drain-and-replace had no primitives. Both
+  widths now carry the pair, matching the boolean's signature:
+  `compareAndSet(expected, update) : bool` stores `update` only when the
+  witnessed value equals `expected`, and `swap(newValue) : T` stores and
+  returns what it replaced.
+
+### Changed
+
+- **`BufferedReader.readLine` reads a block at a time, not a byte at a time.**
+  The reader scanned its input with one `fgetc` per byte, and `fgetc` blocks in
+  the kernel on a pipe or a terminal — so a line cost one crossing per byte it
+  held, and a line read from a pipe was the slowest thing in a program that
+  otherwise did no I/O. The reader now owns a 4 KiB block, refills it with
+  `fread` and scans it in memory: one call per block, and a block serves every
+  line that fits in it. `hasMoreLines` checks its pending buffer in memory, so
+  the `ungetc` pushback it needed is gone; a lone `\r` not followed by `\n` is
+  still line content, as before. `Stream.toString` no longer builds an
+  intermediate array — the backing store goes to the seam, which copies — and
+  the two in-memory input streams measure their `(offset, len)` window with the
+  same bounds check the file streams use, so a window that runs past the buffer
+  raises instead of silently reading past it.
+
+### Fixed
+
+- **A trait call in a function nothing calls no longer stops the back end.**
+  The box that carries a value type into a trait-typed slot was synthesised only
+  where a coercion asked for one, so a program that declares the pair
+  (`struct Rect : Area`) but never converts a `Rect` into an `Area` had no
+  dispatch row for it — while the back end still lowered every body calling
+  `a.area()`, `fn total(a : Area)` included, and gave up with
+  `HirCallTarget::TraitMethod reached codegen with an empty dispatch table`. The
+  box is now minted for every declared `(trait, value)` pair, so the row is a
+  fact about the program's types rather than about which conversions happen to
+  be reachable. A declaration box holds no object until a coercion site
+  allocates one, so a program with no such site runs exactly as before.
+
+- **The integer atomics wrap at their bounds, like the rest of Axle's integer
+  arithmetic.** `incrementAndGet`, `decrementAndGet` and `addAndGet` on
+  `AtomicI32` / `AtomicI64` computed the value they return with a checked add,
+  so a counter at `MAX` aborted the program in a toolchain built from source in
+  debug; they now return the wrapped value the atomic already holds.
+
+- **A library named twice is linked once.** A library listed under `[link]` in
+  `axle.toml` and also named by an `extern "C" from "…"` block reached the link
+  line — and the DLL copy beside the binary — twice. Each name now appears once,
+  at its first position.
+
+- **A crate's own `extern "C" from "…"` block now reaches the link line.**
+  The block names the library its symbols come from so that a file of Win32
+  bindings stops leaving the name to `axle.toml`. A project with **no
+  dependency** lost that answer: the driver took its own branch there, and
+  that branch never handed the parsed libraries to the linker, so
+  `extern "C" from "winmm" { … }` in the program's own source failed with
+  `undefined symbol` until the manifest repeated the name under `[link]`.
+  The same block in a dependency — and the same file in a multi-crate
+  workspace — was unaffected, which is why the workaround went into
+  `axle.toml` instead of into a report.
+
+- **`axle fmt` keeps a member's doc block above the member.** A class field may
+  end on a comma, and the walk that finds the next member's declaration keyword
+  only knew a `;`, a `{` and a `}` as terminators — so it started at the field
+  above and swept the doc block written between them into the method's own
+  sequence, which re-emitted it *inside* the body it documents. Running
+  `axle fmt` on a class whose field is followed by a documented method moved
+  the comment; it no longer does.
+
+- **`E0292` names the machine running the compiler, not the target.** The error
+  for a `@vectorize(width: N)` wider than the CPU can execute described the
+  ceiling as the *target's* maximum lane count and told the reader to pass a
+  `--target` whose feature set covered the width. The cap is read from the
+  machine compiling the program — `--target` names the output and does not move
+  it — so the hint pointed at a flag that could not help. The message and the
+  hint now say which machine the ceiling comes from.
+
+- **A trait-typed parameter no longer escapes the pointer count that grants
+  `noalias`.** The structural attribute was granted on a count that named every
+  pointer parameter *except* one of trait type, so a function taking one pointer
+  and one trait reference read as if a single pointer reached it. LLVM was then
+  free to assume the two could not overlap, and a call passing the same object
+  for both could be miscompiled. The count now names every parameter whose ABI
+  carries a pointer.
+
+- **An index window wider than `u64::MAX` no longer reads as in-bounds.** The
+  check was computed in the width of the bound, so a bound above the maximum
+  truncated and the collection's own length appeared to cover it — the bounds
+  check was dropped on a program that could index past the end. That index is
+  now refused with **E0293** instead of compiled.
+
+- **Three refused programs now say what is wrong, where.** Each of these was
+  caught by the back end rather than the type checker, so the report carried no
+  source location — and one leaked an internal `TypeId` into the message:
+
+  - `super(...)` in a class that declares no base, and `super(...)` where no
+    class up the base chain declares a constructor (only a constructor
+    *written* on a class is reachable; the compiler synthesises none). Now
+    **E0040** and **E0041**, at the `super(...)` span.
+  - `Shared::wrap(x)` / `Shared::try_unwrap(s)` on a payload that is not a class
+    — the transition copies an object's fields behind a refcount header, and a
+    primitive has none. Now **E0039**, at the call span.
+
 ## [0.14.0] - 2026-09-28
 
 ### Breaking

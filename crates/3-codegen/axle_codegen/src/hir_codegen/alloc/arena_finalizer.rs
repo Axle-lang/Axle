@@ -43,9 +43,6 @@ use crate::labels;
 /// Emitted **after** the constructor: the list is walked at the rewind and each
 /// entry's destructor runs over the object, so an entry filed ahead of
 /// construction would name storage a throw could leave half-built.
-///
-/// # Errors
-/// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     obj: Pointer<'ctx>,
@@ -68,9 +65,6 @@ pub(in crate::hir_codegen) fn emit_push<'ctx, 'hir>(
 /// that already crosses the FFI boundary for the registrations themselves, so a
 /// thread-local global plus its write-back discipline would buy nothing and add
 /// a fourth invariant to the five the fast path already maintains.
-///
-/// # Errors
-/// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
 ) -> Result<Int<'ctx>, CodegenError> {
@@ -93,9 +87,6 @@ pub(in crate::hir_codegen) fn emit_mark<'ctx, 'hir>(
 /// Emitted only in a scope that registered something. The runtime drains the
 /// entries it runs, so an unwind edge and a normal exit crossing the same
 /// watermark cannot double-run one.
-///
-/// # Errors
-/// Propagates the declaration or call emission failure.
 pub(in crate::hir_codegen) fn emit_run_to<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     watermark: Int<'ctx>,

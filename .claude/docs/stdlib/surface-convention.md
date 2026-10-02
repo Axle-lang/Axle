@@ -17,7 +17,7 @@ asked about the library, where the carriers are the user's own values.
 |---|---|---|---|
 | 1. Does the operation act on **one value**? | yes | a method on that value | `x.sqrt()`, `n.abs()`, `a.min(b)`, `s.toI32()`, `v.toHex()` |
 | 2. Is there **state or a resource** living between two calls? | yes | a class with a constructor | `File`, `Socket`, `ArrayList<T>`, `Process`, `StringBuilder` |
-| 3. Neither | — | a free function of a module | `libc::malloc(n)`, `math::pi()`, `math::atan2(y, x)`, `json::parse(s)` |
+| 3. Neither | — | a free function of a module | `libc::malloc(n)`, `math::pi()`, `math::atan2(y, x)`, `text::parseI32("42")` |
 
 The questions are ordered because the first two can both look true. A
 `StringBuilder` *is* acted on by `append`, but what makes it a class is the

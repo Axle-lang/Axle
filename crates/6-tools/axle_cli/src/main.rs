@@ -151,12 +151,12 @@ fn main() {
             features,
         }) => {
             let emit: EmitKind = emit.into();
-            // An explicit `-O` always wins; the legacy `--optimize` only fills
+            // An explicit `-O` always wins; `--optimize` only fills
             // in a level the user did not name.
             let effective_level = opt_level.unwrap_or(if optimize { 2 } else { DEFAULT_OPT_LEVEL });
             let opt = OptLevel::from_u8(effective_level);
             // Tagged only when the level is not the default, so an ordinary
-            // build reads as it always has and a departure from the default —
+            // build carries no tag and a departure from the default —
             // in either direction, including the `-O0` floor — is called out.
             let level_tag = if effective_level == DEFAULT_OPT_LEVEL {
                 "".normal()
@@ -275,11 +275,10 @@ fn main() {
             let input = input.unwrap_or_else(|| PathBuf::from("."));
             println!("{}", format!("Checking {}", input.display()).cyan());
 
-            // The target and the features decide which port's source is
-            // analysed. Nothing is generated either way, so a cross
-            // `check` needs no toolchain for that target — only its
-            // sources, which is what makes it the way to find out
-            // whether the other backend still compiles.
+            // The target and features decide which port's source is analysed.
+            // Nothing is generated either way, so a cross `check` needs no
+            // toolchain for that target — only its sources, which is what makes
+            // it the way to find out whether the other backend still compiles.
             let opts = PipelineOptions {
                 target: target_spec_or_exit(target.as_deref()),
                 features,

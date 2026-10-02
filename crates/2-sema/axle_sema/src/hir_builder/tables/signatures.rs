@@ -1,18 +1,109 @@
 //! Signature-side naming tables: what sema knows about a declared item's
 //! *shape* — its field layout, its method overloads, its per-type dispatch
-//! table — as opposed to `super`'s name → id maps, which only answer *which*
-//! item a name denotes.
+//! table — and the member records those maps hold ([`FieldLayoutEntry`],
+//! [`MethodEntry`], and the [`Sight`] visibility triple they project). The
+//! sibling `names` module answers the other question: *which* item a name
+//! denotes.
 //!
-//! Split from `tables.rs` when the two concerns together passed the file cap
-//! (CONV-017): a lookup by name and a lookup of a resolved item's members are
-//! read by different callers and change for different reasons.
+//! A lookup by name and a lookup of a resolved item's members are read by
+//! different callers and change for different reasons, which is why the two
+//! live apart (CONV-017).
 
 use std::collections::{HashMap, HashSet};
 
 use axle_ast::declaration::{ClassBody, ClassMember, FunctionDecl};
-use axle_hir::{FunctionId, HirType, TypeId};
+use axle_hir::{FunctionId, HirType, MethodId, TypeId};
 
-use super::{FieldLayoutEntry, IdTable, MethodEntry};
+use super::names::IdTable;
+use crate::hir_builder::module_key::ModuleKey;
+
+/// The three facts that answer who may see a field, together and `Copy`.
+///
+/// They travel as a unit from the layout entry to the rule and on to the
+/// diagnostic, and they are the only part of an entry either of those
+/// reads — so they cross as one value rather than as three positionals
+/// out of a borrow the diagnostic cannot outlive.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Sight {
+    /// The rung, already resolved for the declaration form.
+    pub visibility: axle_ast::Visibility,
+    /// The module that declared the field.
+    pub declared_in: ModuleKey,
+    /// The class that declared it, or `None` for a synthesised field.
+    pub declared_by: Option<TypeId>,
+}
+
+/// One record in a type's field layout.
+#[derive(Debug, Clone)]
+pub(crate) struct FieldLayoutEntry {
+    pub name: String,
+    pub ty: HirType,
+    /// Captured from the AST `StructField.visibility` at registration
+    /// time so the field-access and field-write paths can enforce it.
+    pub visibility: axle_ast::Visibility,
+    /// The module that **declared** this field — not the module of the
+    /// class the layout is keyed on. A flattened layout carries a base's
+    /// fields, and a private field belongs to whoever wrote it rather
+    /// than to whichever subclass inherited it across a file boundary.
+    pub declared_in: ModuleKey,
+    /// The class that declared it, read by the same rule and for the same
+    /// reason: without a marker a field belongs to its own class, and the
+    /// layout is keyed on whichever subclass inherited it. `None` for a
+    /// field the compiler synthesised, which user code cannot name.
+    pub declared_by: Option<TypeId>,
+    /// `readonly` field — `lvalue::convert` rejects writes outside the
+    /// owning class's constructor.
+    pub is_readonly: bool,
+    /// The declaration's `= expr`, kept as source so a struct literal that
+    /// omits this field can lower it **at the literal's site**.
+    ///
+    /// It is source, not a lowered `HirExpr`, because that is what it means: a
+    /// default stands in for what the author would otherwise have written in
+    /// the literal, so it is evaluated where the literal is — once per
+    /// construction, in that scope, with that scope's diagnostics. Lowering it
+    /// once at the declaration would share one node across every site, and a
+    /// shared `HirNodeId` collides in any pass that memoises on one.
+    pub default: Option<axle_ast::Expression>,
+}
+
+impl FieldLayoutEntry {
+    /// The visibility facts, lifted out of the borrow.
+    pub(crate) fn sight(&self) -> Sight {
+        Sight {
+            visibility: self.visibility,
+            declared_in: self.declared_in,
+            declared_by: self.declared_by,
+        }
+    }
+}
+
+/// One record in a class's method table — the method's analogue of a
+/// [`FieldLayoutEntry`], carrying the same visibility triple so one resolver
+/// answers for both kinds of member.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MethodEntry {
+    pub method: MethodId,
+    pub function: FunctionId,
+    /// The rung, already resolved for the declaration form it was written on
+    /// (`hir_builder::visibility::resolve_rung`).
+    pub visibility: axle_ast::Visibility,
+    /// The module that declared the method.
+    pub declared_in: ModuleKey,
+}
+
+impl MethodEntry {
+    /// The visibility triple, completed by the class the table is keyed on.
+    ///
+    /// `declared_by` is not stored: it *is* that key, and resolution already
+    /// returns it — a second copy could only disagree with the first.
+    pub(crate) fn sight(&self, declared_by: TypeId) -> Sight {
+        Sight {
+            visibility: self.visibility,
+            declared_in: self.declared_in,
+            declared_by: Some(declared_by),
+        }
+    }
+}
 
 /// Phase-2 output: shape information for every type and function
 /// reachable in the program.

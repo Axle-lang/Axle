@@ -83,9 +83,12 @@ evaluated inside it. The obligations are
 There is no `lowering.rs` file — `HirLoopBuilder` lives in `mod.rs`.
 Both the while/do-while builder (`mod.rs`) and the range lowering
 (`range/mod.rs`) register their loop targets through the shared
-`cg.push_loop_context(continue_target, exit_bb, arena_mark)`, so
-`break` / `continue` and the per-iteration arena mark resolve the same
-way in both paths.
+`cg.push_loop_context(continue_target, exit_bb, arena_mark, arena_finalizer_mark)`,
+so `break` / `continue` and the two per-iteration arena marks resolve the same
+way in both paths. Each entry owes a matching `loop_stack.pop()` **on the error
+path too** — the callers capture `lower_block`'s result, pop, then `?` — because
+a frame left behind by a failed body is the next function unwinding against a
+loop that is not its own.
 
 ## For-of-range induction — `nsw` / `nuw` step
 
@@ -172,7 +175,7 @@ be paying twice for the same expression:
 | `range.lo` / `range.hi` | `lower_range_bounds` | a repeated side effect, and a length that can disagree with the one the buffer was sized from — the `@llvm.memset` / `@llvm.memcpy` argument |
 | the receiver | `mem::receiver_base_ptr` | a repeated side effect, and a second refusal replacing the first: the resolver lowers before it can refuse, so its error is propagated rather than retried |
 
-`compute_byte_extent` is the byte view of the first row and nothing more: it
+`scale_extent` is the byte view of the first row and nothing more: it
 takes the element pair from `lower_range_bounds` and scales it, const-folding
 when the start, the count and the element width are all known. `ArrayMove` takes
 the same pair and scales it twice, once per side, because its `dst` and `src`

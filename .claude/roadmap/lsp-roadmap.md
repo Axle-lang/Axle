@@ -58,8 +58,8 @@ fallback semantics preserved (see Invariants).
 
 ## P1 — Navigation completeness
 
-The resolver covers locals / params / functions cleanly; the
-class-member and type axes are partial.
+The resolver covers locals, params, functions, methods, fields, and
+types. Three gaps remain:
 
 - [ ] **`await all futures` (the sugar spelling) resolves to `Await`, never
       to the nested `JoinCreate`.** Verified via
@@ -134,19 +134,11 @@ class-member and type axes are partial.
 - [ ] **`semanticTokens/full/delta`.** `semantic_tokens.rs` always sends
       the full vector. Add delta responses (advertise the delta option,
       keep a per-document previous-result id, diff the token arrays).
-- [ ] **`NAMESPACE` token emission.** Token index 13 is reserved but
-      never emitted. Paint `use std::…` path segments once import
-      navigation lands (pairs with `documentLink` below).
-- [ ] **Inlay hints: parameter names.** `inlay_hints.rs` only emits
-      inferred-type hints on `let` / `const`. Add parameter-name hints at
-      call sites (the VS Code client already exposes
-      `axle.inlayHints.parameterNames`, filtered client-side).
+- [ ] **`NAMESPACE` token emission.** Token index 13 is published in the
+      advertised legend but never emitted. Paint `use std::…` path
+      segments — the module paths `documentLink` already makes clickable.
 - [ ] **Inlay hints: lambda return types.** Annotate an inferred lambda
       return type.
-- [ ] **`documentLink`** for `use std::…` / `use crate::…` paths —
-      click-through to the target module.
-- [ ] **`codeLens`** — "N references" above functions (reuses the
-      reference walk).
 - [ ] **Surfacer le tier d'allocation.** Le hover porte déjà un bloc
       mémoire (`memory.rs::render` — Ownership / Storage / Mutation / Slot),
       mais son étiquette de stockage vient du **type déclaré**
@@ -183,7 +175,7 @@ class-member and type axes are partial.
 ## P3 — VS Code extension polish
 
 The extension is shipped and `.vsix`-packageable (`editors/vscode/`):
-LSP client, TextMate grammar, 14-type semantic-token theming, inlay-hint
+LSP client, TextMate grammar, 15-type semantic-token theming, inlay-hint
 / completion middleware toggles, four task providers, status bar,
 get-started walkthrough. Remaining:
 
@@ -313,6 +305,6 @@ rationale per method):
   (`inline_trivial` off, `require_main` off) so handlers see expressions
   as written — removing the toggle breaks hover on inlined identifiers.
 - **The semantic-token legend is a wire contract.** Re-ordering or
-  removing indices 0-13 is breaking; new types append to the end.
+  removing indices 0-14 is breaking; new types append to the end.
 - **A corrupt stdlib metadata blob degrades to an empty table**, never a
   server panic.

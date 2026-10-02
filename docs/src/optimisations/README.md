@@ -37,7 +37,7 @@ than repeating them.
 |---|---|
 | **The heap is the last resort.** `new T(...)` that doesn't escape becomes a **stack** slot (no `malloc`); a short-lived object graph shares an **arena** (bulk-freed at function exit); only a genuinely shared value pays a **reference count**; the raw heap is used only when nothing cheaper is provably safe. | [Memory placement](./memory-placement.md) |
 | **Escape analysis** — the pass that proves which tier each allocation may use, and the eight routing strategies it stamps. | [Escape analysis and promotion](../memory/escape-and-promotion.md) |
-| **`Shared<T>` reference counting** — the atomic-vs-plain refcount, the 16-byte header, and where inc/dec are elided. | [Refcount and transitions](../memory/refcount-and-transitions.md) |
+| **`Shared<T>` reference counting** — the atomic-vs-plain refcount, the 16-byte header, and where inc/dec go non-atomic. | [Refcount and transitions](../memory/refcount-and-transitions.md) |
 
 ### Where your indexes are checked
 
@@ -99,9 +99,10 @@ A few things this section will *not* do:
   a whole data structure — a local compiler analysis genuinely
   cannot recover. Those keep their runtime check, and the pages
   below say so.
-- **Landed vs planned is labelled.** Where a page mentions work the
-  compiler doesn't do yet, it says so in as many words. Nothing here
-  is sold as done when it isn't.
+- **Absences are named.** When a page reaches a capability the compiler
+  does not have, it says so in as many words, and the mechanism that
+  would have to exist for it to work is named too. Nothing here is sold
+  as done when it is not.
 - **Safety is never traded for speed.** Every elimination here is
   gated on a proof; the fallback is always the checked path.
 

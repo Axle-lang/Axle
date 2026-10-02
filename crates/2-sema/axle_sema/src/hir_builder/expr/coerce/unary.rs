@@ -53,16 +53,13 @@ pub(crate) fn check(
     operand: &AstExpression,
     span: Span,
 ) -> HirExpr {
-    // `-85` is a negative literal, not a negation applied to `85`. The parser
-    // has no negative-literal token — every `-` is a prefix operator — so the
-    // sign is reattached here, before the operand is lowered.
-    //
-    // It has to happen before, because the two forms are not equivalent for a
-    // literal. `85` on its own picks its type from its own magnitude and gets
-    // range-checked against it, so `-9223372036854775808` first lowers
-    // `9223372036854775808`, which is not an `i64` — leaving `i64::MIN`
-    // unwritable. And a declared type reaches a literal but not a negation,
-    // so `let x : i8 = -85;` typed `85` as `i32` and then failed to narrow.
+    // `-85` is a negative literal, not a negation of `85`: the parser has no
+    // negative-literal token, so the sign is reattached before the operand is
+    // lowered. It must happen before — a literal `85` picks its type from its
+    // magnitude and is range-checked against it, so `-9223372036854775808`
+    // would first lower `9223372036854775808` (not an `i64`) and leave `i64::MIN`
+    // unwritable; and a declared type reaches a literal but not a negation, so
+    // `let x : i8 = -85;` typed `85` as `i32` and failed to narrow.
     if let Some(negated) = negated_literal(op, operand) {
         return literals::int_literal(ctx, negated, span);
     }
@@ -110,12 +107,10 @@ fn check_operand_ty(ctx: &mut LowerCtx, op: UnaryOp, ty: &HirType, span: Span) {
         // Already-errored upstream; don't cascade.
         return;
     }
-    // `-x` on an unsigned type reads as "minus five" and computes four
-    // billion. It is well-defined — Axle's integer ops wrap — and that is
-    // exactly why it is refused rather than left alone: the answer is not
-    // wrong, the spelling is, and no diagnostic downstream would ever mention
-    // it. `~x` stays legal on unsigned, and is the useful one (`~(0 as u64)`
-    // is `u64::MAX`).
+    // `-x` on an unsigned type reads as "minus five" but computes four billion.
+    // It is well-defined (Axle's integer ops wrap) — exactly why it is refused
+    // rather than left alone: the answer is not wrong, the spelling is, and no
+    // downstream diagnostic would mention it. `~x` stays legal on unsigned.
     if matches!(op, UnaryOp::Neg) && ty.int_kind().is_some_and(|k| !k.is_signed()) {
         let ty_p = ctx.pretty_type(ty);
         ctx.err(SemanticError::negate_unsigned(&ty_p, span));
@@ -197,7 +192,7 @@ mod tests {
     ///
     /// Its magnitude, `9223372036854775808`, is not an `i64`. Lowering the
     /// operand first range-checks *that* value and reports it out of range, so
-    /// the smallest `i64` had no spelling at all.
+    /// without the fold the smallest `i64` has no spelling.
     #[test]
     fn test_negate_folds_before_the_operand_is_range_checked() {
         let mut ctx = LowerCtx::new();

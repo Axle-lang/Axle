@@ -57,7 +57,7 @@ fn test_alloca_in_entry_from_a_mid_block_position_keeps_the_emission_order() {
     let a = fb.int_add(p, p, "a").expect("add");
     let last = fb.int_add(a, a, "last").expect("add");
 
-    // Park mid-block: the builder now inserts *before* `last`.
+    // Park mid-block: the builder inserts *before* `last`.
     let last_inst = last.instruction().expect("an add is an instruction");
     fb.position_before(last_inst);
 

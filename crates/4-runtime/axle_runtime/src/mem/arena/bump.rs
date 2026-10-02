@@ -245,12 +245,8 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
                     return ArenaAlloc::Served(p);
                 }
             }
-            // No active chunk or the active one is full: recycle from
-            // freelist (or allocate fresh), serve the request directly
-            // off the fresh chunk, then move it onto the active stack.
-            // Doing the allocation before the push avoids the previous
-            // `.last_mut().expect(…)` round-trip — that expect was
-            // unreachable but fragile to maintain.
+            // Active chunk full: recycle from the freelist (or allocate
+            // fresh), serve off the fresh chunk, then push it onto the stack.
             let mut fresh = match state.freelist.pop() {
                 Some(c) => c,
                 None => match ArenaChunk::new() {
@@ -259,11 +255,10 @@ pub extern "C" fn axle_arena_allocate(size: usize) -> *mut u8 {
                 },
             };
             fresh.reset_legacy_cursor();
-            // A fresh CHUNK_SIZE-byte chunk always serves any
-            // ≤CHUNK_SIZE request (`size > CHUNK_SIZE` was routed to
-            // `big_alloc` above). A `None` here is an internal
-            // invariant violation, not user-reachable — a null served
-            // pointer, carrying no OOM raise.
+            // A fresh CHUNK_SIZE chunk always serves any ≤CHUNK_SIZE request
+            // (`size > CHUNK_SIZE` was routed to `big_alloc` above), so a `None`
+            // here is an internal invariant violation, not user-reachable — a
+            // null served pointer, no OOM raise.
             let Some(p) = fresh.legacy_try_alloc(size) else {
                 return ArenaAlloc::Served(ptr::null_mut());
             };

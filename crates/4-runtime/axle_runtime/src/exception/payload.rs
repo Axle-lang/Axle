@@ -21,7 +21,7 @@ use super::slot;
 use crate::{marshal, string_cache};
 
 /// LLVM-compatible layout of the runtime's `Exception` class
-/// (`runtime/lang.axle`). Codegen's `decl_types.rs` builds the user
+/// (`axle_runtime/axle/lang.axle`). Codegen's `decl_types.rs` builds the user
 /// struct as `{ ptr message, i32 __type_id }` under standard C
 /// alignment; matching field order + `#[repr(C)]` makes the placeholder
 /// bytes interchangeable with a heap-allocated instance from the
@@ -32,18 +32,11 @@ pub(super) struct ExceptionPayload {
     pub(super) type_id: i32,
 }
 
-// Build-time tripwires for the Rust side of the layout. Catches a future
-// reorder/repack of `ExceptionPayload` instantly (fails to compile rather
-// than corrupting `e.message` reads at runtime). The matching cross-crate
-// tripwire — drift in `runtime/lang.axle`'s `Exception` declaration vs
-// codegen's struct layout — lives as a comment above that source class
-// because Rust can't see Axle source at const-eval time.
-//
-// Asserts are LP64-only — Axle's LLVM codegen lays out `Exception` as
-// `{ ptr, i32 }` under standard C alignment, giving offsets {0, 8} on
-// 64-bit. The compiler hard-requires a 64-bit host (lld + an LP64
-// runtime); rather than silently letting a 32-bit cross-compile emit a
-// struct that doesn't match this Rust layout, surface a compile error.
+// Build-time tripwires for the Rust layout: reordering `ExceptionPayload` fails
+// to compile rather than corrupting `e.message` reads. The cross-crate tripwire
+// against `axle_runtime/axle/lang.axle`'s `Exception` declaration lives as a comment there
+// (Rust cannot see Axle source at const-eval time). LP64-only — codegen lays out
+// `{ ptr, i32 }` at offsets {0, 8} on 64-bit, so a 32-bit cross-compile errors.
 #[cfg(not(target_pointer_width = "64"))]
 compile_error!("axle_runtime requires a 64-bit (LP64) target");
 
@@ -170,13 +163,10 @@ impl MsgBuf {
     /// used.
     fn release(&mut self) {
         if !self.ptr.is_null() {
-            // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`;
-            // the allocation starts `STRING_HEADER` bytes before it and spans
-            // `cap + STRING_ALLOC_OVERHEAD` — verbatim the total the
-            // allocation asked the pool for. Both ends key the same size
-            // class: the pool's entry point rounds through one `class_bytes`
-            // and falls back to the global allocator at that same layout, so
-            // the block goes back at the size it was taken at.
+            // SAFETY: `self.ptr` is a data pointer from `alloc_string_raw`; the
+            // allocation spans `cap + STRING_ALLOC_OVERHEAD` from
+            // `ptr - STRING_HEADER` — verbatim the total the pool was asked for,
+            // so both ends key one size class.
             unsafe {
                 string_cache::axle_string_pool_free(
                     self.ptr.sub(STRING_HEADER),

@@ -1,11 +1,11 @@
 //! Function-exit cleanup machinery.
 //!
-//! Two shapes of "exit chain" exist in the codegen, both routed
-//! through this module so the ordering invariant is enforced at one
-//! site:
+//! Two shapes of "exit chain" exist in the codegen, both sharing the
+//! cleanup step routed through this module so the ordering invariant
+//! is enforced at one site:
 //!
-//! 1. **Clean exit** (return / tail expr) — used by
-//!    [`crate::hir_codegen::exit::emit_function_exit`].
+//! 1. **Clean exit** (return / tail expr) — the
+//!    [`crate::hir_codegen::ProgramCodegen::emit_function_exit`] chain.
 //! 2. **Unwind exit** (throw / post-call propagation / rethrow) —
 //!    used by `exceptions::lower_throw`,
 //!    `exceptions::unwind::emit_unwind_propagation`, and

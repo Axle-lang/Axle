@@ -199,11 +199,9 @@ fn test_workspace_intra_crate_pub_global_is_not_flagged() {
 
 #[test]
 fn test_workspace_cross_crate_global_import_binds_the_dependencys_slot() {
-    // A library publishes a constant and a dependent reads it. The two
-    // crates lower into one program, so the global already had a slot; what
-    // was missing was the export entry that lets a `use` find it. Without
-    // this, every library that wanted to publish a constant had to wrap it
-    // in a class of static accessors.
+    // A library publishes a constant and a dependent reads it: the two crates
+    // lower into one program, so the global already has a slot — the export
+    // entry that lets a `use` find it is what this asserts exists.
     let lib = crate_input(0, "mathx", &[], "pub const SCALE : i32 = 3;\n");
     let app = crate_input(
         1,

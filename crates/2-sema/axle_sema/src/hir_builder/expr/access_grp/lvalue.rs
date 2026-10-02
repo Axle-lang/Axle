@@ -219,7 +219,7 @@ fn has_addressable_root(expr: &HirExpr) -> bool {
 /// binding and emit `immutable_assignment` if that root is `Const`.
 /// Mirrors the check the bare `Identifier` path applies — without
 /// it, `MY_CONST.field = …`, `MY_CONST[0] = …`, and `*MY_CONST = …`
-/// were silently accepted while `MY_CONST = …` was rejected.
+/// would be silently accepted while `MY_CONST = …` is rejected.
 ///
 /// A `Mutable` root is accepted; only a `Const` root is rejected here
 /// — re-binding `const x` is the error, not mutation through a mutable
@@ -406,7 +406,7 @@ mod tests {
         );
     }
 
-    /// S1 regression: `*<non-pointer> = …` must diagnose and return
+    /// Regression: `*<non-pointer> = …` must diagnose and return
     /// `HirLValue::Error`, never a `Deref` that codegen would hand to
     /// `into_pointer_value()` (an inkwell panic). Mirror of the rvalue
     /// `deref_non_pointer` gate.
@@ -432,7 +432,7 @@ mod tests {
         );
     }
 
-    /// S2 regression: the write path `arr[<non-integer>] = …` must
+    /// Regression: the write path `arr[<non-integer>] = …` must
     /// stamp the same integer-index invariant as the read path.
     #[test]
     fn test_index_lvalue_non_integer_index_emits_error() {
@@ -473,7 +473,7 @@ mod tests {
         );
     }
 
-    /// S3 regression: a field write through a raw `ptr<T>` outside
+    /// Regression: a field write through a raw `ptr<T>` outside
     /// `unsafe` is E0707 (and `HirLValue::Error`), not a misleading
     /// "non-object type" field-not-found.
     #[test]

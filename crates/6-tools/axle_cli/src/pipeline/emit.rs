@@ -44,7 +44,7 @@ fn write_artifact(output: &str, bytes: impl AsRef<[u8]>) -> Result<(), ()> {
 }
 
 /// What artefact `axle build --emit=…` should produce. The default
-/// (`Binary`) preserves the legacy pipeline.
+/// (`Binary`) is the ordinary build pipeline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EmitKind {
     #[default]
@@ -97,12 +97,8 @@ pub fn compile_to_binary_with_opts(
     let prof = make_profiler(&opts);
     let (program, hir) =
         run_analysis_pipeline(source, path, opts.opt_level, &opts.target_facts(), &prof)?;
-    // A source that says where its symbols come from (`extern "C" from
-    // "user32" { … }`) has answered the link line's question, and this is
-    // where that answer is spent. Appended to whatever the manifest and
-    // `--link-lib` already asked for; `link_flags` de-duplicates.
     let mut opts = opts;
-    opts.link_libs.extend(program.link_libs.iter().cloned());
+    opts.spend_program_link_libs(&program);
 
     // Pass 5: Code generation and emit directly to binary
     let output_path = PathBuf::from(output);
@@ -158,6 +154,8 @@ pub fn compile_emit_unit(
         &prof,
         needs_entry,
     )?;
+    let mut opts = opts;
+    opts.spend_program_link_libs(&program);
     let Some(entry) = front::entry_frame(&frames) else {
         return Err(());
     };

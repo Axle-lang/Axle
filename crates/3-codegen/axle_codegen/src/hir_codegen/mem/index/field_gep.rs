@@ -46,11 +46,9 @@ pub(in crate::hir_codegen) fn cached_struct_field_gep<'ctx, 'hir>(
     if let Some(cached) = cg.cached_gep(key) {
         return Ok(Addr::assume(cached, holds));
     }
-    // Field 0 lives at offset 0 by definition (no struct prologue in
-    // LLVM), so `getelementptr %S, ptr %p, i32 0, i32 0` is exactly
-    // `%p`. Skipping the GEP keeps the IR slim and lets later passes
-    // CSE field-0 reads against the receiver directly. Cache the
-    // identity mapping so repeated calls stay O(1).
+    // Field 0 is at offset 0 (no struct prologue in LLVM), so its GEP is
+    // `%p`; skipping it keeps the IR slim and lets later passes CSE field-0
+    // reads. Cache the identity mapping so repeated calls stay O(1).
     if index == 0 {
         cg.record_gep(key, recv_ptr);
         return Ok(Addr::assume(recv_ptr, holds));

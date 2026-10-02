@@ -5,8 +5,7 @@
 //! `class T : Trait`. It is the unifying surface of the type system —
 //! usable as a static bound `<T: Trait>` (monomorphised, zero-cost) or,
 //! when dyn-compatible, as a `dyn Trait` runtime object. It is the **sole**
-//! capability-contract declaration; the legacy `trait` keyword has been
-//! removed.
+//! capability-contract declaration.
 //!
 //! A method may carry a **default body** (shared by every implementer);
 //! a signature-only method is a required obligation. The central

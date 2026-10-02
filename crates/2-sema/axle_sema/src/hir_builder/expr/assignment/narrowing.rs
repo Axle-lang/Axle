@@ -21,14 +21,14 @@ use crate::hir_builder::type_scope::TypeKey;
 
 /// Single invalidation choke-point every reassigning lowering routes
 /// through, so the narrowing-reset policy is value-semantic rather than
-/// split by syntactic form (plain `=` did it, compound / inc-dec did not).
+/// split by syntactic form (plain `=` versus compound / inc-dec).
 /// `value` is the assigned RHS when there is one (`x = v`, `x += v`) and
 /// `None` for `x++` / `x--` (no null-producing value). For compound and
-/// inc-dec both calls are no-ops on today's well-typed programs — their
+/// inc-dec both calls are no-ops on well-typed programs — their
 /// targets are numeric, never an `is`-narrowed class binding nor a
-/// null-producing value — so this is behaviour-preserving now and closes
-/// the future-soundness gap if operator overloading or a nullable-numeric
-/// path ever lets a compound rebind or null a binding.
+/// null-producing value — so this is behaviour-preserving and closes
+/// the soundness gap should operator overloading or a nullable-numeric
+/// path ever let a compound rebind or null a binding.
 pub(super) fn invalidate_narrowing(ctx: &mut LowerCtx, lv: &HirLValue, value: Option<&HirExpr>) {
     if let Some(v) = value {
         invalidate_null_narrowing(ctx, lv, v);

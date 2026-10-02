@@ -54,12 +54,10 @@ impl Xoshiro256 {
                 return Self { s };
             }
         }
-        // The OS entropy source above is the seed; this is what is left when
-        // it refuses. Neither clock alone carries enough on its own: the wall
-        // clock differs between runs and between machines but only to the
-        // millisecond, while the monotonic one has nanosecond resolution and
-        // counts from boot, so two machines up for the same time agree. Mixed,
-        // they differ in both directions.
+        // Fallback when the OS entropy source refuses. Neither clock alone
+        // carries enough: the wall clock differs between runs and machines
+        // but only to the millisecond, the monotonic one has nanosecond
+        // resolution but counts from boot. Mixed, they differ both ways.
         let nanos = (wall_clock_millis() as u64)
             .wrapping_mul(1_000_000)
             .wrapping_add(monotonic_nanos() as u64);

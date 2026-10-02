@@ -143,6 +143,22 @@ the buffer's verdict: `access_bytes` stamps it on the call as
 carry. `storeCompressed` is an intrinsic call and carries no tag
 (`vector_builtins::memory`, `lane_access_alias_tag_ir`).
 
+**A lane access states the element's alignment, not the vector's.** `i` is a
+free element index, so the address is `base + i·sizeof(elem)` and its
+guaranteed alignment is `gcd(align(base), sizeof(elem))`; every backing tier
+aligns the base to at least the element (`ARRAY_HEADER_SIZE` is a multiple of
+16, the array builders hand `layout::elem_align_bytes` to the allocation call,
+and a static `T[N]` is naturally `alignof(T)`), so the gcd is the element
+alignment. Claiming the *vector* alignment for an arbitrary `i` is unsound
+(`f32x8.load(buf, 1)` is 4-aligned, not 32), and claiming `1` is sound but
+false — it asserts the address may be odd, which a strict-align target must
+legalise against. The number comes from `elem_align_bytes`, the same one the
+allocation promised, so the access can never claim more than the buffer was
+aligned to. It is written through the kernel's *narrowing* door
+`Instruction::set_alignment`, not the claiming one
+(`attributes::align::claimable_align` caps a claim at `MAX_CLAIMABLE_ALIGN`): a
+lane type asking for more than the address has is the opposite direction.
+
 **The same verdict decides the alignment**, because it is the same kind of
 promise about the same address. A named slot's access claims the pointee
 type's natural alignment, capped at what allocated storage guarantees; an
@@ -239,6 +255,9 @@ share a name today and the collision alone would redden nothing. And
 in one stdlib module and the classes it answers with in another, so a real
 exchange is what proves a class built in one compiled module reads correctly
 in the next.
+
+Scoped `!noalias` is a further extension of the same tree, layered on once an
+aliasing analysis stamps the facts it rests on.
 
 The gain concentrates on array-heavy code, and is largest where the accesses
 are SIMD-able.

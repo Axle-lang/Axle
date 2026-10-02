@@ -38,3 +38,10 @@ pub const ABI_WRITERS: Scope = Scope(&[
 
 /// Sema alone — the side that decides.
 pub const SEMA: Scope = Scope(&["axle_sema"]);
+
+/// The two crates that write a fact onto the HIR: the one that declares the
+/// field and its accessors, and the passes that conclude it. A fact is written
+/// from sema and declared in `axle_hir`, so a rule about its writers has to see
+/// both — the declaring crate to allow the setter, the deciding crate to catch
+/// the bare assignment.
+pub const SEMA_AND_HIR: Scope = Scope(&["axle_sema", "axle_hir"]);

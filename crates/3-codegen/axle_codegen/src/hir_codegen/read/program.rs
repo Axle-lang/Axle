@@ -1,12 +1,12 @@
 //! Whole-program facts: the conditional prologues `main` must emit, the
-//! interning tables a leaf expression materialises from, the two stamps parked
-//! on side tables because their HIR node has no field to hold them, and the
-//! whole-program premises a piece of LLVM metadata rests on.
+//! interning tables a leaf expression materialises from, the stamps parked on
+//! side tables keyed by node id, and the whole-program premises a piece of LLVM
+//! metadata rests on.
 //!
 //! Read by `emit_body`'s entry-point prologue, by the literal lowerers, by the
 //! unwind edge, and by the metadata attachers.
 
-use axle_hir::{ColdArm, HirGlobal, HirNodeId, HirStmt, Interval};
+use axle_hir::{ColdArm, HirGlobal, HirNodeId, Interval};
 
 use crate::hir_codegen::ProgramCodegen;
 
@@ -47,7 +47,7 @@ pub(in crate::hir_codegen) fn needs_hash_seed(cg: &ProgramCodegen<'_, '_>) -> bo
 /// (`mem::index::length::load_dynamic_array_len`).
 ///
 /// It stops holding as soon as the program contains one superseding allocation.
-/// `hir_passes::realloc_idiom` stamps [`axle_hir::HirReallocSource`] on such an
+/// `hir_passes::idioms::realloc_idiom` stamps [`axle_hir::HirReallocSource`] on such an
 /// allocation, and codegen then grows the block through `realloc`, which extends
 /// it **in place** whenever the allocator can — so the header write rewrites the
 /// very word an earlier load already read. Under the metadata LLVM is entitled
@@ -63,29 +63,6 @@ pub(in crate::hir_codegen) fn needs_hash_seed(cg: &ProgramCodegen<'_, '_>) -> bo
 /// so a program with no grow keeps the claim it is entitled to.
 pub(in crate::hir_codegen) fn array_header_is_write_once(cg: &ProgramCodegen<'_, '_>) -> bool {
     !cg.hir.has_buffer_realloc
-}
-
-/// The owned-local scope-exit cleanups sema stamped for a site whose HIR node
-/// carries no per-node effect summary — the four allocation variants (their
-/// constructor can throw) and the `await` verbs.
-///
-/// Those node kinds have no field to hold the list, so the stamp lives in
-/// `HirProgram::call_site_unwind_cleanups`, keyed by node id. An entry keyed
-/// that way does not follow a cloned subtree: `inline_trivial` and generic
-/// instantiation renumber what they copy, so a copied allocation or await
-/// loses its cleanups and every owned local live in the frame leaks on that
-/// unwind edge. A `Call` node reads its own `CallEffect` instead and is immune.
-///
-/// An absent key yields an empty slice: conservative against a double-free
-/// (nothing is released twice) and anti-conservative for a leak.
-pub(in crate::hir_codegen) fn unwind_cleanups<'hir>(
-    cg: &ProgramCodegen<'_, 'hir>,
-    id: HirNodeId,
-) -> &'hir [HirStmt] {
-    match cg.hir.call_site_unwind_cleanups.get(&id) {
-        Some(stmts) => stmts,
-        None => &[],
-    }
 }
 
 /// Which arm of an `if` sema proved cold, keyed by the condition's node id.
@@ -106,16 +83,19 @@ pub(in crate::hir_codegen) fn cold_if_arm(cg: &ProgramCodegen<'_, '_>, id: HirNo
 /// because the same interval already travels there for the `count >= 0` question
 /// and a second copy on the node would be a drift channel between them.
 ///
-/// A `None` — no entry, an unbounded interval, or a ceiling past `u64` — leaves
-/// the checked-arithmetic guard in place. So an un-run analysis costs two
+/// A `None` — no entry, an unbounded interval, a `⊥`, or a ceiling past `u64` —
+/// leaves the checked-arithmetic guard in place. So an un-run analysis costs two
 /// intrinsics and a branch, never a wrapped product.
+///
+/// `⊥` is not a small value: it says the node is *unreachable*, which bounds
+/// nothing a reachable execution would see, so reading it as a ceiling would
+/// drop the guard on a claim about no value at all.
 pub(in crate::hir_codegen) fn proven_count_ceiling(
     cg: &ProgramCodegen<'_, '_>,
     id: HirNodeId,
 ) -> Option<u64> {
     let Interval::Range { lo, hi } = cg.hir.nonneg_values.get(&id).copied()? else {
-        // ⊥ says the node is unreachable, not that its value is small. Reading it
-        // as a ceiling would drop the guard on a claim about no value at all.
+        // The `else` is `⊥` alone; `?` already took the absent entry.
         return None;
     };
     // The ceiling is only meaningful alongside the floor: the product is read
@@ -134,10 +114,10 @@ pub(in crate::hir_codegen) fn proven_count_ceiling(
 /// other: the sign compare and the checked byte-size arithmetic must never both
 /// fall on one answer.
 ///
-/// Every non-answer is `false`, and each is named rather than grouped: an absent
-/// entry means nothing was proven, while `⊥` means the node is *unreachable* —
-/// which says nothing about the value a reachable execution would see, so reading
-/// it as a bound would discharge a guard on a claim about no value at all.
+/// Every non-answer is `false`, and the arms are named rather than grouped
+/// because they answer different questions: an absent entry says nothing was
+/// proven, `⊥` says the node is unreachable ([`proven_count_ceiling`] carries
+/// why neither is a bound).
 pub(in crate::hir_codegen) fn count_is_nonneg(cg: &ProgramCodegen<'_, '_>, id: HirNodeId) -> bool {
     match cg.hir.nonneg_values.get(&id) {
         Some(Interval::Range { lo, .. }) => *lo >= 0,

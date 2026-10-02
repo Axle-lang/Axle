@@ -31,9 +31,10 @@
 //! ([`FactStore::contradictions`]) — so it is **kept**. It is also never read as
 //! a proof: [`super::Stores`] refuses the vacuous discharge a ⊥ would license,
 //! and so does every reader here. The two representations of "nothing" collapse
-//! at the door: a crossed `Range { lo: 5, hi: 3 }` handed to `meet_in` is
-//! normalised to [`Interval::Empty`] on the way in, so the store never holds a
-//! range that denotes no value yet answers questions as if it denoted some.
+//! at the door: a crossed `Range { lo: 5, hi: 3 }` handed to [`FactStore::meet_in`]
+//! reaches the interval store through its one insertion door, which normalises
+//! it to [`Interval::Empty`], so the store never holds a range that denotes no
+//! value yet answers questions as if it denoted some.
 //!
 //! Pure, language-agnostic mechanism (L0, R-09): keys are opaque `u32`s in the
 //! caller's numbering and a source is an opaque [`SourceTag`].
@@ -66,7 +67,8 @@ pub struct TermFact {
 ///
 /// Entry / exit invariants: ⊤ is never stored (an absent key **is** ⊤, the
 /// convention [`Intervals`] already runs on), every stored range satisfies
-/// `lo <= hi`, and every stored key has a source.
+/// `lo ≤ hi` (the store's insertion door normalises a crossed one to ⊥), and
+/// every stored key has a source.
 #[derive(Clone, Debug, Default)]
 pub struct FactStore {
     /// The view [`Stores`] consumes. Holds no ⊤ entry and no crossed range.
@@ -92,13 +94,13 @@ impl FactStore {
     /// the store *and* the credited source untouched, so a pass that re-asserts
     /// a known fact does not take credit for it.
     ///
-    /// A crossed `Range { lo, hi }` with `lo > hi` denotes no value; it is
-    /// normalised to [`Interval::Empty`] here rather than stored, because the
-    /// readers refuse ⊥ and would otherwise be handed a bound that is both
-    /// meaningless and *tighter* than any real one.
+    /// A crossed `Range { lo, hi }` with `lo > hi` denotes no value; the store's
+    /// insertion door normalises it to [`Interval::Empty`] rather than keeping a
+    /// bound that is both meaningless and *tighter* than any real one, which the
+    /// readers refuse anyway.
     pub fn meet_in(&mut self, key: u32, interval: Interval, source: SourceTag) {
         let before = self.get(key);
-        let after = before.meet(normalise(interval));
+        let after = before.meet(interval);
         if after == before {
             return;
         }
@@ -109,14 +111,14 @@ impl FactStore {
     /// The current interval for `key` — ⊤ when nothing has been deposited.
     pub fn get(&self, key: u32) -> Interval {
         self.intervals
-            .get(&key)
+            .get(key)
             .copied()
             .unwrap_or_else(Interval::top)
     }
 
     /// The current fact for `key`, or `None` when no deposit ever moved it.
     pub fn fact(&self, key: u32) -> Option<TermFact> {
-        let interval = *self.intervals.get(&key)?;
+        let interval = *self.intervals.get(key)?;
         let source = *self.sources.get(&key)?;
         Some(TermFact { interval, source })
     }
@@ -157,15 +159,6 @@ impl FactStore {
             intervals: &self.intervals,
             diffs,
         }
-    }
-}
-
-/// Normalise a caller-built interval: a crossed range denotes no value and is
-/// ⊥, whichever of the two spellings it arrived in.
-fn normalise(interval: Interval) -> Interval {
-    match interval {
-        Interval::Empty => Interval::Empty,
-        Interval::Range { lo, hi } => Interval::range(lo, hi),
     }
 }
 

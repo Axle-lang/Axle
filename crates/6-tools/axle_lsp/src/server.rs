@@ -109,12 +109,10 @@ impl LanguageServer for AxleLanguageServer {
                 .show_message(MessageType::WARNING, warning)
                 .await;
         }
-        // Watch `.axle` files so an edit to a sibling module outside the
-        // editor refreshes cross-file analysis (handled in
-        // `did_change_watched_files`). Dynamic registration — the static
-        // capability set has no slot for it. On failure the feature
-        // degrades to the save-driven push path (`did_save`), so external
-        // edits still propagate the next time a file is saved.
+        // Watch `.axle` files so an edit to a sibling module outside the editor
+        // refreshes cross-file analysis (see `did_change_watched_files`).
+        // Registered dynamically — the static capability set has no slot. On
+        // failure the feature degrades to the save-driven `did_save` push path.
         if let Ok(opts) = serde_json::to_value(DidChangeWatchedFilesRegistrationOptions {
             watchers: vec![FileSystemWatcher {
                 glob_pattern: GlobPattern::String("**/*.axle".into()),

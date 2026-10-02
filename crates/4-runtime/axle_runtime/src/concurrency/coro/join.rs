@@ -125,9 +125,8 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
                     state.first_exc = Some(exc);
                 } else {
                     // Only the first-by-array-order failure is re-raised on
-                    // `axle_join_finish`; every later child's exception is
-                    // discarded here. Free its object so a non-first throw
-                    // does not leak (the abandoned capture's sole owner).
+                    // `axle_join_finish`; a later child's exception is freed
+                    // here (the abandoned capture's sole owner) or it leaks.
                     // SAFETY: this capture is neither re-stashed nor caught.
                     unsafe { exc.discard() };
                 }

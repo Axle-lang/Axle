@@ -9,10 +9,9 @@
 //! hand the merged module a single node asserting that two unrelated layouts
 //! are the same type, and every optimisation above `-O1` would believe it.
 //!
-//! No two stdlib classes share a name today, so nothing would go red on the
+//! No two stdlib classes share a name, so nothing would go red on the
 //! collision itself — which is why the guard is on the *discriminator*: a node
 //! spelled with a stdlib class's bare name is a node that would have collided.
-//! Before the module qualification every one of them was spelled that way.
 //!
 //! A user class needs no qualification and gets none: a user program is a
 //! single compilation, where [`TbaaTree::struct_node`] already refuses a second

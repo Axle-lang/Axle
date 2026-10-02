@@ -3,8 +3,8 @@
 //!
 //! A back end that maps its own types to machine ones needs the whole family
 //! and no builder: the mapping is a property of the context, and is settled
-//! long before there is a function to emit into. Holding a context directly is
-//! what that used to mean, and it handed the holder every door LLVM has — which
+//! long before there is a function to emit into. Holding a context directly
+//! would mean that, and hands the holder every door LLVM has — which
 //! is the reach this vocabulary exists to close.
 //!
 //! [`FnBuilder`](super::FnBuilder)'s type doors are one line over this family
@@ -27,17 +27,6 @@ use super::{
 };
 
 /// The types of one LLVM context, under this vocabulary's names.
-///
-/// A back end that maps its own types to machine ones needs the whole family
-/// and no builder: the mapping is a property of the context, and is settled
-/// long before there is a function to emit into. Holding a context directly is
-/// what that used to mean, and it handed the holder every door LLVM has —
-/// which is the reach this vocabulary exists to close. `Types` is that reach,
-/// narrowed to the constructors.
-///
-/// [`FnBuilder`] answers the same family through [`FnBuilder::types`], so a
-/// lowerer with a carrier and a mapper without one cannot name two different
-/// widths for one kind.
 #[derive(Clone, Copy)]
 pub struct Types<'ctx> {
     ctx: &'ctx Context,
@@ -212,12 +201,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// An anonymous register aggregate of `fields`.
     pub fn struct_type(&self, fields: &[Repr<'ctx>], packing: Packing) -> StructRepr<'ctx> {
         self.types().struct_of(fields, packing)
-    }
-
-    /// A named register aggregate, its fields not yet stated. See
-    /// [`Types::named_struct`].
-    pub fn named_struct_type(&self, name: &str) -> StructRepr<'ctx> {
-        self.types().named_struct(name)
     }
 
     /// `lanes` values of `element`. See [`Types::vector`].

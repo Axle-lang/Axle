@@ -4,27 +4,27 @@
 //! program-wide [`NamingCache`].
 //!
 //! This file declares the state and mints HIR nodes from it. The doors onto
-//! each concern — the caller's options, the per-function half, the balanced
-//! scopes, the diagnostic sink, the generic caches, the synthesis guards —
-//! live in the sibling modules listed in [`super`], each carrying the
-//! `impl LowerCtx` block that reaches its own state.
+//! each concern — the caller's options, the crate being lowered, the
+//! per-function half, the balanced scopes, the diagnostic sink, the generic
+//! caches, the synthesis guards — live in the sibling modules listed in
+//! [`super`], each carrying the `impl LowerCtx` block that reaches its own
+//! state.
 
-use std::collections::HashMap;
 use std::mem;
 use std::sync::Arc;
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::{
-    CrateId, HirCallTarget, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType,
-    LocalId, NodeBuilder, NodeIdAllocator, StringId, TypeId,
+    HirCallTarget, HirExpr, HirExprKind, HirLocal, HirNodeId, HirProgram, HirType, LocalId,
+    NodeBuilder, NodeIdAllocator, StringId, TypeId,
 };
 
+use super::crate_ctx::CrateCtx;
 use super::function_ctx::FunctionCtx;
 use super::generics::GenericsCtx;
 use super::options::LoweringOptions;
 use super::synthesis_guards::SynthesisGuards;
 use crate::assignability::{self, AssignContext};
-use crate::hir_builder::exports::{CrateItem, ExportTable, ExportedStatic};
 use crate::hir_builder::module_key::ModuleKey;
 use crate::hir_builder::tables::NamingCache;
 use crate::hir_builder::types::{self, UnknownExceptionPolicy};
@@ -32,7 +32,7 @@ use crate::SemanticError;
 
 /// Context threaded through every AST→HIR conversion function.
 ///
-/// **Four clusters, four windows.** The state is partitioned by *who writes
+/// **Five clusters, five windows.** The state is partitioned by *who writes
 /// it and when*, so a reader can tell a fact that is still moving from one
 /// that is settled:
 ///
@@ -41,6 +41,10 @@ use crate::SemanticError;
 ///   * What the run has built — the `HirProgram`, the error sink, the naming
 ///     cache, the stdlib metadata, the `node_ids` allocator. These live
 ///     directly on `LowerCtx` and grow monotonically.
+///   * The crate being lowered and its dependency-resolution tables —
+///     `current_crate`, `dep_aliases` and `exports`, grouped in
+///     [`Self::crate_ctx`] and installed per crate by `enter_crate`. The
+///     per-declaration `current_module` stays here, on the carrier.
 ///   * Per-function state — the lexical scope, the locals buffer, the current
 ///     class / self / bounds / null narrowing, the per-function id counters.
 ///     These live on [`FunctionCtx`] under [`Self::fn_ctx`], and
@@ -105,23 +109,10 @@ pub(crate) struct LowerCtx {
     /// Non-empty only while a `synthesize` call is on the stack.
     pub synthesis_guards: SynthesisGuards,
 
-    /// The crate whose declarations are currently being lowered. Stamped
-    /// onto every `HirFunction` built in this pass so the symbol-mangling
-    /// step can give two crates' identically-named items distinct LLVM
-    /// symbols. [`CrateId::ROOT`] on the single-crate path.
-    pub current_crate: CrateId,
-
-    /// The current crate's dependency aliases — the `use <alias>::…`
-    /// names mapped to the dependency's [`CrateId`]. Consulted when a
-    /// path's root segment is neither a local name nor a stdlib module
-    /// alias. Empty on the single-crate path.
-    pub dep_aliases: HashMap<String, CrateId>,
-
-    /// Per-crate export index of the whole workspace — what each
-    /// dependency makes visible (its `pub` items). Filled crate-by-crate
-    /// before lowering; read by cross-crate resolution. Empty on the
-    /// single-crate path.
-    pub exports: ExportTable,
+    /// The crate being lowered and the tables its cross-crate resolution
+    /// reads — see [`CrateCtx`]. Installed per crate by `enter_crate`; empty
+    /// and at the root crate on the single-crate path.
+    pub crate_ctx: CrateCtx,
 
     /// The module whose declarations are being lowered — set once per
     /// top-level declaration by `declaration_visitor::walk_declarations`,
@@ -147,9 +138,7 @@ impl LowerCtx {
             type_param_scope: Vec::new(),
             generics: GenericsCtx::default(),
             synthesis_guards: SynthesisGuards::default(),
-            current_crate: CrateId::ROOT,
-            dep_aliases: HashMap::new(),
-            exports: ExportTable::default(),
+            crate_ctx: CrateCtx::default(),
             current_module: Default::default(),
         }
     }
@@ -200,38 +189,6 @@ impl LowerCtx {
         if let Some(m) = self.opts.module_path.clone() {
             self.program.set_type_module(id, m);
         }
-    }
-
-    /// Begin lowering a workspace crate: stamp its [`CrateId`] (carried
-    /// onto every function built until the next call) and install its
-    /// dependency-alias map for cross-crate `use` / path resolution. The
-    /// single-crate path never calls this, so it stays
-    /// [`CrateId::ROOT`] with no dep aliases.
-    pub(crate) fn enter_crate(&mut self, id: CrateId, deps: &[(String, CrateId)]) {
-        self.current_crate = id;
-        self.dep_aliases = deps.iter().cloned().collect();
-        // The prelude and import synthesis run outside the declaration
-        // walk, so a value left over from the previous crate would follow
-        // them here.
-        self.current_module = Default::default();
-    }
-
-    /// Resolve a bare `item` name exported by the dependency aliased
-    /// `alias` in the current crate. Returns `None` when `alias` is not a
-    /// declared dependency of this crate; otherwise the export-table
-    /// outcome (function / type / private / missing).
-    pub(crate) fn resolve_crate_item(&self, alias: &str, item: &str) -> Option<CrateItem> {
-        let dep = *self.dep_aliases.get(alias)?;
-        Some(self.exports.resolve(dep, item))
-    }
-
-    /// The `pub static` fields a dependency's class publishes, for a `use`
-    /// that imports the class. Empty for anything that is not one.
-    pub(crate) fn crate_class_statics(&self, alias: &str, class: &str) -> Vec<ExportedStatic> {
-        let Some(dep) = self.dep_aliases.get(alias) else {
-            return Vec::new();
-        };
-        self.exports.class_statics(*dep, class)
     }
 
     /// Run `f` with `params` pushed onto the type-param scope, then
@@ -416,10 +373,9 @@ mod tests {
     /// handed the pre-discovery view of every sibling, and a name that still
     /// fails there is a name that is wrong.
     ///
-    /// This is the probe that used to build green: adding
-    /// `class P : NoSuchBaseAnywhere` to a stdlib module produced a class with
-    /// no parent, whose every inherited slot index was off by the base's field
-    /// count, and nothing was reported. `is_stdlib_module` alone answers "this
+    /// Adding `class P : NoSuchBaseAnywhere` to a stdlib module produces a class
+    /// with no parent, whose every inherited slot index is off by the base's
+    /// field count, with nothing reported. `is_stdlib_module` alone answers "this
     /// source may name a sibling" — not "this compilation is blind to its
     /// siblings", which is the question the silence needs answered yes.
     #[test]

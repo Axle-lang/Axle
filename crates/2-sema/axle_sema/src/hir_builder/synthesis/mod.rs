@@ -37,10 +37,10 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
             let (symbols, modules) = passes::classify_use_bindings(&u.path, &u.tree, &stdlib);
             for import in &symbols {
                 // The module the author wrote decides which declaration this
-                // is. `std/io` declares `trait InputStream` and `std/net` a
-                // `class` of that name; synthesising a class unconditionally
-                // bound `net`'s, and the program failed several lines later on
-                // an arity that was correct for the type it never asked for.
+                // is: `std/io` declares `trait InputStream` and `std/net` a
+                // `class` of that name, and synthesising a class unconditionally
+                // would bind the wrong one — the failure surfacing lines later
+                // as an arity correct for the type never asked for.
                 let kind = stdlib
                     .resolve_import(&import.written_module, &import.name)
                     .and_then(|module| stdlib.declared_kind_in(module, &import.name));
@@ -93,20 +93,14 @@ pub(super) fn synthesize_imports(ctx: &mut LowerCtx, ast: &Program) {
 /// `program.types.len()` and assigns user ids that match their
 /// final positions.
 pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
-    // Runs for both user and stdlib compiles. Stdlib compiles are safe
-    // because the stdlib build filters synthesised classes / functions /
-    // traits out of `stdlib_meta.bin` (see `build_stdlib_metadata` in
-    // `axle_stdlib/build_modules/`). Running it here is also necessary:
-    // any lazy synthesis triggered DURING lowering would push synthesised
-    // classes onto `program.types` after `preregister_ids` has reserved
-    // user-class TypeIds, shifting indices and breaking the name→id
-    // invariant (cf. doc comment above).
+    // Runs for both user and stdlib compiles; the stdlib build filters the
+    // synthesised decls out of `stdlib_meta.bin`. Necessary for the reason the
+    // doc above gives: a lazy synthesis during lowering would push a class onto
+    // `program.types` after `preregister_ids` reserved user ids.
 
-    // Locally-declared class / trait / struct names — skip
-    // synthesis for these so the file's own declaration (registered
-    // by `preregister_ids`) wins. Without the skip a stdlib module
-    // that declares `class Path` AND references `Path` in a sibling
-    // signature would get the metadata-shape Path synthesised first,
+    // Skip locally-declared names so the file's own declaration wins; without
+    // it a stdlib module that declares `class Path` and references it in a
+    // sibling signature would get the metadata-shape Path synthesised first,
     // then trip an E0003 duplicate-declaration on its own definition.
     let mut local_names: HashSet<&str> = HashSet::new();
     for decl in declaration_visitor::non_synthetic_declarations(ast) {
@@ -137,27 +131,22 @@ pub(super) fn synthesize_user_class_bases(ctx: &mut LowerCtx, ast: &Program) {
             continue;
         }
         // A name reached only through a *signature* has no written path to
-        // consult, so the library-wide probe is the only answer available and
-        // "first module wins" is its documented rule. A name the file
-        // **imported** was already materialised by `synthesize_imports`, under
-        // the kind its own `use` named.
+        // consult, so the library-wide probe is the only answer, under its
+        // documented "first module wins" rule. A name the file **imported** was
+        // already materialised by `synthesize_imports`, under the kind its own
+        // `use` named.
         if ctx.stdlib_meta.find_class_any_module(&name).is_none() {
             continue;
         }
         match generic_args {
-            // Generic reference (`ArrayList<string>`, `HashMap<i32, i64>`).
-            // Materialise the instantiation eagerly so the per-`<...>`
-            // TypeId is pushed BEFORE `preregister_ids` reserves slots
-            // for user classes. Without this, `lower_declarations`
-            // resolves the field type lazily and the push collides with
-            // the reserved slot, leaving `program.types[user_id]` holding
-            // the instantiation while `IdTable[user_name]` still points
-            // at the now-shifted slot.
+            // Materialise the instantiation eagerly so its per-`<...>` TypeId is
+            // pushed before `preregister_ids` reserves user slots; a lazy push
+            // would collide and leave `program.types[user_id]` holding the
+            // instantiation while `IdTable[user_name]` points at the shifted slot.
             Some(args) if !args.is_empty() => {
                 let _ = stdlib_class::try_instantiate(ctx, &name, &args, span);
             }
-            // Non-generic reference — the legacy template-synth path
-            // covers it.
+            // Non-generic reference — the ordinary synthesis path covers it.
             _ => {
                 stdlib_class::synthesize(ctx, &name, span);
             }
@@ -193,20 +182,17 @@ type TypeRef = (
 /// `lower_class_inheritance` → `synthesize`; `throws X` /
 /// `catch e : X` → the type resolver's `resolve_unknown_named`
 /// fallback).
+///
+/// Synthesis order mints `TypeId`s (`program.push_type` in call order), and a
+/// class's `TypeId.0` is the numeric id codegen stamps into the RTTI slot and
+/// the exception name→id registry. `PreludeSpec`'s maps iterate in
+/// process-random order, so both lists are sorted before synthesis — an
+/// unsorted build would assign different class-ids per process, an ABI hazard
+/// the moment a precompiled module's frozen ids meet a separately-compiled one.
 pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     let span = Span::Source(SourceSpan::new(SourceId::ANONYMOUS, 0, 0));
-    // Snapshot the names so we can iterate without holding a
-    // borrow on `ctx.stdlib_meta`.
-    //
-    // Sort before synthesising: `stdlib_class::synthesize` mints a
-    // `TypeId` via `program.push_type` in call order, and a class's
-    // `TypeId.0` is the numeric class-id codegen stamps into the RTTI
-    // slot and the exception name→id registry. `PreludeSpec.free_functions`
-    // is a `HashMap`, whose key-iteration order varies process-to-process
-    // (a fresh `RandomState` seed per build). Left unsorted, two builds of
-    // the same source assign different class-ids — an ABI hazard the moment
-    // a precompiled module's frozen ids meet a separately-compiled one.
-    // The lexicographic key order is stable and reproducible.
+    // Snapshot the names so we can iterate without holding a borrow on
+    // `ctx.stdlib_meta`, and sort for reproducible ids (see the doc above).
     let mut free_fns: Vec<String> = ctx
         .stdlib_meta
         .prelude
@@ -218,18 +204,11 @@ pub(super) fn synthesize_prelude(ctx: &mut LowerCtx) {
     for name in free_fns {
         stdlib_class::synthesize(ctx, &name, span);
     }
-    // Auto-synthesise every class listed under `[builtin_classes]`
-    // in the prelude. The list is the canonical source of "what
-    // does the compiler treat as a built-in class" — sema doesn't
-    // know any class names directly. Adding a class to the toml
-    // is enough to make it reachable bare-name AND give its
-    // builtin-named methods (print / println / …) the typed-
-    // variadic dispatch path.
-    // Sorted for the same reason as `free_fns` above: a builtin class's
-    // methods carry `throws` clauses that transitively synthesise the
-    // exception hierarchy, so this iteration order seeds the class-ids of
-    // `IOException` / `ParseException` / … . `HashMap` key order is
-    // process-random; the lexicographic order keeps the ids reproducible.
+    // Auto-synthesise every `[builtin_classes]` entry: the list is the
+    // canonical source of "what the compiler treats as a built-in class" —
+    // sema knows no class names directly — so adding one to the toml is enough
+    // to make it reachable bare-name and give its builtin-named methods
+    // (print / println / …) the typed-variadic dispatch path.
     let mut builtin_classes: Vec<String> = ctx
         .stdlib_meta
         .prelude

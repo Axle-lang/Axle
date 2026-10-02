@@ -101,20 +101,14 @@ fn gate_main_present(flags: &CheckFlags, _errors: &Vec<SemanticError>) -> bool {
 
 /// The blocking sequence, in execution order. The rows built by `transform`
 /// rewrite the HIR rather than only diagnosing.
-///
-/// # Errors
-/// A [`KernelError`] schedule variant when the authored table violates its own
-/// `requires` column — a table-authoring bug, unreachable while the pinned-order
-/// tests hold.
 fn blocking_checks(
 ) -> Result<Pipeline<HirProgram, Vec<SemanticError>, CheckFlags, FactSet>, KernelError> {
     let rows: Vec<CheckEntry> = vec![
         check("ownership", &[], checks::ownership::check),
         // Mutating transform: give an owned rvalue argument a name, so the
-        // release machinery — which recognises every provenance of sole
-        // ownership in *initialiser* position, against a local — can reach a
-        // value that would otherwise never become one. Decides nothing about
-        // ownership itself; after `ownership`, whose move discipline the
+        // release machinery — which recognises sole ownership in *initialiser*
+        // position, against a local — can reach a value that would otherwise
+        // never become one. After `ownership`, whose move discipline the
         // hoisted binding is then read under, and before `drop_insertion`,
         // whose vocabulary it widens.
         transform(
@@ -124,9 +118,9 @@ fn blocking_checks(
         ),
         // Mutating transform: stamp the per-parameter `Shared<T>` refcount
         // calling convention (`Consumes` default / proven `Borrows`). After
-        // ownership settled the moves it reads (own vs borrow, escape shapes)
-        // and BEFORE refcount_balance, which reads the stamp to skip the
-        // co-ownership inc of a `Borrows` slot.
+        // `ownership` settled the moves it reads, and before `refcount_balance`,
+        // which reads the stamp to skip the co-ownership inc of a `Borrows`
+        // slot.
         transform(
             "param_rc_convention",
             &["ownership"],
@@ -150,10 +144,10 @@ fn blocking_checks(
         // built by a helper: its body reaches the sink.
         CheckEntry {
             // The drop plan is available from here on. Published by the row
-            // rather than by a statement after the call, so it cannot be the one
+            // rather than by a statement after the call, so it cannot be the
             // publication somebody forgets — and cleared by any later row that
-            // says it moves a binding's storage, which is what makes the bit a
-            // fact rather than a "did it run" marker.
+            // moves a binding's storage, which makes the bit a fact rather
+            // than a "did it run" marker.
             on_ran: |p: &mut HirProgram| p.analyses_run.drop_plan = true,
             ..row(
                 "drop_insertion",

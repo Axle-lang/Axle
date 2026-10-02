@@ -556,7 +556,7 @@ pub struct HirMallocArray {
     /// The buffer this allocation **supersedes**, when the surrounding
     /// malloc / copy / free is one `realloc` written out — see
     /// [`crate::HirReallocSource`]. Stamped by
-    /// `axle_sema::hir_passes::realloc_idiom`, which also deletes the copy and
+    /// `axle_sema::hir_passes::idioms::realloc_idiom`, which also deletes the copy and
     /// the free it subsumes, so a consumer that ignores this field would emit an
     /// allocation whose contents are never carried over.
     ///
@@ -573,7 +573,7 @@ pub struct HirMallocArray {
     /// free, so a serialised body that had been rewritten would arrive with the
     /// shape consumed and the stamp gone — an allocation nothing fills. The two
     /// halves travel together or not at all, which is why
-    /// `axle_sema::hir_passes::realloc_idiom` returns early on
+    /// `axle_sema::hir_passes::idioms::realloc_idiom` returns early on
     /// `HirProgram::is_stdlib_build`.
     #[serde(skip)]
     pub supersedes: Option<Box<HirReallocSource>>,
@@ -808,11 +808,10 @@ mod unwind_carrier_tests {
 
     #[test]
     fn test_unwind_cleanups_travel_with_a_cloned_node() {
-        // The property a `HirNodeId`-keyed table cannot offer, and the reason
-        // these four carry a field: inlining and generic instantiation clone
-        // and renumber the subtrees they copy, so a table entry is orphaned
-        // (the edge replays nothing and every owned local in the frame leaks)
-        // or reissued against an unrelated node.
+        // The property a `HirNodeId`-keyed table cannot offer, and why these four
+        // carry a field: inlining and instantiation clone and renumber the subtrees
+        // they copy, so a table entry is orphaned (the edge replays nothing and
+        // every owned local leaks) or reissued against an unrelated node.
         let mut alloc = an_allocation();
         alloc.unwind.set(vec![a_cleanup()]);
         let clone = alloc.clone();

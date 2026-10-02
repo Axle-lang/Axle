@@ -140,23 +140,10 @@ impl HirVisit for ParamCaptureWalk<'_> {
             | K::FnValue(_)
             | K::EnvCapture(_)
             | K::Error => {}
-            // Every other form is a leaking value position (a store target
-            // roots through `visit_lvalue`, and every value operand descends
-            // here): a bare / cast parameter in any child is captured by the
-            // arms above. Enumerated (no wildcard) so a NEW variant — a new
-            // leak shape especially — breaks the build and forces a
-            // conscious read-vs-leak decision (CONV-003).
-            // A call argument captures unless the consumer's policy proves
-            // otherwise for that exact slot. Only the cleared arguments are
-            // read through; every other one descends into the generic path
-            // and is captured there as before.
-            //
-            // An indirect call carries its callee as an expression, and that
-            // expression is not an argument — it is descended into separately,
-            // exactly as `walk_hir_expr` does, so a parameter *called through*
-            // still reaches the backstop. Hand-rolling this arm without it is
-            // how the one escape route a call node has besides its arguments
-            // stops being seen.
+            // Enumerated (no wildcard): a new variant must break the build and
+            // face the read-vs-leak decision. An indirect call carries its
+            // callee as an expression, not an argument — descended separately,
+            // it is the escape route a call node has besides its arguments.
             K::Call(c) => {
                 if let HirCallTarget::Indirect(callee) = &c.target {
                     self.visit_expr(callee);
@@ -225,12 +212,11 @@ impl HirVisit for ParamCaptureWalk<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // `let b = p` gives the parameter's storage a second *name*. Whether
+        // `let b = p` gives the parameter's storage a second *name*; whether
         // that is an escape or an alias is the consumer's structure to answer,
-        // not this walk's — see [`CapturePolicy::decl_rebind_is_alias`]. The
-        // declaration is absorbed whole when it is an alias, so the bare
-        // parameter never reaches the backstop arm below; anything else in the
-        // statement is still descended into.
+        // not this walk's (see [`CapturePolicy::decl_rebind_is_alias`]). An
+        // alias absorbs the declaration whole, so the bare parameter never
+        // reaches the backstop arm below; anything else is descended into.
         if self.policy.decl_rebind_is_alias {
             if let HirStmtKind::VariableDecl(d) = &stmt.kind {
                 if let Some(init) = &d.init {

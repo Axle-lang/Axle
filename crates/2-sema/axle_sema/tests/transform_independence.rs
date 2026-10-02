@@ -21,7 +21,7 @@
 //! Every sample of the CONV-034 corpus is analysed once with the full transform
 //! set and once per transform with that transform disabled, and the two
 //! diagnostic sets must be identical as **`(code, span)` pairs**. The span is in
-//! the comparison on purpose: a rewrite that keeps a diagnostic but moves it now
+//! the comparison on purpose: a rewrite that keeps a diagnostic but moves it
 //! points the reader at a node they did not write, which is the same defect
 //! wearing a milder face.
 //!

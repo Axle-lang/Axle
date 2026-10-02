@@ -84,15 +84,9 @@ pub(super) fn build_thunk<'ctx, 'hir>(
 
     let widened: Int<'ctx> = match kind {
         SpawnKind::AsyncCoroutine { resume, frame_type } => {
-            // Build + register the coroutine frame on THIS worker thread (its
-            // own thread-local task table + reactor are lazily created here),
-            // then drive it to completion. `axle_coro_await` returns the
-            // coroutine's already-widened `i64` result — the same widen/narrow
-            // SSOT a `Task<T>` uses — so the `.join()` narrow with the same `T`
-            // round-trips; no `widen_value_to_i64` here. The coroutine *frame*
-            // is a separate allocation `axle_coro_await` frees; the args-struct
-            // shell is freed by the common tail below (its owned-string
-            // contents moved into the frame).
+            // Build + register the coroutine frame on THIS worker thread, then
+            // drive it: `axle_coro_await` returns the already-widened `i64`
+            // result, so no widening here. The frame is freed separately.
             let fut =
                 coro_create::build_coro_frame_and_register(cg, resume, frame_type, &unpacked)?;
             let fut_handle =
@@ -247,12 +241,10 @@ fn emit_ctor_alloc_call<'ctx, 'hir>(
     call_args.push(self_ptr);
     call_args.extend(unpacked_args.iter().copied());
     cg.ir().call(ctor, &call_args, labels::LL_CTOR_CALL)?;
-    // Stamp the most-derived id into the leading RTTI slot via
-    // `cg.stamp_tag`. Unlike the guarded `new` path (which silently skips
-    // a non-class), `class_id` here is always a `SpawnKind::Constructor`
-    // class, so a miss means sema and codegen drifted — surface it as
-    // `internal_err` so CI sees a diagnostic instead of an unstamped tag
-    // (later wrong-class RTTI dispatch / UB).
+    // Stamp the most-derived id into the leading RTTI slot. Unlike the guarded
+    // `new` path, `class_id` here is always a `SpawnKind::Constructor` class, so
+    // a miss means sema and codegen drifted — surface it as `internal_err`
+    // rather than an unstamped tag (later wrong-class RTTI dispatch / UB).
     if cg.class_def(class_id).is_none() {
         return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
     }

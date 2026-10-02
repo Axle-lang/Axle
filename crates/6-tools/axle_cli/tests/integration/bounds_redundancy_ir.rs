@@ -22,7 +22,7 @@
 //! uncovered control. Compared at O1 so LLVM's own optimiser cannot merge or
 //! delete guards behind the pass's back.
 //! Read on the **raw** (pre-pipeline) module. What this asserts is what *our*
-//! passes proved, and the `-O1` pipeline now runs `early-cse`, which proves some
+//! passes proved, and the `-O1` pipeline runs `early-cse`, which proves some
 //! of it by itself on samples this small — it elides the control's guards too,
 //! and the comparison stops separating the two. The raw module is the one place
 //! only sema has acted.

@@ -67,33 +67,22 @@ fn emit_memset_fill<'ctx, 'hir>(
     count: Int<'ctx>,
     byte: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    // Buffer is a typed array of `elem`'s storage type (heap from
-    // `malloc_array_buffer` or stack alloca). Its alignment is at
-    // least the element's natural alignment, which for primitive
-    // scalars equals their byte size (i32 → 4, i64 → 8, f32 → 4,
-    // f64 → 8, bool/char/i8 → 1). Pass that through to LLVM so the
-    // memset lowering can widen to vector stores ; aggregates fall
-    // back to align 1 — LLVM can still widen when it proves the
-    // buffer's provenance, but it has nothing to start from.
+    // The buffer is a typed array of `elem`'s storage type, so its alignment is
+    // at least the element's natural alignment (byte size for primitive scalars).
+    // Pass it to LLVM so the memset can widen to vector stores; aggregates fall
+    // back to align 1.
     let align = layout::elem_align_bytes(cg, elem);
 
-    // Constant-fold `count * sizeof(elem)` at emission time when
-    // both operands are compile-time constants. A type's own `size_of` is a
-    // `ptrtoint sizeof` constexpr, so naive emission produces
-    //   `mul (i64 ptrtoint (ptr getelementptr (i8, null, i32 1) to i64),
-    //        i64 N)`
-    // which LLVM eventually folds — but pollutes the IR at every
-    // opt level below -O1 and bloats compile time. Emit `i64 N`
-    // directly when count is a literal and `elem` carries a storage
-    // size (the byte width sema itself routed the allocation with).
+    // Constant-fold `count * sizeof(elem)` when both are compile-time constants:
+    // a type's `size_of` is a `ptrtoint sizeof` constexpr, so naive emission
+    // produces a `mul` LLVM only folds later, polluting the IR below -O1 and
+    // bloating compile time. Emit `i64 N` directly instead.
     let static_elem_size = layout::elem_size_bytes(cg, elem);
     if let (Some(c), Some(s)) = (count.zero_extended(), static_elem_size) {
         let total = c.saturating_mul(s);
-        // A small constant-size fill is forced inline as a fixed store
-        // sequence (`@llvm.memset.inline`) so it never becomes a libc
-        // `memset` call; larger sizes keep LLVM's inline-vs-call choice.
-        // The inline-vs-regular pick is emission policy, not semantics —
-        // both fill the same bytes.
+        // A small constant-size fill is forced inline as a fixed store sequence
+        // (`@llvm.memset.inline`), never a libc `memset` call; larger sizes keep
+        // LLVM's choice. Inline-vs-regular is emission policy, not semantics.
         if total <= limits::MEMCPY_INLINE_MAX_BYTES {
             memset_inline::emit_memset_inline(cg, buffer, byte, total, align)?;
         } else {

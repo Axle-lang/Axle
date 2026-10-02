@@ -247,20 +247,16 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         name: fn_name::STRING_CLONE,
         arity: Arity::Exact(1),
         ret: Some(HirType::String),
-        // Borrows its source and writes only the fresh buffer it returns,
-        // which no caller can observe until it is handed back. `retains_arg`
-        // is the load-bearing half: a container's element acquisition clones
-        // *because* it must not retain the caller's buffer, so a `true` here
-        // would tell `ffi_string_ownership::facts::arg_is_moved` the opposite of the
-        // reason this builtin exists and suppress the caller's own release.
+        // `retains_arg` is load-bearing: a container's element acquisition
+        // clones *because* it must not retain the caller's buffer, so `true`
+        // would tell `arg_is_moved` to suppress the caller's own release.
         effect: BuiltinEffect::PURE,
         bare_prelude: false,
     },
-    // stderr twins of `PRINT` / `PRINTLN` — same variadic typed-print
-    // dispatch, routed to `axle_eprintf_*` instead of `axle_printf_*`
-    // (`hir_codegen::builtins::print::stream_spec`). Appended rather than
-    // placed beside their stdout siblings: `BUILTINS` is append-only, its
-    // index is the serialised `BuiltinId`.
+    // stderr twins of `PRINT` / `PRINTLN`: same variadic typed-print dispatch,
+    // routed to `axle_eprintf_*` instead of `axle_printf_*`. Appended rather than
+    // placed beside their stdout siblings — `BUILTINS` is append-only, its index
+    // the serialised `BuiltinId`.
     BuiltinSpec {
         name: fn_name::EPRINT,
         arity: Arity::Variadic,
@@ -467,11 +463,10 @@ mod tests {
     #[test]
     fn every_builtin_but_a_word_store_is_pure_and_queries_read_the_field() {
         // Every builtin but a word store is a pure-compute / stdout-only
-        // primitive: it writes no caller-visible memory and retains no
-        // argument. A word store writes the buffer it is handed, and says so.
-        // The test locks both sides, so a future store/retain builtin added
-        // without declaring its effect flips this red rather than being
-        // silently classified pure.
+        // primitive: it writes no caller-visible memory and retains no argument.
+        // A word store writes the buffer it is handed, and says so. The test locks
+        // both sides, so a store/retain builtin added without declaring its effect
+        // flips this red rather than being silently classified pure.
         for (i, spec) in BUILTINS.iter().enumerate() {
             let id = BuiltinId::new(i as u32);
             let stores =

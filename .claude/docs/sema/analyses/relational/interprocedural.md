@@ -57,8 +57,7 @@ candidate at `main`'s header, and correctly fails to verify it, because the
 callee summary it depends on is not in its candidate set. Nor does any partial
 version help: by (3) a summary tier without entry preconditions proves nothing
 here, and an entry-precondition tier without the loop invariant never gets the
-in-loop site to discharge. (Measured: 12
-candidates proposed in `main`, 4 in `heap_push`, 0 verified.)
+in-loop site to discharge.
 
 The engine that closes it is **one greatest fixpoint over a candidate set mixing
 both kinds**, where a round re-solves every function with all active candidates
@@ -120,8 +119,8 @@ Two things had to hold for that, and each was a real defect:
   actually proposed rather than from every expressible interface pair.
 
 The cost is proportional to the gain and confined to programs where the tier
-fires: with a release compiler `dijkstra_heap`'s relational phase goes 3.7ms →
-38.5ms (total compile 0.11s → 0.14s), while a program proposing no candidate is
+fires: the relational phase pays for the candidates actually proposed, on top of
+the passes every program runs, while a program proposing no candidate is
 unaffected.
 
 ### What remains

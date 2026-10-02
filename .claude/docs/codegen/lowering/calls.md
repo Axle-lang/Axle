@@ -1,7 +1,7 @@
 # Call lowering
 
-`expr/calls.rs` + `expr/args.rs` + `types.rs` (`param_abi_type`, `function_type`)
-+ `types_callable.rs` + `optimization/attrs/call_conv.rs` — how a value crosses a
+`expr/calls.rs` + `expr/args.rs` + `types/table.rs` (`param_abi_type`, `function_type`)
++ `types/callable.rs` + `optimization/attrs/call_conv.rs` — how a value crosses a
 call boundary: which LLVM shape each parameter and each return takes, and what
 the call site reads off the stamps rather than re-deriving.
 
@@ -20,14 +20,19 @@ declaration and its call sites agree by construction rather than by review.
 | scalar, `bool`, `char`, handle | by value | the value *is* the representation |
 | struct (`User(id)`, not a class) | by value, aggregate | no identity, no aliasing to preserve |
 | class or trait (`User(id)`) | pointer to the object's storage | a class instance is reference-typed: it lives in an alloca and travels by the address of that storage, which is also what makes a receiver and an argument the same shape |
-| stdlib handle class | by value | a handle is a value, not a reference to one — `is_pointer_class_param` excludes it by name |
+| stdlib handle class | by value | a handle is a value, not a reference to one — `param_abi_is_pointer` excludes it by name |
 | `T[N]` static array | opaque pointer to the backing storage | by value forces a full `[N x T]` SSA load and a matching store in the callee, expanded element-by-element by ISel; for a large `N` compilation never completes. The pointer matches the `T[]` shape, so a static array and a slice cross the boundary identically |
+
+The class-or-trait / record split is not re-derived here: `types/table.rs` seeds its
+id set from `HirTypeDef::param_abi_is_pointer`, answered once in `axle_hir`, and
+reads the set. A class, an exception and a trait are references (a pointer
+crosses); a struct and an enum are records (the bytes cross).
 
 `function_type` applies it per parameter and then answers the return: `Unit` →
 `void`, anything else → `self.map(ty)`. There is **no `sret`** — a class returns
 as a pointer, a struct as an aggregate.
 
-`types_callable.rs` is the same decision read from the other side: it builds the
+`types/callable.rs` is the same decision read from the other side: it builds the
 LLVM signature of a *callable value* out of the `FunctionSig` sema stamped on
 `HirType::Function`.
 
@@ -71,10 +76,13 @@ deletes every reachable path below it.
 
 There is no `FunctionId` to resolve, so the signature comes from the stamped
 `FunctionSig` and **the callable shape comes from the ABI sema stamped on the
-type, never from the value**: `sig.abi.is_thin()` picks `CallShape::Thin` (the
-value *is* the code pointer) against `CallShape::Fat` (`{code, env}`, split with
-`split_fat_pointer`). Reading the shape off the value would be a runtime
-decision about a compile-time fact.
+type, never from the value**: `sig.abi.is_thin()` decides the branch, the thin
+one taking the value itself as the code pointer and the fat one splitting
+`{code, env}` with `split_fat_pointer`. The resolved value is a kernel `Callee`
+— a variant per shape, the fat one carrying its environment — and the call
+signature is derived from the same variant (`Callee::shape()`), so a call and
+the `fn_ty` it is made against cannot disagree about the environment. Reading
+the shape off the value would be a runtime decision about a compile-time fact.
 
 The post-call unwind check is always emitted here — the conservative arm,
 mirroring `hir_analyses::may_throw`'s `Indirect` arm, which cannot prove a

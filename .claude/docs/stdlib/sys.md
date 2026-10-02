@@ -133,7 +133,7 @@ permission) the platform does not distinguish.
 | `setDirectory(dir)` | `(string) : ProcessBuilder` |
 | `setEnv(key, value)` | `(string, string) : ProcessBuilder` |
 | `inheritIO()` | `() : ProcessBuilder` |
-| `start()` (handle 0 on spawn failure) | `() : Process` |
+| `start()` (handle 0 on spawn failure) | `() : Process ! IOException` |
 
 ### `class Process : Closeable`
 

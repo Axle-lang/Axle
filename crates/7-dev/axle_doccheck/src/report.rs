@@ -28,6 +28,9 @@ pub enum Rule {
     DeadLink,
     /// A `page.md#anchor` link whose heading does not exist on that page.
     DeadAnchor,
+    /// A `§"Title"` reference naming a section the page it points at does not
+    /// carry.
+    DeadSection,
     /// A `path/file.rs:120` reference to a line the file does not reach.
     DeadLineRef,
     /// A backticked repository path that does not exist.
@@ -37,6 +40,9 @@ pub enum Rule {
     /// A backticked Rust path into the workspace whose module or item does
     /// not exist.
     UnknownModulePath,
+    /// A generated module inventory whose rows disagree with the tree it
+    /// counts.
+    StaleInventory,
 }
 
 impl Rule {
@@ -45,22 +51,26 @@ impl Rule {
         match self {
             Rule::DeadLink => "dead-link",
             Rule::DeadAnchor => "dead-anchor",
+            Rule::DeadSection => "dead-section",
             Rule::DeadLineRef => "dead-line-ref",
             Rule::DeadPath => "dead-path",
             Rule::UnknownSymbol => "unknown-symbol",
             Rule::UnknownModulePath => "unknown-module-path",
+            Rule::StaleInventory => "stale-inventory",
         }
     }
 
     /// Every rule, so `--list-rules` and the exception validator enumerate
     /// rather than carry a hand-kept copy.
-    pub const ALL: [Rule; 6] = [
+    pub const ALL: [Rule; 8] = [
         Rule::DeadLink,
         Rule::DeadAnchor,
+        Rule::DeadSection,
         Rule::DeadLineRef,
         Rule::DeadPath,
         Rule::UnknownSymbol,
         Rule::UnknownModulePath,
+        Rule::StaleInventory,
     ];
 }
 
@@ -112,8 +122,8 @@ pub struct Report {
     /// Exception entries declared. Surfaced so a run over a tree with an
     /// unreadable allowlist does not read the same as one with none.
     pub exceptions_declared: usize,
-    /// Whether `git` could be run to list the ignored paths. Without it every
-    /// existence check reads this disk, whose generated files no checkout has.
+    /// Whether `git` could be run to list the untracked paths. Without it every
+    /// existence check reads this disk, whose untracked files no checkout has.
     pub git_ran: bool,
 }
 
@@ -122,7 +132,7 @@ impl Report {
     /// are the mechanism rotting, which is the failure this tool exists to
     /// prevent one level up. So does a vacuous run — see
     /// [`Self::proved_something`] — and a run that could not ask git what it
-    /// ignores, whose answers are this machine's.
+    /// does not track, whose answers are this machine's.
     pub fn is_clean(&self) -> bool {
         self.proved_something()
             && self.git_ran
@@ -161,7 +171,7 @@ impl Report {
             let _ = writeln!(
                 out,
                 "\n  GIT NOT RUN — `git` could not be started, so paths were checked \
-                 against this disk, generated files included. Put git on the PATH."
+                 against this disk, untracked files included. Put git on the PATH."
             );
         }
         if !self.universe_populated {

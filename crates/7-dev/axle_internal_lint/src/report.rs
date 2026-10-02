@@ -67,6 +67,8 @@ pub enum Rule {
     StdInRuntimeLeaf,
     /// CONV-031 — a temporal or process marker in a production comment.
     TemporalMarker,
+    /// CONV-031 — a comment pointing at the process documents.
+    ProcessDocumentPointer,
     /// CONV-017 — a production file past the line cap.
     FileTooLong,
     /// CONV-012 - a synthetic `self` prepended to a static call.
@@ -75,8 +77,10 @@ pub enum Rule {
     DiagMessageInline,
     /// CONV-026 - an analysis-phase field written into a `HirFunction` literal.
     HandwrittenHirFunction,
-    /// CONV-004 - an `EmitState` field mirroring a stamped HIR fact.
+    /// CONV-004 - a codegen-carrier field mirroring a fact a HIR node declares.
     EmitStateMirror,
+    /// CONV-040 - a stamped HIR fact assigned bare, outside its named setter.
+    FactWriteOutsideSetter,
     /// A panicking inkwell downcast outside the guarded door.
     PanickingDowncast,
     /// A production item written below the inline test module.
@@ -93,6 +97,9 @@ pub enum Rule {
     InkwellDoesNotGrow,
     /// An IR op emitted on inkwell's builder instead of the kernel's.
     RawBuilderInCodegen,
+    /// CONV-005 / CONV-006 / CONV-008 — a `pub` entry of a codegen SSOT table
+    /// (`labels.rs` or `error/msg/`) that no call site reads.
+    DeadSsotEntry,
 }
 
 impl Rule {
@@ -123,11 +130,13 @@ impl Rule {
             Rule::EnvReadIsNotPrimed => "env-read-is-not-primed",
             Rule::StdInRuntimeLeaf => "std-in-runtime-leaf",
             Rule::TemporalMarker => "temporal-marker",
+            Rule::ProcessDocumentPointer => "process-document-pointer",
             Rule::FileTooLong => "file-too-long",
             Rule::StaticFnSelfArg => "static-fn-self-arg",
             Rule::DiagMessageInline => "diag-message-inline",
             Rule::HandwrittenHirFunction => "handwritten-hir-function",
             Rule::EmitStateMirror => "emit-state-mirror",
+            Rule::FactWriteOutsideSetter => "fact-write-outside-setter",
             Rule::PanickingDowncast => "panicking-downcast",
             Rule::TestModuleIsLast => "test-module-is-last",
             Rule::RawCondBrOutsideRegion => "raw-cond-br-outside-region",
@@ -136,6 +145,7 @@ impl Rule {
             Rule::SynthFnOutsideRegion => "synth-fn-outside-region",
             Rule::InkwellDoesNotGrow => "inkwell-does-not-grow",
             Rule::RawBuilderInCodegen => "raw-builder-in-codegen",
+            Rule::DeadSsotEntry => "dead-ssot-entry",
         }
     }
 
@@ -171,11 +181,13 @@ impl Rule {
             Rule::EnvReadIsNotPrimed => "the environment is read once",
             Rule::StdInRuntimeLeaf => "the runtime leaf carries no panic floor",
             Rule::TemporalMarker => "CONV-031",
+            Rule::ProcessDocumentPointer => "CONV-031",
             Rule::FileTooLong => "CONV-017",
             Rule::StaticFnSelfArg => "CONV-012",
             Rule::DiagMessageInline => "CONV-008 / CONV-009",
             Rule::HandwrittenHirFunction => "CONV-026",
             Rule::EmitStateMirror => "CONV-004",
+            Rule::FactWriteOutsideSetter => "CONV-040",
             Rule::PanickingDowncast => "CONV-023",
             Rule::TestModuleIsLast => "CONV-017",
             Rule::RawCondBrOutsideRegion => "kernel regions",
@@ -184,6 +196,7 @@ impl Rule {
             Rule::SynthFnOutsideRegion => "kernel regions",
             Rule::InkwellDoesNotGrow => "kernel doors",
             Rule::RawBuilderInCodegen => "kernel doors",
+            Rule::DeadSsotEntry => "CONV-005 / CONV-006 / CONV-008",
         }
     }
 
@@ -214,11 +227,13 @@ impl Rule {
         Rule::EnvReadIsNotPrimed,
         Rule::StdInRuntimeLeaf,
         Rule::TemporalMarker,
+        Rule::ProcessDocumentPointer,
         Rule::FileTooLong,
         Rule::StaticFnSelfArg,
         Rule::DiagMessageInline,
         Rule::HandwrittenHirFunction,
         Rule::EmitStateMirror,
+        Rule::FactWriteOutsideSetter,
         Rule::PanickingDowncast,
         Rule::TestModuleIsLast,
         Rule::RawCondBrOutsideRegion,
@@ -227,6 +242,7 @@ impl Rule {
         Rule::SynthFnOutsideRegion,
         Rule::InkwellDoesNotGrow,
         Rule::RawBuilderInCodegen,
+        Rule::DeadSsotEntry,
     ];
 }
 

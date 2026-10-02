@@ -12,7 +12,7 @@ Unlike the other pages in `checks/`, this is **not** a post-lowering
 `hir_checks` pass riding `HirVisit`. It is an **inline lowering-time
 gate**: the diagnostic is raised from inside `hir_builder` while the
 AST → HIR conversion runs, by reading `LowerCtx::in_unsafe()` at each raw
-site. There is no `hir_checks/unsafe_gate.rs`. Codegen never sees the
+site. There is no dedicated unsafe-gate pass under `hir_checks`. Codegen never sees the
 distinction — `unsafe { … }` lowers to a plain `HirStmtKind::Block`
 (CONV-001: sema decides, codegen reads).
 

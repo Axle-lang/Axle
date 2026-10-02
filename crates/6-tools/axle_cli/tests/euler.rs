@@ -155,11 +155,9 @@ fn build_and_run(key: &str) -> ProblemOutcome {
     let stem = key.replace('/', "_");
     let out_dir = env::temp_dir().join("axle_problems").join(&stem);
     let _ = fs::create_dir_all(&out_dir);
-    // Best-effort sweep of any stale `<stem>_*.exe` left over from
-    // previous runs that crashed mid-execution (Ctrl-C, IDE stop).
-    // Locked files (an orphan still running) silently fail to
-    // delete — the new exe filename below is unique-per-run, so
-    // a leftover lock does not block the build.
+    // Stale `<stem>_*.exe` from a run killed mid-execution (Ctrl-C, IDE
+    // stop) accumulates; a still-running orphan keeps its file locked and
+    // survives this sweep, which is why the name below is unique-per-run.
     if let Ok(entries) = fs::read_dir(&out_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -168,12 +166,11 @@ fn build_and_run(key: &str) -> ProblemOutcome {
             }
         }
     }
-    // Per-run unique exe filename: PID + nanos suffix. Orphan
-    // processes from earlier killed runs (Ctrl-C / IDE stop) used
-    // to keep the well-known `<stem>.exe` locked, making lld-link
-    // fail the next build with "permission denied". Embedding a
-    // PID + timestamp suffix means each test run writes a fresh
-    // file and never races against a stale handle.
+    // Per-run unique exe filename: PID + nanos suffix. An orphan process
+    // from a killed run (Ctrl-C / IDE stop) can hold the well-known
+    // `<stem>.exe` locked, making lld-link fail the next build with
+    // "permission denied"; the unique name means each run writes a fresh
+    // file and never races a stale handle.
     let nonce = SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -361,10 +358,10 @@ fn problems_match_expected_output() {
         total_start.elapsed().as_millis()
     ));
 
-    // Baseline: every problem that passes today. The suite is designed
+    // Baseline: every problem that passes. The suite is designed
     // to surface compiler gaps (mutable params, `!is` lex shadowing,
-    // sized array literals, …) and we want the ones that pass *now* to
-    // stay passing forever — but we don't want to fail CI just because
+    // sized array literals, …) and the ones that pass must
+    // stay passing — but CI must not fail just because
     // the language hasn't shipped a feature yet. Bump this number each
     // time a fix lands and a new problem turns green.
     const PASS_FLOOR: u32 = 65;

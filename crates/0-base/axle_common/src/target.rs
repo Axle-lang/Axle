@@ -142,11 +142,10 @@ impl Arch {
 
 pub const TARGET_TRIPLE_WINDOWS_X86_64: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_TRIPLE_WINDOWS_AARCH64: &str = "aarch64-pc-windows-msvc";
-// macOS triples carry no explicit minimum-version suffix so the
-// linker picks the SDK default. A pinned baseline below the 13+
-// floor LLVM's libc++ ships against would fail to link; bare
-// `apple-darwin` lets the toolchain choose a sane minimum (caller
-// can still override via `--target` for older deployment targets).
+// macOS triples carry no minimum-version suffix, so the linker picks the SDK
+// default: a pinned baseline below what LLVM's libc++ ships against would fail
+// to link, while bare `apple-darwin` lets the toolchain choose a sane minimum
+// (a caller can still override via `--target` for an older deployment target).
 pub const TARGET_TRIPLE_MACOS_X86_64: &str = "x86_64-apple-darwin";
 pub const TARGET_TRIPLE_MACOS_AARCH64: &str = "aarch64-apple-darwin";
 pub const TARGET_TRIPLE_LINUX_X86_64: &str = "x86_64-unknown-linux-gnu";

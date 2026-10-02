@@ -35,8 +35,8 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 |---|---|
 | `.claude/docs/concurrency/` | the model: spawn, await, join, the state machine |
 | `.claude/docs/language/concurrency-and-closures.md` | the surface as a user writes it |
-| `crates/2-sema/axle_sema/src/hir_passes/async_lowering/` | the pass that turns an async body into a state machine |
-| `crates/2-sema/axle_sema/src/hir_checks/{async_check,double_await}.rs` | the E0xxx a bad await earns |
+| `crates/2-sema/axle_sema/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
+| `crates/2-sema/axle_sema/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns |
 | `crates/0-base/axle_hir/src/verdict/async_result.rs` | the verdict carrying whether a call suspends |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/concurrency/` | the emitters: thunks, spawn, the resume path |
 | `crates/4-runtime/axle_runtime/src/concurrency/` | the scheduler that runs the tasks |

@@ -117,6 +117,19 @@ impl Interval {
         }
     }
 
+    /// [`Self::is_nonneg`], **inhabited**: the reading a caller may keep a
+    /// lower bound on, as opposed to the lattice's vacuous one.
+    ///
+    /// The two differ on ⊥ alone, which is both the empty set and the state an
+    /// analysis reaches by accident — so a rule that raises a lower bound,
+    /// drops a check, or keeps a value alive off the strength of
+    /// non-negativity asks this, while a rule merely testing emptiness asks
+    /// [`Self::is_empty`]. Raising a bound on the vacuous reading produces an
+    /// interval *above* the input, i.e. a widening that shrinks.
+    pub fn proves_nonneg(self) -> bool {
+        !self.is_empty() && self.is_nonneg()
+    }
+
     /// `true` when every value is `>= 1` (`lo >= 1`). ⊥ is vacuously true.
     pub fn is_positive(self) -> bool {
         match self {

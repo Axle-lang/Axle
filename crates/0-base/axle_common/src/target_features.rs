@@ -1,20 +1,18 @@
 //! Host SIMD capability detection — pure data, no inkwell.
 //!
-//! `SimdCapabilities` carries the lane-width caps a target CPU can
-//! actually execute, derived from the LLVM feature string returned
-//! by `TargetMachine::get_host_cpu_features()`. The feature string
-//! is a comma-separated list of `+feature` / `-feature` flags
+//! `SimdCapabilities` carries the lane-width caps the CPU the compiler
+//! itself runs on can execute, derived from the LLVM feature string
+//! returned by `TargetMachine::get_host_cpu_features()`. The feature
+//! string is a comma-separated list of `+feature` / `-feature` flags
 //! (e.g. `"+avx2,+sse4.2,+fma,-avx512f"`); we parse it here
 //! syntactically so the codegen crate is the only consumer that
 //! needs to depend on inkwell.
 //!
-//! Sema reads `SimdCapabilities` through `AnalyzeOptions` to
-//! reject `@vectorize(width: N)` requests the host can't satisfy
-//! (E0292 in `axle_sema::error::msg::flow`). Treat the struct as
-//! advisory — a crate-pinned target triple may differ from the
-//! host CPU; the `--target` flag overrides feature detection so
-//! cross-compilation still rejects unsupported widths against the
-//! requested target rather than the build machine.
+//! Sema reads `SimdCapabilities` through `AnalyzeOptions` to reject
+//! `@vectorize(width: N)` requests this machine can't satisfy (`E0292`
+//! in `axle_sema::error::msg::simd`). `--target` names the machine the
+//! output runs on and does not enter this decision: a cross-compile
+//! therefore measures the building machine.
 
 use crate::limits;
 
@@ -34,12 +32,13 @@ pub struct SimdCapabilities {
     pub has_avx2: bool,
     /// AVX-512F — unlocks 512-bit lane shapes (`f32x16`, `i32x16`,
     /// …). Server / workstation x86_64 only; not yet on most
-    /// consumer chips. Sema rejects `@vectorize(width: 16)` when
-    /// this flag is `false` against the target.
+    /// consumer chips. `max_f32_lanes` reads it, so sema rejects
+    /// `@vectorize(width: 16)` on a machine without it.
     pub has_avx512f: bool,
-    /// FMA — fused multiply-add (`vfmadd*` family). Required for
-    /// the `f32xN.fma` / `f64xN.fma` intrinsics; sema flags the
-    /// builtin call when the target lacks the feature.
+    /// FMA — fused multiply-add (`vfmadd*` family). Read by
+    /// `auto_vectorize`, which refuses to contract `a * b + c` into a
+    /// fused form when the machine lacks it; no diagnostic turns on
+    /// this flag.
     pub has_fma: bool,
 }
 
@@ -94,9 +93,9 @@ impl SimdCapabilities {
         caps
     }
 
-    /// Maximum f32 lane count this target can execute. Used by
+    /// Maximum f32 lane count this machine can execute. Used by
     /// sema to upper-bound `@vectorize(width: N)` and the
-    /// forthcoming `f32xN` typed-vector parser.
+    /// `f32xN` typed-vector parser.
     pub fn max_f32_lanes(&self) -> u32 {
         if self.has_avx512f {
             16
@@ -109,7 +108,7 @@ impl SimdCapabilities {
         }
     }
 
-    /// Maximum i32 lane count this target can execute. Same shape
+    /// Maximum i32 lane count this machine can execute. Same shape
     /// as `max_f32_lanes` — AVX-512F gates 16-lane integer ops the
     /// same way it gates floats.
     pub fn max_i32_lanes(&self) -> u32 {
@@ -124,10 +123,10 @@ impl SimdCapabilities {
         width <= self.max_f32_lanes()
     }
 
-    /// Widest vector register, in bits, this target executes natively.
+    /// Widest vector register, in bits, this machine executes natively.
     /// `auto_vectorize` divides it by the element width to pick a lane
-    /// count, so a host without AVX still gets the 128-bit baseline —
-    /// the shape every supported target can execute.
+    /// count, so a machine without AVX still gets the 128-bit baseline —
+    /// the shape every triple Axle targets can execute.
     pub fn max_lane_bits(&self) -> u32 {
         if self.has_avx512f {
             limits::SIMD_AVX512_LANE_BITS

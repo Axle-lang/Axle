@@ -81,7 +81,10 @@ const ORGANIC: &[Oversized] = &[
     },
     Oversized {
         path: "crates/4-runtime/axle_runtime/build.rs",
-        why: "runtime HIR→metadata extraction build script — flat per-variant export arms, no natural split",
+        why: "the runtime build script — the native-IR leaves and their registry, then \
+              `axle/*.axle` through sema and codegen into `runtime.bc` and \
+              `runtime_meta.bin`. One sequence over a shared `$OUT_DIR` layout, whose \
+              value is that the whole artefact set is produced in one place",
     },
     Oversized {
         path: "crates/5-stdlib/axle_stdlib/build_modules/metadata.rs",
@@ -104,12 +107,12 @@ const ORGANIC: &[Oversized] = &[
         why: "the HirExprKind variant set — one documented variant per language construct; a Rust enum cannot be split across files and the exhaustiveness contract IS that enum (sibling of expr/payloads.rs)",
     },
     Oversized {
-        path: "crates/0-base/axle_hir/src/program/function.rs",
+        path: "crates/0-base/axle_hir/src/program/model/function.rs",
         why: "the HirFunction struct definition — cohesive field set, no natural split",
     },
     Oversized {
         path: "crates/0-base/axle_hir/src/program/mod.rs",
-        why: "the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/function.rs)",
+        why: "the HirProgram state struct — one documented field per analysis result, no cohesion split (sibling of program/model/function.rs)",
     },
     Oversized {
         path: "crates/2-sema/axle_sema/src/hir_analyses/schedule.rs",
@@ -120,7 +123,7 @@ const ORGANIC: &[Oversized] = &[
         why: "one enumerated verdict per HirType variant per predicate — flat predicate table, no natural split",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_passes/escape/arena/escape.rs",
+        path: "crates/2-sema/axle_sema/src/hir_passes/memory/escape/arena/escape.rs",
         why: "frame-escape walker + the rustfmt-expanded exhaustive HirExprKind no-op enumeration (compile-forced arena-UAF guard) — the overage is a flat variant list, no cohesion split",
     },
     Oversized {
@@ -136,7 +139,7 @@ const ORGANIC: &[Oversized] = &[
         why: "the mutable twin of visit.rs — same one-arm-per-kind exhaustive descent skeleton, the CONV-028 contract lives in one match, no cohesion split",
     },
     Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_analyses/param_ref_attrs.rs",
+        path: "crates/2-sema/axle_sema/src/hir_analyses/abi/param_ref_attrs.rs",
         why: "per-variant reference-attribute walker — flat HirExprKind enumeration, no natural split (sibling of escape/arena/escape.rs)",
     },
     Oversized {
@@ -150,10 +153,6 @@ const ORGANIC: &[Oversized] = &[
     Oversized {
         path: "crates/2-sema/axle_sema/src/hir_builder/expr/mem/collections.rs",
         why: "collection-construct lowering (list / map / set literals + element ops) — one cohesive per-construct dispatch, the overage is the flat construct enumeration",
-    },
-    Oversized {
-        path: "crates/2-sema/axle_sema/src/hir_passes/async_lowering/segments.rs",
-        why: "the async state-machine segmentation — one cohesive suspension-point split walk, no natural cohesion boundary within a single machine's segmenter",
     },
 ];
 

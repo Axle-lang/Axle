@@ -8,7 +8,7 @@ this check, codegen would surface a spanless
 
 | Code | Trigger |
 |---|---|
-| E0700 | Lambda / closure expression (`HirExprKind::Lambda`) |
+| E0700 | A lambda outside the closure lowering — `async (params) => body`, one referencing `self`, or a nested capturing closure (`HirExprKind::Lambda` on that shape only) |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0703 | `try (resource) { … }` (try-with-resources, `HirStmtKind::TryResources`) |
 | E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body, `NestedItemRef::Type`) |
@@ -30,7 +30,7 @@ at the spawn-site span when codegen could not lower the target:
 Two HIR shapes are intentionally **not** rejected by this check:
 
 - **`HirExprKind::Global`** — sema accepts top-level `let x = …` and reads from function bodies. The shape is well-formed and consumed by escape / ownership before codegen runs. If codegen still sees it, that is a codegen regression, not a user error.
-- **`HirCallTarget::Import`** — needs no arm, because lowering builds none. A `use` leaf that resolves to nothing callable used to become an opaque link-time import on the reading that a "use-then-link" workflow needed one; nothing did, and the shape reached codegen as `Unsupported feature: call target not yet implemented`. Calling such a name is now **E0002** at the call site (`calls::free_function`). The HIR variant remains as the shape of an unresolved import, and codegen's arm as a backstop, but this pipeline produces neither. A `std`-rooted path is still refused earlier, at the `use` line ([E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756)).
+- **`HirCallTarget::Import`** — needs no arm, because lowering builds none. A `use` leaf that resolves to nothing callable used to become an opaque link-time import on the reading that a "use-then-link" workflow needed one; nothing did, and the shape reached codegen as `Unsupported feature: call target not yet implemented`. Calling such a name is now **E0002** at the call site (`calls::path::free_function`). The HIR variant remains as the shape of an unresolved import, and codegen's arm as a backstop, but this pipeline produces neither. A `std`-rooted path is still refused earlier, at the `use` line ([E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756)).
 
 If either reaches codegen, the corresponding `GLOBAL_LEAKED_PAST_SEMA` / `IMPORT_CALL_LEAKED_PAST_SEMA` marker in `axle_codegen::error::msg::invariants` fires through `CodegenError::Internal`. The `E0702` slot is reserved in `axle_sema::error::code::ErrorCode` for a future "unresolved import" diagnostic but is **not** minted today; these leak markers are codegen-side mnemonics only.
 

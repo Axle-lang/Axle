@@ -1,21 +1,19 @@
 //! Lowering `HirExprKind::Prefetch` — weigh the table, then address the place
 //! and hand it to the kernel, yielding nothing.
 //!
-//! # Pipeline role
-//!
 //! Sema decided *whether this gather qualifies* and *what address to name*: the
 //! node exists only where `hir_passes::gather_prefetch` minted it, its child is
-//! the place expression that pass built with the lookahead already clamped into
-//! the receiver's own range, and the table's length arrives as a stamp on that
-//! child. Nothing here re-derives any of it (CONV-001).
+//! the place expression that pass built with the lookahead already clamped, and
+//! the table's length arrives as a stamp on that child. Nothing here re-derives
+//! any of it (CONV-001).
 //!
 //! # The one thing that is not a compile-time decision
 //!
 //! Whether a hint pays is decided by a number no compiler can hold: the
 //! last-level cache of the machine **running** the program. Below it the line
 //! was already on its way and the instruction is pure cost; above it the stall
-//! is the loop. Measured both ways the magnitudes are comparable, so this is
-//! not a refinement that can be skipped — it is the sign of the feature.
+//! is the loop. Measured both ways the magnitudes are comparable, so this is not
+//! a refinement that can be skipped — it is the sign of the feature.
 //!
 //! So the emission is guarded, at run time, against a figure the runtime reads
 //! off the host:
@@ -31,23 +29,21 @@
 //! so the body keeps a compare and a branch and no call at all. That placement
 //! is deliberate and not an optimisation: `-O1` is the default level and runs no
 //! LLVM pipeline, so there is no LICM to lift a per-site call, and one left in a
-//! gather loop costs a call per iteration to decide something that cannot change
-//! — **slower than issuing no hint at all**, on a table the size test then
-//! declines to hint anyway.
-//!
-//! `memory(none)` still earns its place above `-O1`, where it lets the rest of
-//! the comparison hoist and fold with it. `axle_cli`'s `gather_prefetch_opt`
-//! asserts the placement on the emitted IR, because a guard left in the body
-//! still answers correctly.
+//! gather loop costs a call per iteration to decide something that cannot
+//! change — **slower than issuing no hint at all**, on a table the size test then
+//! declines to hint anyway. `memory(none)` still earns its place above `-O1`,
+//! where it lets the rest of the comparison hoist and fold with it. `axle_cli`'s
+//! `gather_prefetch_opt` asserts the placement on the emitted IR, because a
+//! guard left in the body still answers correctly.
 //!
 //! # Why the address itself is computed unchecked
 //!
 //! A prefetch of an out-of-range address is architecturally a no-op: the
 //! hardware drops it. A bounds guard would therefore spend a compare and a
-//! branch, per iteration, to prevent nothing — and a per-iteration branch is
-//! the one cost that would eat the win. What keeps the address sane is the
-//! clamp the minting pass applies; this reads the place the way an address-of
-//! does, with the guard policy sema stamped.
+//! branch, per iteration, to prevent nothing — and a per-iteration branch is the
+//! one cost that would eat the win. What keeps the address sane is the clamp the
+//! minting pass applies; this reads the place the way an address-of does, with
+//! the guard policy sema stamped.
 
 use axle_common::abi::host_symbol;
 use axle_common::IntBits;

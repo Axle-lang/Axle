@@ -89,11 +89,10 @@ pub fn stmt_terminates(stmt: &HirStmt, tail_is_exit: bool) -> bool {
             matches!(dw.condition.kind, HirExprKind::BoolLiteral(true)) && !body_can_break(&dw.body)
         }
         HirStmtKind::ForLoop(fl) => fl.condition.is_none() && !body_can_break(&fl.body),
-        // None of these leave the function on their own. A loop with a
-        // normal exit condition can fall through (`ForOf` and a
-        // conditional `While` / `ForLoop`), and `Break` / `Continue` leave
-        // the loop, not the function. Enumerated explicitly (no wildcard)
-        // so a new `HirStmtKind` forces a decision here.
+        // None of these leave the function: a loop with a normal exit condition
+        // falls through, and `Break` / `Continue` leave the loop, not the
+        // function. Enumerated (no wildcard) so a new `HirStmtKind` forces a
+        // decision here.
         HirStmtKind::Expression(_)
         | HirStmtKind::VariableDecl(_)
         | HirStmtKind::ForOf(_)
@@ -140,11 +139,10 @@ pub fn expr_diverges(expr: &crate::HirExpr) -> bool {
             !m.arms.is_empty() && m.arms.iter().all(|arm| expr_diverges(&arm.body))
         }
         crate::HirExprKind::Block(b) => block_terminates(b, false),
-        // Enumerated with no wildcard, for the reason every classifier in this
-        // file is: a new expression kind must be *classified* rather than fall
-        // to `false`. The default direction is safe — an unproven expression is
-        // reported as yielding — but a new diverging shape left here is a tail
-        // that keeps trying to return a value it does not have.
+        // Enumerated, no wildcard, like every classifier here: a new expression
+        // kind must be *classified* rather than fall to `false`. The default is
+        // safe (an unproven expression reads as yielding), but a new diverging
+        // shape left here is a tail trying to return a value it does not have.
         crate::HirExprKind::IntLiteral(_)
         | crate::HirExprKind::FloatLiteral(_)
         | crate::HirExprKind::BoolLiteral(_)
@@ -314,11 +312,10 @@ pub fn body_can_break_or_continue(block: &HirBlock) -> bool {
 }
 
 fn body_can_break_impl(block: &HirBlock, also_continue: bool) -> bool {
-    // Descend the tail `result` expression too, not only the statements — a
-    // `break` can sit in the block's trailing value position (`{ …; { break }
-    // }`). Its sibling `block_terminates` already threads `block.result`;
-    // dropping it here mis-classified a loop whose only `break` is in tail
-    // position as divergent.
+    // Descend the tail `result` expression too, not only the statements: a `break`
+    // can sit in the block's trailing value position (`{ …; { break } }`). Its
+    // sibling `block_terminates` already threads `block.result`; dropping it here
+    // mis-classifies a loop whose only `break` is in tail position as divergent.
     block.stmts.iter().any(|s| stmt_can_break(s, also_continue))
         || block
             .result

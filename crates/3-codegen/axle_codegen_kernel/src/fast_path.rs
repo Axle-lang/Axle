@@ -100,7 +100,6 @@ impl<'ctx> FastPath<'ctx> {
     /// # Errors
     /// [`IrError::Shape`](crate::ir::IrError::Shape) when the hot path ended in no block, or when LLVM
     /// refuses the re-ordering because the blocks no longer share a function.
-    /// Otherwise propagates an inkwell builder error from the branch.
     pub fn otherwise(
         self,
         fb: &FnBuilder<'ctx, '_>,

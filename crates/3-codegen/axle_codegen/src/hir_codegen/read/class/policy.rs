@@ -2,8 +2,8 @@
 //! carries its RTTI header, and whether a fresh one is zeroed before its
 //! constructor runs.
 //!
-//! Both are stamped verdicts with a conservative default, and both defaults
-//! keep the work: an unanalysed class keeps its tag and gets its `memset`.
+//! Both carry a conservative default, and both defaults keep the work: an
+//! unanalysed class keeps its tag and gets its `memset`.
 
 use axle_hir::{RttiLayout, TypeId};
 

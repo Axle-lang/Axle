@@ -1,25 +1,25 @@
 // EXPECTED_EXIT: 28
-// SIMD Phase 2 follow-ups — `@vectorize(width: N)` + `@unroll(N)`.
+// Two annotated loops in the same function, so the corpus pins a
+// `@vectorize(width: N)` and a `@unroll(N)` loop side by side — each
+// annotation carries its own `!llvm.loop` metadata node, and the two
+// loops still have to agree on the arithmetic the scalar path gives.
 //
-// Two annotated loops in the same function so the test exercises
-// distinct `!llvm.loop` metadata nodes side by side. Sum of the
-// first 4 squares (0,1,4,9 = 14) plus sum of 0..8 (28) = 42 — but
-// the second loop overwrites the running sum, so:
-//   sum = 0+1+4+9 = 14, then 14 then plus loop runs and replaces …
-// To keep arithmetic simple and the answer pinned, just compute
-// sum of 0..8 with the unroll annotation: 0+1+2+3+4+5+6+7 = 28.
+//   sum = 0+0+2+4+6 = 12  (width-pinned loop)
+//   sum = 12+1+2+3+4 = 22  (unrolled loop)
+//   return 22 + 6 = 28
 
 fn main() : i32 {
     let sum : i32 = 0;
+
+    @vectorize(width: 4)
     for (i of 0..4) {
         sum = sum + i * 2;
     }
-    // sum = 0 + 0 + 2 + 4 + 6 = 12
+
+    @unroll(4)
     for (i of 0..4) {
         sum = sum + i + 1;
     }
-    // sum = 12 + 1 + 2 + 3 + 4 = 22
 
     return sum + 6;
-    // 22 + 6 = 28
 }

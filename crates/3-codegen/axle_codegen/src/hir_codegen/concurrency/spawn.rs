@@ -10,14 +10,14 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
 
 use axle_codegen_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::ir::{Function, Int, Pointer, Value};
 use axle_codegen_kernel::types::{Repr, StructRepr};
 
-use crate::error::{internal_err, msg, unsupported, CodegenError};
+use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::raw_alloc::alloc_raw_struct;
 use crate::hir_codegen::concurrency::spawn_args_layout::SpawnArgsLayout;
 use crate::hir_codegen::concurrency::thunk;
@@ -71,7 +71,6 @@ pub(super) struct SpawnArgsPlan<'a, 'ctx> {
 pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     inner: &HirExpr,
-    node_id: HirNodeId,
 ) -> Result<Value<'ctx>, CodegenError> {
     let SpawnTarget {
         kind,
@@ -98,14 +97,10 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
 
     let spawn_fn = cg.declare_runtime(symbol::THREAD_SPAWN)?;
 
-    // Release fence before the runtime call. The Rust-side
-    // `axle_thread_spawn` creates an OS thread, and OS thread creation
-    // is a synchronisation event that constitutes an implicit
-    // Acquire on the child side. A Release here is sufficient to pin
-    // the parent's pre-spawn writes visible to the child before it
-    // starts — no Acquire is needed on the parent.
-    // `SyncScope::System` is the cross-thread scope: a single-thread fence
-    // would order nothing against the child.
+    // Release fence before the runtime call: thread creation is an implicit
+    // Acquire on the child side, so a Release pins the parent's pre-spawn writes
+    // visible to it; no Acquire is needed on the parent. `SyncScope::System` is
+    // the cross-thread scope.
     cg.ir().fence(Ordering::Release, SyncScope::System)?;
     let thunk_ptr = thunk.address();
     let site = cg.ir().call(
@@ -114,14 +109,11 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
         labels::LL_SPAWN_CALL,
     )?;
     let handle = cg.call_basic_value(site, "axle_thread_spawn must return an i64")?;
-    // `axle_thread_spawn` raises `IllegalStateException` when the platform
-    // refuses the thread, and a raise only arms the slot: without a poll
-    // here it would fire at whatever call carries the next one — outside the
-    // `try` that lexically holds the spawn, or at a `join()` that then
-    // re-raises over it with "unknown handle". The spawn node carries no
-    // cleanup stamp of its own, so the edge is bare.
-    let cleanups = read::program::unwind_cleanups(cg, node_id);
-    emit_post_call_unwind_check(cg, cleanups)?;
+    // `axle_thread_spawn` raises `IllegalStateException` when the platform refuses
+    // the thread, and a raise only arms the slot: without a poll here it fires at
+    // whatever call carries the next one — outside the `try` holding the spawn.
+    // The spawn node carries no cleanup stamp, so the edge is bare.
+    emit_post_call_unwind_check(cg, &[])?;
     Ok(handle)
 }
 
@@ -175,7 +167,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
             let ctor_fid = read::class::constructor(cg, alloc.ty)
-                .ok_or_else(|| unsupported(msg::SPAWN_CLASS_NO_CTOR))?;
+                .ok_or_else(|| internal_err(msg::SPAWN_CLASS_NO_CTOR_LEAKED_PAST_SEMA))?;
             Ok(SpawnTarget {
                 kind: SpawnKind::Constructor {
                     ctor: cg.resolve_function(ctor_fid)?,
@@ -219,11 +211,10 @@ fn resolve_callee<'ctx, 'hir>(
 ) -> Result<Function<'ctx>, CodegenError> {
     match call.target {
         HirCallTarget::Function(fid) => {
-            // E0710 refuses spawning an `extern "C" fn`. The table read is
-            // guarded like every other resolver here: the freeze makes the
-            // index valid in practice, but a broken upstream invariant must
-            // surface as a propagated error rather than an index panic, whose
-            // unwind can cross the FFI edge.
+            // E0710 refuses spawning an `extern "C" fn`. The read is guarded
+            // like every resolver: a broken upstream invariant must surface as
+            // a propagated error, not an index panic whose unwind could cross
+            // the FFI edge.
             let is_native = read::function::definition(cg, fid)
                 .map(|f| f.is_native)
                 .ok_or_else(|| internal_err(msg::SPAWN_FN_ID_OUT_OF_RANGE))?;
@@ -302,14 +293,10 @@ fn pack_args<'ctx, 'hir>(
         .type_size_i64(struct_ty, labels::LL_SPAWN_ARGS_SIZE)
         .map_err(|_| internal_err(msg::SPAWN_ARGS_NO_SIZE))?;
 
-    // Thread the LLVM size_of expression through to the thunk's
-    // `axle_spawn_args_free` by passing the Int directly. This preserves
-    // the `ptrtoint (gep null, 1)` constant expression all the way
-    // through codegen so LLVM resolves it during finalisation.
-    // Extracting the constant eagerly (`zero_extended()` plus a rebuilt
-    // literal) would yield `0` for any struct whose size_of had not yet folded,
-    // and the thunk would `axle_spawn_args_free(ptr, 1)` and corrupt the
-    // freelist.
+    // Thread the LLVM `size_of` expression to the thunk's `axle_spawn_args_free`
+    // as an `Int`, keeping the `ptrtoint (gep null, 1)` constant so LLVM resolves
+    // it at finalisation: extracting it eagerly yields `0` for a size that had
+    // not folded, and the thunk would free with size 1 and corrupt the freelist.
     let ptr = alloc_raw_struct(cg, size_const, labels::LL_SPAWN_ARGS_ALLOC)?;
 
     for (i, value) in evaluated.iter().enumerate() {

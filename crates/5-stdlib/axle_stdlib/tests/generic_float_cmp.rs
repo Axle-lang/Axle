@@ -1,4 +1,4 @@
-//! Regression: a generic class that compares its type parameter with
+//! A generic class that compares its type parameter with
 //! `==` / `!=` must lower to bitcode when instantiated at `f64`.
 //!
 //! `instantiate::body_subst::BodySubstituter` rewrites `expr.ty` on a
@@ -30,7 +30,7 @@ fn compiles_to_bitcode(src: &str) -> bool {
 #[test]
 fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
     // `matches` compares `T == T`; instantiated at f64 it must emit an
-    // `fcmp`, not an `icmp` on a float (which used to panic).
+    // `fcmp`, not an `icmp` on a float.
     let src = r#"
         class Box<T> {
             pub(file) value : T,

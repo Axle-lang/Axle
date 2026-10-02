@@ -107,13 +107,10 @@ pub(in crate::hir_builder) fn try_instantiate(
     generic_args: &[AxleType],
     span: Span,
 ) -> Option<HirType> {
-    // RAII bump of `GenericsCtx::depth`: the decrement runs on every exit
-    // path — an early `return`, a `?` short-circuit inside
-    // `try_instantiate_inner`, or a panic — so a leak can never persist
-    // for the rest of the compilation. The counter lives on `LowerCtx`
-    // (per-program, never otherwise reset), so a missed decrement would
-    // hit the cap prematurely and reject legitimate later instantiations
-    // with a spurious "generic too deep".
+    // RAII bump of `GenericsCtx::depth`: the decrement runs on every exit path —
+    // early return, `?`, panic — so a leak can never persist. The counter lives on
+    // `LowerCtx`, so a missed decrement would hit the cap early and reject later
+    // legitimate instantiations with a spurious "generic too deep".
     let depth = DepthGuard::enter(ctx);
     if depth.ctx.generics.depth > MAX_INSTANTIATE_DEPTH {
         depth
@@ -278,13 +275,11 @@ fn try_instantiate_inner(
     let pretty_name = format!("{}<{}>", name, arg_names.join(", "));
 
     let origin = queries::template_origin(ctx, template_id);
-    // Push first with empty `methods` — the per-method clones need
-    // `instance_id` for their `HirFunctionKind::Method.class` field.
-    // Fuse the two parallel type-parameter arrays into one array of pairs when
-    // both elements are scalars: three arrays cost a third cache line on every
-    // lookup that hits, and there is nothing to halve when the key is already
-    // 8 bytes. Declines — leaving struct-of-arrays — on any shape it does not
-    // recognise.
+    // Push first with empty `methods`: the per-method clones need `instance_id`
+    // for their `HirFunctionKind::Method.class` field. `fuse_entries::plan`
+    // fuses the two parallel type-parameter arrays into one array of pairs when
+    // both elements are scalars (a third cache line costs on every hit),
+    // declining on any shape it does not recognise.
     let fusion = fuse_entries::plan(
         ctx,
         &template_fields,
@@ -310,14 +305,11 @@ fn try_instantiate_inner(
         },
     );
 
-    // Clone methods per-instantiation with substituted sigs + mangled
-    // FFI symbols. Keep a `template_fid → instance_fid` map for the
-    // dispatch-table rebuild below: re-parsing the mangled name would
-    // mis-split `…_ArrayList_i32_add` and assign the method to the
-    // key "i32_add" instead of "add".
-    // Structural call-graph signal (no name match): which template methods are
-    // reached only via a sibling method of this collection — their per-element
-    // store-inc is suppressed (they move, not co-own). Computed once per site.
+    // Clone methods per-instantiation with substituted sigs + mangled FFI
+    // symbols; the `template_fid → instance_fid` map drives the dispatch-table
+    // rebuild below (re-parsing the mangled name would mis-split it).
+    // `internal_helper_fids` is the structural call-graph signal (no name match)
+    // for which template methods are reached only via a sibling.
     let internal_helpers =
         element_ownership::internal_helper_fids(ctx, template_id, &template_methods);
     // Layout indices of the backing `string[]` fields (a template `T[]`
@@ -338,12 +330,10 @@ fn try_instantiate_inner(
         owned_string_fields: &owned_string_fields,
     };
     let mut fid_map: HashMap<axle_hir::FunctionId, axle_hir::FunctionId> = HashMap::new();
-    // Clone each template method into the instance. A `filter_map` would
-    // silently drop a method whose clone fails, compacting the Vec and
-    // shifting every later `MethodId` slot — mis-dispatch/ABI corruption. A
-    // clone `None` is always a genuine drift (an invalid template fid or a
-    // mangling failure), never a legitimate skip, so fail loudly and abort
-    // the instantiation instead.
+    // Clone each template method into the instance. A `filter_map` would silently drop a
+    // method whose clone fails, compacting the Vec and shifting every later `MethodId` slot —
+    // mis-dispatch/ABI corruption. A clone `None` is always genuine drift (an invalid template
+    // fid or a mangling failure), so fail loudly and abort the instantiation.
     let mut instance_methods: Vec<axle_hir::FunctionId> =
         Vec::with_capacity(template_methods.len());
     for &fid in &template_methods {
@@ -405,13 +395,10 @@ fn try_instantiate_inner(
     when_materialise::materialise(ctx, &inst);
 
     ctx.generics.instances.insert(cache_key, instance_id);
-    // Register the instance under its own pretty name (`Pair<i64, i64>`), so a
-    // *nested* occurrence resolves by name. `resolve_type`'s pre-pass rewrites
-    // `Pair<i64, i64>[]` into an array of that name once the instance exists;
-    // without the entry the element would fall back to the template and keep
-    // its `TypeParam` fields. The name cannot collide with a source identifier
-    // — it carries `<`, `>` and a space — and the pretty name is already
-    // load-bearing elsewhere (the ctor key `Box<i32>::__ctor`).
+    // Register the instance under its own pretty name (`Pair<i64, i64>`) so a *nested*
+    // occurrence resolves by name (the pre-pass rewrites `Pair<i64,i64>[]` to that name);
+    // otherwise the element keeps the template and its `TypeParam` fields. The name carries
+    // `<`, `>` and a space, so it cannot collide with a source identifier.
     if let Some(pretty) = queries::type_name(ctx, instance_id) {
         ctx.naming
             .ids
@@ -478,12 +465,10 @@ mod tests {
 
     #[test]
     fn test_mono_dimension_in_shared_of_class_collapses_to_i64() {
-        // `Shared<Point>` lowers to `HeapShared<HeapOwned<User>>` — a nested
-        // ownership wrapping around a class. It is a 64-bit refcounted
-        // pointer, so it flattens to the `i64` dimension (the first step
-        // toward collections of `Shared` elements). Reaching the class needs
-        // `peel_class_id`: a one-level check answers "no flat ABI" for this
-        // shape.
+        // `Shared<Point>` lowers to `HeapShared<HeapOwned<User>>` — a nested ownership wrapping
+        // around a class. It is a 64-bit refcounted pointer, so it flattens to the `i64`
+        // dimension (the first step toward collections of `Shared` elements). Reaching the class
+        // needs `peel_class_id`: a one-level check answers "no flat ABI" for this shape.
         let shared_owned_class = HirType::HeapShared(Box::new(HirType::HeapOwned(Box::new(
             HirType::User(tid(5)),
         ))));

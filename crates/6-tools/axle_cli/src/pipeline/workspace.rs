@@ -146,12 +146,11 @@ fn front(
 
     for (i, cu) in units.iter().enumerate() {
         let (program, mut crate_frames) = parse_unit(&cu.files, &mut source_map, prof)?;
-        // A crate that says where its symbols come from — `extern "C" from
-        // "gdi32" { … }` — has answered the link line's question, and the
-        // answer is the *crate's*, not the root's. Collected from every
-        // member, because the artefact is one binary and the linker is
-        // asked once: a dependency's block would otherwise resolve at
-        // compile time and go missing at link time.
+        // A crate declaring `extern "C" from "gdi32" { … }` has answered the
+        // link line's question, and the answer is the *crate's*, not the
+        // root's. Collected from every member — the artefact is one binary
+        // and the linker is asked once — else a dependency's block resolves
+        // at compile time and goes missing at link time.
         link_libs.extend(program.link_libs.iter().cloned());
         frames.append(&mut crate_frames);
         if cu.id == root {

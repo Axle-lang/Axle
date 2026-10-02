@@ -137,11 +137,10 @@ impl HirType {
     /// `true` for any machine-integer primitive.
     ///
     /// Derived from [`int_kind`](Self::int_kind) rather than enumerated a
-    /// second time, and the exhaustiveness that used to live here lives there:
-    /// a new `HirType` variant still breaks compilation until someone says
-    /// which machine integer it is, or that it is none. What this buys over
-    /// keeping both lists is that they cannot answer differently — a silent
-    /// `false` for an integer-shaped variant would corrupt `const_fold` and
+    /// second time, so the exhaustiveness lives in one place: a new `HirType`
+    /// variant breaks compilation until someone says which machine integer it
+    /// is, or that it is none. Two lists could answer differently, and a silent
+    /// `false` for an integer-shaped variant corrupts `const_fold` and
     /// `assignability` widening with no diagnostic.
     pub fn is_integer(&self) -> bool {
         self.int_kind().is_some()
@@ -329,19 +328,15 @@ impl HirType {
                     EnumPayloadDrop::None
                 }
             }
-            // A `Shared<T>` / `Weak<T>` payload owns a reference-count edge the
-            // enum's `DropEnumPayload` releases — a strong `RefcountDec`
-            // (dtor-then-`axle_shared_free` on the last drop) or a `WeakDec`.
-            // The matching construct-time strong inc is raised by
-            // `hir_passes::refcount_balance` at the `EnumCtor` site; the source
-            // keeps its own scope-exit dec (co-own, not a move).
+            // A `Shared<T>` / `Weak<T>` payload owns a refcount edge the enum's
+            // `DropEnumPayload` releases (strong `RefcountDec` / `WeakDec`); the
+            // matching construct-time inc is raised by `refcount_balance`.
             HirType::HeapShared(_) => EnumPayloadDrop::SharedDec,
             HirType::HeapWeak(_) => EnumPayloadDrop::WeakDec,
             // A dynamic `T[]` payload owns its heap buffer (and, for an owning
-            // element type, its per-slot resources); the enum's
-            // `DropEnumPayload` walks and frees it from the raw union pointer
-            // via `lower_free_array_ptr`. A static `T[N]` is inline (no
-            // allocation) and owns nothing here.
+            // element type, its per-slot resources); the enum's `DropEnumPayload`
+            // frees it from the raw union pointer. A static `T[N]` is inline and
+            // owns nothing here.
             HirType::Array { size, .. } => match size {
                 ArraySize::Dynamic => EnumPayloadDrop::DynArray,
                 ArraySize::Static(_) => EnumPayloadDrop::None,
@@ -720,12 +715,9 @@ impl HirType {
             | HirType::ArenaRef(..)
             | HirType::Array { .. }
             | HirType::Ptr(_) => true,
-            // A refcounted block is released by `axle_shared_free` when the
-            // strong count reaches zero, never by `libc::free` — so a manual
-            // `free` on one asks for a release of a block the value does not
-            // own, and leaves the count and the header behind. `HeapWeak` was
-            // already excluded for exactly that reason; this is the other half
-            // of the same rule.
+            // A refcounted block is released by `axle_shared_free` at zero, never
+            // by `libc::free` — a manual `free` asks for a release of a block the
+            // value does not own. `HeapWeak` was excluded for the same reason.
             HirType::HeapShared(_)
             | HirType::HeapWeak(_)
             | HirType::I8

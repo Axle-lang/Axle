@@ -5,7 +5,7 @@ use axle_hir::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
 use super::{meet_all, walk_block, walk_branch_body};
 use crate::hir_checks::ownership::flow::diagnostics::{
     apply_alloc_consume, apply_call_consume, apply_lvalue_write, apply_store_consume,
-    check_readable, key_of,
+    check_field_readable, check_readable, key_of,
 };
 use crate::hir_checks::ownership::flow::state::{BindingKey, BindingState, State};
 use crate::hir_checks::ownership::flow::tracker::Tracker;
@@ -84,10 +84,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
         }
         HirExprKind::ShareOwned(inner) => {
-            // `Shared::wrap(own x)` consumes `x` — model the inner
-            // read as a normal walk, then transition the binding to
-            // `Consumed` so a subsequent read of the same local
-            // surfaces the use-after-move diagnostic.
+            // `Shared::wrap(own x)` consumes `x`: walk the inner read, then
+            // transition the binding to `Consumed` so a later read surfaces the
+            // use-after-move diagnostic.
             walk_expr(t, inner, state);
             if let Some(key) = inner.as_place().and_then(key_of) {
                 state.set(key, BindingState::Consumed { at: expr.span });
@@ -114,9 +113,18 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner) => walk_expr(t, inner, state),
-        // Recurse through compound shapes by visiting their children.
-        HirExprKind::Field(f) => walk_expr(t, &f.receiver, state),
-        HirExprKind::SafeField(f) => walk_expr(t, &f.receiver, state),
+        // Recurse through compound shapes by visiting their children, and
+        // check the field itself: a read of a field whose value was handed on
+        // is a read of a place that is gone, reported by the field's name
+        // rather than by the object it was read from.
+        HirExprKind::Field(f) => {
+            walk_expr(t, &f.receiver, state);
+            check_field_readable(t, &f.receiver, f.origin, f.index, expr.span, state);
+        }
+        HirExprKind::SafeField(f) => {
+            walk_expr(t, &f.receiver, state);
+            check_field_readable(t, &f.receiver, f.origin, f.index, expr.span, state);
+        }
         HirExprKind::TupleAccess { base, .. } => walk_expr(t, base, state),
         HirExprKind::Index(i) => {
             walk_expr(t, &i.receiver, state);
@@ -158,10 +166,9 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         }
 
         // ── Recurse-only variants ─────────────────────────────────
-        // No binding state changes, but each carries `HirExpr` children
-        // whose reads the tracker must observe to issue E0506 / E0508.
-        // Pure leaves remain `=> {}`; a new variant must be a deliberate
-        // leaf-or-recurse choice, never silent fall-through.
+        // No state change, but each carries `HirExpr` children whose reads
+        // the tracker must observe; a new variant is a deliberate
+        // leaf-or-recurse choice, never a silent fall-through.
         HirExprKind::StringConcat { parts } => {
             for p in parts {
                 walk_expr(t, p, state);
@@ -266,14 +273,11 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 walk_expr(t, a, state);
             }
         }
-        // A variant constructor reads each payload operand into the enum
-        // value. Walking the operands for readability is the full obligation
-        // here: an owning payload (`string` / object / `Shared` / `Weak` /
-        // `T[]`) is balanced by the compiler's own teardown — the enum's
-        // scope-exit `DropEnumPayload` (paired, for a co-owned `Shared`, with
-        // the `refcount_balance` inc), both inserted *after* this check — so
-        // the constructor neither consumes the operand nor moves a
-        // user-visible reference count this tracker must account for.
+        // A variant constructor reads each payload operand into the enum value.
+        // Walking the operands for readability is the whole obligation: an owning
+        // payload is balanced by the compiler's own teardown (the scope-exit
+        // `DropEnumPayload`, inserted after this check), so the constructor
+        // consumes nothing and moves no reference count this tracker accounts for.
         HirExprKind::EnumCtor { payload, .. } => {
             for a in payload {
                 walk_expr(t, a, state);

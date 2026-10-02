@@ -96,8 +96,9 @@ suspension shape), `frame` (synthesise the `__AsyncFrame$f` struct:
 `__state` at field 0, params, hoisted locals, then one `__pend_k` per await
 site), `rewrite` (`RefRewriter` — every `Local` / `Param` becomes a
 frame-field access, every `Return` is prefixed with the `__state = DONE`
-store; `rewrite_unwind_cleanups` re-points the snapshotted cleanup
-statements at the frame fields), `extract` (the pure statement analysis that
+store; the same walk re-points the snapshotted cleanup statements a raising
+node carries on its own unwind edge at the frame fields), `extract` (the
+pure statement analysis that
 recognises the suspension shape and mints the `return;` terminators),
 `segments` (split the statement stream at the await sites and assemble the
 `while(true) { if (__state == k) … }` dispatch machine, including the join
@@ -149,7 +150,7 @@ The event loop is driven from `axle_coro_await` (`coro/consume.rs`), which
 alternates two engines until the awaited handle resolves:
 1. `coro_round::run_one_round` drains the runnable coroutines from this
    thread's `TaskTable` and resumes each (the coroutine resume engine).
-2. `coro_scheduler.rs` owns the IO reactor step and the park:
+2. `coro/scheduler.rs` owns the IO reactor step and the park:
    `advance_io_round` settles the handles the OS event queue already
    reported ready, and when a whole round makes no progress `park_idle` /
    `park_idle_until` block — on `io_poller::wait_ready` when any fd is
@@ -179,9 +180,10 @@ registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
 inside an `is_async` body (escape's stack-promotion, whose absence that
 shape would normally signal as "already escaped", never runs there at all —
 see [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)),
-and `async_lowering::rewrite::rewrite_unwind_cleanups` +
-`segments::emit_suspension`'s re-key close the matching gap on the stamped
-`call_site_unwind_cleanups` snapshot the throw path re-runs. Guards:
+and `async_lowering::rewrite` (redirecting the reads a raising node's own
+unwind edge holds onto the frame) plus `segments::emit_suspension` (carrying
+that edge onto the freshly-minted re-entry `Await`) close the matching gap on
+the node's stamped unwind snapshot the throw path re-runs. Guards:
 `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
 and `owned_local_freed_on_async_internal_unwind.axle`.
 
@@ -198,7 +200,7 @@ still holds.
 Two facts make a field an entry, and they are disjoint. A release in the body
 is `drop_insertion`'s verdict that this scope is the last owner; those are
 found by `async_lowering::release_nulling`, which **nulls the slot at each
-release** — in the body and in the `call_site_unwind_cleanups` snapshot alike.
+release** — in the body and in the unwind edge a raising node carries alike.
 An `owns_ffi_string` local has no release in the body at all, the frame being
 its sole releaser, so the layout records it directly.
 

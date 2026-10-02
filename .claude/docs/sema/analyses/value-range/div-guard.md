@@ -1,9 +1,8 @@
 # Signed div/mod guard elision (`div_guard`)
 
-`hir_analyses/div_guard.rs` populates `HirProgram::div_guard_safe:
-HashSet<HirNodeId>` — the `ArithBinary` `Div` / `Mod` nodes whose divisor
-is provably `>= 1`. Codegen (`ops::arith`) drops the whole signed UB
-guard for a node in the set.
+`hir_analyses/arithmetic/div_guard.rs` stamps `DivGuard::ProvenPositiveDivisor` on each
+`ArithBinary` `Div` / `Mod` node whose divisor is provably `>= 1`. Codegen
+(`ops::arith`) drops the whole signed UB guard for a node carrying that plan.
 
 ## Why `>= 1` kills the whole guard
 
@@ -39,8 +38,8 @@ The variable divisor is recovered by a sibling pass rather than by relaxing
 the rule above. `hir_analyses::positive_range` (`requires = ["div_guard",
 "range"]`) reads the divisor's **converged interval** out of
 `HirProgram::nonneg_values` — which `range` drains there for every `Div` /
-`Mod` site whose operands it proved non-negative — and adds the node to
-`div_guard_safe` when `Interval::is_positive` holds.
+`Mod` site whose operands it proved non-negative — and stamps the node's plan
+when `Interval::is_positive` holds.
 
 The distinction that makes it sound is where the bound comes from. That
 interval is already confined to the divisor's two's-complement value range by
@@ -49,19 +48,20 @@ interval reporting `lo >= 1` genuinely excludes both `0` and `-1` — the two
 signed-`idiv` trap inputs — where surface arithmetic reasoning does not. A
 positive divisor kills the whole signed guard at once (`divisor == 0` **and**
 `divisor == -1 && dividend == INT_MIN`), so codegen's `ops::arith` drops it
-off the `idiv`'s critical path; the codegen read is the same
-`div_guard_safe.contains(node_id)` test either pass's stamp lands in.
+off the `idiv`'s critical path; the codegen read is the node's `DivGuard`,
+which either pass's proof lands on.
 
-`positive_range` only ever *adds* to the set, so an un-run pass leaves the
-strict literal-divisor classification of `div_guard` untouched — the same
-default-safe direction, and the reason it too carries no `analyses_run` bit.
+`positive_range` only ever *folds a `>= 1` proof into* the node's plan, so an
+un-run pass leaves the strict literal-divisor classification of `div_guard`
+untouched — the same default-safe direction, and the reason it too carries no
+`analyses_run` bit.
 
 ### Belt-and-braces
 
 A literal divisor is usually strength-reduced to a magic multiply by
 `codegen::ops::const_div` (no `idiv`, no guard at all), so this stamp is the
 residual path for the literal `idiv` sites that survive that rewrite. Like
-`range`, it is default-safe: an empty set (or un-run pass) keeps every guard
+`range`, it is default-safe: an unstamped node (or un-run pass) keeps every guard
 — correct, just unoptimised — so it carries no `analyses_run` bit.
 
 ---

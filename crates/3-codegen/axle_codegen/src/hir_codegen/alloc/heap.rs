@@ -1,30 +1,25 @@
 //! Heap / stack / arena / shared allocation lowering.
 //!
-//! Every `new T(args)` HIR site (`HeapAlloc` / `StackAlloc` /
-//! `ArenaAlloc` / `SharedAlloc`) goes through one of the four
-//! public entry points below. They all share the same three-phase
-//! pipeline:
+//! Every `new T(args)` HIR site (`HeapAlloc` / `StackAlloc` / `ArenaAlloc` /
+//! `SharedAlloc`) takes one of the four public entry points below, which share
+//! a three-phase pipeline:
 //!
-//! 1. **Allocate storage** (variant-specific) — `malloc`, entry-block
-//!    `alloca`, inlined arena bump, or `axle_shared_alloc`.
-//! 2. **Initialise storage** — `memset 0` unless sema's
-//!    `ctor_inits_all` flag (`axle_sema::hir_analyses::ctor_init`)
-//!    proved every field is written by the ctor body.
+//! 1. **Allocate storage** (variant-specific) — `malloc`, entry-block `alloca`,
+//!    inlined arena bump, or `axle_shared_alloc`.
+//! 2. **Initialise storage** — `memset 0` unless sema's `ctor_inits_all` flag
+//!    (`axle_sema::hir_analyses::ctor_init`) proved every field is ctor-written.
 //! 3. **Invoke the user ctor and stamp the RTTI tag** — call
-//!    `T::__ctor(self, args…)` if registered, then write the
-//!    most-derived class's runtime tag at the `__type_id` slot (leading
-//!    for a normal class, trailing for a throwable one — see
-//!    `rtti_tag`/`decl_types`) so the dispatch chain sees the concrete
-//!    runtime class. `rtti_tag` owns which number that is; the stamp
-//!    only says *whose*.
+//!    `T::__ctor(self, args…)` if registered, then write the most-derived
+//!    class's runtime tag at the `__type_id` slot (leading for a normal class,
+//!    trailing for a throwable one — see `rtti_tag`/`decl_types`). `rtti_tag`
+//!    owns the number; the stamp only says *whose*.
 //!
-//! Stdlib *handle classes* bypass the whole pipeline: their LLVM
-//! value is the `i64` registry pointer returned by the native
-//! `<Class>_new` FFI, not a struct address — see
-//! [`stdlib_handle_new`].
+//! Stdlib *handle classes* bypass the pipeline: their LLVM value is the `i64`
+//! registry pointer returned by the native `<Class>_new` FFI, not a struct
+//! address — see [`stdlib_handle_new`].
 
 use axle_common::abi::fn_name;
-use axle_hir::{HirExpr, HirNodeId, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirStmt, HirTypeDef, TypeId};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
@@ -118,18 +113,16 @@ fn lower_alloc<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let st = cg.resolve_struct_type(site.ty)?;
     let ptr = allocate_storage(cg, kind, st)?;
-    // No post-alloc OOM poll on any tier: out of memory aborts. `malloc` and
-    // the arena's slow path answer null behind the checked-allocation door,
-    // and `axle_shared_alloc` aborts inside the runtime (`handle_alloc_error`,
-    // like `Box`/`Rc`) — which also lets it fold in and inline as a native-IR
-    // leaf. A throwing *ctor* is still polled, inside `construct_into`.
+    // No post-alloc OOM poll on any tier: `malloc` and the arena's slow path
+    // answer null and `axle_shared_alloc` aborts in the runtime
+    // (`handle_alloc_error`, like `Box`/`Rc`, which also lets it inline as a
+    // native-IR leaf). A throwing *ctor* is polled in `construct_into`.
     let finalizer = site.finalizer;
     construct_into(cg, ptr, st, site)?;
-    // Registered **after** the constructor, not before: the list is walked at
-    // the rewind and each entry's destructor runs over the object, so an entry
-    // filed ahead of construction names storage a throw could leave half-built.
-    // The unwind edge inside `construct_into` propagates before reaching here,
-    // so a throwing constructor registers nothing.
+    // Registered **after** the constructor: the rewind walks the list and runs
+    // each destructor over its object, so an entry filed ahead of construction
+    // would name storage a throw could leave half-built. The unwind edge inside
+    // `construct_into` propagates before reaching here.
     if let Some(dtor) = finalizer {
         arena_finalizer::emit_push(cg, ptr, dtor)?;
     }
@@ -177,14 +170,10 @@ fn construct_into<'ctx, 'hir>(
     site: AllocSite<'_>,
 ) -> Result<(), CodegenError> {
     let ty = site.ty;
-    // When sema's `ctor_inline` pass spliced the constructor body in as
-    // explicit field-init statements right after this allocation, the ctor
-    // already runs at the site — re-invoking it here would double-construct.
-    // The alloca / zero-init / RTTI stamp still apply; only the ctor call is
-    // elided. (`args` is emptied by that pass, so the skip is also arg-free.)
-    // The disposition rides the allocation node, so a spliced site that
-    // inlining or monomorphisation copies keeps it instead of constructing the
-    // object a second time.
+    // When sema's `ctor_inline` pass spliced the ctor body in as field-init
+    // statements after this allocation, re-invoking it would double-construct,
+    // so only the ctor call is elided; the alloca / zero-init / RTTI stamp still
+    // apply. The disposition rides the allocation node, so a copied site keeps it.
     let call = match site
         .ctor
         .emits_call()
@@ -201,7 +190,7 @@ fn construct_into<'ctx, 'hir>(
         cg.emit_memset_zero(ptr, st)?;
     }
     if let Some((fid, lowered)) = call {
-        call_ctor(cg, fid, &lowered, site.unwind_id)?;
+        call_ctor(cg, fid, &lowered, site.unwind)?;
     }
     if is_class(cg, ty) {
         stamp_type_id(cg, ty, ptr, st)?;
@@ -270,14 +259,7 @@ fn emit_shared_alloc<'ctx, 'hir>(
 /// without one still initialises its inherited fields. `None` when no class in
 /// the chain registers one.
 fn resolve_ctor(cg: &ProgramCodegen<'_, '_>, ty: TypeId) -> Option<axle_hir::FunctionId> {
-    let mut cur = Some(ty);
-    loop {
-        let t = cur?;
-        if let Some(fid) = read::class::constructor(cg, t) {
-            return Some(fid);
-        }
-        cur = read::class::base(cg, t);
-    }
+    read::class::base_chain(cg, ty).find_map(|t| read::class::constructor(cg, t))
 }
 
 /// Emit the constructor call over already-lowered arguments, plus the
@@ -286,18 +268,15 @@ fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: axle_hir::FunctionId,
     lowered: &CallArgs<'ctx>,
-    unwind_id: HirNodeId,
+    unwind: &[HirStmt],
 ) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;
     cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;
     if cg.callee_may_throw(ctor_fid) {
-        // The allocating expression's node id carries sema's stamped
-        // owned-local cleanup list (the drop-insertion CallIdCollector
-        // records ctor-invoking alloc exprs alongside `Call`s), so a
-        // throwing ctor releases the frame's live owned locals on the
-        // unwind edge just like a throwing call.
-        let cleanups = read::program::unwind_cleanups(cg, unwind_id);
-        exceptions::emit_post_call_unwind_check(cg, cleanups)?;
+        // The allocating expression's own unwind edge carries sema's stamped
+        // owned-local cleanup list, so a throwing ctor releases the frame's live
+        // owned locals on the unwind edge just like a throwing call.
+        exceptions::emit_post_call_unwind_check(cg, unwind)?;
     }
     Ok(())
 }
@@ -341,12 +320,10 @@ fn stdlib_handle_new<'ctx, 'hir>(
         Some(HirTypeDef::Class { name, .. }) => name.as_str(),
         _ => return Err(internal_err(msg::stdlib_handle_not_class(ty))),
     };
-    // Which of the class's methods is its constructor is nominated by the pass
-    // that synthesised it, at the moment it pushed the id into `methods`. Two
-    // methods whose mangled symbols end alike are indistinguishable to a
-    // spelling test and resolve to whichever `methods` happens to list first —
-    // an order nothing fixes — so `new Foo(a, b)` would enter the wrong FFI
-    // shim with the right arity. Absence is a typed error, not a guess.
+    // The ctor is nominated by the pass that synthesised the class (it pushed
+    // the id into `methods`): a spelling test cannot tell two methods whose
+    // mangled symbols end alike apart, so `new Foo(a, b)` would enter the wrong
+    // FFI shim. Absence is a typed error, not a guess.
     let new_fid = read::class::handle_ctor(cg, ty)
         .ok_or_else(|| internal_err(msg::stdlib_class_no_new_ctor(class_name)))?;
     let fn_val = cg.resolve_function(new_fid)?;

@@ -1,6 +1,6 @@
 # `monotonic_break` — early-exit rewriting
 
-`hir_passes/monotonic_break/` — rewrites `for { if (!flag) { … flag = true on cond … } }` as `for { if (flag) break; … }`.
+`hir_passes/loops/monotonic_break/` — rewrites `for { if (!flag) { … flag = true on cond … } }` as `for { if (flag) break; … }`.
 
 ## Loop kinds
 
@@ -63,11 +63,12 @@ The rewrite is sound **only if**:
 
 If any condition fails, the rewrite is skipped.
 
-## Measured benefit
+## What it buys
 
-On the `mandelbrot.axle` sample (16 M pixels × max 50 iters), the
-rewrite cuts the `axle -O2` runtime from ~314 ms to ~187 ms (-41%),
-bringing it below `clang -O3` (~329 ms).
+On the `mandelbrot.axle` sample the rewrite turns the intra-body convergence
+flag into an explicit early-exit edge, which is what lets LLVM shorten the loop
+instead of iterating to the bound. It takes the `axle -O2` runtime below
+`clang -O3` on the same program.
 
 ## Synthetic provenance
 

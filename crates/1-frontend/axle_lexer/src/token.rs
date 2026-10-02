@@ -7,11 +7,9 @@ use crate::literals;
 #[derive(Logos, Debug, Clone, PartialEq)]
 #[logos(skip r"[ \t\r\n]+")]
 #[logos(skip(r"//[^\n]*", allow_greedy = true))]
-// Block comments `/* … */`, including JSDoc / Javadoc `/** … */` with
-// star runs, `**/` closers and `/**/`. The standard non-nested C
-// grammar `/\*[^*]*\*+([^/*][^*]*\*+)*/` (handles multi-line and any
-// number of leading/trailing `*`), unlike a naive `(\*[^/])*` which
-// chokes on a `**/` closer.
+// Block comments `/* … */`, including `/** … */` with star runs, `**/` closers
+// and `/**/`. The non-nested C grammar `/\*[^*]*\*+([^/*][^*]*\*+)*/` handles
+// those; a naive `(\*[^/])*` chokes on a `**/` closer.
 #[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
 pub enum Token {
     // === KEYWORDS: DECLARATIONS ===
@@ -429,6 +427,15 @@ pub mod kw {
     pub const VOID: &str = "void";
 }
 
+/// The `use` keyword together with the space that must follow it — the prefix
+/// an import line opens with.
+///
+/// A caller recognising an import line reads raw source, so it needs the
+/// keyword and its separator as one string; the keyword's own spelling stays
+/// [`kw::USE`], and the test at the bottom of this module holds the two in
+/// step.
+pub const USE_PREFIX: &str = "use ";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,6 +475,14 @@ mod tests {
         assert_eq!(single(kw::VOLATILE), Token::Volatile);
         assert_eq!(single(kw::UNSAFE), Token::Unsafe);
         assert_eq!(single(kw::READONLY), Token::Readonly);
+    }
+
+    /// `USE_PREFIX` must be exactly `kw::USE` followed by one space — the two
+    /// constants name the same keyword, so a rename of one that misses the
+    /// other has to fail here.
+    #[test]
+    fn test_use_prefix_is_kw_use_plus_a_space() {
+        assert_eq!(USE_PREFIX, format!("{} ", kw::USE));
     }
 
     /// Each `primitive_ty::` const must lex to its type token.

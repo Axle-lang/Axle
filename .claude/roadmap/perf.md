@@ -159,7 +159,7 @@ HIR optimisation passes, open long tail :
   immediately overwritten without intervening read while
   preserving side-effecting RHS. Gain : +1–3%.
 - **CSE — beyond intra-block** (§A.9/A.10). Intra-block pure-arith CSE
-  ships (`hir_passes/cse`); open: memory-read CSE behind an invalidation
+  ships (`hir_passes/redundancy/cse`); open: memory-read CSE behind an invalidation
   table, and cross-block / dominator-based CSE (→ GVN, needs liveness
   across block boundaries).
 - **LICM — beyond top-level invariants** (§B.1). Scalar top-level
@@ -168,7 +168,7 @@ HIR optimisation passes, open long tail :
   `LocalMinter`, staying inside the `trivial_leaf_children` family so no
   `Call` / `Field` / `Index` / `Match` boundary is ever crossed), and a
   `Call` to a function proven pure (`memory(none)`) + non-throwing all
-  ship (`hir_passes/licm`); open: `ForIn`, and invariance through pointer
+  ship (`hir_passes/loops/licm`); open: `ForIn`, and invariance through pointer
   stores (still gated behind the coarse `body_writes_memory` veto — no
   alias analysis).
 - **Reduction recognition beyond `+`** (§B.15). `hir_passes::auto_vectorize`
@@ -229,7 +229,7 @@ behaviour change.
   `decide_malloc_array` only elides on a literal count
   (`count.as_int_literal()`), never on a `Local` the range analysis
   proved `>= 0`. Wiring the proven interval into `decide_malloc_array`
-  (as `positive_range` now does for `div_guard_safe`) closes it. A
+  (as `positive_range` does for the divisor's signed UB guard) closes it. A
   real `-O0` win — LLVM does not const-fold the surviving branch at
   `-O0`.
 
@@ -485,7 +485,7 @@ comparaison vivante sur cette niche et le bras avec. **Tout futur
 sortie retenue est un `Option<R>` à l'accesseur.
 
 **Trois seams ne sont vérifiés qu'à la compilation.**
-`concurrency/sync/sys_unix.rs`, `ffi/fs_shims/` et `ffi/os_env.rs` :
+`concurrency/sync/platform/unix.rs`, `ffi/fs_shims/` et `ffi/os_env.rs` :
 `check_platform_cross.sh` fait un `cargo check`, pas une exécution, donc le
 mutex futex, le rwlock futex, l'arithmétique de délai du `FUTEX_WAIT` et le
 masquage `S_IFMT` de `stat`/`opendir`/`readlink` n'ont jamais tourné sous ce
@@ -554,7 +554,7 @@ est inliné. Le gate est `-O ≥ 1` (`pipeline.rs::import_native_ir`) — une
 lecture faite à `-O0` conclut à tort que rien n'est inliné.
 
 **La frontière que ce mécanisme ne peut pas franchir.** L'en-tête de
-`mem/shared_cache.rs` la nomme : le cache thread-local ne peut pas être un
+`mem/recycle/shared_cache.rs` la nomme : le cache thread-local ne peut pas être un
 leaf, parce qu'un `thread_local!` de crate porte un symbole mangué avec le hash
 du crate — compilé isolément, le leaf en nommerait un **autre** que celui du
 staticlib lié. Deux caches, corruption. D'où les deux symboles `#[no_mangle]`
@@ -594,9 +594,13 @@ sont le même. On ne grignote pas ce mur en ajoutant des leaves.
 La seule exception est `__axle_runtime_huge_free`, qui ne touche aucun TLS et
 pourrait être un leaf — mais son corps se réduit sous Windows à
 `if (p) free(p)`, donc l'inliner sur 145 sites échange de la taille de code
-contre un gain de temps que **§58 empêche de mesurer** (pas de chemin
-instrumenté sans élévation). Un troc à l'aveugle contre ce que §6.8 identifie
-comme le coût dominant : à ne pas faire avant que §58 tombe.
+contre un gain de temps que **rien ne chiffre** : le profil instrumenté — le
+défaut sur les deux plateformes, `profile/instrumented.rs` — pose ses crochets
+sur les fonctions Axle (`prof_hooks.rs`, appelé depuis `emit_body`), donc la
+charge d'un appel de feuille runtime reste chez son appelant et n'est jamais
+séparée ; et le chemin échantillonné qui la séparerait demande une session ETW
+élevée sous Windows. Un troc à l'aveugle contre ce que §6.8 identifie comme le
+coût dominant : à ne pas faire sans une mesure qui le chiffre.
 
 **Ce qui est en place.**
 [`import_bitcode_as_available_externally`](../../crates/3-codegen/axle_codegen_kernel/src/link.rs)

@@ -4,8 +4,8 @@
 //! `ffi_string_ownership` frees an owned string at the end of the scope that
 //! built it — unless the value was handed to a callee that might keep it, in
 //! which case the caller stands down so the two do not free it twice. That
-//! question used to be answered for every method with an Axle body by
-//! assuming the worst, and the assumption cost one leaked string per call.
+//! question is answered per callee rather than by assuming the worst — which
+//! for every method with an Axle body cost one leaked string per call.
 //!
 //! Neither answer is observable from a program's output: with the release the
 //! string is freed, without it the string leaks, and both compute the same

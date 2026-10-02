@@ -126,9 +126,8 @@ pub(super) fn analyze_code_recovering(source: &str) -> (HirProgram, Vec<Semantic
 ///
 /// The two differ in what a stdlib source is allowed to *name* (a `__`
 /// identifier, a prelude name, an exception class declared across the crate
-/// boundary). They no longer differ in the `!`/`?` error model: that is one
-/// contract, and `strict_errors::…_holds_in_a_stdlib_module_too` is what says
-/// so.
+/// boundary). The `!`/`?` error model is one contract, not two, and
+/// `strict_errors::…_holds_in_a_stdlib_module_too` is what says so.
 pub(super) fn analyze_stdlib_module(source: &str) -> SemanticResult<HirProgram> {
     let tokens = tokenize(source).map_err(|_| vec![])?;
     let program = parse(tokens).map_err(|_| vec![])?;

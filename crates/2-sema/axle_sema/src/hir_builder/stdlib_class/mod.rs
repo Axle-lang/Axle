@@ -1,45 +1,29 @@
-//! Synthesise HIR declarations for stdlib classes referenced via
-//! `use path::Foo;`.
+//! Synthesise HIR declarations for stdlib classes referenced via `use path::Foo;`.
 //!
-//! User code brings Axle-visible class names into scope from
-//! modules the stdlib has precompiled into `stdlib.bc`. The
-//! stdlib's own `.axle` sources define those classes but user
-//! compilation units never see them — sema only has the serialised
-//! `StdlibMetadata`. This pass re-materialises each referenced
-//! class as a `HirTypeDef::Class` so `resolve_type` and friends
-//! work against the same tables as user-declared types.
+//! User code brings Axle-visible class names into scope from modules the stdlib
+//! precompiled into `stdlib.bc`; sema only has the serialised `StdlibMetadata`.
+//! This pass re-materialises each referenced class as a `HirTypeDef::Class` so
+//! `resolve_type` works against the same tables as user-declared types.
 //!
-//! A synthesised class lands on one of three circuits, decided per class
-//! by [`synthesize`]:
+//! A synthesised class lands on one of three circuits, decided per class by
+//! [`synthesize`]: a **throwable** (`is_exception`, or a throwable parent)
+//! becomes a `HirTypeDef::Exception` with a real `(message)` constructor; a
+//! **native handle** (declaring an `extern "C" fn m(self, …)`, the discriminator
+//! [`handle_verdict`] states) keeps `i64` registry handles owned by the FFI side
+//! and routes `new Foo(args)` to the native `_new` (`heap::stdlib_handle_new`);
+//! every other class is a **regular heap class** compiled into `stdlib.bc` and
+//! reached through the standard struct-alloc path.
 //!
-//! - a **throwable** (`is_exception`, or a throwable parent) becomes a
-//!   `HirTypeDef::Exception` with a real `(message)` constructor;
-//! - a **native handle** class — one declaring an `extern "C" fn m(self, …)`,
-//!   the discriminator [`handle_verdict`] states — keeps its instances as
-//!   `i64` registry handles owned by the FFI side, and `new Foo(args)` routes
-//!   to the native `_new` (`heap::stdlib_handle_new`);
-//! - every other class is a **regular heap class** whose constructor and
-//!   methods are compiled into `stdlib.bc` and reached through the standard
-//!   struct-alloc path.
+//! Each class gets a fresh [`TypeId`] registered by name, a [`HirFunction`] per
+//! method (an `extern "C"` declaration under the mangled FFI symbol, or a carried
+//! generic body) registered against `functions_by_name` + the class's
+//! `method_tables`, and its constructor shape ([`register`], [`ctor_shape`]); the
+//! class is recorded in `stdlib_classes`, `field_layouts`, and — on the handle
+//! circuit — `stdlib_handle_classes`.
 //!
-//! For every referenced class this module:
-//!
-//! 1. Reserves a fresh [`TypeId`], registers the name, then builds the
-//!    definition (its parent's layout first, its own fields after) and
-//!    replaces the reservation with it.
-//! 2. Looks up each method name in the module's `functions` list and
-//!    registers a [`HirFunction`] for it — an `extern "C"` declaration under
-//!    the mangled FFI symbol, or a carried generic body reconstructed
-//!    locally — against `functions_by_name` + the class's `method_tables`,
-//!    plus the constructor shape its circuit calls for ([`register`],
-//!    [`ctor_shape`]).
-//! 3. Records the class in `stdlib_classes`, `field_layouts`, and — on the
-//!    handle circuit — `stdlib_handle_classes`.
-//!
-//! Field and parameter types carried as `HirTypeRef::User(name)`
-//! are resolved against `types_by_name`; unresolved references
-//! fall back to [`HirType::Error`] so codegen fails loudly rather
-//! than silently substituting `Unit`.
+//! Field and parameter types carried as `HirTypeRef::User(name)` are resolved
+//! against `types_by_name`; unresolved references fall back to [`HirType::Error`]
+//! so codegen fails loudly rather than silently substituting `Unit`.
 
 mod body_remap;
 mod ctor_shape;
@@ -80,20 +64,21 @@ use axle_hir::stdlib_metadata::{HirFunctionExport, HirTypeRef};
 
 use super::ctx::LowerCtx;
 
-/// Register a Rust-style module-import namespace (`use std::math;`
-/// or `use std;`) and pre-synthesise every stdlib free function
-/// in the matching modules under a qualified key derived from the
-/// alias path. Callers reach a function via
-/// `<alias>::[sub::module::]<name>(args)`.
+/// Register a Rust-style module-import namespace (`use std::math;` or `use std;`)
+/// and pre-synthesise every stdlib free function in the matching modules under
+/// the qualified key `<alias>::[sub::module::]<name>`.
 ///
-/// The qualified key is what `IdTable::functions_by_name` stores —
-/// resolution at the call site flattens the AST `ScopedPath` chain
-/// (`a::b::c::name`) into the same `"a::b::c::name"` shape and
-/// performs a single lookup. Class methods are skipped here; they
-/// remain reachable through the existing `Class.method` mangling
-/// path. Existing FFI symbols are reused (the first synthesis
-/// wins) so codegen sees one native declaration per stdlib fn no
-/// matter how many qualified keys reference it.
+/// That key is what `IdTable::functions_by_name` stores: resolution flattens the
+/// AST `ScopedPath` chain (`a::b::c::name`) into the same shape and does a single
+/// lookup. Class methods are skipped (reachable through `Class.method` mangling),
+/// and existing FFI symbols are reused — first synthesis wins, so codegen sees one
+/// native declaration per stdlib fn however many qualified keys reach it.
+///
+/// A pulled-in function stays reachable only if every user-type in its signature
+/// is synthesisable: a class, trait **or** enum the stdlib metadata declares,
+/// each of which `lower_type_ref` materialises on demand. A signature bottoming
+/// out in a name we cannot materialise keeps the function reachable only through
+/// an explicit `use std::module::fn;`.
 pub(super) fn synthesize_module_namespace(
     ctx: &mut LowerCtx,
     alias: &str,
@@ -136,19 +121,8 @@ pub(super) fn synthesize_module_namespace(
             } else {
                 format!("{}::{}::{}", alias, suffix, export.name)
             };
-            // Walk the function's signature for every `User(name)`
-            // reference. `use std;` / `use std::concurrent;` pulls
-            // in every function the namespace covers, and many
-            // touch handle classes (`File`, `Socket`, …), traits
-            // (`Runnable`, `Closeable`) or enums (`LogLevel`,
-            // `FileOpenMode`). A function is reachable through the
-            // namespace iff every user-type reference resolves to a
-            // synthesisable class, trait **or** enum in the stdlib
-            // metadata — each one `lower_type_ref` materialises on
-            // demand (`synthesize` / `synthesize_trait` /
-            // `synthesize_enum`); a name that bottoms out in
-            // something we can't materialise keeps the function
-            // reachable only through an explicit `use std::module::fn;`.
+            // Reachable through the namespace only if every user-type ref is
+            // synthesisable (see the doc above).
             let mut referenced_classes: Vec<String> = Vec::new();
             for p in &export.params {
                 collect_user_class_refs(p, &mut referenced_classes);
@@ -178,11 +152,10 @@ fn collect_user_class_refs(r: &HirTypeRef, out: &mut Vec<String>) {
         }
         Array { elem, .. } => collect_user_class_refs(elem, out),
         Tuple(parts) => parts.iter().for_each(|p| collect_user_class_refs(p, out)),
-        // A callback parameter (`cmp : (T, T) => i32`) or a `ptr<Class>` nests
-        // named references that `lower_type_ref` later descends into. Missing
-        // them here would over-report `all_synthesisable` and let
-        // `synthesize_qualified` push a spurious E0001 for a class the caller
-        // never referenced. Walk them so the gate sees the full class set.
+        // A callback parameter (`cmp : (T, T) => i32`) or a `ptr<Class>` nests named
+        // references `lower_type_ref` later descends into. Missing them here would
+        // over-report `all_synthesisable` and let `synthesize_qualified` push a spurious E0001
+        // for an unreferenced class; walk them so the gate sees the full class set.
         Function {
             params,
             return_type,
@@ -193,7 +166,7 @@ fn collect_user_class_refs(r: &HirTypeRef, out: &mut Vec<String>) {
         }
         Ptr(Some(inner)) => collect_user_class_refs(inner, out),
         // Ground / sentinel refs carry no nested named reference. Enumerated
-        // (no bare `_`) so a future type-bearing `HirTypeRef` variant breaks
+        // (no bare `_`) so a new type-bearing `HirTypeRef` variant breaks
         // compilation here instead of silently escaping the class-set scan.
         Ptr(None) | TypeParam(_) | Void | Bool | I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
         | F32 | F64 | Char | String => {}

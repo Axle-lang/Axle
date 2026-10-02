@@ -61,11 +61,9 @@ fn test_continue_outside_loop() {
 
 // ============ NON-VARIADIC ARITY TESTS ============
 //
-// The bare-name `print` / `println` builtin was retired ; all
-// output goes through `Console::print` / `Console::println` now.
-// The variadic-arity sema check still lives on the underlying
-// `BuiltinId` and is exercised through integration tests that
-// run with the real stdlib metadata loaded.
+// All output goes through `Console::print` / `Console::println`; the
+// variadic-arity sema check lives on the underlying `BuiltinId`, exercised by
+// integration tests that run with the real stdlib metadata loaded.
 
 #[test]
 fn test_non_variadic_exit_requires_exact_args() {

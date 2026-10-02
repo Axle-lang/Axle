@@ -238,13 +238,10 @@ pub unsafe extern "C" fn axle_future_wait_for(handle: i64, ms: i64) -> bool {
 /// `handle` must not be a coroutine currently being resumed.
 #[no_mangle]
 pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
-    // Decide and remove under the lock, then release it *before* tearing the
-    // frame down: the teardown frees owned strings + the frame shell (libc
-    // calls that must not run under the task-table lock), and the table is
-    // never observed mid-cancel. A coroutine being resumed right now owns its
-    // frame for the duration of that resume — leave it so the scheduler, not
-    // the cancel, frees it exactly once. A thread cannot be cancelled — leave
-    // it untouched.
+    // Decide and remove under the lock, then release it before the teardown,
+    // which frees owned strings and the frame shell — calls that must not run
+    // under the task-table lock. A coroutine mid-resume owns its frame for that
+    // resume; the scheduler frees it, not the cancel, and a thread is left alone.
     let removed = with_tasks(|table| match table.get(&handle) {
         // A coroutine being resumed owns its frame for that resume; a thread
         // cannot be cancelled. Leave either in place (remove nothing) — the
@@ -257,18 +254,11 @@ pub unsafe extern "C" fn axle_future_cancel(handle: i64) {
     // below: a payload this thread cannot reach is leaked rather than freed
     // twice, and that is the direction this default runs.
     .flatten();
-    // Lock released. A removed `Coro` frees its frame here; a dropped `Io`
-    // releases its resources through its own `Drop` — both handled by `removed`
-    // going out of scope. A `Done` result is a payload with no `Drop` of its
-    // own: `await` would have consumed it, but `cancel` discards it instead, so
-    // its `ResultDrop` releases it here or it leaks.
-    //
-    // **Every variant is named**, with no wildcard, and that is the point. This
-    // match is where a cancelled future's payload is either released or lost,
-    // so a variant nobody wrote an arm for is a leak nobody wrote — which is
-    // exactly how `Offload` arrived: it carries the same widened `i64` as
-    // `Done`, and fell into a `_ => {}` that read as "nothing to do here".
-    // Naming them makes the compiler ask the question of the next one.
+    // Lock released: `removed` going out of scope frees a `Coro`'s frame and
+    // releases an `Io`'s resources through its own `Drop`. A `Done` payload has
+    // no `Drop` and `cancel` discards it rather than awaiting it, so its
+    // `ResultDrop` must release it here or it leaks. Every variant is named so
+    // the compiler asks this question of the next one.
     match removed {
         Some(TaskEntry::Coro(c)) => spawn_args::teardown_coro_frame(
             c.frame,

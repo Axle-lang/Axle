@@ -129,8 +129,8 @@ The surface, by receiver type:
 | Receiver | Methods |
 |---|---|
 | `f64` | `sqrt` `pow` `floor` `ceil` `trunc` `round` `abs` `min` `max` `sign` `cbrt` `exp` `ln` `log2` `log10` `sin` `cos` `tan` `asin` `acos` `atan` `sinh` `cosh` `tanh` `isNaN` `isFinite` `isInfinite` `truncToInt` `floorToInt` `ceilToInt` |
-| `i32` / `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` `toOct` |
-| `string` | `toI32` `toI64` `toF64` `toBool` — each raises `ParseException` |
+| `i32` / `i64` | `abs` `absChecked` `min` `max` `toHex` `toBin` (`toOct` is `i32`-only) |
+| `string` | `toI32` `toI64` `toF64` `toBool` — each raises `ParseException`. These are only the numeric conversions ; the full `string` surface (about 30 methods: `charAt`, `substring`, `trim`, `replace`, `padStart`, …) is on the [`std/text`](./reference/README.md) page |
 
 Every type also answers `toString()`.
 
@@ -176,7 +176,7 @@ name the same module, pick whichever reads better:
 |--------------------|-----------------------------------------------------------|--------|
 | [`std/core`](./reference/README.md)         | Tiny pure helpers (`ascii`, `bits`, `bytes`, `checks`, `util`) | — |
 | [`std/lang`](./reference/README.md)         | The exception class hierarchy (`Exception`, `RuntimeException`, `IOException`, …), auto-imported. (`Console` is a separate prelude class from the runtime, not this module.) | [Error handling](../errors/error-handling.md) |
-| [`std/collections`](./reference/README.md)  | `ArrayList<T>` (T = i32 / i64 / f64 / string) / `HashSet<T>` (T = i32 / i64 / string), `HashMap<K,V>` (K = i32 / i64 / string, V = i32 / i64 / f64 / string) | [Collections](../recipes/collections.md) |
+| [`std/collections`](./reference/README.md)  | `ArrayList<T>` (T = i32 / i64 / f64 / string) / `HashSet<T>` (T = i32 / i64 / string), `HashMap<K,V>` (K = i32 / i64 / string, V any monomorphisable type) | [Collections](../recipes/collections.md) |
 | [`std/numeric`](./reference/README.md)      | `math` constants & free functions, `Random` PRNG          | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/text`](./reference/README.md)         | String utilities, JSON / CSV / URL / regex / UUID / hashing | [Strings and text](../recipes/strings-text.md) |
 | [`std/io`](./reference/README.md)           | File I/O, path manipulation                               | [Files and I/O](../recipes/io-files.md) |

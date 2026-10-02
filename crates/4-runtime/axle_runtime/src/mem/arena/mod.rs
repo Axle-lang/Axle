@@ -2,14 +2,13 @@
 //!
 //! # Design
 //!
-//! The allocation fast path (chunk has room), the mark, and the reset are
-//! all **inlined directly into the caller's LLVM IR** by
-//! `axle_codegen::hir_codegen::alloc::arena_inline`. The runtime is entered
-//! only on cold edges — a full chunk ([`axle_arena_alloc_slow`]) or a
+//! The fast path, the mark and the reset are **inlined into the caller's LLVM
+//! IR** by `axle_codegen::hir_codegen::alloc::arena_inline`; the runtime is
+//! entered only on cold edges — a full chunk ([`axle_arena_alloc_slow`]) or a
 //! rewind that must free chunks/bigs pushed since the mark
-//! ([`axle_arena_reset_to_mark`]). Each such call takes pointers to the
-//! thread-local LLVM globals and writes them back itself, so the chunk pool
-//! and the globals never desynchronise.
+//! ([`axle_arena_reset_to_mark`]). Each call takes pointers to the thread-local
+//! LLVM globals and writes them back, so the pool and the globals never
+//! desynchronise.
 //!
 //! Codegen reads / writes five thread-local LLVM globals:
 //!
@@ -24,7 +23,7 @@
 //! - `@axle_arena_bigs_len : i64` — live `big_allocs.len()`, the mark's
 //!   second packed field.
 //!
-//! Each `ArenaAlloc` lowers to four LLVM instructions plus a branch:
+//! Each `ArenaAlloc` lowers to four instructions plus a branch:
 //!
 //! ```text
 //! cur     = load @axle_arena_cursor
@@ -34,51 +33,36 @@
 //! fits    = new_cur <= end
 //! ```
 //!
-//! When `fits` → store the new cursor and return `chunk_base + aligned`.
-//! When `!fits` → call into [`axle_arena_alloc_slow`] (this file)
-//! which pops a chunk from the freelist (or `alloc`s a fresh one),
-//! pushes it to `chunks`, and writes back the new cursor / base / end
-//! via output pointers the caller supplied.
-//!
-//! Big allocations (size > [`CHUNK_SIZE`]) bypass the pool entirely;
-//! the slow path returns a fresh `alloc` block and leaves the
-//! cursor / base / end globals untouched (so the active chunk keeps
-//! its bump position).
+//! On `fits`, store the new cursor and return `chunk_base + aligned`; on
+//! `!fits`, call [`axle_arena_alloc_slow`], which pops a chunk from the
+//! freelist (or `alloc`s one), pushes it to `chunks`, and writes back the new
+//! cursor / base / end. A `size > `[`CHUNK_SIZE`] bypasses the pool: the slow
+//! path returns a fresh `alloc` block and leaves the cursor / base / end
+//! globals untouched.
 //!
 //! # Lifetime model
 //!
-//! An `ArenaRef<T>` is bound to the **function-level arena scope**
-//! in which it was allocated. It does not survive that function: an
-//! arena-using frame snapshots the bump position it inherited with
-//! [`axle_arena_mark`] in its entry block, and [`axle_arena_reset_to_mark`]
-//! rewinds to exactly that snapshot at every clean exit (return /
-//! tail) and every unwind exit.
+//! An `ArenaRef<T>` is bound to the **function-level arena scope** that
+//! allocated it: the frame snapshots its inherited bump position with
+//! [`axle_arena_mark`] in the entry block, and [`axle_arena_reset_to_mark`]
+//! rewinds to it at every clean and unwind exit.
 //!
-//! Rewinding — rather than releasing the whole pool — is what makes
-//! the tier composable. One thread-local pool is shared by every live
-//! frame, so a callee that freed all chunks would reclaim the arena
-//! objects its caller is still holding. A frame therefore returns the
-//! allocator to the state it found it in, and nothing else.
+//! Rewinding rather than releasing the pool is what makes the tier composable:
+//! the pool is shared by every live frame, so a callee that freed all chunks
+//! would reclaim its caller's live objects. Returning an `ArenaRef` upward is
+//! rejected by sema (`hir_passes/memory/escape/arena/`) — the alloc is promoted
+//! to the heap, or surfaced as an explicit escape error.
 //!
-//! Returning an `ArenaRef` to a caller is rejected by sema
-//! (`hir_passes/escape/arena/`): the allocation is promoted to a heap
-//! allocation, or — when promotion would change observable semantics
-//! — surfaced as an explicit escape error. Codegen never has to deal
-//! with cross-function arena pointers.
-//!
-//! Rust still owns the bookkeeping side (`chunks` vec, `freelist`,
-//! `big_allocs`) — those live in a thread-local `UnsafeCell`. TLS
-//! is single-threaded by construction, so the `UnsafeCell` is fine
-//! and skips the `RefCell` runtime borrow check on every hot-path
-//! call.
+//! Rust owns the bookkeeping (`chunks`, `freelist`, `big_allocs`) in a
+//! thread-local `UnsafeCell`; TLS is single-mutator by construction, which
+//! skips the `RefCell` borrow check on every hot-path call.
 //!
 //! # Safety
 //!
-//! All `unsafe` blocks operate on memory that was allocated through
-//! `std::alloc::{alloc, dealloc}` with the corresponding `Layout`.
-//! Pointer arithmetic stays within the bounds of each chunk's
-//! allocation. The `UnsafeCell` access is sound because TLS
-//! guarantees a single mutator per thread.
+//! All `unsafe` blocks operate on memory from `std::alloc::{alloc, dealloc}`
+//! with the matching `Layout`; pointer arithmetic stays within each chunk's
+//! allocation, and the `UnsafeCell` is sound under the single-mutator TLS
+//! guarantee.
 
 use std::alloc::dealloc;
 use std::ptr;
@@ -145,12 +129,9 @@ pub unsafe extern "C" fn axle_arena_reset(
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
         with_state(|state| {
-            // Reset every chunk's legacy cursor before recycling so
-            // the next `axle_arena_allocate` call starts at offset 0.
-            // Pool up to MAX_FREELIST_CHUNKS chunks; drop the rest so
-            // a pathological alloc/reset loop can't pin unbounded
-            // memory in the freelist. `ArenaChunk::drop` deallocates
-            // the backing buffer when the pop falls off the end.
+            // Rewind each recycled chunk and cap the freelist so an
+            // alloc/reset loop cannot pin unbounded memory; the rest drop,
+            // their backing buffer deallocated by `ArenaChunk::drop`.
             while let Some(mut chunk) = state.chunks.pop() {
                 if state.freelist.len() < MAX_FREELIST_CHUNKS {
                     chunk.reset_legacy_cursor();
@@ -216,13 +197,10 @@ pub extern "C" fn axle_arena_mark(cursor: i64) -> u64 {
                 "axle_arena_mark: big_allocs.len() {} exceeds u16 capacity",
                 state.big_allocs.len()
             );
-            // Saturate the two counts to the 16-bit field width in every
-            // build, not just via the `debug_assert` above (compiled out
-            // in release): a `chunks.len() > u16::MAX` would otherwise
-            // shift bits past the u64 and corrupt the packed mark. A
-            // saturated count over-counts, which `reset_to_mark` clamps to
-            // the live lengths — so the mark stays a safe no-op rather than
-            // a fabricated out-of-table state.
+            // Saturate both counts to the packed field width in every build,
+            // not just the `debug_assert` above: a `chunks.len() > u16::MAX`
+            // would otherwise shift bits past the u64. Over-counting is safe
+            // — `reset_to_mark` clamps to the live lengths.
             let chunks_len = (state.chunks.len() as u64).min(ARENA_MARK_COUNT_MASK);
             let bigs_len = (state.big_allocs.len() as u64).min(ARENA_MARK_COUNT_MASK);
             (chunks_len << ARENA_MARK_CHUNKS_SHIFT)
@@ -270,31 +248,23 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
     out_chunks_len: *mut i64,
     out_bigs_len: *mut i64,
 ) {
-    // A `target_cursor` past the active chunk's capacity is a corrupt or
-    // foreign mark: writing it into `legacy_cursor` (and the inlined
-    // fast-path cursor below) would let the next bump-pointer allocation
-    // hand out a pointer beyond the chunk and overrun the heap. The cursor
-    // is a byte offset into a `CHUNK_SIZE` chunk, so a value above
-    // `CHUNK_SIZE` cannot be valid — reject the whole reset rather than
-    // restore an out-of-range state.
+    // A `target_cursor` past the chunk capacity is a corrupt or foreign
+    // mark: restoring it would let the next bump-pointer allocation overrun
+    // the heap, so reject the whole reset.
     if (mark & ARENA_MARK_CURSOR_MASK) as usize > CHUNK_SIZE {
         return;
     }
     // SAFETY: top-level entry, no reentrancy.
     unsafe {
         // One `with_state` take of the TLS: pop past the mark, restore the
-        // cursor, then read back the surviving active chunk's base — all the
-        // reads the output writes below need — so the fast-path globals are
-        // derived from a single coherent snapshot instead of three separate
+        // cursor, then read back the surviving chunk's base — a single coherent
+        // snapshot, so the fast-path globals are not derived from three separate
         // borrows.
         let base = with_state(|state| {
-            // Clamp the counters to the live table lengths before any pop:
-            // a corrupt mark could encode more chunks / big allocations
-            // than currently exist, and the pop loops below are guarded by
-            // `len() > target`, so an over-large target would silently skip
-            // the rewind. Clamping keeps the targets within the table so a
-            // bogus mark rewinds to (at most) the current top instead of
-            // restoring a fabricated count.
+            // Clamp both counters to the live table lengths first: a corrupt
+            // mark could encode more entries than exist, and the pop loops
+            // stop on `len() > target`, so an over-large target would skip
+            // the rewind instead of rewinding to the current top.
             let target_chunks =
                 ((mark >> ARENA_MARK_CHUNKS_SHIFT) as usize).min(state.chunks.len());
             let target_bigs = (((mark >> ARENA_MARK_BIGS_SHIFT) & ARENA_MARK_COUNT_MASK) as usize)
@@ -341,12 +311,9 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
                 .unwrap_or(ptr::null_mut())
         });
 
-        // Update the inlined-fast-path globals so the next
-        // allocation through the bump pointer reflects the rewound
-        // state. The cursor and chunk_end are derived from the
-        // active chunk ; codegen passes the captured base/end for
-        // efficiency (the runtime would otherwise need to recompute
-        // them).
+        // Refresh the inlined fast-path globals from the rewound state;
+        // codegen passes the captured base/end so the runtime need not
+        // recompute them.
         if !out_cursor.is_null() {
             *out_cursor = (mark & ARENA_MARK_CURSOR_MASK) as i64;
         }
@@ -355,16 +322,8 @@ pub unsafe extern "C" fn axle_arena_reset_to_mark(
         }
         if !out_end.is_null() {
             // `@axle_arena_chunk_end` is a byte **offset** cap, not an
-            // address: the inlined fast path compares the offset cursor
-            // (`new_cur`) against it and forms the pointer as
-            // `base + offset`. It must therefore be `CHUNK_SIZE` — exactly
-            // what `axle_arena_alloc_slow` writes — whenever a chunk
-            // survives the rewind, and `0` when none does (no active chunk,
-            // so the next allocation slow-paths). A non-null `base` is
-            // exactly "a chunk survived", so it is the same discriminator.
-            // Writing the *address* `chunk.ptr + size` here (an earlier
-            // mismatch) left the fast-path `fits` check comparing an offset
-            // against a pointer.
+            // address (the fast path forms `base + offset`): `CHUNK_SIZE`
+            // when a chunk survived, `0` otherwise — same test as null `base`.
             *out_end = if base.is_null() { 0 } else { CHUNK_SIZE as i64 };
         }
     }
@@ -873,11 +832,9 @@ mod tests {
     }
 
     // ── Inlined mark / reset ↔ runtime contract ───────────────────────
-    // The mark and reset are emitted inline by codegen (no FFI call on the
-    // hot path); they read/pack the `@axle_arena_chunks_len` /
-    // `@axle_arena_bigs_len` count globals that `axle_arena_alloc_slow` and
-    // `axle_arena_reset_to_mark` write back. These tests are the anti-drift
-    // lock on that shared bit layout + writeback.
+    // Codegen emits the mark and reset inline, so these tests lock the
+    // packed bit layout and the count-global writeback shared with
+    // `axle_arena_mark` / `axle_arena_reset_to_mark`.
 
     /// SSOT: the bit layout codegen packs inline (`emit_arena_mark`,
     /// mirrored by `InlineBump::mark`) must be identical to what the runtime

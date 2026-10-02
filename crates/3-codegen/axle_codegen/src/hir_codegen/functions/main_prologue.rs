@@ -61,7 +61,7 @@ pub(in crate::hir_codegen) fn emit_class_registry(
         let name_ptr = intern_cstring(cg, &name, labels::LL_CSTR)?;
         let id_const = cg.ir().const_exact(i32_ty, i128::from(class_id))?;
         RuntimeCall::new(cg, symbol::REGISTER_EXCEPTION_CLASS)
-            .arg(name_ptr)
+            .arg(name_ptr.as_c_arg())
             .arg(id_const)
             .build(labels::LL_CALL)?;
     }

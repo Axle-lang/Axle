@@ -32,12 +32,10 @@ use axle_hir::{ArraySize, HirType};
 /// the direction that segfaults.
 pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
     match ty {
-        // Owning / borrowing pointer wrappers: the zero word is a null
-        // object header. `RefcountDec` / `WeakDec` / `DropOwnedObject`
-        // read through it at teardown, and every field access
-        // dereferences it. `Borrow` and `ArenaRef` are not released at
-        // teardown, but they are still dereferenced on read and their
-        // type states they are never null.
+        // Owning / borrowing pointer wrappers: the zero word is a null object
+        // header. `RefcountDec` / `WeakDec` / `DropOwnedObject` read through it
+        // at teardown and every field access dereferences it; `Borrow` / `ArenaRef`
+        // are not released but are still dereferenced, and their type says non-null.
         HirType::HeapOwned(_)
         | HirType::HeapShared(_)
         | HirType::HeapWeak(_)
@@ -47,11 +45,10 @@ pub(super) fn zero_init_is_a_dangling_owner(ty: &HirType) -> bool {
         // synthesised destructor emits a `StringFree` over it, and any
         // read (length, index, concat) dereferences it.
         HirType::String => true,
-        // A dynamic `T[]` field's zero value is a null base pointer: the
-        // synthesised destructor emits a `DropArray` / `FreeArray`, which
-        // reads the allocation header that sits *before* that pointer.
-        // A static `T[N]` is inline storage the object already owns — its
-        // zero value is N zeroed elements, which is what construction does.
+        // A dynamic `T[]` field's zero value is a null base pointer: the synth
+        // destructor's `DropArray` / `FreeArray` reads the header *before* it.
+        // A static `T[N]` is inline storage the object owns — its zero value is
+        // N zeroed elements, which construction already writes.
         HirType::Array { size, .. } => matches!(size, ArraySize::Dynamic),
         // `Nullable<T>` is the type that says "this may be absent"; null
         // is its legitimate zero value and every consumer narrows before

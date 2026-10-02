@@ -7,18 +7,6 @@
 //!     block, binds parameters, and delegates to the statement
 //!     dispatcher. Falls back to [`return_policy::emit_default_return`]
 //!     when the body leaves the entry block unterminated.
-//!
-//! Sub-modules split the workload:
-//!
-//! * [`declare`]       — pass 1 LLVM signature registration.
-//! * [`emit_body`]     — pass 2 body lowering driver.
-//! * [`bind_params`]   — `Direct` vs `Alloca` slot dispatch from
-//!                       `param_analysis::mutated_param_ids`.
-//! * [`return_policy`] — `effective_return_type` (main promotion)
-//!                       + `emit_default_return` fallback
-//!                       terminator.
-//! * [`arena_scope`]   — the entry-block `axle_arena_mark` snapshot
-//!                       + the matching rewind on every exit edge.
 
 mod arena_scope;
 mod bind_params;

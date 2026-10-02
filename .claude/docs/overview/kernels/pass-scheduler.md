@@ -66,14 +66,14 @@ The tier is structural because the adapter constrains the body's signature.
 | Adapter | Body sees | Declares invalidation | For |
 |---|---|---|---|
 | `VerifyPass` | `&U`, `&S` | no | a check — cannot rewrite, by type |
-| `StampPass` | `&mut U` | no (empty by construction) | a pass that derives facts and writes them onto the unit; reports `Changed::No`, so a table of them converges |
+| `StampPass` | `&mut U` | no (empty by construction) | a pass that derives facts and writes them onto the unit; reports `Changed::No`, which invalidates exactly as much as `Yes` would |
 | `RewritePass` | `&mut U` | **yes** | a pass that rewrites and must say what that destroys |
 | `FnPass` | `&mut U`, `&S`, `Inv` | yes | both derives and rewrites, or has something to report |
 
 `StampPass` reporting `Changed::No` is not a white lie: `Changed::Yes` means
 "apply my declared invalidation", not "did I touch anything". A stamping pass
-declares nothing, so there is nothing to apply — and a `Yes` would keep
-`Pipeline::run_to_fixpoint` from ever converging on a table holding one.
+declares nothing, so there is nothing to apply — and the answer is a consequence
+rather than a claim.
 
 ## Refusal, not panic
 
@@ -113,8 +113,10 @@ fingerprint. See
   an `Optimise` row is genuinely removable. Axle holds that half with two
   differential tests (see CONV-037), and holds the converse by refusing a caller's
   request to drop a `Lower` pass rather than granting it.
-- **`run_to_fixpoint` converges only if every row's `Changed` is honest.** A row
-  reporting `Yes` unconditionally never terminates.
+- **A row's `Changed` is honest, or the unit carries facts about a shape it no
+  longer has.** The driver invalidates on `Yes` and only on `Yes`, so an
+  unconditional `Yes` costs every fact on every run, and a `No` on a rewrite is a
+  miscompile.
 
 ## See also
 

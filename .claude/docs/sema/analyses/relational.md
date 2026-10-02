@@ -1,4 +1,4 @@
-# Relational bounds-check elision — `hir_analyses/relational/`
+# Relational bounds-check elision — `hir_analyses/bounds/relational/`
 
 A read-only guard-elision analysis that reasons **between variables**, where
 [`value-range`](value-range.md)'s per-value interpreter and the lowering-time
@@ -41,27 +41,43 @@ tier: what the cheaper passes could not fold, it composes.
 
 ## Files & tests
 
+Seven folders, one per mechanism the pass is made of: `domain` the vocabulary,
+`graph` the CFG build, `dataflow` the solve, `invariant` the class invariants,
+`container` the capacity tiers, `interproc` what crosses a call, `fault` the
+conditional-fault elision. `mod.rs` declares them and re-exports every member,
+so `crate::hir_analyses::relational::<module>` still names a module wherever it
+sat before; that re-export list is the one place the layout meets the paths.
+
 | File | Role |
 |---|---|
 | `axle_sema_kernel/src/relational/{mod,tests}.rs` | the difference-bound domain (L0) + its unit/property tests |
-| `relational/mod.rs` | entry `run`, `solve` (access elision), invariant assembly |
-| `relational/flow.rs` | the forward-dataflow engine — `run_dataflow` + transfer, meet/widen, `node_kills`, `in_state`, `converged_out`, the `cs >= 0` floor |
-| `relational/terms.rs` | `Term` (incl. `PlaceField`/`ContainerSize`) / `Rel` / `KeyMap` (the vocabulary) |
-| `relational/decompose.rs` | HIR condition → difference constraints (`operand_affine`, `decompose`, `to_edge`) — the policy split out of `terms.rs` |
-| `relational/cfg.rs` | structured-HIR → constraint-CFG; the construction-seed for local invariants |
-| `relational/{extract,record,seed,nonneg}.rs` | shape extraction, access records, assign seeds, nonneg fixpoint |
-| `relational/consume.rs` | Stage 2 seeding + `close_masks` |
-| `relational/invariant.rs` | class-invariant inference + assume-guarantee verify |
-| `relational/positivity.rs` | interprocedural `cap >= 1` (write path), gated on `is_private` |
-| `relational/size_ctx.rs` + `relational/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size-effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
-| `relational/interproc_fault/` + `fault_lower/` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites) + the `recv.get(i) ?? d` retarget (`fault_lower/guard.rs` = the discharge proof, incl. the `discharged_faults` dataflow bridge) and the `recv.set(i, v)` write channel (`fault_lower/write.rs`) |
-| `relational/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
-| `relational/{class_invariant,invariant_solve}.rs` | publishing the verified invariants onto `HirProgram::class_invariants`, and the dataflow plumbing the invariant tiers share |
-| `relational/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
-| `relational/whole_program.rs` + `whole_program/{keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together — candidate proposal, per-round solve, summary derivation, verification |
-| `relational/interface.rs` | **live**: the interface term set and the canonical key layout every stored summary is written in |
-| `relational/cfg.rs` + `cfg/{shape,stmt,expr}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine) |
-| `relational/grow{,_precondition}.rs` | grow-helper recognition, capacity-doubling transfer, `len <= newCap` discharge |
+| `relational/mod.rs` | entry `run`, the `St` state and the test probes, plus the folder's re-export surface |
+| `relational/domain/terms.rs` | `Term` (incl. `PlaceField`/`ContainerSize`) / `Rel` / `KeyMap` (the vocabulary) |
+| `relational/domain/decompose.rs` | HIR condition → difference constraints (`operand_affine`, `decompose`, `to_edge`) — the policy split out of `terms.rs` |
+| `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks (element width, cast peel) |
+| `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,tests}.rs` | the constraint-CFG builder, split by responsibility (shape queries / statement lowering / expression spine) |
+| `relational/graph/cfg_types.rs` | the per-node [`Payload`] the builder produces and the solver reads — data only |
+| `relational/graph/{extract,record,seed}.rs` | shape extraction, access records, assign seeds |
+| `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow` + transfer, meet/widen, `node_kills`, `in_state`, `converged_out`, the `cs >= 0` floor |
+| `relational/dataflow/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
+| `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
+| `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |
+| `relational/dataflow/width_stamp.rs` | the width witness projected onto the narrowing casts it justifies |
+| `relational/invariant/invariant.rs` | class-invariant inference + assume-guarantee verify |
+| `relational/invariant/invariant_solve.rs` | the dataflow plumbing the invariant tiers share |
+| `relational/invariant/class_invariant.rs` | publishing the verified invariants onto `HirProgram::class_invariants` |
+| `relational/invariant/consume.rs` | Stage 2 seeding + `close_masks` |
+| `relational/invariant/{external_write,field_mutation,place_inv}.rs` | the soundness gates on which writers the fixpoint may trust, and the `self`-rooted → place-rooted instantiation |
+| `relational/container/positivity.rs` + `{positivity_discharge,positivity_local}.rs` | interprocedural `cap >= 1` (write path), gated on `is_private`; the caller-side and the local-definition halves of its discharge |
+| `relational/container/grow.rs` | grow-helper recognition + the capacity-doubling transfer |
+| `relational/container/grow_precondition.rs` | the `len <= newCap` discharge that transfer leaves behind |
+| `relational/interproc/interface.rs` | **live**: the interface term set and the canonical key layout every stored summary is written in |
+| `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size-effects (`mod.rs` = the effect lattice and its `is_non_shrinking` gate, `derive.rs` = the per-callee derivation) |
+| `relational/interproc/whole_program.rs` + `interproc/whole_program/{keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together — candidate proposal, per-round solve, summary derivation, verification |
+| `relational/interproc/accessor_stamp.rs` | recognises each container-accessor shape once and stamps it on `HirFunction::accessor` (`HirAccessor::{Length, BoundedRead, BoundedWrite}`), so the three consumers read a field instead of each walking every body |
+| `relational/fault/fault_summary.rs` | the general leading-fault-guard extraction |
+| `relational/fault/interproc_fault/` + `fault/fault_lower/` | the interprocedural entry **facts** (one `Dbc` per function, the kernel `intersect` over its call sites) + the `recv.get(i) ?? d` retarget (`fault_lower/guard.rs` = the discharge proof, incl. the `discharged_faults` dataflow bridge) and the `recv.set(i, v)` write channel (`fault_lower/write.rs`) |
+| `relational/trace.rs` | the env-gated trace (`AXLE_REL_TRACE`), zero cost when off |
 
 Tests: `axle_sema/src/tests/relational_{invariant,consume,interproc,whole_program,write_shape}.rs`
 (sema e2e via the real front-end — `write_shape` pins the accessor recogniser

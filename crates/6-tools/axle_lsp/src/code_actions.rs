@@ -41,15 +41,12 @@ use crate::{code_actions_gen, conversions, lints};
 const MAX_SUGGESTIONS: usize = 3;
 
 pub fn actions(doc: &Document, params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
-    // Typo replacements need a HIR (current, or the last-good one so
-    // they still fire mid-error). Auto-import does not — it reads only
-    // the stdlib metadata — so a missing HIR must not suppress it.
-    let hir = doc
-        .report
-        .as_ref()
-        .and_then(|r| r.analysis.as_ref())
-        .or(doc.last_good_analysis.as_ref())
-        .map(|a| &a.hir);
+    // Typo replacements match a name, not an offset, so they read the name
+    // policy — current, else last-good, so they still fire mid-error.
+    // Auto-import reads only the stdlib metadata, so a missing HIR must not
+    // suppress it.
+    let analyses = doc.name_analyses();
+    let hir = analyses.first().map(|(analysis, _)| &analysis.hir);
     let import_at = imports::insert_position(&doc.rope);
 
     let mut out = Vec::new();

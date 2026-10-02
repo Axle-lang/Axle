@@ -3,14 +3,10 @@
 //! A handle is the **raw pointer** to a heap-`Box`ed Rust value,
 //! widened to `i64` for the FFI ABI. There is no registry, no
 //! lock, no hash lookup, no `Arc`, no `downcast`: `with` casts the
-//! handle straight back to `*const T` and dereferences it. `0` is
-//! the null / invalid sentinel so zero-initialised memory never
-//! points at a real resource.
-//!
-//! The handle IS the object's address, so a collection / IO / socket
-//! operation resolves its object with a single pointer cast — no
-//! global read-lock, hash lookup, `Arc` clone, `downcast`, or `Arc`
-//! drop just to *find* the object.
+//! handle straight back to `*const T` and dereferences it, so an
+//! operation resolves its object with one pointer cast rather than a
+//! global lookup. `0` is the null / invalid sentinel so zero-initialised
+//! memory never points at a real resource.
 //!
 //! ## Safety model
 //!
@@ -97,9 +93,8 @@ where
 /// Exception specification for invalid-handle paths in
 /// [`with_or_raise`] / [`with_some_or_raise`].
 ///
-/// Construct via the named factories — `HandleRaise::io("File")`,
-/// `HandleRaise::no_such_element("HashMap")`, … — so call sites
-/// never pass two raw strings positionally and can't swap the
+/// Construct via a named factory — `HandleRaise::io("File")` — so call
+/// sites never pass two raw strings positionally and can't swap the
 /// exception kind with the class name.
 #[derive(Clone, Copy)]
 pub struct HandleRaise<'a> {
@@ -117,53 +112,6 @@ impl<'a> HandleRaise<'a> {
     pub fn io(class: &'a str) -> Self {
         Self {
             exception_class: exception_class_name::IO_EXCEPTION,
-            class,
-        }
-    }
-
-    /// Raise `IllegalArgumentException` on invalid handle. Used by
-    /// methods whose contract documents the handle as a parameter
-    /// the caller is responsible for vetting.
-    pub fn illegal_argument(class: &'a str) -> Self {
-        Self {
-            exception_class: exception_class_name::ILLEGAL_ARGUMENT,
-            class,
-        }
-    }
-
-    /// Raise `NoSuchElementException` on invalid handle. Used by
-    /// container-like FFI (`get`, `remove`, …) where the invalid
-    /// handle and the missing-element paths share semantics.
-    pub fn no_such_element(class: &'a str) -> Self {
-        Self {
-            exception_class: exception_class_name::NO_SUCH_ELEMENT,
-            class,
-        }
-    }
-
-    /// Raise `ParseException` on invalid handle. Used by parsers
-    /// that hold a parser-state handle.
-    pub fn parse(class: &'a str) -> Self {
-        Self {
-            exception_class: exception_class_name::PARSE_EXCEPTION,
-            class,
-        }
-    }
-
-    /// Raise `IndexOutOfBoundsException` on invalid handle.
-    pub fn index_out_of_bounds(class: &'a str) -> Self {
-        Self {
-            exception_class: exception_class_name::INDEX_OUT_OF_BOUNDS,
-            class,
-        }
-    }
-
-    /// Escape hatch for an exception class not covered by the
-    /// named factories above. Prefer adding a new factory when
-    /// the same `exception_class` shows up at multiple call sites.
-    pub fn with_exception(exception_class: &'a str, class: &'a str) -> Self {
-        Self {
-            exception_class,
             class,
         }
     }

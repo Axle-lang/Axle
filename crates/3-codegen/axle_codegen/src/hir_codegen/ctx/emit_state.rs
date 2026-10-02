@@ -27,24 +27,19 @@ pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 
 /// Break/continue targets for the currently-enclosing loop.
 ///
-/// `cleanup_depth` snapshots `current_cleanup_depth()` at the moment
-/// the loop is pushed. `lower_break` / `lower_continue` use it as the
-/// floor for `emit_cleanups_above_depth`, so any cleanup pushed inside
-/// the loop body (e.g. a `synchronized` mutex unlock) is emitted
-/// before the unconditional branch out of the loop.
+/// The three depth fields record how deep a stack stood as the loop was
+/// pushed — `cleanup_stack`, `owned_ffi_strings`, `finally_stack` in that
+/// order — for one shared reason: `break` and `continue` leave the body, so
+/// every frame the body registered above its floor runs before the branch
+/// out, while the enclosing scope keeps its own.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: Block<'ctx>,
     pub(crate) break_block: Block<'ctx>,
+    /// Floor for `emit_cleanups_above_depth`.
     pub(crate) cleanup_depth: usize,
-    /// Snapshot of `owned_ffi_strings` length at loop entry. Break
-    /// and continue free every owned `AxleString` registered inside
-    /// the body before branching out.
     pub(crate) ffi_string_depth: usize,
-    /// Snapshot of `finally_stack` length at loop entry. `break` /
-    /// `continue` run the `finally` body of every try-construct
-    /// registered inside the loop body (above this floor) before
-    /// branching out, so a `finally` nested in the loop fires on exit.
+    /// Floor for `emit_finallies_above_depth`.
     pub(crate) finally_depth: usize,
     /// `Some(mark)` when the loop's body was stamped
     /// `HirLoopMeta::arena_per_iteration = true` by sema's
@@ -92,6 +87,11 @@ pub(crate) enum HeapPtrSlot {
 /// fall back to the abort-via-runtime path. Cleared when the
 /// `lower_try_catch` lowering pops its scope. The dispatch mechanism
 /// itself is documented in `exceptions/`.
+///
+/// [`Self::cleanup_depth`] and [`Self::finally_depth`] are floors of the same
+/// kind, taken as the scope is pushed: a throw routed *to* this scope runs the
+/// frames registered strictly above them, so the constructs it is entering
+/// keep their own frames for their own exit.
 #[derive(Clone, Copy)]
 pub(crate) struct TryScope<'ctx> {
     /// `i8*` slot holding the thrown exception's pointer payload —
@@ -103,22 +103,12 @@ pub(crate) struct TryScope<'ctx> {
     /// First BB of the dispatch chain. `throw` statements inside
     /// the try body branch here after writing to the slots.
     pub(crate) dispatch_bb: Block<'ctx>,
-    /// Snapshot of `EmitState::cleanup_stack` total depth (sum of
-    /// all frame lengths) at the moment this try-scope was pushed.
-    /// Unwind paths targeting this scope must emit cleanups
-    /// strictly *above* this depth — i.e. the ones registered
-    /// inside the try body — so that `synchronized` blocks
-    /// englobing the try fire their unlock at function exit (or
-    /// at their own normal-fall-through), not at every routed
-    /// throw. See `emit_cleanups_above_depth`.
+    /// Floor for `emit_cleanups_above_depth`: a `synchronized` block englobing
+    /// the try fires its unlock at its own exit, not at every routed throw.
     pub(crate) cleanup_depth: usize,
-    /// Snapshot of `finally_stack` length at the moment this try-scope
-    /// was pushed (after this construct's own `finally` frame, if any).
-    /// A `throw` routed to this scope emits the `finally` bodies
-    /// registered strictly above this depth — those of inner
-    /// constructs being abandoned (e.g. a throw escaping a catch body
-    /// whose own try-scope was already popped). See
-    /// `emit_finallies_above_depth`.
+    /// Floor for `emit_finallies_above_depth`, taken *after* this construct's
+    /// own `finally` frame, if any: a throw escaping a catch body runs the
+    /// `finally` bodies of the constructs being abandoned, not this one's.
     pub(crate) finally_depth: usize,
 }
 
@@ -145,20 +135,10 @@ impl<'ctx> TryScope<'ctx> {
 /// `BindingState::reset()` between functions.
 #[derive(Default)]
 pub(crate) struct BindingState<'ctx> {
-    /// `TypeId.0` of the class whose method/ctor/dtor body is being
-    /// lowered, or `None` for a free function. Set from
-    /// `f.kind.class()` at the start of `emit_body`.
-    pub(crate) current_class: Option<u32>,
     /// `ParamId.0` of the implicit `self`, `None` outside methods.
     /// Consumed by `aggregates::self_expr` — keeps lowering free of
     /// the hardcoded `ParamId(0)` assumption.
     pub(crate) current_self: Option<u32>,
-    /// Floating-point precision contract of the function currently
-    /// being emitted. Set from `f.fp_mode` at the start of
-    /// `emit_body`; consulted by `optimization::fast_math::apply_to_*`
-    /// at every `build_float_*` site to stamp the matching LLVM
-    /// fast-math flag bundle. Default `Contract` matches `FpMode::default()`.
-    pub(crate) current_fp_mode: axle_hir::FpMode,
     /// `LocalId.0` → its storage slot. Dense vec-backed map —
     /// `LocalId` / `ParamId` are monotone u32s produced by sema's
     /// `IdTable::next_local_id` / `next_param_id`, so a HashMap was
@@ -184,15 +164,8 @@ pub(crate) struct BindingState<'ctx> {
     /// marks a `LocalId.0` with no matching `HirLocal` (e.g. a
     /// match-pattern binder the HIR table never registered).
     pub(crate) local_index: Vec<u32>,
-    /// Per-function arena-usage flag, mirrored from
-    /// [`axle_hir::HirFunction::uses_arena`] at `emit_body` entry.
-    pub(crate) current_fn_uses_arena: bool,
-
-    /// [`axle_hir::HirFunction::uses_arena_finalizers`], mirrored the same way
-    /// — gates the pair below.
-    pub(crate) current_fn_uses_arena_finalizers: bool,
     /// The `axle_arena_mark` snapshot taken in this function's entry
-    /// block when [`Self::current_fn_uses_arena`] is set, `None`
+    /// block when [`axle_hir::HirFunction::uses_arena`] is set, `None`
     /// otherwise. Every exit rewinds to it rather than freeing the
     /// whole chunk pool, so a callee cannot reclaim the arena objects
     /// its caller is still holding.
@@ -229,11 +202,6 @@ pub(crate) struct BindingState<'ctx> {
     /// enumeration of those points and the argument for it. `None` until the
     /// mark creates them.
     pub(crate) arena_chunk_slots: Option<ChunkSlots<'ctx>>,
-    /// `true` while the program-entry function is being lowered.
-    /// Sourced from the HIR (`HirFunction::is_program_entry`) at `emit_body`
-    /// entry so the unwind terminator doesn't depend on LLVM-side
-    /// mangling staying in sync with `fn_name::MAIN`.
-    pub(crate) current_fn_is_program_entry: bool,
     /// The function's entry basic block — dominance reference for
     /// the function-wide heap-pointer cache.
     pub(crate) entry_block: Option<Block<'ctx>>,
@@ -287,44 +255,52 @@ pub(crate) struct ScopeStacks<'ctx> {
 }
 
 impl<'ctx> ScopeStacks<'ctx> {
-    /// Trip a `debug_assert!` if any stack still holds frames between
-    /// function bodies. Called by
-    /// `ProgramCodegen::assert_per_function_state_clean` so the
-    /// "no leaked frames between fns" invariant lives next to the
-    /// stacks themselves.
+    /// Assert that no stack still holds frames between function bodies.
+    /// Called by `ProgramCodegen::assert_per_function_state_clean` so the
+    /// "no leaked frames between fns" invariant lives next to the stacks
+    /// themselves.
+    ///
+    /// Live in release (CONV-027's discipline for the id tables): a leaked
+    /// frame is a wrong break target or a wrong unwind for the *next* body, a
+    /// miscompile with no diagnostic, so the check may not be a debug
+    /// convenience.
     pub(in crate::hir_codegen) fn assert_clean(&self) {
-        debug_assert!(
-            self.loop_stack.is_empty(),
+        // Destructured with no `..`: a stack added to `ScopeStacks` fails to
+        // compile until given a verdict, the exhaustiveness the HIR dispatch
+        // relies on. Binding a field to `_` *is* that verdict.
+        let Self {
+            loop_stack,
+            try_catch_stack,
+            finally_stack,
+            cleanup_stack,
+            // Function-scoped, not block-scoped: a body with several `return`
+            // sites populates it and leaves it populated through `emit_body`,
+            // so the between-functions reset clears it, not this check.
+            owned_ffi_strings: _,
+            // Only `@llvm.lifetime.end` needs these, and a body ending in a
+            // `throw` legitimately leaves them undrained — best-effort metadata.
+            lifetime_slots: _,
+        } = self;
+        assert!(
+            loop_stack.is_empty(),
             "loop_stack leaked across functions: {} frame(s) still pending",
-            self.loop_stack.len(),
+            loop_stack.len(),
         );
-        debug_assert!(
-            self.try_catch_stack.is_empty(),
+        assert!(
+            try_catch_stack.is_empty(),
             "try_catch_stack leaked across functions: {} scope(s) still pending",
-            self.try_catch_stack.len(),
+            try_catch_stack.len(),
         );
-        debug_assert!(
-            self.finally_stack.is_empty(),
+        assert!(
+            finally_stack.is_empty(),
             "finally_stack leaked across functions: {} frame(s) still pending",
-            self.finally_stack.len(),
+            finally_stack.len(),
         );
-        debug_assert!(
-            self.cleanup_stack.is_empty(),
+        assert!(
+            cleanup_stack.is_empty(),
             "cleanup_stack leaked across functions: {} frame(s) still pending",
-            self.cleanup_stack.len(),
+            cleanup_stack.len(),
         );
-        // `owned_ffi_strings` is intentionally NOT asserted: a body
-        // with multiple `return` sites emits each from a non-draining
-        // `emit_owned_ffi_string_frees`, so the vec legitimately
-        // stays populated through `emit_body`. Reset between fns
-        // clears it (`EmitState::default()` swap).
-        // `lifetime_slots` is intentionally NOT asserted here: a body
-        // that terminates via `throw` (or any control-flow path that
-        // bypasses `emit_function_exit`) legitimately leaves slots
-        // undrained — the slot is only needed to emit
-        // `@llvm.lifetime.end`, which is best-effort metadata. The
-        // bulk reset between functions (`Self::reset` and the
-        // higher-level `EmitState::default()` swap) clears it.
     }
 }
 

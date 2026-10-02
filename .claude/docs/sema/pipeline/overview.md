@@ -1,10 +1,10 @@
 # Sema pipeline — staged orchestration
 
-`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator. Its public entry is `build_with_ctx` (in `hir_builder/mod.rs`), which delegates to `SemaPipeline::new(ast, ctx, profiler).run()`.
+`SemaPipeline` (in `hir_builder/pipeline/orchestrate.rs`) is the orchestrator. Its public entry is `build_with_ctx` (in `hir_builder/api.rs`), which delegates to `SemaPipeline::new(ast, ctx, profiler).run()`.
 
 **Module split:** `pipeline/front.rs` holds the per-crate front half (stdlib synthesis, name registration, export recording, body lowering, crate-symbol mangling); `pipeline/orchestrate.rs` holds the late phases (schedules, async lowering, invariants).
 
-**Pre-lowering.** `hir_builder::vet_and_select` runs over the unfiltered AST:
+**Pre-lowering.** `vet_and_select` (in `hir_builder/api.rs`) runs over the unfiltered AST:
 `passes::annotation_check::check` holds every `@<name>` to its spec through the
 kernel's annotation engine — an unknown name (E0011), a known one off its sites
 (E0012), a missing or unknown value (E0011), a malformed or contradictory one
@@ -28,9 +28,9 @@ facts it spoils (`axle_sema::pass::facts::FactSet`), and the driver applies the
 declaration — the pass never holds it, so there is no call to omit. One fact so
 far, `SemaFact::DropPlan`: the scope-exit cleanups match the allocations they
 were chosen for. `drop_insertion` publishes it through its row's `on_ran`; the
-rows that move where a binding's storage lives (`escape_promote`, `ctor_inline`,
-`array_idioms`, and `const_fold` when a fold freezes an allocation's count)
-declare it destroyed. Applying an invalidation **clears**, it does not recompute,
+rows that move where a binding's storage lives (`escape_analyse`, `escape_promote`,
+`factory_inline`, `ctor_inline`, `array_idioms`, and `const_fold` when a fold
+freezes an allocation's count) declare it destroyed. Applying an invalidation **clears**, it does not recompute,
 so clearing before the producer costs nothing and clearing after it leaves the
 bit false to the end of sema, where `HirProgram::assert_analyses_ran` names it —
 instead of the program freeing a frame address.
@@ -93,11 +93,11 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    materialize_temps::run         (hoist owned-str temps)  │
 ├────────────────────────────────────────────────────────────┤
 │ 3. Blocking checks + interleaved transforms                │
-│    (hir_builder/pipeline/checks_schedule.rs — 25 table     │
-│     rows: 19 read-only checks + 6 mutating transforms,     │
+│    (hir_builder/pipeline/checks_schedule.rs — 26 table     │
+│     rows: 20 read-only checks + 6 mutating transforms,     │
 │     run in declared order by the kernel Pipeline)          │
-│    ownership::check         — E0281/E0501/E0504/E0505/     │
-│                               E0506/E0508/E0513             │
+│    ownership::check         — E0281/E0501/E0502/E0504/     │
+│                               E0505/E0506/E0508/E0513     │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │
 │                               argument position            │
 │    ⟂ param_rc_convention::run — stamp Shared<T> param      │
@@ -125,6 +125,10 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    closure_capture::check   — E0734                        │
 │    trait_conformance::check — E0026 / E0029 / E0030        │
 │    type_circuit::check      — E0001 (class/exception edge) │
+│    enum_payload::check      — E0001 (unsupported payload)  │
+│    nullable_repr::check     — E0001 (owning `T | null`)    │
+│    extern_layout::check     — E0749 / E0750                │
+│    catalogued_import::check — E0764                        │
 │    unsupported_features::check  — E0700/E0701/E0703/E0705/ │
 │                                   E0710-E0713              │
 │    aggregate_equality::check — E0761                       │
@@ -142,8 +146,9 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │ 4b. Post-check transforms (run_post_check)                 │
 │    inline_trivial → self_tail_call → const_fold_cleanup    │
 │    → peephole_cleanup → safe_field_narrow → licm → cse     │
-│    → dce → uninit_alloc → monotonic_break → auto_vectorize │
-│    → strength_reduce → slot_class                          │
+│    → dce → branch_outline → uninit_alloc → monotonic_break │
+│    → auto_vectorize → gather_prefetch → strength_reduce    │
+│    → slot_class                                            │
 ├────────────────────────────────────────────────────────────┤
 │ 5. Analyses (hir_analyses::run_all over the                │
 │    hir_analyses/schedule.rs table), in this order          │
@@ -151,7 +156,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    termination · cold_fn · arena_usage · nofree · ctor_init│
 │    zero_init · loop_shape · alloc_routing · loop_arena_scope│
 │    trip_count · loop_unroll · len_source · buf_count      │
-│    index_signedness                                       │
+│    field_len · index_signedness                           │
 │    scalar_signedness · div_guard · range · bounds_dom      │
 │    bounds_redundancy · template_body · realloc_idiom       │
 │    relational · accessor_shape · fault_lower               │
@@ -172,6 +177,7 @@ A single-crate build wraps its one `Program` as a `CrateFront` with `CrateId::RO
 │    then value_trait_use::check — E0605, and               │
 │    trait_field_gate::check — E0709; both gated on          │
 │    require_main && !is_stdlib_module (need trait_dispatch_rows) │
+│    trait_handle_dispatch::check — E0610, ungated           │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -268,7 +274,7 @@ Async lowering sits **between** the blocking checks and the post-check transform
 
 ## The blocking-check schedule
 
-The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-five table rows — nineteen read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
+The blocking sequence is declared as data in `hir_builder/pipeline/checks_schedule.rs`: twenty-six table rows — twenty read-only checks plus six interleaved mutating transforms (`own_arg_temps`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `drop_insertion`, `return_widening`, each marked `⟂`) — executed in **declared row order** by `axle_sema_kernel::pass::Pipeline`. Each row's `requires` labels encode the ordering invariants; `Pipeline::try_new` (the sole constructor) verifies the declared order satisfies them in every build profile and never re-sorts, so the intermediate HIR downstream checks observe stays stable. The label *is* the pass id — there is no parallel enum to keep in sync — and a pinned-order unit test locks the exact chain.
 
 The six interleaved transforms sit inside the check block by design :
 

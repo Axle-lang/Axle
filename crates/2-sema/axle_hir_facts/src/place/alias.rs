@@ -58,10 +58,8 @@ pub fn peel_transparent(expr: &HirExpr) -> &HirExpr {
         },
         // Not a wrapper: this node IS the place (or the value) the caller
         // asked about. Enumerated rather than swallowed by a `_`, because the
-        // default here is the *unsafe* direction — a new wrapper variant left
-        // unpeeled hides an alias, and a hidden alias is a second teardown on
-        // one allocation. A new `HirExprKind` must break this build and be
-        // classified wrapper-or-place by hand.
+        // default is the *unsafe* direction — a new wrapper left unpeeled hides
+        // an alias, and a hidden alias is a second teardown on one allocation.
         HirExprKind::IntLiteral(_)
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)

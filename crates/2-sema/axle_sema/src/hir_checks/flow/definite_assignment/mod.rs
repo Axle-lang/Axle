@@ -153,11 +153,9 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
             HirStmtKind::If(i) => {
                 self.visit_expr(&i.condition);
                 let then_state = self.run_branch(|s| s.visit_scope(&i.then_block));
-                // An arm that leaves the join — `return` / `throw`, or a
-                // terminal `break` / `continue` to an enclosing loop — never
-                // reaches the code after the `if`, so it must not constrain
-                // the merge (else a `break`/`continue` arm spuriously drops a
-                // local the surviving arm did assign → false E0010).
+                // An arm that leaves the join (`return` / `throw`, or a terminal
+                // `break` / `continue`) never reaches the merge, so it must not
+                // constrain it — else a surviving local is spuriously dropped.
                 let then_div = arm_leaves_join(&i.then_block);
 
                 // Build the else arm's post-state and divergence. The
@@ -189,12 +187,10 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 let _ = self.run_branch(|s| s.visit_scope(&w.body));
             }
             HirStmtKind::DoWhile(dw) => {
-                // Body runs at least once, so its assignments normally survive
-                // — unless a `break`/`continue` on that first iteration skips a
-                // tail assignment. When either can fire, discard the body's
-                // assignments (conservative: E0010 may fire on otherwise-valid
-                // code, never treats an unassigned local as definitely
-                // assigned). A jump-free body threads straight through.
+                // Body runs once, but a `break`/`continue` on that first
+                // iteration can skip a tail assignment, so when either can fire
+                // the body's assignments are discarded (conservative: E0010 may
+                // fire on valid code, never the reverse). Jump-free threads.
                 if body_can_break_or_continue(&dw.body) {
                     let _ = self.run_branch(|s| s.visit_scope(&dw.body));
                 } else {
@@ -209,11 +205,9 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 if let Some(cond) = &fl.condition {
                     self.visit_expr(cond);
                 }
-                // Body + update run only when the loop is entered; a
-                // zero-iteration loop assigns nothing post-loop. The
-                // update clause executes *after* the body each iteration,
-                // so walk it after the body — a read in the update sees
-                // the body's assignments (avoids a false-positive E0010).
+                // Body + update run only when the loop is entered, so a
+                // zero-iteration loop assigns nothing post-loop; the update runs
+                // after the body, so walk it after — it sees the body's assigns.
                 let _ = self.run_branch(|s| {
                     s.visit_scope(&fl.body);
                     if let Some(update) = &fl.update {
@@ -225,30 +219,22 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 self.visit_expr(&fo.iterable);
                 let _ = self.run_branch(|s| s.visit_scope(&fo.body));
             }
-            // `defer` runs its body at scope exit, after the rest of the
-            // scope has executed (and possibly assigned the local). A read
-            // inside a deferred body therefore observes the exit-time
-            // assignment set, which this in-order walk has not reached yet.
-            // The body is checked against `assigned_anywhere` (every local
-            // assigned somewhere in the function): a read of a local assigned
-            // later is not flagged, while one never assigned still fires E0010.
-            // The body's own assignments do not leak into the main flow.
+            // `defer` runs at scope exit, after the scope has possibly assigned
+            // locals, so its reads observe the exit-time set — unwalked here.
+            // Check the body against `assigned_anywhere`: a local assigned later
+            // is fine, one never assigned still fires E0010, and the body's own
+            // assignments do not leak into the main flow.
             HirStmtKind::Defer(inner) => {
                 let baseline = self.assigned_anywhere.clone();
                 let saved = mem::replace(&mut self.assigned, baseline);
                 self.visit_stmt(inner);
                 self.assigned = saved;
             }
-            // `try { … } catch … finally { … }` — a branch join. A throw can
-            // occur at any point in the try body, so its assignments are only
-            // guaranteed on the normal-completion path and must NOT survive
-            // the join on their own. Each catch handler is entered *on* a
-            // throw that may precede any try assignment, so it is played from
-            // the pre-try state. The join keeps only locals assigned on every
-            // falling-through path (try-fallthrough ∩ each catch-fallthrough);
-            // a try-only assignment is dropped because the catches lack it.
-            // `finally` runs on every exit path, so it threads straight over
-            // the post-join state.
+            // `try { … } catch … finally { … }` — a branch join. A throw may
+            // precede any try assignment, so one does not survive on its own,
+            // and each catch is entered from the pre-try state. The join keeps
+            // locals assigned on every falling-through path; `finally` runs on
+            // every exit, so it threads straight over the post-join state.
             HirStmtKind::TryCatch(tc) => {
                 let try_state = self.run_branch(|s| s.visit_scope(&tc.try_block));
                 let mut survivors = Vec::new();
@@ -268,13 +254,11 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                     self.visit_scope(finally_block);
                 }
             }
-            // Every other statement either holds no branch join or is a
-            // straight-line carrier; the default walk descends into its
-            // sub-expressions, which is where reads / assigns surface.
-            // Enumerated (not `_`) so a NEW branch-joining statement can't be
-            // silently walked straight-line — which would miss the join and
-            // let a partially-assigned local read as definitely-assigned
-            // (the E0010 the codegen ICE this rule guards depends on).
+            // Every other statement holds no branch join: the default walk
+            // descends into its sub-expressions, where reads / assigns surface.
+            // Enumerated (not `_`) so a new branch-joining statement cannot be
+            // walked straight-line and let a partially-assigned local read as
+            // definitely-assigned.
             HirStmtKind::Expression(_)
             | HirStmtKind::Return(_)
             | HirStmtKind::Free(_)
@@ -343,11 +327,9 @@ impl<'a> HirVisit for DefiniteAssignment<'a> {
                 survivors.push(self.assigned.clone());
                 self.join(survivors);
             }
-            // `a && b` / `a || b` short-circuit: the LHS always runs, the RHS
-            // only when the LHS doesn't decide the result. An assignment in
-            // the RHS is therefore conditional — play the RHS as a branch and
-            // join with the RHS-skipped (LHS-only) state so a local assigned
-            // only in `a && (x = 1)` is NOT assumed assigned afterwards.
+            // `a && b` / `a || b` short-circuit, so an assignment in the RHS is
+            // conditional: play it as a branch and join with the LHS-only state,
+            // so `a && (x = 1)` does not assume `x` assigned afterwards.
             HirExprKind::LogicBinary(b) => {
                 self.visit_expr(&b.lhs);
                 let rhs_state = self.run_branch(|s| s.visit_expr(&b.rhs));
@@ -697,9 +679,9 @@ mod tests {
     // The hand-built-HIR tests above prove the dataflow's join logic in
     // isolation; these go through the real lexer/parser/sema pipeline so a
     // surface-syntax construct (`&&`, `??`, `try/catch`, `match`, `defer`)
-    // is proven to lower into the HIR shape the dataflow actually expects
-    // (CLAUDE.md's warning that a hand-built-HIR test only proves agreement
-    // with one's own model of sema, not sema itself).
+    // is proven to lower into the HIR shape the dataflow actually expects:
+    // a hand-built HIR only proves agreement with one's own model of sema,
+    // not with sema.
 
     fn codes_of(errs: &[SemanticError]) -> Vec<ErrorCode> {
         errs.iter().map(|e| e.code).collect()

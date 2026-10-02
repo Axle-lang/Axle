@@ -23,23 +23,16 @@ use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
 
-/// Terminate the current basic block on the unwind path. For
-/// `main`, calls `axle_unhandled_exception()` (`-> !`) followed by
-/// `unreachable` so the user-visible behaviour (uncaught throw →
-/// process exit 1) is preserved. For any other function, returns
-/// `undef` of the function's return type — the caller's polling
-/// check picks the exception up via `axle_has_exception` and the
-/// chain unwinds frame by frame.
+/// Close the current basic block with the terminator its function's shape
+/// asks for (module doc).
 ///
-/// Cleanups (emit_pending_cleanups / emit_owned_ffi_string_frees /
-/// emit_arena_rewind_if_used) are the caller's responsibility — this
-/// function only emits the terminator instruction so it can be
-/// shared between the direct-throw and post-call propagation
-/// paths.
+/// Cleanups are the caller's responsibility — this emits the terminator
+/// instruction alone, which is what lets the direct-throw and post-call
+/// propagation paths share it.
 pub(in crate::hir_codegen) fn emit_unwind_terminator(
     cg: &mut ProgramCodegen,
 ) -> Result<(), CodegenError> {
-    let is_main = cg.state.bindings.current_fn_is_program_entry;
+    let is_main = cg.current_fn().is_some_and(|f| f.is_program_entry());
     let function = cg.current_function()?;
     if is_main {
         RuntimeCall::new(cg, symbol::UNHANDLED_EXCEPTION).build(labels::LL_THROW_CALL)?;
@@ -58,17 +51,14 @@ pub(in crate::hir_codegen) fn emit_unwind_terminator(
     Ok(())
 }
 
-/// Emit the standard cleanup chain (synchronized unlocks, owned-FFI
-/// string frees, arena rewind), re-arm the exception held in SSA via `__axle_throw`,
-/// then close the block with `emit_unwind_terminator`. Used by the
-/// post-call polling check when no try-scope is active.
+/// The cleanup chain, then `__axle_throw` to re-arm the exception, then
+/// [`emit_unwind_terminator`] — the post-call polling path with no try-scope
+/// active.
 ///
 /// The caller takes the exception into SSA *before* running any active
 /// `finally` (so a call inside a `finally` cannot re-observe a pending
-/// exception). The runtime thread-local is therefore clear here; this
-/// re-stashes `(value, class_id)` via `__axle_throw` so the terminator's
-/// `return undef` hands a still-armed exception back to the caller's
-/// frame-by-frame poll.
+/// exception), so the runtime thread-local is clear here and this re-stashes
+/// `(value, class_id)` for the caller's frame-by-frame poll.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     value: Pointer<'ctx>,
@@ -82,39 +72,26 @@ pub(super) fn emit_unwind_propagation<'ctx>(
     emit_unwind_terminator(cg)
 }
 
-/// Re-throw the exception currently held in the dispatch slots.
-/// Used by the "no catch matched" tail of the dispatch chain. If
-/// an enclosing try-scope is still on the stack, propagate the
-/// exception (write the value + id into the outer slots, branch to
-/// the outer dispatch). Otherwise emit the runtime abort.
+/// The "no catch matched" tail of a dispatch chain (module doc): into the
+/// outer try-scope's slots when there is one, otherwise the abort.
 ///
-/// On the propagation path (no outer try) the cleanup chain
-/// (`emit_pending_cleanups` + `emit_owned_ffi_string_frees` +
-/// `emit_arena_rewind_if_used`) fires here: the originating throw
-/// only emitted the cleanups *above* its own try-scope depth, so
-/// any `synchronized` englobing the rethrown try is still pending
-/// and would otherwise leak. The runtime abort below never returns,
-/// so this is the last chance to release them before the frame is
-/// unwound.
+/// The propagation path fires the cleanup chain here because the originating
+/// throw only emitted the cleanups *above* its own try-scope depth — any
+/// `synchronized` englobing the rethrown try is still pending and would
+/// otherwise leak. The abort that ends the path never returns, so this is the
+/// last chance to release them before the frame is unwound.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: Pointer<'ctx>,
     class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
     if let Some(outer) = cg.state.scopes.try_catch_stack.last().copied() {
-        // Cleanups registered between the outer try and the
-        // current rethrow site are leaving their scope — emit
-        // them so the catch handler in the outer try sees a
-        // consistent state. (Cleanups englobing the outer try
-        // remain pending; same reasoning as the lower_throw path.)
+        // Cleanups registered between the outer try and this rethrow site are
+        // leaving their scope, so the catch handler must see them gone;
+        // cleanups englobing the outer try stay pending.
         cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
         return outer.store_and_branch(cg, value, class_id);
     }
-    // Propagation path (no outer try): identical to the standalone
-    // post-call propagation — run the cleanup chain, re-stash via
-    // `__axle_throw`, then emit the unwind terminator (for `main`,
-    // `axle_unhandled_exception + unreachable`; otherwise `return undef`
-    // so the caller's polling check picks the exception up frame by
-    // frame). Sharing the one helper keeps the two paths from drifting.
+    // No outer try: the same chain the standalone post-call propagation runs.
     emit_unwind_propagation(cg, value, class_id)
 }

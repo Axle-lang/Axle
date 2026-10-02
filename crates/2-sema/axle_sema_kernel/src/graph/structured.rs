@@ -151,11 +151,7 @@ impl<N> StructuredCfg<N> {
         }
     }
 
-    /// Add an extra in-edge `from → node`.
-    ///
-    /// # Errors
-    /// [`CfgError::EdgeNodeOutOfRange`] when `node` has not been pushed,
-    /// [`CfgError::PredOutOfRange`] when `from` has not been.
+    /// Forward to [`CfgGraph::add_edge`], which checks both ends.
     pub fn add_edge(&mut self, from: usize, node: usize) -> Result<(), CfgError> {
         self.graph.add_edge(from, node)
     }

@@ -14,6 +14,7 @@ use super::ProgramCodegen;
 use crate::error::CodegenError;
 use crate::hir_codegen::ctx::resolve::ctx_hint;
 use crate::hir_codegen::optimization::nonnull_md;
+use crate::hir_codegen::read;
 use crate::hir_codegen::slot;
 use crate::labels;
 
@@ -29,14 +30,7 @@ pub(in crate::hir_codegen) fn load_local<'ctx, 'hir>(
                 return Ok(cached);
             }
             let value = cg.ir().load_at(addr, &labels::ll_load_local(id))?;
-            // `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` locals
-            // load a statically non-null pointer. Read the fact off the
-            // binding's sema stamp (`hir_analyses::load_abi_attrs`) rather
-            // than re-deriving from the type — the field-load path reads
-            // `HirFieldExpr.load_attrs` the same way (CONV-001).
-            let nonnull = cg
-                .current_local(LocalId(id))
-                .is_some_and(|l| l.load_nonnull);
+            let nonnull = read::local::load_is_nonnull(cg, LocalId(id));
             nonnull_md::attach_from_stamp(
                 cg.md(),
                 value,

@@ -272,6 +272,29 @@ fn test_documented_method_after_a_method_gets_a_blank_line() {
     assert_eq!(fmt(&out), out);
 }
 
+#[test]
+fn test_documented_method_after_a_comma_field_stays_above_it() {
+    // A class field may end with `,` as well as `;`. The member walk that
+    // finds a method's first byte starts from the nearest `; … { … }`, and a
+    // comma is none of the three — so the walk began at the field above and
+    // the doc comment fell to the body's own sequence, which re-emitted it
+    // inside the method it documents.
+    let src =
+        "class C {\n    f : i32,\n    /** Doubles it. */\n    fn a(self) : i32 { return 1; }\n}\n";
+    let expected = "class C {\n    f : i32;\n\n    /** Doubles it. */\n    fn a(self) : i32 {\n        return 1;\n    }\n}\n";
+    assert_formats(src, expected);
+}
+
+#[test]
+fn test_documented_method_after_a_banner_comment_stays_above_it() {
+    // A comment is not code: the `;` written inside a banner is not a member
+    // boundary, and a walk that reads it as one starts inside the banner and
+    // hands the member below it a first byte that precedes its own doc.
+    let src = "class C {\n    /** One. */\n    fn one(self) : i32 { return 1; }\n\n    // ─── Sinks (one per stream; the fn below writes it) ─────\n\n    /** Two. */\n    fn two(self) : i32 { return 2; }\n}\n";
+    let expected = "class C {\n    /** One. */\n    fn one(self) : i32 {\n        return 1;\n    }\n\n    // ─── Sinks (one per stream; the fn below writes it) ─────\n\n    /** Two. */\n    fn two(self) : i32 {\n        return 2;\n    }\n}\n";
+    assert_formats(src, expected);
+}
+
 /// The formatter's one absolute rule: what it hands back must be the same
 /// program. An `extern "C"` on a struct says the layout belongs to the
 /// other side of an ABI boundary, and dropping it returns a source that

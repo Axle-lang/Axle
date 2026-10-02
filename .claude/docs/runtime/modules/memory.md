@@ -36,7 +36,7 @@ the raise is never observed — the process aborts with `arena allocation: out o
 memory` before the constructor stores through the pointer. See the Limits
 section below.
 
-## `mem/refcount.rs` + `mem/shared_obj.rs` — the `Shared<T>` header
+## `mem/shared/refcount.rs` + `mem/shared/shared_obj.rs` — the `Shared<T>` header
 
 16-byte header: `[ strong: AtomicU32 | weak: AtomicU32 | size: u64 ]`. Arc/Weak
 model — strong drops the payload at 0, and the block is freed when weak (which
@@ -57,7 +57,7 @@ load/add/sub/store instead of the `atomicrmw` (and skips the last-drop fence)
 for that class's strong-count traffic — see
 [`../../sema/analyses/lowering-stamps/layout-and-dispatch.md`](../../sema/analyses/lowering-stamps/layout-and-dispatch.md#thread_locality).
 
-## `mem/memory.rs` — the huge tier
+## `mem/heap/memory.rs` — the huge tier
 
 `__axle_runtime_huge_alloc` (Linux THP path) and `__axle_runtime_huge_calloc`
 (zero-fill honoured), paired with `__axle_runtime_huge_free`.
@@ -68,7 +68,7 @@ the under-pressure fallback both leave a libc pointer under a huge size. Whether
 *this* pointer came from `mmap` is the one fact sema cannot have, because it is
 decided after sema stamped the tier.
 
-## `mem/block_cache.rs` — the recycler mechanism
+## `mem/recycle/block_cache.rs` — the recycler mechanism
 
 `BlockCache<ALIGN, STEP, N>`: a thread-local, per-size-class intrusive LIFO. A
 freed block is pushed instead of returned to the allocator; the next same-class
@@ -105,7 +105,7 @@ tier's reuse invariant holds because the layout has exactly one allocation site
 codegen's inlined clone fast path duplicates the *formula*, not the allocator,
 so it calls the same pool symbol.
 
-## `mem/frame_pool.rs` — spawn-args and coroutine frames
+## `concurrency/frame_pool.rs` — spawn-args and coroutine frames
 
 Thread-local pool of recycled `spawn_args` / coroutine-frame blocks, keyed by
 exact slab size rather than by rounded class.
@@ -119,7 +119,7 @@ Used by `axle_spawn_args_alloc` / `_free` (thread world) and `axle_coro_create`
 / `Done`-cleanup (async world). Thread-local, so there is no contention; blocks
 that cross threads are reclaimed on the consuming thread.
 
-## `mem/alloc_stats.rs` — counting stand-ins
+## `mem/stats/alloc_stats.rs` — counting stand-ins
 
 Linked only when `axle build --alloc-stats` is on. Nine `__axle_stats_*` shims
 (the libc four, the huge trio, the string-pool pair) feed five atomic counters

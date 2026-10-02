@@ -1,8 +1,8 @@
 //! Message factories for [`super::BenchError`] payloads.
 //!
-//! Centralised here so every diagnostic string lives in one place;
-//! the rule in `CLAUDE.md` ("Error messages live in their canonical
-//! home — no local duplication") applies verbatim.
+//! Every diagnostic string this crate emits is built here, so the wording
+//! lives in exactly one place and a message is never composed at the site
+//! that raises it (CONV-008).
 //!
 //! Factory functions return `String` (not `&'static str`) so they
 //! compose with thiserror's existing `String` payloads without an

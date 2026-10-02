@@ -226,12 +226,10 @@ mod tests {
         assert_eq!(BoundsCheckPolicy::default(), BoundsCheckPolicy::Checked);
     }
 
-    // `HirLenSource` is the one stamp whose default is conservative for the
-    // analyses and *permissive* for codegen's guard: `Unknown` emits no bounds
-    // trap. That is correct only while `Unknown` means "this receiver has no
-    // length" — so the default must stay `Unknown` (a receiver nothing stamped
-    // is a receiver nothing knows a length for) and must never become `Header`,
-    // which would send codegen loading a header off a bare pointer.
+    // `HirLenSource` defaults to the side conservative for the analyses and
+    // *permissive* for codegen's guard: `Unknown` emits no bounds trap. That holds
+    // only while `Unknown` means "no length known", so the default stays `Unknown`
+    // and must never become `Header`, which loads a header off a bare pointer.
     #[test]
     fn test_len_source_defaults_to_unknown() {
         assert_eq!(HirLenSource::default(), HirLenSource::Unknown);
@@ -273,10 +271,9 @@ mod tests {
     }
 
     // The refcount-atomicity stamp defaults to `Atomic`: an unstamped
-    // `RefcountInc`/`RefcountDec` node must fall to the conservative,
-    // always-correct witness so codegen keeps emitting `atomicrmw` + the
-    // last-drop fence. A flipped default would silently drop the ordering
-    // guarantee for every class until `thread_locality` proves it safe.
+    // `RefcountInc`/`RefcountDec` must keep codegen emitting `atomicrmw` + the
+    // last-drop fence. A flipped default would drop the ordering guarantee for
+    // every class until `thread_locality` proves it safe.
     #[test]
     fn test_refcount_atomicity_defaults_to_atomic() {
         assert_eq!(RefcountAtomicity::default(), RefcountAtomicity::Atomic);

@@ -1,20 +1,12 @@
-//! [`Reason`] — the rule a fact was proved under, and the one transformation
-//! group that destroys it.
+//! [`Reason`] — the rule a fact was proved under.
 
 use serde::{Deserialize, Serialize};
-
-use super::Invalidates;
 
 /// The rule that produced a fact.
 ///
 /// Grouped by fact family. A family gains variants as its analysis gains rules;
 /// the enum stays flat so a dump line is one token and a reader never has to
 /// know which family a reason belongs to in order to read it.
-///
-/// Every variant belongs to exactly one [`Invalidates`] group, named by
-/// [`Self::invalidation_group`]. That mapping is what makes invalidation
-/// selective rather than total, so adding a reason without deciding its group is
-/// not possible: the match is exhaustive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Reason {
     /// Nothing was proven; the value is the safe default. The only reason that
@@ -136,127 +128,4 @@ pub enum Reason {
     /// The allocation is typed as the `Shared<T[]>` handle that holds it, so its
     /// block comes from the shared tier, whose count releases it.
     SharedHandleHoldsTheArray,
-}
-
-impl Reason {
-    /// The one transformation group that destroys this rule.
-    ///
-    /// A rule is destroyed by exactly one kind of change, which is what makes
-    /// invalidation cheap enough to be used: a pass that renumbers nodes should
-    /// not have to discard a fact derived from a type. The mapping is a total
-    /// match, so a new reason cannot be added without answering the question.
-    pub fn invalidation_group(self) -> Invalidates {
-        match self {
-            // No proof to lose: the conservative default, and a contract that
-            // rests on a signature rather than on the program's shape.
-            Reason::Conservative | Reason::IntrinsicUnchecked => Invalidates::Nothing,
-
-            // A rewrite of the body's control flow is what unmakes a tail-call
-            // verdict; a re-layout is what unmakes the pointer one; and a slot
-            // fusion rests on the bodies of the methods it calls.
-            Reason::EveryTailCallRewritable => Invalidates::ControlFlow,
-            Reason::LonePointerUniqueOwner => Invalidates::Layout,
-            Reason::RolesDeclaredAndProven => Invalidates::ControlFlow,
-            // The gather verdict is about a loop: its induction variable, its
-            // body's shape, and which of the two indices walks in step. Move
-            // the control flow and none of those questions has the same answer.
-            Reason::ScatteredReadWithAffineIndex => Invalidates::ControlFlow,
-
-            // Rest on where a guard, a precheck or a loop edge sits, or on a
-            // dataflow fixpoint over the body — restructuring control flow moves
-            // the proof out from under the fact.
-            Reason::SymbolicLengthGuard
-            | Reason::RelationalUpperAndLower
-            | Reason::LoopInvariantVerified
-            | Reason::DominatingGuard
-            | Reason::HoistedPrecheck
-            | Reason::ProvenNonNegativeCount
-            | Reason::ProvenPositiveDivisorRange
-            | Reason::DivisorLoopInvariant
-            | Reason::ProvenBoundIsInert
-            | Reason::OperandIntervalFitsTarget
-            | Reason::ContainerWidthBound
-            | Reason::EveryReturnPathFreshAlloc
-            | Reason::NoWriteThroughAndNoEscape
-            | Reason::ProvenNonEscaping
-            | Reason::WriteOnlyNoRead => Invalidates::ControlFlow,
-
-            // Rest on which buffer or value a binding currently holds; rebinding
-            // it describes a different one.
-            Reason::StaticRangeBelowLength
-            | Reason::ReceiverTypeStaticArray
-            | Reason::ReceiverTypeDynamicArray
-            | Reason::DeclaringInitConstCount
-            | Reason::ReboundBufferHeader
-            | Reason::HeaderedBuffer
-            | Reason::HugeTierExactSize
-            | Reason::SharedHandleHoldsTheArray => Invalidates::BindingIdentity,
-
-            // Rest on the set of call sites reaching a function, which cloning,
-            // splicing and monomorphisation all change.
-            Reason::CallerEntryFact
-            | Reason::ProvenThreadConfined
-            | Reason::NonRetainingAndCallerDominated => Invalidates::NodeNumbering,
-
-            // Rest on a class's fields or their offsets.
-            Reason::ClassInvariant | Reason::ElementNeedsTeardown => Invalidates::Layout,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_conservative_belongs_to_no_invalidation_group() {
-        // A fact with no proof has nothing to lose; putting it in a real group
-        // would make every invalidation churn every default in the program.
-        assert_eq!(
-            Reason::Conservative.invalidation_group(),
-            Invalidates::Nothing
-        );
-    }
-
-    #[test]
-    fn test_a_guard_derived_reason_is_destroyed_by_control_flow() {
-        // The miscompile this exists to stop: an access hoisted out of the loop
-        // that guarded it, carrying its elided check along.
-        assert_eq!(
-            Reason::DominatingGuard.invalidation_group(),
-            Invalidates::ControlFlow
-        );
-        assert_eq!(
-            Reason::HoistedPrecheck.invalidation_group(),
-            Invalidates::ControlFlow
-        );
-    }
-
-    #[test]
-    fn test_a_binding_derived_reason_is_destroyed_by_rebinding() {
-        assert_eq!(
-            Reason::DeclaringInitConstCount.invalidation_group(),
-            Invalidates::BindingIdentity
-        );
-        assert_eq!(
-            Reason::HeaderedBuffer.invalidation_group(),
-            Invalidates::BindingIdentity
-        );
-    }
-
-    #[test]
-    fn test_an_interprocedural_reason_is_destroyed_by_renumbering() {
-        assert_eq!(
-            Reason::CallerEntryFact.invalidation_group(),
-            Invalidates::NodeNumbering
-        );
-    }
-
-    #[test]
-    fn test_a_layout_derived_reason_is_destroyed_by_a_layout_change() {
-        assert_eq!(
-            Reason::ClassInvariant.invalidation_group(),
-            Invalidates::Layout
-        );
-    }
 }

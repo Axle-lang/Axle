@@ -162,6 +162,16 @@ impl SemanticError {
     );
 
     def_error!(
+        shared_transition_non_class(op: &str, found: &str) = E0039,
+        "`Shared::{op}` moves an object across the `own` ↔ `Shared` boundary, \
+         but the payload is `{found}` — a refcounted block holds an object's \
+         fields behind its header, and `{found}` has no fields to copy",
+        hint = "Share a class instance instead: `Shared::wrap(new Foo(...))` \
+                wraps a fresh one, `Shared::try_unwrap` recovers one. A \
+                primitive is copied by assignment and needs no refcount."
+    );
+
+    def_error!(
         plain_new_into_shared(name: &str) = E0034,
         "`new {name}(...)` allocates a plain owned object, but it is assigned to a \
          `Shared<{name}>` slot — a non-shared allocation carries no reference-count \

@@ -2,9 +2,14 @@
 //! function / variable / type-alias / use forms.
 //!
 //! Aggregate types (class, struct, trait, enum) and their members
-//! live in [`crate::lower::aggregates`]; this module routes to them and
+//! live in [`crate::lower::decls::aggregates`]; this module routes to them and
 //! owns everything else, including the leading annotations and the `pub`
 //! visibility marker shared by every declaration kind.
+
+mod aggregates;
+pub(super) mod extern_block;
+mod member_span;
+mod members;
 
 use axle_ast::declaration::{UseDecl, UseItem, UseTree};
 use axle_ast::{
@@ -17,18 +22,17 @@ use crate::doc::{concat, text, Doc};
 use crate::lower;
 use crate::lower::exprs::lower_expr;
 use crate::lower::types::type_str;
-use crate::lower::{aggregates, lower_block, punctuated, LowerCtx};
+use crate::lower::{lower_block, punctuated, LowerCtx};
 
 /// Lower one declaration: its annotations, then its `pub` marker, then
 /// the kind-specific body.
 pub fn lower_decl(cx: &mut LowerCtx, decl: &Declaration) -> Doc {
-    // A few declarations are re-emitted verbatim from source rather than
-    // reconstructed from the AST: a `trait` (its `impl Self` table is not
-    // rebuilt yet) and any `@derive` class (the parser expands the derives
-    // into in-place methods, so reconstructing the AST would emit those
-    // methods — which `@derive` then re-synthesises on recompile, a
-    // duplicate-method error). The verbatim slice already carries the
-    // annotations and `pub`, so it skips the shared prelude below.
+    // A few declarations are re-emitted verbatim rather than reconstructed
+    // from the AST: a `trait` (its `impl Self` table is not rebuilt) and any
+    // `@derive` class (the parser inlines the derives as methods, which
+    // `@derive` would re-synthesise on recompile — a duplicate-method error).
+    // The verbatim slice already carries the annotations and `pub`, so it
+    // skips the shared prelude below.
     if is_verbatim_decl(decl) {
         return verbatim_decl(cx, decl.span);
     }

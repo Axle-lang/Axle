@@ -60,7 +60,7 @@ fn struct_allocation_size_is_a_literal_not_a_constant_expression() {
     );
     // The discriminating half. Dropping the expression is only worth doing
     // because the number becomes readable: assert the attribute that
-    // readability unlocks, on the very `malloc` that used to decline it.
+    // readability unlocks, on the `malloc` that must claim them.
     assert!(
         ir.contains("dereferenceable_or_null(8) ptr @malloc(i64 8)"),
         "a `new Point()` allocates a literal 8 bytes and must claim them — \

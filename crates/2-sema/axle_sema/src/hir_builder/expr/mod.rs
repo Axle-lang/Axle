@@ -23,11 +23,7 @@ pub mod thin_fn;
 // internal reorganisations of the sub-tree free of cross-module
 // import churn.
 pub use access_grp::{access, lvalue, pointer_ops};
-pub use binary::arith as arith_binary;
-pub use binary::bit as bit_binary;
-pub use binary::cmp as cmp_binary;
 pub use binary::logic as logic_binary;
-pub use binary::range as range_binary;
 pub use coerce::{string_concat, type_ops, unary};
 pub use ctrl as control;
 pub use ctrl::{lambda, match_expr, match_type};

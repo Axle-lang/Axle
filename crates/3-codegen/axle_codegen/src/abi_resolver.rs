@@ -1,44 +1,32 @@
 //! Dynamic ABI resolution — routes compiler-internal roles and runtime
 //! function keys to their actual LLVM symbol names.
 //!
-//! Every role must be registered in
-//! `StdlibMetadata::internal_functions` (use
-//! `StdlibMetadata::with_defaults()` for the standard bindings).
-//! `AbiResolver::resolve_internal` performs a pure lookup with no
-//! hardcoded fallback — an unregistered role is an error.
+//! Three doors reach the same `axle_common::abi` constant, and a site picks by
+//! *what it holds*, never by resolving one fact twice (CONV-005):
 //!
-//! [`runtime_symbol`] maps an `axle_common::abi::fn_name` key to its
-//! `axle_common::abi::symbol` constant by reading the row `abi::runtime_fn`
-//! holds for it. It is a free function and not a resolver method because the
-//! answer depends on nothing a build carries.
-//!
-//! ## Which path is canonical
-//!
-//! Three mechanisms reach a runtime symbol, each for a distinct caller
-//! shape — they are not interchangeable:
-//!
-//! * **`resolve_internal`** — for a role *stamped in metadata*
-//!   (`InternalRole`), where the binding may be overridden per build
-//!   (stdlib FFI vs bare runtime). This is the only path that consults
-//!   `StdlibMetadata`.
-//! * **[`runtime_symbol`]** — for a caller holding a *key* rather than a
-//!   symbol, because which symbol it wants is decided at emission: the
-//!   allocation tier picks `free` against `__axle_runtime_huge_free`, and a
+//! - [`AbiResolver::resolve_internal`] — the caller holds an [`InternalRole`]
+//!   and the resolver consults `StdlibMetadata`, because a *build* may rebind
+//!   that role (stdlib FFI vs bare runtime). An unregistered role is a typed
+//!   error, never a hardcoded fallback.
+//! - [`runtime_symbol`] — the caller holds a runtime *key*: which symbol it
+//!   wants is decided at emission, so the answer depends on nothing a build
+//!   carries and a free function reading the `abi::runtime_fn` row is enough.
+//!   The allocation tier picks `free` against `__axle_runtime_huge_free`, and a
 //!   program with no `Weak<T>` picks `axle_shared_dealloc` against
-//!   `axle_shared_free`. `alloc/{tier_resolver,refcount,array_free,
-//!   transitions,heap}.rs` are the sites that decide that way.
-//! * **Direct `symbol::*` into `RuntimeCall::new`** — the canonical path
-//!   for a call site that names one *fixed* primitive at compile time
-//!   (`arena_scope.rs` → `symbol::ARENA_RESET_TO_MARK`, `main_prologue.rs` →
-//!   `symbol::SIMD_INIT`, …). Prefer this whenever the symbol is a
-//!   compile-time constant: it skips the resolver entirely.
+//!   `axle_shared_free`; `alloc/{tier_resolver,refcount,array_free,transitions,
+//!   heap}.rs` are the sites that decide that way.
+//! - a `symbol::*` constant directly — the site names one fixed primitive at
+//!   compile time and skips the resolver entirely (`arena_scope.rs` →
+//!   `symbol::ARENA_RESET_TO_MARK`, `main_prologue.rs` → `symbol::SIMD_INIT`).
+//!   Prefer this whenever the symbol is a constant.
 //!
 //! Symbols with *double membership* (`Throw` / `Free` / `ArenaAllocate` /
-//! `ArenaReset` exist both as an `InternalRole` and as a `fn_name` key) all
-//! bottom out in the same `axle_common::abi` constant, so the paths cannot
-//! spell the symbol differently — but a call site picks by *what it holds* (a
-//! role → `resolve_internal`; a key → [`runtime_symbol`]; a compile-time
-//! symbol → direct), rather than resolving the same fact twice.
+//! `ArenaReset` exist both as an [`InternalRole`] and as a `fn_name` key) all
+//! bottom out in the same `axle_common::abi` constant, so the doors cannot spell
+//! the symbol differently. Splitting the roles this way keeps a rename a single
+//! edit in `axle_common::abi`: no branch here spells a symbol the table already
+//! owns, and a missing row is a compile error rather than a silently unlinked
+//! call.
 
 use axle_common::abi::{runtime_fn, stdlib_symbol};
 use axle_hir::stdlib_metadata::{InternalRole, StdlibMetadata};

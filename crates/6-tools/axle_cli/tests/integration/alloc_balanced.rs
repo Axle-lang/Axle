@@ -13,7 +13,7 @@
 //! This is that half, read off the counter the runtime already has. A sample
 //! carries `// ALLOC_BALANCED` when its allocations and its releases were
 //! measured equal; the marker is what makes the claim per-sample rather than
-//! global, because plenty of shapes in the corpus legitimately leak today
+//! global, because plenty of shapes in the corpus legitimately leak
 //! (an unwind path, an escape, an abandoned buffer no name reaches) and
 //! pinning those as balanced would be pinning a bug.
 //!

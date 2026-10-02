@@ -205,12 +205,11 @@ mod tests {
 
     #[test]
     fn test_exception_grammar_coincides_with_parser() {
-        // The walker's `parse_exception` is a deliberately decoupled
-        // re-implementation of the parser's `exception` grammar
-        // (`axle_parser::declarations::structs`). This pins the shared
-        // surface: a sample the real parser accepts must extract to
-        // the same name/base/field/ctor shape — if the parser grammar
-        // evolves, this sample (and the walker) must follow.
+        // The walker's `parse_exception` deliberately re-implements the
+        // parser's `exception` grammar (`axle_parser::declarations::structs`).
+        // This pins the shared surface: what the real parser accepts must
+        // extract to the same name/base/field/ctor shape, so the sample follows
+        // the grammar.
         let src = "exception Foo : IOException {
                    code : i32,
                    constructor(code : i32) { self.code = code; }
@@ -384,11 +383,10 @@ mod tests {
 
     #[test]
     fn test_extract_native_generic_function_angle_depth_tracked() {
-        // `signature_until_body_or_semi` (tokens.rs) tracks paren AND angle
-        // depth together: a generic parameter type (`Ptr<T>`) nested inside
-        // the parameter list must not be mistaken for the function's own
-        // `<T>` closing, and the semicolon terminator must still end the
-        // scan at depth 0.
+        // `signature_until_body_or_semi` tracks paren AND angle depth
+        // together: a generic parameter type (`Ptr<T>`) inside the parameter
+        // list must not be mistaken for the function's own `<T>` closing, and
+        // the `;` must still end the scan at depth 0.
         let src = "extern \"C\" fn make<T>(x : Ptr<T>, y : i32) : T;";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.free_functions.len(), 1);
@@ -399,11 +397,10 @@ mod tests {
 
     #[test]
     fn test_extract_class_skips_non_field_identifier_then_parses_next_field() {
-        // `try_parse_field` (tokens.rs) restores its cursor on a shape
-        // mismatch (an identifier with no `:` behind it); `parse_class_body`
-        // (walker.rs) must then advance past just that one token and still
-        // recover the real field that follows, rather than getting stuck or
-        // eating the next field's tokens.
+        // `try_parse_field` restores its cursor on a shape mismatch (an
+        // identifier with no `:` behind it); `parse_class_body` must then
+        // advance past just that token and still recover the real field that
+        // follows, rather than eating the next field's tokens.
         let src = "class C {\n\
                    stray\n\
                    name : string,\n\

@@ -34,6 +34,10 @@ pub(in crate::hir_builder) struct RecordDecl<'a> {
 
 /// Record the layout `record` declares, if it declares one.
 ///
+/// Called at the two points a `class` / `struct` declaration is seen, because
+/// that is where the annotations still are: a later pass could only re-derive
+/// the layout from a shape that no longer carries the marker.
+///
 /// `@layout(packed)` without the marker is **E0751** and records nothing: padding
 /// is only observable to something outside the program reading the bytes,
 /// so without the marker the annotation costs density for no audience.

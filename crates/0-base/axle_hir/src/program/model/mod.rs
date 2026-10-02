@@ -1,0 +1,16 @@
+//! The shapes a `HirProgram` holds — declarations, bindings, and the
+//! per-declaration annotations sema stamps on them.
+//!
+//! Entry invariant: every module here defines data, never a query over
+//! the container. Exit: `HirProgram` re-exports the items these modules
+//! define, so callers keep naming them through `crate::program`.
+
+pub mod alloc_strategy;
+pub mod annotation_value;
+pub mod async_drop;
+pub mod binding;
+pub mod destructors;
+pub mod dispatch_tables;
+pub mod function;
+pub mod type_def;
+pub mod value_type;

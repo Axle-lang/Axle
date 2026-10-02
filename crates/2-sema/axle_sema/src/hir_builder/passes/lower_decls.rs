@@ -44,12 +44,10 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
         f: &FunctionDecl,
         span: Span,
     ) {
-        // Overwrite the placeholder slot reserved by `RegisterVisitor`.
-        // `push_function` here would append a fresh slot past any
-        // nested fns that were pushed during the body walk. A missing
-        // registration is a compiler-bug, not a user-facing one, but
-        // we emit it as a diagnostic and skip the body instead of
-        // panicking.
+        // Overwrite the placeholder slot reserved by `RegisterVisitor`: `push_function`
+        // here would append a fresh slot past any nested fns pushed during the body walk.
+        // A missing registration is a compiler bug, but it is emitted as a diagnostic and
+        // the body skipped rather than panicking.
         let Some(reserved) = ctx.naming.ids.lookup_function(&f.name) else {
             ctx.err(SemanticError::pre_pass_missing(
                 &pre_pass_label::function(&f.name),
@@ -75,11 +73,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        // Push the struct's type-parameter scope before lowering any member,
-        // exactly as `on_class` does. Without it, `A` inside
-        // `struct Pair<A, B>` resolves to E0014 in user code and to a silent
-        // `Unit` under the stdlib fallback — which types the field `void` and
-        // makes every layout decision downstream wrong rather than rejected.
+        // Push the struct's type-parameter scope before lowering any member, as
+        // `on_class` does: without it `A` in `struct Pair<A, B>` resolves to E0014
+        // in user code and to a silent `Unit` under the stdlib fallback.
         let type_params: Vec<String> = s.generic_params.iter().map(|p| p.name.clone()).collect();
         let traits = &self.traits;
         ctx.with_type_param_scope(&type_params, |ctx| {
@@ -108,12 +104,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        // Push the class's type-parameter scope before lowering
-        // any member: field types, method sigs, ctor params,
-        // method bodies. Without this, `T` inside `class Box<T>`
-        // would silently resolve to `Unit` (stdlib-mode fallback)
-        // or `E0014` (user-mode), silently breaking generic
-        // typechecking.
+        // Push the class's type-parameter scope before lowering any member: field types,
+        // method sigs, ctor params, method bodies. Without it, `T` inside `class Box<T>`
+        // resolves to `Unit` or `E0014`, silently breaking generic typechecking.
         let type_params: Vec<String> = c.generic_params.iter().map(|p| p.name.clone()).collect();
         let traits = &self.traits;
         ctx.with_type_param_scope(&type_params, |ctx| {
@@ -121,11 +114,9 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ctx.program.set_type(id, def);
             ctx.stamp_type_declared_here(id);
             lower_class_members(ctx, type_def::class_body(c), id, span);
-            // Lower each `when T : Bound { … }` group into a gated method
-            // template, recorded off the class's own method table so it is
-            // reachable only through an instantiation that satisfies the
-            // bound. Runs after the class's own members so a gated
-            // method never shadows a declared one.
+            // Lower each `when T : Bound { … }` group into a gated method template, recorded
+            // off the class's own method table so it is reachable only through an instantiation
+            // that satisfies the bound. Runs after the members so a gated method never shadows one.
             type_def::lower_when_methods(ctx, c, id, span);
             // Fill the body of every defaulted trait method the class omits,
             // into the `FunctionId` pass 1 reserved for it. Runs after the
@@ -171,25 +162,18 @@ impl declaration_visitor::DeclarationVisitor for LowerDeclarationsVisitor<'_> {
             ));
             return;
         };
-        // Push the trait's type-parameter scope before lowering any method
-        // signature, exactly as `on_class` does for a class's members. A
-        // `trait List<T>` states its whole contract in terms of `T`
-        // (`fn get(self, i : i32) : T`), so without the scope every one of
-        // those resolves to `E0014` in user code and — until the stdlib
-        // fallback was closed over a named list — to a silent `Unit` in a
-        // stdlib source, which types the contract `void` and lets any
-        // implementation satisfy it.
+        // Push the trait's type-parameter scope before lowering any signature, as
+        // `on_class` does. A `trait List<T>` states its contract in terms of `T`,
+        // so without the scope each `T` resolves to E0014 in user code and to a
+        // silent `Unit` in a stdlib source, typing the contract `void`.
         let type_params: Vec<String> = t.generic_params.iter().map(|p| p.name.clone()).collect();
         let def = ctx.with_type_param_scope(&type_params, |ctx| type_def::trait_def(ctx, t, span));
         ctx.program.set_type(id, def);
         ctx.stamp_type_declared_here(id);
-        // Record the exact types the trait's `impl Self` table covers, so
-        // a primitive (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to
-        // single-method traits, symmetric with `lower_impl_self_bodies`: only
-        // there does the flat `impl Self` table yield a dispatchable body, so
-        // recording satisfaction for a multi-method trait would accept a
-        // primitive that has no body to dispatch — a clean E0601 at the bound
-        // site beats a codegen ICE on the receiver.
+        // Record the exact types the trait's `impl Self` table covers, so a primitive
+        // (`i32`) can satisfy a `<K: ThisTrait>` bound. Gated to single-method traits,
+        // symmetric with `lower_impl_self_bodies`: only there does the flat table yield a
+        // dispatchable body, so a clean E0601 at the bound site beats a codegen ICE later.
         if t.methods.len() == 1 {
             let impl_self_types = type_def::resolve_impl_self_types(ctx, &t.impl_self, span);
             if !impl_self_types.is_empty() {
@@ -336,7 +320,7 @@ fn lower_struct_methods(ctx: &mut LowerCtx, s: &StructDecl, id: axle_hir::TypeId
             ));
             continue;
         };
-        let hf = function::convert_struct_method(
+        let hf = function::convert_method(
             ctx,
             &function::MethodCtx {
                 class_name: &s.name,
@@ -451,13 +435,10 @@ fn call_str(b : Box) : i64 { return b.take(\"hi\"); }\n\
             "both overloads must reach the HIR as distinct functions, got {:?}",
             takes.iter().map(|f| &f.name).collect::<Vec<_>>()
         );
-        // Distinguish the two lowered bodies by their returned value: the
-        // `i64` overload returns `x + 1` (an ArithBinary), the `string`
-        // overload returns the literal `99`. An explicit `return …;` lands
-        // as a trailing `HirStmtKind::Return` statement (not `body.result`
-        // — that slot is for an *implicit* tail expression), so pull the
-        // returned expression's kind from there. If lowering had collapsed
-        // onto one slot both functions would carry the SAME kind.
+        // Distinguish the two lowered bodies by their returned value: the `i64` overload
+        // returns `x + 1` (an ArithBinary), the `string` overload the literal `99`. An
+        // explicit `return …;` lands as a trailing `HirStmtKind::Return` statement (not
+        // `body.result` — that slot is for an *implicit* tail expression), so pull the kind from there.
         fn returned_kind(f: &axle_hir::HirFunction) -> Option<&axle_hir::HirExprKind> {
             f.body.stmts.iter().find_map(|s| match &s.kind {
                 HirStmtKind::Return(Some(e)) => Some(&e.kind),

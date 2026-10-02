@@ -49,19 +49,47 @@ script that was never written.
 |---|---|---|
 | `dead-link` | the link lands | the files a checkout has |
 | `dead-anchor` | `page.md#heading` exists | the target page's headings |
+| `dead-section` | `§"Title"` names a section | the headings and bold lead-ins of the linked pages and of the page itself |
 | `dead-line-ref` | `file.rs:120` has 120 lines | the file's length |
 | `dead-path` | a backticked path exists | the roots `crates/ tools/ tests/ docs/ web/ .claude/ .github/` |
 | `unknown-symbol` | a name exists | `E0xxx`, `CONV-XXX`, a `.sh` under `tools/` or `crates/`, `Hir*Kind::Variant` |
 | `unknown-module-path` | a Rust path into the workspace leads somewhere | every crate's module tree and the names each module defines |
+| `stale-inventory` | a `tree.md` describes the tree it counts | the files under the directories the page's registry declares |
 
-**"Exists" means in a checkout, not on this disk.** A path git ignores counts
-as absent even when the file is there, and a page in an ignored file is not
-scanned (`crates/7-dev/axle_doccheck/src/ignored.rs`). Generated output —
-`axle_doc`'s reference JSON under `web/`, a build's `target/` — is present after
-a local build and missing from a CI checkout, so a reference to it resolved here
+**A generated inventory is a claim too.** An area's `tree.md` lists every file
+of the directories it inventories with its line count — production lines for a
+Rust tree, raw lines for the `.axle` surface — which is a reference
+that rots exactly as a link does — a file added, a body grown, and the row is
+wrong while reading as fresh. `stale-inventory` walks the tree and fails on a
+block too many, one too few, a diverging row or a wrong row count. It is the
+one check that also writes: `cargo run -p axle_doccheck -- --write` regenerates
+the blocks from the tree, which is how a page is created and how a drifted one
+is repaired. The registry of pages and directories lives in
+`crates/7-dev/axle_doccheck/src/checks/inventory.rs`.
+
+**A `§"…"` reference is a link nobody follows.** The corpus cross-references a
+*section* in running prose — `[destructors.md](../memory/runtime/destructors.md) §"Arena objects"` —
+where a markdown link would name the same page but
+not the passage. Nothing renders the section name and no reader clicks it, so
+it rots exactly as a link does and stays broken longer. The page it points at
+is read from the paragraph holding it: every page that paragraph links to, plus
+the page the reference sits on, since a page indexing its own sections writes
+the reference with no link beside it. What counts as a section is a heading or
+a bold lead-in opening a paragraph
+([`crates/7-dev/axle_doccheck/src/corpus.rs`](../../../crates/7-dev/axle_doccheck/src/corpus.rs)),
+and a reference resolves when a candidate's section *starts with* it: the
+corpus quotes the head of a title and drops the tail.
+
+**"Exists" means in a checkout, not on this disk.** A path git does not track
+counts as absent even when the file is there, and a page in an untracked file
+is not scanned (`crates/7-dev/axle_doccheck/src/untracked.rs`). Generated
+output — `axle_doc`'s reference JSON under `web/`, a build's `target/` — is
+present after a local build and missing from a CI checkout; so are a
+contributor's own untracked programs under `tests/programs/`, and the files of
+a submodule CI does not initialise. A reference to any of them resolved here
 and failed there, and the run a contributor saw green was a statement about
-their machine. Asking git makes the two runs the same run. A file created and
-not yet committed still resolves: git ignores it only if a `.gitignore` says so.
+their machine. Asking git makes the two runs the same run. A new file resolves
+once it is in the index: `git add` it before the run, as the commit will.
 A run where `git` cannot be started is not clean: it would have fallen back to
 this disk without saying so. A reference to generated output is not
 allowlisted either — the page names what is in the repository (the generator,

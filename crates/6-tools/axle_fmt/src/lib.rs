@@ -7,7 +7,7 @@
 //! Pipeline role: a configurable pretty-printer that sits beside the
 //! compiler proper. It tokenizes and parses source exactly as the
 //! front-end does, lowers the resulting AST to a Wadler/Prettier-style
-//! [`Doc`](doc::Doc) document, and renders that to text under an
+//! `Doc` document, and renders that to text under an
 //! [`FmtConfig`]. It never runs sema or codegen — formatting stops at the
 //! parser.
 //!
@@ -19,17 +19,17 @@
 //! mangle a broken buffer.
 //!
 //! Comment fidelity: the lexer discards comments and the parser stores
-//! none on the AST, so [`comments`] re-scans the raw source and the
+//! none on the AST, so the `comments` module re-scans the raw source and the
 //! lowering layer re-emits each comment ahead of the nearest following
-//! item or statement (leading / standalone granularity). Trailing
-//! comments on the same line as code, and `@vectorize` / `@unroll` loop
-//! decorators, are not yet reattached — see the crate README.
+//! item or statement (leading / standalone granularity). A comment on the
+//! same line as code travels with the entry it follows and is aligned into
+//! the block's comment column — see the crate README.
 
-pub mod comments;
+pub(crate) mod comments;
 pub mod config;
-pub mod doc;
-pub mod error;
-pub mod lower;
+pub(crate) mod doc;
+pub(crate) mod error;
+pub(crate) mod lower;
 
 use std::collections::HashMap;
 

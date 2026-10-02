@@ -4,8 +4,7 @@
 //!   API in this crate.
 //! - [`msg`] — message factories. Every diagnostic string the
 //!   pipeline ever emits is constructed by a function in that
-//!   sub-module so the wording lives in exactly one place
-//!   (CLAUDE.md rule on canonical home for error messages).
+//!   sub-module so the wording lives in exactly one place (CONV-008).
 
 pub(crate) mod msg;
 

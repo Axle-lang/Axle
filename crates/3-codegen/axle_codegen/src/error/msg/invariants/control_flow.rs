@@ -13,14 +13,13 @@
 //! at `-O0` and undefined behaviour above it: a program that falls through
 //! must say so, not miscompile.
 
-/// `for (x of expr)` / `for (x in expr)` where `expr` is not a
-/// `Range<T>` requires the iterator protocol (`expr.iter()`,
-/// `Iterator::next`, `Iterator::done`), which codegen does not
-/// lower. Only `for (x of lo..hi)` is supported; any other iterable
-/// is rejected here rather than silently mis-lowered.
-pub const UNSUPPORTED_FOR_OVER_NON_RANGE: &str =
-    "for-of/for-in over a non-Range iterable — iterator protocol \
-     lowering is pending; only `for (x of lo..hi)` is currently supported";
+/// `for (x of expr)` where `expr` is not a `Range<T>`. Sema's
+/// `hir_checks::range_check` refuses every non-`Range` iterable with E0517
+/// (and a non-integer range with E0518), so reaching codegen means the check
+/// did not run. A `Range` is the only iterable the lowering knows how to step.
+pub const FOR_OVER_NON_RANGE_LEAKED_PAST_SEMA: &str =
+    "internal: for-of over a non-Range iterable reached codegen — sema's \
+     `range_check` should have rejected it with E0517/E0518";
 
 /// Both `if` engines leave the builder at the merge block, so reaching the seal
 /// with the builder in no block means one of them returned without closing — a
@@ -88,11 +87,9 @@ pub const FOR_OF_RANGE_INDUCTION_UNBOUND: &str =
 pub const FOR_OF_RANGE_ELEM_NOT_INTEGER: &str =
     "for_of_range: range element type is not an integer — sema's hir_checks::range_check (E0518) must reject a floating-point for-of range before codegen";
 
-// The `abs` builtin (`hir_codegen::builtins`).
-// Sema's `transforms::abs_idiom` synthesises `Call(Builtin(abs), [Mod])`
-// from the source pattern `let v = e % c; if v < 0 { v = -v; }`. The
-// codegen emitter routes that to `@llvm.abs.iN`; the messages below
-// fire only on shapes the rewriter is supposed to have filtered out.
+// The `abs` builtin (`hir_codegen::builtins`): sema's `transforms::abs_idiom`
+// synthesises `Call(Builtin(abs), [Mod])` from `let v = e % c; if v < 0 { v = -v; }`,
+// which codegen routes to `@llvm.abs.iN`; these fire only on rewriter misses.
 
 pub const SREM_ABS_UNSUPPORTED_TY: &str = "abs builtin: unsupported integer type";
 pub const LLVM_ABS_NO_VALUE: &str = "@llvm.abs returned no value";

@@ -128,9 +128,20 @@ pub(in crate::hir_codegen) fn field_type<'hir>(
         .map(|f| &f.ty)
 }
 
-/// How many stored fields `id` declares — the length any permutation of them
-/// must have. Zero for a definition that stores none, which is also the length
-/// no permutation can match, so such a type is never permuted.
-fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
+/// How many stored fields `id` declares — the one door for the question, and
+/// the length any permutation of them must have. Zero for a definition that
+/// stores none, which is also the length no permutation can match, so such a
+/// type is never permuted.
+///
+/// The count is `declared_fields`, which already classifies the definition
+/// (struct / class / exception carry a list, trait / enum / alias an empty
+/// one); a second site matching the variants to reach `.len()` re-spells that
+/// classification and drifts from it the moment a variant joins either side.
+/// And the definition is reached through [`ProgramCodegen::type_def`], the
+/// `get` on the id-keyed table: sema mints `TypeId.0` as the table's own
+/// position (`HirProgram::push_type`), so a `find` over it answers a question
+/// about the table's order that no caller asks, and its `None` reads like
+/// "no fields" where the truth would be "no such type".
+pub(in crate::hir_codegen) fn field_count(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> usize {
     cg.type_def(id).map_or(0, |def| def.declared_fields().len())
 }

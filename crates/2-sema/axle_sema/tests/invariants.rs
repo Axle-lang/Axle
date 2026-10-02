@@ -23,7 +23,7 @@ fn stdlib_metadata() -> &'static StdlibMetadata {
         let mut merged = StdlibMetadata::decode(axle_stdlib::STDLIB_METADATA)
             .expect("test harness: stdlib_meta.bin failed to deserialise");
         // Mirror the CLI / LSP merge so the root of the throwable
-        // circuit (`Exception`, defined in `runtime/lang.axle`) is
+        // circuit (`Exception`, defined in `axle_runtime/axle/lang.axle`) is
         // visible to invariant tests that declare user exception
         // subclasses.
         if !axle_runtime::RUNTIME_METADATA.is_empty() {
@@ -245,12 +245,11 @@ fn container_move_arg_not_stack_promoted() {
 }
 
 /// **Invariant**: a constructor-invoking allocation expression carries
-/// the same per-call-site owned-local unwind cleanup stamp as a
-/// throwing `Call`. `holder` owns a heap `i32[]` when `new Bomb(...)`
-/// (whose ctor throws) runs — the alloc expr's node id must appear in
-/// `HirProgram::call_site_unwind_cleanups` so codegen's post-ctor
-/// unwind edge releases the buffer. A regression here is a silent
-/// leak-on-throw (FINDING-003 / B-S2 increment i).
+/// the same owned-local unwind cleanup stamp as a throwing `Call`. `holder`
+/// owns a heap `i32[]` when `new Bomb(...)` (whose ctor throws) runs — the
+/// allocation node's own unwind edge must carry the live `buf`'s cleanup so
+/// codegen's post-ctor unwind edge releases it. A regression here is a
+/// silent leak-on-throw.
 #[test]
 fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     let src = r#"
@@ -284,11 +283,14 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
     let hir = analyze_with_opts(&program, AnalyzeOptions::with_stdlib(stdlib_metadata()))
         .expect("must analyze cleanly");
 
-    use axle_hir::{HirExpr, HirExprKind, HirNodeId, HirVisit};
-    struct AllocIds {
-        ids: Vec<HirNodeId>,
+    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::{HirExpr, HirExprKind};
+    use axle_hir_facts::cfg::unwind;
+    struct AllocStamp {
+        allocs: usize,
+        stamped: usize,
     }
-    impl HirVisit for AllocIds {
+    impl HirVisit for AllocStamp {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if matches!(
                 expr.kind,
@@ -297,9 +299,12 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
                     | HirExprKind::ArenaAlloc(_)
                     | HirExprKind::SharedAlloc(_)
             ) {
-                self.ids.push(expr.id);
+                self.allocs += 1;
+                if unwind::node_unwind_cleanups(expr).is_some() {
+                    self.stamped += 1;
+                }
             }
-            axle_hir::walk_hir_expr(self, expr);
+            walk_hir_expr(self, expr);
         }
     }
     let holder = hir
@@ -307,20 +312,19 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         .iter()
         .find(|f| f.name == "holder")
         .expect("holder must exist");
-    let mut collector = AllocIds { ids: Vec::new() };
+    let mut collector = AllocStamp {
+        allocs: 0,
+        stamped: 0,
+    };
     axle_hir::walk_hir_function(&mut collector, holder);
     assert!(
-        !collector.ids.is_empty(),
+        collector.allocs > 0,
         "holder must contain a ctor-invoking allocation expression"
     );
     assert!(
-        collector
-            .ids
-            .iter()
-            .any(|id| hir.call_site_unwind_cleanups.contains_key(id)),
-        "the alloc expression invoking Bomb's throwing ctor must be \
-         stamped in call_site_unwind_cleanups (owned `buf` is live \
-         across it)"
+        collector.stamped > 0,
+        "the alloc expression invoking Bomb's throwing ctor must carry the \
+         live owned `buf`'s cleanup on its own unwind edge"
     );
 }
 
@@ -516,8 +520,8 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
 /// **Invariant**: no `base` edge crosses between the two type circuits.
 /// A `HirTypeDef::Class` never descends from a throwable, and a
 /// `HirTypeDef::Exception` never descends from a class — including
-/// through the stdlib types synthesised from metadata, which is where
-/// the AST-level walk used to lose the chain.
+/// through the stdlib types synthesised from metadata, the case a walk
+/// that follows the AST alone cannot see.
 ///
 /// The crossing is not a taste question: the circuit decides whether the
 /// `__type_id` tag sits in the leading or the trailing slot, so an

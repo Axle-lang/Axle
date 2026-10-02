@@ -27,12 +27,14 @@ class Const : Reader {
     }
 }
 
-fn pull(r : dyn Reader) : i32 {   // dispatched at runtime from r's type
+// Dispatched at runtime, off r's own type header.
+fn pull(r : dyn Reader) : i32 {
     return r.read();
 }
 
 fn main() : i32 {
-    Console::println(pull(new Mem(30)) + pull(new Const()));   // 42
+    let n : i32 = pull(new Mem(30)) + pull(new Const());
+    Console::println(n);                        // 42
     return 0;
 }
 ```

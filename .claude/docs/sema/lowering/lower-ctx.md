@@ -18,17 +18,19 @@ beside the state.
 | per function | `fn_ctx: FunctionCtx` | `ctx/function_ctx.rs` | one function, reset by `begin_function` |
 | monomorphisation | `generics: GenericsCtx` | `ctx/generics.rs` | `stdlib_class::instantiate` only |
 | class-synthesis re-entry | `synthesis_guards: SynthesisGuards` | `ctx/synthesis_guards.rs` | while a `synthesize` call is on the stack |
-| workspace | `current_crate`, `dep_aliases`, `exports`, `current_module` | `ctx/lower_ctx.rs` | per crate / per declaration |
+| per crate | `crate_ctx: CrateCtx` | `ctx/crate_ctx.rs` | once per crate, by `enter_crate` |
+| per declaration | `current_module: ModuleKey` | `ctx/lower_ctx.rs` | once per top-level declaration, by the walk |
 
-The doors onto each cluster live with it: `ctx/narrowing.rs` (the balanced
+The doors onto each cluster live with it: `ctx/scope_doors.rs` (the balanced
 scope / guard / `unsafe` helpers), `ctx/diagnostics.rs` (the error sink and
 user-facing type rendering), `ctx/snapshot.rs` (per-function save / restore),
+`ctx/crate_ctx.rs` (the crate and cross-crate resolution doors),
 `ctx/callable.rs` (callable-name resolution).
 
 ## The caller's request (`opts: LoweringOptions`)
 
 Copied from `AnalyzeOptions` **as one struct** by `LoweringOptions::from_analyze`,
-called from `hir_builder::ctx_from_opts`. Nothing in lowering writes a knob
+called from `ctx_from_opts` (in `hir_builder/api.rs`). Nothing in lowering writes a knob
 back, so every reader sees what the caller asked for.
 
 Grouping them is the point. There are two entry points (single-crate and
@@ -59,7 +61,28 @@ Survives the whole sema run.
 | `stdlib_meta: StdlibMetadata` | empty by `new()`; populated via `with_stdlib_metadata(meta)` (production) or injected by tests |
 | `node_ids: NodeIdAllocator` | the `HirNodeId` minter, exposed through the `axle_hir::NodeBuilder` impl — the same allocator type the post-lowering passes use, so both halves of sema share one fresh-id mechanism |
 | `type_param_scope: Vec<String>` | the generic type params in scope at this point in the walk; push/pop balanced via `with_type_param_scope` |
-| `current_crate` / `dep_aliases` / `exports` / `current_module` | workspace state — the crate being lowered, its `use <alias>` → `CrateId` map, the whole-workspace `pub`-export index, and the module whose declarations are being lowered; the first three are inert on the single-crate path |
+| `current_module: ModuleKey` | the module whose declarations are being lowered — set once per top-level declaration by the walk. The per-declaration half of the workspace state; its per-crate companion lives on `crate_ctx` (see below) |
+
+## Per-crate state (`crate_ctx: CrateCtx`)
+
+`ctx/crate_ctx.rs`. A workspace build installs one crate's context through
+`enter_crate` before walking that member's declarations; the single-crate path
+never calls the door, so the context stays at the root crate with no aliases
+and no export entries — inert, which every reader already handles.
+
+| Field | Role |
+|---|---|
+| `current_crate: CrateId` | the crate being lowered; stamped onto each `HirFunction` so two crates' identically-named items get distinct mangled symbols |
+| `dep_aliases: HashMap<String, CrateId>` | the crate's `use <alias>::…` → `CrateId` map, consulted when a path root is neither a local name nor a stdlib module alias |
+| `exports: ExportTable` | the whole-workspace `pub`-item index, filled crate-by-crate by `record_exports` and read by cross-crate resolution |
+
+`enter_crate` is the single door that installs `dep_aliases` and `exports`
+together, so an alias can never name a crate the export table does not hold;
+`resolve_crate_item` and `crate_class_statics` are the readers. The module
+whose declarations are being lowered is **per-declaration** state and stays on
+`LowerCtx` as `current_module`, because a trait's default body and a `when`
+method are grafted onto a class in another file: the module moves per
+declaration while the crate does not.
 
 ## Monomorphisation state (`generics: GenericsCtx`)
 
@@ -211,7 +234,7 @@ constructors on `LowerCtx`:
   raw-pointer gates (`in_unsafe()`) accept `ptr<T>` deref / `i64 ↔ ptr`
   casts inside it.
 
-All four live in `ctx/narrowing.rs` and are balanced for the normal return
+All four live in `ctx/scope_doors.rs` and are balanced for the normal return
 path only: `f` returns by value and production code never panics (CONV-023),
 so the pops always run. None is a `Drop` guard.
 

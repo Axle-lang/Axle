@@ -32,6 +32,20 @@ enum Sort {
     Down,
 }
 
+/**
+ * `floor(log2 n)` for `n >= 1` — the base of the introsort recursion-depth
+ * budget, past which a range falls to heapsort.
+ */
+fn __floorLog2(n : i64) : i64 {
+    let r : i64 = 0;
+    let v : i64 = n;
+    while (v > 1) {
+        v = v / 2;
+        r = r + 1;
+    }
+    return r;
+}
+
 class ArrayList<T> {
     data : T[];
     len  : i64;
@@ -270,7 +284,7 @@ class ArrayList<T> {
         if (self.len > 1) {
             match type T {
                 i8 | i16 | i32 | i64 | bool | char | f32 | f64 => self.__radixSort(0),
-                _ => self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len)),
+                _ => self.__introsort(0, self.len - 1, 2 * __floorLog2(self.len)),
             }
         }
     }
@@ -294,7 +308,7 @@ class ArrayList<T> {
     /** Ascending introsort followed by an in-place reverse — the
      *  descending path for the comparison-sorted (`string` / class) types. */
     fn __introsortDescending(mut self) : void {
-        self.__introsort(0, self.len - 1, 2 * self.__floorLog2(self.len));
+        self.__introsort(0, self.len - 1, 2 * __floorLog2(self.len));
         self.__reverseRange(0, self.len - 1);
     }
 
@@ -325,17 +339,6 @@ class ArrayList<T> {
         let tmp : T = self.data[a];
         self.data[a] = self.data[b];
         self.data[b] = tmp;
-    }
-
-    /** `floor(log2 n)` for `n >= 1` — the recursion-depth-budget base. */
-    fn __floorLog2(self, n : i64) : i64 {
-        let r : i64 = 0;
-        let v : i64 = n;
-        while (v > 1) {
-            v = v / 2;
-            r = r + 1;
-        }
-        return r;
     }
 
     /** Reverse the elements in `[lo, hi]` in place. */

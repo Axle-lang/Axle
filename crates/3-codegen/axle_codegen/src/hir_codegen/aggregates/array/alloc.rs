@@ -68,11 +68,9 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
     let align = align_for_size(Some(elem_size));
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
-    // The 32 KiB stack bound puts `count_const` far below `u32::MAX`, so this
-    // refusal is unreachable while that bound holds. It is the door and not a
-    // `debug_assert` because a release build asserts nothing, and the failure
-    // it would let through is an `[N x T]` shorter than the program asked for
-    // — every address computed through it landing inside the shorter one.
+    // The stack bound puts `count_const` far below `u32::MAX`, so this refusal
+    // is unreachable while it holds. The door rather than a `debug_assert`: a
+    // release build asserts nothing, and a short `[N x T]` misplaces addresses.
     let arr_ty = types::array_type_of(elem_ty, count_const)?;
     let alloca = cg.entry_slot(arr_ty.into(), labels::LL_ARRAY_ALLOCA)?;
 
@@ -167,12 +165,10 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
         return Ok(ptr);
     }
 
-    // Dynamic count: sema stamps `HugeAlloc` only for a positive-constant
-    // count whose static product clears the huge threshold — the same
-    // `checked_mul` guard the folded path applies — so the huge tier is
-    // always handled above and only a libc tier reaches here. A huge tier at
-    // a dynamic site would allocate through libc `malloc` and free through
-    // `munmap`: heap corruption, so it is refused rather than collapsed.
+    // Dynamic count: sema stamps `HugeAlloc` only for a positive-constant count
+    // whose product clears the threshold, so the huge tier is always handled
+    // above. At a dynamic site it would malloc through libc and free through
+    // `munmap` — heap corruption — so it is refused rather than collapsed.
     if ops.is_huge() {
         return Err(internal_err(msg::MALLOC_ARRAY_BUFFER_HUGE_DYNAMIC));
     }
@@ -213,16 +209,9 @@ fn try_const_total_alloc<'ctx, 'hir>(
         return Ok(None);
     };
 
-    // Two tiers reach the same one-argument call, so the question is only
-    // whether this one may:
-    //
-    // * the huge tier always may — `__axle_runtime_huge_alloc`
-    //   `mmap(MAP_ANONYMOUS)`s and `madvise(MADV_HUGEPAGE)`s a 2 MiB-aligned
-    //   region the kernel promotes to huge pages, freed by the matching
-    //   `__axle_runtime_huge_free` (munmap);
-    // * the libc tier only for a request the small-allocation path is for.
-    //   Above it the folded total is left behind and the dynamic path sizes
-    //   the request instead.
+    // Two tiers reach the same call; only some may take the folded total. The
+    // huge tier always may (`__axle_runtime_huge_alloc` mmaps an aligned region,
+    // freed by `__axle_runtime_huge_free`); the libc tier only up to `u32::MAX`.
     if ops.is_huge() || total <= u64::from(u32::MAX) {
         return emit_const_sized_alloc(cg, ops.allocator, total, align).map(Some);
     }

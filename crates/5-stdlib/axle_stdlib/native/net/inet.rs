@@ -70,11 +70,10 @@ fn __axle_stdlib_net_InetAddress_getByName(_handle: i64, host: AxleString) -> i6
 
 #[axle_native]
 fn __axle_stdlib_net_InetAddress_getLocalHost(_handle: i64) -> i64 {
-    // The name the machine answers a resolver with, not one an environment
-    // variable claims: the variable says what whoever launched the process
-    // wrote there. `localhost` is the fallback rather than a failure — it is
-    // still the machine the caller asked about, even when no name is
-    // published for it.
+    // The name the machine answers a resolver with, not an environment
+    // variable's claim (which says only what launched the process wrote).
+    // `localhost` is the fallback, not a failure — it is still the machine
+    // the caller asked about even with no published name.
     let host = sys::hostname().unwrap_or_else(|| "localhost".to_string());
     register_resolved(host)
 }

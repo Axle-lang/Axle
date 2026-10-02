@@ -179,11 +179,9 @@ pub(in crate::hir_codegen) fn malloc_array_core<'ctx, 'hir>(
             strategy,
             zero_data,
             supersedes: None,
-            // No HIR node here — the caller already reduced the count to a
-            // value, so there is nothing left to look a proof up on. A `T[]`
-            // literal's constant element count folds on the constant path
-            // ahead of the bound; a spread / join total is a genuine runtime
-            // value and keeps its guard, which is what `Unproven` says.
+            // No HIR node here — the count is already a value, so there is no
+            // proof to look up. A `T[]` literal's constant count folds ahead of
+            // the bound; a spread / join total keeps its guard (`Unproven`).
             bound: CountBound::Unproven,
         },
     )
@@ -226,21 +224,10 @@ fn malloc_array_core_with<'ctx, 'hir>(
         Some(old_user) => emit_buffer_realloc(cg, total, align, old_user)?,
         None => emit_buffer_alloc(cg, strategy, &ops, total, align)?,
     };
-    // An owning-element array (sema-stamped `zero_data`) must have its data
-    // zeroed: `malloc` leaves it uninitialised and the header writes
-    // `length = count`, so the scope-exit per-element `RefcountDec` / dtor
-    // walk would touch a garbage pointer in any slot never written. A zeroed
-    // slot is null, making that walk a null-safe no-op (CONV-001: the
-    // decision is `alloc_routing`'s, codegen only transcribes the flag). The
-    // header bytes are zeroed too, then overwritten by `write_array_header`.
-    // Both writes below — the optional zero-fill and the `[cap|len]` header —
-    // store through `base` unconditionally, so an allocator that answered null
-    // would turn them into stores to address zero. `base` cannot be null:
-    // `ProgramCodegen::emit_checked_alloc` is what produced it, and it branches
-    // to an abort before yielding a pointer. LLVM cannot fold that compare away
-    // — `dereferenceable_or_null(N)` states precisely that the result may be
-    // null — which is the point: the check exists because the optimiser is
-    // right that null is reachable.
+    // `zero_data` marks an owning-element array the scope-exit walk will visit:
+    // `malloc` leaves the data uninitialised while the header writes `length`,
+    // so a garbage pointer would be walked — zeroing nulls the slot and makes
+    // the walk a no-op. `base` cannot be null (`emit_checked_alloc` aborts first).
     if zero_data {
         let zero = cg.types().int(IntBits::B8).const_zero();
         cg.memset_buffer(base, 8, zero, total)?;
@@ -281,20 +268,10 @@ fn emit_buffer_realloc<'ctx, 'hir>(
     align: u32,
     old_user: Pointer<'ctx>,
 ) -> Result<Pointer<'ctx>, CodegenError> {
-    // The same walk-back the `Free` / `FreeArray` lowerings use — `realloc`
-    // releases the old block itself, so it must be handed the exact base
-    // `free` would have been, from the one helper that computes it.
-    //
-    // Except on null. The walk-back is `old_user - ARRAY_HEADER_SIZE`, and
-    // on a null pointer that is `0xffff_ffff_ffff_fff0` — handing *that* to
-    // `realloc` is heap corruption, not a no-op. A null buffer is reachable
-    // here: the recogniser accepts the free sema synthesises for a field's
-    // displaced value, and such a field is zero-initialised, so the first growth of a
-    // never-allocated buffer arrives with `old_user == null`.
-    //
-    // `realloc(NULL, n)` is defined by the C standard as `malloc(n)`, so the
-    // whole fix is to let the null through unoffset. A `select` rather than a
-    // branch: both arms are already computed and neither can fault.
+    // The same walk-back `Free` / `FreeArray` use, so `realloc` gets the base
+    // `free` would. Null is the exception: `old_user - ARRAY_HEADER_SIZE` is
+    // corruption, and a first growth arrives null, so it passes through
+    // unoffset via a `select` (`realloc(NULL, n)` is `malloc(n)`).
     let raw_base = dynamic_array_alloc_base(cg, old_user)?;
     let ptr_ty_null = cg.pointer_type();
     let is_null = cg.ir().ptr_compare(
@@ -380,7 +357,7 @@ fn emit_buffer_alloc<'ctx, 'hir>(
 /// Both slots are addressed off that user pointer through the same
 /// named offsets the free path and the bounds guard read — one
 /// coordinate system, no raw byte literals. Capacity and length both
-/// equal `count` for a fresh `malloc<T>(n)` (no spare capacity today).
+/// equal `count` for a fresh `malloc<T>(n)`.
 fn write_array_header<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: Pointer<'ctx>,

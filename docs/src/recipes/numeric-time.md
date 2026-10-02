@@ -51,8 +51,8 @@ The full helper set, as methods on `f64` :
 | Rounding (→ `i64`) | `round`, `truncToInt`, `floorToInt`, `ceilToInt` |
 | Sign / classify | `sign`, `isNaN`, `isInfinite`, `isFinite` |
 
-On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`,
-`toBin`, `toOct`.
+On `i32` and `i64` : `abs`, `absChecked`, `min`, `max`, `toHex`, `toBin`.
+On `i32` only : `toOct`.
 
 And in `std/numeric/math`, as free functions :
 
@@ -310,6 +310,7 @@ raw millisecond delta with `std/time` — the module binds as
 
 ```axle
 use std::time;
+use std::time::datetime::LocalDateTime;
 
 fn hoursBetween(a : LocalDateTime, b : LocalDateTime) : i64 {
     let deltaMs : i64 = b.toMillis() - a.toMillis();
@@ -426,7 +427,7 @@ fn main() : i32 {
 | Type | Behaviour |
 |---|---|
 | `i32`, `i64` arithmetic | **wraps** silently on overflow (two's-complement) ; a constant-foldable overflow is rejected at compile time |
-| `u32`, `u64` arithmetic | **wraps** the same way — `0 - 5` on a `u32` is `4294967291`, and `u32::MAX + 1` is `0` |
+| `u32`, `u64` arithmetic | **wraps** the same way — `0 - 5` on a `u32` is `4294967291`, and adding `1` to the largest `u32` value (`4294967295`) gives `0` |
 | mixing a signed and an unsigned operand | rejected at compile time (E0037) — write the cast that says which reading you meant |
 | division by a **literal** zero | rejected at compile time |
 | division by a runtime zero | aborts with a runtime error — guard the divisor yourself |

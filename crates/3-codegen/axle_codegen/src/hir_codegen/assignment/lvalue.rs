@@ -34,9 +34,9 @@ use crate::labels;
 ///
 /// `Local` / `Param` go through `LocalSlot::as_alloca` /
 /// `ParamSlot::as_alloca`, which fail loudly if the slot is
-/// `Direct` — sema's `param_analysis` and `for_of_range` should
-/// route mutable / address-taken bindings through `Alloca` so a
-/// write site here is unreachable on `Direct`.
+/// `Direct` — sema's `slot_class` stamps `Alloca` on every binding a
+/// statement rebinds or a site addresses, so a write site here is
+/// unreachable on `Direct`.
 pub(in crate::hir_codegen) fn lvalue_ptr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     lv: &HirLValue,
@@ -95,11 +95,6 @@ pub(super) fn field_place_ptr<'ctx, 'hir>(
     let origin_ty = TypeId::new(origin);
     let st = cg.resolve_struct_type(origin_ty)?;
     let recv_ptr = mem::place_base_ptr(cg, receiver, labels::LL_LV_RECV_TMP)?;
-    // Shift past the class `__type_id` header (no-op for structs), then
-    // route through the shared `cached_struct_field_gep` so a read of
-    // `obj.x` followed by `obj.x = …` (or vice versa) inside the same
-    // block shares the GEP — the cache is keyed on `(recv_ptr,
-    // field_index, struct_ty)` only, ignoring the cosmetic label.
     let index = cg.phys_field_index(origin_ty, index);
     mem::cached_struct_field_gep(cg, st, recv_ptr, index, &labels::ll_field_lvalue_gep(index))
 }

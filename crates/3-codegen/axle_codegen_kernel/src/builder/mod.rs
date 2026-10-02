@@ -43,6 +43,13 @@ use sealed::Wraps;
 /// insert block, so acquiring a `FnBuilder` is cheap and infallible;
 /// only the operations that need a function (e.g. [`FnBuilder::append`])
 /// can fail when no block is positioned.
+///
+/// Every door answers [`IrResult`], and what can refuse belongs to the family
+/// rather than to the door: a write into a terminated block, or a door that
+/// needs the enclosing function where none is positioned; and LLVM's own
+/// refusal, bridged once by [`FnBuilder::emit`]. [`IrError`] names these and
+/// says why they share a type, so a door's own doc is left for a refusal that
+/// is its alone.
 pub struct FnBuilder<'ctx, 'a> {
     ctx: &'ctx Context,
     builder: &'a Builder<'ctx>,
@@ -119,7 +126,7 @@ pub use bounds::{
     GuardAbort, GuardEmission, GuardLabels, GuardSplit, InBounds, IndexProof, SplitLabels,
 };
 pub use call_args::{ArgMismatch, CallArgs, FnParams};
-pub use callable::{code_fn_type, CallShape};
+pub use callable::{code_fn_type, CallShape, Callee};
 pub use compare::{FloatCmp, IntCmp, OrderRel, Signedness};
 pub use cond::Cond;
 pub use consts::SignFill;

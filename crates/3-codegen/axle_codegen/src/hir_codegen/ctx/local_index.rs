@@ -106,12 +106,10 @@ fn fill_positions(
     let Some(max_id) = locals.iter().map(|l| l.id.0).max() else {
         return Ok(());
     };
-    // `saturating_add(1)` mirrors `DenseMap::insert`'s guard: on a
-    // 32-bit host `max_id == u32::MAX` (the `LOCAL_INDEX_NONE`
-    // sentinel value) would overflow `usize + 1`. `max_id` is bounded
-    // far below that by `MAX_FUNCTION_PARAMS` / size limits in
-    // practice, so the guard never triggers — it keeps the two
-    // vec-sizing sites defensively consistent.
+    // `saturating_add(1)` mirrors `DenseMap::insert`'s guard: on a 32-bit host
+    // `max_id == u32::MAX` (the `LOCAL_INDEX_NONE` sentinel) would overflow
+    // `usize + 1`. `max_id` is bounded far below that in practice, so the guard
+    // never triggers — it keeps the two vec-sizing sites consistent.
     index.resize((max_id as usize).saturating_add(1), LOCAL_INDEX_NONE);
     for (pos, local) in locals.iter().enumerate() {
         let slot = &mut index[local.id.0 as usize];

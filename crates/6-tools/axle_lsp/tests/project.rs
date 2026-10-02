@@ -35,8 +35,8 @@ fn cross_file_use_resolves_and_goto_lands_in_sibling() {
 
     let model = discover(&main);
     let report = analyze_project(&model, &main, main_text);
-    // `use crate::…` is no longer an undefined-symbol error: the sibling
-    // module is folded into the unit and sema resolves `val` by name.
+    // `use crate::…` resolves as an ordinary symbol: the sibling module is
+    // folded into the unit and sema resolves `val` by name.
     assert!(
         report.analysis.is_some(),
         "multi-file analysis should succeed, errors: {:?}",

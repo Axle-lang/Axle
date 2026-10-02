@@ -43,23 +43,17 @@ pub(in crate::hir_codegen) fn lower_free<'ctx, 'hir>(
     operand: &HirExpr,
 ) -> Result<(), CodegenError> {
     // A field whose child lives **inside** its parent has no allocation of its
-    // own: the sub-object goes away with the parent, and there is no pointer
-    // left to release. This is the one release `field_inline` deletes — the
-    // synthesised destructor's `free(self.f)`, which its gate exempts precisely
-    // because it is the operation the fold removes. Lowering it would hand the
-    // allocator an interior pointer.
+    // own: the sub-object goes away with the parent, and there is no pointer to
+    // release. Lowering it would hand the allocator an interior pointer.
     if read::place::inlined_field(cg, operand).is_some() {
         return Ok(());
     }
     let v = cg.lower_expr(operand)?;
     let arg = v.expect_pointer("free")?;
     if operand.ty.is_dynamic_array() {
-        // Guarded, like `FreeArray` and `DropOwnedObject`. The libc branch
-        // below needs no guard because `libc::free(NULL)` is a no-op; this
-        // one does, because it first walks back 16 bytes to the header and
-        // the huge tier reads the capacity out of it to size the `munmap`.
-        // A null buffer reaches here whenever a release already ran and
-        // cleared the slot — which is exactly what the clearing is for.
+        // Guarded, unlike the libc branch (`free(NULL)` is a no-op): this one
+        // walks back to the header and the huge tier reads the capacity to size
+        // the `munmap`. A null buffer arrives whenever a release cleared the slot.
         let guard = NullGuard::open(&cg.ir(), arg, array_free::null_guard_labels())?;
         let base = dynamic_array_alloc_base(cg, arg)?;
         array_free::free_dynamic_array_buffer(cg, &operand.ty, base)?;
@@ -85,12 +79,10 @@ pub(in crate::hir_codegen) fn lower_drop_owned_object<'ctx, 'hir>(
     ptr_expr: &HirExpr,
     nullable: bool,
 ) -> Result<(), CodegenError> {
-    // A child folded into its parent has no allocation of its own — the same
-    // deletion `lower_free` performs, on the other shape the synthesised
-    // destructor's field release takes. It is not an optimisation here: the
-    // operand is an interior pointer into the parent's block, and handing it
-    // to an allocator is a corruption, so the release must be skipped on both
-    // paths or on neither.
+    // The same deletion `lower_free` performs, on the other shape the synthesised
+    // destructor's field release takes. It is not an optimisation: the operand is
+    // an interior pointer into the parent's block, and handing it to an allocator
+    // corrupts, so the release must be skipped on both paths or neither.
     if read::place::inlined_field(cg, ptr_expr).is_some() {
         return Ok(());
     }
@@ -129,18 +121,14 @@ pub(in crate::hir_codegen) fn lower_drop_array<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let v = cg.lower_expr(ptr_expr)?;
     let arr_ptr = v.expect_pointer("drop_array")?;
-    // Null guard, as `DropOwnedObject` above and `FreeArray` both carry.
-    // A null buffer is reachable — a field whose release already ran and
-    // cleared the slot, a never-set array field zeroed by `zero_init` — and
-    // neither step below tolerates it: `has_header` computes `ptr - 16`, and
-    // the huge tier reads the capacity out of that header to size the
-    // `munmap`. `libc::free(NULL)` being a no-op does not save either one,
-    // which is why the guard is on the whole release and not on the call.
+    // Null guard, as `DropOwnedObject` / `FreeArray` carry. A null buffer is
+    // reachable (a field whose release already ran and cleared the slot, a never
+    // set array field zeroed by `zero_init`) and neither step below tolerates it:
+    // `has_header` computes `ptr - 16` and the huge tier reads the capacity out.
     //
-    // This is the half of the slot-clearing contract that lives on the
-    // reader's side: `explicit_free` clears a field it releases so nothing
-    // releases it twice, and that only holds while every release skips a
-    // cleared slot.
+    // This is the reader's half of the slot-clearing contract: `explicit_free`
+    // clears a field it releases so nothing releases it twice, and that only holds
+    // while every release skips a cleared slot.
     let guard = NullGuard::open(&cg.ir(), arr_ptr, array_free::null_guard_labels())?;
     let base = if has_header {
         dynamic_array_alloc_base(cg, arr_ptr)?

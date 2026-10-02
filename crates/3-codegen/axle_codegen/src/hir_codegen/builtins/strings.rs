@@ -44,13 +44,11 @@ pub(super) fn lower_string_byte_at<'ctx, 'hir>(
     )?;
     let i8_ty = cg.types().int(IntBits::B8);
     let i32_ty = cg.types().int(IntBits::B32);
-    // SAFETY: `AxleString` is a single ptr to a heap buffer the
-    // runtime guarantees stays NUL-terminated. The caller is
-    // responsible for `i < length(s)` — `__string_byte_at` is the
-    // "unchecked" form distinct from the bounds-checked
-    // `s.byteAt(i)` FFI shim (which returns -1 on OOB). Within
-    // those bounds, the byte-granular step `s_ptr + i` stays inside the
-    // backing allocation, so `byte_gep`'s `inbounds` obligation holds.
+    // SAFETY: `AxleString` is a ptr to a NUL-terminated heap buffer. The caller
+    // guarantees `i < length(s)` — `__string_byte_at` is the unchecked form
+    // (unlike the bounds-checked `s.byteAt(i)` shim, which returns -1 on OOB) —
+    // so `s_ptr + i` stays inside the allocation and `byte_gep`'s `inbounds`
+    // obligation holds.
     let elem_ptr = unsafe { cg.ir().byte_gep(s_ptr, i_val, labels::LL_NOOP)? };
     let byte = cg.ir().load(i8_ty, elem_ptr, labels::LL_NOOP)?;
     // Zero-extend to i32 so callers can `& 0xff` / arithmetic-mix

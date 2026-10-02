@@ -9,19 +9,8 @@
 //!
 //! # Layout
 //!
-//! Split by op family so adding a new op (e.g. `gather`) lands in a
-//! single small file:
-//!
-//! - [`splat`]  — `Splat`, `LiteralConstruct` (lane-broadcast family)
-//! - [`fma`]    — `Fma` (with runtime trampoline for the four wired
-//!   shapes; LLVM intrinsic fallback otherwise)
-//! - [`reduce`] — `Sum` / `Max` / `Min` (horizontal reductions)
-//! - [`memory`] — `Load` / `Store` (typed `<NxT>` access at the
-//!   element's alignment)
-//! - [`blend`]  — `Select` / `Shuffle` / `Permute`
-//! - [`convert`] — `Convert` / `Saturate` / `Reinterpret`
-//! - [`lanewise`] — the lane-by-lane integer ops (`LaneMin` … `PopCount`,
-//!   `MulHigh`, `DotPairs`)
+//! One file per op family, so adding an op (e.g. `gather`) lands in a single
+//! small file rather than reopening a shared dispatcher.
 //!
 //! # Mapping
 //!

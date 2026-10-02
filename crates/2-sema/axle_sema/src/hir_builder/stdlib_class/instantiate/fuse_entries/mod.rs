@@ -15,29 +15,22 @@
 //!
 //! # What it actually buys
 //!
-//! Not what the cache-line argument predicts. On **one long-lived map** the gain
-//! is almost nothing, and what there is peaks around L3 rather than growing with
-//! the table: removing a cache line is worth little when that line comes from
-//! L2, and past L3 the probe pays back what the hit saves — it now pulls a
-//! 16-byte entry where it pulled 8 bytes of key.
-//!
-//! The win is **map churn**: one `malloc` and one `free` per map instead of two,
-//! and one buffer to fill instead of two. A workload that creates and destroys
-//! maps gains, and gains more as the maps grow. The control that says the win is
-//! churn and not layout is the single long-lived map: same cache regime, no
-//! churn, no gain.
-//!
-//! Which is worth stating plainly: the layout argument that motivated this is
-//! real but small, and the allocation it removes is the part that pays.
+//! The win is **map churn**: one `malloc` / `free` per map instead of two, and one
+//! buffer to fill instead of two. On one long-lived map the gain is almost
+//! nothing — past L3 the probe pulls a wider entry where it pulled only the key —
+//! so a workload that creates and destroys maps gains, and gains more as they
+//! grow. The layout argument that motivated the fusion is real but small; the
+//! allocation it removes is the part that pays.
 //!
 //! # Which way it declines
 //!
 //! Towards **not fusing**. Every step here is a recogniser, and anything it does
 //! not recognise leaves the instantiation in its struct-of-arrays form, which is
-//! what compiles today. A missed fusion costs a cache line; a wrong one reads the
+//! the form that compiles. A missed fusion costs a cache line; a wrong one reads the
 //! wrong bytes, so the recognisers are narrow by construction and
 //! [`verify_uses`] runs over the **template** — before anything is minted or
-//! rewritten — rather than trusting a shape mid-rewrite.//!
+//! rewritten — rather than trusting a shape mid-rewrite.
+//!
 //! # Layout of this module
 //!
 //! Three files, in the order the pass runs them, because each answers a

@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// Regression: the reader pulls its bytes a block at a time, so a line longer
+// than one block must survive the refill that happens mid-line. The same file
+// pins the terminator rules the block scanner must not lose — a CRLF chomps
+// (the CR is part of the terminator), a lone CR stays content, a blank line
+// reads as "" and a last line with no trailing newline still arrives.
+use std::io::BufferedReader;
+use std::io::BufferedWriter;
+use std::io::File;
+use std::io::FileInputStream;
+use std::io::FileOpenMode;
+use std::io::FileOutputStream;
+use std::text::StringBuilder;
+
+fn main() : i32 ! IOException, FileNotFoundException {
+    const ROUNDS : i64 = 500;
+    const LONG_BYTES : i64 = 5000;
+
+    let chunk : string = "0123456789";
+    let sb : StringBuilder = new StringBuilder();
+    let i : i64 = 0;
+    while (i < ROUNDS) {
+        sb.append(chunk);
+        i = i + 1;
+    }
+    if (sb.byteLength() != LONG_BYTES) { return 1; }
+    let long : string = sb.toString();
+
+    let path : string = "axle_sample_readline_block.tmp";
+    let bw : BufferedWriter = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
+    bw.writeLine(long);     // 5000 bytes: spans the block boundary
+    bw.write("crlf\r\n");   // the CR belongs to the terminator
+    bw.write("lone\rx\n");  // no LF behind this CR: it is content
+    bw.writeLine("");       // a blank line
+    bw.write("tail");       // the file ends without a newline
+    bw.close();
+
+    let br : BufferedReader = new BufferedReader(new FileInputStream(path));
+    if (!br.hasMoreLines()) { return 2; }
+
+    let first : string = br.readLine();
+    if (!first.equals(long)) { return 3; }
+
+    if (!br.readLine().equals("crlf")) { return 4; }
+    if (!br.readLine().equals("lone\rx")) { return 5; }
+    if (!br.readLine().isEmpty()) { return 6; }
+    if (!br.readLine().equals("tail")) { return 7; }
+
+    // "tail" ended at EOF, so the stream is drained and reads as "".
+    if (br.hasMoreLines()) { return 8; }
+    if (!br.readLine().isEmpty()) { return 9; }
+    br.close();
+
+    let f : File = new File(path);
+    f.delete();
+    f.close();
+    return 0;
+}

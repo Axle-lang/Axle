@@ -1,7 +1,7 @@
 # The block recycler — a thread-local size-classed LIFO
 
-Source: `crates/4-runtime/axle_runtime/src/mem/block_cache.rs` (the mechanism),
-`mem/shared_cache.rs` and `mem/string_cache.rs` (its two instances).
+Source: `crates/4-runtime/axle_runtime/src/mem/recycle/block_cache.rs` (the mechanism),
+`mem/recycle/shared_cache.rs` and `mem/recycle/string_cache.rs` (its two instances).
 
 A churn-heavy program hands the global allocator a stream of same-size
 `alloc` / `dealloc` pairs — a locked, general-purpose path. `BlockCache`
@@ -135,12 +135,11 @@ between per-thread caches, bounded by the per-class cap.
 
 ### Strings — the allocation this language actually makes
 
-Measured on the bench corpus ([`../../../../tests/bench/alloc-baseline.md`](../../../../tests/bench/alloc-baseline.md)),
-the allocation volume of Axle is not objects, it is string buffers:
-`word_freq_topk` takes three million of them at a mean of 17 bytes,
-`hashmap_string` half a million, all in the 8..32-byte band — one block per
-element, taken and released. Thirteen of the seventeen benches allocate fewer
-than a hundred times in total and have no allocation problem at all.
+The allocation volume of Axle is not objects, it is string buffers. They
+dominate every bench that touches text, they are small and of a uniform size —
+one block per element, taken and released — and most benches that allocate at
+all allocate almost nothing else. The per-bench figures live in
+[`../../../../tests/bench/alloc-baseline.md`](../../../../tests/bench/alloc-baseline.md).
 
 The invariant holds here because the layout has exactly **one** allocation site
 and **one** free site:
@@ -163,7 +162,7 @@ total.
 
 ## What is *not* recycled here
 
-`mem/frame_pool.rs` is a separate thread-local pool for `spawn_args` and
+`crates/4-runtime/axle_runtime/src/concurrency/frame_pool.rs` is a separate thread-local pool for `spawn_args` and
 coroutine frames, keyed by exact slab size rather than by rounded class. The
 arena (`mem/arena/`) recycles whole 64 KiB chunks through its own free-list.
 Neither rides `BlockCache`, and neither is reachable by

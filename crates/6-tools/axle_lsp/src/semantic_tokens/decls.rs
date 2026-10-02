@@ -116,11 +116,10 @@ pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
         }
         c.push_mod(p.span, Tok::Parameter, Mod::Declaration.bit());
     }
-    // A local's `span` covers its whole `let` statement; painting it
-    // would emit a token overlapping every identifier on the line (the
-    // call, its receiver, its args) and — because overlapping semantic
-    // tokens render as the outermost one — whiten the entire binding.
-    // Anchor on the binding name instead.
+    // A local's `span` covers its whole `let` statement; painting it would
+    // emit a token overlapping every identifier on the line (the call, its
+    // receiver, its args) and — because overlapping tokens render as the
+    // outermost — whiten the binding. Anchor on the name instead.
     for l in &f.locals {
         if let Some(span) = binding_name_span(c, l.span, &l.name) {
             c.push_mod(span, Tok::Variable, Mod::Declaration.bit());

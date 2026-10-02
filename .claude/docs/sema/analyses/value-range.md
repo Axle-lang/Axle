@@ -46,14 +46,14 @@ which is what lets `bounds_dom` key a signature on the constant rather than on
 the base.
 
 `div_guard` runs before `range` because `range` is what fills the intervals
-`positive_range` (`hir_analyses/positive_range.rs`) then reads to recover the
+`positive_range` (`hir_analyses/arithmetic/positive_range.rs`) then reads to recover the
 variable divisors `div_guard` refused.
 
 ---
 
 ## Complement
 
-- **`loop_bounds_hoist`** (`hir_analyses/loop_bounds_hoist/`) — replaces a
+- **`loop_bounds_hoist`** (`hir_analyses/loops/loop_bounds_hoist/`) — replaces a
   counted loop's **per-iteration** bounds guard with ONE preheader precheck
   `n <= arr.length`, then elides the in-body guards. Covers both
   `for (i of L..n) { arr[i] }` and the counted `while`
@@ -67,11 +67,12 @@ variable divisors `div_guard` refused.
   the bound is loop-invariant (a body that reassigns it re-guards); the body
   is call-free (pure builtins exempt); and the array is never reassigned /
   address-taken / shared / body-declared. Runs **after** `template_body` and
-  skips native + `is_template_body` bodies: a generic template is carried as
-  its class's `generic_body` and the loop-node precheck does not survive the
-  per-instance clone, so hoisting the template would leave each instance
-  elided-with-no-trap; the concrete **instance** (`carried_body`) is hoisted
-  here instead, its precheck emitted straight to codegen. See the module
+  covers the bodies `HirFunction::is_source_body` admits: a generic template is
+  carried as its class's `generic_body` and the loop-node precheck does not
+  survive the per-instance clone, so hoisting the template would leave each
+  instance elided-with-no-trap; the concrete **instance** (a carried body with
+  `is_template_body == false`) is hoisted here instead, its precheck emitted
+  straight to codegen. See the module
   doc's soundness section, and `loops/precheck.rs` for the shared preheader
   emission.
 

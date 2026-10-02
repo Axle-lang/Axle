@@ -98,7 +98,7 @@ pub(super) fn with_field_defaults(
     if defaults.is_empty() {
         return None;
     }
-    // A `super(...)` is only ever the first statement (`stmt::misc::super_call`
+    // A `super(...)` is only ever the first statement (`stmt::super_call::super_call`
     // rejects it anywhere else), so the split point is one position or zero —
     // no scan, and no way for a later `super` to be missed by one.
     let after_super = usize::from(matches!(

@@ -31,6 +31,21 @@ pub(in crate::hir_codegen) fn descendants<'hir>(
         .map_or(&[], |f| f.descendants.as_slice())
 }
 
+/// The chain of ancestors of `id`, `id` first — what resolving an inherited
+/// constructor or a field slot walks.
+///
+/// The walk is `HirProgram::base_chain`, which carries the two conditions that
+/// end one. A hand-rolled `loop` is the shape that hangs the compiler: E0032
+/// reports a cyclic hierarchy but does not sever the `base` link, so lowering
+/// still runs over the cycle — the depth budget and the visited set are what
+/// stop it.
+pub(in crate::hir_codegen) fn base_chain<'cg>(
+    cg: &'cg ProgramCodegen<'_, '_>,
+    id: TypeId,
+) -> impl Iterator<Item = TypeId> + 'cg {
+    cg.hir.base_chain(id)
+}
+
 /// The concrete implementers of trait `id` — the tag set an `x is id`
 /// membership test accepts. Stamped by sema's `hir_analyses::trait_impl_closure`;
 /// an empty closure folds the check to a constant `false`.

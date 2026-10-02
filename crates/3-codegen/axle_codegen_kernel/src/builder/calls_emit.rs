@@ -10,9 +10,6 @@ use super::{Block, CallArgs, CallSite, FnBuilder, FnRepr, Function, IrResult, Po
 impl<'ctx> FnBuilder<'ctx, '_> {
     /// Emit `call function(args)` named `name`, returning the call site
     /// (callers read its basic value, or ignore it for a void call).
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call(
         &self,
         function: Function<'ctx>,
@@ -26,9 +23,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// LLVM `fn_ty` signature. Used for calling a first-class function value
     /// (a lambda / function reference) whose concrete callee is not known at
     /// build time.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError).
     pub fn call_indirect(
         &self,
         fn_ty: FnRepr<'ctx>,
@@ -48,9 +42,6 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// the claim that the callee is safe to run unconditionally — placing it in
     /// the entry block executes it on every path through the function, including
     /// paths that would never have reached the original site.
-    ///
-    /// # Errors
-    /// Propagates an inkwell [`BuilderError`](inkwell::builder::BuilderError) from the call.
     pub fn call_at_top_of(
         &self,
         block: Block<'ctx>,

@@ -176,10 +176,9 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
         }
         return ctx.make_error(span, HirType::Unit);
     }
-    // Look each written name up in the recorded field layout so the
-    // emitted HIR index always matches the struct's declaration
-    // order (not the write order). Unknown field names emit E0016;
-    // the field is then dropped from the HIR so codegen never sees
+    // Look each written name up in the recorded field layout so the emitted HIR
+    // index matches the struct's declaration order, not the write order. An
+    // unknown name emits E0016 and is dropped from the HIR so codegen never sees
     // an out-of-bounds index — the diagnostic is sufficient.
     let layout = ctx.naming.sigs.field_layouts.get(&ty_id).cloned();
     let mut written: Vec<bool> = vec![false; layout.as_ref().map_or(0, |l| l.len())];
@@ -189,15 +188,11 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
             let index = layout
                 .as_ref()
                 .and_then(|l| l.iter().position(|entry| entry.name == f.name));
-            // The field's declared type is the slot the value is written
-            // into, so it reaches the value *before* it is lowered — the
-            // same rule an annotated `let` follows, through the same
-            // function. Without it a literal takes its own default width and
-            // an `i8` field is handed an `i32`, which is a store the author
-            // wrote as `-85` and the program reads as something else.
-            //
-            // A name that matches no field has no slot, so there is nothing
-            // to lower against; the value is still lowered so its own
+            // The field's declared type is the slot the value is written into, so
+            // it reaches the value *before* lowering — the rule an annotated `let`
+            // follows, through the same function. Without it an `i8` field is
+            // handed an `i32` and the program reads something else. A name matching
+            // no field has no slot; the value is still lowered so its own
             // subexpressions keep their diagnostics.
             let slot_ty = index.and_then(|idx| layout.as_ref().map(|l| l[idx].ty.clone()));
             let mut value = coerce::into_slot::lower_into_slot(ctx, &f.value, slot_ty.as_ref());
@@ -288,11 +283,10 @@ fn fill_from_spread(
     span: Span,
 ) -> Option<HirStmt> {
     let base_hir = convert_expression(ctx, base);
-    // The spread reads by SLOT, so a base of another struct would read
-    // whatever sits at that offset — or past the end of a smaller one. There
-    // is no correspondence to coerce across, so this is refused and the fill
-    // is skipped: what the base would have supplied then reports as omitted,
-    // which is true of the program as written.
+    // The spread reads by SLOT, so a base of another struct would read whatever
+    // sits at that offset — or past a smaller one's end. There is no
+    // correspondence to coerce across, so it is refused and the fill skipped:
+    // what the base would have supplied then reports as omitted, which is true.
     if base_hir.ty.peel_class_id() != Some(ty_id) && !matches!(base_hir.ty, HirType::Error) {
         let expected = ctx.pretty_type(&HirType::User(ty_id));
         let found = ctx.pretty_type(&base_hir.ty);

@@ -1,6 +1,6 @@
 # `slot_preserving` — what may run while a container slot is live
 
-`hir_passes/upsert_idiom/slot_preserving.rs`. One question, asked of a function body: can
+`hir_passes/idioms/upsert_idiom/slot_preserving.rs`. One question, asked of a function body: can
 running it change **which storage a previously-obtained slot index designates**?
 
 The only consumer is

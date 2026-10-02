@@ -74,12 +74,10 @@ pub(super) fn checked_narrow<'ctx, 'hir>(
         IntWindow::new(src.min(), src.max()),
         IntWindow::new(dst.min(), dst.max()),
     );
-    // Sema emits this kind only where a check can fail, so a window that holds
-    // every value of the source is its rule and the kernel's having drifted
-    // apart. Asked here, before anything is emitted, rather than counted out
-    // of the guard afterwards: the question is about the two types, the kernel
-    // already answers it, and a second reading assembled from side effects is
-    // one more thing that can disagree with the first.
+    // Sema emits this kind only where a check can fail, so a window holding every
+    // source value means the two have drifted. Asked here, of the kernel, rather
+    // than counted out of the guard afterwards: the question is about the two
+    // types.
     if window.holds_all_of(source) {
         return Err(internal_err(msg::CHECKED_NARROWING_CHECKS_NOTHING));
     }
@@ -125,11 +123,9 @@ fn narrow_trap_args<'ctx, 'hir>(
     dst: axle_common::IntKind,
 ) -> Result<NarrowTrap<'ctx>, CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
-    // The trap names the value it refused, so the operand is widened to the
-    // trap's `i64` once and shared by both guards. Emitted here, before the
-    // guard, because both abort blocks must be dominated by it — not to save
-    // an instruction. Both are cold, so the widening is the one part of the
-    // trap that sits on the path an execution actually takes.
+    // The trap names the value it refused, so the operand is widened to the trap's
+    // `i64` once and shared by both guards. Emitted before the guard so both abort
+    // blocks are dominated by it — not to save an instruction.
     let value = cg.match_int_width(iv, i64_ty, signedness)?;
     let readings = narrow_trap::Readings::new(!signedness.is_signed(), !dst.is_signed());
     let words = CallArgs::new()

@@ -44,11 +44,10 @@ pub unsafe extern "C" fn axle_string_concat_n(parts: *const AxleString, count: i
     // consecutive, readable `AxleString` values for this call's duration.
     let slice = unsafe { slice::from_raw_parts(parts, n) };
 
-    // Saturating sum so an attacker-influenced / corrupt length can never wrap
-    // to a small allocation the fill loop would then overrun. Saturation caps
-    // at `usize::MAX`, which is above the `isize::MAX` allocation ceiling, so
-    // `AxleString::build` rejects it (null sentinel, no fill) — the fill loop
-    // therefore only runs when `total` is the exact, non-saturated byte sum.
+    // Saturating sum so an attacker-influenced length can never wrap to a small
+    // allocation the fill loop would overrun. Saturation caps at `usize::MAX`,
+    // above the `isize::MAX` allocation ceiling, so `AxleString::build` rejects
+    // it (null sentinel) and the fill only runs on the exact byte sum.
     let total = slice.iter().fold(0usize, |acc, part| {
         acc.saturating_add(part.as_bytes().len())
     });

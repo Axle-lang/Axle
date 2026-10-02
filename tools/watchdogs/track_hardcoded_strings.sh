@@ -52,14 +52,11 @@ ALLOW_PATTERNS=(
     # Codegen diagnostic messages.
     'crates/3-codegen/axle_codegen/src/error/msg/'
     'crates/3-codegen/axle_codegen/src/error/mod.rs'
-    'crates/3-codegen/axle_codegen/src/error.rs'
 
     # Sema diagnostic messages + the named error-factory module.
     'crates/2-sema/axle_sema/src/error/'
-    'crates/2-sema/axle_sema/src/error.rs'
 
     # Parse / lex diagnostics.
-    'crates/1-frontend/axle_parser/src/error/'
     'crates/1-frontend/axle_parser/src/error.rs'
     'crates/1-frontend/axle_lexer/src/error.rs'
 
@@ -80,10 +77,8 @@ ALLOW_PATTERNS=(
 
     # Runtime FFI surface — `extern "C"`, panic strings,
     # `AxleString` marshal helpers.
-    'crates/4-runtime/axle_runtime/src/marshal.rs'
-    'crates/4-runtime/axle_runtime/src/ffi.rs'
-    'crates/4-runtime/axle_runtime/src/exception.rs'
-    'crates/4-runtime/axle_runtime/src/panic.rs'
+    'crates/4-runtime/axle_runtime/src/ffi/'
+    'crates/4-runtime/axle_runtime/src/exception/'
 
     # LSP — Language-Server-Protocol field names + capability
     # advertisements. Protocol-mandated string content.
@@ -92,7 +87,6 @@ ALLOW_PATTERNS=(
     # CLI — clap option strings, help text, output formatting.
     'crates/6-tools/axle_cli/src/main.rs'
     'crates/6-tools/axle_cli/src/commands/'
-    'crates/6-tools/axle_cli/src/pipeline/errors.rs'
 
     # Bench harness — table headers, csv columns.
     'crates/6-tools/axle_bench/src/'
@@ -109,7 +103,7 @@ ALLOW_PATTERNS=(
     # source bytes to token kinds, so the file is a string table.
     'crates/1-frontend/axle_lexer/src/token.rs'
     'crates/1-frontend/axle_lexer/src/lib.rs'
-    'crates/1-frontend/axle_lexer/src/keyword.rs'
+    'crates/1-frontend/axle_lexer/src/keywords.rs'
 
     # Pretty-printers (HIR dump, AST dump, sema diagnostics output).
     # Each method emits a string fragment per node shape.
@@ -134,7 +128,7 @@ ALLOW_PATTERNS=(
     'crates/1-frontend/axle_parser/src/messages.rs'
 
     # Codegen attribute names (`@inline`, `@noinline`, …).
-    'crates/3-codegen/axle_codegen/src/hir_codegen/ctx/attr/names.rs'
+    'crates/3-codegen/axle_codegen/src/hir_codegen/optimization/attrs/names.rs'
 
     # Primitive-receiver method-name dispatch table. LHS spellings
     # (`"length"`, `"byteAt"`, …) are the AST-level method-name
@@ -143,7 +137,7 @@ ALLOW_PATTERNS=(
     # the lexer's token table : these are language keywords, not
     # contracts between modules. RHS FFI symbols already live in
     # `axle_common::abi::stdlib_text`.
-    'crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/primitives.rs'
+    'crates/2-sema/axle_sema/src/hir_builder/expr/dispatch/calls/intrinsics/primitives.rs'
 
     # LLVM metadata labels (TBAA leaves + future `range` / `fpmath`
     # / scoped-noalias node names). Single-file authoritative ;
@@ -154,11 +148,12 @@ ALLOW_PATTERNS=(
     # = "linux")]`, panic-message format strings, and libc-side
     # text. Legitimate Rust attribute + diagnostic surface, not a
     # cross-module contract.
-    'crates/4-runtime/axle_runtime/src/memory.rs'
-    'crates/4-runtime/axle_runtime/src/refcount.rs'
-    'crates/4-runtime/axle_runtime/src/arena.rs'
-    'crates/4-runtime/axle_runtime/src/mutex.rs'
-    'crates/4-runtime/axle_runtime/src/thread.rs'
+    'crates/4-runtime/axle_runtime/src/mem/heap/memory.rs'
+    'crates/4-runtime/axle_runtime/src/mem/shared/refcount.rs'
+    'crates/4-runtime/axle_runtime/src/mem/arena/'
+    'crates/4-runtime/axle_runtime/src/concurrency/synchronized.rs'
+    'crates/4-runtime/axle_runtime/src/concurrency/sync/mutex.rs'
+    'crates/4-runtime/axle_runtime/src/concurrency/thread/mod.rs'
 
     # Target-triple constants (canonical home — every consumer
     # imports `TARGET_TRIPLE_*` from here) + `cfg!(target_os =
@@ -173,11 +168,10 @@ ALLOW_PATTERNS=(
 
     # Sema's IdTable freeze diagnostics — `assert_unfrozen` format
     # context per call site. Same shape as invariants.rs.
-    'crates/2-sema/axle_sema/src/hir_builder/tables.rs'
+    'crates/2-sema/axle_sema/src/hir_builder/tables/names.rs'
 
     # LLVM-attribute API thin wrappers — `debug_assert` messages
     # naming the attribute that failed to resolve.
-    'crates/3-codegen/axle_codegen/src/hir_codegen/ctx/attr/api.rs'
 
     # `tests.rs` files — top-level test modules inside src/.
     'tests.rs'

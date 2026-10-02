@@ -1,6 +1,6 @@
 //! Function / method resolution helpers on `ProgramCodegen`.
 //!
-//! Centralises the `mcg.functions[id.0 as usize]` lookup so call
+//! Centralises the `mcg.function(id)` lookup so call
 //! sites stop duplicating the bounds-checked pattern. Method
 //! resolution chains through the same path so the `may_throw` skip
 //! optimisation works uniformly on both `HirCallTarget::Function`
@@ -57,6 +57,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     pub(in crate::hir_codegen) fn current_fn(&self) -> Option<&'hir axle_hir::HirFunction> {
         let fid = self.state.bindings.current_fn_id?;
         self.hir.functions.get(fid.0 as usize)
+    }
+
+    /// The FP precision contract of the function currently being emitted —
+    /// what every `build_float_*` lowering stamps as its LLVM fast-math flag
+    /// bundle.
+    ///
+    /// Read through [`Self::current_fn`] rather than copied onto `EmitState`:
+    /// a copy is a second writer of `HirFunction::fp_mode`, and the two drift
+    /// the first time a pass re-stamps the function after the seed. Outside an
+    /// active frame the answer is the conservative default (`Contract`), never
+    /// the previous function's mode.
+    pub(in crate::hir_codegen) fn current_fp_mode(&self) -> axle_hir::FpMode {
+        self.current_fn().map(|f| f.fp_mode).unwrap_or_default()
     }
 
     /// Borrow the `HirTypeDef` for `id`, or `None` if the id is out
@@ -184,16 +197,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Resolve a top-level `FunctionId` to its LLVM `Function`.
     /// Single source of truth so call-sites can stop duplicating the
-    /// bounds-checked `self.mcg.functions.get(id.0 as usize).copied()`
-    /// pattern.
+    /// bounds-checked `mcg.functions` lookup — they read through
+    /// [`super::ModuleCg::function`], the sole door onto that table.
     pub(in crate::hir_codegen) fn resolve_function(
         &self,
         id: axle_hir::FunctionId,
     ) -> Result<Function<'ctx>, CodegenError> {
         self.mcg
-            .functions
-            .get(id.0 as usize)
-            .copied()
+            .function(id)
             .ok_or_else(|| internal_err(msg::function_not_registered(id)))
     }
 

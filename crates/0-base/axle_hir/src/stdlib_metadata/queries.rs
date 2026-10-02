@@ -61,12 +61,6 @@ impl StdlibMetadata {
         m.hir.types.iter().find(|t| t.name == name)
     }
 
-    /// Locate a class by module + name.
-    pub fn lookup_class(&self, module: &str, name: &str) -> Option<&HirClassExport> {
-        let m = self.modules.iter().find(|m| m.path == module)?;
-        m.hir.classes.iter().find(|c| c.name == name)
-    }
-
     /// Locate a trait by module + name. Used by user-compilation
     /// sema to validate `class X implements Y` against the stdlib
     /// declaration and to type-check arguments of functions taking

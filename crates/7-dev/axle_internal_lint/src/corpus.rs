@@ -74,7 +74,7 @@ impl SourceFile {
     pub fn is_build_script(&self) -> bool {
         let s = self.path.to_string_lossy().replace('\\', "/");
         // A build script sits at the crate root — `crates/<layer>/<crate>/build.rs`
-        // — and the modules it includes beside it. A `src/build.rs` is an
+        // — and the modules it includes beside it. A `build.rs` under `src` is an
         // ordinary module that happens to share the name, and reading it as a
         // script would hide it from every rule at once.
         let segments: Vec<&str> = s.split('/').collect();

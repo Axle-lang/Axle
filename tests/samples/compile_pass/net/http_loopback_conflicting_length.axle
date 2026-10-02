@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A response that declares its length twice is refused, not arbitrated.
 //
-// Two shapes RFC 9112 §6.3 names as the signature of response smuggling: a
+// Two shapes the framing rules name as the signature of response smuggling: a
 // `Transfer-Encoding: chunked` beside a `Content-Length`, and two
 // `Content-Length` fields that disagree. A reader that picked one framing
 // would end the message where the peer's other reader does not, and the

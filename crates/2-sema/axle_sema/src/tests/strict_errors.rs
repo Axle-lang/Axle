@@ -27,7 +27,7 @@ fn test_throw_undeclared_uncaught_rejected_strict() {
 }
 
 /// Declaring the thrown exception in the `!` error set satisfies the
-/// rule — unchecked exceptions are now declarable (no E0001 ban).
+/// rule — unchecked exceptions are declarable (no E0001 ban).
 #[test]
 fn test_throw_declared_in_error_set_accepted_strict() {
     let src = "fn risky(n : i32) : i32 ! ArithmeticException { throw ArithmeticException(\"x\"); }";
@@ -90,13 +90,12 @@ fn outer() : i32 { return inner(); }";
 
 /// The same source, on both sides of the stdlib seam.
 ///
-/// The error model used to be the stdlib's alone to relax: an unchecked
-/// exception could be raised by a stdlib function that declared nothing, while
-/// the identical call in user code was E0005. The asymmetry ran the wrong way
-/// — the code with the least licence to let an undeclared exception escape is
-/// the code every user program calls — and what it hid did not surface at the
-/// stdlib build but at run time, in the caller, as an exception no `catch` was
-/// written for.
+/// The error model is one contract on both sides: an unchecked exception a
+/// stdlib function raises without declaring it is E0005, exactly as in user
+/// code. The asymmetry would run the wrong way — the code with the least
+/// licence to let an undeclared exception escape is the code every user
+/// program calls — and what it hid surfaces not at the stdlib build but at
+/// run time, in the caller, as an exception no `catch` was written for.
 ///
 /// The pair is the assertion: rejecting it in user mode alone would still pass
 /// if the stdlib went lenient again, and asserting only the stdlib half would
@@ -137,10 +136,10 @@ fn outer() : i32 { return inner(); }";
 /// An exception name a stdlib module cannot resolve is an error, not a
 /// silence.
 ///
-/// The name used to degrade to `Unit` whenever the source was stdlib-mode.
-/// A `Unit` in an `!` set carries no class id, so `exception_check` had
-/// nothing to compare and skipped it — the contract was written, accepted,
-/// and enforced against nothing. The degradation survives only where the
+/// A name degrading to `Unit` in stdlib mode would be exactly that silence:
+/// a `Unit` in an `!` set carries no class id, so `exception_check` has
+/// nothing to compare and skips it — the contract written, accepted, and
+/// enforced against nothing. The degradation is allowed only where the
 /// declaration provably cannot be found: the runtime's own `.axle` sources,
 /// compiled before the stdlib that declares `IOException` exists. This
 /// harness passes real metadata, so it is on the rejecting side.

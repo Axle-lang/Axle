@@ -19,9 +19,6 @@ use crate::error::CodegenError;
 ///
 /// The caller must only invoke this on a *scalar* load (int / float /
 /// pointer); see the module doc for why aggregate loads are excluded.
-///
-/// # Errors
-/// Surfaces [`CodegenError`] when LLVM refuses the metadata attach.
 pub(in crate::hir_codegen) fn attach<'ctx>(
     md: MdBuilder<'ctx>,
     inst: Instruction<'ctx>,

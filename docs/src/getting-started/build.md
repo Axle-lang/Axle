@@ -12,7 +12,9 @@ see [Install the compiler](./install.md). This page is for
 source, running the full test suite, iterating on a patch.
 
 The Axle compiler is a Rust workspace. To build from source you
-need a recent stable Rust toolchain and LLVM 21.
+need the Rust toolchain the repository pins in `rust-toolchain.toml`
+(channel `1.94.1`) and LLVM 21. rustup reads the pin and installs
+that toolchain automatically on first build.
 
 ## Prerequisites
 
@@ -50,8 +52,11 @@ Windows setup — including the
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup default stable
 ```
+
+Installing rustup is enough: the repository's `rust-toolchain.toml`
+selects `1.94.1`, and rustup fetches it on the first build — no
+`rustup default` needed.
 
 ## Build the workspace
 
@@ -64,6 +69,17 @@ cargo build --workspace --release
 The `axle` driver lands at `target/release/axle` (or
 `target\release\axle.exe` on Windows). Drop it on your `PATH` or
 invoke it directly via the full path.
+
+**The shipped runtime archives are built differently.** The compiler
+links four static libraries into every program (`axle_stdlib`,
+`axle_runtime`, `axle_tls`, `axle_reactor`), and
+`cargo build --workspace --release` does produce them — so a
+from-source build works. What it does *not* produce is the archives
+that ship: `tools/build-libs.sh` builds those on a pinned nightly with
+`-Zbuild-std`, stripping `std`'s panic reporter. The `cargo`-built
+archives keep panic messages, so a locally built binary links larger
+than a released one. Run `tools/build-libs.sh` before quoting a binary
+size.
 
 ## Run the test suite
 

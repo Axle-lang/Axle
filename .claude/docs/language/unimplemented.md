@@ -1,6 +1,6 @@
 # Parsed but not implemented
 
-Surface the parser accepts and sema rejects with a specific code (E0700-E0708). Each entry is a reserved shape, not a bug — the diagnostic names the shape and the gap.
+Surface the parser accepts and sema rejects with a specific code (E0700-E0709). Each entry is a reserved shape, not a bug — the diagnostic names the shape and the gap.
 
 ## Parsed but not implemented
 

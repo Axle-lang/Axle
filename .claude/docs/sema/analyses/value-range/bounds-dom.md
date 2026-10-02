@@ -1,6 +1,6 @@
 # Identical-guard elision — dominance-based bounds check (`bounds_dom`)
 
-`hir_analyses/bounds_dom/` writes the same `check: BoundsCheckPolicy` field
+`hir_analyses/bounds/bounds_dom/` writes the same `check: BoundsCheckPolicy` field
 as `range`, from a different kind of proof. `range` proves *what the index
 is*; `bounds_dom` proves *that the guard already ran*. It never reasons
 about a value at all, which is why it reaches indices no interval can bound

@@ -86,9 +86,6 @@ impl<'ctx> CondBranch<'ctx> {
     /// The value is taken here because this is where it is live. `None` pairs
     /// with [`CondBranchElse::close`]; a region answering a question passes one
     /// and closes with [`CondBranchElse::seal`].
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch to the join.
     pub fn otherwise(
         self,
         fb: &FnBuilder<'ctx, '_>,
@@ -105,9 +102,6 @@ impl<'ctx> CondBranch<'ctx> {
 
 impl<'ctx> CondBranchElse<'ctx> {
     /// Close a region that produces no value, leaving the builder at the join.
-    ///
-    /// # Errors
-    /// Propagates an inkwell builder error from the branch.
     pub fn close(self, fb: &FnBuilder<'ctx, '_>) -> IrResult<()> {
         fb.branch_to(self.join)?;
         fb.position(self.join);

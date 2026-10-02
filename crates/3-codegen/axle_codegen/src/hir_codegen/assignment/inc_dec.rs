@@ -9,7 +9,7 @@
 //! The `+ 1` / `- 1` step is emitted via `apply_arith_op` — same
 //! `add` / `sub` instructions as bare `x = x + 1`, no `nsw` / `nuw`
 //! flags. Matches Axle's spec-level wrap semantics
-//! (see `axle_sema::hir_builder::expr::arith_binary` doc-comment):
+//! (see `axle_sema::hir_builder::expr::binary::arith` doc-comment):
 //! `x++` on `i32::MAX` wraps to `i32::MIN`, never traps. Float
 //! `x++` follows IEEE 754 (saturates at ±Inf).
 
@@ -34,18 +34,14 @@ pub(in crate::hir_codegen) fn inc_dec<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     let addr = lvalue_ptr(cg, target)?;
     let is_array_elem = array_storage::is_array_element_target(target);
-    // Load through the array's storage shape and narrow to the HIR shape,
-    // keeping read↔write in lock-step on the storage form exactly like
-    // `compound` / `assign`. `inc_dec` only reaches numeric element types
-    // (sema rejects a non-numeric `++`/`--`), whose storage == map, so
-    // this is a no-op today; it keeps the three callers from drifting.
+    // Load through the array's storage shape and narrow to the HIR shape, keeping
+    // read↔write in lock-step as `compound` / `assign`. Only numeric element
+    // types reach here, whose storage == map, so it is a no-op that stops drift.
     let llvm_ty = cg.mcg.type_mapper.map(result_ty)?;
-    // Load through `load_with` (not a raw `build_load`) so `x++` carries the
-    // same TBAA / `!align` / `!noundef` metadata as the `x += 1` compound
-    // path — the read-modify-write choreography must not drift between the two
-    // callers, and a raw load silently strips the aliasing info the optimiser
-    // uses. Under a reinterpreting place the door states none of it, which is
-    // the same answer at both callers.
+    // Load through `load_with` (not a raw `build_load`) so `x++` carries the same
+    // TBAA / `!align` / `!noundef` metadata as the `x += 1` compound path — a raw
+    // load silently strips the aliasing info. Under a reinterpreting place the
+    // door states none of it, which is the same answer at both callers.
     let loaded = cg.load_with(
         addr,
         result_ty,

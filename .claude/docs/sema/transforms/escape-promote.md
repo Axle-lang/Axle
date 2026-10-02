@@ -4,7 +4,7 @@ The pass that decides which `new T(...)` can live on the stack.
 
 ## Where
 
-`crates/2-sema/axle_sema/src/hir_passes/escape/`
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/`
 - `collector/` — `collect_escaped_block` (`EscapeCollector`, HirVisit read-only) for the heap → stack pass
 - `promoter.rs` — `StackPromoter` (HirVisitMut rewrite) for the heap → stack pass
 - `origin.rs` — the shared `OriginMap` alias graph both sub-passes read
@@ -20,6 +20,25 @@ so the children frame-escape the ctor and stay heap. The pre-check
 body in at the `let p = new C(...)` site with `self` → the container
 local, so `p.a = new Wrap(...)` is a local-receiver store this pass
 already handles.
+
+`ctor_inline` runs in the pre-check half, after `synth_dtor` (it reads the
+`ClassFacts::dtor` origin `synth_dtor` stamps) and before `escape_promote` (the
+spliced stores must be what the escape / arena passes see). It cannot sit
+post-check where `inline_trivial` lives: a post-escape inline is invisible to
+arena promotion.
+Its gate is tight — only a `let p = new C(pure args)` site whose class `C`:
+
+- is a base-less, non-template, non-handle class with a **synth-only**
+  destructor;
+- has a ctor that is a straight line of `self.field = rhs`, one per field,
+  covering every field, and nothing else;
+- gives every owned-heap field an rhs `new Child(pure args)` where `Child` has
+  **no destructor at all** — a leaf, since promoting a child that itself owns
+  heap would leak its children once the child goes arena;
+- gives every POD field a pure-leaf rhs.
+
+The un-inlined `C::__ctor` stays in the program, so an escaping
+`new C(...)` (returned / stored / thrown) still calls it.
 
 **The child's tier follows the container's.** A container that owns its
 children carries a synth destructor, so the arena sub-pass never promotes
@@ -48,6 +67,28 @@ pass and the arena sub-pass) implements this:
   pointer. The count covers `Assign` and `Compound` stores alike. A child
   that itself owns heap, a user-dtor class, a multi-write field, or an
   escaping container keeps the heap path.
+
+### Arena safety rails
+
+The arena sub-pass classifies each `HeapAlloc` the stack pass left behind as
+**frame escape** (crosses the function boundary — return, throw, spawn, stored
+through a `Deref` / `Param` lvalue, handed to an owning callee) or **scope
+escape only** (outlives a lexical block but stays in the frame). Only the
+latter is rewritten to `ArenaAlloc`, so codegen emits `axle_arena_allocate` and
+the function's exit `axle_arena_reset` reclaims it in bulk, with no individual
+`free`. It refuses to promote, and leaves on the heap:
+
+- a class with a user destructor — arena reset is a bulk free, per-object dtors
+  do not run;
+- a stdlib handle class — the LLVM value is an i64 registry handle, not a heap
+  struct (same reason as `StackPromoter`);
+- a value flowing out of a conditional / `If` branch — the result-of-conditional
+  flow is not tracked, so it escapes conservatively to frame;
+- a value visible in a lambda body — the cross-frame closure path is not
+  modelled, so any such value is treated as escaping past the function.
+
+`arena/escape.rs` holds the `FrameWalker` + `collect_frame_escape`;
+`arena/promote.rs` the `ArenaPromoter` rewrite.
 
 ## Two passes, because they answer two things
 
@@ -98,7 +139,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks if in an escap
 - Moved into an enum payload (`EnumCtor` — owned by the enum, freed by its teardown)
 - Pushed to a collection (`ArrayInit`, `TupleInit`)
 - Bound to try-resources
-- Materialised as a value-position branch of any conditional form — either branch of a `Ternary` / `If`, any `Match` arm body, either operand of `??` (routed through `HirExpr::for_each_conditional_branch`)
+- Materialised as a value-position branch of any conditional form — either branch of a `Ternary` / `If`, any `Match` arm body, either operand of `??` (routed through `HirExpr::for_each_branch`)
 - `spawn` argument (auto-promoted shared)
 - Field or index read whose value escapes (`obj.field`, `arr[i]`) — `peel_escape_receiver`
   peels to the container, which escapes instead (the container owns the field's

@@ -2,7 +2,7 @@
 
 LLVM-level parameter attributes (`nonnull`, `noundef`, `noalias`, `readonly`, `writeonly`, `nocapture`) that sema computes and codegen stamps on every function parameter. The rule is **"sema decides, codegen reads"** — codegen never re-derives attributes from `HirType`.
 
-Source: `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` (`HirParameter.abi_attrs`).
+Source: `axle_hir::program::model::binding::{ParamAbiAttrs, HirParameter}` (`HirParameter.abi_attrs`).
 
 ## What gets stamped
 
@@ -42,7 +42,7 @@ The remaining three — `readonly`, `writeonly`, `nocapture` — are stamped by 
 - **the source `@noalias` annotation** — carried into `abi_attrs.noalias` at parameter lowering (default `false`). The author takes responsibility.
 - **the structural lone-pointer rule** — an `own<T>` (`OwnershipKind::Owned`) pointer parameter that is the **only** pointer parameter of its function. A lone pointer parameter has no sibling pointer to alias, so `noalias` is provably sound there. Stamping every `own<T>` pointer would be unsound: Axle does not reject mutable aliasing, so a caller can hand two `own` parameters the same buffer (`let b = a; f(a, b)`), and a false `noalias` lets LLVM miscompile. Two-or-more-pointer functions therefore get no structural `noalias`; a per-call-site aliasing analysis could recover it on the non-aliased majority — a noted optimisation, omitted for soundness.
 
-The pointer-ness predicate that counts a function's pointer parameters mirrors codegen's `param_abi_type` lowering: pointer-like / `String` / `Array` / raw `Ptr` / function pointer / non-handle `User(class)` count as pointers; stdlib handle classes lower to `i64` and do not.
+The pointer-ness predicate that counts a function's pointer parameters mirrors codegen's `param_abi_type` lowering: pointer-like / `String` / `Array` / raw `Ptr` / function pointer / non-handle `User(id)` count as pointers. Which `User(id)` is a pointer comes from the one door `HirTypeDef::param_abi_is_pointer` — a class, an exception and a trait all count, since a trait is a reference type too — while stdlib handle classes lower to `i64` and do not.
 
 ## Why it matters
 
@@ -82,4 +82,4 @@ This is the same pattern as `SlotClass` (see [`../../sema/transforms/slot-class.
 
 - [`allocator-routing.md`](allocator-routing.md) — sister pattern for storage class
 - [`../../sema/transforms/slot-class.md`](../../sema/transforms/slot-class.md) — the slot-class annotate pass
-- `axle_hir::program::binding::{ParamAbiAttrs, HirParameter}` — the data
+- `axle_hir::program::model::binding::{ParamAbiAttrs, HirParameter}` — the data

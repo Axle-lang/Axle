@@ -99,12 +99,10 @@ impl Parser {
                 let e = self.parse_expression_bp(PREFIX_BINDING_POWER)?;
                 Ok(self.make_expr(ExpressionKind::PreDecrement(Box::new(e)), start))
             }
-            // Spread in a non-element position. Inside an array literal the
-            // `...` is consumed by `parse_array_element` before this runs, so
-            // reaching here means the spread is misplaced (`let x = ...a;`).
-            // Parse it as an `ExpressionKind::Spread` anyway and let sema
-            // reject it with a pointed E0735, rather than a bare "unexpected
-            // token" parse error.
+            // Spread in a non-element position: `parse_array_element` consumes a
+            // literal's `...` before this runs, so reaching here means it is
+            // misplaced (`let x = ...a;`). Parse it as an `ExpressionKind::Spread`
+            // anyway and let sema reject it with a pointed E0735.
             Token::DotDotDot => {
                 self.advance();
                 let e = self.parse_expression()?;
@@ -212,11 +210,10 @@ impl Parser {
         // Only an instantiation has bodies, so this is the only writable form
         // of a static on a generic class.
         //
-        // Speculated because `<` is ambiguous with a comparison: `a < b :: c`
-        // is not a path, and the speculation rolls the cursor back when the
-        // `::` does not arrive. Requiring that `::` is what makes the
-        // ambiguity decidable — a type-argument list is only a type-argument
-        // list here when a path follows it.
+        // Speculated because `<` is ambiguous with a comparison: `a < b :: c` is
+        // not a path, and the speculation rolls the cursor back when the `::` does
+        // not arrive. Requiring `::` is what makes the ambiguity decidable — a
+        // type-argument list here only when a path follows it.
         if self.check(&Token::Less) {
             if let Ok(path) = self.with_speculation(|p| p.try_parse_generic_path(&name, start)) {
                 return Ok(path);

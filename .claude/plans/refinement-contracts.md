@@ -10,7 +10,7 @@
 > (`crates/2-sema/axle_sema_kernel/src/relational/`), the interval domain
 > (`crates/2-sema/axle_sema_kernel/src/interval/`), the obligation store
 > (`crates/2-sema/axle_sema_kernel/src/bounds/`), and the flow-sensitive
-> consumer over them (`crates/2-sema/axle_sema/src/hir_analyses/relational/`).
+> consumer over them (`crates/2-sema/axle_sema/src/hir_analyses/bounds/relational/`).
 > That consumer already carries a symbolic container size
 > (`relational/size_effect/mod.rs`: `SizeEffect::AtLeast(k)` / `Unknown`,
 > composed through calls and meet-ed across branches), verified class

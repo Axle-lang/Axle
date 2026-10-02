@@ -206,21 +206,20 @@ and spuriously unwind. They then diverge:
 - **No enclosing try.** Run every active `finally`
   (`emit_finallies_above_depth(0)`) — with the thread-local
   cleared, so a call inside one of those `finally` bodies polls clean —
-  then re-emit the owned-local cleanups sema stamped for this site
-  (`emit_call_site_unwind_cleanups` reads
-  `HirProgram::call_site_unwind_cleanups[call_id]` and re-lowers the
-  statements in LIFO drop order), then `emit_unwind_propagation`, which
+  then re-emit the owned-local cleanups sema stamped on the raising
+  node's own unwind edge (`emit_call_site_unwind_cleanups` re-lowers
+  the statements the node carries, in LIFO drop order), then
+  `emit_unwind_propagation`, which
   re-stashes the SSA `(ptr, class)` via `__axle_throw` and runs the
   return-undef chain (or `axle_unhandled_exception` in `main`). The
   re-emission is sound against double-free: this edge propagates out
   of the frame, so the normal-path decs for those locals are never
   also reached.
 
-A throwing **constructor** takes the same path: `invoke_ctor`
-(`alloc/heap.rs`) calls `emit_post_call_unwind_check` with the alloc
-expression's node id when `callee_may_throw`, and sema stamps
-ctor-invoking allocs alongside throwing calls — so the locals live at
-`new C(…)` are released when the ctor throws.
+A throwing **constructor** takes the same path: `call_ctor`
+(`alloc/heap.rs`) calls `emit_post_call_unwind_check` with the
+allocation node's own unwind edge when `callee_may_throw`, so the locals
+live at `new C(…)` are released when the ctor throws.
 
 ### Catch dispatch
 

@@ -169,22 +169,16 @@ impl ArrayElementCleanup {
             let class = elem.peel_class_id().filter(|&c| has_dtor(c));
             return Self::RefcountDec(class, RefcountAtomicity::default());
         }
-        // A `Weak<U>` element is a non-owning weak reference: release its weak
-        // count only (`axle_weak_decrement`), never a strong dtor/free. This
-        // arm MUST precede the `peel_class_id` dtor lookup below —
-        // `peel_class_id` traverses `HeapWeak` down to `U`, so without it a
-        // `Weak<UserClass>` whose `U` owns a `drop()` would misclassify as an
-        // owned `DtorThenFree` and free `U` alongside its real strong owner
-        // (double-free).
+        // A `Weak<U>` element releases only its weak count. MUST precede the
+        // `peel_class_id` lookup below: `peel_class_id` traverses `HeapWeak`
+        // down to `U`, so a `Weak<UserClass>` whose `U` owns a `drop()` would
+        // otherwise misclassify as `DtorThenFree` and double-free `U`.
         if matches!(elem, HirType::HeapWeak(_)) {
             return Self::WeakDec;
         }
-        // An owned class with a destructor — the arm that runs `__dtor` and
-        // `libc::free` on every live slot. It is emitted only against proof
-        // that no other owner holds those slots: `peel_class_id` traverses
-        // `Nullable` and `Borrow` as well as `HeapOwned`, so the element type
-        // alone cannot tell an array that made its objects from one handed
-        // pointers somebody else frees.
+        // An owned class with a destructor: runs `__dtor` + `libc::free` on
+        // every live slot, emitted only against proof no other owner holds them
+        // (`peel_class_id` can't tell the two apart from the element type alone).
         if matches!(owns.objects, SlotOwnership::Owned) {
             if let Some(class) = elem.peel_class_id() {
                 if has_dtor(class) {
@@ -254,11 +248,10 @@ mod tests {
     fn test_classify_shared_with_dtor_carries_class_for_refcount() {
         let class = TypeId::new(7);
         let elem = HirType::HeapShared(Box::new(HirType::User(class)));
-        // The inner class has a destructor → its id rides on the
-        // refcount path so codegen fires the dtor before shared_free.
-        // The object evidence is granted deliberately: with it withheld the
-        // owned-class arm is off anyway and the arm-ordering claim below would
-        // hold for the wrong reason.
+        // The inner class has a destructor, so its id rides the refcount path and
+        // codegen fires the dtor before `shared_free`. The object evidence is
+        // granted deliberately: withheld, the owned-class arm is off anyway and the
+        // arm-ordering claim below would hold for the wrong reason.
         let got =
             ArrayElementCleanup::classify(&elem, |c| c == class, ElementOwnership::owns_objects());
         assert_eq!(

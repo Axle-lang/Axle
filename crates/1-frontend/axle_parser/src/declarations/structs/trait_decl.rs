@@ -47,12 +47,10 @@ impl Parser {
         let mut impl_self = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
-            // Recover per body item, mirroring `parse_class_body`: a malformed
-            // member is recorded and the body resyncs to the next member start,
-            // so one stray token never discards the whole trait (which would
-            // unregister its name and redden every reference to it). The error
-            // still lands in the accumulator, so the non-recovering `parse`
-            // rejects the file.
+            // Recover per body item, mirroring `parse_class_body`: a malformed member
+            // is recorded and the body resyncs to the next member start, so one stray
+            // token never discards the whole trait. The error still lands in the
+            // accumulator, so the non-recovering `parse` rejects the file.
             match self.parse_trait_body_item() {
                 Ok(TraitBodyItem::Method(m)) => methods.push(m),
                 Ok(TraitBodyItem::ImplSelf(branches)) => impl_self.extend(branches),

@@ -84,12 +84,10 @@ pub extern "C" fn axle_sdiv_magic(d: i64) -> SdivMagic {
 /// `magic_matches_axle_common`.
 fn signed_magic_64(d: i64) -> (i64, u32) {
     let ad: u64 = d.unsigned_abs();
-    // SAFETY: `axle_sdiv_magic` early-returns for `d ∈ {−1, 0, 1}`, so every
-    // caller reaches here with `|d| ≥ 2`, i.e. `ad ≥ 2`. Stating it as an
-    // invariant lets the back-end drop the div-by-zero panic branch rustc would
-    // otherwise emit on `t % ad` / `two63 / ad`, keeping this leaf free of any
-    // `core::panicking` reference so it stays self-contained for the standalone
-    // native-IR compile.
+    // SAFETY: `axle_sdiv_magic` early-returns for `d ∈ {−1, 0, 1}`, so `ad ≥ 2`
+    // here; stating it drops the div-by-zero branch on `t % ad` / `two63 / ad`,
+    // keeping the leaf free of `core::panicking` for the standalone native-IR
+    // compile.
     unsafe { hint::assert_unchecked(ad >= 2) }
     let two63: u64 = 1u64 << 63;
     let t: u64 = two63 + u64::from(d < 0);

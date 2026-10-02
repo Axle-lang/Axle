@@ -129,11 +129,9 @@ fn store_arm_result<'ctx, 'hir>(
         return Ok(());
     }
     let stored = match layout.result_ty {
-        // A match that yields nothing still reaches the merge through the
-        // slot, so the arms have to agree on what they leave in it. The arm's
-        // own value is dropped rather than coerced: an arm body ending in an
-        // expression computes something, and asking that `bool` to become the
-        // unit's `i8` is not a conversion, it is a store of the wrong thing.
+        // A match that yields nothing still reaches the merge through the slot,
+        // so the arms must agree on what they leave. The arm's own value is
+        // dropped, not coerced: a `bool` is not a conversion to the unit's `i8`.
         HirType::Unit => cg.unit_placeholder(),
         ty => numeric::coerce_numeric(cg, body_val, ty)?,
     };

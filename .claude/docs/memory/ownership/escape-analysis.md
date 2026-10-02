@@ -4,7 +4,7 @@ The compiler decides automatically which `new T(...)` can live on the stack inst
 
 ## Where it runs
 
-`crates/2-sema/axle_sema/src/hir_passes/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
+`crates/2-sema/axle_sema/src/hir_passes/memory/escape/` — the `promote_stack_allocations` pass runs after `lower_declarations` and before the safety walkers.
 
 It's a `HirVisit` (read) + `HirVisitMut` (rewrite) pair.
 
@@ -111,7 +111,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether `node_
   use-after-reset. The collector records each local-target reassignment
   (target slot + the alloc / alias it may hold) and reconciles it
   against the set of escaping local slots after the walk (`seal` in
-  `collector/mod.rs`, `seal_reassigns` in `arena/escape.rs`), to a fixpoint
+  `escape/seal.rs`, called from `collector/mod.rs`; `record_local_reassign` in
+  `arena/escape.rs`), to a fixpoint
   that also follows alias chains (`q = p; r = q; return r`). The
   reassignment classifier peels a projection the same way the origin map
   does, so `q = c.child; return q;` records the edge on `c`'s alloc — the
@@ -129,7 +130,7 @@ Mutates the HIR. For each `HirExprKind::HeapAlloc(node_id)` **not** in the escap
 
 ### 2b. `owned_stack` step
 
-`hir_passes/escape/owned_stack.rs` — runs between the heap → stack rewrite
+`hir_passes/memory/escape/owned_stack.rs` — runs between the heap → stack rewrite
 and the arena sub-pass. An inlined owned container (`ctor_inline` spliced
 its ctor at the `let` site) that the stack pass just made `StackAlloc` is
 frame-confined, so its single-write owned-heap **leaf** children belong on
@@ -146,7 +147,7 @@ multi-write.
 
 ### 3. `arena/` sub-pass
 
-`hir_passes/escape/arena/{mod, escape, promote, frame_util}.rs` —
+`hir_passes/memory/escape/arena/{mod, escape, promote, frame_util}.rs` —
 a third sub-pass runs after the heap → stack rewrite. It promotes
 still-`StackAlloc` allocations whose destructors would otherwise have
 to fire at frame pop to `ArenaAlloc` (deferred reset at function exit).

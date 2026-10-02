@@ -1,12 +1,28 @@
-//! `obj.method(args)` — instance + static method-call lowering and
-//! overload resolution. The tail both shapes share, once the callee is
-//! resolved, lives in [`finish`].
+//! `obj.method(args)` — a callee hung off a receiver.
+//!
+//! The tail both call shapes share, once the callee is resolved, lives in
+//! [`finish`]. The two static-vs-instance axes are [`static_call`] (the
+//! `ClassName::method(args)` half) and [`struct_receiver`] (a value receiver
+//! promoted to the pointer `self` the callee takes); [`shared_receiver`] is
+//! the `Shared<T>` handle reached through to its payload, and [`safe_nav`] is
+//! the `?.` guard [`safe_method`] desugars through.
+//!
+//! Once a branch has converted its arguments it must not convert them again:
+//! re-walking the same AST doubles every nested-arg diagnostic and inflates the
+//! node-id counter, so a `Vec<HirExpr>` a branch drops is dropped, not
+//! re-lowered.
 
 mod finish;
+mod safe_method;
+pub(crate) mod safe_nav;
+pub(crate) mod shared_receiver;
+pub(crate) mod static_call;
+pub(crate) mod struct_receiver;
 
 use std::iter;
 
 pub(super) use finish::{finish_method_call, MethodCallSite, ReceiverSource};
+pub(crate) use safe_method::safe_method_call;
 
 use axle_ast::{Expression as AstExpression, ExpressionKind};
 use axle_diagnostics::Span;
@@ -39,12 +55,9 @@ pub(crate) fn method_call(
     args: &[AstExpression],
     span: Span,
 ) -> HirExpr {
-    // Static access via `.` on a bare-identifier receiver. SIMD vector
-    // builtins keep the dot form (`f32x8.splat(0.0)`) — they are
-    // type-constructor builtins, not class statics. Every other static
-    // receiver (class / builtin class / `Shared` / `Weak`) must use `::`:
-    // a `.` there is rejected with a migration hint, while an instance
-    // binding (local / param) falls through to value-receiver dispatch.
+    // A `.` on a bare-identifier receiver is static access only via a SIMD
+    // vector builtin (`f32x8.splat`); every other static receiver needs `::`,
+    // while a local / param instance binding falls through to value dispatch.
     if let ExpressionKind::Identifier(name) = &object.kind {
         if let Some(call) = vector_builtins::try_vector_method(ctx, name, method, args, span) {
             return call;
@@ -64,24 +77,11 @@ pub(crate) fn method_call(
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Error);
     }
-    // Strict null discipline, the method-call half of the rule
+    // Strict null discipline — the method-call half of what
     // `access::field_access` applies to a field read. Every dispatch below
-    // reaches through the receiver — a class method loads the object, a trait
-    // method loads its `__type_id` tag, a primitive shim takes the value — so
-    // a receiver not proven non-null in this frame is a fault at runtime,
-    // whichever branch claims it.
-    //
-    // It has to be asked here, once, before dispatch. Asking inside a branch
-    // would answer only for that branch: the class path happens to be caught
-    // downstream by the `self` parameter slot in `check_call_signature_subst`,
-    // and the trait path has no slot to be caught by, so the same program was
-    // rejected on a concrete receiver and lowered to a null tag load on a
-    // trait-typed one.
-    //
-    // `?.` reaches this function through `safe_method::safe_method_call`,
-    // whose guard binds the receiver to a temp declared with the **peeled**
-    // type — inside the else-branch the value is proven non-null — so the
-    // safe form passes here without an exemption to carry.
+    // reaches through the receiver, so it is asked once here, above the
+    // branches — asked per branch it would cover one dispatch kind only — and
+    // `?.` needs no exemption.
     if matches!(receiver.ty, HirType::Nullable(_))
         && !null_scope::receiver_is_proven_non_null(&receiver, ctx)
     {
@@ -128,18 +128,13 @@ pub(crate) fn method_call(
     if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
         return vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span);
     }
-    // Primitive-receiver method dispatch — `"abc".equals(x)` routes
-    // to the `stringEquals` free fn, `42.toString()` routes to
-    // `i32ToString`, etc. Sits before User-class resolution so
-    // primitive-typed receivers don't fall through to
-    // `method_not_found`.
-    // Peel a `T | null` receiver for primitive dispatch: a `?.` safe call
-    // resolves the method against the payload type (the call site guards
-    // the null at runtime). `peel_class_id` already peels nullable for the
-    // User-class path below; this mirrors it for string / numeric. The
-    // peeled type also relabels the receiver passed to the primitive
-    // free-fn so its `string` / numeric parameter matches (the value is
-    // the same pointer / scalar — `Nullable<String>` is an opaque ptr).
+    // Primitive-receiver dispatch — `"abc".equals(x)` routes to `stringEquals`,
+    // `42.toString()` to `i32ToString` — before User-class resolution so a
+    // primitive receiver never falls through to `method_not_found`.
+    // A `T | null` receiver is peeled for this dispatch: a `?.` safe call
+    // resolves against the payload type, and the peeled type relabels the
+    // free-fn receiver so its `string` / numeric parameter matches (same
+    // pointer — `Nullable<String>` is an opaque ptr).
     let peeled_ty = match &receiver.ty {
         HirType::Nullable(inner) => (**inner).clone(),
         other => other.clone(),
@@ -170,12 +165,9 @@ pub(crate) fn method_call(
         if let Some(call) = result {
             return call;
         }
-        // Hitting this path means the method isn't in the primitive
-        // table; emit the regular method-not-found diagnostic. The args
-        // were already converted into `extra` above (which visited each
-        // for nested errors and minted their NodeIds) — re-walking them
-        // here would double every nested-arg diagnostic and inflate the
-        // NodeId counter, so `extra` is simply dropped, not re-converted.
+        // Not in the primitive table: emit `method_not_found`. `extra` was
+        // already converted and is dropped, not re-converted (see the module
+        // docs).
         let recv_ty_str = ctx.pretty_type(&recv_ty);
         ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
         return ctx.make_error(span, HirType::Unit);
@@ -197,13 +189,10 @@ pub(crate) fn method_call(
             return call;
         }
     }
-    // Trait-typed receiver: `r.read()` where `r : Reader`. The
-    // method is resolved against the trait contract (not a class
-    // method table), and the call lowers to a RTTI-backed
-    // `HirCallTarget::TraitMethod`. Sits before the class path
-    // because the trait id peels through `peel_class_id` too, but
-    // its `method_overloads` table is empty — falling through would
-    // mis-diagnose a contract method as `method_not_found`.
+    // Trait-typed receiver: the method resolves against the trait contract,
+    // not a class method table, lowering to a RTTI-backed
+    // `HirCallTarget::TraitMethod`. Sits before the class path, whose empty
+    // `method_overloads` would mis-diagnose a contract method as not found.
     if let Some(iface_id) = receiver.ty.peel_class_id() {
         // Bounds-safe lookup: `peel_class_id` can yield an id not in the
         // table for a malformed / minimal program (a direct `type_def`
@@ -223,20 +212,13 @@ pub(crate) fn method_call(
             );
         }
     }
-    // Peel the receiver type to a concrete `User(TypeId)` so we can
-    // look up the method table for that class. Anything without a
-    // concrete class id — a primitive, array, lambda, unknown — yields
-    // `None` here and flows to the resolution's `None` arm below, which
-    // surfaces `method_not_found` with the receiver's source span.
-    // Look up the method on the receiver's concrete class, then
-    // walk the `extends` chain if the class didn't declare it
-    // locally — so `derived.handle()` calls `Base::handle` when
-    // the derived class inherits without overriding.
-    // Labels come off here, at the last point before the arguments are
-    // lowered, and are checked in `finish_method_call` once overload
-    // resolution has named the callee. Every earlier branch of this function
-    // returns without splitting, so a label written on one of those forms
-    // keeps its wrapper and is refused (E0745) rather than ignored.
+    // Peel the receiver to a concrete `User(TypeId)` to look up its method
+    // table; a class that didn't declare the method walks its `extends`
+    // chain, so `derived.handle()` reaches `Base::handle`.
+    //
+    // Labels come off here, the last point before the args are lowered, and
+    // are checked in `finish_method_call`; every earlier branch returns
+    // without splitting, so a label on those forms keeps its wrapper (E0745).
     let named = named_args::split(args);
     let (args, labels) = match &named {
         Some((values, labels)) => (values.as_slice(), labels.as_slice()),
@@ -303,12 +285,9 @@ pub(crate) fn method_call(
             }
             let recv_ty = ctx.pretty_type(&recv_ty_for_err);
             ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-            // The args were already converted into `user_hir_args` above
-            // (each visited for nested errors, its NodeId minted) and
-            // consumed by the trait-default attempt. Re-walking `args` here
-            // would re-lower the same AST, doubling every nested-arg
-            // diagnostic and inflating the NodeId counter — so nothing is
-            // re-converted.
+            // `user_hir_args` was already converted and consumed by the
+            // trait-default attempt; dropped, not re-converted (see the module
+            // docs).
             ctx.make_error(span, HirType::Unit)
         }
     }

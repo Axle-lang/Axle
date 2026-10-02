@@ -52,7 +52,7 @@ use axle_hir::HirProgram;
 pub(crate) enum SemaFact {
     /// The scope-exit cleanups match the allocations they were chosen for.
     ///
-    /// `hir_passes::drop_insertion` picks each cleanup's shape — `Free`,
+    /// `hir_passes::memory::drop_insertion` picks each cleanup's shape — `Free`,
     /// `FreeArray`, `DropOwnedObject`, `StackDtor`, a `RefcountDec` — from the
     /// binding's type **and its originating allocation**. A pass that afterwards
     /// moves a binding's storage (heap to frame, one array init shape to

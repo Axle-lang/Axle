@@ -43,7 +43,7 @@ max_line_width = 100
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | **required** | the package name, and the artefact's name in `target/` |
-| `version` | string | `""` | free-form; nothing derives from it yet |
+| `version` | string | `""` | free-form; nothing in the compiler derives behaviour from it |
 | `kind` | `"bin"` or `"lib"` | inferred | what the crate builds to |
 | `entry` | path, relative to the project | inferred | the crate's entry source |
 | `targets` | list of triples | `[]` | the targets this project promises to serve |
@@ -100,7 +100,7 @@ about itself.
 
 A misspelled key inside one `[dependencies]` entry is not refused: the
 entry is matched against an open-ended set of dependency shapes (only a
-path dependency exists today, but the shape is forward-compatible with a
+path dependency is modelled, but the shape is forward-compatible with a
 git or registry source), and rejecting an unrecognised key there would
 mean rejecting the entry as "no known shape matches" instead of naming
 the key — worse than the silence it would replace.
@@ -195,9 +195,9 @@ A misspelled key inside `[package]`, `[workspace]`, `[link]`, `[fmt]`,
 otherwise only be noticed by the setting having no effect — a port
 applying to every target because `whe` left `when` empty, or a formatter
 rule that never fires because of `max_line_with`. A whole *table* this
-parser has never heard of (a name reserved for a future version) is left
-alone rather than refused, so a manifest written for a newer compiler
-still reads with this one. A key inside one `[dependencies]` entry is the
+parser does not know is left alone rather than refused, so a manifest
+written for a compiler that declares a table this one does not still
+reads with this one. A key inside one `[dependencies]` entry is the
 other exception — see `[dependencies]` above.
 
 ## See also

@@ -110,11 +110,10 @@ impl Parser {
     /// field — the caller is then responsible for parsing the field.
     /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_member(&mut self) -> Result<MemberProbe, ParseError> {
-        // `[visibility] [static]`, the order every language that has both
-        // writes them in. Read here rather than on each branch, because the
-        // probe has to consume both before it can tell a method from a field —
-        // and a modifier consumed on one path and re-read on another is two
-        // grammars for one spelling.
+        // `[visibility] [static]`, the order languages that have both write them.
+        // Read here rather than per branch because the probe must consume both
+        // before telling a method from a field; consuming one on a path and
+        // re-reading it on another is two grammars for one spelling.
         //
         // `parse_visibility` consumes nothing when there is no `pub`, so an
         // unmarked member is the absent case of the same grammar rather than a
