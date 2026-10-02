@@ -80,14 +80,16 @@ a bold lead-in opening a paragraph
 and a reference resolves when a candidate's section *starts with* it: the
 corpus quotes the head of a title and drops the tail.
 
-**"Exists" means in a checkout, not on this disk.** A path git ignores counts
-as absent even when the file is there, and a page in an ignored file is not
-scanned (`crates/7-dev/axle_doccheck/src/ignored.rs`). Generated output —
-`axle_doc`'s reference JSON under `web/`, a build's `target/` — is present after
-a local build and missing from a CI checkout, so a reference to it resolved here
+**"Exists" means in a checkout, not on this disk.** A path git does not track
+counts as absent even when the file is there, and a page in an untracked file
+is not scanned (`crates/7-dev/axle_doccheck/src/untracked.rs`). Generated
+output — `axle_doc`'s reference JSON under `web/`, a build's `target/` — is
+present after a local build and missing from a CI checkout; so are a
+contributor's own untracked programs under `tests/programs/`, and the files of
+a submodule CI does not initialise. A reference to any of them resolved here
 and failed there, and the run a contributor saw green was a statement about
-their machine. Asking git makes the two runs the same run. A file created and
-not yet committed still resolves: git ignores it only if a `.gitignore` says so.
+their machine. Asking git makes the two runs the same run. A new file resolves
+once it is in the index: `git add` it before the run, as the commit will.
 A run where `git` cannot be started is not clean: it would have fallen back to
 this disk without saying so. A reference to generated output is not
 allowlisted either — the page names what is in the repository (the generator,

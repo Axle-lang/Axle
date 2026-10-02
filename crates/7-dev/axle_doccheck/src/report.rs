@@ -122,8 +122,8 @@ pub struct Report {
     /// Exception entries declared. Surfaced so a run over a tree with an
     /// unreadable allowlist does not read the same as one with none.
     pub exceptions_declared: usize,
-    /// Whether `git` could be run to list the ignored paths. Without it every
-    /// existence check reads this disk, whose generated files no checkout has.
+    /// Whether `git` could be run to list the untracked paths. Without it every
+    /// existence check reads this disk, whose untracked files no checkout has.
     pub git_ran: bool,
 }
 
@@ -132,7 +132,7 @@ impl Report {
     /// are the mechanism rotting, which is the failure this tool exists to
     /// prevent one level up. So does a vacuous run — see
     /// [`Self::proved_something`] — and a run that could not ask git what it
-    /// ignores, whose answers are this machine's.
+    /// does not track, whose answers are this machine's.
     pub fn is_clean(&self) -> bool {
         self.proved_something()
             && self.git_ran
@@ -171,7 +171,7 @@ impl Report {
             let _ = writeln!(
                 out,
                 "\n  GIT NOT RUN — `git` could not be started, so paths were checked \
-                 against this disk, generated files included. Put git on the PATH."
+                 against this disk, untracked files included. Put git on the PATH."
             );
         }
         if !self.universe_populated {

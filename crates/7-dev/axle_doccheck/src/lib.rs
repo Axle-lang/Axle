@@ -29,22 +29,22 @@ pub mod checks;
 pub mod corpus;
 pub mod coverage;
 pub mod exceptions;
-pub mod ignored;
 pub mod manifests;
 pub mod mesh;
 pub mod modules;
 pub mod report;
 pub mod rust_comments;
 pub mod universe;
+pub mod untracked;
 
 use std::path::{Component, Path, PathBuf};
 
 use corpus::Page;
 use exceptions::Exceptions;
-use ignored::Ignored;
 use modules::ModuleTree;
 use report::Report;
 use universe::Universe;
+use untracked::Untracked;
 
 /// What a run is pointed at.
 pub struct Config {
@@ -112,14 +112,14 @@ pub struct Scan {
     pub exceptions: Exceptions,
     /// Repository-relative prefix of the tree the readings describe.
     pub primary_root: String,
-    /// What git ignores — absent from every checkout but this one.
-    pub ignored: Ignored,
+    /// What git does not track — absent from every checkout but this one.
+    pub untracked: Untracked,
 }
 
 impl Scan {
     /// Load the corpus and the namespaces for `cfg`.
     pub fn load(cfg: &Config) -> Self {
-        let ignored = Ignored::load(&cfg.repo);
+        let untracked = Untracked::load(&cfg.repo);
         let mut pages = Vec::new();
         for root in &cfg.roots {
             pages.extend(corpus::load_root(&cfg.repo, &cfg.repo.join(root)));
@@ -131,9 +131,9 @@ impl Scan {
         for root in &cfg.rust_roots {
             pages.extend(rust_comments::load_tree(&cfg.repo, &cfg.repo.join(root)));
         }
-        // An ignored page is generated or local, and a CI checkout has none of
-        // them: scanning one here would report what no other run can see.
-        pages.retain(|p| !ignored.covers(&p.rel));
+        // An untracked page is generated or local, and a CI checkout has none
+        // of them: scanning one here would report what no other run can see.
+        pages.retain(|p| !untracked.covers(&p.rel));
         Self {
             universe: Universe::scan(&cfg.repo),
             modules: ModuleTree::scan(&cfg.repo),
@@ -141,18 +141,18 @@ impl Scan {
             primary_root: cfg.roots.first().cloned().unwrap_or_default(),
             repo: cfg.repo.clone(),
             pages,
-            ignored,
+            untracked,
         }
     }
 
     /// Whether `path` exists in the repository as any checkout of it has it:
-    /// on disk, and not ignored by git. See [`ignored`].
+    /// on disk, and tracked by git. See [`untracked`].
     pub fn exists(&self, path: &Path) -> bool {
         if !path.exists() {
             return false;
         }
         match path.strip_prefix(&self.repo) {
-            Ok(rel) => !self.ignored.covers(&slash_separated(rel)),
+            Ok(rel) => !self.untracked.covers(&slash_separated(rel)),
             Err(_) => true,
         }
     }
@@ -173,7 +173,7 @@ pub fn run(cfg: &Config) -> Report {
         pages_scanned: scan.pages.len(),
         universe_populated: scan.universe.is_populated() && scan.modules.is_populated(),
         exceptions_declared: scan.exceptions.len(),
-        git_ran: scan.ignored.git_ran(),
+        git_ran: scan.untracked.git_ran(),
         ..Report::default()
     };
 

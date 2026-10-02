@@ -170,3 +170,8 @@ rule = "dead-path"
 value = "src/a/b.axle"
 file = "docs/src/getting-started/projects.md"
 why = "Names a file inside the reader's own project to show how a nested module path maps to disk; it lives in their tree, never in this one."
+
+[[allow]]
+rule = "dead-path"
+value = "src/lib.axle"
+why = "The entry point `axle new --lib` writes and the manifest resolves for a library crate — a file of the reader's project, which this repository never carries."
