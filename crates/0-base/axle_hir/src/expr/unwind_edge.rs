@@ -35,9 +35,11 @@
 //! independently-spelled `Vec` fields that can drift on whether "empty" and
 //! "unstamped" are the same answer.
 
+use crate::ids::CleanupSetId;
 use crate::stmt::HirStmt;
 
-/// The cleanups an unwind edge replays, in the order they must run.
+/// The cleanups an unwind edge replays, in the order they must run, and the
+/// identity of that set.
 ///
 /// A named struct rather than a bare `Vec` so [`UnwindEdge`]'s boxed form is
 /// one allocation of one named thing, and so a second unwind-edge fact lands
@@ -47,6 +49,31 @@ pub struct UnwindCleanups {
     /// The owned-local scope-exit cleanups live at this site, in the LIFO drop
     /// order they must run when the exception leaves the frame.
     pub stmts: Vec<HirStmt>,
+    /// Which set of cleanups `stmts` is — see [`CleanupSetId`]. Two sites
+    /// replaying the same statements carry the same id, which is what lets
+    /// codegen emit one unwind arm for both instead of one each.
+    pub id: CleanupSetId,
+}
+
+/// The cleanups a raising site replays and the set they belong to, borrowed —
+/// the one value an unwind-arm emitter takes, so the statements and their
+/// identity cannot be passed apart.
+#[derive(Debug, Clone, Copy)]
+pub struct UnwindReplay<'a> {
+    /// The statements, in the order they run.
+    pub stmts: &'a [HirStmt],
+    /// The set they belong to; [`CleanupSetId::UNSHAREABLE`] when unstamped.
+    pub set: CleanupSetId,
+}
+
+impl UnwindReplay<'_> {
+    /// The replay of a site with nothing to run — what an edge that was never
+    /// stamped stands for, and what a raising site with no owned local around
+    /// it replays.
+    pub const NONE: UnwindReplay<'static> = UnwindReplay {
+        stmts: &[],
+        set: CleanupSetId::UNSHAREABLE,
+    };
 }
 
 /// What a raising node knows about its own unwind edge.
@@ -76,6 +103,19 @@ pub struct UnwindEdge {
 }
 
 impl UnwindEdge {
+    /// [`Self::cleanups`] with the set it belongs to — the one value an
+    /// unwind-arm emitter takes, so the statements and their identity cannot
+    /// be passed apart.
+    pub fn replay(&self) -> UnwindReplay<'_> {
+        UnwindReplay {
+            stmts: self.cleanups(),
+            set: self
+                .inner
+                .as_ref()
+                .map_or(CleanupSetId::UNSHAREABLE, |c| c.id),
+        }
+    }
+
     /// The cleanups this edge replays; empty when nothing was stamped.
     ///
     /// Consumers read through this rather than reaching for the option, so an
@@ -89,20 +129,32 @@ impl UnwindEdge {
         self.cleanups().is_empty()
     }
 
-    /// Replace the stamped list. An empty list stores nothing, so a pass that
-    /// computes "no cleanups here" leaves the node exactly as it found it.
-    pub fn set(&mut self, stmts: Vec<HirStmt>) {
+    /// Replace the stamped list and the set it belongs to. An empty list stores
+    /// nothing — and no id either, so "nothing to replay" and "nothing
+    /// stamped" stay one state.
+    pub fn set(&mut self, stmts: Vec<HirStmt>, id: CleanupSetId) {
         if stmts.is_empty() {
             self.inner = None;
             return;
         }
-        self.inner = Some(Box::new(UnwindCleanups { stmts }));
+        self.inner = Some(Box::new(UnwindCleanups { stmts, id }));
     }
 
-    /// The stamped list, allocating an empty one on first write. The way a pass
-    /// builds the list incrementally instead of assembling a `Vec` beside the
-    /// node and handing it over.
+    /// The stamped list, for an edit that applies to **this site alone**. The
+    /// set identity is dropped: a list edited apart from its twins is no longer
+    /// a list they replay, so the site gets an arm of its own.
     pub fn cleanups_mut(&mut self) -> &mut Vec<HirStmt> {
+        let cleanups = self.inner.get_or_insert_with(Box::default);
+        cleanups.id = CleanupSetId::UNSHAREABLE;
+        &mut cleanups.stmts
+    }
+
+    /// The stamped list, for an edit the caller applies to **every site of the
+    /// set** — a function of the statement or of the binding it names, never of
+    /// where the site sits. The identity is kept, and the caller answers for it:
+    /// an edit that reached one site of a set and not its twins would have the
+    /// shared arm replay the other site's list.
+    pub fn cleanups_mut_keeping_set(&mut self) -> &mut Vec<HirStmt> {
         &mut self.inner.get_or_insert_with(Box::default).stmts
     }
 
@@ -137,7 +189,7 @@ mod tests {
     #[test]
     fn test_unwind_edge_set_then_read_returns_the_stamped_order() {
         let mut e = UnwindEdge::default();
-        e.set(vec![a_cleanup(), a_cleanup()]);
+        e.set(vec![a_cleanup(), a_cleanup()], CleanupSetId::UNSHAREABLE);
         assert_eq!(e.cleanups().len(), 2);
         assert!(!e.is_empty());
     }
@@ -149,8 +201,8 @@ mod tests {
         // the other reads as "the analysis never ran". Consumers cannot act on
         // the difference, so the representation does not offer one.
         let mut e = UnwindEdge::default();
-        e.set(vec![a_cleanup()]);
-        e.set(Vec::new());
+        e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
+        e.set(Vec::new(), CleanupSetId::UNSHAREABLE);
         assert!(e.is_empty());
         assert!(e.inner.is_none());
     }
@@ -158,10 +210,26 @@ mod tests {
     #[test]
     fn test_unwind_edge_take_leaves_the_node_unstamped() {
         let mut e = UnwindEdge::default();
-        e.set(vec![a_cleanup()]);
+        e.set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
         let taken = e.take();
         assert_eq!(taken.len(), 1);
         assert!(e.is_empty());
+    }
+
+    #[test]
+    fn test_unwind_edge_cleanups_mut_drops_the_set_identity() {
+        let mut e = UnwindEdge::default();
+        e.set(vec![a_cleanup()], CleanupSetId::shared(1));
+        e.cleanups_mut().push(a_cleanup());
+        assert!(!e.replay().set.is_shared());
+    }
+
+    #[test]
+    fn test_unwind_edge_cleanups_mut_keeping_set_keeps_the_identity() {
+        let mut e = UnwindEdge::default();
+        e.set(vec![a_cleanup()], CleanupSetId::shared(1));
+        e.cleanups_mut_keeping_set().push(a_cleanup());
+        assert_eq!(e.replay().set, CleanupSetId::shared(1));
     }
 
     #[test]

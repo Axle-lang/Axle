@@ -10,7 +10,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{AwaitRuntime, HirExpr, HirStmt, HirType};
+use axle_hir::{AwaitRuntime, HirExpr, HirType, UnwindReplay};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
@@ -38,7 +38,7 @@ pub(in crate::hir_codegen) fn await_expr<'ctx, 'hir>(
     fut: &HirExpr,
     runtime: AwaitRuntime,
     result_ty: &HirType,
-    unwind: &[HirStmt],
+    unwind: UnwindReplay<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = cg.lower_expr(fut)?;
     let handle_i64 = require_int_handle(handle)?;
@@ -121,7 +121,7 @@ pub(in crate::hir_codegen) fn await_timeout<'ctx, 'hir>(
     fut: &HirExpr,
     millis: &HirExpr,
     result_ty: &HirType,
-    unwind: &[HirStmt],
+    unwind: UnwindReplay<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
     let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;

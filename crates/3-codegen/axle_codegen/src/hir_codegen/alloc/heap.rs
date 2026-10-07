@@ -19,7 +19,7 @@
 //! address — see [`stdlib_handle_new`].
 
 use axle_common::abi::fn_name;
-use axle_hir::{HirExpr, HirStmt, HirTypeDef, TypeId};
+use axle_hir::{HirExpr, HirTypeDef, TypeId, UnwindReplay};
 
 use axle_codegen_kernel::calls::CallArgs;
 use axle_codegen_kernel::downcast;
@@ -268,7 +268,7 @@ fn call_ctor<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     ctor_fid: axle_hir::FunctionId,
     lowered: &CallArgs<'ctx>,
-    unwind: &[HirStmt],
+    unwind: UnwindReplay<'_>,
 ) -> Result<(), CodegenError> {
     let ctor = cg.resolve_function(ctor_fid)?;
     cg.ir().call(ctor, lowered, labels::LL_CTOR_CALL)?;

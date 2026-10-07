@@ -10,7 +10,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType};
+use axle_hir::{HirCallTarget, HirExpr, HirExprKind, HirType, UnwindReplay};
 
 use axle_codegen_kernel::atomics::{Ordering, SyncScope};
 use axle_codegen_kernel::calls::CallArgs;
@@ -113,7 +113,7 @@ pub(in crate::hir_codegen) fn spawn_expr<'ctx, 'hir>(
     // the thread, and a raise only arms the slot: without a poll here it fires at
     // whatever call carries the next one — outside the `try` holding the spawn.
     // The spawn node carries no cleanup stamp, so the edge is bare.
-    emit_post_call_unwind_check(cg, &[])?;
+    emit_post_call_unwind_check(cg, UnwindReplay::NONE)?;
     Ok(handle)
 }
 

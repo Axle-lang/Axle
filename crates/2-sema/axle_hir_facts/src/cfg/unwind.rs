@@ -17,8 +17,9 @@
 //! list lives here once, and the predicate and the carriers are the two
 //! enumerations this module pairs in `set_node_unwind_cleanups`.
 
+use axle_hir::ids::CleanupSetId;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindEdge};
+use axle_hir::{HirExpr, HirExprKind, HirStmt, UnwindCleanups, UnwindEdge};
 
 /// Whether `expr` is a raising site — one whose unwind edge must replay the
 /// owned-local cleanups live around it.
@@ -82,24 +83,32 @@ pub fn subtree_unwinds(expr: &HirExpr) -> bool {
     walk.found
 }
 
-/// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, for every node
-/// shape [`carries_unwind_edge`] accepts. A node that carries no edge is left
-/// untouched; an empty list stores nothing, so a site with no live owned local
-/// stays in its unstamped state.
-pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt]) {
+/// Stamp `stmts` as the cleanups `expr`'s unwind edge replays, in the set `id`,
+/// for every node shape [`carries_unwind_edge`] accepts. A node that carries no
+/// edge is left untouched; an empty list stores nothing, so a site with no live
+/// owned local stays in its unstamped state.
+///
+/// `id` is the caller's: `drop_insertion` interns one per distinct release list
+/// so two sites replaying the same list branch to one arm, and a pass editing an
+/// already-stamped site passes the set it carries rather than a new one — a
+/// list loosened from its set would replay under an arm that does not match.
+pub fn set_node_unwind_cleanups(expr: &mut HirExpr, stmts: &[HirStmt], id: CleanupSetId) {
     match &mut expr.kind {
         HirExprKind::Call(c) => {
             if stmts.is_empty() {
                 return;
             }
-            c.effect.site_mut().unwind_cleanups = stmts.to_vec();
+            c.effect.site_mut().unwind_cleanups = UnwindCleanups {
+                stmts: stmts.to_vec(),
+                id,
+            };
         }
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
-            a.unwind.set(stmts.to_vec());
+            a.unwind.set(stmts.to_vec(), id);
         }
-        HirExprKind::ArenaAlloc(a) => a.unwind.set(stmts.to_vec()),
-        HirExprKind::Await(a) => a.unwind.set(stmts.to_vec()),
-        HirExprKind::AwaitTimeout(a) => a.unwind.set(stmts.to_vec()),
+        HirExprKind::ArenaAlloc(a) => a.unwind.set(stmts.to_vec(), id),
+        HirExprKind::Await(a) => a.unwind.set(stmts.to_vec(), id),
+        HirExprKind::AwaitTimeout(a) => a.unwind.set(stmts.to_vec(), id),
         _ => {}
     }
     // The predicate and the carrier are two enumerations of one set, and only
@@ -119,10 +128,10 @@ pub fn node_unwind_cleanups(expr: &HirExpr) -> Option<&[HirStmt]> {
     match &expr.kind {
         HirExprKind::Call(c) => {
             let site = c.effect.site.as_ref()?;
-            if site.unwind_cleanups.is_empty() {
+            if site.unwind_cleanups.stmts.is_empty() {
                 return None;
             }
-            Some(site.unwind_cleanups.as_slice())
+            Some(site.unwind_cleanups.stmts.as_slice())
         }
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
             stamped_cleanups(&a.unwind)
@@ -145,10 +154,10 @@ pub fn node_unwind_cleanups_mut(expr: &mut HirExpr) -> Option<&mut Vec<HirStmt>>
     match &mut expr.kind {
         HirExprKind::Call(c) => {
             let site = c.effect.site.as_mut()?;
-            if site.unwind_cleanups.is_empty() {
+            if site.unwind_cleanups.stmts.is_empty() {
                 return None;
             }
-            Some(&mut site.unwind_cleanups)
+            Some(&mut site.unwind_cleanups.stmts)
         }
         HirExprKind::HeapAlloc(a) | HirExprKind::StackAlloc(a) | HirExprKind::SharedAlloc(a) => {
             stamped_cleanups_mut(&mut a.unwind)
@@ -257,7 +266,7 @@ mod tests {
     fn test_every_carrying_node_accepts_a_stamp() {
         for mut node in every_raising_node() {
             assert!(carries_unwind_edge(&node), "predicate: {:?}", node.kind);
-            set_node_unwind_cleanups(&mut node, &one_cleanup());
+            set_node_unwind_cleanups(&mut node, &one_cleanup(), CleanupSetId::UNSHAREABLE);
             assert_eq!(
                 node_unwind_cleanups_mut(&mut node).map(|c| c.len()),
                 Some(1),
@@ -274,7 +283,7 @@ mod tests {
     fn test_immutable_and_mutable_accessors_agree() {
         for mut node in every_raising_node() {
             assert!(node_unwind_cleanups(&node).is_none());
-            set_node_unwind_cleanups(&mut node, &one_cleanup());
+            set_node_unwind_cleanups(&mut node, &one_cleanup(), CleanupSetId::UNSHAREABLE);
             let shared = node_unwind_cleanups(&node).map(|c| c.len());
             let owned = node_unwind_cleanups_mut(&mut node).map(|c| c.len());
             assert_eq!(shared, owned);
@@ -288,7 +297,7 @@ mod tests {
     fn test_non_raising_node_carries_no_edge() {
         let mut lit = expr(HirExprKind::IntLiteral(1));
         assert!(!carries_unwind_edge(&lit));
-        set_node_unwind_cleanups(&mut lit, &one_cleanup());
+        set_node_unwind_cleanups(&mut lit, &one_cleanup(), CleanupSetId::UNSHAREABLE);
         assert!(node_unwind_cleanups_mut(&mut lit).is_none());
     }
 
@@ -362,7 +371,7 @@ mod tests {
                 "unstamped: {:?}",
                 node.kind
             );
-            set_node_unwind_cleanups(&mut node, &[]);
+            set_node_unwind_cleanups(&mut node, &[], CleanupSetId::UNSHAREABLE);
             assert!(
                 node_unwind_cleanups_mut(&mut node).is_none(),
                 "an empty stamp is the unstamped state: {:?}",

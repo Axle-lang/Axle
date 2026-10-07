@@ -13,6 +13,8 @@
 //! `NodeId` and `SourceId` are **not** redefined here — they already
 //! live in `axle_common` and are re-exported by the HIR crate.
 
+use std::num::NonZeroU32;
+
 /// Identifier of a crate (a single `axle.toml` package) participating in
 /// a build. In a single-crate build every HIR item carries
 /// [`CrateId::ROOT`]; a multi-crate workspace assigns each member its own
@@ -63,6 +65,39 @@ pub struct TypeId(pub u32);
 impl TypeId {
     pub const fn new(id: u32) -> Self {
         Self(id)
+    }
+}
+
+/// Identifies one exact set of unwind cleanups within a function.
+///
+/// Minted by the pass that builds the list (`drop_insertion`), read by codegen
+/// to emit **one** unwind arm per set instead of one per raising site: two
+/// sites carrying the same id replay the same statements and can branch to the
+/// same block.
+///
+/// `None` is *unshareable* — the list was never interned, was edited apart from
+/// its twins, or holds a statement no two sites may share (a `defer` body is
+/// user code the next site would run against its own frame). An unshareable set
+/// gets an arm of its own, so the absent answer is the conservative one: it
+/// costs a copy of the arm and cannot produce a wrong share.
+///
+/// A `NonZeroU32` rather than a `u32` sentinel, so "an id no set carries" is
+/// not a value a minter can hand out by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CleanupSetId(Option<NonZeroU32>);
+
+impl CleanupSetId {
+    /// The id of a set codegen must emit per site.
+    pub const UNSHAREABLE: CleanupSetId = CleanupSetId(None);
+
+    /// The id of the set `n`-th interned, `n` counting from one.
+    pub fn shared(n: u32) -> Self {
+        Self(NonZeroU32::new(n))
+    }
+
+    /// Whether two sites carrying this id may branch to one unwind arm.
+    pub fn is_shared(self) -> bool {
+        self.0.is_some()
     }
 }
 

@@ -8,8 +8,9 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir::{
-    FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr, HirExprKind,
-    HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId, TypeId,
+    CleanupSetId, FunctionId, HirBlock, HirCallExpr, HirCallTarget, HirCatchClause, HirExpr,
+    HirExprKind, HirNodeId, HirProgram, HirStmt, HirStmtKind, HirTryCatchStmt, HirType, LocalId,
+    TypeId, UnwindCleanups,
 };
 
 use axle_codegen_kernel::ir::Context;
@@ -367,7 +368,10 @@ fn test_post_call_unwind_into_same_frame_try_replays_stamped_releases() {
     hir.may_throw.insert(thrower);
     let mut call = unit_call(0);
     if let HirExprKind::Call(c) = &mut call.kind {
-        c.effect.site_mut().unwind_cleanups = vec![expr_stmt(unit_call(1))];
+        c.effect.site_mut().unwind_cleanups = UnwindCleanups {
+            stmts: vec![expr_stmt(unit_call(1))],
+            id: CleanupSetId::UNSHAREABLE,
+        };
     }
     let try_stmt = HirTryCatchStmt {
         try_block: block(vec![expr_stmt(call)]),

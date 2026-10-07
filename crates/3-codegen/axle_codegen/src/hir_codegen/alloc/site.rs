@@ -10,7 +10,7 @@
 //! reader looking for "what does a call site hand the allocator" should not have
 //! to read the lowering to find out.
 
-use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, HirStmt, TypeId};
+use axle_hir::{CtorDisposition, FunctionId, HirAllocation, HirExpr, TypeId, UnwindReplay};
 
 /// One `new T(args)` site: the class, its constructor arguments, whether
 /// the constructor call is still owed here, and the cleanups the post-ctor
@@ -29,10 +29,10 @@ pub(in crate::hir_codegen) struct AllocSite<'a> {
     /// [`HirAllocation::ctor`] — never re-derived from the shape of the
     /// statements that follow the allocation.
     pub ctor: CtorDisposition,
-    /// The owned-local cleanups the post-ctor unwind edge replays, read off the
-    /// allocation's own [`axle_hir::UnwindEdge`] — never re-derived here
-    /// (CONV-001).
-    pub unwind: &'a [HirStmt],
+    /// The owned-local cleanups the post-ctor unwind edge replays, and the set
+    /// they belong to — read off the allocation's own [`axle_hir::UnwindEdge`],
+    /// never re-derived here (CONV-001).
+    pub unwind: UnwindReplay<'a>,
     /// The destructor an arena-resident object registers with the arena, when
     /// tearing it down does anything — read off
     /// [`axle_hir::HirArenaAllocation::finalizer`], never re-derived from a
@@ -49,7 +49,7 @@ impl<'a> AllocSite<'a> {
             ty: a.ty,
             args: &a.args,
             ctor: a.ctor,
-            unwind: a.unwind.cleanups(),
+            unwind: a.unwind.replay(),
             finalizer: None,
         }
     }
@@ -60,7 +60,7 @@ impl<'a> AllocSite<'a> {
     pub(in crate::hir_codegen) fn invoked(
         ty: TypeId,
         args: &'a [HirExpr],
-        unwind: &'a [HirStmt],
+        unwind: UnwindReplay<'a>,
     ) -> Self {
         Self {
             ty,

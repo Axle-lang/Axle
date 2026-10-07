@@ -23,11 +23,23 @@
 
 use std::collections::HashMap;
 
+use axle_hir::{CleanupSetId, HirNodeId};
+
 use axle_codegen_kernel::caches::{BlockScoped, FnScoped, ScopedCacheSet, SsaId};
 use axle_codegen_kernel::ir::{Block, Instruction, Int, Pointer, Value};
 
 use super::cache_keys::{ArithCacheKey, CastCacheKey, GepCacheKey};
 use crate::hir_codegen::ctx::emit_state::HeapPtrSlot;
+
+/// An unwind arm already emitted for a cleanup set, and what a later site checks
+/// before branching to it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SharedArm<'ctx> {
+    /// The cold block that replays the set.
+    pub(crate) block: Block<'ctx>,
+    /// How many cleanup statements the arm replays.
+    pub(crate) cleanup_len: usize,
+}
 
 /// Per-block + per-function caches that speed up -O0 IR by mirroring
 /// what mem2reg / GVN do at -O2+. Reset between functions via
@@ -102,7 +114,19 @@ pub(crate) struct BlockCaches<'ctx> {
     /// as long as the cache entry itself does; block rotation and an
     /// alias-leaking call still flush it defensively, same as
     /// `gep_value_cache`.
-    pub(crate) array_arg_spill_cache: BlockScoped<HashMap<axle_hir::HirNodeId, Pointer<'ctx>>>,
+    pub(crate) array_arg_spill_cache: BlockScoped<HashMap<HirNodeId, Pointer<'ctx>>>,
+    /// Per-function memo of the unwind arm emitted for a cleanup set —
+    /// [`CleanupSetId`] → the cold block that replays it.
+    ///
+    /// **Not a value cache, and not in [`Self::scoped`]**: a block is not a
+    /// value and no call can invalidate which block an arm lives in, so neither
+    /// a block rotation nor an alias-leaking call has anything to say about it.
+    /// Its scope is the function, which `reset_per_function_state` already gives
+    /// it by replacing the whole [`BlockCaches`].
+    ///
+    /// Entry: empty. Exit: an entry names a block of the function being emitted,
+    /// reached only from sites `drop_insertion` proved replay the same list.
+    unwind_arms: HashMap<CleanupSetId, SharedArm<'ctx>>,
 }
 
 impl<'ctx> Default for BlockCaches<'ctx> {
@@ -124,11 +148,22 @@ impl<'ctx> Default for BlockCaches<'ctx> {
             cast_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             pending_local_stores: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
             array_arg_spill_cache: BlockScoped(HashMap::with_capacity(CACHE_PRESIZE_BUCKETS)),
+            unwind_arms: HashMap::new(),
         }
     }
 }
 
 impl<'ctx> BlockCaches<'ctx> {
+    /// The arm emitted for `set` earlier in this function, if any.
+    pub(crate) fn unwind_arm(&self, set: CleanupSetId) -> Option<SharedArm<'ctx>> {
+        self.unwind_arms.get(&set).copied()
+    }
+
+    /// Record the arm `set` was emitted into, for the sites that follow.
+    pub(crate) fn remember_unwind_arm(&mut self, set: CleanupSetId, arm: SharedArm<'ctx>) {
+        self.unwind_arms.insert(set, arm);
+    }
+
     /// Every cache, registered with the scope its field declares.
     ///
     /// The one list of caches, next to the declarations rather than at the
@@ -139,7 +174,8 @@ impl<'ctx> BlockCaches<'ctx> {
     ///
     /// `load_cache_block` is not here on purpose: it is not a cache but the
     /// block the block-scoped ones are valid *for*, and rotation sets it
-    /// rather than clearing it.
+    /// rather than clearing it. `unwind_arms` is not here either — see its own
+    /// doc: its scope is the function, and neither flush has an answer for it.
     pub(crate) fn scoped(&mut self) -> ScopedCacheSet<'_> {
         let mut set = ScopedCacheSet::new();
         set.add(&mut self.local_load_cache)

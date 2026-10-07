@@ -395,6 +395,7 @@ mod tests {
                 )),
                 sp(),
             )],
+            axle_hir::CleanupSetId::UNSHAREABLE,
         );
         awaited
     }
