@@ -15,9 +15,10 @@
  *
  * `add` is amortised O(1) (geometric growth ×2). `get` returns
  * `T | null` — `null` for an out-of-range index, so `get(i) ?? fallback`
- * is the idiomatic checked read. `set` / `removeAt` bound-check and
- * raise `IndexOutOfBoundsException` (a write to a missing slot is a
- * programming error, not an absent value). `indexOf` / `contains` scan
+ * is the idiomatic checked read. `set` bound-checks and returns `false`
+ * for an out-of-range index (a write to a missing slot is a programming
+ * error, not an absent value); `removeAt` raises
+ * `IndexOutOfBoundsException`. `indexOf` / `contains` scan
  * with `==`; for `T = f64` a `NaN` element is never found (`NaN != NaN`),
  * matching the semantics of Axle's float comparison.
  *
@@ -176,15 +177,76 @@ class ArrayList<T> {
     }
 
     /**
+     * Element at `index`, or `defaultValue` when `index` is out of range.
+     *
+     * @param index         zero-based position to read
+     * @param defaultValue  returned when `index` is out of range
+     */
+    pub fn getOrDefault(self, index : i32, defaultValue : T) : T {
+        if (index < 0 || (index as i64) >= self.len) {
+            return defaultValue;
+        }
+        unsafe {
+            return getUnchecked(self.data, index as i64);
+        }
+    }
+
+    /**
+     * Element at `index`, unguarded. The caller answers for
+     * `0 <= index < size` — the promise the array-level `getUnchecked`
+     * carries.
+     *
+     * @param index  zero-based position to read
+     */
+    pub fn getUnchecked(self, index : i32) : T {
+        unsafe {
+            return getUnchecked(self.data, index as i64);
+        }
+    }
+
+    /**
+     * Overwrite the element at `index`. `false` — and nothing written —
+     * when `index` is outside `[0, size)`. `replace` is the variant that
+     * also hands back the displaced value.
+     *
+     * @param index  zero-based position to overwrite
+     * @param value  replacement element stored at `index`
+     */
+    pub fn set(mut self, index : i32, value : T) : bool {
+        if (index < 0 || (index as i64) >= self.len) {
+            return false;
+        }
+        unsafe {
+            setUnchecked(self.data, index as i64, value);
+        }
+        return true;
+    }
+
+    /**
+     * Overwrite the element at `index`, unguarded. The caller answers for
+     * `0 <= index < size` — the promise the array-level `setUnchecked`
+     * carries, and the name is where it is read.
+     *
+     * @param index  zero-based position to overwrite
+     * @param value  replacement element stored at `index`
+     */
+    pub fn setUnchecked(mut self, index : i32, value : T) : void {
+        unsafe {
+            setUnchecked(self.data, index as i64, value);
+        }
+    }
+
+    /**
      * Overwrite the element at `index`, returning the prior value, or
-     * `IndexOutOfBoundsException` when `index` is out of range.
+     * `IndexOutOfBoundsException` when `index` is out of range. The
+     * exception is the *caller's* choice here — a write does not need one.
      *
      * @param index  zero-based position to overwrite; must be in `[0, size)`
      * @param value  replacement element stored at `index`
      */
-    pub fn set(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
+    pub fn replace(mut self, index : i32, value : T) : T ! IndexOutOfBoundsException {
         if (index < 0 || (index as i64) >= self.len) {
-            throw IndexOutOfBoundsException("ArrayList.set: index out of bounds");
+            throw IndexOutOfBoundsException("ArrayList.replace: index out of bounds");
         }
         let slot : i64 = index as i64;
         // Guard-proven in bounds (`0 <= slot < len <= capacity`) — the
