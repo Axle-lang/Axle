@@ -18,6 +18,8 @@
 //! below states the buffer count it owes instead — and the shapes differ in one
 //! element expression and in nothing else, so the numbers are comparable.
 
+use axle_common::abi::alloc_report::FREES;
+
 use super::alloc_stats::{build_source_and_run, field};
 
 /// Turns of the loop every shape runs. The buffers owed are this many and
@@ -89,7 +91,7 @@ fn frees_of(raise: Raise) -> u64 {
         "the shape must still answer correctly — {}:\n{report}",
         raise.tag()
     );
-    field(&report, "frees")
+    field(&report, FREES)
 }
 
 /// A literal whose element throws releases its buffer on the edge that element

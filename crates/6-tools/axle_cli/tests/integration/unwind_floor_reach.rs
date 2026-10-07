@@ -19,6 +19,7 @@
 //! unmatched shapes differ by exactly the buffer the unmatched one releases on
 //! its way out.
 
+use axle_common::abi::alloc_report::FREES;
 use axle_common::limits;
 
 use super::alloc_stats::{build_source_and_run, field};
@@ -68,7 +69,7 @@ fn frees_of(clause_class: &str, tag: &str) -> u64 {
         Some(0),
         "the program must answer correctly whichever clause it carries — {clause_class}:\n{report}"
     );
-    field(&report, "frees")
+    field(&report, FREES)
 }
 
 /// The buffer a `try` was entered with comes back whether or not the exception
@@ -149,7 +150,7 @@ fn test_a_clause_on_the_base_class_keeps_the_floor_for_a_derived_raise() {
 {report}"
     );
     assert_eq!(
-        field(&report, "frees"),
+        field(&report, FREES),
         1,
         "one buffer, released once — at the `catch`'s scope exit and nowhere          else:
 {report}"
@@ -199,7 +200,7 @@ fn test_a_clause_on_the_derived_class_does_not_receive_the_base_raise() {
 {report}"
     );
     assert_eq!(
-        field(&report, "frees"),
+        field(&report, FREES),
         1,
         "no clause of that `try` accepts a `Base`, so the exception leaves the          function and the buffer comes back on the edge it leaves by:
 {report}"
@@ -274,7 +275,7 @@ fn test_a_finally_keeps_the_floor_for_a_class_no_clause_accepts() {
          there — a fault here is the floor having moved:\n{report}"
     );
     assert_eq!(
-        field(&report, "frees"),
+        field(&report, FREES),
         0,
         "the floor held: with a `finally` in the way the buffer is released \
          nowhere, which is the leak this case pins. A `1` here means the floor \
