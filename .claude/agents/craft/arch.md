@@ -33,7 +33,7 @@ they are not repeated here. Four points decide most calls:
 | `.claude/docs/overview/crate-layout.md` and `.claude/docs/overview/kernels.md` | the layer law (R-01…R-09) and the L0 kernels |
 | `.claude/docs/sema/analyses/lowering-stamps.md` | the fact-carrier patterns already in use |
 | `.claude/docs/sema/pipeline/overview.md` | why the pass order is what it is |
-| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `array`, `async_result`, `call`, `class`, `ctor`, `div`, `escape`, `range`, `vector` |
+| `crates/0-base/axle_hir/src/verdict/` | the total-enum carriers: `abi`, `arith`, `class`, `ctor`, `div`, `escape`, `range` |
 | `crates/2-sema/axle_sema/src/hir_analyses/schedule.rs` | the declared pass order and its `requires` edges |
 | `crates/3-codegen/axle_codegen/src/hir_codegen/read/` | what codegen is allowed to read |
 | the ledger, `.claude/roadmap/README.md` | what is already known to be open |

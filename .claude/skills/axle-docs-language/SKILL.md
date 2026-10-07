@@ -6,7 +6,7 @@ description: "The Axle *user-facing* language surface — what a programmer writ
 # Axle — the language, as users see it
 
 The shipped surface: syntax and observable semantics. Compiler internals are the
-`axle-sema` / `axle-codegen` skills; the *target* (unshipped) surface is
+`axle-docs-sema` / `axle-docs-codegen` skills; the *target* (unshipped) surface is
 `.claude/docs/north-star.md`.
 
 ## Read first
@@ -25,8 +25,8 @@ The shipped surface: syntax and observable semantics. Compiler internals are the
 - @.claude/docs/language/modules-and-imports.md — what a `use` line names, how a path is checked against the library it points into, and re-exports.
 - @.claude/docs/language/concurrency-and-closures.md — the two concurrency worlds (`spawn` → `Task<T>`, `async` → `Future<T>`) and the lambda surface whose capture rules tie them together.
 - @.claude/docs/language/resources-and-annotations.md — `Closeable` and the release contract E0511 enforces, plus `@upsert` (which container methods probe / read a slot / write one).
-- @.claude/docs/language/interop-and-crates.md — `extern "C"` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, and how `axle.toml` packages a crate and resolves dependencies.
-- @.claude/docs/language/unimplemented.md — surface the parser accepts and sema rejects with a specific code (E0700–E0708): reserved shapes, not bugs.
+- @.claude/docs/language/interop-and-crates.md — `extern "C"` / `@link(symbol = …)` / `ptr<T>` / `unsafe` at the C boundary, `extern … from` blocks and the `@target` they admit, C callbacks, and how `axle.toml` packages a crate and resolves dependencies.
+- @.claude/docs/language/unimplemented.md — surface the parser accepts and sema rejects with a specific code (E0700–E0709): reserved shapes, not bugs.
 
 ## Related
 

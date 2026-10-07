@@ -28,16 +28,16 @@ they are not repeated here. Four points decide most calls:
 
 ## Your reading perimeter
 
-Router: `axle-docs-simd` (11 pages), plus `axle-docs-codegen` for the lowering half.
+Router: `axle-docs-simd`, plus `axle-docs-codegen` for the lowering half.
 
 | Where | What it answers |
 |---|---|
 | `.claude/docs/simd/` | the vector type, the builtin surface, the dispatch model |
 | `.claude/docs/codegen/optimization/` | the metadata a vectorised loop carries |
 | `crates/2-sema/axle_sema/src/hir_passes/loops/auto_vectorize/` | the pass that turns a scalar loop into a vector one |
-| `crates/2-sema/axle_sema/src/hir_analyses/{loop_shape,trip_count,scalar_signedness}` | the facts the vectoriser reads — an unstamped one keeps the loop scalar |
-| `crates/0-base/axle_hir/src/verdict/vector.rs` | the total enum carrying the vector classification |
-| `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/` | the lowerings: `splat`, `blend`, `cmp`, `extract`, `fma`, `insert`, `mask`, `memory`, `reduce` |
+| `crates/2-sema/axle_sema/src/hir_analyses/{loops/loop_shape,loops/trip_count,arithmetic/scalar_signedness}.rs` | the facts the vectoriser reads — an unstamped one keeps the loop scalar |
+| `crates/0-base/axle_hir/src/expr/vector_op.rs`, `crates/0-base/axle_hir/src/expr/vector_shape.rs` | the total enums carrying the vector classification — `VectorOp`, and the `(VectorElem, lanes)` shape — on `HirCallTarget::VectorBuiltin` |
+| `crates/3-codegen/axle_codegen/src/hir_codegen/vector_builtins/` | the lowerings: `splat`, `blend`, `cmp`, `convert`, `extract`, `fma`, `insert`, `lanewise`, `mask`, `memory`, `reduce` |
 | `crates/0-base/axle_common/src/target_features.rs` | `SimdCapabilities` — the lane-width caps sema reads through `AnalyzeOptions` |
 | `crates/0-base/axle_common/src/limits.rs` | the lane-width bounds selected by `SimdCapabilities::max_lane_bits` |
 | `crates/4-runtime/axle_runtime/src/simd_dispatch/` | the CPU-variant selection that actually runs |
@@ -55,7 +55,7 @@ local copy means a loop is classified against one width and emitted for another
 | `trip_count` | `hir_analyses::trip_count` | the vectoriser, `optimization::metadata` | `Unknown` — no unroll factor, no tail decision |
 | `scalar_signedness` | `hir_analyses::scalar_signedness` | codegen `ops::{arith,compare,bit}`, vector `>>` | `Signed` |
 | `intrinsic_lowering` | `hir_analyses::intrinsic_lowering` | codegen `expr::calls` | `None` — the call goes to libm |
-| the vector verdict | `verdict::vector` | every codegen consumer, exhaustively | a new variant breaks compilation until handled |
+| the vector classification | `HirCallTarget::VectorBuiltin { op: VectorOp, shape: VectorShape }` | every codegen consumer, exhaustively | a new variant breaks compilation until handled |
 
 ## Your traps
 
