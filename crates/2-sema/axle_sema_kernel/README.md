@@ -296,6 +296,7 @@ stride answers `None`, read as "no canonical form — keep the guards". Design:
 | `Displaced` / `Repointed` / `Merge` / `Moved` | what an operation did to the filings already in place |
 | `Resource` / `ResourceState` | a handle addressed to the storage, and the three states of a backing (`Claimed`, `Withheld`, `Unaccounted`) |
 | `unaccounted` / `unaccounted_acquired` / `unproven` / `withhold_unaccounted` | the floor: storage nobody decided about |
+| `close` / `Closed` | the walk's closing answer: consumes the ledger and hands back the two readings of the floor, each backing **named** — `#[must_use]`, because the floor is a property of the walk and a walk that ends without asking reads like one that found nothing |
 
 A second filing is **refused** rather than created, and storage released outside
 the ledger is withheld from filing whichever order the two facts are discovered
