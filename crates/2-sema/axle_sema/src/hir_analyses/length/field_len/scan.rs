@@ -20,12 +20,13 @@
 //! Entry: the seeded candidate map. Exit: the fields whose every write agreed
 //! on one compile-time count.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
-use axle_hir::{HirExpr, HirExprKind, HirGlobal, HirLValue, HirProgram};
+use axle_hir::{HirExpr, HirExprKind, HirFunctionKind, HirGlobal, HirLValue, HirProgram, TypeId};
 
 use super::candidates::candidates;
+use super::constructors::{self, CtorSites};
 use super::count::allocation_count;
 use super::FieldKey;
 
@@ -60,16 +61,41 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
     if counts.is_empty() {
         return HashMap::new();
     }
+    // A constructor-parameter count is a claim about every **construction
+    // site**, and a stdlib module sees only its own: a class it defines can be
+    // built from another module with a different argument. The write side is
+    // repaired by keying only a `Private` field, but a private field still has
+    // a length decided by whoever constructs the object. So the parameter fold
+    // is a whole-program claim and is withheld under a stdlib build; the
+    // locally-computed counts it also folds stay available.
+    let wanted: HashSet<TypeId> = counts.keys().map(|k| k.origin).collect();
+    let constructors = if program.is_stdlib_build {
+        HashMap::new()
+    } else {
+        constructors::collect(program, &wanted)
+    };
     let mut scan = Scan {
         counts: &mut counts,
         globals: &program.globals,
+        constructors: &constructors,
+        current_ctor: None,
     };
     // Every function, including native ones: a native body is empty, and reading
     // the whole table makes "no write was missed" a property of the loop, not of
     // the filter. Lambda bodies are a second table, so a function walk alone misses them.
     for f in program.functions.iter() {
+        // A count that reads a parameter is resolved only inside the class's own
+        // constructor: a `ParamId` is per-function, so a method's parameter 1
+        // and its constructor's parameter 1 are different bindings wearing one
+        // number, and reading the constructor's construct sites for a method's
+        // write would fold a runtime buffer to the constructor's constant.
+        scan.current_ctor = match f.kind {
+            HirFunctionKind::Constructor { class, .. } => Some(class),
+            _ => None,
+        };
         scan.visit_block(&f.body);
     }
+    scan.current_ctor = None;
     for l in program.lambdas.iter() {
         scan.visit_block(&l.body);
     }
@@ -90,6 +116,14 @@ struct Scan<'a> {
     /// constant (`malloc<T>(CAP as i64)`), and a global's initialiser is a
     /// `HirConstValue` by construction.
     globals: &'a [HirGlobal],
+    /// What every class's construction sites say about its constructor's
+    /// parameters. Consulted for a count that reads a parameter, and only while
+    /// the walked body is that class's own constructor.
+    constructors: &'a HashMap<TypeId, CtorSites>,
+    /// The class whose constructor body is being walked, or `None` in a method,
+    /// a free function or a lambda. The write's field `origin` must equal this
+    /// before a parameter count is resolved — see [`qualified_fields`].
+    current_ctor: Option<TypeId>,
 }
 
 impl Scan<'_> {
@@ -107,7 +141,7 @@ impl Scan<'_> {
 
     /// Drop every candidate field of `class` — the answer for a write shape
     /// that reaches a field without naming which one.
-    fn disqualify_class(&mut self, class: axle_hir::TypeId) {
+    fn disqualify_class(&mut self, class: TypeId) {
         let keys: Vec<FieldKey> = self
             .counts
             .keys()
@@ -134,12 +168,19 @@ impl HirVisit for Scan<'_> {
                     ..
                 } = &a.target
                 {
+                    let ctor = (self.current_ctor == Some(*origin))
+                        .then(|| self.constructors.get(origin))
+                        .flatten();
+                    // The count is read before the mutable borrow `observe`
+                    // needs: `ctor` and `globals` are borrows of `self`, and
+                    // both must end first.
+                    let seen = allocation_count(self.globals, ctor, &a.value);
                     self.observe(
                         FieldKey {
                             origin: *origin,
                             index: *index,
                         },
-                        allocation_count(self.globals, &a.value),
+                        seen,
                     );
                     self.visit_expr(receiver);
                     self.visit_expr(&a.value);

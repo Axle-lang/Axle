@@ -8,10 +8,11 @@
 use axle_diagnostics::Span;
 use axle_hir::{
     AccessBytes, ArithOp, ArraySize, BitOp, BoundsCheckPolicy, ClassFacts, FunctionId,
-    HirAllocStrategy, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock, HirConstValue,
-    HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind, HirGlobal,
-    HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirProgram, HirStmt,
-    HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, TypeId, Visibility,
+    HirAllocStrategy, HirAllocation, HirArithBinary, HirAssignExpr, HirBitBinary, HirBlock,
+    HirConstValue, HirExpr, HirExprKind, HirField, HirFieldExpr, HirFunction, HirFunctionKind,
+    HirGlobal, HirIndexExpr, HirLValue, HirLenSource, HirMallocArray, HirNodeId, HirParameter,
+    HirProgram, HirStmt, HirStmtKind, HirType, HirTypeDef, LocalId, MallocRuntimeCheck, ParamId,
+    TypeId, Visibility,
 };
 
 use super::run;
@@ -369,4 +370,206 @@ fn test_field_len_wrapping_const_product_keeps_the_header() {
         .extend([store_field(0, malloc_of(count)), read_element(0)]);
     run(&mut p);
     assert_eq!(stamp_of(&p, 1), HirLenSource::Header);
+}
+
+/// `param(<id>)` — a read of a constructor / method parameter.
+fn param_read(id: u32) -> HirExpr {
+    expr(HirType::I32, HirExprKind::Param(ParamId::new(id)))
+}
+
+/// `new Rows(args)` as sema lowers it — the construction node itself.
+fn construction(args: Vec<HirExpr>) -> HirExpr {
+    expr(
+        HirType::HeapOwned(Box::new(HirType::User(CLASS))),
+        HirExprKind::HeapAlloc(HirAllocation {
+            ty: CLASS,
+            args,
+            strategy: HirAllocStrategy::default(),
+            ctor: Default::default(),
+            escape: Default::default(),
+            unwind: Default::default(),
+        }),
+    )
+}
+
+/// A free function whose body holds one construction of `CLASS`.
+fn site_function(name: &str, args: Vec<HirExpr>) -> HirFunction {
+    HirFunction {
+        name: name.to_string(),
+        kind: HirFunctionKind::Free,
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![HirStmt::new(
+                HirStmtKind::Expression(construction(args)),
+                Span::dummy(),
+            )],
+            Span::dummy(),
+        ),
+        ..Default::default()
+    }
+}
+
+/// A one-class program holding a read of the field, and a `Rows(slots)`
+/// constructor whose body stores `value` into it.
+fn ctor_program(value: HirExpr) -> HirProgram {
+    let mut p = program_with(vec![read_element(0)]);
+    p.push_function(HirFunction {
+        name: "Rows::__ctor".to_string(),
+        kind: HirFunctionKind::Constructor {
+            class: CLASS,
+            self_param: ParamId::new(0),
+        },
+        params: vec![
+            HirParameter {
+                id: ParamId::new(0),
+                name: "self".to_string(),
+                ty: HirType::Ptr(Some(Box::new(HirType::User(CLASS)))),
+                ..Default::default()
+            },
+            HirParameter {
+                id: ParamId::new(1),
+                name: "slots".to_string(),
+                ty: HirType::I32,
+                ..Default::default()
+            },
+        ],
+        return_type: HirType::Unit,
+        body: HirBlock::new(vec![store_field(0, value)], Span::dummy()),
+        ..Default::default()
+    });
+    p
+}
+
+/// A count received as a constructor parameter folds when **every** construction
+/// site passes the same compile-time constant — the field's length is a property
+/// of the class, exactly as a locally-computed constant is.
+#[test]
+fn test_field_len_ctor_param_same_const_at_every_site_folds() {
+    let mut p = ctor_program(malloc_of(param_read(1)));
+    p.push_function(site_function("make_a", vec![int_literal(64)]));
+    p.push_function(site_function("make_b", vec![int_literal(64)]));
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Const(64));
+}
+
+/// Two construction sites that disagree: neither value is *the* length, and
+/// believing either un-guards the other's buffer.
+#[test]
+fn test_field_len_ctor_param_disagreeing_sites_keep_the_header() {
+    let mut p = ctor_program(malloc_of(param_read(1)));
+    p.push_function(site_function("make_a", vec![int_literal(64)]));
+    p.push_function(site_function("make_b", vec![int_literal(32)]));
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Header);
+}
+
+/// A site that passes a runtime value disqualifies the field whole. The
+/// asymmetry is the argument: a runtime site left folded would leave a smaller
+/// buffer under the constructor's constant and un-guard the overrun.
+#[test]
+fn test_field_len_ctor_param_runtime_site_keeps_the_header() {
+    let mut p = ctor_program(malloc_of(param_read(1)));
+    p.push_function(site_function("make_a", vec![int_literal(64)]));
+    p.push_function(site_function(
+        "make_runtime",
+        vec![expr(HirType::I32, HirExprKind::Local(LocalId::new(0)))],
+    ));
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Header);
+}
+
+/// A count that reads a parameter in a **method** is not the constructor's,
+/// even when the ids collide: `ParamId` is per-function, so resolving a
+/// method's write through the constructor's sites would fold a runtime buffer
+/// to the constructor's constant.
+#[test]
+fn test_field_len_method_param_never_reads_the_constructor_sites() {
+    let mut p = ctor_program(malloc_of(param_read(1)));
+    p.push_function(site_function("make", vec![int_literal(64)]));
+    p.push_function(HirFunction {
+        name: "Rows::resize".to_string(),
+        kind: HirFunctionKind::Method {
+            class: CLASS,
+            self_param: ParamId::new(0),
+        },
+        params: vec![
+            HirParameter {
+                id: ParamId::new(0),
+                name: "self".to_string(),
+                ty: HirType::Ptr(Some(Box::new(HirType::User(CLASS)))),
+                ..Default::default()
+            },
+            HirParameter {
+                id: ParamId::new(1),
+                name: "cap".to_string(),
+                ty: HirType::I32,
+                ..Default::default()
+            },
+        ],
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![store_field(0, malloc_of(param_read(1)))],
+            Span::dummy(),
+        ),
+        ..Default::default()
+    });
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Header);
+}
+
+/// A class with a **second** constructor is left unkeyed, however well its
+/// sites agree. A construction site does not name the constructor it calls and
+/// a `ParamId` is per-function, so the second constructor's parameter 1 is a
+/// different binding wearing the first's number: the write below would be
+/// resolved through the first constructor's construction sites, folding the
+/// second buffer to a constant its own parameter never held.
+#[test]
+fn test_field_len_a_second_constructor_keeps_the_header() {
+    let mut p = ctor_program(malloc_of(param_read(1)));
+    p.push_function(HirFunction {
+        name: "Rows::__ctor_alt".to_string(),
+        kind: HirFunctionKind::Constructor {
+            class: CLASS,
+            self_param: ParamId::new(0),
+        },
+        params: vec![
+            HirParameter {
+                id: ParamId::new(0),
+                name: "self".to_string(),
+                ty: HirType::Ptr(Some(Box::new(HirType::User(CLASS)))),
+                ..Default::default()
+            },
+            HirParameter {
+                id: ParamId::new(1),
+                name: "spare".to_string(),
+                ty: HirType::I32,
+                ..Default::default()
+            },
+        ],
+        return_type: HirType::Unit,
+        body: HirBlock::new(
+            vec![store_field(0, malloc_of(param_read(1)))],
+            Span::dummy(),
+        ),
+        ..Default::default()
+    });
+    p.push_function(site_function("make_a", vec![int_literal(64)]));
+    p.push_function(site_function("make_b", vec![int_literal(64)]));
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Header);
+}
+
+/// The count is a value, not only a name: a parameter standing inside a product
+/// folds the same way a bare one does — the shape every real capacity takes.
+#[test]
+fn test_field_len_ctor_param_inside_a_product_folds() {
+    let mut p = ctor_program(malloc_of(arith(
+        HirType::I32,
+        ArithOp::Mul,
+        param_read(1),
+        int_literal(2),
+    )));
+    p.push_function(site_function("make", vec![int_literal(32)]));
+    run(&mut p);
+    assert_eq!(stamp_of(&p, 0), HirLenSource::Const(64));
 }

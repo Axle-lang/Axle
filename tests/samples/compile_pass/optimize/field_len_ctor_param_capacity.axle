@@ -1,0 +1,33 @@
+// The constructor-parameter fold: the same struct-of-arrays as
+// `field_len_const_capacity.axle`, but the capacity arrives as a constructor
+// argument. `field_len` folds it because every construction site in the program
+// passes the same compile-time constant, so the count is a property of the
+// class exactly as a locally-computed constant is — and `bounds_dom` then lets
+// one constant-length guard cover the whole row of same-length buffers.
+//
+// The paired control is `field_len_runtime_capacity.axle`, where the same
+// argument is genuinely runtime and no count folds.
+
+class Rows {
+    a : i32[],
+    b : i32[],
+    c : i32[],
+
+    constructor(cap : i64) {
+        self.a = malloc<i32>(cap);
+        self.b = malloc<i32>(cap);
+        self.c = malloc<i32>(cap);
+    }
+
+    pub fn fill(mut self, i : i32) : void {
+        self.a[i] = 1;
+        self.b[i] = 2;
+        self.c[i] = 3;
+    }
+}
+
+fn main() : i32 {
+    let r : Rows = new Rows(64);
+    r.fill(7);
+    return 0;
+}
