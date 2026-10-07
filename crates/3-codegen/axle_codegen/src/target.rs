@@ -80,6 +80,17 @@ impl TargetSpec {
         matches!(self.platform, Platform::Windows)
     }
 
+    /// Whether a function compiled for this target must probe a large frame
+    /// itself.
+    ///
+    /// On unix the stack grows one guard-page fault at a time, so a frame
+    /// that steps the stack pointer past the guard in one move writes into
+    /// whatever is mapped below with no fault; probing walks it down a page at
+    /// a time. Windows targets already do this walk through `__chkstk`.
+    pub fn probes_its_own_stack(&self) -> bool {
+        !self.is_windows()
+    }
+
     /// Whether this target is a macOS platform.
     pub fn is_macos(&self) -> bool {
         matches!(self.platform, Platform::MacOs)

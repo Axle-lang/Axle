@@ -661,6 +661,74 @@ fn target_attrs_track_opt_level() {
     );
 }
 
+/// Every function emitted for a unix target probes its frame at every
+/// optimisation level, so a prologue cannot step over the stack's guard
+/// page. A Windows target carries no attribute: `__chkstk` is the same walk.
+#[test]
+fn test_probe_stack_is_stamped_on_unix_targets_only() {
+    let mut hir = HirProgram::new();
+    hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+    for (platform, arch) in [
+        (Platform::Linux, Arch::X86_64),
+        (Platform::Linux, Arch::Aarch64),
+        (Platform::MacOs, Arch::Aarch64),
+    ] {
+        for level in [OptLevel::O0, OptLevel::O2] {
+            let ir = Compiler::new("probe_unix")
+                .with_target(TargetSpec::new(platform, arch))
+                .with_opt_level(level)
+                .compile_hir_to_ir_str(&hir)
+                .expect("IR must emit for a unix target");
+            assert!(
+                ir.contains("\"probe-stack\"=\"inline-asm\""),
+                "{platform:?}/{arch:?} at {level:?} must probe its frames; got:\n{ir}"
+            );
+        }
+    }
+    let ir = Compiler::new("probe_windows")
+        .with_target(TargetSpec::new(Platform::Windows, Arch::X86_64))
+        .compile_hir_to_ir_str(&hir)
+        .expect("IR must emit for a Windows target");
+    assert!(
+        !ir.contains("\"probe-stack\""),
+        "a Windows target relies on __chkstk; got:\n{ir}"
+    );
+}
+
+/// The bitcode path never reaches the post-link pass, and its artefact is what
+/// `--emit bitcode` hands a foreign linker, so it stamps the probe itself: with
+/// no declaration-time stamp, this is the one place its bodies get it.
+#[test]
+fn test_probe_stack_is_stamped_on_emitted_bitcode_for_unix_targets_only() {
+    use axle_codegen_kernel::ir::Context;
+    use axle_codegen_kernel::module;
+
+    fn ir_of(target: TargetSpec) -> String {
+        let mut hir = HirProgram::new();
+        hir.push_function(mk_trivial_int_return_fn("main", 0, false));
+        let bytes = Compiler::new("probe_bc")
+            .with_target(target)
+            .compile_hir_to_bitcode(&hir)
+            .expect("bitcode must emit");
+        let ctx = Context::new();
+        let readback = ctx.open_module("probe_bc_readback");
+        module::link_bitcode_module(&readback, &ctx, &bytes, "probe_bc")
+            .expect("the emitted bitcode must parse back");
+        readback.ir_text()
+    }
+
+    let unix = ir_of(TargetSpec::new(Platform::Linux, Arch::X86_64));
+    assert!(
+        unix.contains("\"probe-stack\"=\"inline-asm\""),
+        "a unix bitcode artefact must probe its frames; got:\n{unix}"
+    );
+    let windows = ir_of(TargetSpec::new(Platform::Windows, Arch::X86_64));
+    assert!(
+        !windows.contains("\"probe-stack\""),
+        "a Windows bitcode artefact relies on __chkstk; got:\n{windows}"
+    );
+}
+
 /// A corrupt bitcode blob handed to `merge_bitcodes` must surface a
 /// typed parse error, not a panic — the error-path counterpart of
 /// `merge_bitcodes_folds_multiple_blobs`.

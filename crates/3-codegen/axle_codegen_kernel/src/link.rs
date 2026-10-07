@@ -39,6 +39,15 @@ pub const LL_ATTR_TARGET_CPU: &str = "target-cpu";
 /// [`LL_ATTR_TARGET_CPU`]; see its note.
 pub const LL_ATTR_TARGET_FEATURES: &str = "target-features";
 
+/// LLVM's fixed IR string-attribute key selecting how a function touches the
+/// stack it is about to allocate, when its frame may outrun a guard page.
+pub const LL_ATTR_PROBE_STACK: &str = "probe-stack";
+
+/// The [`LL_ATTR_PROBE_STACK`] value that makes the prologue walk a large frame
+/// down one page at a time, inline, instead of moving the stack pointer past
+/// the guard in one step.
+pub const LL_PROBE_STACK_INLINE_ASM: &str = "inline-asm";
+
 /// The refusal a non-NUL-terminated (or empty) buffer earns, worded once
 /// for the three entry points that share the guard. LLVM's parser reads one
 /// byte past the length it is handed and requires it to be NUL; inkwell
