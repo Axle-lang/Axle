@@ -7,7 +7,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     l.add(10);
     l.add(20);
     l.add(30);
-    let old : i32 = l.set(1, 99);
+    let old : i32 = l.replace(1, 99);
     if (old != 20) { return 1; }
     if (l.get(1) != 99) { return 2; }
     if (l.size() != 3) { return 3; }

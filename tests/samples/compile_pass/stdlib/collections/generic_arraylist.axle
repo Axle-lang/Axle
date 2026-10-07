@@ -20,7 +20,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (lst.indexOf(1) != 1) { return 7; }
     if (lst.indexOf(99) != -1) { return 8; }
 
-    let old : i32 = lst.set(0, 99);
+    let old : i32 = lst.replace(0, 99);
     if (old != 3) { return 9; }
     if (lst.get(0) != 99) { return 10; }
 

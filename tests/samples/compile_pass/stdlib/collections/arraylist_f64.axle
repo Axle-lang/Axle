@@ -15,7 +15,7 @@ fn main() : i32 ! IndexOutOfBoundsException {
     if (!l.contains(2.5)) { return 5; }
     if (l.contains(9.9)) { return 6; }
 
-    let old : f64 = l.set(1, 7.5);
+    let old : f64 = l.replace(1, 7.5);
     if (old != 2.5) { return 7; }
     if (l.get(1) != 7.5) { return 8; }
 
