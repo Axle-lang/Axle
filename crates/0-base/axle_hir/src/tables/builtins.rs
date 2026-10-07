@@ -195,6 +195,13 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         bare_prelude: false,
     },
     BuiltinSpec {
+        name: fn_name::STRING_WORD32_AT,
+        arity: Arity::Exact(2),
+        ret: Some(HirType::I64),
+        effect: BuiltinEffect::PURE,
+        bare_prelude: false,
+    },
+    BuiltinSpec {
         name: fn_name::STRING_BYTE_LEN,
         arity: Arity::Exact(1),
         ret: Some(HirType::I64),

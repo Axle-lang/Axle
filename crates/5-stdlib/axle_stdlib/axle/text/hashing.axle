@@ -239,18 +239,20 @@ fn hashStringSeeded(s : string, k0 : i64, k1 : i64) : i64 {
             // the sign bit of the overlapped word across the high bytes. `rem`
             // is in `1..7` here, so the shift amount stays under 64.
             b = b | (__string_word_at(s, length - 8) >>> ((8 - rem) * 8));
+        } else if (rem >= 4) {
+            // Two overlapping 32-bit loads: bytes `0..3`, then the word ending on
+            // the last byte with its first `8 - rem` bytes shifted out.
+            let lo : i64 = __string_word32_at(s, 0);
+            let hi : i64 = __string_word32_at(s, length - 4);
+            b = b | lo | ((hi >>> ((8 - rem) * 8)) << 32);
         } else {
-            // A message shorter than one word has nothing to overlap with,
-            // so its bytes are read one at a time. At most 7 iterations:
-            // vectorising that is a variable vector shift plus a horizontal OR
-            // reduction to assemble seven bytes, which LLVM will do unasked.
-            let j : i64 = 0;
-            @vectorize(disable)
-            while (j < rem) {
-                let byte : i64 = (__string_byte_at(s, j) as i64) & 255;
-                b = b | (byte << (j * 8));
-                j = j + 1;
-            }
+            // First, middle and last byte; repeats at `rem` 1 and 2 are harmless
+            // under OR.
+            let mid : i64 = rem >> 1;
+            let first : i64 = (__string_byte_at(s, 0) as i64) & 255;
+            let middle : i64 = (__string_byte_at(s, mid) as i64) & 255;
+            let last : i64 = (__string_byte_at(s, rem - 1) as i64) & 255;
+            b = b | first | (middle << (mid * 8)) | (last << ((rem - 1) * 8));
         }
     }
     state.absorb(b);
