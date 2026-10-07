@@ -417,6 +417,21 @@ pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
     &rest[..end]
 }
 
+/// The attribute group a `declare` line names (`#N` → the text of
+/// `attributes #N = { … }`), empty when the line names none.
+pub(crate) fn attribute_group(ir: &str, declare: &str) -> String {
+    declare
+        .split_whitespace()
+        .find(|token| token.starts_with('#'))
+        .and_then(|id| {
+            let header = format!("attributes {id} = ");
+            ir.lines()
+                .find_map(|l| l.trim().strip_prefix(header.as_str()))
+        })
+        .unwrap_or_default()
+        .to_owned()
+}
+
 #[cfg(test)]
 mod scratch_path_tests {
     use super::*;
