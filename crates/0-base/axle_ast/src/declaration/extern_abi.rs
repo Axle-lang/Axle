@@ -7,7 +7,7 @@
 //! - `extern "C" fn f(…) : T { … }` — a body, so it is **exported**;
 //! - `extern "C" struct S { … }` / `extern "C" class C { … }` — the
 //!   layout is C's, and the compiler stops improving it;
-//! - `extern "C" fn(A, B) : R` in type position — a thin C function
+//! - `extern "C" (A, B) => R` in type position — a thin C function
 //!   pointer, one machine word.
 //!
 //! Whether a *function* declaration imports or exports is read off the

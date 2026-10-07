@@ -36,10 +36,13 @@
 //!
 //! # What stays in `tools/watchdogs/`
 //!
-//! The gates that are not Rust-source scanners: those invoking `cargo` or
-//! `rustc` for a cross-build or a toolchain reading, those scanning CI
-//! definitions, installer manifests and archives, and those reading `.axle`
-//! sources. A Rust parser buys them nothing.
+//! The gates that are not source scanners at all: those invoking `cargo` or
+//! `rustc` for a cross-build or a toolchain reading, and those scanning CI
+//! definitions, installer manifests and archives — a question about the tree
+//! around the code rather than about the code. Reading `.axle` sources is not
+//! one of them: this crate parses the stdlib and the runtime's Axle surface
+//! with the compiler's own front end, so a rule about either language is a
+//! rule here.
 
 pub mod axle_corpus;
 pub mod corpus;

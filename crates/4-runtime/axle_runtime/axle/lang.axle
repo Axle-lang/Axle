@@ -22,7 +22,7 @@ class Object {
 // slot instead of the leading one.
 //
 // TRIPWIRE: the field layout is mirrored in the Rust runtime as
-// `ExceptionPayload` (`crates/4-runtime/axle_runtime/src/exception/native_throw.rs`).
+// `ExceptionPayload` (`crates/4-runtime/axle_runtime/src/exception/payload.rs`).
 // `axle_native_throw` writes that struct directly, and codegen-emitted
 // `e.message` GEPs read at the same offset. Any change here — inserting
 // a field before `message`, changing its type, … — must be paired with
