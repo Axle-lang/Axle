@@ -7,7 +7,7 @@
 mod access;
 mod annotation;
 mod arith;
-mod async_rules;
+pub mod async_rules;
 mod bounds;
 mod concurrency;
 mod exception;
