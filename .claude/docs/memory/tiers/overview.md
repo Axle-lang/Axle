@@ -47,9 +47,9 @@ Codegen dispatches via [`../runtime/allocator-routing.md`](../runtime/allocator-
         non-trivial teardown (if any) has a registered dtor?
                                 │
                 ┌───────────────┴───────────────┐
-                │ yes                            │ no — stays StackAlloc
+                │ yes                            │ no — stays HeapAlloc
                 ▼
-        StackAlloc → ArenaAlloc (step 4)
+        HeapAlloc → ArenaAlloc (step 4)
 ```
 
 `malloc<T>(n)` (dynamic-size arrays) never enters this diagram — it is
