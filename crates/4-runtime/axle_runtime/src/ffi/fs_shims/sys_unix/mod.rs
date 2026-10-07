@@ -243,8 +243,9 @@ fn remove_child(dir: &DirHandle, name: &[u8], flags: libc::c_int) -> bool {
 /// entries. A partial listing therefore cannot make a removal claim success.
 pub(super) fn read_dir_in(dir: &DirHandle, visit: &mut dyn FnMut(&[u8]) -> bool) -> bool {
     // SAFETY: `dir.fd` is live; the duplicate is handed to `fdopendir`, which
-    // takes it, and `closedir` releases it on every exit below.
-    let dup = unsafe { libc::dup(dir.fd) };
+    // takes it, and `closedir` releases it on every exit below. Duplicated
+    // close-on-exec, so a concurrent `exec` does not inherit the directory.
+    let dup = unsafe { libc::fcntl(dir.fd, libc::F_DUPFD_CLOEXEC, 0) };
     if dup < 0 {
         return false;
     }
