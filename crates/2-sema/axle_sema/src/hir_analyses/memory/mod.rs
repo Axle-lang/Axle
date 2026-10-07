@@ -13,6 +13,7 @@ pub(crate) mod ffi_string_ownership;
 pub(crate) mod loop_arena_scope;
 pub(crate) mod returns_owned_string;
 pub(crate) mod shared_weak_usage;
+pub(crate) mod string_accumulator;
 pub(crate) mod thread_locality;
 pub(crate) mod zero_init;
 

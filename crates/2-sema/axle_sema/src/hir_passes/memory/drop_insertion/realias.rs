@@ -227,8 +227,11 @@ impl Walker<'_> {
                 // The flow-insensitive floor (`reclaim_locals`) OR the
                 // flow-sensitive per-store refinement (`reclaim_flow_sites`,
                 // keyed by this assignment's id). Either fires one reclaim.
-                let eligible =
-                    self.reclaim_locals.contains(local) || self.reclaim_flow_sites.contains(&e.id);
+                // A string accumulator is released after its store instead
+                // (`string_reclaim`): the store may read the value it replaces.
+                let eligible = (self.reclaim_locals.contains(local)
+                    || self.reclaim_flow_sites.contains(&e.id))
+                    && !self.string_accumulators.contains(*local);
                 if eligible && !self.released_elsewhere(*local) && !self.handed_on.contains(&e.id) {
                     let dec = self.mk_dec_stmt(*local, span);
                     out.push(dec);

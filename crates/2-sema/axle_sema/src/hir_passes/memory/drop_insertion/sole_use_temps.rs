@@ -1,11 +1,18 @@
 //! The temps a lowering puts between a producer and the place that takes it over.
 //!
-//! Built once per function before the walk, consulted by [`super::acquisition`]
-//! when it asks whether a struct literal was built from storage this body
-//! obtained. Nothing hands a producer straight to its owning field: lowering parks
-//! it first (`let t = concat(a, b);` then `S { t: t }`), so the field reads a
-//! local. A class's constructor *assigns* and carries the producer; a struct
-//! literal meets the question always.
+//! Built once per function, consulted by [`super::acquisition`] when it asks
+//! whether a struct literal was built from storage this body obtained, and by
+//! [`super::returns_fresh`] when the literal is what a function returns — one
+//! answer for the two, or a returned struct is released by a caller its callee
+//! never handed it to. Nothing hands a producer straight to its owning field:
+//! lowering parks it first (`let t = concat(a, b);` or `let t = name(i);`, then
+//! `S { t: t }`), so the field reads a local. A class's constructor *assigns*
+//! and carries the producer; a struct literal meets the question always.
+//!
+//! The producer is a concatenation or a call proven to mint its `string` —
+//! the same producers `materialize_temps` parks and the field-ownership scan
+//! (`synth_dtor::owned_string_fields`) follows a temp to, so a field the
+//! destructor releases is one the literal is credited with.
 //!
 //! The set is narrow and must stay so: a qualifying local owes **no release of
 //! its own**. A `T[]` temp does — `drop_insertion` files one at its declaration —
@@ -23,6 +30,8 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisi
 use axle_hir::{HirExpr, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType};
 
 use axle_hir_facts::ownership::reclaim::{is_fresh_owned_alloc, FreshTemps};
+use axle_hir_facts::ownership::retention::OwnershipFacts;
+use axle_hir_facts::ownership::strings::OwnedStringProducers;
 
 /// The `string` locals of one function that a literal may take the value of.
 #[derive(Default)]
@@ -32,13 +41,20 @@ pub(in crate::hir_passes) struct SoleUseTemps {
 
 impl SoleUseTemps {
     /// Scan `f` for them: a `string` binding whose initialiser is a fresh
-    /// owned allocation and which the body reads exactly once.
+    /// owned allocation — or a call `strings` proves mints one — and which the
+    /// body reads exactly once.
     ///
     /// Exactly once, not at most once: a local nothing reads is not a temp
     /// anything took over, and counting it would say a literal obtained
     /// storage no expression in it mentions.
-    pub(in crate::hir_passes) fn of(f: &HirFunction) -> SoleUseTemps {
+    pub(in crate::hir_passes) fn of(
+        f: &HirFunction,
+        ownership: &OwnershipFacts,
+        strings: &OwnedStringProducers,
+    ) -> SoleUseTemps {
         let mut scan = Scan {
+            ownership,
+            strings,
             fresh: HashSet::new(),
             reads: HashMap::new(),
         };
@@ -62,17 +78,34 @@ impl FreshTemps for SoleUseTemps {
 
 /// One walk: which `string` locals hold a fresh producer, and how many times
 /// each is read.
-struct Scan {
+struct Scan<'a> {
+    ownership: &'a OwnershipFacts,
+    strings: &'a OwnedStringProducers,
     fresh: HashSet<u32>,
     reads: HashMap<u32, usize>,
 }
 
-impl HirVisit for Scan {
+impl Scan<'_> {
+    /// `true` when `init` hands the binding a buffer nothing else names.
+    fn mints_a_buffer(&self, init: &HirExpr) -> bool {
+        if is_fresh_owned_alloc(init) {
+            return true;
+        }
+        if let HirExprKind::Call(call) = &init.kind {
+            return self
+                .strings
+                .call_returns_owned(&call.target, self.ownership);
+        }
+        false
+    }
+}
+
+impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             if matches!(decl.ty, HirType::String) {
                 if let Some(init) = decl.init.as_ref() {
-                    if is_fresh_owned_alloc(init) {
+                    if self.mints_a_buffer(init) {
                         self.fresh.insert(decl.local.0);
                     }
                 }

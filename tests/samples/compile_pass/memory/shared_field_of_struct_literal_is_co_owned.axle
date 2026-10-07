@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 1
+// A struct literal holding a `Shared<T>` takes a reference of its own: the
+// struct's teardown releases the field, and the local the field was read from
+// releases its own. Without the increment at the literal both releases land on
+// one count, and the second underflows it — the process aborts.
+//
+// `Point::drop()` bumps a heap cell, so the cell reads exactly 1:
+//   * a missing inc → strong-count underflow abort
+//   * a missing dec → leak (cell 0)
+
+use std::ffi::libc::mem::libc_malloc;
+use std::ffi::libc::mem::libc_free;
+
+class Point {
+    cell : i64;
+    pub(file) v : i32;
+    constructor(c : i64, v : i32) {
+        self.cell = c;
+        self.v = v;
+    }
+    drop() {
+        unsafe {
+            let p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+struct Holder { s : Shared<Point>; }
+
+fn read(h : Holder) : i32 {
+    return h.s.v;
+}
+
+fn scope(cell : i64) : i32 {
+    let p : Shared<Point> = new shared Point(cell, 5); // strong count 1
+    let h : Holder = Holder { s: p };                  // co-own → 2
+    return read(h) + p.v;
+} // h's teardown → 1 ; p → 0 → Point::drop once
+
+fn main() : i32 {
+    let cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        let i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let total : i32 = scope(cell);
+    let seen : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        seen = *r;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+    if (total != 10) { return 2; }
+    return seen;
+}

@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A `string` built by reassignment in a loop and returned holds a buffer of
+// its own at every store, so the function hands its caller a value the caller
+// owns and releases. Every superseded value is released in the function, the
+// returned one is not, and the caller's release is the one release it gets.
+//
+// The exit code guards the double-free direction: a callee releasing the value
+// it returns, or a caller releasing a value its callee still holds, makes the
+// read-backs below see freed bytes. The loop is bounded, so the leak direction
+// is pinned by `returns_owned_string`'s unit tests rather than by RSS here.
+//
+// exit codes:
+//  1 — the accumulated value was wrong
+//  2 — a value read back after the caller's releases was wrong
+//  3 — an accumulator renamed before its return was released twice
+
+fn grow(n : i32) : string {
+    let s : string = "x";
+    for (i of 0..n) {
+        s = s + "y";
+    }
+    return s;
+}
+
+fn renamed(n : i32) : string {
+    let s : string = "x";
+    for (i of 0..n) {
+        s = s + "y";
+    }
+    let t : string = s;
+    return t;
+}
+
+fn main() : i32 {
+    let total : i32 = 0;
+    for (k of 0..64) {
+        let t : string = grow(8);
+        total = total + t.length;
+    }
+    if (total != 64 * 9) { return 1; }
+    let a : string = grow(3);
+    let b : string = grow(5);
+    if (a.length != 4 || b.length != 6) { return 2; }
+    let c : string = renamed(4);
+    let d : string = renamed(2);
+    if (c.length != 5 || d.length != 3) { return 3; }
+    return 0;
+}
