@@ -13,15 +13,15 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
 use axle_hir::{
-    build, naming, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt, HirStmtKind,
-    HirType, HirVariableDecl, LocalId,
+    build, naming, CleanupSetId, HirBlock, HirCallTarget, HirExpr, HirExprKind, HirNodeId, HirStmt,
+    HirStmtKind, HirType, HirVariableDecl, LocalId,
 };
 
 use axle_hir_facts::cfg::unwind;
 
 use super::collectors::collect_locals;
 use super::unwind_reach::{self, Raised};
-use super::{terminates, CleanupEntry, Walker};
+use super::{terminates, CleanupEntry, UnwindStamp, Walker};
 
 /// The id-derived name a hoisted return-value temp carries. Single-sourced
 /// so [`Walker::hoist_into_temp`] reconstructs it from the id alone instead
@@ -119,7 +119,7 @@ impl Walker<'_> {
         skip: &HashSet<LocalId>,
         span: Span,
     ) {
-        for entry in self.entries_to_emit(floor, |id| !skip.contains(&id)) {
+        for entry in self.batch(self.entries_to_emit(floor, |id| !skip.contains(&id))) {
             if self.push_entry(out, entry, span) {
                 return;
             }
@@ -128,19 +128,27 @@ impl Walker<'_> {
 
     /// The scope-exit cleanups active at a site raising `raised`, down to the
     /// floor [`super::unwind_reach::floor_for`] gives it, built rather than
-    /// emitted. Codegen replays them on the post-call unwind edge, which
-    /// either dispatches into a `try` of this frame or propagates out of it —
-    /// the floor is what makes the one list right for both. Each call mints
-    /// fresh node ids, so two sites get independent statement copies.
-    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> Vec<HirStmt> {
+    /// emitted, together with the set they belong to. Codegen replays them on
+    /// the post-call unwind edge, which either dispatches into a `try` of this
+    /// frame or propagates out of it — the floor is what makes the one list
+    /// right for both. Each call mints fresh node ids, so two sites get
+    /// independent statement copies.
+    ///
+    /// The set is [`Walker::cleanup_set_of`] over the release entries, so two
+    /// sites replaying the same releases intern the same id and codegen emits
+    /// one arm for both; a batch carrying a `defer` body, or nothing at all,
+    /// answers `UNSHAREABLE` and gets an arm of its own.
+    fn active_unwind_decs(&mut self, raised: &Raised, span: Span) -> (Vec<HirStmt>, CleanupSetId) {
         let floor = unwind_reach::floor_for(&self.try_frames, raised, self.types);
+        let entries = self.batch(self.entries_to_emit(floor, |_| true));
+        let set = self.cleanup_set_of(&entries);
         let mut out = Vec::new();
-        for entry in self.entries_to_emit(floor, |_| true) {
+        for entry in entries {
             if self.push_entry(&mut out, entry, span) {
                 break;
             }
         }
-        out
+        (out, set)
     }
 
     /// Stamp each `Call` in `expr` with the owned-local cleanups active
@@ -162,8 +170,8 @@ impl Walker<'_> {
                 continue;
             }
             let raised = self.raised_at(raised);
-            let decs = self.active_unwind_decs(&raised, span);
-            self.unwind_stamps.insert(id, decs);
+            let (stmts, set) = self.active_unwind_decs(&raised, span);
+            self.unwind_stamps.insert(id, UnwindStamp { stmts, set });
         }
     }
 
@@ -198,7 +206,7 @@ impl Walker<'_> {
         let Some(&floor) = self.loop_scope_depth.last() else {
             return;
         };
-        for entry in self.entries_to_emit(floor, |_| true) {
+        for entry in self.batch(self.entries_to_emit(floor, |_| true)) {
             if self.push_entry(out, entry, span) {
                 return;
             }
@@ -558,9 +566,9 @@ mod tests {
             .unwind_stamps
             .get(&HirNodeId::new(7))
             .expect("a call with a live owned binding must be stamped");
-        assert_eq!(stamped.len(), 1, "one cleanup per live owned binding");
+        assert_eq!(stamped.stmts.len(), 1, "one cleanup per live owned binding");
         assert!(
-            matches!(&stamped[0].kind, HirStmtKind::Expression(e)
+            matches!(&stamped.stmts[0].kind, HirStmtKind::Expression(e)
                 if matches!(e.kind, HirExprKind::RefcountDec { .. })),
             "the stamped cleanup must be the Shared binding's RefcountDec"
         );
@@ -577,7 +585,9 @@ mod tests {
         let call = call_expr(7);
         w.stamp_throwing_calls(&call, sp());
         assert_eq!(
-            fx.unwind_stamps.get(&HirNodeId::new(7)).map(Vec::len),
+            fx.unwind_stamps
+                .get(&HirNodeId::new(7))
+                .map(|s| s.stmts.len()),
             Some(0),
             "a call with no live owned binding is decided with nothing to release"
         );

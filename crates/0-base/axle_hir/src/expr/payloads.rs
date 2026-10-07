@@ -751,7 +751,7 @@ pub struct HirTryUnwrap {
 mod unwind_carrier_tests {
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::ids::{ArenaId, HirNodeId};
+    use crate::ids::{ArenaId, CleanupSetId, HirNodeId};
     use crate::stmt::{HirStmt, HirStmtKind};
 
     fn a_cleanup() -> HirStmt {
@@ -813,7 +813,9 @@ mod unwind_carrier_tests {
         // they copy, so a table entry is orphaned (the edge replays nothing and
         // every owned local leaks) or reissued against an unrelated node.
         let mut alloc = an_allocation();
-        alloc.unwind.set(vec![a_cleanup()]);
+        alloc
+            .unwind
+            .set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
         let clone = alloc.clone();
         assert_eq!(clone.unwind.cleanups().len(), 1);
     }
@@ -824,7 +826,9 @@ mod unwind_carrier_tests {
         // build, so a body re-lowered into another compilation must start at
         // the conservative default rather than replay a stranger's bindings.
         let mut alloc = an_allocation();
-        alloc.unwind.set(vec![a_cleanup()]);
+        alloc
+            .unwind
+            .set(vec![a_cleanup()], CleanupSetId::UNSHAREABLE);
 
         let cfg = bincode::config::standard();
         let bytes = bincode::serde::encode_to_vec(&alloc, cfg).expect("encode");

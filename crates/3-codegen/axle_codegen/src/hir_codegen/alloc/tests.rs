@@ -56,6 +56,7 @@ fn compile_refcount_roundtrip_ir() -> String {
             class_id: Some(cell),
             inner: Box::new(param_ref(HirNodeId::new(4))),
             atomicity: Default::default(),
+            last_drop: Default::default(),
         },
     );
     let f = HirFunction {
@@ -122,6 +123,49 @@ fn test_refcount_dec_emits_inline_atomicrmw_sub_and_keeps_free_diamond() {
     assert!(
         !ir.contains(&format!("call i32 @{}", symbol::REFCOUNT_DECREMENT)),
         "RefcountDec must not emit a runtime decrement call — IR:\n{ir}"
+    );
+}
+
+/// One hot-path compare; the underflow abort sits inside the release arm, which
+/// is not weighted as an error path.
+#[test]
+fn test_refcount_dec_hot_path_is_one_compare_and_underflow_abort_is_in_the_drop_arm() {
+    let ir = compile_refcount_roundtrip_ir();
+    let position = |needle: &str, what: &str| {
+        ir.find(needle).unwrap_or_else(|| {
+            panic!(
+                "{what} — IR:
+{ir}"
+            )
+        })
+    };
+    let at_most_last = position(
+        "%rc.dec.at_most_last = icmp ule i32",
+        "the observed count is compared once, unsigned",
+    );
+    let drop_arm = position(
+        "
+rc.drop:",
+        "the release arm must exist",
+    );
+    let underflow = position(
+        "%rc.dec.underflow = icmp eq i32",
+        "the underflow test must remain",
+    );
+    assert!(
+        at_most_last < drop_arm && drop_arm < underflow,
+        "the underflow test must sit inside the release arm, after the single hot compare — IR:
+{ir}"
+    );
+    assert!(
+        !ir.contains("%rc.is_zero"),
+        "the second `== 1` compare on the hot path is the shape this replaced — IR:
+{ir}"
+    );
+    assert!(
+        ir.contains("!\"branch_weights\", i32 1, i32 1}"),
+        "the release arm carries the neutral profile, not an error-path one — IR:
+{ir}"
     );
 }
 

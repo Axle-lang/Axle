@@ -100,6 +100,7 @@ pub(crate) fn refcount_dec(ctx: &mut LowerCtx, operand: &AstExpression, span: Sp
             // bare local reads as `MaybeNull`: it may hold a zeroed slot.
             nullability: PointerNullability::of_operand_with(&inner, |_| None),
             class_id,
+            last_drop: Default::default(),
             inner: Box::new(inner),
             atomicity: Default::default(),
         },

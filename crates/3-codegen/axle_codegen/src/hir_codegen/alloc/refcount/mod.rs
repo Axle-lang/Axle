@@ -20,13 +20,14 @@
 //!   can observe or race the count).
 //!
 //! Both shapes keep the same null no-op / overflow-underflow-abort guards
-//! and the same last-drop diamond:
+//! and the same last-drop diamond, whose hot path is one compare:
 //!
 //! ```text
 //!     %prev = <atomicrmw sub … release | load+sub+store> ptr %strong, i32 1
-//!     %is_zero = icmp eq i32 %prev, 1
-//!     br i1 %is_zero, label %rc.drop, label %rc.end
+//!     %at_most_last = icmp ule i32 %prev, 1
+//!     br i1 %at_most_last, label %rc.drop, label %rc.end
 //! rc.drop:
+//!     abort when %prev == 0                ; underflow
 //!     fence acquire                        ; Atomic only
 //!     call void @T::__dtor(ptr %p)        ; if T has a dtor
 //!     call void @axle_shared_free(ptr %p)

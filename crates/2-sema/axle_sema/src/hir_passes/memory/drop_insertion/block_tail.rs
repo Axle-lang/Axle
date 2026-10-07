@@ -58,6 +58,10 @@ impl Walker<'_> {
         // A pending `defer` forces the hoist whatever the result reads: its body
         // runs after the block's value, so leaving the result in place would run
         // it first.
+        //
+        // A `Unit` tail forces it whenever the frame owes anything: it binds no
+        // temp, yet may read through a raw address into a buffer the exit frees,
+        // which no per-binding test sees.
         let hoist = !ends_on_terminator
             && block.result.as_ref().is_some_and(|r| {
                 let read = collect_locals(r);
@@ -66,6 +70,7 @@ impl Walker<'_> {
                     s.entries
                         .iter()
                         .any(|e| matches!(e, CleanupEntry::Defer(_)))
+                        || (r.ty == HirType::Unit && !s.entries.is_empty())
                         || s.releases().any(|id| read.contains(&id))
                         || (s.releases().next().is_some()
                             && reads_something
@@ -102,7 +107,10 @@ impl Walker<'_> {
         // free a binding the result still reads (UAF); `hoist` binds the result
         // into a temp first. A `defer` runs at its own block's exit — carrying
         // it to the function exit would schedule it after its frame's releases.
-        let entries = scope.entries;
+        // `batch` reads this exit's release order into `ruled_out` before any
+        // entry is emitted, so each decrement knows whether a later release of
+        // the same object follows it in this batch.
+        let entries = self.batch(scope.entries);
         if hoist {
             self.hoist_result_past_decs(block, entries, rewritten);
         } else {

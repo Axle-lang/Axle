@@ -160,7 +160,7 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
                 for (index, range) in site.arg_ranges.iter().enumerate() {
                     f(Field::bare("arg_range", format!("#{index} {range:?}")));
                 }
-                if !site.unwind_cleanups.is_empty() {
+                if !site.unwind_cleanups.stmts.is_empty() {
                     f(Field::bare("unwind", format!("{:?}", site.unwind_cleanups)));
                 }
             }

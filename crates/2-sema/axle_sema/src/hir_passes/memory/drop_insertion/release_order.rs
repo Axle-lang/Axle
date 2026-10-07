@@ -1,0 +1,178 @@
+//! Which release of an exit batch can be the one that frees its object.
+//!
+//! Two bindings that alias one `Shared<T>` allocation each hold a share, so the
+//! count is at least two at the first of their releases and only the last of
+//! them can reach zero. The batch is emitted in a fixed order and a popped frame
+//! is emitted whole — nothing can withdraw an entry once the frame is gone — so
+//! "released later in this batch" is exactly "its share is still counted here".
+//!
+//! Entry: the entries one exit is about to emit, in emission order. Exit: every
+//! release a co-owner's release follows is stamped `LastDrop::RuledOut` on the
+//! HIR, and every other site keeps `LastDrop::Possible`.
+//!
+//! The answer is per batch rather than per function, which is what keeps it
+//! sound: a release the *enclosing* frames still hold is not counted, so a site
+//! left `Possible` may still be a last drop and never misses one.
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir::{CleanupSetId, HirExprKind, HirFunction, HirStmt, HirStmtKind, HirType, LocalId};
+
+use axle_hir::visitor;
+
+use super::scope::CleanupEntry;
+use super::Walker;
+
+impl Walker<'_> {
+    /// The one door an exit batch passes through before it is emitted: read the
+    /// batch's release order into `ruled_out`, then hand the batch back.
+    ///
+    /// Every emitter of a batch goes through here, [`Self::mark_release_order`]
+    /// has no other caller, and `mk_dec_stmt` reads what that left — so the
+    /// answer describes the batch being emitted and never an earlier one. A
+    /// caller that looped over its entries directly would read whichever batch
+    /// was emitted last, and a release wrongly held `RuledOut` emits no free at
+    /// all: the object leaks, and nothing goes red.
+    pub(super) fn batch(&mut self, entries: Vec<CleanupEntry>) -> Vec<CleanupEntry> {
+        self.mark_release_order(&entries);
+        entries
+    }
+
+    /// The identity of the cleanup list `entries` produces, for the sites that
+    /// replay it.
+    ///
+    /// A batch that is nothing but releases takes an id its twins share; a batch
+    /// holding a `defer` body does not — that body is user code, and a second
+    /// site would run it against its own frame — so it answers
+    /// [`CleanupSetId::UNSHAREABLE`] and codegen gives it an arm of its own.
+    pub(super) fn cleanup_set_of(&mut self, entries: &[CleanupEntry]) -> CleanupSetId {
+        let mut key: Vec<LocalId> = Vec::with_capacity(entries.len());
+        for entry in entries {
+            match entry {
+                CleanupEntry::Release(local) => key.push(*local),
+                CleanupEntry::Defer(_) => return CleanupSetId::UNSHAREABLE,
+            }
+        }
+        if key.is_empty() {
+            return CleanupSetId::UNSHAREABLE;
+        }
+        if let Some(id) = self.unwind_sets.get(&key) {
+            return *id;
+        }
+        // `len() + 1`, so the first set interned is `1` and `NonZeroU32` holds
+        // one for every set.
+        let id = CleanupSetId::shared(self.unwind_sets.len() as u32 + 1);
+        self.unwind_sets.insert(key, id);
+        id
+    }
+
+    /// Record, for the batch about to be emitted, which of its releases cannot
+    /// be the one that frees the object.
+    ///
+    /// Two bindings that alias one `Shared<T>` allocation each hold a share, so
+    /// the count is at least two at the first of their releases and only the
+    /// last of them can reach zero. The batch is emitted in the order
+    /// [`Self::entries_to_emit`] returns and a popped frame is emitted whole —
+    /// nothing can withdraw an entry once the frame is gone — so "released
+    /// later in this batch" is exactly "its share is still counted here".
+    ///
+    /// The answer is per batch rather than per function, which is what keeps it
+    /// sound: a release the *enclosing* frames still hold is not counted, so a
+    /// site this leaves `Possible` may still be a last drop and never misses
+    /// one.
+    pub(super) fn mark_release_order(&mut self, entries: &[CleanupEntry]) {
+        let mut last_of_root: HashMap<LocalId, usize> = HashMap::new();
+        for (i, entry) in entries.iter().enumerate() {
+            if let CleanupEntry::Release(local) = entry {
+                last_of_root.insert(self.release_root(*local), i);
+            }
+        }
+        self.ruled_out.clear();
+        for (i, entry) in entries.iter().enumerate() {
+            if let CleanupEntry::Release(local) = entry {
+                if last_of_root.get(&self.release_root(*local)) != Some(&i) {
+                    self.ruled_out.insert(*local);
+                }
+            }
+        }
+    }
+
+    /// The allocation `local`'s share came from, following a chain of bare-local
+    /// initialisers. A local no alias edge names is its own root.
+    fn release_root(&self, local: LocalId) -> LocalId {
+        let mut root = local;
+        // Bounded: the map is acyclic by construction (an initialiser reads a
+        // binding declared before it), and the bound makes that a fact of the
+        // walk rather than of the input.
+        for _ in 0..self.shared_roots.len() {
+            match self.shared_roots.get(&root) {
+                Some(next) => root = *next,
+                None => break,
+            }
+        }
+        root
+    }
+}
+
+/// The local each `Shared<T>` alias's share came from — `let alias = cur`, and
+/// only that shape.
+///
+/// A **bare local** initialiser, because a projection (`let a = obj.field`)
+/// aliases a reference a container owns, whose release is a different statement
+/// with a different answer. Two exclusions, each turning a would-be wrong answer
+/// into the conservative one:
+///
+/// * a binding `refcount_balance` proved **net-zero** took no share at all, so
+///   its release is not one the count waits for;
+/// * a **re-pointed** binding (`cur = other`) releases whatever it holds at
+///   scope exit, which is no longer what its initialiser named — so it is not a
+///   co-owner of the object its alias holds.
+pub(super) fn shared_alias_roots(
+    f: &HirFunction,
+    local_tys: &HashMap<LocalId, HirType>,
+    net_zero: &HashSet<LocalId>,
+    rebound: &HashSet<LocalId>,
+) -> HashMap<LocalId, LocalId> {
+    let mut roots = AliasRoots {
+        local_tys,
+        net_zero,
+        rebound,
+        out: HashMap::new(),
+    };
+    visitor::walk_hir_block(&mut roots, &f.body);
+    roots.out
+}
+
+struct AliasRoots<'a> {
+    local_tys: &'a HashMap<LocalId, HirType>,
+    net_zero: &'a HashSet<LocalId>,
+    rebound: &'a HashSet<LocalId>,
+    out: HashMap<LocalId, LocalId>,
+}
+
+impl visitor::HirVisit for AliasRoots<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if let Some(init) = &decl.init {
+                if let HirExprKind::Local(root) = &init.kind {
+                    if self.holds_a_share(decl.local) && self.holds_a_share(*root) {
+                        self.out.insert(decl.local, *root);
+                    }
+                }
+            }
+        }
+        visitor::walk_hir_stmt(self, stmt);
+    }
+}
+
+impl AliasRoots<'_> {
+    /// Whether a release of `local` is one the object's count has to wait for.
+    fn holds_a_share(&self, local: LocalId) -> bool {
+        !self.net_zero.contains(&local)
+            && !self.rebound.contains(&local)
+            && self
+                .local_tys
+                .get(&local)
+                .is_some_and(|ty| matches!(ty.peel_nullable(), HirType::HeapShared(_)))
+    }
+}

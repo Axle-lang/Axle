@@ -364,7 +364,8 @@ LLVM can hoist these loads out of loops.
 | Profile | Emitted by | Sema input | Description |
 |---|---|---|---|
 | `ExceptionUnwind` | codegen | none | throw path after `axle_has_exception` poll |
-| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards; also refcount last-strong-drop (`is_last` → dtor + free, tagged cold) |
+| `RuntimeErrorGuard` | codegen | none | divide-by-zero / OOM / bounds-check / arena trim guards, and the refcount underflow abort |
+| `LastStrongRelease` | codegen | none | the refcount release arm (dtor + free): `(1 / 1)`, no direction claimed — a uniquely owned object releases every time |
 | `LoopContinuation(HirTripCount)` | codegen | `HirLoopMeta::trip_count` | back-edge weight *computed* from sema trip-count bound (not tabulated): `n` visits → `(n, 1)` weight ratio; unknown → 1024; saturates at 1024 |
 | `NullCheck` | codegen | none | `??` / `?.` null-check branches (true=cold); weight swapped via `attach_flipped` |
 | `UserColdArm` | codegen | `HirProgram::cold_if_arms` | user `if`/`else` sema proved always-cold (by exit via throw/cold-call, or by position as fault guard) |

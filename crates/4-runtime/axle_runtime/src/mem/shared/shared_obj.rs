@@ -34,7 +34,7 @@
 //! standalone); `refcount.rs` ties them back to `axle_common::limits` with a
 //! `const` assertion so a divergence fails the build.
 
-use std::alloc::{handle_alloc_error, Layout};
+use std::alloc::Layout;
 use std::ptr;
 use std::sync::atomic::{fence, AtomicU32, Ordering};
 
@@ -112,14 +112,14 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 /// Allocate a `Shared<T>` block: `[ strong=1 | weak=1 | size ]` header + a
 /// `size`-byte payload, returning the **payload** pointer (`base + HEADER_SIZE`).
 ///
-/// **Out-of-memory aborts the process** (`handle_alloc_error`, the same OOM
-/// policy as `Box::new` / `Rc::new`), rather than raising a catchable Axle
-/// exception. That is what keeps this a self-contained native-IR leaf (no
+/// **Out-of-memory aborts the process** (the cache's `handle_alloc_error`, or
+/// libc's `abort` for a size no allocator could satisfy — the same OOM policy as
+/// `Box::new` / `Rc::new`), rather than raising a catchable Axle exception. That is what keeps this a self-contained native-IR leaf (no
 /// `marshal::raise` dependency): the whole body reduces to `alloc` + three
 /// stores on the hot path, so `axle_codegen` folds it in as
 /// `available_externally` and **inlines** every `new shared T()` allocation,
 /// and the call site emits no post-alloc `axle_has_exception` poll (the alloc
-/// can no longer throw). A `new shared` OOM is unrecoverable by construction —
+/// cannot throw). A `new shared` OOM is unrecoverable by construction —
 /// aborting matches the arena's big-alloc failure and the libc-malloc heap
 /// tier, and is the price of the inlined fast path.
 #[no_mangle]
@@ -130,7 +130,10 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     let Some(layout) = layout_for(size) else {
         // `HEADER_SIZE + size` overflowed `usize` — a request no allocator can
         // satisfy. Treat it as OOM (the caller asked for ~usize::MAX bytes).
-        handle_alloc_error(Layout::new::<Header>());
+        // SAFETY: libc's `abort`, which does not return. Not
+        // `handle_alloc_error`: this module compiles standalone into an IR
+        // leaf, where std's hash-mangled symbol cannot be named.
+        unsafe { libc_abort() };
     };
     // The full backing size (header + payload); the cache keys its size class
     // and its eventual `dealloc` layout off exactly this value, so the free
@@ -142,22 +145,19 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
     // SAFETY: `total > 0`; the cache returns an `ALIGN`-aligned block of at
     // least `total` bytes.
     let mem = unsafe { axle_shared_cache_alloc(total) };
-    // SAFETY: `mem` points to at least `HEADER_SIZE + size` bytes just served.
+    // SAFETY: `mem` points to at least `HEADER_SIZE + size` bytes just served,
+    // aligned for `Header`.
     unsafe {
-        let header = mem as *mut Header;
-        // `Relaxed`, exactly like `Arc::new`: the object is not yet published,
-        // so no other thread can observe these counters before the caller
-        // stores the returned pointer somewhere reachable — and that publishing
+        // One plain write: the block is unpublished, and the caller's publishing
         // store carries its own release/acquire edge.
-        (*header)
-            .strong
-            .store(REFCOUNT_INITIAL_STRONG, Ordering::Relaxed);
-        (*header)
-            .weak
-            .store(REFCOUNT_INITIAL_WEAK, Ordering::Relaxed);
-        // Stash the user-payload size so the dealloc rebuilds the matching
-        // `Layout` without a caller-supplied argument.
-        (*header).size = size as u64;
+        ptr::write(
+            mem as *mut Header,
+            Header {
+                strong: AtomicU32::new(REFCOUNT_INITIAL_STRONG),
+                weak: AtomicU32::new(REFCOUNT_INITIAL_WEAK),
+                size: size as u64,
+            },
+        );
         mem.add(HEADER_SIZE)
     }
 }
@@ -166,10 +166,23 @@ pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
 /// Shared by [`axle_shared_free`] (releases the strongs' implicit weak) and
 /// `axle_weak_decrement` (releases a `Weak<T>`).
 ///
+/// A count of exactly one is the caller's own reference and nobody else's, so
+/// no other thread can reach the block and the decrement has nothing to
+/// coordinate. Nobody can raise it meanwhile: a `Weak` is minted only from a live
+/// strong reference, and either the strongs are gone (the strong-drop caller) or
+/// this is the last `Weak` and the strongs' implicit weak is already released.
+/// The `Acquire` load pairs with the `Release` decrement of whoever brought the
+/// count down to one, as the fence on the slow path does.
+///
 /// # Safety
 /// `user_ptr` must originate from `axle_shared_alloc` and be non-null.
 pub(crate) unsafe fn release_weak(user_ptr: *mut u8) {
     let header = user_ptr.sub(HEADER_SIZE) as *const Header;
+    if (*header).weak.load(Ordering::Acquire) == 1 {
+        let size = (*header).size as usize;
+        axle_shared_cache_free(user_ptr.sub(HEADER_SIZE), HEADER_SIZE + size);
+        return;
+    }
     // `Release` publishes prior writes; the `Acquire` fence on the last weak
     // drop synchronises with every prior release so the dealloc sees a
     // quiescent header (same discipline as `Arc::drop_slow`).
@@ -340,6 +353,24 @@ mod tests {
         let layout = layout_for(48).expect("48 bytes must not overflow");
         assert_eq!(layout.size(), HEADER_SIZE + 48);
         assert_eq!(layout.align(), ALIGN);
+    }
+
+    #[test]
+    fn test_shared_alloc_initialises_the_whole_header() {
+        let payload = axle_shared_alloc(40);
+        // SAFETY: `payload` is live, and a header precedes it.
+        let (strong, weak, size) = unsafe {
+            let header = payload.sub(HEADER_SIZE) as *const Header;
+            (
+                (*header).strong.load(Ordering::Relaxed),
+                (*header).weak.load(Ordering::Relaxed),
+                (*header).size,
+            )
+        };
+        axle_shared_dealloc(payload);
+        assert_eq!(strong, REFCOUNT_INITIAL_STRONG);
+        assert_eq!(weak, REFCOUNT_INITIAL_WEAK);
+        assert_eq!(size, 40);
     }
 
     #[test]
