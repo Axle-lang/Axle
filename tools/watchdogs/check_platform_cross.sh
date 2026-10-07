@@ -6,6 +6,12 @@
 # so a Windows arm broken on a Linux machine is broken silently until somebody
 # builds for Windows — which is what a cross `cargo check` is for.
 #
+# The same cross build is the one place a build script's *output* is seen for
+# a target other than the host: `stdlib.bc` and `runtime.bc` are compiled by
+# build scripts running on the host, and the gate reads each blob's triple back
+# to hold that they were compiled for `--target`, not for the machine running
+# the script.
+#
 # # Why this one refuses to skip quietly
 #
 # It cannot answer from a parse: it runs the compiler at a target, so it needs
@@ -87,6 +93,39 @@ fi
 
 CHECKED=()
 MISSING=()
+WRONG_BLOBS=()
+
+# The Axle triple a cargo target's blobs must carry: the target's own arch and
+# OS, spelled as `axle_common::target::triple_for` spells them — the mapping
+# `Platform::of_rust_target_os` makes, so `x86_64-pc-windows-gnu` expects the
+# msvc triple, the only Windows one the compiler emits.
+expected_blob_triple() {
+    local arch="${1%%-*}"
+    case "$1" in
+        *-windows-*) echo "${arch}-pc-windows-msvc" ;;
+        *-apple-*) echo "${arch}-apple-darwin" ;;
+        *) echo "${arch}-unknown-linux-gnu" ;;
+    esac
+}
+
+# `stdlib.bc` and `runtime.bc` are compiled by a build script, which runs on
+# the host. A blob compiled for that host instead of `--target` is embedded in
+# a compiler that names another triple, and every program it builds folds a
+# foreign layout and the host's `@target(…)` selection in. The blob's triple is
+# read where the build script wrote it, the `out_dir` cargo reports for it.
+check_blob_triple() {
+    local target="$1" package="$2" blob="$3" out_dir triple want
+    out_dir="$("${CARGO[@]}" check -p "${package}" --target "${target}" \
+        --message-format=json --quiet 2>/dev/null \
+        | grep '"reason":"build-script-executed"' | grep "${package}" \
+        | sed -n 's/.*"out_dir":"\([^"]*\)".*/\1/p' | sed 's#\\\\#/#g' | tail -1)"
+    want="$(expected_blob_triple "${target}")"
+    triple="$({ grep -a -o -m1 -E '(x86_64|aarch64)-(pc-windows-msvc|apple-darwin|unknown-linux-gnu)' \
+        "${out_dir}/${blob}" 2>/dev/null || true; } | head -1)"
+    if [ "${triple}" != "${want}" ]; then
+        WRONG_BLOBS+=("${package} ${blob} for ${target}: '${triple:-unreadable}', want '${want}'")
+    fi
+}
 
 for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     # The host's own target is covered by every ordinary build; asking
@@ -102,8 +141,21 @@ for TARGET in x86_64-pc-windows-gnu x86_64-unknown-linux-gnu; do
     # Library + tests for the runtime; library only for the stdlib (see header).
     "${CARGO[@]}" check -p axle_runtime --target "${TARGET}" --all-targets --quiet 2>&1 | tail -5
     "${CARGO[@]}" check -p axle_stdlib  --target "${TARGET}" --quiet 2>&1 | tail -5
+    check_blob_triple "${TARGET}" axle_runtime runtime.bc
+    check_blob_triple "${TARGET}" axle_stdlib stdlib.bc
     CHECKED+=("${TARGET}")
 done
+
+if [ ${#WRONG_BLOBS[@]} -gt 0 ]; then
+    echo "check_platform_cross: a bitcode blob was compiled for another target"
+    for w in "${WRONG_BLOBS[@]}"; do
+        echo "  - ${w}"
+    done
+    echo "A build script compiling a blob must hand the Compiler and sema the"
+    echo "target cargo builds the crate for (CARGO_CFG_TARGET_OS/_ARCH), never"
+    echo "the host it runs on."
+    exit 1
+fi
 
 if [ ${#CHECKED[@]} -eq 0 ]; then
     echo "check_platform_cross: SKIPPED — no cross target installed"
