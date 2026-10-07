@@ -143,7 +143,6 @@ fn compile_project(
         }
 
         let mut declarations = Vec::new();
-        let mut link_libs = Vec::new();
         for (f, id) in cu.files.iter().zip(&ids) {
             let tokens = match tokenize_with_source(&f.sema_source, *id) {
                 Ok(t) => t,
@@ -154,14 +153,13 @@ fn compile_project(
                 Err(errors) => return Err(fail(Phase::Parse(errors), &f.original)),
             };
             declarations.append(&mut program.declarations);
-            link_libs.extend(program.link_libs);
         }
         crate_inputs.push(CrateInput {
             id: cu.id,
             name: cu.name.clone(),
             deps: cu.deps.clone(),
             is_root: cu.id == root,
-            program: Program::with_link_libs(declarations, span, link_libs),
+            program: Program::new(declarations, span),
         });
     }
 
@@ -170,18 +168,22 @@ fn compile_project(
     opts.profiler = profiler;
     opts.simd_capabilities = Some(axle_codegen::host_simd_capabilities());
     match axle_sema::analyze_workspace(&crate_inputs, opts) {
-        Ok(hir) => Ok(Unit {
-            hir,
-            source: root_src,
-            link_libs: first_seen(
-                manifest_libs.into_iter().chain(
-                    crate_inputs
-                        .iter()
-                        .flat_map(|input| input.program.link_libs.iter().cloned()),
-                ),
-            ),
-            lib_paths,
-        }),
+        Ok(hir) => {
+            // The manifest's `[link]` first, then the libraries the selected
+            // AST names — sema derives the second list, so a block `@target`
+            // selects away contributes nothing.
+            let link_libs = first_seen(
+                manifest_libs
+                    .into_iter()
+                    .chain(hir.link_libs.iter().cloned()),
+            );
+            Ok(Unit {
+                hir,
+                source: root_src,
+                link_libs,
+                lib_paths,
+            })
+        }
         Err(errors) => Err(fail(Phase::Sema(errors), &root_src)),
     }
 }

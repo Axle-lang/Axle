@@ -13,7 +13,7 @@
 //! Sites with no annotation list (constructor, destructor, `when` header, trait
 //! member) are refused by the parser, so none reaches this walk unchecked.
 
-use axle_ast::Program;
+use axle_ast::{Declaration, DeclarationKind, Program};
 
 use crate::hir_builder::annotation::{self, field_annotations, method_annotations, Site};
 use crate::SemanticError;
@@ -22,7 +22,7 @@ use crate::SemanticError;
 pub(crate) fn check(ast: &Program) -> Vec<SemanticError> {
     let mut errors = Vec::new();
     for decl in &ast.declarations {
-        errors.extend(annotation::check(&decl.annotations, Site::of(decl)));
+        errors.extend(check_declaration(decl));
         for methods in method_annotations(decl) {
             errors.extend(annotation::check(methods, Site::Method));
         }
@@ -30,6 +30,36 @@ pub(crate) fn check(ast: &Program) -> Vec<SemanticError> {
             errors.extend(annotation::check(fields, Site::Field));
         }
     }
+    annotation::dedup_repeated(&mut errors);
+    errors
+}
+
+/// The refusals a declaration's own annotation list earns — split in two for
+/// a block member, which carries the block's annotations ahead of its own
+/// (`ExternBlockOrigin::block_annotation_count` says how many). The two layers
+/// are two sites, so a member's `@target` beside the block's is a narrowing and
+/// not one annotation written twice; the block layer is met once per member and
+/// reported once by [`annotation::dedup_repeated`].
+fn check_declaration(decl: &Declaration) -> Vec<SemanticError> {
+    let block_layer = match &decl.kind {
+        DeclarationKind::Function(f) => f
+            .extern_from
+            .as_ref()
+            .map_or(0, |origin| origin.block_annotation_count),
+        DeclarationKind::Variable(_)
+        | DeclarationKind::Struct(_)
+        | DeclarationKind::Class(_)
+        | DeclarationKind::Exception(_)
+        | DeclarationKind::Trait(_)
+        | DeclarationKind::Enum(_)
+        | DeclarationKind::TypeAlias(_)
+        | DeclarationKind::Use(_) => 0,
+    };
+    let (block, own) = decl
+        .annotations
+        .split_at(block_layer.min(decl.annotations.len()));
+    let mut errors = annotation::check(block, Site::ExternBlock);
+    errors.extend(annotation::check(own, Site::of(decl)));
     errors
 }
 

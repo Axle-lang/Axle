@@ -152,35 +152,12 @@ impl Parser {
         // Skip any leading doc comments.
         self.skip_doc_comments();
 
-        // Libraries named by an `extern "<abi>" from "<lib>" { … }` block.
-        // The block is the one declaration form that yields *many*, so it is
-        // recognised here rather than inside `parse_declaration`, whose
-        // contract is one declaration per call.
-        let mut link_libs: Vec<String> = Vec::new();
-
         while !self.is_at_end() {
             // Skip any doc comments before declarations.
             self.skip_doc_comments();
 
-            if self.at_extern_block() {
-                match self.parse_extern_block() {
-                    Ok((decls, lib)) => {
-                        declarations.extend(decls);
-                        if !link_libs.contains(&lib) {
-                            link_libs.push(lib);
-                        }
-                    }
-                    Err(e) => {
-                        self.add_error(e);
-                        self.synchronize();
-                        self.skip_doc_comments();
-                    }
-                }
-                continue;
-            }
-
-            match self.parse_declaration() {
-                Ok(decl) => declarations.push(decl),
+            match self.parse_top_level_item() {
+                Ok(mut items) => declarations.append(&mut items),
                 Err(e) => {
                     self.add_error(e);
                     self.synchronize();
@@ -191,6 +168,6 @@ impl Parser {
         }
 
         let span = start.merge(self.previous_span());
-        Ok(Program::with_link_libs(declarations, span, link_libs))
+        Ok(Program::new(declarations, span))
     }
 }

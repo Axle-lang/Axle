@@ -246,12 +246,17 @@ pub fn compile_once_profiled(
     opts.disabled_transforms = without;
     opts.profiler = profiler;
     match axle_sema::analyze_with_opts(&program, opts) {
-        Ok(hir) => Ok(Unit {
-            hir,
-            source: source.to_string(),
-            link_libs: first_seen(program.link_libs.iter().cloned()),
-            lib_paths: Vec::new(),
-        }),
+        Ok(hir) => {
+            // The libraries the link line owes are a fact of the selected AST,
+            // derived by sema — a block `@target` selects away names none.
+            let link_libs = first_seen(hir.link_libs.iter().cloned());
+            Ok(Unit {
+                hir,
+                source: source.to_string(),
+                link_libs,
+                lib_paths: Vec::new(),
+            })
+        }
         Err(errors) => Err(fail(Phase::Sema(errors), source)),
     }
 }

@@ -77,15 +77,12 @@ pub(crate) fn parse_unit(
         .collect();
 
     let streams = prof.time("lex", 0, || lex_all(files, &frames))?;
-    let (declarations, link_libs) = prof.time("parse", 0, || parse_all(streams, &frames))?;
+    let declarations = prof.time("parse", 0, || parse_all(streams, &frames))?;
 
     let span = entry_frame(&frames)
         .map(|f| Span::with_source(f.id, 0, 0))
         .unwrap_or_else(|| Span::new(0, 0));
-    Ok((
-        Program::with_link_libs(declarations, span, link_libs),
-        frames,
-    ))
+    Ok((Program::new(declarations, span), frames))
 }
 
 /// One token stream per file, or nothing — every failure is printed
@@ -111,14 +108,12 @@ fn lex_all(files: &[UnitFile], frames: &[FileFrame]) -> Result<Vec<Vec<SpannedTo
     Ok(streams)
 }
 
-/// Every file's declarations appended in walk order, and the libraries
-/// their `extern "C" from` blocks named.
+/// Every file's declarations appended in walk order.
 fn parse_all(
     streams: Vec<Vec<SpannedToken>>,
     frames: &[FileFrame],
-) -> Result<(Vec<Declaration>, Vec<String>), ()> {
+) -> Result<Vec<Declaration>, ()> {
     let mut declarations = Vec::new();
-    let mut link_libs: Vec<String> = Vec::new();
     let mut failed = false;
     for (tokens, frame) in streams.into_iter().zip(frames) {
         let (mut program, errs) = axle_parser::parse_recovering(tokens);
@@ -128,12 +123,11 @@ fn parse_all(
             continue;
         }
         declarations.append(&mut program.declarations);
-        link_libs.extend(program.link_libs);
     }
     if failed {
         return Err(());
     }
-    Ok((declarations, link_libs))
+    Ok(declarations)
 }
 
 /// Lex, parse and analyse one source as a unit of its own — the shape a

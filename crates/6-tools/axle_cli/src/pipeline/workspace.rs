@@ -5,9 +5,9 @@
 //! root crate's id. Exit: the same artefact `--emit` names, produced from
 //! one `HirProgram` the crates were lowered into together.
 //!
-//! Split from the single-source pipeline because the two differ in
-//! exactly one thing — how the HIR is produced — and everything after
-//! that point is [`super::emit::emit_hir`], shared by both.
+//! A module of its own because the workspace and single-source pipelines differ
+//! in exactly one thing — how the HIR is produced — and everything after that
+//! point is [`super::emit::emit_hir`], shared by both.
 //!
 //! [`check_workspace`] stops where the HIR is produced: `axle check` asks
 //! the front end's question and nothing after it, and asks it of the same
@@ -53,10 +53,10 @@ pub fn compile_workspace_emit(
     let hir = analyze(&front, &index, opts, &prof)?;
 
     // Appended to whatever the manifests and `--link-lib` already asked
-    // for; `link_flags` de-duplicates, so a library named in both places
-    // reaches the linker once.
+    // for; `spend_program_link_libs` de-duplicates, so a library named in both
+    // places reaches the linker once. Sema's list already spans every crate.
     let mut opts = opts.clone();
-    opts.link_libs.extend(front.link_libs.iter().cloned());
+    opts.spend_program_link_libs(&hir);
 
     let outcome = emit::emit_hir(
         &hir,
@@ -111,8 +111,6 @@ struct Front {
     /// of its post-order walk, which is what a synthesised node frames
     /// against and what names the LLVM module.
     root_frame: usize,
-    /// Libraries the crates' own `extern "C" from "…"` blocks named.
-    link_libs: Vec<String>,
 }
 
 impl Front {
@@ -142,16 +140,9 @@ fn front(
     let mut frames: Vec<FileFrame> = Vec::new();
     let mut root_index = 0usize;
     let mut root_frame = 0usize;
-    let mut link_libs: Vec<String> = Vec::new();
 
     for (i, cu) in units.iter().enumerate() {
         let (program, mut crate_frames) = parse_unit(&cu.files, &mut source_map, prof)?;
-        // A crate declaring `extern "C" from "gdi32" { … }` has answered the
-        // link line's question, and the answer is the *crate's*, not the
-        // root's. Collected from every member — the artefact is one binary
-        // and the linker is asked once — else a dependency's block resolves
-        // at compile time and goes missing at link time.
-        link_libs.extend(program.link_libs.iter().cloned());
         frames.append(&mut crate_frames);
         if cu.id == root {
             root_index = i;
@@ -172,7 +163,6 @@ fn front(
         frames,
         root_index,
         root_frame,
-        link_libs,
     })
 }
 

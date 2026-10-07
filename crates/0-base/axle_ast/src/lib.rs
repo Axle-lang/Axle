@@ -24,10 +24,11 @@ pub use axle_diagnostics::Span;
 pub use declaration::{
     link_symbol, Annotation, AnnotationArg, ClassBody, ClassDecl, ClassMember, ConstructorDecl,
     Declaration, DeclarationKind, DestructureBinding, DestructureDecl, EnumDecl, EnumVariant,
-    ExceptionDecl, ExternAbi, ExternLink, FunctionDecl, GenericParam, ImplSelfBody, ImplSelfBranch,
-    Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl, StructField, TraitDecl,
-    TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility, WhenBlock, DERIVE, FLOAT,
-    HEAT, LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL, SELF_RECEIVER_NAME, TARGET, UPSERT,
+    ExceptionDecl, ExternAbi, ExternBlockOrigin, ExternLink, FunctionDecl, GenericParam,
+    ImplSelfBody, ImplSelfBranch, Mutability, OwnershipKind, Parameter, ReceiverKind, StructDecl,
+    StructField, TraitDecl, TraitMethod, TypeAliasDecl, TypePattern, VariableDecl, Visibility,
+    WhenBlock, DERIVE, FLOAT, HEAT, INLINE, LAYOUT, LINK, LINK_FIELDS, LINK_SYMBOL,
+    SELF_RECEIVER_NAME, TARGET, UPSERT,
 };
 pub use expression::{
     BinaryOp, Expression, ExpressionKind, FieldInit, LambdaBody, LambdaParam, MatchTypeArm,

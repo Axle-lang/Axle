@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0012
+// `@link(symbol = …)` binds one declaration to one symbol. Written on an
+// `extern` block it would bind every member to the same symbol, so it is
+// refused there; it belongs on the member it names.
+@link(symbol = "abs")
+extern "C" from "c" {
+    fn absolute(v : i32) : i32;
+    fn magnitude(v : i32) : i32;
+}
+
+fn main() : i32 {
+    unsafe {
+        return absolute(0) + magnitude(0);
+    }
+}

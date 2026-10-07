@@ -77,12 +77,12 @@ fn test_parse_extern_qualifies_fn_struct_and_class() {
 }
 
 /// An `extern "<abi>" from "<lib>" { … }` block expands to the same
-/// declarations the long form produces, and records the library.
+/// declarations the long form produces, and records the library on each.
 ///
 /// The library half is what the block adds, and the only place it can be
-/// checked without a linker: it reaches `axle build` as `Program::link_libs`
-/// and is spent on the link line there. A corpus sample cannot cover it,
-/// because no spelling of the C runtime resolves on all three platforms.
+/// checked without a linker: each member's `extern_from` is what sema turns
+/// into the link line. A corpus sample cannot cover it, because no spelling
+/// of the C runtime resolves on all three platforms.
 #[test]
 fn test_parse_extern_block_records_its_library() {
     use axle_ast::{DeclarationKind, ExternAbi, ExternLink};
@@ -94,22 +94,58 @@ fn test_parse_extern_block_records_its_library() {
     let tokens = axle_lexer::tokenize(src).expect("the source lexes");
     let program = parse(tokens).expect("the source parses");
 
-    assert_eq!(
-        program.link_libs,
-        vec!["user32".to_string()],
-        "the block names where its symbols come from"
-    );
     assert_eq!(program.declarations.len(), 2, "one declaration per member");
     for d in &program.declarations {
         match &d.kind {
-            DeclarationKind::Function(f) => assert_eq!(
-                f.extern_link,
-                Some(ExternLink::Import(ExternAbi::C)),
-                "each member is an import under the block ABI"
-            ),
+            DeclarationKind::Function(f) => {
+                assert_eq!(
+                    f.extern_link,
+                    Some(ExternLink::Import(ExternAbi::C)),
+                    "each member is an import under the block ABI"
+                );
+                assert_eq!(
+                    f.extern_from.as_ref().map(|origin| origin.lib.as_str()),
+                    Some("user32"),
+                    "each member names where its symbol comes from"
+                );
+            }
             other => panic!("expected a function, got {other:?}"),
         }
     }
+}
+
+/// The block's annotations are copied onto each member ahead of the member's
+/// own, and the count says where the block's end — the one thing a formatter
+/// needs to put them back on the block head.
+#[test]
+fn test_parse_extern_block_counts_the_annotations_it_wrote() {
+    use axle_ast::DeclarationKind;
+
+    let src = "@target(os = windows) extern \"C\" from \"k\" {\n\
+               @target(arch = x86_64) fn a() : i32;\n\
+               fn b() : i32;\n\
+               }\n";
+    let program =
+        parse(axle_lexer::tokenize(src).expect("the source lexes")).expect("the source parses");
+
+    let shape: Vec<(usize, usize)> = program
+        .declarations
+        .iter()
+        .map(|d| match &d.kind {
+            DeclarationKind::Function(f) => (
+                f.extern_from
+                    .as_ref()
+                    .map_or(usize::MAX, |origin| origin.block_annotation_count),
+                f.annotations.len(),
+            ),
+            other => panic!("expected a function, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![(1, 2), (1, 1)],
+        "one block annotation on each, plus a's own"
+    );
 }
 
 /// The ABI string is part of the marker, so a bare `extern` is a parse error
