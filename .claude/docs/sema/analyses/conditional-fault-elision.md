@@ -191,12 +191,8 @@ below are what the engine cannot reach, not gaps in wiring.
 `HirFunction::accessor`, stamped once by `relational::accessor_stamp`, rather
 than re-walked from the body at each consumer.
 
-**Known limits.** The `setUnchecked(self.<D>, slot, v)` indirection form —
-`ArrayList.set`, whose store hides behind a local `slot = index as i64` and a
-`getUnchecked` of the previous element — is not retargeted: its splice would
-have to reconstruct the `setUnchecked` call. A nested index cast is rejected
-outright, since its inner conversion could truncate before the width gate sees
-it.
+**Known limits.** A nested index cast is rejected outright, since its inner
+conversion could truncate before the width gate sees it.
 
 ## 7. Files
 
@@ -253,6 +249,3 @@ shape coverage — the three accessor shapes on one class, the real stdlib
 `ArrayList.set`, and five tails that must be **refused** — in
 `axle_sema/src/tests/relational_write_shape.rs`.
 
-**Still open:** the `setUnchecked`-indirection store form (stdlib
-`ArrayList.set`), whose splice would have to reconstruct the `setUnchecked`
-call rather than emit a direct store.
