@@ -17,6 +17,7 @@ use axle_codegen_kernel::module::{self, Module};
 use super::pipeline::module_link_error;
 use super::Compiler;
 use crate::error::{llvm_err_vec as codegen_err_vec, CodegenError};
+use crate::hir_codegen::optimization::runtime_attrs;
 use crate::TargetSpec;
 
 /// Buffer label of the `extra_bitcodes` blobs in a fold diagnostic; the whole
@@ -34,6 +35,7 @@ impl Compiler {
     ) -> Result<(), Vec<CodegenError>> {
         let fold = self.link_extra_bitcodes(module, context, visible)?;
         self.import_native_ir(module, context)?;
+        runtime_attrs::restamp_folded(context.types(), module).map_err(|e| vec![e])?;
         // Only now, with the leaves folded in behind the blobs, can the blob
         // symbols be laid out where a whole fold puts them.
         if let Some(fold) = fold {
