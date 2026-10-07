@@ -68,8 +68,9 @@ fn measure(len : i64, seed : i64) : i64 {
     let start : i64 = nanoTime();
     let k : i64 = 0;
     while (k < ITERS) {
+        // `>>>`: the xorshift is specified over an unsigned word.
         state = state ^ (state << 13);
-        state = state ^ (state >> 7);
+        state = state ^ (state >>> 7);
         state = state ^ (state << 17);
         acc = acc + table[state & mask];
         k = k + 1;

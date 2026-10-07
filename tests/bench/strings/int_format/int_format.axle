@@ -8,12 +8,10 @@
 // `appendI64` (int→string conversion + bulk append) plus the
 // comma separator append. Output: total length + first / last byte.
 //
-// Caveat: `appendI64` formats digits directly into the builder's
-// buffer, so it pays no separate string allocation for the formatted
-// number. `int_format.cpp`'s `std::to_string` and `int_format.rs`'s
-// `to_string()` each materialise a temporary `std::string` / `String`
-// per integer before appending it — real work this bench does not ask
-// Axle to do, not a language-speed result.
+// Caveat: `appendI64` writes the digits straight into the builder, where the
+// siblings' `std::to_string` / `to_string()` materialise a temporary per
+// integer. An API difference, not a language-speed one — read this bench for
+// Axle's formatter, not as a like-for-like ratio.
 use std::text::StringBuilder;
 
 fn main() : i32 {
