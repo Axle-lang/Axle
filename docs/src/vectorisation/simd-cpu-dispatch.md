@@ -14,6 +14,12 @@ This page explains how. The user-facing API is documented in
 [SIMD and auto-vectorisation](./simd.md); here we look at
 the dispatch model under it.
 
+**What this page covers:** why one binary must adapt to the CPU under it · the
+microarchitecture levels it picks between · the variant / trampoline / slot
+model · the pointer-based kernel ABI · when the probe runs · what a dispatched
+call looks like in the emitted IR · which shapes are multi-versioned and which
+are not · how a new shape joins the table.
+
 Newer CPUs add wider and smarter SIMD instructions over time (SSE →
 AVX2 → AVX-512 on x86-64; NEON on ARM). A binary that uses an AVX2
 instruction runs faster on a chip that has it — but *crashes* on one
@@ -58,12 +64,65 @@ provides:
 - **One static `AtomicPtr<()>` slot** per (op, shape) that holds the
   selected variant's function pointer.
 
-At process startup, a CPU probe via `cpuid` selects the highest
-level the host supports, and `install()` stores the matching variant
-into every slot with `Ordering::Release`. From then on, every
-SIMD call from generated code is one `Ordering::Relaxed` load + one
-indirect call — predicted perfectly by the branch-target predictor
-after the first call.
+At process startup, a CPU probe selects the highest level the host
+supports, and `install()` stores the matching variant into every
+slot with `Ordering::Release`. From then on, every SIMD call from
+generated code is one `Ordering::Relaxed` load + one indirect call
+— predicted perfectly by the branch-target predictor after the
+first call.
+
+The probe asks two questions, not one. A CPU feature bit (read
+through `cpuid`) says the *processor* has an instruction; it does
+not say the **operating system will carry that instruction's
+register state** across a context switch. On x86-64 that second
+answer lives in `XCR0`, read with `xgetbv`, and it is the one that
+decides whether an AVX instruction is safe to execute at all: run
+one on a host whose OS has the YMM state disabled — a hypervisor
+exposing the bits, a Windows `xsavedisable` — and it faults with
+`#UD`. So the probe reads the leaf that reports `OSXSAVE`, and when
+that is set, reads `XCR0` and requires the register-state bits
+alongside the feature bits:
+
+| Level | Feature bits required | Register-state bits required |
+|---|---|---|
+| V2 (SSE2 baseline) | SSE2 | — |
+| V3 (AVX2 + FMA) | AVX2, FMA, OSXSAVE | XMM, YMM |
+| V4 (AVX-512) | AVX-512F / DQ / BW / VL | XMM, YMM, opmask, ZMM |
+
+A processor that reports no CPUID leaf 7 is a V2 machine, and a host
+whose OS saves no YMM state stays V2 however many AVX2 bits its
+`cpuid` answers advertise. The decision itself is a pure function of
+those registers, so it is unit-tested against injected values rather
+than against the machine the test happens to run on.
+
+That ladder is **this** probe — the SIMD dispatch's. `__axle_simd_init`
+is its only caller, and what it feeds is the choice of FMA and
+reduction variant. The levels are nonetheless wider than vector code:
+V2 carries POPCNT and V3 carries BMI1 / BMI2, which are scalar
+bit-manipulation, so a scalar path could ride the same answer — nothing
+consumes those bits today.
+
+A feature that is *orthogonal* to the ladder, like AES-NI, would need
+its own probe bit rather than a level. Whether it would also need the
+`XCR0` half depends on the width of the state it uses, and that is the
+part worth being precise about: the OS-state question bites for
+instructions whose register state is **wide enough to be optional** —
+YMM, ZMM, the opmask — and is vacuous for the rest. AES-NI works on
+XMM, whose state x86-64 always enables, so its OS half is satisfied
+before anyone asks.
+
+This is one of **four** places a CPU-feature answer comes from, and
+they are not interchangeable:
+
+| Who answers | When | Reads |
+|---|---|---|
+| the target triple | always | the baseline x86-64 the module is built for |
+| **`--target-cpu` / `--target-features`** | when you pass them | exactly what you asked for, winning over everything below |
+| LLVM's host probe | `-O ≥ 2` on a host target, no flags given | `getHostCPUName` / `getHostCPUFeatures` — LLVM's own `XCR0` check included |
+| **this probe** | every run of a binary that uses SIMD | `cpuid` + `XCR0`, selecting among the kernels the runtime ships |
+
+Only the last is Axle's own code, and only the last had the OS-state
+bug — which is the argument for keeping the other three where they are.
 
 The pattern is the same one used by `glibc`, `openssl`, `ffmpeg`,
 Rust's `multiversion` crate, and every modern game engine. On
@@ -95,8 +154,8 @@ the first prologue statements — **but only when the program
 actually uses SIMD**. The compiler tracks whether any vector
 builtin appears in the program and emits the init call exactly
 when it does. Binaries that never touch SIMD never reference
-`__axle_simd_init` in the produced IR — they don't pay the ~40
-cycles of `cpuid` probing or the 16 atomic stores at startup.
+`__axle_simd_init` in the produced IR — they don't pay the startup
+cost of the CPU probe or the 16 atomic stores.
 
 ## What an FMA call looks like in the emitted IR
 

@@ -113,16 +113,16 @@ src/
   doc/                                       286  (2 fichiers)
     layout.rs                                181
     mod.rs                                   105
-  lower/                                    3135  (16 fichiers)
-    decls.rs                                 330
+  lower/                                    3201  (16 fichiers)
+    decls.rs                                 334
     mod.rs                                   238
     punct.rs                                  89
     sequence.rs                              268
     stmts.rs                                 383
     types.rs                                  98
-    decls/                                   878  (4 fichiers)
+    decls/                                   940  (4 fichiers)
       aggregates.rs                          267
-      extern_block.rs                        171
+      extern_block.rs                        233
       member_span.rs                         195
       members.rs                             245
     exprs/                                   851  (6 fichiers)

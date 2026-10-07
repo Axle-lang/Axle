@@ -188,6 +188,75 @@ annotation, and nothing special about it being in the standard
 library. A hand-rolled `RingBuffer` or `Matrix` with the same shape
 drops the same checks.
 
+### A capacity fixed by the constructor
+
+The invariant above is a relation *between two fields*. Its sibling
+is a field whose length is a **whole-program constant**, because
+every construction site gives it the same one. A buffer sized from
+the class's own constructor parameter is the shape you meet most:
+
+```axle
+class Buffer {
+    data : i32[];
+    len : i32;
+
+    constructor(capacity : i32) {
+        self.data = malloc<i32>(capacity);
+        self.len = capacity;
+    }
+
+    pub fn fill(mut self, v : i32) : void {
+        let i : i32 = 0;
+        while (i < self.len) {
+            self.data[i] = v;    // no guard — len == data.length, a constant
+            i = i + 1;
+        }
+    }
+}
+
+fn main() : i32 {
+    let a : Buffer = new Buffer(8);
+    let b : Buffer = new Buffer(8);
+    a.fill(3);
+    b.fill(4);
+    return 0;
+}
+```
+
+`capacity` is not a constant where it is *read* — it is one
+everywhere it is *written*: the class has two construction sites and
+both pass `8`. The compiler collects those sites, proves
+`len == data.length` at every one of them, and both the header load
+and the per-index guard disappear.
+
+The measurement is worth stating plainly, because it rules out the
+alternative explanation: at `-O1` no LLVM pass has run yet, so
+nothing but the compiler's own decisions can account for what
+changed. This program compiles to **two bounds traps at `-O0` and
+none at `-O1`** — the traps are gone before the backend sees the
+module.
+
+The proof is only as good as its weakest site, and it is read
+conservatively. A site that omits the argument, passes a runtime
+value, or passes a *different* constant poisons the field, and the
+fold is declined for the whole class. That direction is not a
+preference: assuming a buffer is larger than the smallest one a
+construction site actually built is the one mistake that *removes* a
+guard from a genuine overrun, so a site the analysis cannot see must
+cost the optimisation rather than the safety.
+
+Two consequences worth knowing:
+
+- **A class with two constructors is declined outright.** A
+  construction site does not record which constructor it calls, so a
+  count read from a second constructor's parameter would be resolved
+  through the first one's sites — a whole-program claim read off the
+  wrong list. The pass leaves the field unkeyed and the guards stay,
+  which is the honest answer rather than a guess.
+- **Only a write in the class's own constructor counts.** A method
+  that stores the same field is not a construction site, and nothing
+  states it stores the same count.
+
 ## One proof, three costs
 
 The check itself is often the smallest thing an elision removes.

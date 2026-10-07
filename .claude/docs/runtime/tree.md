@@ -138,9 +138,9 @@ declares them.
 
 ```
 src/
-  diag.rs                                    100
+  diag.rs                                    147
   halt.rs                                     51
-  hash.rs                                     73
+  hash.rs                                     89
   lazy_slot.rs                               109
   lib.rs                                     288
   stackfmt.rs                                115
@@ -180,26 +180,26 @@ src/
       os_thread.rs                           413
       spawn_args.rs                          148
       spawn_latch.rs                         125
-  exception/                                1134  (8 fichiers)
-    free.rs                                   66
+  exception/                                1175  (8 fichiers)
+    free.rs                                   69
     mod.rs                                    55
     native_throw.rs                          266
-    panic.rs                                 171
+    panic.rs                                 166
     payload.rs                               294
-    registry.rs                               90
+    registry.rs                              131
     slot.rs                                  130
-    verbose.rs                                62
-  ffi/                                      5393  (33 fichiers)
+    verbose.rs                                64
+  ffi/                                      5400  (33 fichiers)
     ffi.rs                                    80
     os_env.rs                                248
     os_time.rs                               391
     printf.rs                                427
-    fs_shims/                               2350  (15 fichiers)
+    fs_shims/                               2351  (15 fichiers)
       abi.rs                                 341
       mod.rs                                 153
       path.rs                                158
-      sys_unix/                              552  (3 fichiers)
-        mod.rs                               344
+      sys_unix/                              553  (3 fichiers)
+        mod.rs                               345
         open.rs                               85
         process_path.rs                      123
       sys_windows/                          1146  (9 fichiers)
@@ -221,10 +221,10 @@ src/
       string_concat.rs                        64
       string_free.rs                          88
       string_len.rs                           54
-    process_args/                            475  (4 fichiers)
+    process_args/                            481  (4 fichiers)
       abi.rs                                  73
       mod.rs                                  77
-      sys_unix.rs                            152
+      sys_unix.rs                            158
       sys_windows.rs                         173
     process_env/                             482  (2 fichiers)
       abi.rs                                 151
@@ -233,12 +233,12 @@ src/
     cache_query.rs                           301
     llc.rs                                   235
     mod.rs                                    24
-  mem/                                      3214  (14 fichiers)
-    arena/                                  1052  (5 fichiers)
-      bump.rs                                270
+  mem/                                      3304  (14 fichiers)
+    arena/                                  1081  (5 fichiers)
+      bump.rs                                297
       chunk.rs                               126
       finalizers.rs                          120
-      mod.rs                                 368
+      mod.rs                                 370
       state.rs                               168
     heap/                                    520  (2 fichiers)
       global_alloc.rs                        185
@@ -247,17 +247,17 @@ src/
       block_cache.rs                         344
       shared_cache.rs                        141
       string_cache.rs                        128
-    shared/                                  530  (2 fichiers)
+    shared/                                  543  (2 fichiers)
       refcount.rs                            205
-      shared_obj.rs                          325
-    stats/                                   499  (2 fichiers)
-      alloc_stats.rs                         312
+      shared_obj.rs                          338
+    stats/                                   547  (2 fichiers)
+      alloc_stats.rs                         360
       alloc_track.rs                         187
   profile/                                   712  (2 fichiers)
     dump.rs                                  274
     mod.rs                                   438
-  simd_dispatch/                             644  (4 fichiers)
-    cpu_features.rs                           96
+  simd_dispatch/                             697  (4 fichiers)
+    cpu_features.rs                          149
     fma.rs                                   204
     mod.rs                                    79
     reduce.rs                                265
