@@ -28,8 +28,8 @@ never folded back.
 
 ## Candidates
 
-A body `inline_decision` would fold — marked `inline`, or no larger than
-`limits::INLINE_HINT_STMT_THRESHOLD` statements — and whose frame a call can
+A body `inline_decision` would fold — no larger than
+`limits::INLINE_HINT_STMT_THRESHOLD` statements, or declared `@inline(always)` — and whose frame a call can
 reproduce: not native, not async (nor an async frame), not a generic template or
 a carried body, not arena-scoped (folding and splitting both move arena scopes),
 not a body that may throw (the new call would need an unwind poll the caller

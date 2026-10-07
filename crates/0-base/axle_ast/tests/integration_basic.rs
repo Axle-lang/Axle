@@ -15,7 +15,6 @@ fn test_create_simple_program() {
         is_async: false,
         extern_link: None,
         annotations: Vec::new(),
-        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };
@@ -93,7 +92,6 @@ fn test_create_function_with_parameters() {
         is_async: false,
         extern_link: None,
         annotations: Vec::new(),
-        is_inline: false,
         is_static: false,
         generic_params: vec![],
     };

@@ -67,8 +67,6 @@ pub enum Token {
     // === KEYWORDS: QUALIFIERS ===
     #[token("static")]
     Static,
-    #[token("inline")]
-    Inline,
     #[token("mut")]
     Mut,
     #[token("own")]

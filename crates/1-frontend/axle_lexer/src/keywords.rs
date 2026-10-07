@@ -47,7 +47,6 @@ pub const KEYWORDS: &[&str] = &[
     "void",
     // Qualifiers
     "static",
-    "inline",
     "mut",
     "own",
     "extern",
@@ -160,7 +159,6 @@ mod tests {
             "type",
             "exception",
             "void",
-            "inline",
             "extern",
             "pub",
             "super",

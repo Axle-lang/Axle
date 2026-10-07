@@ -22,7 +22,9 @@ use std::mem;
 use axle_ast::declaration::Parameter;
 use axle_ast::statement::Block as AstBlock;
 use axle_diagnostics::Span;
-use axle_hir::{FunctionId, Heat, HirFunction, HirFunctionKind, HirType, TypeId, Visibility};
+use axle_hir::{
+    FunctionId, Heat, HirFunction, HirFunctionKind, HirType, InlineRequest, TypeId, Visibility,
+};
 
 use super::declared::Declared;
 use crate::error::SemanticError;
@@ -81,7 +83,6 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     is_async: bool,
     is_native: bool,
     c_export: bool,
-    is_inline: bool,
     /// Class `TypeId` to pin into `ctx.fn_ctx.current_class` around the body
     /// walk. Set for methods, constructors, and destructors.
     pin_class: Option<TypeId>,
@@ -114,7 +115,6 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async: false,
             is_native: false,
             c_export: false,
-            is_inline: false,
             pin_class: None,
             kind_template: KindTemplate::Free,
             declared: Declared::default(),
@@ -203,12 +203,6 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    /// `inline fn` — `inline_decision` escalates the hint to at least `Hint`.
-    pub(in super::super) fn inline_flag(mut self, is_inline: bool) -> Self {
-        self.is_inline = is_inline;
-        self
-    }
-
     /// Pin `ctx.fn_ctx.current_class` to the given class `TypeId` during
     /// the body walk so bare-name references to class fields resolve
     /// as implicit `self.field`.
@@ -233,7 +227,6 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             c_export,
-            is_inline,
             pin_class,
             kind_template,
             declared,
@@ -242,8 +235,8 @@ impl<'a> HirFunctionBuilder<'a> {
 
         // The two requests contradict each other, and neither is the
         // compiler's to drop.
-        if is_inline && declared.heat == Heat::Cold {
-            ctx.err(SemanticError::inline_declared_cold(span));
+        if declared.inline_request == InlineRequest::Always && declared.heat == Heat::Cold {
+            ctx.err(SemanticError::always_inline_declared_cold(span));
         }
 
         ctx.begin_function();
@@ -342,7 +335,10 @@ impl<'a> HirFunctionBuilder<'a> {
             is_async,
             is_native,
             c_export,
-            is_inline,
+            // The source fact `is_inline` records is the `always` request: a
+            // body the source asked to fold into every caller. A `never`
+            // request is carried whole in `inline_request`.
+            is_inline: declared.inline_request == InlineRequest::Always,
             visibility,
             locals,
             // Carry the lowering counter forward: it knows the `for-of`
@@ -354,6 +350,7 @@ impl<'a> HirFunctionBuilder<'a> {
             fp_mode: declared.fp_mode,
             upsert_role: declared.upsert_role,
             heat: declared.heat,
+            inline_request: declared.inline_request,
             type_params,
             ..Default::default()
         }

@@ -12,7 +12,10 @@
 //! thing a call across the boundary cannot afford to get wrong; writing
 //! it also means a second ABI needs no new syntax, only a new spelling.
 
-use axle_ast::{AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternLink, Visibility};
+use axle_ast::{
+    Annotation, AxleType, Block, Declaration, DeclarationKind, ExternAbi, ExternBlockOrigin,
+    ExternLink, Visibility,
+};
 
 use axle_lexer::Token;
 
@@ -91,7 +94,6 @@ impl Parser {
             is_synchronized: false,
             is_async: false,
             extern_link: Some(ExternLink::Import(abi)),
-            is_inline: false,
             is_static: false,
             generic_params,
             annotations: Vec::new(),
@@ -114,19 +116,25 @@ impl Parser {
             && matches!(self.peek_ahead(3), Token::StringLiteral(_))
     }
 
-    /// Parse `extern "<abi>" from "<lib>" { fn …; fn …; }`.
+    /// Parse `extern "<abi>" from "<lib>" { fn …; fn …; }`, the block's own
+    /// `block_annotations` already consumed by the caller.
     ///
-    /// Expands to exactly the declarations the long form produces — each
-    /// inner `fn` is an import under the block's ABI — plus the library
-    /// name, which is the one thing the long form cannot say. Sharing the
-    /// expansion rather than a second declaration path is what keeps the
-    /// block sugar: anything sema knows about an `extern "C" fn` it knows
-    /// about one written here, because they are the same node.
+    /// Expands to exactly the declarations the long form produces, plus the
+    /// library name each carries — so the block stays sugar: anything sema
+    /// knows about an `extern "C" fn` holds for one written here.
+    ///
+    /// A block annotation is copied onto every member, ahead of its own:
+    /// `@target(os = windows)` on the block selects each function, and with
+    /// them the library. The member records how many annotations are the
+    /// block's, so sema holds each layer to its own site.
     ///
     /// # Errors
     /// A malformed ABI or library string, or an inner item that is not a
     /// body-less `fn`.
-    pub(crate) fn parse_extern_block(&mut self) -> Result<(Vec<Declaration>, String), ParseError> {
+    pub(crate) fn parse_extern_block(
+        &mut self,
+        block_annotations: Vec<Annotation>,
+    ) -> Result<Vec<Declaration>, ParseError> {
         let abi = self
             .parse_extern_marker()?
             .ok_or_else(|| self.error(messages::ERR_EXTERN_ABI_MISSING))?;
@@ -144,25 +152,26 @@ impl Parser {
         while !self.check(&Token::RBrace) && !self.is_at_end() {
             let start = self.current_span();
             let id = self.next_id();
-            let annotations = self.parse_annotations()?;
-            // Every member is a `fn`, and the marker is the block's — so it
-            // is not written again on each line, which is the repetition
-            // the block exists to remove.
+            let mut annotations = block_annotations.clone();
+            annotations.extend(self.parse_annotations()?);
+            // The marker is the block's, so a member spells only `fn`.
             self.expect(Token::Fn)?;
             let kind = self.parse_extern_block_member(abi)?;
             let mut decl = Declaration::new(kind, start.merge(self.previous_span()), id);
             decl.annotations = annotations;
             if let DeclarationKind::Function(f) = &mut decl.kind {
                 f.annotations.clone_from(&decl.annotations);
-                // The library the block named, kept per declaration so the
-                // desugaring is reversible: without it a formatter would print the
-                // long form and drop the name, the link line's only source.
-                f.extern_from = Some(lib.clone());
+                // Kept per declaration so a formatter can reverse the sugar
+                // instead of dropping the library, the link line's only source.
+                f.extern_from = Some(ExternBlockOrigin {
+                    lib: lib.clone(),
+                    block_annotation_count: block_annotations.len(),
+                });
             }
             decls.push(decl);
         }
         self.expect(Token::RBrace)?;
-        Ok((decls, lib))
+        Ok(decls)
     }
 
     /// The refusal for `native fn` / `native struct` / `native class`,

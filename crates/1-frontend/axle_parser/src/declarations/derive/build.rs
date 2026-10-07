@@ -176,7 +176,6 @@ impl Parser {
             is_synchronized: false,
             is_async: false,
             extern_link: None,
-            is_inline: false,
             is_static: false,
             generic_params: vec![],
             annotations: Vec::new(),

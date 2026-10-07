@@ -38,7 +38,9 @@ pub use model::binding::{
     SlotClass, UpsertRole,
 };
 pub use model::dispatch_tables::{ImplSelfMethod, TraitBoxRow, TraitDefaultImpl, WhenMethod};
-pub use model::function::{FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint};
+pub use model::function::{
+    FpMode, Heat, HirFunction, HirFunctionKind, HirLambda, InlineHint, InlineRequest,
+};
 pub use model::type_def::{
     DeclaredKind, HirConstValue, HirEnumVariant, HirField, HirGlobal, HirTraitMethod, HirTypeDef,
 };
@@ -147,6 +149,23 @@ pub struct HirProgram {
     /// class TypeId; the resolved `FunctionId` is copied onto the emitted
     /// statement so codegen needs no second lookup.
     pub stdlib_handle_teardowns: HashMap<TypeId, FunctionId>,
+
+    /// The native libraries the program's `extern "C" from "lib" { … }`
+    /// blocks owe the link line — every `lib` a selected declaration imported
+    /// from, first occurrence first, each once.
+    ///
+    /// The one place the selected AST's imports become a linker fact. Codegen
+    /// emits no reference the linker could resolve the name from — an
+    /// `extern "C" fn` is a body-less declaration whose symbol the library
+    /// provides — so a block's library reaches the link line only because it
+    /// is read off here. Filled by
+    /// `axle_sema::hir_builder::passes::link_libs` from the programs that
+    /// survived `@target` selection, so a block selected away, or with no
+    /// member, links nothing. Read by the driver's `spend_program_link_libs`.
+    ///
+    /// Not serialised: `HirProgram` is never persisted, and the list is
+    /// re-derived from the source of every compilation.
+    pub link_libs: Vec<String>,
 
     /// Per type → the module that **declares** it (`"std/net"`), for the types
     /// whose declaration site is known.

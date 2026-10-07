@@ -90,15 +90,16 @@ nothing would read it there:
 
 | annotation | applies to |
 |---|---|
-| `@target(…)` | any declaration, any method |
+| `@target(…)` | any declaration, any method, and an `extern "C" from "…"` block — the only annotation a block admits; a member's own `@target` narrows the block's |
 | `@link(…)` | a function, a foreign (`extern "C"`, bodiless) function |
 | `@float(…)` | a function, a method |
 | `@heat(…)` | a function, a method |
+| `@inline(…)` | a function, a method |
 | `@layout(…)` | a class, a struct |
 | `@upsert(…)` | a method |
 | `@derive(…)` | a class |
 
-Each states its value once per declaration. A second `@float` or `@heat`
+Each states its value once per declaration. A second `@float`, `@heat` or `@inline`
 naming a *different* word is refused (`E0001`); a field of `@link` or `@layout`
 may sit in a second annotation of the same name, but written twice it is
 refused. `@derive` is the exception — a second one lists more traits — and a
@@ -124,7 +125,7 @@ suggested); a `@link` that names nothing, a positional value, a field
 written twice or a `symbol` that is not a non-empty string is `E0001`. See
 [FFI](../interop/ffi.md).
 
-### Axes: `@float(…)`, `@heat(…)`, `@layout(…)`
+### Axes: `@float(…)`, `@heat(…)`, `@inline(…)`, `@layout(…)`
 
 Some annotations answer one question about a declaration, and take the answer
 as their value — one bare word from a closed set. Two different values on the
@@ -166,12 +167,40 @@ Declares the function rarely run. It is never inlined — however small its
 body — and reaches LLVM marked `cold`, so a branch that calls it is laid out as
 the unlikely one and the hot loop around it keeps its code tight. A function
 whose every path throws is treated as cold already; `@heat(cold)` says so for
-one that returns. On an `inline fn` it is a contradiction, refused (`E0001`).
+one that returns.
 
 The call it keeps is a real call, with its calling convention: in a loop, the
 values live across it must survive in callee-saved registers or on the stack.
 Mark the function you expect to run once in a long while, not one on the
 loop's common path.
+
+#### `@inline(always | never)`
+
+```axle
+@inline(always)
+fn clamp(x : i32, lo : i32, hi : i32) : i32 {
+    let v : i32 = x;
+    if (v < lo) { v = lo; }
+    if (v > hi) { v = hi; }
+    return v;
+}
+
+@inline(never)
+fn tripled(x : i32) : i32 {
+    return x * 3;
+}
+```
+
+Overrides the compiler's own inlining decision, which otherwise follows the
+body's size. `always` folds the body into every caller, however large;
+`never` keeps it a call, however small. Without the annotation the compiler
+decides, and that stays the right default.
+
+`always` is refused where folding is illegal or harmful: a function that calls
+itself directly or through a cycle, or one that uses the arena, keeps an
+inlining hint instead. `@inline(always)` beside `@heat(cold)` is a
+contradiction — one asks for the body in every caller, the other for it out of
+the hot path — and is refused (`E0001`).
 
 #### `@layout(packed)`
 

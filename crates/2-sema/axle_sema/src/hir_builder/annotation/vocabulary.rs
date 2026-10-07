@@ -13,20 +13,20 @@
 use std::sync::OnceLock;
 
 use axle_ast::{DERIVE, LINK_FIELDS};
-use axle_hir::{AnnotationValue, FpMode, Heat, RecordPacking};
+use axle_hir::{AnnotationValue, FpMode, Heat, InlineRequest, RecordPacking};
 
 use axle_sema_kernel::annotation::{Registry, Repeat, Spec, ValueShape};
 
 use super::site::Site;
 
-pub(crate) use axle_ast::{FLOAT, HEAT, LAYOUT, LINK, TARGET, UPSERT};
+pub(crate) use axle_ast::{FLOAT, HEAT, INLINE, LAYOUT, LINK, TARGET, UPSERT};
 
 /// Code with a body of its own: a function or a method.
 const FUNCTIONS: &[Site] = &[Site::Function, Site::Method];
 
-/// `@target` selects any declaration and any method; a field's shape varying
-/// by target is a bigger question than a declaration that does or does not
-/// exist, and it is not asked here.
+/// `@target` selects any declaration and any method, never a field. The one
+/// annotation an `extern` block takes: a selection said of every member is what
+/// a block means, and a member's own narrows it.
 const TARGETED: &[Site] = &[
     Site::Function,
     Site::ForeignFunction,
@@ -39,6 +39,7 @@ const TARGETED: &[Site] = &[
     Site::Global,
     Site::TypeAlias,
     Site::Use,
+    Site::ExternBlock,
 ];
 
 /// Every annotation, and where each is read.
@@ -66,6 +67,12 @@ const SPECS: &[Spec<Site>] = &[
         sites: FUNCTIONS,
         value: ValueShape::OneOf(Heat::WORDS),
         doc: "@heat(cold) — this function runs rarely: keep it out of line",
+    },
+    Spec {
+        name: INLINE,
+        sites: FUNCTIONS,
+        value: ValueShape::OneOf(InlineRequest::WORDS),
+        doc: "@inline(always | never) — what this function asks of inlining",
     },
     Spec {
         name: LAYOUT,
