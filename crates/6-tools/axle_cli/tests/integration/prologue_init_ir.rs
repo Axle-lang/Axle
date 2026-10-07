@@ -58,14 +58,34 @@ fn test_a_program_using_simd_primes_the_dispatch_in_its_prologue() {
     );
 }
 
-/// `axle_register_exception_class` fills the name→id table `axle_native_throw`
-/// consults. Skipped, a throw walks past every handler to
-/// `axle_unhandled_exception` and the `catch` never matches.
+/// `axle_register_exception_classes` fills the name→id table
+/// `axle_native_throw` consults, from the `(name_ptr, class_id)` array the
+/// prologue lays out. Skipped, a throw walks past every handler to
+/// `axle_unhandled_exception` and the `catch` never matches; emitted per class
+/// instead of per table, the program pays a call and a string global apiece.
 #[test]
 fn test_a_program_that_catches_registers_its_classes_in_its_prologue() {
     assert_main_prologue_calls(
         CATCH_SAMPLE,
-        "call void @axle_register_exception_class(",
+        "call void @axle_register_exception_classes(",
         "a program with a `catch` must register its exception classes in `main`",
+    );
+}
+
+/// The rows are one `.rodata` array, not a call and a `@cstr` per class: the
+/// table global is what the single call reads, so its absence with the call
+/// present would mean the call is handed a null pointer.
+#[test]
+fn test_the_registered_classes_are_one_array_global_in_main() {
+    let path = workspace_root().join(CATCH_SAMPLE);
+    let ir = emit_ir_raw(&path, OptLevel::O0)
+        .unwrap_or_else(|e| panic!("{} must compile: {e:?}", Path::new(CATCH_SAMPLE).display()));
+    assert!(
+        ir.contains("@exception_class_table = ") || ir.contains("@exception_class_table="),
+        "the prologue must lay its exception classes out as one array global — IR:\n{ir}"
+    );
+    assert!(
+        !ir.contains("@axle_register_exception_class("),
+        "a per-class registration call survived beside the table form — IR:\n{ir}"
     );
 }

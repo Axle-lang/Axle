@@ -68,7 +68,7 @@ covered must be captured by the matching catch here, and vice versa.
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack) and branches to its dispatch BB. When no try-scope
 is on the stack, `lower_throw` first runs every active `finally`
-(`emit_finallies_above_depth(0)`) then the `unwind_chain::run` cleanup
+(`emit_finallies_above_depth(0)`) then the `steps::emit` cleanup
 chain, then takes the runtime path `__axle_throw(value, class_id)` — it
 stashes the exception and the function returns; an unhandled exception
 that reaches `main` aborts via `axle_unhandled_exception`.
@@ -147,7 +147,7 @@ The unwind branch of the post-call check
                      axle_has_exception() == true
                               │
                   is_bare_unwind_edge?  (no try-scope, no active finally,
-                              │          no call-site cleanup, empty unwind_chain)
+                              │          no call-site cleanup, empty cleanup chain)
               ┌───────────────┴───────────────┐
               │ yes                           │ no
               ▼                               ▼
@@ -175,7 +175,7 @@ The unwind branch of the post-call check
 The first is the
 **bare edge**: nothing at all runs between the branch and the
 terminator — no try-scope, no active `finally`, no call-site unwind
-cleanup for this site, and an empty `ctx::cleanup::unwind_chain` (no
+cleanup for this site, and an empty `ctx::cleanup::steps` (no
 `synchronized` unlock, no owned-FFI-string, no arena mark).
 `is_bare_unwind_edge` tests exactly
 those four, one conjunct per thing the edge can emit, and the block
@@ -185,7 +185,7 @@ observes the very slot this frame would otherwise have cleared and
 rewritten. Taking it out and handing it straight back is three opaque
 runtime calls that restore the state they found.
 
-`unwind_chain::is_empty` lives beside `unwind_chain::run` for the
+`steps::is_empty` lives beside `steps::emit` for the
 reason `run` itself exists: a fifth step in the chain must land in
 both, or this edge would silently skip it.
 
@@ -342,12 +342,17 @@ catch frame, so an uncaught checked throw there is **E0005**.
 
 ## Class registration
 
-At `main`'s prologue, codegen emits for each user-visible exception
-class:
+At `main`'s prologue, codegen lays every user-visible exception class out as
+one `.rodata` array of `(name_ptr, class_id)` rows — `{ ptr, i32 }`, padded —
+and hands the whole table to the runtime in a single call:
 
 ```llvm
-call void @axle_register_exception_class(class_name_ptr, class_id)
+call void @axle_register_exception_classes(table_ptr, count)
 ```
+
+The rows are compile-time constants, so one call covers the set: a call per
+class would buy nothing but a registry write lock and a call apiece — the name
+strings are interned either way.
 
 The runtime registry (`axle_runtime::exception::registry::EXCEPTION_REGISTRY`)
 maps `class_name → class_id` so `axle_native_throw` can resolve the
@@ -376,7 +381,7 @@ the code, none negotiable:
   per site, precisely so that two sites get independent statement copies. A
   `HirNodeId` therefore cannot serve as an equality key: the key is a structural
   fingerprint of the stamped `Vec<HirStmt>`, modulo node id.
-- **The fingerprint must include the three depths `unwind_chain::is_empty`
+- **The fingerprint must include the three depths `steps::is_empty`
   reads**: cleanup depth, owned FFI strings, arena mark. Two sites
   at different `synchronized` depths sharing a block unlock twice.
 - **The soundness argument is local today, and sharing breaks it.**

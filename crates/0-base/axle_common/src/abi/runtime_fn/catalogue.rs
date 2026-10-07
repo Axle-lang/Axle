@@ -259,6 +259,15 @@ pub static RUNTIME_FUNCTIONS: &[RuntimeFnDef] = &[
         params: &[ParamTy::Ptr, ParamTy::I32],
         ret: ReturnTy::Void,
     },
+    // `axle_register_exception_classes(table_ptr, count) -> void` — the same
+    // registry filled from one array of `(name_ptr, class_id)` rows, which is
+    // how `main`'s prologue fills it: one call for the whole set.
+    RuntimeFnDef {
+        axle_name: Some(fn_name::REGISTER_EXCEPTION_CLASSES),
+        llvm_symbol: symbol::REGISTER_EXCEPTION_CLASSES,
+        params: &[ParamTy::Ptr, ParamTy::I64],
+        ret: ReturnTy::Void,
+    },
     // `axle_native_throw(class_name_ptr, message_ptr) -> void` —
     // catchable throw entry point invoked by `axle_stdlib`'s
     // `marshal::raise`. Resolves the class id via the registry
