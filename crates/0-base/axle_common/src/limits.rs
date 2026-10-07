@@ -502,8 +502,8 @@ pub const ARENA_MARK_CHUNKS_SHIFT: u32 = 48;
 /// at bit 32) — i.e. the width of the cursor field below it.
 pub const ARENA_MARK_BIGS_SHIFT: u32 = 32;
 /// Mask of one packed count field once shifted down to bit 0 (16 bits). Both
-/// the `chunks` and `bigs` counts occupy a 16-bit field; the runtime also uses
-/// it to saturate an over-large count so a pathological thread cannot shift
+/// the `chunks` and `bigs` counts occupy a 16-bit field; the runtime's
+/// allocation paths refuse to grow either table past it, so a count never shifts
 /// bits past its field into a neighbour.
 pub const ARENA_MARK_COUNT_MASK: u64 = 0xFFFF;
 /// Mask of the packed cursor field (the low 32 bits of the mark).
