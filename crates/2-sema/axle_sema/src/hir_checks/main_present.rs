@@ -7,23 +7,30 @@
 //! instead, with a span anchored at the start of the source so
 //! the diagnostic renderer still highlights *something* even when
 //! the program is otherwise empty.
+//!
+//! A `main` that is declared with another shape — parameters, or a result
+//! other than `i32` / `void` — is the likelier mistake, and is reported at
+//! its own declaration with the shape it has, rather than as a missing one.
 
 use axle_diagnostics::Span;
-use axle_hir::{HirFunctionKind, HirProgram, HirType};
+use axle_hir::{HirFunction, HirFunctionKind, HirProgram, HirType};
 
 use crate::error::SemanticError;
+use crate::pretty;
+
+/// `true` when `f` is a free, non-native function named `main` — a candidate
+/// for the entry point, whatever its shape.
+fn is_main_candidate(f: &HirFunction) -> bool {
+    matches!(f.kind, HirFunctionKind::Free) && !f.is_native && f.is_program_entry()
+}
 
 /// Returns `true` when `f` is a free function named `main` with
 /// the executable-entry shape (no parameters, returns `i32` or
 /// `void`/`Unit`).
-fn is_main_entry(f: &axle_hir::HirFunction) -> bool {
-    if !matches!(f.kind, HirFunctionKind::Free) {
-        return false;
-    }
-    if f.is_native || !f.is_program_entry() || !f.params.is_empty() {
-        return false;
-    }
-    matches!(f.return_type, HirType::I32 | HirType::Unit)
+fn is_main_entry(f: &HirFunction) -> bool {
+    is_main_candidate(f)
+        && f.params.is_empty()
+        && matches!(f.return_type, HirType::I32 | HirType::Unit)
 }
 
 /// Emit `E0001` when the program declares no executable entry
@@ -31,9 +38,27 @@ fn is_main_entry(f: &axle_hir::HirFunction) -> bool {
 /// the renderer always has something to point at — even on an
 /// empty source — without reaching for a synthetic span.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    let has_main = program.functions.iter().any(is_main_entry);
-    if !has_main {
+    if program.functions.iter().any(is_main_entry) {
+        return;
+    }
+    let misshapen: Vec<&HirFunction> = program
+        .functions
+        .iter()
+        .filter(|f| is_main_candidate(f))
+        .collect();
+    if misshapen.is_empty() {
         errors.push(SemanticError::no_main_function(Span::new(0, 0)));
+        return;
+    }
+    for f in misshapen {
+        let params = f
+            .params
+            .iter()
+            .map(|p| pretty::pretty_type(&program.types, &p.ty))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ret = pretty::pretty_type(&program.types, &f.return_type);
+        errors.push(SemanticError::main_wrong_signature(&params, &ret, f.span));
     }
 }
 
@@ -110,17 +135,25 @@ mod tests {
         check(&program, &mut errors);
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].code, ErrorCode::E0001);
+        assert!(errors[0].message.contains("no `main` function defined"));
     }
 
-    /// A program whose only `main` takes parameters is still treated as
-    /// missing — the wrong-shape `main` doesn't satisfy the entry check.
+    /// A program whose only `main` takes parameters has no entry, and the
+    /// diagnostic says what the declared `main` looks like rather than that
+    /// none exists.
     #[test]
-    fn test_main_present_main_with_params_still_missing() {
+    fn test_main_present_main_with_params_reports_its_shape() {
         let mut program = HirProgram::new();
-        program.push_function(main_fn(HirType::I32, vec![param(HirType::I32)]));
+        program.push_function(main_fn(HirType::I32, vec![param(HirType::String)]));
         let mut errors = Vec::new();
         check(&program, &mut errors);
-        assert_eq!(errors.len(), 1);
+        assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0].code, ErrorCode::E0001);
+        assert!(
+            errors[0].message.contains("fn main(string) : i32"),
+            "{}",
+            errors[0].message
+        );
+        assert!(!errors[0].message.contains("no `main` function defined"));
     }
 }
