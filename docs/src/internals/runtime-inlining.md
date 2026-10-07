@@ -58,7 +58,7 @@ source modules, fold:
 Because these are `available_externally`, the folded body is only a
 copy for the inliner to consume: the real symbol still lives in the
 runtime archive, so nothing changes when the fold doesn't apply. And it
-doesn't always apply — at `-O0`, or when cross-compiling to a non-host
+doesn't always apply — below `-O 2`, or when cross-compiling to a non-host
 target, the leaves stay ordinary calls. That's deliberate: debug builds
 stay fast to compile and keep clean stack traces, and the inlining is a
 release-build win. (One leaf, `axle_weak_decrement`, is also kept
@@ -104,6 +104,20 @@ your module, optimized together with your code.
 - [Memory model](../memory/memory.md) — where the arena and `Shared<T>`
   tiers come from.
 - [Inlining and tail calls](./inlining-and-tail-calls.md) — how the
+## Limitations
+
+- **The fold is a release-build optimisation.** The runtime leaves fold
+  only where an LLVM pass pipeline runs (`-O ≥ 2`) and the target is the
+  host; below that, and for a cross-compile, the calls stay ordinary.
+  Nothing changes about what the program does either way.
+- **The `available_externally` leaf is a copy for the inliner only.** The
+  real symbol stays in the runtime archive, so a leaf whose blob was empty
+  when the runtime was built — the standard state when `rustc` was not
+  available to the runtime's build script — simply keeps its call.
+- **`axle_weak_decrement` is deliberately out of the fold.** It shares a
+  `release_weak` shape with `axle_shared_free`, so folding both in would
+  let LLVM's function-merging pass collapse them into one definition.
+
   same inliner treats *your* function bodies.
 - [Loop and idiom rewrites](./loop-and-idiom-rewrites.md) — the
   sema-level rewrites that run before this pipeline.

@@ -43,7 +43,7 @@ fn main() : i32 {
 }
 ```
 
-Notes :
+Notes:
 - Fields are listed first, separated by commas.
 - `constructor(...)` is the canonical name for an initialiser ; one
   per class (no overloading).
@@ -299,18 +299,27 @@ signature. The inherited default is callable both on a **concrete**
 binding (`lbl.print()` above) and through a **trait-typed** receiver
 (`fn run(p : Printable) { p.print(); }`), and resolves regardless of
 declaration order — a defaulted method may be called *before* its class
-is declared in the file. One edge remains (see the roadmap): a default
-body on a trait imported from another crate / the stdlib is not grafted
-(the body is not carried in the package metadata).
+is declared in the file. One edge remains: a default body on a trait
+imported from another crate / the stdlib is not grafted (the body is not
+carried in the package metadata).
 
-### `impl Self` — equipping types without declaring a trait
+### `impl Self` — a type satisfies a trait without declaring it
 
-An `impl Self` block inside a trait records concrete types that
-satisfy the trait **without** a `: Trait` clause — this is how a
-primitive (`i32`, `string`) can satisfy a user trait's bound. (`Hashable`
-and `Comparable` are illustrative trait names, not built-ins: the stdlib
-ships no such trait and uses no `impl Self` block of its own — a trait with
-an `impl Self` table is something you declare.)
+The trait itself is always declared; what an `impl Self` block removes is
+the **implementer's** side of the bargain. It records concrete types that
+satisfy the trait without a `: Trait` clause on them — this is how a
+primitive (`i32`) can satisfy a user trait's bound. (`Hashable` and
+`Comparable` are illustrative trait names, not built-ins: the stdlib ships
+no such trait and uses no `impl Self` block of its own — a trait with an
+`impl Self` table is something you declare.)
+
+A branch is `Type => body` and **names no method**. The table is a list of
+types, not of (type, method) pairs: a trait is eligible for one only when it
+declares **exactly one method**, because a branch has nothing with which to say
+which method its body answers. On a trait with two or more methods the table
+cannot be read that way and none of it is kept — the trait simply does not
+carry the capability, and the first sign of it is a call that reports the method
+as not found, with nothing pointing back at the table.
 
 Each branch is `Type => body`, in one of three callable forms plus a
 rejection marker:
@@ -331,37 +340,51 @@ trait Describable {
 
     impl Self {
         i32    => "an integer",
+        f64    => "a float",
         string => "a string",
     }
+}
+
+fn take(x : Describable) : string {
+    return x.describe();
 }
 
 fn main() : i32 {
     let n : i32 = 42;
     println(n.describe());   // "an integer" — dispatched to the i32 branch
+    println(take(n));        // the same branch, reached through a trait slot
+    println(take(1.5));      // "a float"
     return 0;
 }
 ```
 
-A method call on a concrete primitive (`n.describe()`) resolves
-statically to the matching `impl Self` branch, so `i32` carries the
-trait method without any `: Trait` clause.
+A method call on a concrete type (`n.describe()`) resolves statically to
+the matching `impl Self` branch, so `i32` carries the trait method without
+any `: Trait` clause.
 
-A primitive that satisfies a trait via `impl Self` can also be **used
-anywhere a trait-typed value is expected** — as a call argument
-(`fn take(x : Describable)` accepts `take(42)`), as a variable
-(`let x : Describable = 42;`), or as a return value
-(`fn make() : Describable { return 42; }`). The compiler boxes the
-primitive at each boundary (a tiny synthesised wrapper carrying the type
-tag) so the trait dispatch works unchanged. A *primitive* type argument
-can also receive a bound method *through a type parameter*
-(`item.describe()` where `item : T` and `T = i32`) — the same as a class
-type argument.
+A type listed in the table can also be **used where a trait-typed value is
+expected** — as a call argument (`fn take(x : Describable)` accepts
+`take(42)`), as a variable (`let x : Describable = 42;`), or as a return
+value (`fn make() : Describable { return 42; }`). At each such boundary the
+compiler boxes the value (a tiny synthesised wrapper carrying the type tag)
+so the trait dispatch works unchanged.
+
+The box is a **plain field copy**, so it is offered only for a type whose
+copy owns nothing: a numeric / `bool` / `char` primitive, or a `struct` /
+`enum` whose fields and payloads are all such primitives. Everything else
+in the table keeps its statically-dispatched method and still satisfies a
+bound, but cannot flow into a trait-typed slot — `take(s)` where
+`s : string` is **E0001**, because a box holding a `string` would own a
+buffer the box's copy does not release.
+
+A *primitive* type argument can also receive a bound method *through a type
+parameter* (`item.describe()` where `item : T` and `T = i32`) — the same as
+a class type argument.
 
 > **One edge.** An escaping boxed primitive held through a trait-typed
 > binding (returned, or stored in a trait-typed field) is conservatively
 > kept alive rather than freed once — a small, bounded leak, never a
-> dangling read or double free. Single-free under escape is tracked in
-> the roadmap.
+> dangling read or double free.
 
 ### `dyn Trait` — explicit trait objects
 
@@ -490,7 +513,7 @@ class Derived : Base {
 }
 ```
 
-Rules :
+Rules:
 - Call `super(...)` as the first statement of a derived
   constructor.
 - A derived constructor that never calls `super(...)` still
@@ -637,8 +660,8 @@ its super-trait) is always a free reinterpret and needs no `is`.
 > A heap `T[]` literal is currently offered for **scalar** and **trait-object**
 > element types. An array of owning objects (a class with a destructor, a
 > `Shared<U>`, an owned `string`) keeps the fixed-size inline form and cannot
-> yet cross a call — its per-element teardown across the boundary is tracked in
-> the roadmap.
+> yet cross a call: its per-element teardown across the boundary has no
+> lowering.
 
 ## Generics
 
@@ -667,11 +690,11 @@ two are their own rather than sharing the signed slot of the same width,
 because the body is compiled for what the elements are — an `ArrayList<u32>`
 sorts `[4000000000, 1]` to `[1, 4000000000]`, and an `ArrayList<i32>` over the
 same bits sorts them the other way. User-class type
-arguments (`Box<Point>`, `ArrayList<Task>`) all share the `i64`
-representation at run time — every class instance is a 64-bit value at the ABI,
-handle or heap pointer alike — so they reuse the same compiled methods,
-while the compiler still enforces the source-level types so a
-`Box<Point>` and a `Box<Task>` never mix. Storing a class-typed `T` in a
+arguments (`Box<Point>`, `ArrayList<Circle>`) all share the `i64`
+representation at run time — every class instance is a 64-bit value at the
+ABI — so they reuse the same compiled methods, while the compiler still
+enforces the source-level types so a `Box<Point>` and a `Box<Circle>` never
+mix. Storing a class-typed `T` in a
 field takes an `own` constructor parameter to move ownership into the
 field; the instance's synthesised destructor frees that concrete field
 exactly once at scope exit.
@@ -707,7 +730,7 @@ fn main() : i32 {
 Fields use a type parameter directly (`key : K`, `value : T`). For
 ready-made multi-parameter containers the stdlib offers `ArrayList<T>`,
 `HashMap<K, V>`, etc. A class can also just hold a concrete
-instantiation as a field :
+instantiation as a field:
 
 ```axle
 use std::collections::HashMap;
@@ -817,7 +840,7 @@ a base binding with `is`.
 ## Lifetime patterns
 
 Most classes are heap-allocated (`new Foo(...)`). Reach for
-`Shared<T>` only when ownership genuinely needs to be shared :
+`Shared<T>` only when ownership genuinely needs to be shared:
 
 ```axle
 // Stack/heap (compiler picks) — single owner, escapes via return.
@@ -826,10 +849,19 @@ fn makePoint(x : f64, y : f64) : Point {
 }
 
 // Shared — one logical instance, multiple holders.
-fn buildIndex() : Shared<Cache> {
-    let cache : Shared<Cache> = new shared Cache();
-    cache.put("alpha", 1);
-    return cache;
+class HitCounter {
+    pub hits : i32,
+    constructor() { self.hits = 0; }
+}
+
+fn recordHit(counter : Shared<HitCounter>) : void {
+    counter.hits = counter.hits + 1;   // fields are reached through the handle
+}
+
+fn buildCounter() : Shared<HitCounter> {
+    let counter : Shared<HitCounter> = new shared HitCounter();
+    recordHit(counter);
+    return counter;
 }
 ```
 
@@ -847,7 +879,7 @@ only to release a *non-memory* resource the compiler can't see.
 
 For a resource you'd rather release at a precise point — or on a borrowed
 handle the callee doesn't own — the `close()`-method convention every
-stdlib I/O class follows, paired with `defer`, stays the explicit tool :
+stdlib I/O class follows, paired with `defer`, stays the explicit tool:
 
 ```axle
 class FileHandle {
@@ -902,7 +934,7 @@ class A {
 ```
 
 The field is zero-initialised before the constructor body, so `x`
-reads as `0` here. Cleaner :
+reads as `0` here. Cleaner:
 
 ```axle
 class A {
@@ -940,7 +972,7 @@ equality, add an `equals(other : Point) : bool` method.
 
 ## See also
 
-- [Language tour § Classes](../language/tour.md)
+- [Language tour → Classes](../language/tour.md)
 - [Generics and traits](../language/generics-and-traits.md) — bounds `<T : A + B>`, `match type`, `@derive` full table, `when T : Bound`
 - [`std/collections` reference](../stdlib/reference/collections.md) — generic class examples
 - [Error handling](../errors/error-handling.md) — exception subclasses
