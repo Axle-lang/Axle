@@ -147,16 +147,26 @@ constexpr that survives below `-O1`.
 
 ### Alignment derivation
 
-`align_for_size` is the **derived view** (byte size filtered to a power-of-two,
-else `1`) and `elem_align_bytes` composes the two, so the memset/memcpy size
-and alignment can never drift.
+`elem_align_bytes` is the element's **ABI alignment**, read off its LLVM type
+with `AbiLayout::abi_alignment` — not off its byte size. A scalar's alignment
+happens to equal its size, but a composite's does not: three `i32` fields are
+twelve bytes and four-aligned, and deriving from the size claimed `align 1` for
+them. `AGGREGATE_ALLOC_ALIGN` (1) answers only when the element's LLVM type
+cannot be named at all.
+
+The same operand reaches the allocation, the `memset` and every `memcpy` through
+the buffer, so all three agree by construction rather than by two derivations
+that could drift.
 
 ### Guards and coverage
 
-`array/fill.rs` carries the guard that the alignment view agrees with
-`storage_size_bytes` on every primitive **and** that `array_elem_storage_type`
-maps each primitive to the LLVM type of that width; `tests/samples/compile_pass/l1d_float_array_element_width.axle`
+`array/fill.rs` carries the guard that `array_elem_storage_type` maps each
+primitive to the LLVM type of that width, so a size read off it describes the
+buffer the allocator really reserves; `tests/samples/compile_pass/l1d_float_array_element_width.axle`
 catches the same drift end to end (`f32` sized as `f64` half-zeroes the buffer).
+The alignment operand's own guard is `crates/6-tools/axle_cli/tests/integration/array_element_align_ir.rs`,
+which reads `align 4` off a `Triple[]` whose element is twelve bytes — the shape
+a size-derived view answered with `align 1`.
 
 An `[a, b, c]` literal (`array/init.rs`) likewise carries a `debug_assert_eq!`
 that the stamped `[N x T]` length equals `elements.len()` — defence in depth for

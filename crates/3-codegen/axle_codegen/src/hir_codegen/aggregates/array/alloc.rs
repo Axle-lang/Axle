@@ -26,7 +26,7 @@ use axle_codegen_kernel::ir::{Int, Pointer};
 use axle_codegen_kernel::types;
 use axle_codegen_kernel::types::StructRepr;
 
-use super::layout::{align_for_size, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
+use super::layout::{elem_align_bytes, elem_size_bytes, AGGREGATE_ALLOC_ALIGN};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::alloc::tier_resolver::{resolve_tier, TierOps};
 use crate::hir_codegen::mem::emit_checked_total_bytes;
@@ -66,7 +66,7 @@ pub(super) fn try_stack_alloc_buffer<'ctx, 'hir>(
     // sharing the alloca placement convention used by every other
     // entry-block alloca in codegen. Promoting later allocas to the
     // entry block keeps LLVM's `mem2reg` / `sroa` pass happy.
-    let align = align_for_size(Some(elem_size));
+    let align = elem_align_bytes(cg, elem);
     let elem_ty = cg.mcg.type_mapper.array_elem_storage_type(elem)?;
     // The stack bound puts `count_const` far below `u32::MAX`, so this refusal
     // is unreachable while it holds. The door rather than a `debug_assert`: a
@@ -110,7 +110,7 @@ pub(super) fn try_calloc_buffer<'ctx, 'hir>(
         Some(s) => s,
         None => return Ok(None),
     };
-    let align = align_for_size(Some(elem_size));
+    let align = elem_align_bytes(cg, elem);
     let ops = resolve_tier(strategy)?;
     let i64_ty = cg.types().int(IntBits::B64);
     let nmemb = cg.ir().const_exact(i64_ty, i128::from(count_const))?;
@@ -159,7 +159,7 @@ pub(super) fn malloc_array_buffer<'ctx, 'hir>(
 ) -> Result<Pointer<'ctx>, CodegenError> {
     let ops = resolve_tier(strategy)?;
     let static_elem_size = elem_size_bytes(cg, elem);
-    let align = align_for_size(static_elem_size);
+    let align = elem_align_bytes(cg, elem);
 
     if let Some(ptr) = try_const_total_alloc(cg, &ops, count_v, static_elem_size, align)? {
         return Ok(ptr);

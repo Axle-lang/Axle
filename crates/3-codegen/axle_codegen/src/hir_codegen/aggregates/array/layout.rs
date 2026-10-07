@@ -1,23 +1,25 @@
 //! Array-element layout: the byte size and alignment every array path
 //! computes its extents from.
 //!
-//! One question, answered once: *how many bytes does one element of this
-//! array occupy?* The alloc request, the memset / memcpy length, the
-//! constant-folded GEP offset and the `align` attribute are all views of
-//! that single number, so they are all read from here.
+//! Two questions, answered once each: *how many bytes does one element of this
+//! array occupy?* and *what alignment does it carry?* The alloc request, the
+//! memset / memcpy length and the constant-folded GEP offset are views of the
+//! size; the `align` operand of the allocation and of every bulk op through the
+//! buffer is the alignment. Reading them from one place is what keeps them from
+//! drifting apart.
 //!
-//! Entry: a HIR element type. Exit: a byte size (or `None` when there is
-//! no static one and the caller must emit the dynamic size expression),
-//! plus the power-of-two alignment view of it.
+//! Entry: a HIR element type. Exit: a byte size (or `None` when there is no
+//! static one and the caller must emit the dynamic size expression), and the
+//! alignment the element is entitled to claim.
 
+use axle_common::limits::ALLOCATION_ALIGN;
 use axle_hir::HirType;
 
 use crate::hir_codegen::ProgramCodegen;
 
-/// Alignment claimed for an allocation whose element type carries no
-/// static size (a record / fixed-array / vector element). LLVM widens
-/// from the allocation's provenance when it can; the attribute claims
-/// only what every allocator already guarantees.
+/// Alignment claimed for an array element whose LLVM type cannot be named
+/// here. LLVM widens from the allocation's provenance when it can; the
+/// attribute claims only what every allocator already guarantees.
 pub(in crate::hir_codegen) const AGGREGATE_ALLOC_ALIGN: u32 = 1;
 
 /// Static byte size of one array element.
@@ -49,22 +51,34 @@ pub(in crate::hir_codegen) fn elem_size_bytes(
     Some(cg.abi_layout().abi_size(p))
 }
 
-/// Power-of-two alignment view of an element byte size. A primitive
-/// scalar's natural alignment equals its byte size, and LLVM's `memset` /
-/// `memcpy` alignment operand must be a power of two: every Axle scalar
-/// (`i1/i8/i16/i32/i64`, `f32/f64`, pointer) sizes to `1/2/4/8`, so the
-/// power-of-two filter is a mechanical guard, not a live case — an
-/// unsized element, or a non-power-of-two width (never produced today),
-/// falls back to [`AGGREGATE_ALLOC_ALIGN`] rather than handing LLVM an
-/// invalid alignment.
-pub(in crate::hir_codegen) fn align_for_size(size: Option<u64>) -> u32 {
-    size.filter(|s| s.is_power_of_two())
-        .map(|s| s as u32)
-        .unwrap_or(AGGREGATE_ALLOC_ALIGN)
-}
-
-/// Natural memset / memcpy alignment (bytes) of an array element — the
-/// [`align_for_size`] view of its [`elem_size_bytes`].
+/// Natural memset / memcpy / allocation alignment (bytes) of an array element,
+/// read off its **ABI alignment** rather than off its byte size.
+///
+/// A scalar's alignment happens to equal its size, which is why a size-derived
+/// view reads as correct for every primitive — but a composite's does not.
+/// Three `i32` fields are 12 bytes and 4-aligned; an element of 48 bytes is
+/// 8-aligned. Deriving from the size claimed `align 1` for both, which is sound
+/// and costs the allocation, every `memset` and `memcpy` through the buffer,
+/// and every load or store LLVM could otherwise widen. It also handed LLVM a
+/// non-power-of-two operand for the 12-byte case, which its intrinsics reject.
+///
+/// Clamped to [`ALLOCATION_ALIGN`] — the alignment every allocating tier
+/// guarantees — because a type's ABI alignment can exceed it: an `f64x4`
+/// element is 32-aligned, and the header-prefixed buffers these values live in
+/// come from `malloc`, which promises 16. Claiming the type's alignment
+/// unclamped would be an over-claim the way the old `align 1` was an
+/// under-claim.
+///
+/// [`AGGREGATE_ALLOC_ALIGN`] is the answer only when the element's LLVM type
+/// cannot be named here at all — the one case where nothing is known about the
+/// buffer.
 pub(in crate::hir_codegen) fn elem_align_bytes(cg: &ProgramCodegen<'_, '_>, elem: &HirType) -> u32 {
-    align_for_size(elem_size_bytes(cg, elem))
+    match cg.mcg.type_mapper.array_elem_storage_type(elem) {
+        // The alignment of the storage type itself, not of a pointer to it:
+        // a composite element maps to a struct, and asking a pointer-shaped
+        // question of it would answer `None` and fall back to 1 for exactly the
+        // elements whose alignment differs from their size.
+        Ok(storage) => cg.abi_layout().abi_alignment(storage).min(ALLOCATION_ALIGN),
+        Err(_) => AGGREGATE_ALLOC_ALIGN,
+    }
 }
