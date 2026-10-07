@@ -57,6 +57,32 @@ pub(crate) struct LoopContext<'ctx> {
     /// registration that outlived one iteration would be walked at the
     /// function's own rewind against storage already reused.
     pub(crate) arena_finalizer_mark: Option<Int<'ctx>>,
+    /// Floor for `emit_caught_exception_frees_above_depth`, the fourth depth
+    /// field taken as the loop is pushed. A `break` / `continue` that stays
+    /// inside a live catch handler must leave that handler's caught object to
+    /// its own later exit; one that leaves the handler abandons the object, so
+    /// the snapshot is what tells the two apart.
+    pub(crate) caught_exception_depth: usize,
+}
+
+/// One owned caught-exception object, live while its `catch` handler body is
+/// being lowered.
+///
+/// The handler owns the thrown pointer when sema stamped `binding_owned`, and
+/// every exit that abandons the handler — the clean chain, a `break` /
+/// `continue`, a routed throw — must release it. The object is freed by reloading
+/// the canonical pointer, and *where* it lives depends on the function: a sync
+/// handler keeps it in the per-invocation `value_slot` alloca, an async handler
+/// in a coroutine-frame field that survives a suspension inside the handler.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CaughtExceptionOwner<'ctx> {
+    /// The coroutine-frame field holding the thrown pointer for an async
+    /// handler, or `None` for a sync handler whose object lives in
+    /// [`Self::value_slot`].
+    pub(crate) frame_field: Option<u32>,
+    /// The `try` scope's value alloca — where a sync handler's thrown pointer
+    /// is stored, and where it is reloaded to free it.
+    pub(crate) value_slot: Addr<'ctx>,
 }
 
 /// LLVM-side cleanup action emitted before any function-exit
@@ -110,6 +136,11 @@ pub(crate) struct TryScope<'ctx> {
     /// own `finally` frame, if any: a throw escaping a catch body runs the
     /// `finally` bodies of the constructs being abandoned, not this one's.
     pub(crate) finally_depth: usize,
+    /// Floor for `emit_caught_exception_frees_above_depth`, snapshotted as this
+    /// scope is pushed: a throw routed *to* this scope releases only the caught
+    /// objects of the handlers pushed inside its try body, leaving an enclosing
+    /// handler's object for its own exit.
+    pub(crate) caught_exception_depth: usize,
 }
 
 impl<'ctx> TryScope<'ctx> {
@@ -236,6 +267,12 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// normal-completion and rethrow paths lower the body — those two own a
     /// continuation of their own and never read this stack.
     pub(crate) finally_stack: Vec<axle_hir::HirBlock>,
+    /// Owned caught-exception objects whose `catch` handler body is being
+    /// lowered, innermost last. A handler pushes its object for the duration of
+    /// its body; a clean exit sweeps all of them, and an abrupt transfer sweeps
+    /// those above the floor it targets ([`Self::caught_exception_depth`] on a
+    /// `try` / loop frame). Empty between function bodies.
+    pub(crate) caught_exception_owners: Vec<CaughtExceptionOwner<'ctx>>,
     /// LLVM-side cleanup stack ran on `return` / `throw`.
     pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
     /// Allocas of locals sema flagged `owns_ffi_string`. Codegen
@@ -273,6 +310,7 @@ impl<'ctx> ScopeStacks<'ctx> {
             try_catch_stack,
             finally_stack,
             cleanup_stack,
+            caught_exception_owners,
             // Function-scoped, not block-scoped: a body with several `return`
             // sites populates it and leaves it populated through `emit_body`,
             // so the between-functions reset clears it, not this check.
@@ -300,6 +338,11 @@ impl<'ctx> ScopeStacks<'ctx> {
             cleanup_stack.is_empty(),
             "cleanup_stack leaked across functions: {} frame(s) still pending",
             cleanup_stack.len(),
+        );
+        assert!(
+            caught_exception_owners.is_empty(),
+            "caught_exception_owners leaked across functions: {} owner(s) still pending",
+            caught_exception_owners.len(),
         );
     }
 }

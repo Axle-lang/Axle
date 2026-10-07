@@ -6,13 +6,13 @@ use axle_hir::{HirBlock, HirCatchClause};
 
 use axle_codegen_kernel::compare::IntCmp;
 use axle_codegen_kernel::downcast;
-use axle_codegen_kernel::ir::{Addr, Cond, Function, Int, Value};
+use axle_codegen_kernel::ir::{Cond, Function, Int, Value};
 
 use super::finally::{BlockAfterFinally, RunnableFinally};
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::error::{internal_err, msg, CodegenError};
-use crate::hir_codegen::ctx::TryScope;
+use crate::hir_codegen::ctx::{CaughtExceptionOwner, TryScope};
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::slot::LocalSlot;
 use crate::hir_codegen::{dispatch_stmt, read, ProgramCodegen};
@@ -28,12 +28,17 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let cleanup_depth = cg.current_cleanup_depth();
     let finally_depth = cg.current_finally_depth();
+    // Snapshot the owner depth so a throw routed to this scope releases only the
+    // handlers pushed inside its try body — an enclosing handler's object sits
+    // at or below this floor and is left for its own exit.
+    let caught_exception_depth = cg.state.scopes.caught_exception_owners.len();
     cg.state.scopes.try_catch_stack.push(TryScope {
         value_slot: layout.value_slot,
         class_slot: layout.class_slot,
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
         finally_depth,
+        caught_exception_depth,
     });
     let body_result = dispatch_stmt::lower_block(cg, try_block);
     cg.state.scopes.try_catch_stack.pop();
@@ -170,13 +175,30 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
             .ir()
             .load_at(layout.value_slot, labels::LL_TRY_VALUE_LOAD)?;
         bind_caught_exception(cg, catch, bound)?;
-        dispatch_stmt::lower_block(cg, &catch.body)?;
+        let owner = CaughtExceptionOwner {
+            frame_field: catch.frame_field,
+            value_slot: layout.value_slot,
+        };
+        // Register the owned object for the exits that bypass the
+        // normal-completion free below — `return`, `break`, `continue` — while
+        // the handler body is lowered. Only a `binding_owned` handler owns it:
+        // a binding that escapes is released nowhere (a leak, never a dangling
+        // alias), and a `throw` of the binding is the escaping case, so the
+        // throw edges never free it and the rethrow re-stashes it.
+        if catch.binding_owned {
+            cg.state.scopes.caught_exception_owners.push(owner);
+        }
+        let body_result = dispatch_stmt::lower_block(cg, &catch.body);
+        if catch.binding_owned {
+            cg.state.scopes.caught_exception_owners.pop();
+        }
+        body_result?;
         // Catch-binding drop glue: free when sema proved the caught pointer
-        // does not escape (`binding_owned`; an escaping alias would dangle, so
-        // the object is deliberately leaked instead) and the block is still live
-        // (a rethrow or abrupt exit already handed the object on).
+        // does not escape and the block is still live. An abrupt exit already
+        // released the object through the owner stack above, so freeing here
+        // would be a second release.
         if catch.binding_owned && !cg.current_block_is_terminated() {
-            emit_caught_exception_free(cg, catch, layout.value_slot)?;
+            emit_caught_exception_free(cg, owner)?;
         }
         // A catch that completes normally routes through `finally_bb`
         // (run the finally, then branch to `exit_bb`) when present.
@@ -186,22 +208,47 @@ pub(super) fn emit_catch_handlers<'ctx, 'hir>(
     Ok(())
 }
 
-/// Free the caught exception object at a handler's normal-completion edge —
-/// the catch binding is its single owner (see [`emit_catch_handlers`]). Reads
-/// the canonical exception pointer from the **same storage the binding lives
-/// in** (mirroring [`bind_caught_exception`]): a sync handler's `value_slot`
-/// alloca, or an async handler's coroutine-frame field — the per-invocation
-/// `value_slot` alloca does not survive a suspension inside the handler, so an
-/// async catch that awaited must reload from the frame. The pointer is handed
-/// to the runtime `axle_exception_free`, which is null- and
-/// native-placeholder-safe, so a non-class throw or a cross-call stdlib
-/// (native-placeholder) catch frees nothing.
+impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
+    /// Free every caught exception object whose owning handler sits strictly
+    /// above `floor`, innermost first.
+    ///
+    /// Called by the exits that abandon a handler without passing its object
+    /// on: the clean-exit chain (`return`, tail expression) passes `0`, and the
+    /// `break` / `continue` unwind passes the enclosing loop's snapshot so a
+    /// transfer that stays inside a catch handler leaves its object alone. The
+    /// throw edges never call this — a `throw` of the binding is the escaping
+    /// case sema leaves `binding_owned = false`, so the object is not owned
+    /// here, and a rethrow re-stashes the pointer rather than freeing it.
+    pub(in crate::hir_codegen) fn emit_caught_exception_frees_above_depth(
+        &mut self,
+        floor: usize,
+    ) -> Result<(), CodegenError> {
+        let len = self.state.scopes.caught_exception_owners.len();
+        if len <= floor {
+            return Ok(());
+        }
+        for i in (floor..len).rev() {
+            let owner = self.state.scopes.caught_exception_owners[i];
+            emit_caught_exception_free(self, owner)?;
+        }
+        Ok(())
+    }
+}
+
+/// Free the caught exception object a handler owns. Reads the canonical
+/// exception pointer from the **same storage the binding lives in** (mirroring
+/// [`bind_caught_exception`]): a sync handler's `value_slot` alloca, or an
+/// async handler's coroutine-frame field — the per-invocation `value_slot`
+/// alloca does not survive a suspension inside the handler, so an async catch
+/// that awaited must reload from the frame. The pointer is handed to the
+/// runtime `axle_exception_free`, which is null- and native-placeholder-safe,
+/// so a non-class throw or a cross-call stdlib (native-placeholder) catch frees
+/// nothing.
 fn emit_caught_exception_free<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    catch: &HirCatchClause,
-    value_slot: Addr<'ctx>,
+    owner: CaughtExceptionOwner<'ctx>,
 ) -> Result<(), CodegenError> {
-    let raw = match catch.frame_field {
+    let raw = match owner.frame_field {
         Some(field_idx) => {
             let (frame_ty, frame_ptr) = cg.current_async_frame()?;
             let slot = cg.ir().struct_gep(
@@ -212,7 +259,9 @@ fn emit_caught_exception_free<'ctx, 'hir>(
             )?;
             cg.ir().load_at(slot, labels::LL_TRY_VALUE_LOAD)?
         }
-        None => cg.ir().load_at(value_slot, labels::LL_TRY_VALUE_LOAD)?,
+        None => cg
+            .ir()
+            .load_at(owner.value_slot, labels::LL_TRY_VALUE_LOAD)?,
     };
     let obj = downcast::expect_ptr(raw, "caught exception value loads as a pointer")?;
     RuntimeCall::new(cg, symbol::EXCEPTION_FREE)

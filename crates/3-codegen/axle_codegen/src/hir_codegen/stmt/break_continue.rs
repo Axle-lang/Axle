@@ -61,6 +61,10 @@ fn unwind_to_loop_edge(cg: &mut ProgramCodegen, edge: LoopEdge) -> Result<(), Co
     }
     cg.emit_owned_ffi_string_frees_above_depth(target.ffi_string_depth)?;
     cg.emit_cleanups_above_depth(target.cleanup_depth)?;
+    // A loop target lying outside a live catch handler abandons that handler's
+    // caught object; one inside it (the loop is nested in the handler body)
+    // leaves the object to the handler's own later exit — hence the snapshot.
+    cg.emit_caught_exception_frees_above_depth(target.caught_exception_depth)?;
     // `break` and `continue` are exit edges of the per-iteration arena scope
     // exactly as the back-edge is, so the same teardowns-then-rewind pair has
     // to fire on all three.
