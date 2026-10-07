@@ -20,6 +20,16 @@ method's HIR lookup key is `"Counter::inc"`, its LLVM symbol is
 | `dtor_of(class)` | `"Box"` | `"Box::__dtor"` | Synthetic destructor key |
 | `llvm_name(class, member)` | `("Counter", "inc")` | `"Counter.inc"` | LLVM symbol for a class method |
 | `qualified_method_key(class, method)` | `("Counter", "inc")` | `"Counter.inc"` | The `Class.method` stdlib **export-key** convention (`.` separator — distinct from `qualify`'s `::` HIR key) |
+
+A **method's `HirFunction::name` is that qualified form**, without exception: a
+user declaration and an Axle-bodied stdlib method are minted with
+`naming::llvm_name`, and `synthesise_native_fn` mints the stub of an FFI one with
+`qualified_method_key` — the same spelling the metadata carries, while
+`link_symbol` holds the mangled symbol. A bare method name would name a *different*
+member than a user function of that name while looking exactly like it, and every
+scan of `program.functions` keyed on the name reads the first hit. So a reader
+that means the member calls `HirFunction::member_name` (which is
+`short_method_name`), and nothing compares a bare name against the whole table.
 | `is_qualified_method_key(name)` | `"Counter.inc"` | `true` | Detects the export-key form above |
 | `impl_self_fn(trait_name, idx)` | `("Show", 0)` | HIR key for a trait's `impl Self` branch | consumed by `hir_builder::…::trait_fallback::impl_self_fn_for` |
 | `trait_box_class(trait, prim)` / `trait_box_shim(box, method)` | — | primitive→trait coercion box naming (field `TRAIT_BOX_FIELD` = `"value"`) | primitive boxing into a trait object |

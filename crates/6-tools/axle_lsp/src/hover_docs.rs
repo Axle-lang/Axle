@@ -72,8 +72,11 @@ pub(crate) fn stdlib_doc(expr: &HirExpr, hir: &HirProgram) -> Option<String> {
                 stdlib_function_doc(&hir.functions.get(id.0 as usize)?.name)?
             }
             HirCallTarget::Method { class, method } => {
-                let name = &hir.resolve_method(*class, *method)?.name;
-                stdlib_method_doc(&type_name_of(*class, hir)?, name)?
+                // A method's HIR name is qualified (`HashMap.put`); the
+                // metadata keys the doc by the member, so the member is asked
+                // for rather than assumed.
+                let f = hir.resolve_method(*class, *method)?;
+                stdlib_method_doc(&type_name_of(*class, hir)?, f.member_name())?
             }
             HirCallTarget::Constructor(ty) => stdlib_class_doc(&type_name_of(*ty, hir)?)?,
             // `Console::print` / `println` resolve to a codegen builtin, not

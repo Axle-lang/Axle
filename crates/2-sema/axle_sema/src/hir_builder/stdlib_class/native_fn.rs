@@ -89,10 +89,15 @@ pub(super) fn make_native_params(
     params
 }
 
-/// Synthesise a native HIR function mirroring a stdlib method. The
-/// `name` field carries the source method spelling (`sin`, `put`) for
-/// display; the FFI-mangled symbol lives in `link_symbol`, which codegen
-/// emits as the extern decl pairing with the Rust `#[axle_native]` impl.
+/// Synthesise a native HIR function mirroring a stdlib method.
+///
+/// `name` is the qualified HIR key (`"ProcessBuilder.start"`), the spelling
+/// every other method in the program carries and the key the name tables and the
+/// editor tools read. A bare method name here would mean a *different* member
+/// than a user function of the same name while looking exactly like it, and
+/// every scan of `program.functions` keyed on the name reads the first hit. The
+/// FFI-mangled symbol lives in `link_symbol`, which codegen emits as the extern
+/// decl pairing with the Rust `#[axle_native]` impl.
 pub(super) fn synthesise_native_fn(
     ctx: &mut LowerCtx,
     class_id: TypeId,
@@ -128,13 +133,14 @@ pub(super) fn synthesise_native_fn(
         } else {
             HirFunctionKind::Free
         };
-        // `name` carries the *source* spelling (`sin`, `put`) so hover /
-        // signature help / diagnostics show what the user wrote; the mangled
-        // symbol moves to `link_symbol`, codegen's `link_symbol ?? name`.
+        // The qualified key, as for every other method in the program
+        // (`naming::llvm_name` mints it on the user path) and the same key the
+        // metadata carries. The mangled symbol moves to `link_symbol`, which is
+        // what codegen reads: `link_symbol ?? name`.
         let hf = HirFunction {
             kind,
             id: FunctionId::new(0),
-            name: method_name.to_string(),
+            name: naming::qualified_method_key(class_name, method_name),
             link_symbol: Some(ffi_symbol.clone()),
             params,
             return_type,

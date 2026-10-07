@@ -11,7 +11,6 @@ use tower_lsp::lsp_types::{CompletionItem, CompletionItemKind};
 use axle_hir::stdlib_metadata::{HirFunctionExport, HirModuleExport, Visibility};
 use axle_hir::{naming, HirTypeDef};
 
-use crate::completion::members::bare_method_name;
 use crate::completion::{apply_call_snippet, names_analysis, smethod_data};
 use crate::document::Document;
 use crate::render;
@@ -54,7 +53,7 @@ pub(super) fn scoped_items(
                         if !f.kind.is_static_method() || naming::is_synthetic_function(&f.name) {
                             continue;
                         }
-                        let bare = bare_method_name(&f.name);
+                        let bare = f.member_name();
                         let item = CompletionItem {
                             label: bare.to_string(),
                             kind: Some(CompletionItemKind::METHOD),
@@ -93,7 +92,7 @@ pub(super) fn scoped_items(
                 if !export.is_static || export.visibility != Visibility::Public {
                     continue;
                 }
-                let bare = bare_method_name(m);
+                let bare = naming::short_method_name(m);
                 let item = CompletionItem {
                     label: bare.to_string(),
                     kind: Some(CompletionItemKind::METHOD),

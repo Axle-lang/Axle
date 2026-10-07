@@ -14,13 +14,40 @@
 
 use axle_hir::stdlib_metadata::StdlibMetadata;
 use axle_hir::visitor::{self, HirVisit};
-use axle_hir::{HirStmt, HirStmtKind};
+use axle_hir::{HirFunction, HirStmt, HirStmtKind};
 
 use axle_lexer::tokenize;
 use axle_parser::parse;
 
 use crate::error::SemanticError;
 use crate::{analyze_with_opts, AnalyzeOptions, HirProgram, SemanticResult, Transform};
+
+/// The one function the fixture declares under `name`, or a panic naming every
+/// candidate.
+///
+/// A whole-program scan by name is ambiguous, and silently so: the analysed
+/// program carries the stdlib's synthesised native stubs (bodiless,
+/// `is_native`), and the first hit — taken by a `find` — is whichever was pushed
+/// first, not the fixture's. `iter_user_functions` drops every native by
+/// construction, and an ambiguous name is refused loudly rather than resolved to
+/// one of its candidates.
+pub(super) fn user_fn<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {
+    let candidates: Vec<&HirFunction> = program
+        .iter_user_functions()
+        .filter(|f| f.name == name)
+        .collect();
+    match candidates.as_slice() {
+        [f] => f,
+        [] => panic!("no user function named `{name}`"),
+        many => panic!(
+            "{} user functions named `{name}`: {:?}",
+            many.len(),
+            many.iter()
+                .map(|f| (f.name.as_str(), f.span))
+                .collect::<Vec<_>>()
+        ),
+    }
+}
 
 /// How many statements of the named function's body, at any depth, `counted`
 /// accepts — the observation the release tests make, since a leak and a
@@ -42,11 +69,7 @@ pub(super) fn count_stmts(
             visitor::walk_hir_stmt(self, stmt);
         }
     }
-    let f = program
-        .functions
-        .iter()
-        .find(|f| f.name == function)
-        .unwrap_or_else(|| panic!("no function named {function}"));
+    let f = user_fn(program, function);
     let mut count = Count { counted, n: 0 };
     visitor::walk_hir_block(&mut count, &f.body);
     count.n
@@ -161,4 +184,5 @@ mod stdlib_factory_release;
 mod store_consume;
 mod strict_errors;
 mod super_call_self_attrs;
+mod tail_release_order;
 mod workspace;
