@@ -18,7 +18,7 @@ use axle_common::abi::symbol;
 use axle_codegen_kernel::ir::{Int, Pointer};
 
 use crate::error::CodegenError;
-use crate::hir_codegen::ctx::cleanup::unwind_chain;
+use crate::hir_codegen::ctx::cleanup::steps;
 use crate::hir_codegen::runtime_call::RuntimeCall;
 use crate::hir_codegen::ProgramCodegen;
 use crate::labels;
@@ -64,7 +64,7 @@ pub(super) fn emit_unwind_propagation<'ctx>(
     value: Pointer<'ctx>,
     class_id: Int<'ctx>,
 ) -> Result<(), CodegenError> {
-    unwind_chain::run(cg)?;
+    steps::emit(cg)?;
     RuntimeCall::new(cg, symbol::THROW)
         .arg(value)
         .arg(class_id)
@@ -90,6 +90,10 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
         // leaving their scope, so the catch handler must see them gone;
         // cleanups englobing the outer try stay pending.
         cg.emit_cleanups_above_depth(outer.cleanup_depth)?;
+        // A caught object abandoned between the rethrow site and the outer try
+        // is released here; one whose handler sits *inside* the outer try is
+        // below its floor and keeps its own exit.
+        cg.emit_caught_exception_frees_above_depth(outer.caught_exception_depth)?;
         return outer.store_and_branch(cg, value, class_id);
     }
     // No outer try: the same chain the standalone post-call propagation runs.

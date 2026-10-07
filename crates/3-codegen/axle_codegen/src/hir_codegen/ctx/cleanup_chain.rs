@@ -4,6 +4,14 @@
 //! owned FFI string buffers on `state.scopes.owned_ffi_strings`. Both
 //! must drain before any function-exit terminator (`return` / `throw`)
 //! so resources are released in source order.
+//!
+//! Caught-exception objects ([`CaughtExceptionOwner`](super::CaughtExceptionOwner))
+//! are the exception to that "on every terminator": a rethrow re-stashes the
+//! pointer instead of releasing it, and a rethrow is the one throw edge with an
+//! owner on the stack — sema's `binding_owned` is `false`, so none is pushed.
+//! Every other throw edge sweeps them against a floor: `0` when the exception
+//! leaves the frame (through `cleanup::steps::emit`), or the target `try`'s
+//! `caught_exception_depth` when it routes to an enclosing scope.
 
 use axle_common::abi::symbol;
 
@@ -161,12 +169,14 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         let cleanup_depth = self.current_cleanup_depth();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
         let finally_depth = self.current_finally_depth();
+        let caught_exception_depth = self.state.scopes.caught_exception_owners.len();
         self.state.scopes.loop_stack.push(LoopContext {
             continue_block,
             break_block,
             cleanup_depth,
             ffi_string_depth,
             finally_depth,
+            caught_exception_depth,
             arena_mark,
             arena_finalizer_mark,
         });

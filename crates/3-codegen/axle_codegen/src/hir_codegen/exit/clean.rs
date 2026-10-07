@@ -2,16 +2,18 @@
 //!
 //! Every clean function-exit path — explicit `return`, implicit tail
 //! expression, and the fallback terminator when a body falls off the end —
-//! runs the one ordered chain through [`ProgramCodegen::emit_function_exit`]:
-//! the pending cleanups, the per-function arena rewind, then the terminator.
+//! reaches the one door [`ProgramCodegen::emit_function_exit`]: the `finally`
+//! bodies being left, then the ordered chain in
+//! [`cleanup::steps`](crate::hir_codegen::ctx::cleanup::steps) — the same list
+//! the throw path runs — then the terminator.
 //!
 //! ### Why one funnel
 //!
 //! Hand-written, the cleanup step is one call per exit site, enumerated from
 //! memory — and a site left out is neither a compile error nor a failing test:
 //! the function returns with a resource still live and a later read sees it.
-//! Routing every site through one door makes the step impossible to forget and
-//! gives the ordering exactly one place to live.
+//! Routing every site through one door makes the step impossible to forget here,
+//! and leaves the *order* to one list rather than to each door restating it.
 //!
 //! ### What is deliberately outside
 //!
@@ -35,6 +37,7 @@ use axle_codegen_kernel::ir::Value;
 
 use crate::error::{internal_err, msg, CodegenError};
 use crate::hir_codegen::concurrency::widen_value_to_i64;
+use crate::hir_codegen::ctx::cleanup;
 use crate::hir_codegen::functions::prof_hooks;
 use crate::hir_codegen::nullable;
 use crate::hir_codegen::optimization::lifetime;
@@ -75,11 +78,10 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         if self.current_block_is_terminated() {
             return Ok(());
         }
-        // Canonical clean-exit chain — synchronized unlocks, then the
-        // owned FFI buffers, then the per-function arena rewind.
-        self.emit_pending_cleanups()?;
-        self.emit_owned_ffi_string_frees()?;
-        self.emit_arena_rewind_if_used()?;
+        // Canonical clean-exit chain — the one ordered list in
+        // `ctx::cleanup::steps`, which the throw path runs too, so the two
+        // cannot come to disagree about the order.
+        cleanup::steps::emit(self)?;
 
         // The profiler's exit hook, after the cleanups and the arena rewind:
         // those are this function's cost too, and a hook that ran before them

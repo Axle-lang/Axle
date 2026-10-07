@@ -2,7 +2,7 @@
 //! invariants that involve the runtime or the implicit-receiver
 //! plumbing.
 
-use std::fmt::{Debug, Display};
+use std::fmt::{self, Debug, Display};
 
 /// `no binding for {role} …` — `AbiResolver::resolve_internal`
 /// asked for a role the stdlib metadata doesn't carry.
@@ -46,6 +46,35 @@ pub fn runtime_basic_call_returned_void(symbol: impl Display) -> String {
         "runtime call `{}` returned no value where a basic value was expected",
         symbol
     )
+}
+
+/// The kind a site reads a runtime call's value at, as a refusal words it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReturnKind {
+    /// A machine integer — a handle, a count, a status, a flag.
+    Integer,
+    /// An address.
+    Pointer,
+}
+
+impl Display for ReturnKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Integer => f.write_str("an integer"),
+            Self::Pointer => f.write_str("a pointer"),
+        }
+    }
+}
+
+/// A runtime call returned a value of another kind than the one its site reads
+/// it at: the symbol's row in `abi::runtime_fn` and the reading site disagree
+/// about what comes back. `got` is the representation as the IR spells it.
+pub fn runtime_return_wrong_kind(
+    symbol: impl Display,
+    expected: ReturnKind,
+    got: impl Display,
+) -> String {
+    format!("runtime call `{symbol}` returned {got} where {expected} was expected")
 }
 
 /// `declare_shaped_fn` found `symbol` already bound on the module

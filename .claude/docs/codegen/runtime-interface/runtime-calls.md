@@ -69,7 +69,22 @@ one list, the kernel's `CallArgs`, and no restatement of the types beside it
 for the two to disagree about. A pointer, an integer and a struct go through
 the same door.
 
-## Sibling helpers in the same module
+## Reading the value at a kind — `runtime/returned.rs`
+
+A site that reads a runtime call's value as an integer or a pointer goes
+through `returned::narrow::<K>(value, symbol)` (a value `build_basic` handed
+back), `K` being `Int` or `Pointer`. Both take the symbol from `axle_common::abi`, and
+the two refusals — a call that returned nothing
+(`msg::runtime_basic_call_returned_void`), one that returned another kind
+(`msg::runtime_return_wrong_kind`) — are worded once and name it. A per-site
+invariant string spelling the symbol by hand is what this replaces: it drifts
+on a rename, and nothing goes red when it does.
+
+The exception poll is one helper too, `exceptions::post_call_check::poll_raised`:
+the post-call check and the spawn thunk ask the same question of
+`axle_has_exception`, under the one label `LL_HAS_EXCEPTION_CALL`.
+
+## Sibling helpers in `call_builder.rs`
 
 | Helper | Purpose |
 |---|---|

@@ -51,7 +51,8 @@ them:
 - **Exceptions** — `LL_TRY_*` (try/catch dispatch), `LL_POST_CALL_*`
   (post-call unwind check), `LL_THROW_*`. The three exception-poll
   call-result names sit with the post-call probe:
-  `LL_HAS_EXCEPTION_CALL` (`axle_has_exception()` i1),
+  `LL_HAS_EXCEPTION_CALL` (`axle_has_exception()` i1, also the spawn thunk's
+  poll — one emission, `post_call_check::poll_raised`),
   `LL_CLASS_ID_LOAD_CALL` (`axle_current_exception_class_id()`,
   non-clearing), `LL_TAKE_EXCEPTION_CALL` (`axle_take_exception()`,
   clears both runtime slots).
