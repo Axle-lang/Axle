@@ -80,16 +80,22 @@ fn read_cmdline() -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Split the NUL-separated block into arguments, dropping the empty tail the
-/// terminator leaves behind.
+/// Split the NUL-separated block into arguments.
+///
+/// The terminator after the last argument is stripped once, so an empty
+/// argument in the middle or at the end (`prog "" x`, `--name ""`) is kept, as
+/// the Windows splitter keeps one.
 ///
 /// An argument that is not UTF-8 is dropped rather than replaced: a mangled
 /// argument would be matched against a flag name and could be acted on, where
 /// an absent one simply is not found.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn split_nul(raw: &[u8]) -> Vec<String> {
-    raw.split(|byte| *byte == 0)
-        .filter(|part| !part.is_empty())
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let body = raw.strip_suffix(&[0u8]).unwrap_or(raw);
+    body.split(|byte| *byte == 0)
         .filter_map(|part| core::str::from_utf8(part).ok())
         .map(str::to_owned)
         .collect()
@@ -163,7 +169,9 @@ mod tests {
         );
         assert_eq!(split_nul(b"prog"), ["prog"]);
         assert!(split_nul(b"").is_empty());
-        assert!(split_nul(b"\0\0").is_empty());
+        // The terminator is stripped once: what stays is two empty arguments.
+        assert_eq!(split_nul(b"\0\0"), ["", ""]);
+        assert_eq!(split_nul(b"prog\0\0x\0"), ["prog", "", "x"]);
     }
 
     /// An argument that is not UTF-8 is dropped, not replaced — a mangled one
