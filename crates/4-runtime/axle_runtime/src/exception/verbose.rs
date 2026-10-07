@@ -11,6 +11,8 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use axle_common::abi::runtime_env;
+
 use crate::os_env;
 
 /// Not asked yet. Never an answer — the two states below are.
@@ -53,7 +55,7 @@ fn read_or_probe() -> bool {
         ON => true,
         OFF => false,
         _ => {
-            let on = os_env::is_set("AXLE_VERBOSE");
+            let on = os_env::is_set(runtime_env::VERBOSE_ENV);
             STATE.store(if on { ON } else { OFF }, Ordering::Relaxed);
             on
         }

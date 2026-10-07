@@ -10,6 +10,9 @@ name = "axle_bench"
 path = "src/lib.rs"
 
 [dependencies]
+# The environment variables the produced binary's runtime reads, named once for
+# the runtime that reads them and the harness that sets them.
+axle_common.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -14,9 +14,9 @@
 //!
 //! Four sources, first plausible answer wins:
 //!
-//! 1. `AXLE_LLC_BYTES` — so a host nothing else can read may still be told, and
-//!    so a test can drive both sides of the guard without depending on the
-//!    cache of the machine it runs on.
+//! 1. [`runtime_env::LLC_BYTES_ENV`] — so a host nothing else can read may
+//!    still be told, and so a test can drive both sides of the guard without
+//!    depending on the cache of the machine it runs on.
 //! 2. `cpuid`, which answers on x86_64 under every operating system.
 //! 3. The operating system's own cache report ([`super::cache_query`]) — the
 //!    arm that covers the architectures `cpuid` does not exist on.
@@ -32,13 +32,10 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use axle_common::abi::runtime_env;
+
 use super::cache_query;
 use crate::os_env;
-
-/// Environment override. Wins over every probe: it is the answer for a host
-/// none of them can read, and the lever a test uses to put the guard on either
-/// side of its threshold deliberately.
-const OVERRIDE_VAR: &str = "AXLE_LLC_BYTES";
 
 /// "The size of this host's last-level cache could not be established."
 ///
@@ -108,10 +105,13 @@ fn probe() -> i64 {
         .unwrap_or(UNKNOWN)
 }
 
-/// The `AXLE_LLC_BYTES` override, when it is set to a positive integer.
+/// The [`runtime_env::LLC_BYTES_ENV`] override, when it is set to a positive
+/// integer. It wins over every probe: it is the answer for a host none of them
+/// can read, and the lever a test uses to put the guard on either side of its
+/// threshold deliberately.
 fn from_env() -> Option<i64> {
     let mut buf = [0u8; os_env::MAX_VALUE_BYTES];
-    parse_override(os_env::read_ascii(OVERRIDE_VAR, &mut buf))
+    parse_override(os_env::read_ascii(runtime_env::LLC_BYTES_ENV, &mut buf))
 }
 
 /// What the override means, apart from where it is read.
@@ -260,23 +260,24 @@ mod tests {
         // SAFETY (Rust 2024 will require it; stated here for the reader): the
         // whole variable's lifetime is inside this one test, and no other test
         // in this module reads it.
-        env::set_var(OVERRIDE_VAR, " 4194304 ");
+        let var = runtime_env::LLC_BYTES_ENV;
+        env::set_var(var, " 4194304 ");
         assert_eq!(from_env(), Some(4 * 1024 * 1024), "a padded integer parses");
 
-        env::set_var(OVERRIDE_VAR, "not a size");
+        env::set_var(var, "not a size");
         assert_eq!(
             from_env(),
             None,
             "an unparsable value is ignored, not fatal"
         );
 
-        env::set_var(OVERRIDE_VAR, "0");
+        env::set_var(var, "0");
         assert_eq!(from_env(), None, "zero is 'no figure', never a cache size");
 
-        env::set_var(OVERRIDE_VAR, "-8");
+        env::set_var(var, "-8");
         assert_eq!(from_env(), None, "a negative size is not a size");
 
-        env::remove_var(OVERRIDE_VAR);
+        env::remove_var(var);
         assert_eq!(from_env(), None, "unset is the ordinary case");
     }
 
