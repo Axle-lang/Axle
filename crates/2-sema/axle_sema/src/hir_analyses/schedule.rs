@@ -302,6 +302,20 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
             destroys = FactSet::NONE,
             requires = &["relational", "accessor_shape"]
         )),
+        // `fault_lower` removes throw sites: recompute what may raise, then
+        // re-project it onto each call.
+        optional(analysis!(
+            "may_throw_post_fault",
+            may_throw::compute,
+            requires = &["fault_lower"],
+            flips = may_throw
+        )),
+        optional(analysis!(
+            "call_effects_post_fault",
+            call_effects::run,
+            requires = &["may_throw_post_fault"],
+            flips = call_effects
+        )),
         // Variable-divisor guard elision: folds `ProvenPositiveDivisor` into every
         // signed `Div` / `Mod` whose divisor `range` proved `>= 1` (the
         // `nonneg_values` interval with `lo >= 1`), the variable-divisor case
@@ -573,6 +587,8 @@ mod tests {
         "relational",
         "accessor_shape",
         "fault_lower",
+        "may_throw_post_fault",
+        "call_effects_post_fault",
         "positive_range",
         "loop_invariant_divisor",
         "main_signature",
