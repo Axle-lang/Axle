@@ -801,14 +801,10 @@ mod tests {
 
     #[test]
     fn test_getcwd_answers_a_path_that_exists() {
-        let mut buf = [0i8; 4096];
-        let n = axle_rt_getcwd(buf.as_mut_ptr(), buf.len() as i64);
+        let mut buf = [0u8; 4096];
+        let n = axle_rt_getcwd(buf.as_mut_ptr() as *mut c_char, buf.len() as i64);
         assert!(n > 0, "the working directory is readable");
-        let bytes: Vec<u8> = buf
-            .iter()
-            .take(n as usize)
-            .map(|b| *b as u8)
-            .collect::<Vec<u8>>();
+        let bytes: Vec<u8> = buf.iter().take(n as usize).copied().collect();
         let text = String::from_utf8(bytes).expect("the working directory is UTF-8 here");
         assert!(
             Path::new(&text).is_dir(),
@@ -818,10 +814,10 @@ mod tests {
 
     #[test]
     fn test_exe_path_answers_this_test_binary() {
-        let mut buf = [0i8; 4096];
-        let n = axle_rt_exe_path(buf.as_mut_ptr(), buf.len() as i64);
+        let mut buf = [0u8; 4096];
+        let n = axle_rt_exe_path(buf.as_mut_ptr() as *mut c_char, buf.len() as i64);
         assert!(n > 0, "the executable path is readable");
-        let bytes: Vec<u8> = buf.iter().take(n as usize).map(|b| *b as u8).collect();
+        let bytes: Vec<u8> = buf.iter().take(n as usize).copied().collect();
         let text = String::from_utf8(bytes).expect("the exe path is UTF-8 here");
         assert!(
             Path::new(&text).is_file(),
@@ -838,12 +834,12 @@ mod tests {
     /// to".
     #[test]
     fn test_out_buffer_too_small_writes_nothing() {
-        let mut buf = [0i8; 2];
+        let mut buf = [0u8; 2];
         assert_eq!(
-            axle_rt_getcwd(buf.as_mut_ptr(), buf.len() as i64),
+            axle_rt_getcwd(buf.as_mut_ptr() as *mut c_char, buf.len() as i64),
             PathRefusal::DoesNotFit.code()
         );
-        assert_eq!(buf, [0i8; 2], "a refused write leaves the buffer alone");
+        assert_eq!(buf, [0u8; 2], "a refused write leaves the buffer alone");
         assert_eq!(
             axle_rt_getcwd(ptr::null_mut(), 4096),
             PathRefusal::Unavailable.code()
@@ -853,7 +849,7 @@ mod tests {
             PathRefusal::Unavailable.code()
         );
         assert_eq!(
-            axle_rt_getcwd(buf.as_mut_ptr(), -1),
+            axle_rt_getcwd(buf.as_mut_ptr() as *mut c_char, -1),
             PathRefusal::Unavailable.code()
         );
     }
